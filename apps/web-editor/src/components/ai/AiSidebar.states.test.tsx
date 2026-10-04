@@ -9,7 +9,7 @@
  * No screenshots. The report says so plainly rather than shipping a picture that
  * proves nothing the assertions below do not.
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SELF_CHECK_NOTICE_REASON,
@@ -243,10 +243,16 @@ describe('AI sidebar — the five states (P8.2)', () => {
       />,
     );
     await send('Cut this down');
-    expect(await screen.findByText(/Which take should I keep/)).toBeTruthy();
+    // Pinned above the composer rather than scrolling away inside the stream.
+    const dock = await screen.findByTestId('ai-question-dock');
+    expect(dock.closest('.ai-stream')).toBeNull();
+    expect(within(dock).getByText(/Which take should I keep/)).toBeTruthy();
     // Not a chat line to parse — the options are the controls.
-    expect(screen.getByRole('button', { name: /The second one/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Both/ })).toBeTruthy();
+    expect(within(dock).getByRole('button', { name: /The second one/ })).toBeTruthy();
+    fireEvent.click(within(dock).getByRole('button', { name: /Both/ }));
+    // Answered: the dock steps aside and the stream row reads as the decision.
+    expect(screen.queryByTestId('ai-question-dock')).toBeNull();
+    expect(screen.getByRole('button', { name: 'You answered: Both' })).toBeTruthy();
   });
 
   it('FAILED: says what to do about it, and keeps the provider body behind "Show details"', async () => {

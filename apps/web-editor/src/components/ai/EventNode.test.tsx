@@ -1237,14 +1237,14 @@ describe('EventNode', () => {
 });
 
 describe("EventNode — the model's question (P12)", () => {
-  const askNode = (options?: readonly { label: string; description?: string }[]) =>
+  const askNode = (status: ToolNode['status'] = 'running', summary?: string) =>
     ({
       kind: 'tool' as const,
       id: 'ask1',
       ts: 0,
       turnId: 't',
       toolName: 'ask_user',
-      status: 'running' as const,
+      status,
       ask: {
         id: 'e',
         conversationId: 'c',
@@ -1253,139 +1253,73 @@ describe("EventNode — the model's question (P12)", () => {
         type: 'ask' as const,
         toolCallId: 'ask1',
         question: 'This footage has no faces to track. What would you like instead?',
-        ...(options ? { options } : {}),
       },
+      ...(summary !== undefined
+        ? {
+            result: {
+              id: 'res',
+              conversationId: 'c',
+              ts: 0,
+              turnId: 't',
+              type: 'tool_result' as const,
+              toolCallId: 'ask1',
+              summary,
+            },
+          }
+        : {}),
     }) satisfies ToolNode;
 
-  it('renders the model’s own question and options verbatim', () => {
-    // The wording is the model's, not ours — that is what lets a question nobody
-    // anticipated render as well as one we designed for.
-    render(
-      <EventNode
-        node={askNode([
-          { label: 'Punch in on the centre', description: 'A slow 110% push on each still.' },
-          { label: 'Leave the framing alone' },
-        ])}
-        onAnswer={() => {}}
-      />,
-    );
-    expect(screen.getByText(/no faces to track/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Punch in on the centre/ })).toBeTruthy();
-    expect(screen.getByText('A slow 110% push on each still.')).toBeTruthy();
-  });
-
-  it('sends the chosen option back addressed to the call that asked', () => {
-    const onAnswer = vi.fn();
-    render(<EventNode node={askNode([{ label: 'Yes' }, { label: 'No' }])} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
-    expect(onAnswer).toHaveBeenCalledWith({ toolCallId: 'ask1', kind: 'answered', answer: 'Yes' });
-  });
-
-  it('always allows a free-text answer — the model can only guess at the options', () => {
-    const onAnswer = vi.fn();
-    render(<EventNode node={askNode([{ label: 'Yes' }, { label: 'No' }])} onAnswer={onAnswer} />);
-    const input = screen.getByLabelText('Your answer');
-    fireEvent.change(input, { target: { value: 'Actually, cut it to 15s' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onAnswer).toHaveBeenCalledWith({
-      toolCallId: 'ask1',
-      kind: 'answered',
-      answer: 'Actually, cut it to 15s',
-    });
-  });
-
-  it('never sends an empty answer', () => {
-    const onAnswer = vi.fn();
-    render(<EventNode node={askNode()} onAnswer={onAnswer} />);
-    const input = screen.getByLabelText('Your answer');
-    fireEvent.change(input, { target: { value: '   ' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onAnswer).not.toHaveBeenCalled();
-  });
-
-  it('dismissing is a stop, not an answer', () => {
-    const onAnswer = vi.fn();
-    render(<EventNode node={askNode()} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByRole('button', { name: /Dismiss and stop/ }));
-    expect(onAnswer).toHaveBeenCalledWith({ toolCallId: 'ask1', kind: 'cancelled' });
-  });
-
-  it('stops offering the prompt once the question is answered', () => {
-    // The exchange is over: the answer is the call's result, and a live prompt would
-    // invite answering a question that is no longer being asked.
-    render(<EventNode node={{ ...askNode(), status: 'completed' }} onAnswer={() => {}} />);
+  it('leaves the live prompt to the dock: the row only names the open question', () => {
+    render(<EventNode node={askNode()} />);
+    const row = screen.getByRole('button', { name: /^Asked you: This footage has no faces/ });
+    expect(row.getAttribute('disabled')).not.toBeNull();
     expect(screen.queryByLabelText('Your answer')).toBeNull();
   });
 
-  it('shows the question and the answer given to it without expanding anything', () => {
-    // The editor's own decisions are what they scroll back for. Both used to be behind
-    // an accordion, and behind it was the raw `{ question, answer }` payload.
+  it('reads as the decision when collapsed, and opens to the question with the answer below', () => {
+    const { container } = render(<EventNode node={askNode('completed', 'Punch in on the centre')} />);
+    const row = screen.getByRole('button', { name: 'You answered: Punch in on the centre' });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(row);
+    const receipt = container.querySelector('.ai-ask-receipt');
+    expect(receipt?.textContent).toMatch(/no faces to track.*Punch in on the centre/);
+    // Never the raw tool payload, and no details modal to dig through.
+    expect(container.textContent).not.toMatch(/"question"|"answer"/);
+    expect(screen.queryByRole('button', { name: 'View details' })).toBeNull();
+  });
+
+  it('counts an answer the editor gave before the call settled', () => {
     render(
       <EventNode
-        node={{
-          ...askNode(),
-          status: 'completed',
-          result: {
-            id: 'res',
-            conversationId: 'c',
-            ts: 0,
-            turnId: 't',
-            type: 'tool_result',
-            toolCallId: 'ask1',
-            summary: 'Punch in on the centre',
-          },
-        }}
+        node={askNode()}
+        askReplies={{ ask1: { toolCallId: 'ask1', kind: 'answered', answer: 'Both' } }}
       />,
     );
-    expect(screen.getByText(/no faces to track/)).toBeTruthy();
-    expect(screen.getByText('Punch in on the centre')).toBeTruthy();
-    // Nothing to open: no chevron, no details button, no JSON.
-    expect(screen.queryByRole('button', { name: 'View details' })).toBeNull();
-    expect(screen.getByRole('button', { name: /You answered/ }).getAttribute('disabled')).not.toBe(
-      null,
-    );
+    expect(screen.getByRole('button', { name: 'You answered: Both' })).toBeTruthy();
   });
 
   it('says plainly when the question was dismissed instead of answered', () => {
-    render(
-      <EventNode
-        node={{
-          ...askNode(),
-          status: 'cancelled',
-          result: {
-            id: 'res',
-            conversationId: 'c',
-            ts: 0,
-            turnId: 't',
-            type: 'tool_result',
-            toolCallId: 'ask1',
-            summary: 'Question dismissed',
-          },
-        }}
-      />,
-    );
+    render(<EventNode node={askNode('cancelled', 'Question dismissed')} expanded />);
+    expect(screen.getByRole('button', { name: 'You dismissed the question' })).toBeTruthy();
     expect(screen.getByText(/dismissed this and stopped the run/)).toBeTruthy();
   });
 
   it('remembers a dismissal the stopped run never settled', () => {
-    // Dismissing STOPS the run, so the card it belongs to is usually never settled by a
-    // `tool_result`. Without the local memory the row would report "never answered" for
-    // a question the editor had just this second dismissed.
-    const onAnswer = vi.fn();
-    const { rerender } = render(<EventNode node={askNode()} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByRole('button', { name: /Dismiss and stop/ }));
-    rerender(<EventNode node={askNode()} onAnswer={onAnswer} runEnded />);
+    // Dismissing STOPS the run, so the call is usually never settled by a `tool_result`.
+    render(
+      <EventNode
+        node={askNode()}
+        askReplies={{ ask1: { toolCallId: 'ask1', kind: 'cancelled' } }}
+        runEnded
+        expanded
+      />,
+    );
     expect(screen.getByText(/dismissed this and stopped the run/)).toBeTruthy();
   });
 
-  it('settles a question the run ended around — no live prompt, no endless spinner', () => {
-    // The bug this fixes: dismissing (or any abort that never settles the card) left the
-    // row spinning with its elapsed counter climbing, still offering a reply to a gate
-    // that had died with the run.
-    const onAnswer = vi.fn();
-    render(<EventNode node={askNode()} onAnswer={onAnswer} runEnded />);
-    expect(screen.queryByLabelText('Your answer')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Dismiss and stop/ })).toBeNull();
+  it('settles a question the run ended around — no endless spinner', () => {
+    render(<EventNode node={askNode()} runEnded expanded />);
+    expect(screen.getByRole('button', { name: 'Question left unanswered' })).toBeTruthy();
     expect(screen.getByText(/run ended before this was answered/)).toBeTruthy();
     expect(screen.queryByLabelText('Running…')).toBeNull();
     expect(screen.getByLabelText('Stopped')).toBeTruthy();
