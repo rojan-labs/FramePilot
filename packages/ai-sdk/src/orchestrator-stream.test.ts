@@ -6594,20 +6594,68 @@ describe('streamAgent — a project frame changed mid-run', () => {
     expect(second).toContain('aspect: 16:9, fps: 23.976');
     expect(second).toContain('resolution: 1920x1080');
     expect(second).toContain(
-      'The editor changed the project frame from 1080×1920 at 30 fps to 1920×1080 at 23.976 fps.',
+      'The editor changed the project from 9:16 (1080×1920, 30 fps) to 16:9 (1920×1080, 23.976 fps).',
     );
     // The repeat read is a fresh reading of the new frame, not the stored one.
     expect(turnText(provider, 2)).not.toContain('unchanged since you last read it');
     expect(events).toContainEqual(
       expect.objectContaining({
         type: 'notification',
-        text: 'Working in the new project frame: 1920×1080 at 23.976 fps.',
+        text: 'Now editing in 16:9 (1920×1080, 23.976 fps).',
       }),
     );
     // Said once: the frame did not move again.
     expect(
-      events.filter((e) => e.type === 'notification' && e.text.includes('project frame')),
+      events.filter((e) => e.type === 'notification' && e.text.startsWith('Now editing in')),
     ).toHaveLength(1);
+  });
+
+  /**
+   * The repeat guard skips a turn whose exact calls already landed with nothing applied since.
+   * A frame switch is not an applied edit, so without its own mark the same reframe re-sent for
+   * the new shape was skipped as "the timeline already holds their result".
+   */
+  describe('an identical edit re-sent after the switch', () => {
+    const trimTwice = () =>
+      new ScriptedProvider([
+        {
+          text: 'trimming',
+          toolCalls: [
+            { id: 't1', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 3 } },
+          ],
+        },
+        {
+          text: 'trimming again',
+          toolCalls: [
+            { id: 't2', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 3 } },
+          ],
+        },
+        { text: 'done', toolCalls: [] },
+      ]);
+    const skipped = (events: readonly AiEvent[]): boolean =>
+      events.some((e) => e.type === 'notification' && e.text.startsWith('Not run again'));
+    const runWith = async (frames: () => Promise<typeof landscape | Project>) =>
+      drain(
+        new Orchestrator(trimTwice()).streamAgent(
+          portrait,
+          opts(),
+          {},
+          { readProjectFrame: frames },
+        ),
+      );
+
+    it('is skipped while the frame stands still', async () => {
+      expect(skipped(await runWith(async () => portrait.project))).toBe(true);
+    });
+
+    it('runs again once the editor has switched the frame', async () => {
+      let reads = 0;
+      const events = await runWith(async () => {
+        reads += 1;
+        return reads === 1 ? portrait.project : landscape;
+      });
+      expect(skipped(events)).toBe(false);
+    });
   });
 
   it('changes nothing when the frame has not moved', async () => {
@@ -6621,7 +6669,9 @@ describe('streamAgent — a project frame changed mid-run', () => {
       ),
     );
     expect(turnText(provider, 2)).toContain('unchanged since you last read it');
-    expect(events.some((e) => e.type === 'notification' && e.text.includes('frame'))).toBe(false);
+    expect(
+      events.some((e) => e.type === 'notification' && e.text.startsWith('Now editing in')),
+    ).toBe(false);
   });
 
   it('keeps the run going on its own frame when the host cannot answer', async () => {
@@ -6675,6 +6725,6 @@ describe('changedProjectFrame', () => {
   it('describes a frame the way an editor says it', () => {
     expect(
       describeProjectFrame({ resolution: { width: 1920, height: 1080 }, fps: 24000 / 1001 }),
-    ).toBe('1920×1080 at 23.976 fps');
+    ).toBe('16:9 (1920×1080, 23.976 fps)');
   });
 });
