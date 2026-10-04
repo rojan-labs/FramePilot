@@ -7,6 +7,8 @@ import {
   parseProjectListRequest,
   PROJECT_LIST_MAX_LIMIT,
   projectFileStem,
+  readFirstThumbnailPath,
+  readTopLevelFrame,
   readTopLevelName,
   serveProjectList,
   type ProjectListIO,
@@ -253,7 +255,7 @@ describe('listProjectPage — paging', () => {
 });
 
 describe('listProjectPage — names', () => {
-  it('reads names only for folder entries on the returned page, from the file head', async () => {
+  it('reads heads only for entries on the returned page; a recent keeps its recents name', async () => {
     const io = fakeIO({
       'a.fp.json': file(3, 'A'),
       'b.fp.json': file(2, 'B'),
@@ -261,9 +263,15 @@ describe('listProjectPage — names', () => {
       'r.fp.json': file(0, 'Name in file'),
     });
 
-    await listProjectPage(io, [recent('r.fp.json', 'R', 9)], { offset: 0, limit: 2 });
+    const { entries } = await listProjectPage(io, [recent('r.fp.json', 'R', 9)], {
+      offset: 0,
+      limit: 2,
+    });
 
-    expect(io.readHead).toHaveBeenCalledTimes(1);
+    // The recent's head is read for its frame and poster, never for its name.
+    expect(entries.map((entry) => entry.name)).toEqual(['R', 'A']);
+    expect(io.readHead).toHaveBeenCalledTimes(2);
+    expect(io.readHead).toHaveBeenCalledWith(`${ROOT}/r.fp.json`, NAME_PROBE_BYTES);
     expect(io.readHead).toHaveBeenCalledWith(`${ROOT}/a.fp.json`, NAME_PROBE_BYTES);
   });
 
@@ -416,5 +424,108 @@ describe('serveProjectList', () => {
       throw new Error('recents unreadable');
     });
     expect(result).toMatchObject({ ok: true, total: 1 });
+  });
+});
+
+/** A project file as the writer lays it out: settings first, then assets. */
+const fullProjectFile = (name: string, thumbnail?: string): string =>
+  JSON.stringify(
+    {
+      schemaVersion: 25,
+      id: `project_${name}`,
+      name,
+      version: 1,
+      fps: 29.97,
+      resolution: { width: 1080, height: 1920 },
+      assets: [
+        {
+          id: 'asset_1',
+          kind: 'video',
+          media: {
+            width: 3840,
+            height: 2160,
+            fps: 60,
+            thumbnailPaths: thumbnail ? [thumbnail] : [],
+          },
+        },
+      ],
+    },
+    null,
+    2,
+  );
+
+describe('listProjectPage — picture', () => {
+  it('carries each entry’s frame and a poster made from its first thumbnail', async () => {
+    const io = {
+      ...fakeIO({
+        'short.fp.json': { modifiedAt: 2, content: fullProjectFile('Short', 'media/s/thumb.png') },
+        'bare.fp.json': { modifiedAt: 1, content: projectFile('Bare') },
+      }),
+      posterFor: vi.fn(async (_source: string) => `${ROOT}/.framepilot-derived/p/short.jpg`),
+    } satisfies ProjectListIO;
+
+    const { entries } = await listProjectPage(io, [], ALL);
+
+    expect(entries[0]).toMatchObject({
+      name: 'Short',
+      frame: { width: 1080, height: 1920, fps: 29.97 },
+      posterPath: `${ROOT}/.framepilot-derived/p/short.jpg`,
+    });
+    expect(io.posterFor).toHaveBeenCalledWith('media/s/thumb.png');
+    // No frame or thumbnail in the head: the entry simply goes without.
+    expect(entries[1]).toEqual({
+      path: `${ROOT}/bare.fp.json`,
+      name: 'Bare',
+      lastActiveAt: 1,
+      recent: false,
+    });
+  });
+
+  it('lists the entry without a poster when making one fails', async () => {
+    const io = {
+      ...fakeIO({ 'a.fp.json': { modifiedAt: 1, content: fullProjectFile('A', 'm/t.png') } }),
+      posterFor: vi.fn(async () => {
+        throw new Error('thumbnailer crashed');
+      }),
+    } satisfies ProjectListIO;
+
+    const { entries } = await listProjectPage(io, [], ALL);
+
+    expect(entries[0]?.posterPath).toBeUndefined();
+    expect(entries[0]?.frame).toEqual({ width: 1080, height: 1920, fps: 29.97 });
+  });
+});
+
+describe('readTopLevelFrame', () => {
+  it('reads the project’s own fps and resolution, not an asset’s', () => {
+    expect(readTopLevelFrame(fullProjectFile('X'))).toEqual({
+      width: 1080,
+      height: 1920,
+      fps: 29.97,
+    });
+  });
+
+  it('is null when either is missing, cut off or not a positive number', () => {
+    expect(readTopLevelFrame(projectFile('X'))).toBeNull();
+    expect(readTopLevelFrame('{ "fps": 30, "resolution": { "width": 1920, "hei')).toBeNull();
+    expect(
+      readTopLevelFrame('{ "fps": 0, "resolution": { "width": 1920, "height": 1080 } }'),
+    ).toBeNull();
+    expect(
+      readTopLevelFrame('{ "fps": 30, "resolution": { "width": "wide", "height": 1080 } }'),
+    ).toBeNull();
+  });
+});
+
+describe('readFirstThumbnailPath', () => {
+  it('finds the first thumbnail and decodes escapes', () => {
+    expect(readFirstThumbnailPath(fullProjectFile('X', 'media/a b/\u00e9.png'))).toBe(
+      'media/a b/é.png',
+    );
+  });
+
+  it('is null when no asset has a thumbnail in the head', () => {
+    expect(readFirstThumbnailPath(fullProjectFile('X'))).toBeNull();
+    expect(readFirstThumbnailPath('{ "thumbnailPaths": [ "cut off')).toBeNull();
   });
 });

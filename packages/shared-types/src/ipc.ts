@@ -60,6 +60,25 @@ export interface ProjectListEntry {
   lastActiveAt: number;
   /** True when the entry came from the recently-opened list (those come first). */
   recent: boolean;
+  /**
+   * The project's frame, read from the head of its file, so the home screen can show each
+   * project in its own shape (a 9:16 short reads differently from a 16:9 cut). Absent when
+   * the head does not carry it.
+   */
+  frame?: ProjectListFrame;
+  /**
+   * A small cached poster for the project, an absolute path inside the projects folder
+   * (load it through `fp-media://`). Absent when the project has no thumbnail to make one
+   * from, or making one failed.
+   */
+  posterPath?: string;
+}
+
+/** A project's output frame: pixel size and frame rate. */
+export interface ProjectListFrame {
+  width: number;
+  height: number;
+  fps: number;
 }
 
 /**
