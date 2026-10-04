@@ -64,7 +64,6 @@
 /* Rows without StepSlot still start exactly where a normal step body starts. */
 .ai-event--diff,
 .ai-approval-card,
-.ai-ask,
 .ai-event--notice,
 .ai-self-check,
 .ai-run-footer {

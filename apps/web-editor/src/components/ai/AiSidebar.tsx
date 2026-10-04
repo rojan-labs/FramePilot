@@ -123,6 +123,9 @@ import {
 import type { StepOutcome } from './EventNode.js';
 import { SteeringInput } from './SteeringInput.js';
 import { QueuedMessage } from './QueuedMessage.js';
+import { QuestionDock } from './QuestionDock.js';
+import { pendingQuestions } from './askState.js';
+import type { AskReplies } from './askState.js';
 import { joinDrafts, returnAttachments, type QueuedTurn } from '../../ai/queuedTurn.js';
 import { explainRunFailure } from '../../ai/runFailure.js';
 import { starterPrompts } from '../../ai/starterPrompts.js';
@@ -2160,8 +2163,13 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
    * in-process gate; on desktop it sends plain data over IPC to the gate in main. The
    * sidebar does not need to know which — and must not, or the two surfaces drift.
    */
+  const [askReplies, setAskReplies] = useState<AskReplies>({});
   const onAnswer = useCallback(
     (answer: AiStreamAnswerMessage): void => {
+      // Remembered as well as sent: the dock drops the question the moment it is answered
+      // rather than when the call's settling event comes back, and a dismissal STOPS the
+      // run, so its call is usually never settled at all.
+      setAskReplies((replies) => ({ ...replies, [answer.toolCallId]: answer }));
       session.answer(answer);
     },
     [session],
@@ -2187,6 +2195,12 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
       view.status === 'cancelled' ||
       view.status === 'idle' ||
       recoveryConversationId !== (active?.id ?? null));
+
+  /** The model's open questions, which the dock above the composer asks one at a time. */
+  const openQuestions = useMemo(
+    () => pendingQuestions(view.nodes, runEnded, askReplies),
+    [view.nodes, runEnded, askReplies],
+  );
 
   /**
    * How long the run took, from the message that started it to its last event.
@@ -2416,7 +2430,7 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
         fps={project.fps}
         onSeek={onSeek}
         {...(onReveal ? { onReveal } : {})}
-        onAnswer={onAnswer}
+        askReplies={askReplies}
         runEnded={runEnded}
         {...(failedToApply ? { applyFailed: true } : {})}
         // D1: a retryable error notice's inline Retry re-runs the last turn
@@ -2798,6 +2812,8 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
               </div>
             </div>
           )}
+
+          <QuestionDock questions={openQuestions} onAnswer={onAnswer} />
 
           <Composer
             value={draft}

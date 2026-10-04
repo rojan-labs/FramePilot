@@ -106,6 +106,21 @@ describe('reduceEvents — tool lifecycle', () => {
     expect(tool.status).toBe('running'); // still blocked on the editor
   });
 
+  it('keeps the question on the call once it settles', () => {
+    // The completing `tool_call` rebuilds the node; losing `ask` there made an answered
+    // question render as a plain tool row with its raw `{ question, answer }` payload.
+    const e = createTurnEmitter(ref);
+    const tool = nodesOf([
+      e.toolCall('ask_1', 'ask_user', 'running'),
+      e.ask('ask_1', 'Switch the project to 9:16?', [{ label: 'Yes' }, { label: 'No' }]),
+      e.toolResult('ask_1', { summary: 'Yes' }),
+      e.toolCall('ask_1', 'ask_user', 'completed', { runtimeMs: 27_000 }),
+    ])[0] as ToolNode;
+    expect(tool.status).toBe('completed');
+    expect(tool.ask?.question).toBe('Switch the project to 9:16?');
+    expect(tool.result?.summary).toBe('Yes');
+  });
+
   it('omits options entirely for a free-text question', () => {
     const e = createTurnEmitter(ref);
     const tool = nodesOf([

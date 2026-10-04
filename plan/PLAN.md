@@ -2508,6 +2508,28 @@ Evidence: web-editor 2587 tests green (4 new in `EventNode.test.tsx` covering th
 dismissal memory, and the stale-run freeze), typecheck + lint clean, and the card rendered
 against the real stylesheets in light and dark.
 
+**Follow-up (2026-10-04, question dock):** `[x]` **Item 2 above never worked on a real run, and
+open questions now sit pinned above the composer.** Reported from a desktop run screenshot: a
+settled question still showed "Asking you: …" with the raw `{ question, answer }` JSON.
+
+1. **Root cause: the reducer dropped `ask` when the call settled.** `reduceEvents`'
+   `tool_call` case rebuilt the node carrying `argsSummary` and `result` but not `ask`, so
+   every completed `ask_user` reached the sidebar as an ordinary tool row. The 2026-08-25
+   receipt only ever rendered in unit tests that built the node by hand. Fixed in `events.ts`,
+   with a reducer test that replays the real event order (call → ask → result → completed).
+2. **The live prompt moved out of the stream into `QuestionDock`**, between the stream and the
+   composer, so a question the run is blocked on can no longer scroll away. Several open
+   questions (parallel `ask_user` calls) page one at a time, keeping per-question drafts.
+3. **The settled row is an accordion again, but over the right content.** Collapsed it reads as
+   the decision ("You answered: …"); expanded it shows the question with the answer beneath it.
+   Open rows name their question, so two waiting rows are distinguishable. `askState.ts` is the
+   single pending/answered/dismissed rule both the row and the dock read.
+
+Evidence: `events.test.ts`, `askState.test.ts` (new), `QuestionDock.test.tsx` (new),
+`EventNode.test.tsx`, `AiSidebar.states.test.tsx` green, with web-editor `components/ai` at 363/363.
+Typecheck and lint are clean. Dock and rows were rendered against the real stylesheets via a
+scratch page on the dev server (answering, paging, and expanding all exercised).
+
 **Status snapshot (2026-08-25, tool-surface audit):** `[x]` **An audit of the 85-tool registry
 found one contract defect and one unreachable setting; both are fixed on
 `fix/tool-contract-and-embeddings-ui`.**
