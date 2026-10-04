@@ -9,15 +9,22 @@
  *   listing fails. The home screen must never come up blank because of it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createLogger, type ProjectListEntry } from '@framepilot/shared-types';
+import {
+  createLogger,
+  type ProjectListEntry,
+  type ProjectListFrame,
+} from '@framepilot/shared-types';
 import type { RecentProject, RendererBridge } from '../editor/bridge.js';
 import { getBridge } from '../editor/bridge.js';
 import { BROWSER_PATH_PREFIX, listBrowserProjectSummaries } from '../editor/persistence.js';
 
 const log = createLogger('web-editor:home-projects');
 
-/** Projects per page; "Load more" appends the next page. */
-export const HOME_PROJECT_PAGE_SIZE = 10;
+/**
+ * Projects per page; "Show more" appends the next page. Twelve divides into the grid's two,
+ * three, four and six columns, so a full page never leaves a ragged last row.
+ */
+export const HOME_PROJECT_PAGE_SIZE = 12;
 
 /**
  * Cap for the recents-only list. That list arrives whole, and its own scroll area keeps a
@@ -33,6 +40,10 @@ export interface HomeProjectEntry {
   readonly date: number;
   /** True when it came from the recently-opened list. */
   readonly recent: boolean;
+  /** The project's frame, when its file says (desktop only). */
+  readonly frame?: ProjectListFrame;
+  /** Absolute path of a small cached poster, inside the projects folder (desktop only). */
+  readonly posterPath?: string;
 }
 
 /**
@@ -44,6 +55,8 @@ export type HomeProjectSource = 'all' | 'recents';
 export interface HomeProjects {
   readonly entries: readonly HomeProjectEntry[];
   readonly source: HomeProjectSource;
+  /** True until the first list arrives, so the screen shows a skeleton, not "No projects". */
+  readonly loading: boolean;
   /** How many projects the whole list holds; `null` for the recents-only list. */
   readonly total: number | null;
   /** True while there are projects not yet loaded. */
@@ -51,6 +64,11 @@ export interface HomeProjects {
   readonly loadingMore: boolean;
   /** Append the next page. Ignored while a page is loading or when nothing is left. */
   readonly loadMore: () => void;
+  /**
+   * Keep appending pages until every project is loaded, so a search covers the whole folder
+   * and not just the pages shown. Stops at the first page that fails.
+   */
+  readonly loadAll: () => void;
 }
 
 interface ListState {
@@ -73,6 +91,8 @@ const fromListEntry = (entry: ProjectListEntry): HomeProjectEntry => ({
   name: entry.name,
   date: entry.lastActiveAt,
   recent: entry.recent,
+  ...(entry.frame ? { frame: entry.frame } : {}),
+  ...(entry.posterPath ? { posterPath: entry.posterPath } : {}),
 });
 
 const fromRecent = (entry: RecentProject): HomeProjectEntry => ({
@@ -155,7 +175,10 @@ function initialList(desktop: boolean): ListState {
  */
 export function useHomeProjects(desktop: boolean): HomeProjects {
   const [list, setList] = useState<ListState>(() => initialList(desktop));
+  // The browser list is read synchronously below, so only a desktop waits for its first list.
+  const [loading, setLoading] = useState(desktop);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [wantAll, setWantAll] = useState(false);
   const loadingRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -169,17 +192,23 @@ export function useHomeProjects(desktop: boolean): HomeProjects {
   useEffect(() => {
     if (!desktop) {
       setList(browserProjects());
+      setLoading(false);
       return;
     }
     const bridge = getBridge();
-    if (!bridge) return;
+    if (!bridge) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       const firstPage = await fetchPage(bridge, 0);
       const next = firstPage
         ? appendPage({ ...EMPTY, source: 'all' }, firstPage)
         : await loadRecents(bridge);
-      if (!cancelled) setList(next);
+      if (cancelled) return;
+      setList(next);
+      setLoading(false);
     })();
     return () => {
       cancelled = true;
@@ -198,17 +227,27 @@ export function useHomeProjects(desktop: boolean): HomeProjects {
       loadingRef.current = false;
       if (!mountedRef.current) return;
       setLoadingMore(false);
-      // A failed page keeps what is shown and leaves "Load more" in place to try again.
+      // A failed page keeps what is shown and leaves "Show more" in place to try again. It
+      // also ends a load-everything run, which would otherwise retry it in a tight loop.
       if (page) setList((current) => appendPage(current, page));
+      else setWantAll(false);
     });
   }, [hasMore, list.nextOffset]);
+
+  const loadAll = useCallback(() => setWantAll(true), []);
+
+  useEffect(() => {
+    if (wantAll && hasMore && !loadingMore) loadMore();
+  }, [wantAll, hasMore, loadingMore, loadMore]);
 
   return {
     entries: list.entries,
     source: list.source,
+    loading,
     total: list.total,
     hasMore,
     loadingMore,
     loadMore,
+    loadAll,
   };
 }

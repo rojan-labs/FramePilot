@@ -42,7 +42,7 @@ test.describe('project load + transport', () => {
     // Straight from the launch screen: name a project and go back Home without
     // importing media or touching the timeline. Creation alone must persist it.
     await page.goto('/');
-    await page.getByRole('button', { name: 'New Project' }).click();
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     await page.getByRole('textbox', { name: 'Project name' }).fill('Recents Check');
     await page.getByRole('button', { name: 'Create' }).click();
     await expect(page.getByLabel('project name', { exact: true })).toHaveText('Recents Check');

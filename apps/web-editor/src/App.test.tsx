@@ -74,7 +74,7 @@ function installBridge(overrides: Partial<RendererBridge> = {}): RendererBridge 
  * browser-persisted project exists.
  */
 function navigateToEditor(name = 'Test Project'): void {
-  fireEvent.click(screen.getByRole('button', { name: 'New Project' }));
+  fireEvent.click(screen.getByRole('button', { name: 'New project' }));
   const dialog = screen.getByRole('dialog', { name: 'New project' });
   fireEvent.change(within(dialog).getByPlaceholderText('My project'), {
     target: { value: name },
@@ -92,7 +92,7 @@ describe('App shell', () => {
     installBridge();
     render(<App />);
     // HomeScreen is visible initially.
-    expect(screen.getByRole('button', { name: 'New Project' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'New project' })).toBeDefined();
     expect(screen.queryByLabelText('application bar')).toBeNull();
 
     navigateToEditor('Demo Project');
@@ -306,7 +306,7 @@ describe('App shell', () => {
     openFileMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Home' }));
     await waitFor(() => expect(screen.queryByLabelText('application bar')).toBeNull());
-    expect(screen.getByRole('button', { name: 'New Project' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'New project' })).toBeDefined();
   });
 
   it('opens the keyboard help overlay with "?" and from the topbar, then closes it', () => {

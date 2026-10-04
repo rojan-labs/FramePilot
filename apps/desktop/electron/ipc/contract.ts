@@ -139,6 +139,7 @@ export type {
   RecentProject,
   ProjectListRequest,
   ProjectListEntry,
+  ProjectListFrame,
   ProjectListResult,
   ProjectChangedEvent,
   ProjectOpenResult,

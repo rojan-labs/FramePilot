@@ -4834,6 +4834,21 @@ workspace typecheck/lint clean, dist rebuilt.
   the first 64 KiB of each file on the returned page only. `useHomeProjects` falls back to the
   recents list when the preload lacks `listProjects`. Guide: `docs/guides/home-screen.md`.
   ```
+- [x] Home screen redesign: a resume card, then project posters at each project's own frame
+  shape, grouped This week / This month / Earlier (discovered, 2026-10-04, maintainer request;
+  second pass the same day: whole-card hover, blurred pillarbox fill, global actions in the
+  header, coarse date groups instead of a 2×2 lead tile)
+  ```
+  — the list entry gains `frame` (fps + resolution) and `posterPath`, both from the same 64 KiB
+  head; posters are 480 px JPEGs made by the OS thumbnailer (`home-poster.ts`) and cached under
+  `.framepilot-derived/home-posters` (`project-list-io.ts`), the listing's only write. Renderer:
+  last-opened project leads as a double tile, Enter resumes it, ⌘N/⌘O, `/` search over every
+  page, arrow-key grid navigation, Show in Finder, skeleton/first-run/no-match states, page size
+  12. Dead `.home-*`/`.launch-open-error` rules removed from `styles.css`. Evidence: desktop
+  `electron/projects/` 157/157, web-editor home + App tests 57/57; real-file thumbnailer run
+  (7.3 MB PNG → 24 KB in ~220 ms); screenshots at 320–1920 px, both themes, every state.
+  Guide: `docs/guides/home-screen.md`.
+  ```
 - [x] Auto-update channel scaffold
   ```
   — `electron/updater/channel.ts` (channel resolution + provider seam; no updater

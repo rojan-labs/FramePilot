@@ -13,12 +13,14 @@
  * Cost: every request reads the root's top level and stats each project file (needed to sort
  * by last change), but it reads file contents only for the entries on the returned page, and
  * then only the first {@link NAME_PROBE_BYTES} of each. Project files run to several MB (and a
- * history-heavy one far larger), so parsing them to draw a list is never an option.
+ * history-heavy one far larger), so parsing them to draw a list is never an option. The same
+ * head gives the tile its frame (size + fps) and the thumbnail its poster is made from.
  */
 import path from 'node:path';
 import { createLogger } from '@framepilot/shared-types';
 import type {
   ProjectListEntry,
+  ProjectListFrame,
   ProjectListRequest,
   ProjectListResult,
   RecentProject,
@@ -70,6 +72,12 @@ export interface ProjectListIO {
   statProjectFile(candidate: string): Promise<ProjectFileInfo | null>;
   /** Up to `maxBytes` from the start of a file inside the root, decoded as UTF-8. */
   readHead(filePath: string, maxBytes: number): Promise<string>;
+  /**
+   * A small poster made from `sourcePath` (a thumbnail path as the project file stores it,
+   * relative to the root or absolute inside it): the poster's absolute path, or `null` when
+   * none can be made. Optional: without it the list simply carries no posters.
+   */
+  posterFor?(sourcePath: string): Promise<string | null>;
 }
 
 /** The full list and how many projects it holds. */
@@ -80,7 +88,7 @@ export interface ProjectListPage {
 
 /** A listed project before its page is chosen; a folder entry's name is not read yet. */
 type ListedProject =
-  | { readonly kind: 'recent'; readonly entry: ProjectListEntry }
+  | { readonly kind: 'recent'; readonly entry: ProjectListEntry; readonly file: ProjectFileInfo }
   | { readonly kind: 'folder'; readonly file: ProjectFileInfo };
 
 const errorText = (error: unknown): string =>
@@ -148,59 +156,133 @@ function decodeJsonString(literal: string): string | null {
 }
 
 /**
- * The top-level `name` string from the START of a project file, which is usually not valid
- * JSON on its own (it is cut off at {@link NAME_PROBE_BYTES}).
+ * Where the value of the top-level `key` starts in the START of a project file, which is
+ * usually not valid JSON on its own (it is cut off at {@link NAME_PROBE_BYTES}).
  *
- * Scans rather than parses: tracks string state and nesting depth so a `name` key inside an
- * asset or clip is never mistaken for the project's own. Returns `null` when the head is not
- * a JSON object, the key is absent or cut off, or its value is not a non-empty string.
+ * Scans rather than parses: tracks string state and nesting depth so a `name` or `fps` key
+ * inside an asset or clip is never mistaken for the project's own. Returns -1 when the head
+ * is not a JSON object or the key is absent or cut off.
  */
-export function readTopLevelName(head: string): string | null {
+function topLevelValueStart(head: string, key: string): number {
   const start = skipWhitespace(head, 0);
-  if (head[start] !== '{') return null;
+  if (head[start] !== '{') return -1;
   let depth = 0;
   for (let index = start; index < head.length; index += 1) {
     const ch = head[index];
     if (ch === '{' || ch === '[') depth += 1;
     else if (ch === '}' || ch === ']') {
       depth -= 1;
-      if (depth <= 0) return null;
+      if (depth <= 0) return -1;
     } else if (ch === '"') {
       const end = closingQuote(head, index);
-      if (end === -1) return null;
+      if (end === -1) return -1;
       const colon = skipWhitespace(head, end + 1);
       // A depth-1 string followed by `:` is a top-level key; values are followed by `,`/`}`.
       if (
         depth === 1 &&
         head[colon] === ':' &&
-        decodeJsonString(head.slice(index, end + 1)) === 'name'
+        decodeJsonString(head.slice(index, end + 1)) === key
       ) {
         const valueStart = skipWhitespace(head, colon + 1);
-        if (head[valueStart] !== '"') return null;
-        const valueEnd = closingQuote(head, valueStart);
-        if (valueEnd === -1) return null;
-        const name = decodeJsonString(head.slice(valueStart, valueEnd + 1))?.trim();
-        return name ? name : null;
+        return valueStart < head.length ? valueStart : -1;
       }
       index = end;
     }
   }
-  return null;
+  return -1;
 }
 
-/** A project's display name from its file head; the file name when that fails. Never throws. */
-async function readDisplayName(io: ProjectListIO, filePath: string): Promise<string> {
+/**
+ * The top-level `name` string from the head of a project file, or `null` when it is absent,
+ * cut off, or not a non-empty string.
+ */
+export function readTopLevelName(head: string): string | null {
+  const valueStart = topLevelValueStart(head, 'name');
+  if (valueStart === -1 || head[valueStart] !== '"') return null;
+  const valueEnd = closingQuote(head, valueStart);
+  if (valueEnd === -1) return null;
+  const name = decodeJsonString(head.slice(valueStart, valueEnd + 1))?.trim();
+  return name ? name : null;
+}
+
+const NUMBER_LITERAL = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/;
+
+const isPositive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/**
+ * The project's frame (top-level `resolution` and `fps`) from the head of its file. The
+ * writer puts both before `assets`, within the first couple of hundred bytes. `null` when
+ * either is missing, cut off, or not a positive number.
+ */
+export function readTopLevelFrame(head: string): ProjectListFrame | null {
+  const fpsStart = topLevelValueStart(head, 'fps');
+  const resolutionStart = topLevelValueStart(head, 'resolution');
+  if (fpsStart === -1 || resolutionStart === -1 || head[resolutionStart] !== '{') return null;
+  const fpsLiteral = NUMBER_LITERAL.exec(head.slice(fpsStart, fpsStart + 32))?.[0];
+  const fps = fpsLiteral === undefined ? Number.NaN : Number(fpsLiteral);
+  // `resolution` is a flat `{ width, height }`: its first `}` closes it.
+  const resolutionEnd = head.indexOf('}', resolutionStart);
+  if (resolutionEnd === -1) return null;
+  let resolution: unknown;
   try {
-    const name = readTopLevelName(await io.readHead(filePath, NAME_PROBE_BYTES));
-    if (name !== null) return name;
-    log.debug('project name not found in file head; showing the file name', { path: filePath });
-  } catch (error) {
-    log.debug('project name unreadable; showing the file name', {
-      path: filePath,
-      error: errorText(error),
-    });
+    resolution = JSON.parse(head.slice(resolutionStart, resolutionEnd + 1));
+  } catch {
+    return null;
   }
-  return projectFileStem(filePath);
+  const { width, height } = (resolution ?? {}) as { width?: unknown; height?: unknown };
+  if (!isPositive(fps) || !isPositive(width) || !isPositive(height)) return null;
+  return { width, height, fps };
+}
+
+/** The first `"thumbnailPaths": ["…"` entry; the literal is decoded with `JSON.parse`. */
+const FIRST_THUMBNAIL = /"thumbnailPaths"\s*:\s*\[\s*("(?:[^"\\]|\\.)*")/;
+
+/**
+ * The first media thumbnail the head of a project file mentions: the frame the home screen
+ * makes the project's poster from. Assets come right after the project's own settings, so
+ * the first asset's thumbnails are almost always inside the probe.
+ */
+export function readFirstThumbnailPath(head: string): string | null {
+  const literal = FIRST_THUMBNAIL.exec(head)?.[1];
+  if (literal === undefined) return null;
+  const value = decodeJsonString(literal)?.trim();
+  return value ? value : null;
+}
+
+/** What the head of a project file says, for its tile on the home screen. */
+interface ProjectHead {
+  readonly name: string | null;
+  readonly frame: ProjectListFrame | null;
+  readonly posterSource: string | null;
+}
+
+const EMPTY_HEAD: ProjectHead = { name: null, frame: null, posterSource: null };
+
+/** Read and probe a project file's head. Never throws: an unreadable head probes empty. */
+async function readProjectHead(io: ProjectListIO, filePath: string): Promise<ProjectHead> {
+  try {
+    const head = await io.readHead(filePath, NAME_PROBE_BYTES);
+    return {
+      name: readTopLevelName(head),
+      frame: readTopLevelFrame(head),
+      posterSource: readFirstThumbnailPath(head),
+    };
+  } catch (error) {
+    log.debug('project file head unreadable', { path: filePath, error: errorText(error) });
+    return EMPTY_HEAD;
+  }
+}
+
+/** `posterFor`, with a failure costing only the poster. */
+async function posterOrNull(io: ProjectListIO, source: string | null): Promise<string | null> {
+  if (source === null || io.posterFor === undefined) return null;
+  try {
+    return await io.posterFor(source);
+  } catch (error) {
+    log.debug('project poster skipped', { source, error: errorText(error) });
+    return null;
+  }
 }
 
 /** `statProjectFile`, with an unexpected IO failure costing only that one entry. */
@@ -232,6 +314,7 @@ async function listedRecents(
     listed.push({
       kind: 'recent',
       entry: { path: recent.path, name: recent.name, lastActiveAt: recent.openedAt, recent: true },
+      file,
     });
   });
   return listed;
@@ -260,12 +343,26 @@ async function listedFolderFiles(
 }
 
 async function toEntry(io: ProjectListIO, item: ListedProject): Promise<ProjectListEntry> {
-  if (item.kind === 'recent') return item.entry;
+  const head = await readProjectHead(io, item.file.path);
+  const posterPath = await posterOrNull(io, head.posterSource);
+  const picture = {
+    ...(head.frame !== null ? { frame: head.frame } : {}),
+    ...(posterPath !== null ? { posterPath } : {}),
+  };
+  // A recent entry keeps the name and path the recents list gave it: opening it then
+  // behaves exactly as before.
+  if (item.kind === 'recent') return { ...item.entry, ...picture };
+  if (head.name === null) {
+    log.debug('project name not found in file head; showing the file name', {
+      path: item.file.path,
+    });
+  }
   return {
     path: item.file.path,
-    name: await readDisplayName(io, item.file.path),
+    name: head.name ?? projectFileStem(item.file.path),
     lastActiveAt: item.file.modifiedAt,
     recent: false,
+    ...picture,
   };
 }
 

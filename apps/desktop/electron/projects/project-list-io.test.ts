@@ -2,9 +2,9 @@ import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listProjectPage, PROJECT_LIST_MAX_LIMIT } from './project-list.js';
-import { createProjectListIO } from './project-list-io.js';
+import { createProjectListIO, POSTER_CACHE_DIR, POSTER_WIDTH } from './project-list-io.js';
 
 const ALL = { offset: 0, limit: PROJECT_LIST_MAX_LIMIT };
 
@@ -101,5 +101,44 @@ describe('createProjectListIO (real file system)', () => {
     const target = await writeProject(root, 'p.fp.json', 'P', 1);
     const head = await createProjectListIO(root).readHead(target, 10);
     expect(head).toHaveLength(10);
+  });
+});
+
+describe('createProjectListIO posters (real file system)', () => {
+  it('makes a poster once, inside the root, and reuses it', async () => {
+    await mkdir(path.join(root, 'media'));
+    await writeFile(path.join(root, 'media', 'thumb.png'), 'png bytes');
+    const makePoster = vi.fn(async () => Buffer.from('jpeg bytes'));
+    const io = createProjectListIO(root, makePoster);
+
+    const first = await io.posterFor?.('media/thumb.png');
+    const second = await io.posterFor?.('media/thumb.png');
+
+    expect(first).toBeTruthy();
+    expect(first?.startsWith(path.join(root, POSTER_CACHE_DIR))).toBe(true);
+    expect(existsSync(first!)).toBe(true);
+    expect(second).toBe(first);
+    expect(makePoster).toHaveBeenCalledTimes(1);
+    expect(makePoster).toHaveBeenCalledWith(path.join(root, 'media', 'thumb.png'), POSTER_WIDTH);
+  });
+
+  it('never makes a poster from a file outside the root', async () => {
+    await writeFile(path.join(outside, 'secret.png'), 'png bytes');
+    const makePoster = vi.fn(async () => Buffer.from('jpeg bytes'));
+    const io = createProjectListIO(root, makePoster);
+
+    expect(await io.posterFor?.(path.join(outside, 'secret.png'))).toBeNull();
+    expect(await io.posterFor?.('../Elsewhere/secret.png')).toBeNull();
+    expect(makePoster).not.toHaveBeenCalled();
+  });
+
+  it('goes without a poster when the thumbnailer cannot make one', async () => {
+    await writeFile(path.join(root, 'thumb.png'), 'not really a png');
+    const io = createProjectListIO(root, async () => null);
+    expect(await io.posterFor?.('thumb.png')).toBeNull();
+  });
+
+  it('offers no posters without a poster maker', () => {
+    expect(createProjectListIO(root).posterFor).toBeUndefined();
   });
 });

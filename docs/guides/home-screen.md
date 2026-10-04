@@ -1,33 +1,57 @@
 # Home screen
 
-FramePilot's home screen is intentionally a quiet launch surface. It keeps the same design tokens as the editor, so switching between light and dark themes does not introduce a separate splash-screen palette.
+FramePilot's home screen is organised by what people come to it for, in that order. Almost every launch reopens the last project, so that comes first. Starting or opening a project is a global action, so it lives in the header. Finding an older project is the bin below. The screen uses the editor's own design tokens, so the light and dark themes carry over unchanged.
 
 ## Layout
 
-The screen has three stable regions:
+1. **Header:** the FramePilot mark on the left. On the right: **Open…**, **New project** and the appearance toggle. Below 480 px wide, Open shows as an icon. The header lines up with the content column.
+2. **Continue:** a resume card for the last project. It shows the poster, "Opened today at 9:04 PM", the name, the full frame ("9:16 · 1080 × 1920 · 30 fps"), **Continue editing ↩** (the page's one accent button) and **Show in Finder**. Poster and text sit side by side from 760 px, stacked below.
+3. **Projects:** the heading with the project count and search, then every other project as a tile. While browsing, tiles are grouped into **This week**, **This month** and **Earlier** by when each was last worked on: people remember projects by when, and a tile already says "Today" or "Yesterday". The groups are coarse on purpose, because day-sized groups of two or three projects each left a mostly empty row. With only one group there is no heading. The resumed project is left out of the groups (its card is right above), but a search still finds it.
 
-1. A compact header with the FramePilot mark and one appearance toggle.
-2. Two primary project choices: **New Project** and **Open Project**.
-3. A project list beneath a single divider.
+Each project is shown as its poster inside a program monitor at the project's own frame shape. A 9:16 short is pillarboxed, a 2.39:1 project letterboxed, and a 16:9 cut fills the monitor, so projects can be told apart by shape before their names are read. Where the frame does not fill the monitor, the bars are filled with a dimmed, blurred copy of the same poster, as video players do. A vertical project then reads as a picture rather than a black slab, and the sharp frame on top still shows its true shape. The monitor stays dark in the light theme, as a program monitor does.
 
-The launch page itself does not scroll. The project list owns its own bounded vertical scroll area, which keeps the project actions visible even when the user has many projects. The **Load more** control and its "Showing N of M" count sit below that scroll area, so they stay reachable without scrolling the list to its end. Project names and paths truncate with ellipsis rather than widening the window, while the complete path remains available through the row tooltip.
+A tile is one card: hovering lifts the whole thing (monitor, name and facts) onto a surface background, strengthens the monitor's edge and brightens the poster. **Show in Finder** (Windows/Linux: **Show in folder**) appears on the monitor's corner on hover or focus, and always on touch screens. A project without a poster shows its frame size inside the frame. One whose frame is unknown (browser projects, or a file whose head does not carry it) shows a neutral monitor.
+
+The page scrolls under a fixed header. Names truncate with an ellipsis; the full path is the tooltip.
+
+## Keyboard
+
+| Key | Does |
+| --- | --- |
+| Enter (nothing focused) | Open the last project |
+| ⌘N / Ctrl+N | New project |
+| ⌘O / Ctrl+O | Open a project file (desktop) |
+| / or ⌘F | Focus search |
+| ↓ in search, then arrow keys | Move between tiles by the laid-out grid, across groups |
+| Enter on a tile | Open it |
+| Esc in search | Clear it, then leave it |
+
+None of these fire while a dialog (New project, Settings) is open, and Enter only resumes when no control has focus, so it never fires behind a focused button.
+
+## States
+
+- **Loading:** a skeleton of the resume card and a row of tiles, in the final layout, until the first page arrives. The old list flashed "No projects yet" first.
+- **First run:** a monitor holding an empty vertical frame, one line on what to do, and **New project**, **Open…** and **Show projects folder**. The header's project actions are hidden so the page offers one of each.
+- **Searching:** matches every word of the query in any order, ignoring case and accents, and shows the results as one ungrouped grid. It loads the remaining pages so the whole folder is searched, not just what was shown. With no match: "No projects match “…”" and **Clear search**.
+- **Open failed:** a persistent alert above the bin that says why, dismissed explicitly (it is the answer to a click, so it must not vanish on its own).
+- **More:** the first 12 projects load with the screen; **Show N more** appends the next 12. Twelve divides into two, three, four and six columns, so a full page never leaves a ragged row.
 
 ## Theme behavior
 
-The appearance control is a single icon. It resolves the current effective theme, including the `system` preference, and switches directly between light and dark. The choice uses the same persisted editor setting as the application top bar, so the home screen and editor always share one theme preference.
+The appearance control resolves the effective theme, including the `system` preference, and switches directly between light and dark. It uses the same persisted setting as the editor's top bar.
 
 ## Project list behavior
 
-On desktop the list, headed **Projects**, holds every project in the FramePilot Projects folder (`FRAMEPILOT_PROJECTS_ROOT`, by default `~/Documents/FramePilot Projects`), not only the recently opened ones. That includes projects copied into the folder and projects that were never opened on this machine.
+On desktop the bin holds every project in the FramePilot Projects folder (`FRAMEPILOT_PROJECTS_ROOT`, by default `~/Documents/FramePilot Projects`), not only the recently opened ones.
 
-- **Order:** recently opened projects first, in the order the recents list keeps them, then every other project by when its file last changed, newest first. The date beside an entry is when it was last opened (recents) or last changed (the rest); hovering the date says which.
-- **Paging:** the first 10 load with the screen. **Load more** appends the next 10 and disappears once every project is shown.
-- **What counts as a project:** `*.fp.json` files at the top level of the folder. Pre-migration backups (`<project>.v<N>.backup.fp.json`), hidden files such as `.framepilot-active.json`, subfolders (`media/`, `exports/`, `.framepilot-derived/`) and symlinks that lead outside the folder are left out. A recently opened project whose file is gone, or that lies outside the folder, is left out too: opening from the home screen is sandboxed to the folder, so such an entry could not be opened from here anyway.
-- **Names:** a recent project shows the name stored with the recents entry. For any other project, main reads only the first 64 KiB of the file, and only for the entries on the page being returned, and takes the top-level `name`. If that fails, the entry shows its file name without `.fp.json`. Project files run to several MB, so the list never parses a whole project.
-- **Opening** an entry works exactly as opening a recent project did: it goes through the same sandboxed open.
+- **Order:** recently opened projects first, in recents order, then every other project by when its file last changed, newest first. The date is when it was last opened (recents) or last changed (the rest); hovering it says which.
+- **What counts as a project:** `*.fp.json` files at the top level of the folder. Pre-migration backups (`<project>.v<N>.backup.fp.json`), hidden files, subfolders (`media/`, `exports/`, `.framepilot-derived/`) and symlinks leading outside the folder are left out. So is a recent project whose file is gone or lies outside the folder, since opening from here is sandboxed to the folder.
+- **What main reads:** only the first 64 KiB of each file, and only for the entries on the page being returned. From that head it takes the top-level `name` (recents keep the name stored with the recents entry), the top-level `fps` and `resolution` (the writer puts both in the first couple of hundred bytes), and the first asset thumbnail path. A project file runs to several MB, so the list never parses a whole one.
+- **Posters:** asset thumbnails are full-resolution frames, often several MB of PNG, far too heavy for a grid. Main makes a small JPEG (at most 480 px on the long side, typically 25–85 KB) with the OS thumbnailer: Quick Look on macOS and the Windows Shell, both asynchronous and decoding at the size asked. On Linux it decodes the frame instead. The JPEG is cached at `.framepilot-derived/home-posters/<key>.jpg` inside the projects folder, where the `fp-media://` protocol already serves media. The key covers the source's path, size and modification time, so a re-derived thumbnail gets a fresh poster. A listing waits at most 1.5 s for a poster still being made; past that the entry is listed without one, and the poster appears from the next listing on. This cache is the listing's only write.
+- **Opening** a tile goes through the same sandboxed open as a recent project.
 
-The renderer asks main for one page at a time over the read-only `framepilot:project:list` channel (`listProjects({ offset, limit })` on the bridge). Main validates the request, since the renderer is untrusted: `offset` must be a whole number of 0 or more and `limit` one of 1 or more, capped at 50. A missing or unreadable folder lists nothing rather than failing, and main never creates the folder to list it. The listing lives in `apps/desktop/electron/projects/project-list.ts` (logic) and `project-list-io.ts` (sandboxed file access).
+The renderer asks main for one page at a time over the `framepilot:project:list` channel (`listProjects({ offset, limit })` on the bridge). Main validates the request, since the renderer is untrusted: `offset` must be a whole number of 0 or more and `limit` one of 1 or more, capped at 50. A missing or unreadable folder lists nothing rather than failing, and main never creates the folder to list it. The listing lives in `apps/desktop/electron/projects/project-list.ts` (logic and head probing), `project-list-io.ts` (sandboxed file access and the poster cache) and `home-poster.ts` (the Electron thumbnailer). The renderer side is `HomeScreen.tsx`, `useHomeProjects.ts` and the pure formatting in `homeProjectFormat.ts`.
 
 A desktop app whose preload does not have `listProjects` yet (a development build not restarted since the change), or whose listing fails, falls back to the recently opened list under the heading **Recent projects**, bounded to 100 entries, so the screen is never blank.
 
-In browser mode, **Open Project** remains disabled because filesystem project selection is a desktop capability. Creating projects and opening browser recents continue to work normally.
+In browser mode, **Open…** stays disabled with a tooltip saying why: choosing a project file is a desktop capability. Browser projects have no posters or frames, so their tiles show the neutral monitor.
