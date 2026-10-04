@@ -98,12 +98,33 @@ describe('mask validator rules', () => {
       { id: 'a1', path: 'a.png', kind: 'image', media: { width: 1920, height: 1080 } },
       ...measured.slice(1),
     ];
-    const onStill = validate(timeline(), [{ type: 'add_mask', clipId: 'c1', mask: matte('bg') }], {
-      assets: photo,
-    });
-    expect(onStill.valid).toBe(false);
-    expect(onStill.issues.map((issue) => issue.message)).toContain(
-      "Background removal on clip 'c1' needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.",
+    // A photo's background removal is its one frame, held for the whole clip.
+    expect(
+      validate(timeline(), [{ type: 'add_mask', clipId: 'c1', mask: matte('bg') }], {
+        assets: photo,
+      }).valid,
+    ).toBe(true);
+    // A tracked mask follows motion a photo does not have.
+    const tracked = validate(
+      timeline(),
+      [
+        {
+          type: 'add_mask',
+          clipId: 'c1',
+          mask: rect('t', {
+            tracking: {
+              artifact: { key: SHA, sha256: SHA },
+              method: 'position',
+              referenceSourceTime: 3,
+            },
+          }),
+        },
+      ],
+      { assets: photo },
+    );
+    expect(tracked.valid).toBe(false);
+    expect(tracked.issues.map((issue) => issue.message)).toContain(
+      "Tracked mask 't' on clip 'c1' needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.",
     );
     // A shape drawn on a photo is what a still takes.
     expect(
@@ -329,6 +350,17 @@ describe('mask validator rules', () => {
     ]);
     expect(codes(slipped)).toEqual(['error:matte_out_of_coverage']);
     expect(slipped.issues[0]!.message).toMatch(/Update the background removal/);
+    // A photo's matte is its one frame: every source moment of the clip is covered.
+    const photo: Asset[] = [
+      { id: 'a1', path: 'a.png', kind: 'image', media: { width: 1920, height: 1080 } },
+      ...measured.slice(1),
+    ];
+    for (const op of [
+      { type: 'set_clip_source_range', clipId: 'c1', sourceStart: 3, sourceEnd: 7 },
+      { type: 'set_clip_source_range', clipId: 'c1', sourceStart: 0, sourceEnd: 4 },
+    ]) {
+      expect(validate(base, [op], { assets: photo }).valid).toBe(true);
+    }
     const wrongSize = validate(timeline(), [
       { type: 'add_mask', clipId: 'c1', mask: matte('s', { width: 1280, height: 720 }) },
     ]);

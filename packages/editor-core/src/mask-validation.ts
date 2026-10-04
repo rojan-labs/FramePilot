@@ -56,7 +56,8 @@ export const RETIRED_MASK_EFFECT_TYPE = 'mask';
 export interface MaskValidationContext {
   /**
    * Measured media, by asset id. Absent ⇒ size rules are skipped (no evidence either way). Its
-   * `kind`, when given, says a clip shows a still, which takes no mask measured on video.
+   * `kind`, when given, says a clip shows a still: it takes no tracked mask, and its background
+   * removal is one frame that holds for the whole clip.
    */
   readonly assets?: ReadonlyMap<
     string,
@@ -501,20 +502,21 @@ export const GEOMETRIC_MASK_KINDS: ReadonlySet<string> = new Set([
 
 /**
  * The masks a still or a title cannot take (plan/elements EL2b), refused when an edit makes one
- * with the sentence the export refuses it with: a background removal and a tracked mask are
- * measured on video, and a shape drawn on a title's own picture has nothing fixed to be
- * measured against (on the frame, it does).
+ * with the sentence the export refuses it with. A tracked mask follows motion, which a still
+ * does not have; a title has no picture of its own for a background removal to cut; and a
+ * shape drawn on a title's own picture has nothing fixed to be measured against (on the frame,
+ * it does). A still's background removal is one frame, made from the photo itself.
  */
 function graphicIssues(owner: Owner, context: MaskValidationContext, index: number): Issue[] {
   const clip = owner.clip;
   if (!clip) return [];
   const title = syntheticClipKind(clip.assetId) === 'text';
-  const still = !title && context.assets?.get(clip.assetId)?.kind === 'image';
+  const still = !title && isStillClip(clip, context);
   if (!title && !still) return [];
   const issues: Issue[] = [];
   for (const mask of owner.masks) {
     if (!mask.enabled) continue;
-    if (mask.kind === 'matte' || mask.tracking !== undefined) {
+    if ((title && mask.kind === 'matte') || mask.tracking !== undefined) {
       const what = mask.kind === 'matte' ? 'Background removal' : `Tracked mask '${mask.id}'`;
       const remedy = title
         ? 'Remove that mask.'
@@ -589,12 +591,18 @@ export function retiredMaskEffectIssues(op: Operation, index: number): Issue[] {
   ];
 }
 
+/** Whether a clip shows a still image, as far as the context's assets say. */
+function isStillClip(clip: Clip, context: MaskValidationContext): boolean {
+  return context.assets?.get(clip.assetId)?.kind === 'image';
+}
+
 /**
  * Enabled mattes must cover the whole source range their clip plays (±½ frame).
  *
  * Run after any operation that can move a clip's source range (trim, slip, split, speed), on
  * the tracks it touched: a trim that extends past the matte's coverage would otherwise export
- * un-matted frames with no warning.
+ * un-matted frames with no warning. A still is exempt: its matte is the photo's one frame, so
+ * every moment of the clip is covered however it is trimmed or split.
  */
 export function matteCoverageIssues(
   tracks: readonly Track[],
@@ -606,6 +614,7 @@ export function matteCoverageIssues(
   const issues: Issue[] = [];
   for (const track of tracks) {
     for (const clip of track.clips) {
+      if (isStillClip(clip, context)) continue;
       for (const mask of masksOf(clip)) {
         if (mask.kind !== 'matte' || !mask.enabled) continue;
         const { sourceStart, sourceEnd } = mask.artifact.coverage;
