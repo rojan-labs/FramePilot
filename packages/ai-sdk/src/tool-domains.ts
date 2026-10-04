@@ -73,7 +73,7 @@ export const DOMAIN_SUMMARY: Readonly<Record<Exclude<ToolDomain, 'core'>, string
   // calls, so three shipped tools were unreachable in practice — the summary is the whole
   // discovery surface, and "match shots to each other" is not what that request sounds like.
   color:
-    'grade the picture — the colour and look pass of a professional edit: match shots to each other, even out exposure, apply a cinematic look, grade directly, blur a whole clip (a blurred-fill background) (measure_color, always available, reads what is on screen first)',
+    'grade the picture — the colour and look pass of a professional edit: match shots to each other, even out exposure, apply a cinematic look, grade directly, blur a whole clip (a blurred-fill background)',
   // `set_clip_crop` lives here; a summary without "crop" or "reframe" left the one static
   // reframing tool undiscoverable to a request that asked for exactly that.
   motion:
@@ -97,7 +97,11 @@ export const DOMAIN_SUMMARY: Readonly<Record<Exclude<ToolDomain, 'core'>, string
   masking:
     'masks and cut-outs: find a person or object and follow it through the shot, remove backgrounds, isolate or hide people and objects, blur faces or plates, grade or effect only part of the picture, put text behind a subject, split screens and track mattes, cut-out edges',
   media: 'import media into the project and organise the bin',
-  professional: 'resolver-gated professional editing intent (rolls, slips, slides, inserts)',
+  // Named for what an editor asks for. It read "resolver-gated professional editing intent
+  // (rolls, slips, slides, inserts)": implementation vocabulary, and no mention of the two
+  // moves a dialogue edit wants most — the J-cut and the L-cut live here and nowhere else.
+  professional:
+    "trim-level moves on the editor's selection: J-cuts and L-cuts (sound leading or trailing the picture), rolls, slips, slides, ripple trims, inserts and overwrites, switching camera angle",
 };
 
 /**

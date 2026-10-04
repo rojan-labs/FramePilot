@@ -1491,7 +1491,7 @@ function checkTemporalEvidence(options: CritiqueOptions): CriticCheck {
       'Temporal evidence',
       'fail',
       `${failed.length} temporal check(s) failed and ${skipped.length} lack evidence. ` +
-        `${first.requestId}: ${first.issues[0] ?? 'No evidence.'}`,
+        (first.issues[0] ?? 'No evidence.'),
     );
   }
   return check(

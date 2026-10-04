@@ -545,7 +545,9 @@ describe('streamEditorRun route adapters', () => {
       );
       expect(account).toBeDefined();
       const text = account?.type === 'warning' ? account.text : '';
-      expect(text).toContain(`not checked: ${lastRequestId} (`);
+      // Named by place in the programme, never by the request id it was filed under.
+      expect(text).toMatch(/not checked: frames? \d+/);
+      expect(text).not.toContain(lastRequestId);
       expect(text).toMatch(/moments not checked were not perceptually checked/);
       expect(text).not.toMatch(/could not run/i);
       expect(events.at(-1)).toMatchObject({ type: 'status', status: 'completed' });
@@ -566,7 +568,8 @@ describe('streamEditorRun route adapters', () => {
       expect(finding?.type).toBe('review_finding');
       if (finding?.type !== 'review_finding') return;
       expect(finding.detail).toMatch(/black/i);
-      expect(finding.detail).toContain(`not checked: ${lastRequestId} (`);
+      expect(finding.detail).toMatch(/not checked: frames? \d+/);
+      expect(finding.detail).not.toMatch(/representative_|edit_range_/);
       expect(finding.detail).not.toMatch(/Evidence was not returned/);
     });
   });

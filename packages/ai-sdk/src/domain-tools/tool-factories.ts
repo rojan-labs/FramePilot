@@ -42,8 +42,30 @@ export const jsonSchema = (schema: z.ZodType): ToolParameterSchema => {
   // that URI is pure per-turn token waste (~14 tok × 26 tools ≈ 360 tok/turn) with no
   // effect on behaviour — strip it.
   const { $schema: _dialect, ...rest } = z.toJSONSchema(schema) as ToolParameterSchema;
-  return rest;
+  return withoutSafeIntegerBounds(rest) as ToolParameterSchema;
 };
+
+/**
+ * Drop the bounds Zod stamps on every integer: `"maximum": 9007199254740991`.
+ *
+ * `z.number().int()` means "a safe integer", and the JSON form says so with the largest one
+ * JavaScript has. No model was ever going to send a larger frame count, so the bound tells
+ * it nothing and costs about six tokens per integer argument, on every turn, in every tool
+ * that takes an index, a count or an offset. A bound the tool actually set (`max(200)`)
+ * is not a safe-integer limit and is left alone. Validation is untouched: it runs off the
+ * Zod schema, where the integer check still applies.
+ */
+function withoutSafeIntegerBounds(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutSafeIntegerBounds);
+  if (node === null || typeof node !== 'object') return node;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'maximum' && value === Number.MAX_SAFE_INTEGER) continue;
+    if (key === 'minimum' && value === Number.MIN_SAFE_INTEGER) continue;
+    out[key] = withoutSafeIntegerBounds(value);
+  }
+  return out;
+}
 
 export interface ToolBase {
   readonly name: string;

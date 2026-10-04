@@ -453,7 +453,14 @@ export function clampWhiteBalanceForSkin(
   };
 }
 
-function addMatchDeltaToPrimaryGrade(
+/**
+ * A measured difference added onto the clip's primary grade, per axis, held in range.
+ *
+ * Exported for the solved colour tools (`domain-tools/solved-color.ts`), which face the same
+ * question when a shot was measured as it renders: the difference is what is still missing
+ * on top of the grade already there.
+ */
+export function addMatchDeltaToPrimaryGrade(
   project: Project,
   clipId: string,
   delta: ProfessionalColorAdjustments,

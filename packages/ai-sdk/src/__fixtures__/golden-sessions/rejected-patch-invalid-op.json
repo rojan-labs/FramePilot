@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 14935,
+      "usedTokens": 12815,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -200,14 +200,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 5,
+            "tokenEstimate": 4,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 14935,
+          "estimatedInputTokensBeforeSend": 12815,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176873,
+          "estimatedRemainingCapacity": 178993,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -263,7 +263,7 @@
       "type": "tool_call",
       "toolName": "trim_clip",
       "status": "running",
-      "title": "Trimming does_not_exist",
+      "title": "Trimming does not exist",
       "argsSummary": "clipId: \"does_not_exist\", start: 0, end: 2"
     },
     {
@@ -275,7 +275,7 @@
       "toolName": "trim_clip",
       "status": "failed",
       "runtimeMs": 0,
-      "title": "Trimming does_not_exist",
+      "title": "Trimming does not exist",
       "argsSummary": "clipId: \"does_not_exist\", start: 0, end: 2"
     },
     {
@@ -412,7 +412,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 15069,
+      "usedTokens": 12949,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -424,7 +424,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -466,7 +466,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -480,7 +480,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -494,14 +494,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 45,
+            "tokenEstimate": 44,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -509,9 +509,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 15069,
+          "estimatedInputTokensBeforeSend": 12949,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176739,
+          "estimatedRemainingCapacity": 178859,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -675,7 +675,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "warning",
-      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Rejected \"trim_clip\" — op 1 of 1 (trim_clip, 0s–2s): Clip not found: does_not_exist. Clips on the timeline: clip_a (video_1 0–6s), clip_b (video_1 6–10s).). Try rephrasing the request."
+      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Trimming does not exist: Clip not found: does not exist.). Try rephrasing the request."
     },
     {
       "id": "turn_golden:run-state",

@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 14934,
+      "usedTokens": 12814,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -200,14 +200,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 5,
+            "tokenEstimate": 4,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 14934,
+          "estimatedInputTokensBeforeSend": 12814,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176874,
+          "estimatedRemainingCapacity": 178994,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -396,7 +396,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 14996,
+      "usedTokens": 12876,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -408,7 +408,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -450,7 +450,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -464,7 +464,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -478,14 +478,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 44,
+            "tokenEstimate": 43,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -493,9 +493,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 14996,
+          "estimatedInputTokensBeforeSend": 12876,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176812,
+          "estimatedRemainingCapacity": 178932,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

@@ -961,11 +961,12 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_subject',
       description:
-        'Measure where the cut-out subject of ONE clip (background removed) sits on the frame ' +
-        'over start–end: its box, the top of the head, the shoulder line, and how much of the ' +
-        "frame's width it covers in each tenth of the height. Give the text and style you " +
-        'plan for put_text_behind_subject and it returns the xPercent/yPercent where the text ' +
-        'reads as behind them, the size that fits the frame, or why nothing works. Also use it to keep ' +
+        'Measure where the cut-out subject of one clip (background removed) sits on ' +
+        'the frame over start–end: its box, the top of the head, the shoulder line, ' +
+        'and how much of the frame\'s width it covers in each tenth of the height. ' +
+        'Give the text and style you plan for put_text_behind_subject and it ' +
+        'returns the xPercent and yPercent where the text reads as behind them and ' +
+        'the size that fits the frame, or why nothing works. Also use it to keep ' +
         'captions and text overlays off the face. Measures; never edits.',
       capabilities: ['masking'],
       hostUiOnly: true,

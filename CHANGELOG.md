@@ -8,6 +8,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **The assistant talks like an editor, not like its tools.** Its messages, the "Skipped" card
+  and every notice now name a clip by its file, its words or what it shows, and say what was
+  attempted and why it did not happen. Tool names, internal ids and parameter names no longer
+  appear in anything you read. The Skipped card is still there; it now reads, for example,
+  "Restyling the text on “NEPAL”: it already looks that way, so nothing changed"
+  ([ADR 0200](docs/adr/0200-editor-voice-and-one-agent-contract.md)).
+- **Editing guidance rewritten from professional practice.** The assistant's 23 craft
+  playbooks now carry concrete defaults (pause lengths, caption line limits and reading speed,
+  safe areas, loudness targets, punch-in and b-roll ranges), and there are two new ones:
+  cutting a short from a long recording, and editing screen recordings and product demos.
+- **Lighter prompts.** The instructions and tool list sent with every step are smaller, so
+  runs cost less and leave more room for your footage.
 - **Multi-font text styles (lockups).** A text overlay can now set each of its lines in its own
   font, size, colour and background. Examples:
   - a small spaced-out label over a big headline;
@@ -125,6 +137,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant calls a track what the timeline calls it** — V1, A2, T1 — instead of
+  "Video 1" or "Overlay 2".
+- **Changing a clip's volume no longer removes its fades or ducking** when the assistant sets
+  a level after the mix is built.
+- **A second colour match on a shot now builds on the first** instead of replacing it, so
+  re-matching an already-graded shot moves it closer rather than further away.
 - **Long footage gets indexed.** Importing an interview or event recording of most of an hour
   used to leave it with no shot list and nothing searchable: the measurement step gave up after a
   minute, and the upload to the visual index was cut off after five. Long files are now measured

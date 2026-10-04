@@ -49,7 +49,7 @@ import type {
   UserNode,
   ViewNode,
 } from '@framepilot/ai-sdk';
-import { describeOperation } from '@framepilot/ai-sdk';
+import { describeOperation, editorVoiceFor } from '@framepilot/ai-sdk';
 import { Button } from '@framepilot/ui';
 import { toReviewCard } from '../../editor/ai.js';
 import { mediaSrc } from '../../editor/media.js';
@@ -785,8 +785,38 @@ function ToolImageFigure({ image }: { image: ToolImage }): JSX.Element {
  * on the same rule. With no structured output we fall back to the full (untruncated)
  * summary so the expanded body is never empty.
  */
-function ToolOutput({ result }: { result: ToolResult }): JSX.Element {
-  const output = formatToolOutput(result.result);
+/**
+ * A tool result's text as the editor should read it.
+ *
+ * A result is written for the MODEL: it names the tool, the clip id and the argument at
+ * fault ("Refused "set_text_style": text__T1_600 already has the xPercent…"). The SDK leaves
+ * it that way on purpose — the host's cards parse it and an exported run is debugged from
+ * it — so the place it is PRINTED is where it is put into editing words, with the same
+ * voice the rest of the run speaks in (`@framepilot/ai-sdk` `editor-voice.ts`). Structured
+ * output is data, not prose, and is shown as it is.
+ */
+function useEditorWords(project: Project | undefined): (text: string) => string {
+  const voice = useMemo(() => editorVoiceFor(project), [project]);
+  return useCallback((text: string) => voice.notice(text), [voice]);
+}
+
+/** {@link formatToolOutput}, with plain-text output put into the editor's words. */
+function readableToolOutput(
+  output: unknown,
+  inEditorWords: (text: string) => string,
+): string | undefined {
+  return typeof output === 'string' ? inEditorWords(output) : formatToolOutput(output);
+}
+
+function ToolOutput({
+  result,
+  project,
+}: {
+  result: ToolResult;
+  project?: Project | undefined;
+}): JSX.Element {
+  const inEditorWords = useEditorWords(project);
+  const output = readableToolOutput(result.result, inEditorWords);
   const logs = result.logs && result.logs.length > 0 ? result.logs.join('\n') : undefined;
   const images = result.images ?? [];
   return (
@@ -796,7 +826,7 @@ function ToolOutput({ result }: { result: ToolResult }): JSX.Element {
       ) : output !== undefined ? (
         <ToolOutputBlock text={output} />
       ) : result.summary ? (
-        <p className="ai-tool-output-summary">{result.summary}</p>
+        <p className="ai-tool-output-summary">{inEditorWords(result.summary)}</p>
       ) : (
         <p className="ai-tool-empty">Nothing to report for this step.</p>
       )}
@@ -811,14 +841,17 @@ function ToolDetailsModal({
   title,
   onClose,
   onReveal,
+  project,
 }: {
   node: ToolNode;
   title: string;
   onClose: () => void;
   onReveal?: RevealHandler;
+  project?: Project | undefined;
 }): JSX.Element {
   const result = node.result;
-  const outputText = result ? formatToolOutput(result.result) : undefined;
+  const inEditorWords = useEditorWords(project);
+  const outputText = result ? readableToolOutput(result.result, inEditorWords) : undefined;
   // Close on Escape, matching the app's other dialogs.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -864,7 +897,7 @@ function ToolDetailsModal({
               {result.summary && (
                 <>
                   <dt>What happened</dt>
-                  <dd>{result.summary}</dd>
+                  <dd>{inEditorWords(result.summary)}</dd>
                 </>
               )}
               {result.images && result.images.length > 0 && (
@@ -1295,7 +1328,7 @@ function ToolCard({
             of the one-line summary. Rendered only while open so a long run doesn't keep
             dozens of large payloads mounted. Hidden while a question is pending: the prompt
             below is the only thing worth reading then. */}
-        {expanded && result && !isAsk && <ToolOutput result={result} />}
+        {expanded && result && !isAsk && <ToolOutput result={result} project={project} />}
         {missingPackProposal !== null && <PackInstallInlineCard proposal={missingPackProposal} />}
         {maskReview !== null && <MaskReviewCard summary={maskReview} />}
         {targetChoice !== null && (
@@ -1325,6 +1358,7 @@ function ToolCard({
         <ToolDetailsModal
           node={node}
           title={title}
+          project={project}
           onClose={() => setDetailsOpen(false)}
           {...(onReveal ? { onReveal } : {})}
         />

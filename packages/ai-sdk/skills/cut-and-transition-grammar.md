@@ -1,122 +1,48 @@
 ---
 name: cut-and-transition-grammar
-description: Cut and transition reference — motivated cut points in frames, J/L cuts, cutaway edges, a restrained transition vocabulary, putting the transition an editor named on the cut they named, and verifying what was committed.
-tools: [get_timeline, list_edit_boundaries, get_mapped_transcript, map_time, discover_transitions, add_transition, add_transitions, split_clip, trim_clip, professional_edit, verify_transitions]
+description: Cuts and transitions — where a cut goes and why, hiding a jump cut, J and L cuts, moving a cut by frames, the edges of a cutaway, which transition a change of time, place or topic earns and for how long, putting a named transition on the cut the editor named, and checking what landed.
+tools: [get_timeline, list_edit_boundaries, get_mapped_transcript, map_time, get_frame, split_clip, trim_clip, punch_in, professional_edit, discover_transitions, add_transition, add_transitions, verify_transitions]
 ---
 
 # Cut and transition grammar
 
-**Named transitions go where they were named.** When the request assigns a transition to a cut
-("a whip pan out of the opener", "a light leak into act two", "a luma fade between the two skies"), that
-cut gets it and every other cut stays as the request says (usually hard). The grammar below
-decides the cuts the request leaves to you, and the length and direction a name leaves open.
+Where a cut goes, what hides it, and when a join earns a transition instead of a straight cut. Removing pauses and filler is `silence-and-filler-cutting`; cutting to music is `beat-synced-editing`; choosing the shot that covers a join is `broll-and-layering`. These are defaults for what the request leaves open; what the editor specifies wins.
 
-## Purpose
+## Decide
 
-Use cuts as visual syntax and transitions as rare punctuation with a clear narrative meaning.
+- **A named transition goes where it was named.** When the request gives a cut its transition ("a whip pan out of the opener"), that cut gets it and the rest stay as the request says, usually hard.
+- **Cut on movement.** Cut in the first third of an action, with the incoming shot already moving on its first frame: motion after the cut is what hides it. Repeating about 125 ms of the action (3 frames at 24 fps, 4 at 30) reads smoother than a frame-exact match. Unsure of the frame, leave the shot a few frames long; an early cut clips the moment.
+- **Sound and words.** Keep audio continuous across a picture cut: unbroken sound is a large part of why a cut goes unnoticed. Cut speech between words, at the end of a clause or sentence; a cut inside a word severs a consonant no audio work puts back.
+- **Two shots of one subject back to back** need about 30° of angle or 20% of size between them, or the join reads as a jump. On one camera, punch the incoming clip in (115–130% is a common working range: less reads as a mistake, more softens the picture) or cover the join with a cutaway. A bare jump passes in a casual talking head; hide it in interviews, brand work and emotional lines, or when several fall within a few seconds.
+- **Minimum hold.** In dialogue, a shot on screen under about 1.25 s reads as a flash; do not cut to one.
+- **Match what the eye is on.** Keep the point of interest in the same part of the frame across a cut, avoid opposite camera movement, and keep brightness and colour close, so the viewer re-finds the subject at once.
+- **Split edits** make conversation flow. Common ranges: the next voice leads its picture by 4–12 frames (J); the outgoing voice runs 0.5–1 s over the listener (L); 1–2 s bridges a scene. Past 2–3 s the mismatch shows.
+- **A transition marks a change of time, place or topic.** Inside one topic the straight cut is right: a dissolve between two sentences of one thought announces a change that did not happen. Starting points: dissolve 1–2 s for time or place, between shots held long enough to read and similar in brightness; 6–12 frames to soften a jump; a fade or dip to black to close a chapter; a whip pan about 24 frames, the way the camera already moves. Zooms, glitches and spins suit short-form and travel styles. Where the choice is yours, keep one family per piece.
 
-## When to use
+## Do
 
-Scene seams, chapter changes, montage accents, or a cut that feels visually harsh.
+- **Edit points are frames.** `list_edit_boundaries` gives every real cut its `frame`, clip ids and `maxTransitionFrames`. `get_mapped_transcript` gives each word `startFrame`/`endFrame` and the same instants as `startSeconds`/`endSeconds`: pass those to the cut tools, not the raw `start`/`end`, which snap to the nearest frame and can round across the word edge.
+- **A turn inside one continuous clip is not a cut.** `split_clip` there first, or a transition has nothing to sit on.
+- **Measured cuts** carry `delta` (signed to minus from; `null` is not measured, never "no difference") and `flags`: `"jump_cut"`, `"exposure_jump"`, `"wb_jump"`, `"size_jump"`, `"black_in"`, `"soft_in"`.
+- **Move a cut** with `professional_edit`, `command: "roll"` and signed `frames` (positive is later): the cut moves and nothing after it does. It acts on the cut at the editor's playhead or selection in the desktop app and is refused without one, on retimed clips, or when the growing clip has no spare source. Otherwise make two `trim_clip` calls to the same frame, the shrinking clip first. `slip` and `slide` take `frames` too, on the editor's selected clip.
+- **J and L cuts** are `command: "j_cut"` / `"l_cut"` with a positive `frames`; only the sound cut moves. They need picture and sound as separate clips of one source, on a video and an audio track, cut on the same frame; a clip carrying its own sound is refused. A cutaway over continuous A-roll does the same job, the voice running on under new picture.
+- **Hide a jump:** `punch_in` with `fromScale` equal to `toScale` holds the incoming clip at that size.
+- **Transitions left to you:** `add_transitions` with `reason: "auto"` softens measured jump cuts, treats a change of setting, and names every cut it left hard; those are decisions, so do not fill them in. Or give each cut a `reason`: `"continuity"` (a hard cut, so `add_transition` refuses it), `"time_jump"`, `"location_change"`, `"energy"`, `"montage"`, `"soften"`, `"reveal"` (first cut only). The tool picks kind and length from the two shots and the track's pace: scene changes 0.4–1.2 s, energy 0.15–0.4 s, soften 0.3–0.5 s.
+- **Transitions the editor named:** `add_transitions` with `cuts: [{ fromClipId, toClipId, kind, durationSeconds? }]`, in one call. `kind` is a catalog id from `discover_transitions` (search by feel or direction); an unknown id is refused. An editor's words map to `whip-pan-left`/`-right`/`-up`/`-down`, `punch-zoom`, `flash`, `light-leak`, `film-burn`, `luma-fade`; `glitch` and `kaleidoscope` are statements, once per piece at most.
+- **Length.** A cut carries at most half its shorter clip. A longer request is shortened to fit, except `add_transition` given both `kind` and `durationSeconds`, which is refused with the maximum. Re-adding replaces what is there; `kind: "cut"` with a small `durationSeconds` puts the straight cut back.
+- **What renders.** The ramp plays over the incoming clip's first frames (no alignment argument; straddling the cut is set in the Inspector) while the outgoing video runs on underneath from its spare source. With `outgoingHandle` shorter than the transition its last frame freezes there: shorten the transition or end that clip earlier. A photo on either side has nothing running underneath, so the ramp comes up from black.
+- **Cutaway edges.** A talking head under b-roll may have no cut on its own track. `list_edit_boundaries` also lists each insert's `cutaway: "in"`/`"out"`, the clip beneath, and a ceiling of half the insert per end. They stay hard, on the word, unless you pass `includeCutaways: true` with `reason: "soften"` (quick dissolves) or `"energy"`, which treats every insert alike. A cutaway leaves on a dissolve or wipe, because a full-frame shot sliding off the speaker reads as a rewind.
 
-## When not to use
+## Check
 
-Do not add a transition to continuous unsplit footage, hide weak shot choice with effects, or decorate every cut.
+- Every transition result carries `verified: …`; read it. Call `verify_transitions` once later edits have moved cuts: it reports a transition with no cut under it, on the wrong clips, or too long for its cut.
+- Re-read `list_edit_boundaries`: each moved cut is on the frame you named, and the committed duration, often shorter on short shots, is the one you report.
+- No cut sits strictly inside a word's `startFrame`–`endFrame`.
+- `get_frame` on a punched-in clip (no cropped head) and midway through a dissolve (no frozen or black picture underneath).
+- A still shows neither motion nor sound: name the joins the editor should play back.
 
-## Required inputs
+## Avoid
 
-Current eligible boundaries, content tone, motion at both sides, and the relationship the transition should communicate.
-
-## Expected outputs
-
-Mostly straight cuts, a small consistent transition vocabulary, motivated durations, and verification evidence.
-
-## Core philosophy
-
-The cut is the default. A non-cut must communicate time, place, energy, memory, or chapter change.
-
-## Frames, not seconds
-
-Every edit point on this timeline is a frame. `list_edit_boundaries` gives each cut its
-`frame` and its ceiling as `maxTransitionFrames`; `get_mapped_transcript` gives each word a
-`startFrame`/`endFrame`; `map_time` answers in `sequenceFrame`. Say which frame you mean
-and aim at it — a request in raw seconds is snapped to the nearest frame for you, so a
-"cut at 12.3874s" is a cut you did not choose the frame of.
-
-- **Cut on action.** The boundary sits on the frame the movement completes, not near it.
-  Read the boundary's `frame`, decide how many frames early or late it is, and move it with
-  `professional_edit` `roll` and that many `frames` — a roll changes where the cut is
-  without changing how long either shot runs, which is the whole reason to use it instead
-  of two trims.
-- **Cut on the word, not through it.** A word occupies `startFrame` through `endFrame`.
-  Land a cut on a word's `startFrame` (before it) or on the following word's `startFrame`
-  (after it); a cut anywhere strictly inside that span severs the word, and no amount of
-  audio work afterwards puts the consonant back.
-- **Handles, honestly.** `outgoingHandle` and `incomingHandle` are informational HERE.
-  This renderer ramps over the incoming clip's own first frames and borrows nothing from
-  past the cut, so a dissolve never fails for want of footage — what the handles tell you
-  is whether it will blend two shots or fade through black. The real ceiling is
-  `maxTransitionFrames`: half the shorter shot. Check it before you promise a look.
-- **J and L cuts** are `professional_edit` with `command: "j_cut"` (sound arrives before
-  picture) or `"l_cut"` (sound runs on past it) and a positive `frames` magnitude. State
-  the count: "audio leads by 8 frames", not "let the audio run on". They need a live
-  selection and the desktop app; without one the call is refused rather than half-done.
-
-## Cutaways: b-roll over the A-roll
-
-A talking head with b-roll laid over it may have no same-layer cut at all: its edits are
-where each insert enters and leaves over the picture beneath. `list_edit_boundaries` lists
-those as cutaway edges (`cutaway: "in"`/`"out"`, the clip beneath, `maxTransitionSeconds`),
-apart from the cuts. "No cuts" never means there is nowhere to put a transition.
-
-- The default is the hard cut, on the word: an insert over continuous narration cuts in and
-  out with the sentence it illustrates. `add_transitions` leaves cutaways alone unless you
-  pass `includeCutaways: true`.
-- Treat them only with a reason, and the same way for every insert in a piece:
-  `includeCutaways: true` with `reason: "soften"` for quick dissolves in and out, `"energy"`
-  for a punchier entrance. A b-roll exit is always a dissolve or a wipe — a full-frame shot
-  sliding or shrinking back off the speaker reads as a rewind — so a punchy entrance leaves on
-  a short cross-dissolve. (Moving exits are for stickers, shapes and text overlays.)
-- An insert carries at most half its own length at each end; a 2 s insert takes a 0.2–0.3 s
-  ramp, not a second.
-
-## Professional heuristics
-
-- First improve a rough cut point by a few frames or cut on action.
-- Cross-dissolve blends ideas/time; fade closes a chapter; push/slide advances energetic steps; zoom marks a hype accent; blur/wipe signal a deliberate stylized shift.
-- The library is 77 transitions, not seven. Call `discover_transitions` for real ids before naming one — searching by feel ("fast", "cinematic") or by direction ("left") is how you find the one you mean, and a kind this build does not know is refused outright rather than rendering as nothing.
-- Unnamed cuts: pass a `reason` and let the tool choose kind and length from what the shots measure. Named ones: `add_transitions` with `cuts`, each `{fromClipId, toClipId, kind}`, in one call.
-- Translating an editor's words: a whip pan is `whip-pan-left`/`-right`/`-up`/`-down` in the direction the camera already moves; a zoom punch `punch-zoom`; a flash `flash`; a leak or burn `light-leak`/`film-burn`; a luma fade `luma-fade`. `glitch` and `kaleidoscope` are statements — one per piece at most.
-- The transition tools take no alignment: what they commit ramps over the incoming shot's first frames. Straddling the cut is set in the Inspector — say so when it matters.
-- Keep energetic transitions short and section transitions slower; anything over one second is a statement.
-- A cut carries at most half of its shorter shot, so a quick cutaway takes a quick transition — 0.16s across two 0.4s slivers, not the half-second you would use between two long takes. Ask for what the moment wants: too long is shortened to fit, never refused. Read the committed duration back before you describe it, or you will report a half-second dissolve the timeline never had.
-- Where you choose, keep one signature transition family per piece; a request that names several gets several.
-
-## Decision framework
-
-Read real boundaries → name the relationship → test whether a cut expresses it → if not, choose the least conspicuous fitting transition → apply → verify.
-
-## Common mistakes
-
-Using narrative beats as if they were cut boundaries, mixing many transition types nobody asked for, skipping a transition the editor named, repeating one effect mechanically, or claiming visibility from an applied response.
-
-## Verification checklist
-
-- Run `verify_transitions`.
-- Every cut you moved is on the frame you named — re-read `list_edit_boundaries` and
-  compare `frame`, not seconds.
-- No cut lands strictly inside a word's `startFrame`–`endFrame` span.
-- Each cut transition sits on adjacent clips on the same track; each cutaway ramp sits on
-  an insert over other picture.
-- The duration the timeline committed is the one you name to the editor — on short shots it is often shorter than the one you asked for.
-- Duration and energy fit the scene.
-- No effect obscures action or dialogue timing.
-- Preview when visual quality matters.
-
-## Recovery advice
-
-If verification fails, remove or relocate the transition to a listed eligible boundary. If it feels cheap, restore the straight cut and improve timing or shot choice.
-
-## Related skills
-
-`beat-synced-editing`, `story-structure`, `motion-design`, `finishing-and-delivery`.
+- A transition on every cut, or several families nobody asked for.
+- A dissolve inside one continuous thought.
+- An effect covering a weak shot choice: fix the cut point or the shot first.

@@ -208,10 +208,11 @@ export const MOTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_keyframes',
       description:
-        'Animate a clip property (e.g. scale, opacity, x, y) with keyframes; times are ' +
-        "seconds from the clip's start. For a simple zoom, prefer punch_in. scaleX/scaleY " +
-        'stretch or squash one axis (1 = none) — only when asked to stretch or squash; ' +
-        'zooms use scale.',
+        'Animate a clip property (scale, opacity, x, y, rotation and the like) with ' +
+        'keyframes; times are seconds from the clip\'s start, and x/y are project ' +
+        'pixels from the frame centre. For a simple zoom prefer punch_in. ' +
+        'scaleX/scaleY stretch or squash one axis (1 = none) — only when asked to ' +
+        'stretch or squash; zooms use scale.',
     },
     z.object({ clipId: z.string(), keyframes: z.array(keyframeSchema).min(1) }).strict(),
     (a, ctx) => {
@@ -230,14 +231,12 @@ export const MOTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_keyframes',
       description:
-        'Take animation OFF a clip: clear one property entirely, or remove a single ' +
-        'keyframe at a time. Name the clip and the properties — `{property: "scale"}` ' +
-        'clears every scale keyframe, `{property: "scale", time: 2}` removes just the ' +
-        'one two seconds into the clip. This is how a punch-in or a move is undone; ' +
-        'add_keyframes can only ever add more, so without this a clip the editor asked ' +
-        'you to "stop zooming" could not be fixed. Times are seconds from the clip\'s ' +
-        'start, the same clock add_keyframes uses. Removing something that is not ' +
-        'there changes nothing rather than failing.',
+        'Take animation off a clip: clear one property entirely, or remove a single ' +
+        'keyframe. `{property: "scale"}` clears every scale keyframe; `{property: ' +
+        '"scale", time: 2}` removes the one two seconds into the clip (seconds from ' +
+        'the clip\'s start, the clock add_keyframes uses). This is how a punch-in or ' +
+        'a move is undone — add_keyframes can only add. Removing something that is ' +
+        'not there changes nothing.',
     },
     z
       .object({
@@ -263,9 +262,10 @@ export const MOTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'punch_in',
       description:
-        'Add a zoom/punch-in (animated scale) to a clip. Times are clip-relative; ' +
-        'the window defaults to the whole clip. The scales multiply any zoom the clip already ' +
-        'has, so a punch on a reframe_pan clip pushes in on top of the pan and it keeps panning.',
+        'Add a zoom (animated scale) to a clip. Times are seconds from the clip\'s ' +
+        'start; the window defaults to the whole clip. The scales multiply any zoom ' +
+        'the clip already has, so a punch on a reframe_pan clip pushes in on top of ' +
+        'the pan and it keeps panning.',
     },
     z
       .object({
@@ -310,14 +310,15 @@ export const MOTION_TOOLS: readonly ToolSpec[] = [
       // derived from the render compiler's own placement formula — fed two positions.
       name: 'reframe_pan',
       description:
-        'Reframe a clip whose shape differs from the frame (16:9 into 9:16) by where the ' +
-        'frame sits in the SOURCE: from = the window centre as a fraction of the source ' +
-        '(x: 0 left … 1 right, y: 0 top … 1 bottom, default 0.5), to = where it ends, for a ' +
-        'slow eased pan across the shot; omit to to hold on that spot. Choose the positions ' +
-        'by looking at the source first with get_frame { assetId }. Fills the frame at the ' +
-        'smallest zoom that covers it, and replaces the clip crop and any x/y/scale ' +
-        'keyframes, so pan first; a punch_in afterwards zooms in on top of the pan. Times ' +
-        'are clip-relative; the window defaults to the whole clip.',
+        'Reframe a clip whose shape differs from the frame (16:9 into 9:16) by ' +
+        'where the frame sits in the source: from is the window centre as a ' +
+        'fraction of the source (x: 0 left … 1 right, y: 0 top … 1 bottom, default ' +
+        '0.5) and to is where it ends, for a slow eased pan across the shot; leave ' +
+        'to out to hold on that spot. Choose the positions by looking at the source ' +
+        'first (get_frame with assetId). It fills the frame at the smallest zoom ' +
+        'that covers it and replaces the clip\'s crop and any x/y/scale keyframes, ' +
+        'so pan first; a punch_in afterwards zooms in on top of the pan. Times are ' +
+        'seconds from the clip\'s start; the window defaults to the whole clip.',
     },
     z
       .object({

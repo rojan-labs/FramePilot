@@ -209,7 +209,9 @@ describe('Conductor ↔ streamAgent event parity (K1.2)', () => {
       }),
       agentOptions: { maxOpsPerTurn: 1 },
     });
-    expect(events.some((e) => e.type === 'warning' && /per-turn cap/.test(e.text))).toBe(true);
+    expect(
+      events.some((e) => e.type === 'warning' && /Too many changes were proposed/.test(e.text)),
+    ).toBe(true);
   });
 
   it('per-run op cap (the run stops once the cumulative op budget is spent)', async () => {

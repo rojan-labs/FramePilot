@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 14937,
+      "usedTokens": 12817,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -200,14 +200,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 5,
+            "tokenEstimate": 4,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 14937,
+          "estimatedInputTokensBeforeSend": 12817,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 857063,
+          "estimatedRemainingCapacity": 859183,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -245,7 +245,16 @@
       "turnId": "turn_parity",
       "type": "assistant_delta",
       "parentId": "turn_parity:assistant:seg-1",
-      "chunk": "The intro is already tight."
+      "chunk": "The intro is already "
+    },
+    {
+      "id": "turn_parity:delta:4",
+      "conversationId": "conv_parity",
+      "ts": 1000,
+      "turnId": "turn_parity",
+      "type": "assistant_delta",
+      "parentId": "turn_parity:assistant:seg-1",
+      "chunk": "tight."
     },
     {
       "id": "turn_parity:reasoning:1",
@@ -274,7 +283,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -316,7 +325,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -330,7 +339,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -344,14 +353,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 5,
+            "tokenEstimate": 4,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -359,7 +368,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 14937,
+          "estimatedInputTokensBeforeSend": 12817,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871900,
           "calculationSource": "provider_reported",
@@ -478,7 +487,7 @@
       }
     },
     {
-      "id": "turn_parity:status:4",
+      "id": "turn_parity:status:5",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -577,7 +586,7 @@
       }
     },
     {
-      "id": "turn_parity:usage:5",
+      "id": "turn_parity:usage:6",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -590,7 +599,7 @@
       "cacheWriteTokens": 10
     },
     {
-      "id": "turn_parity:status:6",
+      "id": "turn_parity:status:7",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",

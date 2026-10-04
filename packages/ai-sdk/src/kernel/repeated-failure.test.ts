@@ -1147,8 +1147,10 @@ describe('a refused automatic track is remembered, and the run says it was refus
     // ONE, and honestly so: the throw came out of the op builder, so nothing was built to
     // count — one refused call is one thing the run could not do.
     expect(said).toContain("1 proposed change couldn't be applied to the timeline");
-    // The compiler's own verdict, where the next turn and the editor can both read it.
-    expect(said).toContain('unusable_track');
+    // The compiler's verdict, in the editor's words: what was attempted and why it did not
+    // happen. Its code (`unusable_track`) is the model's copy, on the tool result below.
+    expect(said).toContain('Every tracker sample was occluded or below the confidence floor');
+    expect(said).not.toMatch(/unusable_track|track_subject_automatically/);
     expect(said).not.toContain('never made a change');
   });
 
@@ -1194,9 +1196,10 @@ describe('a declared host refusal reaches the run’s durable account of itself'
 
     const said = warnings(events).join('\n');
     expect(said).toContain('No edits were applied');
-    // The REMEDY, in the run's own account of itself — not only in a tool result that ages
-    // out of the context window with the turn that produced it (run `369e8c82`).
-    expect(said).toContain('The first free moment is 10.0s');
+    // The run's account of itself to the EDITOR: the fact that stopped it. The remedy is
+    // the model's, and reaches it through the briefing (asserted below) — not only through
+    // a tool result that ages out of the context window (run `369e8c82`).
+    expect(said).toContain('is already picture on the timeline');
     expect(said).not.toContain('never made a change');
   });
 

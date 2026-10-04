@@ -392,14 +392,14 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_sticker',
       description:
-        'Put a sticker — an emoji-style image such as 🔥, 👍 or 🎉 — over the picture for a ' +
-        'timeline range. elementId comes from search_elements (kind: sticker). start and end ' +
-        'are timeline seconds (end defaults to 3 s after start). xPercent/yPercent place its ' +
-        'centre in percent of the frame (50/50 is the middle); sizePercent is its height in ' +
-        'percent of the frame height (30 by default, less on a tall or 4K frame so it stays ' +
-        'sharp). The app copies the sticker into the project and it lands on a graphics layer ' +
-        'with room, never as footage. Keep it off faces and the caption band — look with ' +
-        'get_frame.',
+        'Put a sticker — an emoji-style image such as 🔥, 👍 or 🎉 — over the picture ' +
+        'for a timeline range. elementId comes from search_elements (kind: ' +
+        'sticker). start and end are timeline seconds (end defaults to 3 s after ' +
+        'start). xPercent/yPercent place its centre in percent of the frame (50/50 ' +
+        'is the middle); sizePercent is its height in percent of the frame height ' +
+        '(30 by default; less on a tall or 4K frame so it stays sharp). It is ' +
+        'copied into the project and lands on an overlay track with room. Keep it ' +
+        'off faces and the caption area — look with get_frame.',
       // The file is copied by the desktop app's main process; the standalone MCP server has no
       // materialiser (plan/elements 06 §5), so it neither advertises nor accepts this.
       hostUiOnly: true,
@@ -425,15 +425,14 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
         'arrow pointing at something, an ellipse, a translucent marker over a line of text, an ' +
         `underline, a numbered badge, a star, an icon. shape is a staple — ${PRESET_LIST} — or ` +
         'an elementId or style from search_elements (stars, bubbles, frames, badges, icons). ' +
-        'label is a badge’s text (up to 8 characters); knobs sets the shape’s own knobs by name. ' +
-        'Boxes take box {x, y, width, height}: the ' +
-        'centre in percent of the frame (50/50 is the middle) and the size in percent of the ' +
-        'frame height, like add_text_layer. Lines and arrows take ends {x1, y1, x2, y2} in ' +
-        'percent of the frame; the arrow head is at x2/y2, so point it AT the target from empty ' +
-        'space. Without a box or ends the preset lands centred. fill/stroke take a colour or ' +
-        'none; strokeWidth is a percent of the frame height. It goes on an overlay lane with room ' +
-        '(a new one if needed) and renders exactly as the preview shows it. Look with get_frame ' +
-        'to place it on what is on screen.',
+        "label is a badge's text (up to 8 characters); knobs sets the shape's own knobs by " +
+        'name. Boxes take box {x, y, width, height}: the centre in percent of the frame ' +
+        '(50/50 is the middle) and the size in percent of the frame height, like ' +
+        'add_text_layer. Lines and arrows take ends {x1, y1, x2, y2} in percent of the ' +
+        'frame; the arrow head is at x2/y2, so point it at the target from empty space. ' +
+        'Without a box or ends the shape lands centred. fill/stroke take a colour or none; ' +
+        'strokeWidth is a percent of the frame height. It goes on an overlay track with ' +
+        'room (a new one if needed). Look with get_frame to place it on what is on screen.',
     },
     z
       .object({
@@ -493,11 +492,11 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_shape_style',
       description:
-        'Restyle or move one shape added with add_shape: fill and stroke colours (or none), ' +
-        'stroke width and style, caps on a line or arrow, corner radius, arrow head size, a ' +
-        'badge’s label and its colour, the shape’s other knobs, and its box or ends (same units ' +
-        'as add_shape). Only what you pass changes. A change that would leave the shape drawing ' +
-        'nothing is refused.',
+        'Restyle or move one shape added with add_shape: fill and stroke colours ' +
+        '(or none), stroke width and style, caps on a line or arrow, corner radius, ' +
+        'arrow head size, a badge\'s label and its colour, the shape\'s other knobs, ' +
+        'and its box or ends (same units as add_shape). Only what you pass changes. ' +
+        'A change that would leave the shape drawing nothing is refused.',
     },
     z
       .object({
@@ -530,14 +529,16 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_element_animation',
       description:
-        'Animate one sticker, shape, text overlay or picture on a graphics layer: how it comes in (in), ' +
-        'how it leaves (out), and a loop while it is on screen (loop). In/out kinds: fade, pop, ' +
-        'slide-left, slide-right, slide-up, slide-down (named by the way it travels), wipe, blur; ' +
-        'seconds defaults to the kind’s own length, at most half the clip. Loop presets: pulse, ' +
-        'float, wiggle, bounce, spin, blink, with period (seconds per cycle) and amount (pulse: ' +
-        'share of its size; float and bounce: share of the frame height; wiggle: degrees; spin: ' +
-        'degrees per cycle; blink: share dimmed). null removes an in, out or loop; what you leave ' +
-        'out stays. Use restraint: animate the element that should catch the eye, not every one.',
+        'Animate one sticker, shape, text overlay or picture laid over the edit: ' +
+        'how it comes in (in), how it leaves (out), and a loop while it is on ' +
+        'screen (loop). In/out kinds: fade, pop, slide-left, slide-right, slide-up, ' +
+        'slide-down (named by the way it travels), wipe, blur; seconds defaults to ' +
+        'the kind\'s own length, at most half the clip. Loop presets: pulse, float, ' +
+        'wiggle, bounce, spin, blink, with period (seconds per cycle) and amount ' +
+        '(pulse: share of its size; float and bounce: share of the frame height; ' +
+        'wiggle: degrees; spin: degrees per cycle; blink: share dimmed). null ' +
+        'removes an in, out or loop; what you leave out stays. Animate the element ' +
+        'that should catch the eye, not every one.',
     },
     z
       .object({

@@ -216,23 +216,35 @@ export function survivesAppliedEdit(failureKey: string, pictureArrangementChange
 /**
  * A tool declining to act on arguments it understood.
  *
- * `message` is the whole model-facing sentence and is used verbatim in both
- * directions — the model reads it to pick its next move, and the editor's failure
- * card shows it unchanged. Refusals are written in plain language for exactly
- * that reason, so unlike a Zod error there is no machine-speak to translate.
+ * `message` is the model-facing sentence: the model reads it to pick its next move, so
+ * it names the clip by id, the argument by name and the tool to call instead. That is
+ * exactly what an editor must not be shown — "Refused "set_text_style": text__T1_600
+ * already has the xPercent, yPercent you gave" reached the Skipped card of desktop run
+ * `b1bfc5b9` verbatim, because this comment used to say the sentence served both readers.
+ * The editor is shown `editorReason`, or the sentence's first statement in editing words.
  *
  * @param message - Why the tool refused, and what to do instead. One or two
  *   sentences, no schema jargon, always naming a legal next move.
  * @param options.refusalCause - Which rule said no, for run memory. See
  *   {@link RefusalCause}. Absent ⇒ the refusal is remembered by its text.
+ * @param options.editorReason - Why, for the EDITOR: a clause that reads after what was
+ *   attempted ("Restyling the text on “Intro”: it already looks that way"). Give one when
+ *   the sentence's opening is addressed to the model ("the values you gave"); absent ⇒ the
+ *   editor is shown the sentence's first statement (`editor-reason.ts#whyNotApplied`).
  */
 export class ToolRefusalError extends Error {
   /** Which rule refused, when the rule has a name. See {@link RefusalCause}. */
   public readonly refusalCause?: RefusalCause;
+  /** The reason in the editor's words, when the model's sentence is not one. */
+  public readonly editorReason?: string;
 
-  public constructor(message: string, options?: { cause?: unknown; refusalCause?: RefusalCause }) {
+  public constructor(
+    message: string,
+    options?: { cause?: unknown; refusalCause?: RefusalCause; editorReason?: string },
+  ) {
     super(message, options);
     this.name = 'ToolRefusalError';
     if (options?.refusalCause) this.refusalCause = options.refusalCause;
+    if (options?.editorReason) this.editorReason = options.editorReason;
   }
 }

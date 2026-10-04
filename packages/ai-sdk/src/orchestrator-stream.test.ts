@@ -2001,9 +2001,39 @@ describe('streamAgent', () => {
     });
     expect(report).toMatch(/\*\*Applied 12 edits\*\* in 3 steps/);
     expect(report).toMatch(/…and 2 more/);
-    expect(report).toMatch(
-      /\*\*Skipped:\*\* 2 proposed changes did not validate \(overlaps a neighbour\)/,
+    expect(report).toContain(
+      '**Skipped:** 2 proposed changes did not go through:\n- overlaps a neighbour',
     );
+  });
+
+  // Desktop run `b1bfc5b9` (2026-10-04): the Skipped card quoted three refusals as the model
+  // was given them — a tool name, clip ids, two parameter names and an instruction to
+  // restyle "only with a value different from what it has". The card stays; what it says is
+  // what was attempted and why it did not happen, once, with how often.
+  it('says each skipped change once, in editing words, with how often (run b1bfc5b9)', () => {
+    const skipped = 'Restyling the text on “N”: it already looks that way, so nothing changed';
+    const report = agentCompletionReport({
+      ops: [{ type: 'delete_range', trackId: 'video_1' } as unknown as AnyOperation],
+      steps: 1,
+      rejectedOpCount: 5,
+      rejectionReasons: [skipped, skipped, 'Adding a transition: no cut at 4s', skipped],
+    });
+    expect(report).toContain(
+      '**Skipped:** 5 proposed changes did not go through:\n' +
+        `- ${skipped} (×3)\n` +
+        '- Adding a transition: no cut at 4s',
+    );
+    expect(report).not.toMatch(/Refused|set_text_style|text__|xPercent/);
+  });
+
+  it('keeps the Skipped card when a rejection carried no reason', () => {
+    const report = agentCompletionReport({
+      ops: [{ type: 'delete_range', trackId: 'video_1' } as unknown as AnyOperation],
+      steps: 1,
+      rejectedOpCount: 2,
+      rejectionReasons: [],
+    });
+    expect(report).toContain('**Skipped:** 2 proposed changes did not go through.');
   });
 
   // GAP-010. Stopping a run does not un-apply its edits. Run e30c1fe9 left 38 operations
@@ -2228,10 +2258,11 @@ describe('streamAgent', () => {
           { tool: 'professional_audio', reason: 'no audio track on the timeline' },
         ],
       });
+      // Named by what the editor asked for, never by the tool's own name.
       expect(report).toContain(
-        '- Caption the edit — never succeeded: add_caption_layer.end must be greater than start.',
+        '- Captioning the edit — never succeeded: add_caption_layer.end must be greater than start.',
       );
-      expect(report).toContain('- Professional audio — never succeeded: no audio track');
+      expect(report).toContain('- Mixing the audio — never succeeded: no audio track');
     });
 
     it('trims a reason written for the model down to one line', () => {
@@ -2324,7 +2355,7 @@ describe('streamAgent', () => {
       rejectedOpCount: 1,
       rejectionReasons: ['overlaps a neighbour'],
     });
-    expect(report).toMatch(/\*\*Skipped:\*\* 1 proposed change did not validate/);
+    expect(report).toContain('**Skipped:** 1 proposed change did not go through:');
   });
 
   it('closes an applying run with a markdown completion report (U3)', async () => {
@@ -2767,7 +2798,10 @@ describe('streamAgent robustness (parity with agent())', () => {
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), { maxOpsPerTurn: 0 }),
     );
-    expect(events.some((e) => e.type === 'warning' && e.text.includes('per-turn cap'))).toBe(true);
+    // The editor's wording of the cap: how many, and how many a step takes.
+    expect(
+      events.some((e) => e.type === 'warning' && /Too many changes were proposed/.test(e.text)),
+    ).toBe(true);
     // The rejected turn is not applied → it emits no diff (ADR 0056).
     expect(events.some((e) => e.type === 'diff')).toBe(false);
     // The turn DID attempt an edit and lost it wholesale — ADR 0081: completion requires
@@ -5910,7 +5944,7 @@ describe('a long caption pass survives the blast-radius bound (run 35746d4c)', (
       .join('\n');
     // The `(; ; )` regression: bare punctuation where the reasons should be.
     expect(warnings).not.toMatch(/\(\s*;[\s;]*\)/);
-    expect(warnings).toMatch(/per-turn cap/);
+    expect(warnings).toMatch(/Too many changes were proposed in one step/);
   });
 });
 

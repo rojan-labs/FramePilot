@@ -312,7 +312,7 @@ describe('MCP enforces the same tool input contract as the in-app path', () => {
     // `map_time`'s advertised shape is rewritten by the contract (a flat object whose prose
     // states the mutual exclusivity Anthropic's API will not accept as a top-level oneOf).
     const mapTime = advertised.get('map_time');
-    expect(JSON.stringify(mapTime)).toContain('Mutually exclusive');
+    expect(JSON.stringify(mapTime)).toContain('never both');
     // Every registry tool the contract rewrites must be advertised in its rewritten form.
     for (const tool of TOOL_REGISTRY.filter(servableOverMcp)) {
       expect(advertised.get(tool.name)).toEqual(withToolInputContract(tool).parameters);

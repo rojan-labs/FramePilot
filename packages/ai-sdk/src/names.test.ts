@@ -55,11 +55,13 @@ describe('projectNames', () => {
     expect(names.asset('asset_2')).toBe('B Roll.mov');
   });
 
-  it('numbers tracks per type in order (Video 1, Video 2, Audio 1)', () => {
+  it('names tracks as the timeline header does (V1, V2, A1)', () => {
+    // One rule, shared with the timeline (`editor-core/lane-names.ts`): the sidebar used
+    // to say "Video 1" for the lane the header beside it called "V1".
     const names = projectNames(project());
-    expect(names.track('video_1')).toBe('Video 1');
-    expect(names.track('video_2')).toBe('Video 2');
-    expect(names.track('audio_1')).toBe('Audio 1');
+    expect(names.track('video_1')).toBe('V1');
+    expect(names.track('video_2')).toBe('V2');
+    expect(names.track('audio_1')).toBe('A1');
   });
 
   it('falls back to the id for unknown clip/track/asset and orphaned clips', () => {
@@ -72,6 +74,74 @@ describe('projectNames', () => {
 
   it('falls back to the id when an asset path has no basename', () => {
     expect(projectNames(project()).asset('asset_blank')).toBe('asset_blank');
+  });
+
+  it('labels a clip with no media file the way the timeline does', () => {
+    const p = {
+      schemaVersion: 25,
+      id: 'p',
+      assets: [],
+      timeline: {
+        tracks: [
+          {
+            id: 'overlay_1',
+            type: 'overlay',
+            clips: [
+              {
+                id: 'text__overlay_1_600',
+                assetId: '__text__',
+                effects: [{ id: 'e1', type: 'text', params: { text: 'Until next\nweekend.' } }],
+              },
+              {
+                id: 'text__overlay_1_900',
+                assetId: '__text__',
+                effects: [{ id: 'e2', type: 'text', params: { text: '   ' } }],
+              },
+              {
+                id: 'text__overlay_1_long',
+                assetId: '__text__',
+                effects: [
+                  {
+                    id: 'e3',
+                    type: 'text',
+                    params: { text: 'A headline that runs well past forty characters' },
+                  },
+                ],
+              },
+              {
+                id: 'shape__overlay_1_1200',
+                assetId: '__shape__',
+                effects: [{ id: 'e4', type: 'shape', params: { shape: 'rounded-rect' } }],
+              },
+              { id: 'shape__overlay_1_1500', assetId: '__shape__', effects: [] },
+            ],
+          },
+          {
+            id: 'captions',
+            type: 'caption',
+            clips: [
+              {
+                id: 'caption_captions_0',
+                assetId: '__caption__',
+                effects: [],
+                captionCue: { text: 'so here is the thing', words: [] },
+              },
+              { id: 'caption_captions_1', assetId: '__caption__', effects: [] },
+            ],
+          },
+        ],
+      },
+    } as unknown as Project;
+    const names = projectNames(p);
+    // A title is named by its words, on one line.
+    expect(names.clip('text__overlay_1_600')).toBe('“Until next weekend.”');
+    // Blank or missing words still never fall back to the id.
+    expect(names.clip('text__overlay_1_900')).toBe('text overlay');
+    expect(names.clip('text__overlay_1_long')).toBe('“A headline that runs well past forty ch…”');
+    expect(names.clip('shape__overlay_1_1200')).not.toContain('__');
+    expect(names.clip('shape__overlay_1_1500')).toBe('shape');
+    expect(names.clip('caption_captions_0')).toBe('caption “so here is the thing”');
+    expect(names.clip('caption_captions_1')).toBe('caption');
   });
 
   it('handles a project with no assets array', () => {

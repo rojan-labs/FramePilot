@@ -81,7 +81,7 @@ import { ClipWaveform } from './ClipWaveform.js';
 import { ClipFilmstrip, filmstripSlots } from './ClipFilmstrip.js';
 import { ClipProcessingBand } from './ClipProcessingBand.js';
 import { TimelineMinimap } from './TimelineMinimap.js';
-import { laneNames } from './timeline/lane-names.js';
+import { timelineLaneNames } from '@framepilot/editor-core';
 import { clipSpeedBadge } from './timeline/clip-speed-badge.js';
 import { pinToVerticalScroll } from './timeline/pin-to-vertical-scroll.js';
 import { useSettings } from '../editor/useSettings.js';
@@ -2974,17 +2974,11 @@ export function TimelineView({
    */
   const overviewNeeded = viewport.clientWidth > 0 && laneWidth > viewport.clientWidth + 1;
   const trackNames = useMemo(
-    () =>
-      laneNames(visibleTracks, (track) =>
-        // Same resolution `layerMeta` uses for the glyph, so the name and the icon
-        // can never disagree: the kind of clip the lane actually holds, falling
-        // back to what its advisory type implies while it is still empty. Without
-        // the fallback a new, empty caption lane was named `L1` — the generic
-        // last-resort prefix — while its glyph already said "captions".
-        track.type === 'effect'
-          ? undefined
-          : (layerKind(track, assetById) ?? ADVISORY_KIND[track.type]),
-      ),
+    // The shared rule (`editor-core/lane-names.ts`): the kind of clip the lane actually
+    // holds, falling back to what its advisory type implies while it is still empty — the
+    // same resolution `layerMeta` uses for the glyph, and the same names the assistant's
+    // sidebar uses.
+    () => timelineLaneNames(visibleTracks, (assetId) => assetById.get(assetId)?.kind),
     [visibleTracks, assetById],
   );
 

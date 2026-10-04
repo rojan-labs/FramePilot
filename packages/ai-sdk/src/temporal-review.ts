@@ -828,8 +828,9 @@ export function describePartialTemporalReview(
   const checked = report.checks.length - unchecked.length;
   const failed = report.checks.filter((check) => check.status === 'fail').length;
   const named = unchecked.slice(0, MAX_NAMED_UNCHECKED).map((check) => {
+    // By place in the programme. The request id is not a place, and the editor reads this.
     const request = byId.get(check.requestId);
-    return request ? `${check.requestId} (${describeTemporalMoment(request)})` : check.requestId;
+    return request ? describeTemporalMoment(request) : 'one moment';
   });
   const more =
     unchecked.length > MAX_NAMED_UNCHECKED

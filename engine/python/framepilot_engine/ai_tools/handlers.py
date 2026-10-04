@@ -1064,10 +1064,47 @@ def apply_color_grade(args: ApplyColorGradeArgs, ctx: ToolContext) -> Operations
     return [{"type": "apply_color_grade", "clipId": args.clip_id, "effect": effect}]
 
 
+_KEPT_MIX_FIELDS = (
+    "fadeInSeconds",
+    "fadeOutSeconds",
+    "fadeCurve",
+    "muted",
+    "normalize",
+    "duckUnderTrackId",
+    "duckAmountDb",
+)
+
+
+def _kept_mix(clip: Any) -> dict[str, Any]:
+    """The fades, mute, normalise and duck already on a clip, restated for a level change.
+
+    The ``adjust_audio`` operation rebuilds a clip's mix from the op, so a gain-only op
+    removes a fade or a duck authored earlier. Mirrors ``keptMix`` in ``domain-tools/audio.ts``.
+    """
+    if clip is None:
+        return {}
+    for effect in clip.effects:
+        if effect.type == "audio_gain":
+            params = effect.params or {}
+            return {field: params[field] for field in _KEPT_MIX_FIELDS if field in params}
+    return {}
+
+
 def adjust_audio(args: AdjustAudioArgs, ctx: ToolContext) -> Operations:
     """One clip, or every clip on a track (mirrors ``domain-tools/audio.ts``)."""
     if args.clip_id is not None:
-        return [{"type": "adjust_audio", "clipId": args.clip_id, "gainDb": args.gain_db}]
+        clip = next(
+            (c for t in ctx.project.timeline.tracks for c in t.clips if c.id == args.clip_id),
+            None,
+        )
+        return [
+            {
+                "type": "adjust_audio",
+                "clipId": args.clip_id,
+                "gainDb": args.gain_db,
+                **_kept_mix(clip),
+            }
+        ]
     track = _find_track(ctx.project, str(args.track_id))
     if track is None:
         known = ", ".join(t.id for t in ctx.project.timeline.tracks)
@@ -1077,7 +1114,8 @@ def adjust_audio(args: AdjustAudioArgs, ctx: ToolContext) -> Operations:
     if not track.clips:
         raise ValueError(f"Track {track.id} has no clips to adjust.")
     return [
-        {"type": "adjust_audio", "clipId": clip.id, "gainDb": args.gain_db} for clip in track.clips
+        {"type": "adjust_audio", "clipId": clip.id, "gainDb": args.gain_db, **_kept_mix(clip)}
+        for clip in track.clips
     ]
 
 

@@ -907,6 +907,52 @@ describe('mutating tools — build valid operations', () => {
     expect(() => tool.buildOps!({ trackId: track.id, shotSeconds: 60 }, ctx)).toThrow(/nothing to tighten/);
   });
 
+  it('adjust_audio keeps the fades and duck a clip already has', () => {
+    // The operation rebuilds a clip's mix from the op, so a gain-only op dropped a fade or
+    // a duck authored a moment earlier — exactly what a loudness fix after mixing does.
+    const tool = getTool('adjust_audio')!;
+    const track = ctx.project.timeline.tracks.find((t) => t.clips.length > 0)!;
+    const target = track.clips[0]!;
+    const mixed = {
+      ...ctx,
+      project: {
+        ...ctx.project,
+        timeline: {
+          ...ctx.project.timeline,
+          tracks: ctx.project.timeline.tracks.map((t) =>
+            t.id !== track.id
+              ? t
+              : {
+                  ...t,
+                  clips: t.clips.map((clip) =>
+                    clip.id !== target.id
+                      ? clip
+                      : {
+                          ...clip,
+                          effects: [
+                            {
+                              id: `${clip.id}__gain`,
+                              type: 'audio_gain',
+                              params: { gainDb: 0, fadeInSeconds: 0.5, duckAmountDb: -12 },
+                              keyframes: [],
+                            },
+                          ],
+                        },
+                  ),
+                },
+          ),
+        },
+      },
+    } as typeof ctx;
+    expect(tool.buildOps!({ clipId: target.id, gainDb: -6 }, mixed)[0]).toEqual({
+      type: 'adjust_audio',
+      clipId: target.id,
+      gainDb: -6,
+      fadeInSeconds: 0.5,
+      duckAmountDb: -12,
+    });
+  });
+
   it('adjust_audio sets one clip, or every clip on a track in one call', () => {
     // s9-live-all music-bed-quiet: a bed tiled from a 30-second file took eighteen
     // one-clip calls. A trackId fans out to one op per clip; both targets at once, or
@@ -1013,7 +1059,7 @@ describe('mutating tools — build valid operations', () => {
         },
       },
     ]);
-    expect(getTool('add_caption_layer')?.description).toContain('ONE short');
+    expect(getTool('add_caption_layer')?.description).toContain('one short');
     expect(getTool('add_caption_layer')?.description).toContain('never more than 14');
     // The rejection names the bulk tool that would have avoided it: a model that
     // over-reaches here should be steered to caption_the_edit, not left to guess
@@ -1345,7 +1391,7 @@ describe('mutating tools — build valid operations', () => {
   // track built for adventure" having heard nothing and measured nothing.
   it('says that music results carry no tempo, and names the route that does', () => {
     const description = getTool('search_music')?.description ?? '';
-    expect(description).toMatch(/NO tempo, key, energy or section structure/);
+    expect(description).toMatch(/no tempo, key, energy or section structure/);
     expect(description).toContain('detect_beats');
     // And that changing your mind is cheap, so the honest route is not the expensive one.
     expect(description).toMatch(/undo removes the track/);

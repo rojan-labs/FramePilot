@@ -1,101 +1,57 @@
 ---
 name: audio-polish
-description: Mixing reference — balancing dialogue, music, ambience and effects; fades, gain rides, EQ, compression and ducking with the real audio controls; measuring LUFS and true peak against a delivery target; sourcing a music bed or sound effects.
-tools: [get_timeline, get_clips, list_assets, adjust_audio, professional_audio, set_track_flags, measure_loudness, analyze_silence, search_music, add_music, detect_beats]
+description: Sound and mix. Make the voice clear, balance or duck music under speech, add fades, EQ and compression, hit a loudness target (LUFS, true peak), add background music or sound effects. Explains adjust_audio, professional_audio, measure_loudness, search_music and add_music.
+tools: [get_timeline_summary, get_clips, get_clip, list_assets, adjust_audio, professional_audio, set_track_flags, measure_loudness, analyze_silence, search_music, add_music, add_clip, detect_beats]
 ---
 
 # Audio polish
 
-**Levels, ducks and fades the editor specifies are the targets** ("bed at -18 dB", "duck the
-music 6 dB under the SFX", "2 s fade to black"). Build them with the controls below, and say
-plainly where a spec cannot be met exactly (an attack time). The defaults here
-are for mixes nobody specified.
+The mix: a clear voice, music and effects that support it, clean joins and a measured delivery level. Cutting pauses and filler is `silence-and-filler-cutting`; cutting picture to a track is `beat-synced-editing`. These are defaults for what the request leaves open; what the editor specifies wins.
 
-## Purpose
+## Decide
 
-Make speech effortless to understand and the mix emotionally supportive, using only the controls FramePilot actually exposes.
+- **Dialogue first.** Level-match the voice across clips and takes before touching music, because every other level is judged against it.
+- **Judge music against speech as a loudness difference, not by peak meters.** A working floor is music about 10 LU under the voice and ambience about 15 LU under. Lay listeners prefer a little more, so aim for 10 to 14 LU.
+- **Starting levels.** Under continuous speech a bed gain near -18 dB is a common start. Where music also plays alone, duck it 12 to 18 dB under the voice. Then measure.
+- **Delivery loudness by destination.** Social and web video take -14 to -16 LUFS integrated with true peak at or below -1 dBTP, the usual social target. Podcast audio takes -16 LUFS, EU broadcast -23 LUFS.
+- **Every audio join gets a short fade**, because a hard cut clicks. Use 1 to 2 frames on dialogue (longer dulls consonants) and 1 to 2 s on music in and out.
+- **Keep sound continuous.** A hole between clips is digital silence and reads as a dropout, and unbroken sound hides a picture cut. Carry room tone, ambience or a bed across every join.
+- **Music.** Prefer instrumental under speech, because lyrics compete with words. Edit music on phrase or bar boundaries with a 1 to 2 s blend. Raise it only in gaps of a couple of seconds or more.
+- **Sound effects sparingly.** One hit per major reveal, a soft whoosh on a real transition, never over a word.
+- **Speech cleanup starts.** High-pass near 70 to 80 Hz. Compress about 3:1 at -18 dB, 20 ms attack, 250 ms release.
 
-## When to use
+## Do
 
-Dialogue leveling, music balance, scratch-track muting, fades, ducking, cleanup EQ/compression, final audio review, or sourcing a music bed when the project has none.
+- `adjust_audio` sets one flat `gainDb`, absolute (0 is unchanged), on one clip by `clipId` or every clip of a track by `trackId`, so a tiled bed is one call. It rewrites the clip's level settings: a fade, mute, normalize or duck already on the clip is dropped, while EQ, compression and a gain ride are kept. So set flat gains first, then duck and fade. Later level changes go through `professional_audio` `level`, which keeps them.
+- `professional_audio` takes `clipIds` (from `get_clips`, up to 200) and one `intent` per call:
+  - `level` takes `gainDb`, `fadeInFrames`, `fadeOutFrames` (project frames), `fadeCurve` (`linear`, `equal-power`, `smooth`), `muted`, `normalize` (a peak, not loudness). One call fades every dialogue clip. Blend two music pieces on separate tracks with `equal-power`.
+  - `automate_gain` takes `automationPoints` of `{frame, gainDb, easing}` in clip-relative frames, at least two, frames increasing. The lane replaces the static gain, so author one or the other.
+  - `eq` takes `eqBands` and replaces the whole curve. Pass filters take no `gainDb`.
+  - `compress` takes `dynamics` (`thresholdDb`, `ratio`, `attackMs`, `releaseMs`, optional `makeupGainDb`).
+  - `duck_roles` takes `bedRole`, `sidechainRole` and `reductionDb` (positive dB, default 12). `duck_selection` uses the editor's selection instead.
+- Roles are labels you set with `set_track_flags` `role` (`dialogue`, `music`, `sfx`), never read from track or file names. A video track takes a role when its clips carry the sound (camera voice, wind). Only one track may carry the trigger role. `get_timeline_summary` reads roles back.
+- The duck follows where clips sit on the trigger track, not how loud they are, with a fixed ramp of about 0.15 s. Attack and release cannot be set, so say so when a request names them. One unbroken voice clip holds the bed down throughout; a voice cut into many clips lets the bed jump up in every gap, so use a flat bed level there and `automate_gain` for real rises.
+- `measure_loudness` reads integrated LUFS, loudness range, true peak and sample peak of the mix, or of one `role`, over the whole timeline or `startSeconds` to `endSeconds`. Pass `targetLufs` and `maxTruePeakDbtp` and it names the move. For the speech-to-music difference, measure `role: dialogue` and `role: music` over the same stretch of speech and subtract. The same gain change on every track moves integrated loudness by that many dB and keeps the balance. Compress before raising when the true peak would cross the ceiling.
+- Music and effects the project lacks. Check `list_assets` first: an asset already in the bin is free and is placed with `add_clip`. `search_music` takes two or three words of mood or instrument ("calm piano") or an effect's name ("whoosh"). Longer queries are cut short and song titles find nothing. Results carry title, `durationSeconds` and `attributionRequired`, with no tempo, key or vocals flag (`detect_beats` on the placed asset gives rhythm). One search, then commit. A named sound has no match only once its own search found nothing usable. `add_music` (`remoteId`, `atSeconds`, `duckUnderTrackId`) lays it on a new track labelled `music`, trimmed to where the picture ends, ducked 12 dB under the track you name, which can be a video track when the sound to clear lives in the picture. An effect lands at `atSeconds` for its own length; relabel its track `sfx` and keep it under the music. Read the duration first: a 40 s track under a 3 min edit stops dead, and any bed that ends with the picture needs a fade-out. Every result is cleared for monetized video. Tell the editor about a required credit; it is saved under Export, Credits.
+- Room tone has no tool. A quiet stretch of an audio-only recording (`analyze_silence` finds them) can be laid under a gap with `add_clip` on a spare audio track. A video recording's tone comes with its picture, so close the gap or carry a bed across it.
+- The Export dialog's Audio section, the editor's step, has a Loudness preset (Social -14, Podcast -16, Broadcast -23 LUFS), noise reduction and a limiter, applied after anything `measure_loudness` reads. Recommend the matching preset.
 
-## When not to use
+## Check
 
-Do not use this for structural silence removal, unsupported spectral repair, or invented loudness measurements.
+- `measure_loudness` on the mix against the destination: integrated within 1 LU, true peak under the ceiling, sample peak not over 0 dBFS. Re-measure after each change and report measured figures, never an estimate.
+- Dialogue minus music is at least 10 LU over a stretch where both play.
+- `get_clips` on the sound tracks shows no silent gap. `get_clip` shows fades, gain and duck: joins are faded, the bed fades in and out and sits under speech.
+- Mutes and roles are deliberate. Alternates are muted, not deleted.
+- Nothing here can be heard. Report "applied, not auditioned" and name what to play back: speech over the loudest music passage on a phone speaker at medium volume, each tight join, every sound effect, and the first and last second.
+- A duck that sounds obvious wants a lower `reductionDb`. Noise or clipping the controls cannot fix is a limit of the source: keep the least-damaged result and say so.
 
-## Required inputs
+## Avoid
 
-Current timeline, the role of each audio source, speech spans, the intended listening context, and any levels the request names.
-
-## Expected outputs
-
-Motivated level, fade and duck changes, intentional track flags and roles, and a preview-based assessment with a short WHY.
-
-## Core philosophy
-
-Dialogue is the reference. Music and ambience earn level only after every word remains clear.
-
-## The controls
-
-- `adjust_audio` sets one flat gain on a clip, or on every clip of a track in one call.
-- `professional_audio` (clip ids from `get_clips`) does the shapes: `level` with
-  `fadeInFrames`/`fadeOutFrames` (and `fadeCurve`), `muted` or peak `normalize`;
-  `automate_gain` for a ride over time — an automation lane replaces the static gain, so author
-  one or the other; `eq` and `compress` for cleanup; and ducking.
-- Ducking by role: label each sound's track with `set_track_flags` `role` (`dialogue`, `music`,
-  `sfx`; a video track counts when its camera audio is the sound), then `professional_audio`
-  `duck_roles` with `bedRole`, `sidechainRole` and `reductionDb`. Roles come from labels you set,
-  never from track or file names. The duck ramps in and out over a fixed ~0.15 s; a requested
-  attack/release time cannot be set, so say so.
-
-## Professional heuristics
-
-- Level-match adjacent takes before shaping music.
-- Absent a spec, start music under speech around -18 dB and adjust from evidence; speech-free passages may rise.
-- Fades are fades, not stepped splits: a frame-based fade on the clip is smoother and undoes in one step.
-- Preserve ambience across cuts when it hides discontinuity. Mute alternates; do not delete them.
-- A LUFS or true-peak target is measured, never estimated: `measure_loudness` with the request's `targetLufs` / `maxTruePeakDbtp` reads the mix and names the move. A flat `adjust_audio` gain on every track moves integrated loudness by the same dB and keeps the balance; compress (`professional_audio`) before raising when the true peak would cross the ceiling; peak `normalize` sets a peak, not loudness. Re-measure after each change and report the measured figures.
-- Sound effects come from the same library as music: `search_music` with the effect's name
-  ("whoosh", "camera shutter", "waves") returns effects too, and `add_music` with `atSeconds`
-  places one at its moment for its own short length on its own track. Keep effects under the
-  music (`adjust_audio`). Search each sound the request names (a door, keys, footsteps): a
-  sound has no match only once its own search came back with nothing usable — say which.
-
-## Sourcing a bed the project does not have
-
-When the edit wants music and the bin has none, `search_music` finds one and `add_music` places it. Both reach a third-party catalogue, so treat them as costly: one search, then commit.
-
-- **Search by mood or instrument, not by title.** "calm piano", "driving synth", "warm acoustic". The catalogue is openly-licensed production music; asking for a named song returns nothing useful.
-- **Read the duration before you pick.** A 40-second track under a 3-minute edit means a visible restart or a hard stop. Prefer one long enough to cover the section, and pick a shorter one only when you intend it to end.
-- **Say what the credit obligation is.** Every result reports `attributionRequired`. When you place a track that needs one, tell the editor in your summary and name where it lives — the credit is saved with the project and appears under Export → Credits.
-- **Duck it in the same breath.** `add_music` takes `duckUnderTrackId`; pass the id of the track carrying the sound the bed must stay out of the way of. Usually that is dialogue. On a project with no voice — action footage, a wind-and-engine POV — the sound to duck is on the picture track, and a video track is a valid target. A bed laid at full level over the thing it is scoring is not a finished mix.
-- **Do not search for music the project already has.** Check `list_assets` first — an existing audio asset is free, and a downloaded one is already in the bin.
-- **Nothing is monetization-unsafe.** Non-commercial tracks are refused before you ever see them, so a result is safe to use in a sponsored video.
-- For beat-aligned cutting against a fetched track, hand its asset id to `detect_beats` and see `beat-synced-editing`.
-
-## Decision framework
-
-Identify the dominant voice → match dialogue clips → set the bed → label roles and duck where
-needed → shape fades and rides → measure against any stated loudness target → preview at normal and low volume. Any step the request
-specifies takes its values from the request.
-
-## Common mistakes
-
-Boosting everything, ducking every breath, splitting clips to fake a fade or duck, abrupt one-frame level steps, deleting scratch sources, claiming clean audio without listening, claiming a LUFS value nothing measured, adding a bed and leaving it unducked over speech, or placing a credit-required track without saying so.
-
-## Verification checklist
-
-- Words stay intelligible under music.
-- No level jump distracts at a cut.
-- Open and close do not blast; requested fades are on the clips.
-- Muted/solo states and track roles are intentional.
-- A rendered preview was listened to; otherwise report “applied, not auditioned.”
-- A fetched bed is on a `music`-role track, ducked under dialogue, and its credit obligation was stated if it has one.
-
-## Recovery advice
-
-If a duck sounds obvious, lower `reductionDb`. If source noise or clipping cannot be fixed with gain, EQ or compression, preserve the least-damaged result and report the limitation.
-
-## Related skills
-
-`silence-and-filler-cutting`, `podcast-editing`, `finishing-and-delivery`, `beat-synced-editing`.
+- Raising everything instead of lowering what competes with the voice.
+- A duck that pumps on every breath or short gap.
+- Splitting clips to fake a fade or duck, or a one-frame level step.
+- A bed at full level over speech, or lyrics under dialogue.
+- Music cut mid-phrase or stopped dead.
+- A flat `adjust_audio` on a clip that already carries a fade or duck.
+- A LUFS figure nothing measured, or "clean audio" nobody heard.
+- Promising spectral repair the controls do not have.

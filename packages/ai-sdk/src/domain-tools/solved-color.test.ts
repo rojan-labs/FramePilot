@@ -233,6 +233,51 @@ describe('match_color', () => {
     expect(colorSolveNote('match_color', ctx, args)).not.toContain('imported footage');
   });
 
+  it('adds a second solve onto the grade the shot already carries, when it was measured as rendered', () => {
+    // A render reading includes the grade already on the clip, so the solve is what is
+    // still missing on top of it. Writing the solve alone threw the first correction away.
+    const measurements = [
+      measurement('shot_a', { luma: 0.5, red: 0.5, green: 0.5, blue: 0.5, saturation: 0.3 }),
+      measurement('shot_b', { luma: 0.25, red: 0.25, green: 0.25, blue: 0.25, saturation: 0.3 }),
+    ];
+    const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
+    const fresh = context({ measurements });
+    const alone = ops('match_color', args, fresh)[0] as {
+      effect: { id: string; params: Record<string, number> };
+    };
+    const base = project();
+    const graded: Project = {
+      ...base,
+      timeline: {
+        ...base.timeline,
+        tracks: base.timeline.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === 'shot_b'
+              ? {
+                  ...clip,
+                  effects: [
+                    {
+                      id: alone.effect.id,
+                      type: 'color_grade',
+                      params: { exposure: 0.4, tint: 0.1 },
+                      keyframes: [],
+                    },
+                  ],
+                }
+              : clip,
+          ),
+        })),
+      },
+    };
+    const composed = ops('match_color', args, { ...fresh, project: graded })[0] as {
+      effect: { params: Record<string, number> };
+    };
+    expect(composed.effect.params.exposure).toBeCloseTo((alone.effect.params.exposure ?? 0) + 0.4);
+    // An axis this solve did not move keeps the value it had.
+    expect(composed.effect.params.tint).toBeCloseTo(0.1 + (alone.effect.params.tint ?? 0));
+  });
+
   it('does nothing at all when the target already measures like the reference', () => {
     const ctx = context({ ledger: ledger({ a: measured(0.5), b: measured(0.5) }) });
     const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };

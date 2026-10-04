@@ -48,7 +48,16 @@ function buildProfessionalColor(rawArgs: unknown, ctx: ToolContext) {
 export const PROFESSIONAL_COLOR_TOOL: ToolSpec = {
   name: 'professional_color',
   description:
-    'Grade the clips you name in clipIds (get_clips lists them; without it, the selected clip): apply explicit bounded primary corrections, or match the shot from two trusted measure_color evidence handles. Uses one canonical correction node per clip and preserves separate creative LUT/look layers. Matching derives conservative exposure, contrast, saturation, temperature, and tint from revision-bound unobstructed measurements; stale, incomplete, wrong-clip, or occluded evidence fails closed. Set groupShots to grade every shot from the same camera file at once — "match all of camera B" — instead of one clip. Set preserveSkin on a match to hold faces where they are: the white-balance part of the match is scaled back until skin warmth stays inside tolerance, and a shot with too little skin to read says so rather than pretending nothing moved.',
+    'Grade the clips named in clipIds (or, without it, the selected clip): apply ' +
+    'explicit bounded primary corrections, or match the shot from two measure_color ' +
+    'evidence handles. There is one correction per clip, and separate LUT and look ' +
+    'layers are kept. A match derives conservative exposure, contrast, saturation, ' +
+    'temperature and tint from the measurements; evidence that is stale, ' +
+    'incomplete, for another clip or taken through another layer is refused. ' +
+    'groupShots grades every shot from the same camera file at once ("match all of ' +
+    'camera B"). preserveSkin holds faces where they are on a match: the ' +
+    'white-balance part is scaled back until skin warmth stays inside tolerance, ' +
+    'and a shot with too little skin to read says so.',
   version: '3',
   capabilities: ['color', 'professional-editing'],
   permissions: ['write'],

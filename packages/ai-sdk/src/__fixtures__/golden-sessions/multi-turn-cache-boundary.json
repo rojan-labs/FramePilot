@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 14937,
+      "usedTokens": 12818,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -207,7 +207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 14937,
+          "estimatedInputTokensBeforeSend": 12818,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176871,
+          "estimatedRemainingCapacity": 178990,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -263,7 +263,7 @@
       "type": "tool_call",
       "toolName": "delete_range",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 2"
     },
     {
@@ -275,7 +275,7 @@
       "toolName": "delete_range",
       "status": "completed",
       "runtimeMs": 0,
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 2"
     },
     {
@@ -285,7 +285,7 @@
       "turnId": "turn_golden",
       "type": "tool_result",
       "toolCallId": "c1",
-      "summary": "Deleted range Video 1 · 0s–2s"
+      "summary": "Deleted range V1 · 0s–2s"
     },
     {
       "id": "turn_golden:diff:5",
@@ -297,7 +297,7 @@
         "patch": {
           "patchId": "patch_bce93a18",
           "createdBy": "agent",
-          "reason": "Deleted range Video 1 · 0s–2s",
+          "reason": "Deleted range V1 · 0s–2s",
           "operations": [
             {
               "type": "delete_range",
@@ -391,7 +391,7 @@
             "[video_1] ~ clip clip_a (0–6s → 2–6s)"
           ]
         },
-        "text": "Deleted range Video 1 · 0s–2s"
+        "text": "Deleted range V1 · 0s–2s"
       },
       "scope": "turn",
       "turnIndex": 1,
@@ -409,7 +409,7 @@
         {
           "kind": "track",
           "id": "video_1",
-          "label": "Video 1"
+          "label": "V1"
         }
       ]
     },
@@ -549,7 +549,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 15227,
+      "usedTokens": 13107,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -561,7 +561,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -603,7 +603,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -617,7 +617,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -631,14 +631,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 23,
+            "tokenEstimate": 22,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -646,9 +646,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 15227,
+          "estimatedInputTokensBeforeSend": 13107,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176581,
+          "estimatedRemainingCapacity": 178701,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -696,7 +696,7 @@
       "type": "tool_call",
       "toolName": "delete_range",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 8, end: 9"
     },
     {
@@ -708,7 +708,7 @@
       "toolName": "delete_range",
       "status": "completed",
       "runtimeMs": 0,
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 8, end: 9"
     },
     {
@@ -718,7 +718,7 @@
       "turnId": "turn_golden",
       "type": "tool_result",
       "toolCallId": "c2",
-      "summary": "Deleted range Video 1 · 8s–9s"
+      "summary": "Deleted range V1 · 8s–9s"
     },
     {
       "id": "turn_golden:diff:10",
@@ -730,7 +730,7 @@
         "patch": {
           "patchId": "patch_76c10f5b",
           "createdBy": "agent",
-          "reason": "Deleted range Video 1 · 8s–9s",
+          "reason": "Deleted range V1 · 8s–9s",
           "operations": [
             {
               "type": "delete_range",
@@ -838,7 +838,7 @@
             "[video_1] - clip clip_b (6–10s)"
           ]
         },
-        "text": "Deleted range Video 1 · 8s–9s"
+        "text": "Deleted range V1 · 8s–9s"
       },
       "scope": "turn",
       "turnIndex": 2,
@@ -856,7 +856,7 @@
         {
           "kind": "track",
           "id": "video_1",
-          "label": "Video 1"
+          "label": "V1"
         }
       ]
     },
@@ -1010,7 +1010,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 15274,
+      "usedTokens": 13152,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1022,7 +1022,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -1064,7 +1064,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 2374,
+            "tokenEstimate": 1873,
             "included": true
           },
           {
@@ -1078,7 +1078,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2609,
+            "tokenEstimate": 2519,
             "included": true
           },
           {
@@ -1092,14 +1092,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 62,
+            "tokenEstimate": 59,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 9483,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1107,9 +1107,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 15274,
+          "estimatedInputTokensBeforeSend": 13152,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 176534,
+          "estimatedRemainingCapacity": 178656,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1468,7 +1468,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "assistant_message",
-      "text": "**Applied 2 edits** in 2 steps — on your timeline now; each one can be undone.\n\n- Deleted range Video 1 · 0s–2s\n- Deleted range Video 1 · 8s–9s"
+      "text": "**Applied 2 edits** in 2 steps — on your timeline now; each one can be undone.\n\n- Deleted range V1 · 0s–2s\n- Deleted range V1 · 8s–9s"
     },
     {
       "id": "turn_golden:status:18",

@@ -166,25 +166,14 @@ describe('bundled skills', () => {
     }
   });
 
-  it('every knowledge module exposes the professional decision contract', () => {
-    const requiredSections = [
-      'Purpose',
-      'When to use',
-      'When not to use',
-      'Required inputs',
-      'Expected outputs',
-      'Core philosophy',
-      'Professional heuristics',
-      'Decision framework',
-      'Common mistakes',
-      'Verification checklist',
-      'Recovery advice',
-      'Related skills',
-    ];
+  it('every skill is a lead and four working sections: Decide, Do, Check, Avoid', () => {
+    // The format since ADR 0200. The twelve-heading template it replaces made every skill
+    // fill sections it had nothing to say in ("Required inputs", "Related skills"), and a
+    // loaded skill is pinned for the whole run: filler is paid for on every turn after.
+    const requiredSections = ['Decide', 'Do', 'Check', 'Avoid'];
     for (const skill of BUNDLED_SKILLS) {
-      for (const section of requiredSections) {
-        expect(skill.body, `${skill.name} is missing ${section}`).toContain(`## ${section}\n\n`);
-      }
+      const headings = [...skill.body.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
+      expect(headings, `${skill.name} sections`).toEqual(requiredSections);
     }
   });
 

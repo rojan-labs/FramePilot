@@ -40,6 +40,7 @@ import {
   type LookAmount,
   type LookIntent,
   type ProfessionalColorAdjustments,
+  COLOR_GRADE_PARAMETER_CONTRACTS,
   professionalColorEffectId,
   solveColorMatch,
   solveExposureNormalize,
@@ -50,6 +51,7 @@ import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { ToolRefusalError } from '../tool-refusal.js';
 import { mutateTool } from './tool-factories.js';
+import { addMatchDeltaToPrimaryGrade } from '../controllers/color-controller.js';
 import {
   type MeasurementProvenance,
   type ResolvedMeasurement,
@@ -162,8 +164,8 @@ function pictureClipsOfTrack(ctx: ToolContext, trackId: string, tool: string): T
 /** The `apply_color_grade` operation for one solved grade. */
 function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): Operation {
   // The canonical technical-correction node (`professionalColorEffectId`), NOT a fresh id
-  // per call. Two consequences that both matter: a second solve on the same clip REPLACES
-  // the first rather than stacking two grades whose combined effect neither tool measured,
+  // per call. Two consequences that both matter: a clip never carries two stacked grades
+  // (the renderer draws one; a second solve is folded into it by `gradeToWrite`),
   // and a solved grade lands on the same layer `professional_color` writes, so the creative
   // LUT/look layers above it are left alone.
   const effect: Effect = {
@@ -175,11 +177,45 @@ function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): O
   return { type: 'apply_color_grade', clipId, effect };
 }
 
+/**
+ * The grade to write for one solved clip: the solve alone, or the solve on top of the
+ * grade the clip already carries.
+ *
+ * WHY it depends on where the reading came from. A solve is a DIFFERENCE — how far the
+ * shot is from where it should be. A `ledger` reading is the ungraded source, so the
+ * difference is the whole grade and replaces what is there. A `rendered` reading is the
+ * shot as it exports, existing grade included, so the difference is what is still missing
+ * ON TOP of that grade. Writing it alone threw the first correction away and left the shot
+ * further out than before the call — after the result's own advice to "measure_color
+ * first if this shot was graded before" had led the model straight into it.
+ *
+ * Offsets are summed per axis and held inside the renderer's range. That is exact for the
+ * additive axes and close for the rest; the next measurement reads the true result.
+ */
+function gradeToWrite(ctx: ToolContext, grade: SolvedGrade): ProfessionalColorAdjustments {
+  if (grade.provenance !== 'rendered') return grade.params;
+  const existing = ctx.project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === grade.clipId)
+    ?.effects.find((effect) => effect.id === professionalColorEffectId(grade.clipId));
+  if (existing?.type !== 'color_grade') return grade.params;
+  // The axes this solve did not move keep the value they have; the ones it moved are summed.
+  const kept = Object.fromEntries(
+    Object.entries(existing.params).filter(
+      ([name, value]) => name in COLOR_GRADE_PARAMETER_CONTRACTS && typeof value === 'number',
+    ),
+  );
+  return {
+    ...kept,
+    ...addMatchDeltaToPrimaryGrade(ctx.project, grade.clipId, grade.params),
+  } as ProfessionalColorAdjustments;
+}
+
 /** Turn a plan into operations. A clip whose solve moved nothing is not graded. */
-function operationsOf(plan: ColorPlan): Operation[] {
+function operationsOf(ctx: ToolContext, plan: ColorPlan): Operation[] {
   return plan.grades
     .filter((grade) => Object.keys(grade.params).length > 0)
-    .map((grade) => gradeOperation(grade.clipId, grade.params));
+    .map((grade) => gradeOperation(grade.clipId, gradeToWrite(ctx, grade)));
 }
 
 function solvedGrade(
@@ -597,43 +633,43 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'match_color',
       description:
-        'Make one or more shots look like another one. Takes clip ids only — the grade is ' +
-        'solved from what the shots measure, so you never supply a number. Every target ' +
-        'gets its own correction on the same canonical grade layer. A target nothing has ' +
-        'measured is left alone and named; a match the parameter ranges cannot reach is ' +
-        'reported as partial rather than as done. Prefer this over apply_color_grade for ' +
-        'any "make these match" request.',
+        'Make one or more shots look like another. Takes clip ids only: the grade ' +
+        'is solved from what the shots measure, so you never supply a number. Each ' +
+        'target gets its own correction on its one grade layer. A target nothing ' +
+        'has measured is left alone and named; a match the parameter ranges cannot ' +
+        'reach is reported as partial, not as done. Prefer it over ' +
+        'apply_color_grade for any "make these match" request.',
       capabilities: ['color'],
     },
     matchColorSchema,
-    (a, ctx) => operationsOf(planMatchColor(a, ctx)),
+    (a, ctx) => operationsOf(ctx, planMatchColor(a, ctx)),
   ),
   mutateTool(
     {
       name: 'normalize_exposure',
       description:
-        'Even out brightness across one track. Grades ONLY the shots that sit more than a ' +
-        'third of a stop from the anchor and leaves the rest untouched, so a track where ' +
-        'three clips are dark gets three corrections, not one per clip. anchor is `median` ' +
-        "(the default — the track's own middle) or a clip id to follow.",
+        'Even out brightness across one track. Grades only the shots more than a ' +
+        'third of a stop from the anchor and leaves the rest untouched, so a track ' +
+        'with three dark clips gets three corrections, not one per clip. anchor is ' +
+        '`median` (the default: the track\'s own middle) or a clip id to follow.',
       capabilities: ['color'],
     },
     normalizeExposureSchema,
-    (a, ctx) => operationsOf(planNormalizeExposure(a, ctx)),
+    (a, ctx) => operationsOf(ctx, planNormalizeExposure(a, ctx)),
   ),
   mutateTool(
     {
       name: 'apply_look',
       description:
-        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, darker, ' +
-        'cinematic or clean, at subtle / medium / strong. Name the shots with clipIds or a ' +
-        'whole layer with trackId. The step is fixed in MEASURED units, not in parameters, ' +
-        'so the same request lands dark footage and bright footage in the same place. Use ' +
-        'this for "make it warmer"; use apply_color_grade only when the editor names a ' +
-        'number.',
+        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, ' +
+        'darker, cinematic or clean, at subtle, medium or strong. Name the shots ' +
+        'with clipIds, or a whole track with trackId. The step is fixed in measured ' +
+        'units, not in parameters, so the same request lands dark footage and ' +
+        'bright footage in the same place. Use it for "make it warmer"; use ' +
+        'apply_color_grade only when the editor names a number.',
       capabilities: ['color'],
     },
     applyLookSchema,
-    (a, ctx) => operationsOf(planApplyLook(a, ctx)),
+    (a, ctx) => operationsOf(ctx, planApplyLook(a, ctx)),
   ),
 ];

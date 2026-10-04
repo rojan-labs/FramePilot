@@ -239,15 +239,13 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'list_assets',
       description:
-        'List the media-bin assets and folders. A focused, cheaper read than ' +
-        'get_project_state when you only need the media library — optionally filter ' +
-        'by kind (video/audio/image) and/or folderId — OMIT a filter you do not need ' +
-        'rather than passing an empty value. Returns { assets, folders }, ' +
-        'each asset as { id, path, kind, durationSeconds, folderId }, plus ' +
-        '`orientation`/`aspect` for picture the engine has measured, or ' +
-        '`shape: "unmeasured"` for picture whose size nobody probed — never assume ' +
-        'square. A `letterbox` note names any landscape source in a portrait project ' +
-        'and any unmeasured one, which is the one thing you cannot work out from the ids.',
+        'List the assets and folders in the media bin, optionally by kind (video, ' +
+        'audio, image) and/or folderId; leave out a filter you do not need. Returns ' +
+        '{ assets, folders }, each asset as { id, path, kind, durationSeconds, ' +
+        'folderId } plus orientation and aspect for picture the engine has ' +
+        'measured, or shape: "unmeasured" for picture nobody has probed (do not ' +
+        'assume its shape). A letterbox note names every landscape source in a ' +
+        'portrait project and every unmeasured one.',
     },
     listAssetsSchema,
     (a, ctx) => {
@@ -279,10 +277,11 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_asset',
       description:
-        'Register a media file that ALREADY EXISTS on disk into the bin. Downloads and ' +
-        'creates nothing: stock goes through add_stock and music through add_music, which ' +
-        'fetch the file and supply its real path. A path you were not handed is refused. ' +
-        'Does not place it on the timeline — use add_clip for that.',
+        'Register a media file that already exists on disk in the media bin. It ' +
+        'downloads and creates nothing: stock comes through add_stock and music ' +
+        'through add_music, which fetch the file and supply its real path. A path ' +
+        'you were not given is refused. It does not place the file on the timeline; ' +
+        'add_clip does.',
     },
     addAssetSchema,
     (a) => {
@@ -303,7 +302,11 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
         'Organize the media bin into folders. Provide an explicit semantic plan ' +
         `(folders + assignments, at most ${String(MAX_ASSET_PLAN_ENTRIES)} of each) to group ` +
         'assets by meaning (e.g. "B-roll", "Music"), or pass strategy="by-kind" to ' +
-        'auto-group into Video/Audio/Images.',
+        // Lived in the agent contract until ADR 0200, paid for on every turn of every run
+        // that never touched the bin. It is this tool's rule, so it is this tool's text.
+        'auto-group into Video/Audio/Images. Use it only when the bin is actually ' +
+        'disorganized, and in the same step as a timeline edit — tidying alone is not the ' +
+        'edit the editor asked for.',
       // by-kind emits one `move_asset` per asset in the bin, so a 300-photo montage is
       // 301 operations and the whole "organize my bin" turn was discarded by the
       // blast-radius bound. That count is a fact about the project, not a choice the
@@ -338,10 +341,8 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_marker',
       description:
-        'Add a marker (or named "chapter" point) at a position on the project timeline ' +
-        '(schema v9). Give a time in seconds, an optional label to promote it to a ' +
-        'chapter, and an optional CSS color for the scrub-bar. A deterministic id is ' +
-        'derived from time+label when none is supplied.',
+        'Add a marker at a timeline time (seconds). A label makes it a chapter ' +
+        'point; color is an optional CSS colour for the scrub bar.',
       capabilities: ['edit', 'markers'],
     },
     z
@@ -366,7 +367,8 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
   projectMutateTool(
     {
       name: 'remove_marker',
-      description: 'Remove a marker/chapter by id (schema v9). Reversible.',
+      description:
+        'Remove a marker or chapter point by id.',
       capabilities: ['edit', 'markers'],
     },
     z.object({ id: z.string() }).strict(),
@@ -383,13 +385,13 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remember_preference',
       description:
-        'Remember how this editor likes their videos, so the next session starts knowing ' +
-        'it. Use it when they state a lasting preference ("punchier cuts than that", ' +
-        '"always big yellow captions", "this is for founders") — NOT for a one-off ' +
-        'instruction about the edit in front of you, which belongs in the edit and not in ' +
-        'memory. Keys: preferredPacing, captionStyle, brandStyle, targetAudience, plus ' +
-        'exportPlatforms for where this project is published. Writing a key replaces what ' +
-        'was there. Reversible like any other edit, and stored in the project file.',
+        'Remember how this editor likes their videos, so the next session starts ' +
+        'knowing it. Use it when they state a lasting preference ("punchier cuts ' +
+        'than that", "always big yellow captions", "this is for founders"), not for ' +
+        'an instruction about the edit in front of you. Keys: preferredPacing, ' +
+        'captionStyle, brandStyle, targetAudience; exportPlatforms for where this ' +
+        'project is published. Writing a key replaces what was there. Stored in the ' +
+        'project file.',
       capabilities: ['memory'],
     },
     z

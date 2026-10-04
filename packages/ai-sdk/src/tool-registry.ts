@@ -358,12 +358,11 @@ const readTools: ToolSpec[] = [
     {
       name: 'get_project_state',
       description:
-        'Return the current editable project state — settings, timeline, markers, ' +
-        'memory — without editor-only undo history. This is the live state for ' +
-        'the active session: read it here, not from project.fp.json on disk. The media ' +
-        'bin and the transcript come back as TALLIES, not listings; call list_assets ' +
-        'for the asset ids, and get_mapped_transcript for the words as they play after ' +
-        'your edits.',
+        'The live project: settings, timeline, markers and memory. Read it here, ' +
+        'not from the project file on disk. The media bin and the transcript come ' +
+        'back as counts only — list_assets has the asset ids, get_mapped_transcript ' +
+        'the words as they play after your edits. On a long project prefer ' +
+        'get_timeline_summary or get_clips.',
     },
     noArgs,
     // The bin is summarised rather than listed, and the reason is measured. `list_assets`
@@ -387,13 +386,12 @@ const readTools: ToolSpec[] = [
     {
       name: 'recall_evidence',
       description:
-        'Re-open something you already read. Every read you make this run is filed under ' +
-        'a short handle like [ev_3] shown next to it in your action log; pass that handle ' +
-        'to get the full result back, optionally narrowed by a word or phrase. Use this ' +
-        'instead of re-running the read — it is free, it cannot change under you, and it ' +
-        'returns more of the payload than the log preview shows. A query matches on any ' +
-        'of its words, so several keywords are fine. When a result says it was truncated ' +
-        'at N characters, call again with offset N to read on from there.',
+        'Re-open something you already read this run. Every read is filed under a ' +
+        'handle like [ev_3], shown beside it in your action log; pass the handle to ' +
+        'get the full result back — more than the log preview shows, at no cost, ' +
+        'and unchanged since you read it. query narrows it to the parts matching ' +
+        'any of its words. When a result says it was truncated at N characters, ' +
+        'call again with offset N to read on.',
     },
     recallEvidenceSchema,
     // The store lives on the run's HostCallContext, not the ToolContext, so the agent
@@ -420,11 +418,9 @@ const readTools: ToolSpec[] = [
     {
       name: 'load_skill',
       description:
-        'Load a skill from the skills manifest in your context: reference guidance on how ' +
-        'an experienced editor approaches a kind of work. Call it BEFORE the work it ' +
-        'covers and use it to do that part well — the request, not the skill, decides ' +
-        'what you build. Returns { name, description, tools, body } or the list of valid ' +
-        'names when the skill is unknown.',
+        'Load a skill named in the skills manifest: an experienced editor\'s notes ' +
+        'on a kind of work. Load it before that work. Returns { name, description, ' +
+        'tools, body }, or the valid names when the name is unknown.',
       capabilities: ['skills'],
       // E1: pins into the run's ordered, bounded skill ledger — see ToolSpec.serialOnly.
       serialOnly: true,
@@ -442,19 +438,17 @@ const readTools: ToolSpec[] = [
   readTool(
     {
       name: 'load_tools',
+      // The cap is stated because the model cannot see the schema's bound and a call that
+      // breaches it fails whole. Run `e8cb2636` opened by asking for more domains than
+      // that, was refused "Too big: expected array to have <=4 items", and recovered with
+      // two calls covering seven — so the cap restrained nothing and cost a call on the
+      // very first turn, learning a number this sentence could have told it.
       description:
-        'Load the tools for a kind of work. Only the tools every edit needs are advertised ' +
-        'up front; the specialised ones arrive when you ask for them, and stay for the rest ' +
-        'of the run. Call this BEFORE the work, in the same turn as the reads that set it ' +
-        // The cap is stated because the model cannot see the schema's bound and a call that
-        // breaches it fails whole. Run `e8cb2636` opened by asking for more domains than
-        // that, was refused "Too big: expected array to have <=4 items", and recovered with
-        // two calls covering seven — so the cap restrained nothing and cost a call on the
-        // very first turn, learning a number this sentence could have told it.
-        'up — one call can load up to FOUR domains; make a second call for the rest. ' +
-        'Domains — ' +
+        'Load the specialised tools for a kind of work; they stay for the rest of the run. ' +
+        'Call it before that work, in the same step as the reads that set it up. Up to 4 ' +
+        'domains per call; make a second call for more. Domains — ' +
         DOMAIN_INDEX +
-        '. Returns the tool names now available to you.',
+        '. Returns the tool names now loaded.',
       capabilities: ['skills'],
       // Pins into the run's tool ledger, so ordering is stateful — see load_skill above
       // and `ToolSpec.serialOnly`.
@@ -490,17 +484,15 @@ const readTools: ToolSpec[] = [
     {
       name: 'update_plan',
       description:
-        'Write your plan for this request and keep it current: the FULL list every call ' +
-        '(an earlier item you leave out is kept as it was — an item leaves the plan only as ' +
-        'done or blocked), one item per deliverable the request asks for, in the ' +
-        "request's own terms and order. A section that names several treatments is one " +
-        'item per treatment, so blocking one never hides the rest. ' +
-        'Status: pending, in_progress, done, or blocked — ' +
-        'done only once the edit that delivers it has been applied, with a note naming that ' +
-        'edit (a part you skipped is not done); blocked only when no available tool can do it, ' +
-        'with a note saying why — never cite an editor choice they did not make. The run ' +
-        'continues while any item is pending or in progress. Returns the counts and the ' +
-        'next open item. Does not edit the timeline.',
+        'Write your plan for this request and keep it current. Send the full list ' +
+        'every call (an earlier item you leave out is kept as it was — an item ' +
+        'leaves the plan only as done or blocked): one item per deliverable the ' +
+        'request asks for, in the request\'s own terms and order. A section that ' +
+        'names several treatments is one item per treatment, so blocking one never ' +
+        'hides the rest. Status is pending, in_progress, done or blocked. done ' +
+        'needs a note naming the edit that delivered it (a part you skipped is not ' +
+        'done); blocked needs a note saying why no tool can do it. Returns the ' +
+        'counts and the next open item. Does not edit the timeline.',
       capabilities: ['planning'],
       // The plan is run-scoped state whose order matters (the last list wins), so two
       // calls in one turn must land in the order the model wrote them.
@@ -608,21 +600,17 @@ const analysisTools: ToolSpec[] = [
     {
       name: 'get_frame',
       description:
-        'LOOK at the edit: render one frame of the timeline at a given time and see it as ' +
-        'an image — or, with assetId (+ sourceSeconds), a media file as shot: its whole ' +
-        'uncropped frame, before it is placed or cropped. Look at a source to choose a shot ' +
-        'and to see where its subject is before you set a crop. Use it to CHECK your own ' +
-        'work visually — caption placement and ' +
-        'legibility, framing after a punch-in or reframe, whether a text overlay collides with ' +
-        'the footage, whether a grade reads as intended. Prefer it over guessing from ' +
-        'numbers whenever the question is about how something LOOKS. It renders through ' +
-        'the same engine as the final export, so what you see is what will be delivered. ' +
-        'To look ACROSS many sources in one call — every clip before cutting, choosing ' +
-        'between takes — pass sources: [{ assetId, sourceSeconds? }] (up to 12): one ' +
-        'labelled contact sheet, numbered in your order, each source uncropped as shot. ' +
-        'Then single-source get_frame for a close look at the one that matters. Each ' +
-        'timeline look is one frame and costs real context — grab the few moments that ' +
-        'actually settle the question, not a sweep of the timeline.',
+        'Look at the picture. With timeSeconds: one frame of the timeline, rendered ' +
+        'by the export engine, so what you see is what will be delivered — use it ' +
+        'to check anything about how the edit looks: caption placement and ' +
+        'legibility, framing after a punch-in or reframe, a text overlay against ' +
+        'the footage, a grade. With assetId (and sourceSeconds): a media file as ' +
+        'shot, whole and uncropped — look before you choose a shot or set a crop. ' +
+        'With sources: [{ assetId, sourceSeconds? }] (up to 12): one numbered ' +
+        'contact sheet of sources as shot, for surveying footage or choosing ' +
+        'between takes; follow with a single look at the one that matters. Every ' +
+        'look costs context: take the few frames that settle the question, not a ' +
+        'sweep of the timeline.',
       capabilities: ['vision'],
     },
     getFrameSchema,
@@ -631,12 +619,12 @@ const analysisTools: ToolSpec[] = [
     {
       name: 'session_context',
       description:
-        "Read what's already known about this project before doing anything else: the " +
-        'media bin digest, what happened in the last session, the edits this user ' +
-        'rejected (do not repeat them) and accepted, plus their cross-project working ' +
-        'style. A remembered decision answers only the question asked then, with the tools ' +
-        'of that day; the current request outranks it. Use at the start of a session, or ' +
-        'when you need to know what the user has already told us. Does not edit the timeline.',
+        'What is already known about this project and editor: the media bin digest, ' +
+        'what happened last session, the edits they accepted and the ones they ' +
+        'rejected (do not repeat those), and their working style across projects. ' +
+        'Read it at the start of a session. A remembered decision answers only the ' +
+        'question asked then, with the tools of that day; the current request ' +
+        'outranks it.',
     },
     sessionContextSchema,
   ),
@@ -674,16 +662,15 @@ const askTools: ToolSpec[] = [
     {
       name: 'ask_user',
       description:
-        'Ask the editor a question and wait for their answer. Use it when only they can ' +
-        'settle something: the request is ambiguous, a capability you need does not exist ' +
-        'so you must offer alternatives, or the answer depends on taste or on what they ' +
-        'know about the footage. Write your own question and, when it is a choice, 2-5 ' +
-        'concrete options (a short label each, plus a description when the consequence is ' +
-        'not obvious); omit options to invite a free-text answer. Their answer comes back ' +
-        'as the result and you continue from it. This tool is the ONLY way to ask: a ' +
-        'question written into your reply text cannot be clicked or answered — this call ' +
-        'renders your options as selectable choices and pauses until the editor picks. ' +
-        'Does not edit the timeline.',
+        'Ask the editor a question and wait for the answer, when only they can ' +
+        'settle it: the request is ambiguous, what they want cannot be done and you ' +
+        'are offering alternatives, or it turns on taste or on what they know about ' +
+        'the footage. Write the question and, when it is a choice, 2–5 concrete ' +
+        'options (a short label each, plus a description when the consequence is ' +
+        'not obvious); leave options out to invite a typed answer. The run pauses, ' +
+        'the options are shown as choices, and their answer comes back as the ' +
+        'result. This is the only way to ask: a question written in your reply ' +
+        'cannot be answered. Does not edit the timeline.',
     },
     askUserSchema,
   ),
