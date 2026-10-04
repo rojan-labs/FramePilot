@@ -163,16 +163,22 @@ const QUOTE_PAIRS: Readonly<Record<string, string>> = {
  * Something written like a file name: `raw_x59_first_flight_broll.mp4`, `my-clip_v2.mov`.
  * The extension has to start with a letter, so `1.567s` and `0.4s–5.967s` are not one.
  */
-const FILE_NAME = /[A-Za-z0-9_][A-Za-z0-9_.-]*\.[A-Za-z][A-Za-z0-9]{1,4}(?![A-Za-z0-9_])/g;
+// The stem is bounded so a long run of name characters with no extension costs linear time,
+// not quadratic: an unbounded `*` re-scans the run from every start (CodeQL js/polynomial-redos).
+const FILE_NAME = /[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}\.[A-Za-z][A-Za-z0-9]{1,4}(?![A-Za-z0-9_])/g;
 
 /**
  * The tail of a stream that cannot be judged yet: a token still being written, with any
  * quote opening it, and the dots and hyphens that may turn out to make it a file name.
  */
-const UNSETTLED_TAIL = /["'`“‘]?[A-Za-z0-9_][A-Za-z0-9_.-]*["'`”’]?$/;
-
 /** How much of a stream may be held back while a token completes. */
 const STREAM_HOLD_MAX_CHARS = 160;
+
+// Bounded at the hold limit for the same linear-time reason as FILE_NAME. A longer token
+// still yields a tail over the limit, so `push` releases it exactly as before.
+const UNSETTLED_TAIL = new RegExp(
+  `["'\`“‘]?[A-Za-z0-9_][A-Za-z0-9_.-]{0,${STREAM_HOLD_MAX_CHARS}}["'\`”’]?$`,
+);
 
 /**
  * Create the editor-facing projection for one run.

@@ -74,7 +74,7 @@ export function whyNotApplied(failure: string): string {
   }
   // An argument error is a slip in the assistant's own call. Its text is a schema path.
   if (INVALID_ARGUMENTS.test(text)) return INCOMPLETE_INSTRUCTION_REASON;
-  const statement = (FIRST_STATEMENT.exec(text)?.[0] ?? text).replace(/[;\s]+$/, '').trim();
+  const statement = trimTrailingSeparators(FIRST_STATEMENT.exec(text)?.[0] ?? text).trim();
   const reason = statement === '' ? text : statement;
   if (reason.length <= REASON_MAX_CHARS) return reason;
   return `${reason.slice(0, REASON_MAX_CHARS - 1).trimEnd()}…`;
@@ -103,4 +103,15 @@ export function tallied(lines: readonly string[]): readonly string[] {
   const counts = new Map<string, number>();
   for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
   return [...counts].map(([line, count]) => (count > 1 ? `${line} (×${String(count)})` : line));
+}
+
+/**
+ * `text` without its trailing semicolons and whitespace. A loop, not `/[;\s]+$/`: that regex
+ * re-scans every run of separators that is not at the end, which is quadratic on failure text
+ * full of tabs (CodeQL js/polynomial-redos).
+ */
+function trimTrailingSeparators(text: string): string {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ';' || /\s/.test(text[end - 1] ?? ''))) end -= 1;
+  return text.slice(0, end);
 }
