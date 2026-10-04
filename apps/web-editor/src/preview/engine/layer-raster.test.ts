@@ -339,7 +339,7 @@ describe('stills and titles take the picture pipeline (plan/elements EL2a)', () 
     expect(step?.ownAlphaEdges).toBeNull();
   });
 
-  it('refuses, visibly, a background removal on a still, which needs video', () => {
+  it('draws a background removal on a still: its one matte frame, under the stack', () => {
     const host = clip('s', 'png');
     const matte = MaskLayerSchema.parse({
       id: 's__matte',
@@ -361,9 +361,29 @@ describe('stills and titles take the picture pipeline (plan/elements EL2a)', () 
       decontaminate: false,
     });
     const step = stepFor({ ...host, masks: [matte] }, still(800, 600));
+    expect(step?.maskRefusal ?? null).toBeNull();
+    expect(step?.mask?.stack.mattes.map((mask) => mask.id)).toEqual(['s__matte']);
+  });
+
+  it('refuses, visibly, a tracked mask on a still: a photo has no motion to follow', () => {
+    const host = clip('s', 'png');
+    const tracked = MaskLayerSchema.parse({
+      id: 's__tracked',
+      kind: 'rectangle',
+      cx: 400,
+      cy: 300,
+      width: 200,
+      height: 200,
+      tracking: {
+        artifact: { key: 'a'.repeat(64), sha256: 'b'.repeat(64) },
+        method: 'position',
+        referenceSourceTime: 1,
+      },
+    });
+    const step = stepFor({ ...host, masks: [tracked] }, still(800, 600));
     expect(step?.mask).toBeNull();
     expect(step?.maskRefusal?.message).toBe(
-      'Background removal needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.',
+      'A tracked mask needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.',
     );
   });
 
