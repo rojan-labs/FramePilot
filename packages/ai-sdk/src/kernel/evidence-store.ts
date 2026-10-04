@@ -524,16 +524,7 @@ export class EvidenceStore {
         (transcriptRewritten && scope === 'transcript_dependent') ||
         (binChanged && scope === 'asset_dependent');
       if (!stale) continue;
-      this.byKey.delete(entry.key);
-      this.byId.delete(entry.id);
-      const clipId = subjectClipOf(entry.data);
-      this.expired.set(entry.id, {
-        id: entry.id,
-        descriptor: entry.descriptor,
-        source: entry.source,
-        ...(clipId === undefined ? {} : { clipId }),
-        staledBy,
-      });
+      this.retire(entry, staledBy);
       dropped += 1;
     }
     if (dropped > 0) {
@@ -546,5 +537,46 @@ export class EvidenceStore {
       });
     }
     return dropped;
+  }
+
+  /**
+   * Retire every reading the project FRAME (resolution and frame rate) can change.
+   *
+   * The frame is not a timeline operation, so {@link invalidate} never sees it change: the
+   * editor switches it from the monitor's orientation menu while a run is in flight. Every
+   * timeline-dependent reading rests on it (a rendered frame, the project state, a clip's
+   * placement), and so does a bin listing, which says which footage letterboxes in this
+   * frame. Without this, a run that re-read the project after the editor switched it to
+   * 16:9 was answered from the store — "unchanged since you last read it" — with the old
+   * 1080×1920. Transcript-derived readings stand: words do not move when the frame does.
+   *
+   * @param cause - What retired the readings, as the noun phrase every `staledBy` is
+   *   ("measured before {cause} changed the picture").
+   * @returns How many entries were dropped.
+   */
+  public invalidateProjectFrame(cause: string): number {
+    let dropped = 0;
+    for (const entry of [...this.byKey.values()]) {
+      const scope = scopeOf(entry.source);
+      if (scope !== 'timeline_dependent' && scope !== 'asset_dependent') continue;
+      this.retire(entry, cause);
+      dropped += 1;
+    }
+    if (dropped > 0) log.debug('evidence invalidated by a project frame change', { dropped });
+    return dropped;
+  }
+
+  /** Drop `entry` and keep a tombstone saying what retired it (see {@link expired}). */
+  private retire(entry: EvidenceEntry, staledBy: string): void {
+    this.byKey.delete(entry.key);
+    this.byId.delete(entry.id);
+    const clipId = subjectClipOf(entry.data);
+    this.expired.set(entry.id, {
+      id: entry.id,
+      descriptor: entry.descriptor,
+      source: entry.source,
+      ...(clipId === undefined ? {} : { clipId }),
+      staledBy,
+    });
   }
 }
