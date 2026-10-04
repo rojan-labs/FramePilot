@@ -126,6 +126,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- **The assistant's questions stay in view, and your answers read as answers.** When the
+  assistant asks you something, the question now sits just above the message box until you
+  answer, instead of scrolling away in the activity list. If it asks several at once, you step
+  through them one at a time without losing anything you have typed. Once answered, the row
+  reads "You answered: …" and opens to the question with your answer beneath it. You no longer
+  see the raw data behind the exchange.
 - **The assistant decides how to finish its own work.** It used to be overruled by built-in
   rules: tools were withheld once it had made its first edit, a finished reply was re-opened
   with "The request is not met yet — continuing", a second hidden pass edited behind it, and a

@@ -1109,6 +1109,10 @@ export function createConversationViewBuilder(): ConversationViewBuilder {
         const startTs = prev?.kind === 'tool' ? prev.ts : event.ts;
         const argsSummary =
           event.argsSummary ?? (prev?.kind === 'tool' ? prev.argsSummary : undefined);
+        // The question outlives the call settling. Dropping it here turned every answered
+        // `ask_user` back into an ordinary tool row, which the host then rendered as the
+        // raw `{ question, answer }` result payload.
+        const ask = prev?.kind === 'tool' ? prev.ask : undefined;
         upsert({
           kind: 'tool',
           id: event.id,
@@ -1120,6 +1124,7 @@ export function createConversationViewBuilder(): ConversationViewBuilder {
           ...(event.title !== undefined ? { title: event.title } : {}),
           ...(argsSummary !== undefined ? { argsSummary } : {}),
           ...(result !== undefined ? { result } : {}),
+          ...(ask !== undefined ? { ask } : {}),
         });
         break;
       }
