@@ -56,6 +56,20 @@ function rejected(
   return { status: 'rejected', code, detail };
 }
 
+/**
+ * The single-frame pack reads that may run on a photo's one frame (frame 0). Tracking
+ * capabilities follow motion between frames, so a still never reaches them.
+ */
+const STILL_FRAME_CAPABILITIES: ReadonlySet<string> = new Set(['subject.detect', 'subject.segment']);
+
+export interface TrackingRequestBuildOptions {
+  /**
+   * Accept an image asset for a single-frame subject read of its frame 0 (the agent's masking
+   * tools on a photo clip). Off for every renderer-driven request, which stays video-only.
+   */
+  readonly allowStill?: boolean;
+}
+
 function isIntent(value: unknown): value is TrackingRequestIntent {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<TrackingRequestIntent>;
@@ -76,6 +90,7 @@ export function buildTrackingWorkerRequest(
   intent: unknown,
   /** The project file's folder: project-relative media resolves against it (`projectMediaPath`). */
   projectDir?: string,
+  options: TrackingRequestBuildOptions = {},
 ): TrackingRequestBuildResult {
   if (!isIntent(intent)) return rejected('invalid_intent', 'Tracking request is malformed.');
   if (
@@ -92,7 +107,13 @@ export function buildTrackingWorkerRequest(
   if (asset === undefined) {
     return rejected('missing_asset', `Asset "${intent.assetId}" is not in this project.`);
   }
-  if (asset.kind !== 'video') {
+  const stillFrameRead =
+    options.allowStill === true &&
+    asset.kind === 'image' &&
+    STILL_FRAME_CAPABILITIES.has(intent.capability) &&
+    intent.firstFrame === 0 &&
+    intent.lastFrameExclusive === 1;
+  if (asset.kind !== 'video' && !stillFrameRead) {
     return rejected('wrong_asset_kind', 'Only video assets can be tracked.');
   }
   const mediaPath =

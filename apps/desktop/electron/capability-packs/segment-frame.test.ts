@@ -161,6 +161,26 @@ describe('CapabilityPackSegmentFrameService (BR6.11)', () => {
     }
   });
 
+  it('hovers a photo on its one frame, whatever instant the playhead names', async () => {
+    const { project } = await projectWith();
+    // The same media read as an image: an animated sticker still shows its first frame.
+    const photo = {
+      ...project,
+      assets: project.assets.map((asset) => ({ ...asset, kind: 'image' })),
+    } as unknown as Project;
+    const { instance, requests } = service(async (request) =>
+      result(request, 640, 360, encodeGrayPng(640, 360, new Uint8Array(640 * 360).fill(255))),
+    );
+    const answer = await instance.segment(hover({ sourceTime: 2.5 }), {
+      project: photo,
+      projectRevision: 4,
+    });
+    expect(answer).toMatchObject({ ok: true, pts: 0 });
+    expect(requests[0]).toMatchObject({
+      media: { firstFrame: 0, lastFrameExclusive: 1, sourceStartSeconds: 0 },
+    });
+  });
+
   it('refuses malformed intents before any work', async () => {
     const { project } = await projectWith();
     const { instance, requests } = service(async () => {

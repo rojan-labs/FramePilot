@@ -31,6 +31,8 @@ afterEach(async () => {
 async function openProject(
   seconds = 2,
   masks: unknown[] = [],
+  /** A photo clip instead of the video shot, showing `sourceStart` onwards (a split's half). */
+  photo?: { readonly sourceStart: number },
 ): Promise<{ project: Project; projectPath: string }> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fp-masking-exec-'));
   dirs.push(dir);
@@ -41,13 +43,20 @@ async function openProject(
     fps: FPS,
     resolution: { width: 1920, height: 1080 },
     assets: [
-      {
-        id: 'asset',
-        path: path.join(dir, 'shot.mp4'),
-        kind: 'video',
-        durationSeconds: 60,
-        media: { width: 1920, height: 1080, fps: FPS },
-      },
+      photo === undefined
+        ? {
+            id: 'asset',
+            path: path.join(dir, 'shot.mp4'),
+            kind: 'video',
+            durationSeconds: 60,
+            media: { width: 1920, height: 1080, fps: FPS },
+          }
+        : {
+            id: 'asset',
+            path: path.join(dir, 'photo.jpg'),
+            kind: 'image',
+            media: { width: 1920, height: 1080 },
+          },
     ],
     timeline: {
       revision: 9,
@@ -62,8 +71,8 @@ async function openProject(
               trackId: 'v1',
               start: 0,
               end: seconds,
-              sourceStart: 0,
-              sourceEnd: seconds,
+              sourceStart: photo?.sourceStart ?? 0,
+              sourceEnd: (photo?.sourceStart ?? 0) + seconds,
               effects: [],
               ...(masks.length === 0 ? {} : { masks }),
               keyframes: [],
@@ -551,6 +560,67 @@ describe('cut-outs', () => {
       expect(outcome.data).toEqual({ code: 'pack_missing', proposal });
       expect(outcome.summary).toContain('do not call');
     }
+  });
+});
+
+describe('photo clips', () => {
+  /** The tracking authority, recording each request's capability and frame range. */
+  function recording(seen: { capability: string; first: number; last: number }[]) {
+    return async () => {
+      const inner = await tracking()();
+      return {
+        run: (async (request, context) => {
+          seen.push({
+            capability: request.capability,
+            first: request.media.firstFrame,
+            last: request.media.lastFrameExclusive,
+          });
+          return inner.run(request, context);
+        }) as Run,
+      } as unknown as CapabilityPackTrackingService;
+    };
+  }
+
+  it('cuts out a photo’s second half as its one frame, judged as one frame, not seconds of video', async () => {
+    // 5 s of a full-HD photo would be a long job as video; as a photo it is one frame.
+    const { project, projectPath } = await openProject(5, [], { sourceStart: 4 });
+    const seen: { intent: { sourceStart: number; sourceEnd: number } }[] = [];
+    const outcome = await executor(projectPath, { matte: matte(MATTE_DONE, seen) }).run(
+      { name: 'remove_background', arguments: { clipId: 'shot' } },
+      ctxOf(project),
+    );
+    expect(outcome.status, outcome.summary).toBe('completed');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.intent).toMatchObject({ sourceStart: 2, sourceEnd: 11 });
+  });
+
+  it('finds targets on a photo’s frame 0, wherever the clip sits in the source', async () => {
+    const { project, projectPath } = await openProject(2, [], { sourceStart: 4 });
+    const seen: { capability: string; first: number; last: number }[] = [];
+    const outcome = await executor(projectPath, { tracking: recording(seen) }).run(
+      { name: 'find_mask_targets', arguments: { clipId: 'shot', description: 'her face' } },
+      ctxOf(project),
+    );
+    expect(outcome.status, outcome.summary).toBe('completed');
+    expect(seen).toEqual([{ capability: 'subject.detect', first: 0, last: 1 }]);
+    const result = MaskTargetsResultSchema.parse(outcome.data);
+    expect(result.candidates[0]?.sourceTime).toBe(0);
+  });
+
+  it('still refuses to track a mask on a photo, without running a tracker', async () => {
+    const { project, projectPath } = await openProject(
+      2,
+      [{ kind: 'ellipse', id: 'm1', cx: 900, cy: 400, rx: 120, ry: 160 }],
+      { sourceStart: 0 },
+    );
+    const seen: { capability: string; first: number; last: number }[] = [];
+    const outcome = await executor(projectPath, { tracking: recording(seen) }).run(
+      { name: 'track_mask', arguments: { clipId: 'shot', maskId: 'm1' } },
+      ctxOf(project),
+    );
+    expect(outcome.status).toBe('failed');
+    expect(outcome.summary).toContain('wrong_asset_kind');
+    expect(seen).toEqual([]);
   });
 });
 

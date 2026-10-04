@@ -31,23 +31,25 @@ function record(overrides: Partial<InstalledCapabilityPack> = {}): InstalledCapa
   };
 }
 
-async function setup(options: { project?: boolean; licensed?: boolean } = {}) {
+async function setup(options: { project?: boolean; licensed?: boolean; still?: boolean } = {}) {
   const projectDir = await mkdtemp(path.join(tmpdir(), 'framepilot-matte-ipc-'));
   const projectPath = path.join(projectDir, 'edit.fp.json');
   const mediaPath = path.join(projectDir, 'shot.mp4');
   await writeFile(mediaPath, 'bytes');
   const project = {
     id: 'p',
-    assets: [{ id: 'asset-1', path: mediaPath, kind: 'video', media: { width: 64, height: 36 } }],
+    assets: [{ id: 'asset-1', path: mediaPath, kind: options.still === true ? 'image' : 'video', media: { width: 64, height: 36 } }],
     timeline: { tracks: [], revision: 2 },
   } as unknown as Project;
+  // A photo probes as one packet at pts 0.
+  const timing = options.still === true ? constantRateTiming(1) : TIMING;
   const service = new CapabilityPackMatteService({
     storageRoot: '/packs',
     store: { list: async () => [record()], acquireLease: async () => ({ release: async () => undefined }) as never },
     platform: { os: 'darwin', arch: 'arm64' },
     propose: async () => ({ ok: false, code: 'catalog_unconfigured', error: 'x' }) as CapabilityPackProposalResultWire,
-    inspector: fakeMatteInspector(new Map([[mediaPath, { timing: TIMING }]])),
-    runWorker: fakeMatteWorker({ timing: TIMING }),
+    inspector: fakeMatteInspector(new Map([[mediaPath, { timing }]])),
+    runWorker: fakeMatteWorker({ timing }),
     isFile: async () => true,
   });
   const handlers = new Map<string, (event: MatteIpcEvent, ...args: unknown[]) => unknown>();
@@ -154,6 +156,21 @@ describe('matte IPC channels', () => {
     ]) {
       expect(await call(IpcChannels.matteSaveCorrection, bad)).toMatchObject({ ok: false, code: 'invalid_correction' });
     }
+  });
+
+  it('saves a fix anywhere on a still: its one frame is every moment, whatever range made it', async () => {
+    const { call } = await setup({ still: true });
+    // The second half of a split photo made the artifact; the fix lands on the first half.
+    const run = (await call(IpcChannels.capabilityPackMatte, { ...intent, sourceStart: 4, sourceEnd: 6.5 })) as {
+      ok: boolean;
+      artifact: { key: string };
+    };
+    expect(run).toMatchObject({ ok: true });
+    const png = encodeGrayPng(64, 36, new Uint8Array(64 * 36).fill(128));
+    expect(await call(IpcChannels.matteSaveCorrection, { artifactKey: run.artifact.key, sourceTime: 1, kind: 'brush', png })).toMatchObject({
+      ok: true,
+      reference: { kind: 'brush', sourceTime: 1 },
+    });
   });
 
   it('ignores a cancel with a non-string id and cancels a running job by id', async () => {
