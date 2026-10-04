@@ -222,3 +222,40 @@ describe('a manual patch the host refuses', () => {
     expect(screen.getByLabelText('save state').title).toContain('disk full');
   });
 });
+
+describe('a project frame change', () => {
+  /**
+   * A running agent reads the project's frame from the host at its next step. Behind the 2s
+   * debounce, an editor who switched the frame because the run asked and answered "done"
+   * quickly left the run reading the old frame again.
+   */
+  it('is saved without waiting for the autosave debounce', async () => {
+    vi.useFakeTimers();
+    const { saveProject } = installBridge();
+    await openDesktopProject();
+
+    const trigger = screen.getByRole('combobox', { name: 'Canvas orientation' });
+    fireEvent.click(trigger);
+    // The demo project is 9:16; the editor switches it to landscape.
+    fireEvent.click(screen.getByRole('option', { name: /16:9/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(saveProject).toHaveBeenCalledTimes(1);
+    const [, saved] = savedCalls(saveProject)[0]!;
+    expect(saved.resolution).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it('leaves every other whole-document change on the debounce', async () => {
+    vi.useFakeTimers();
+    const { saveProject } = installBridge();
+    await openDesktopProject();
+
+    renameProject('Renamed Session');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(saveProject).not.toHaveBeenCalled();
+  });
+});

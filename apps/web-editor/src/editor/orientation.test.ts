@@ -8,6 +8,7 @@ import {
   CUSTOM_ORIENTATION_ID,
   ORIENTATION_PRESETS,
   orientationIdFor,
+  projectFrameChanged,
   withOrientation,
 } from './orientation.js';
 
@@ -49,5 +50,22 @@ describe('withOrientation', () => {
         preset.id,
       );
     }
+  });
+});
+
+describe('projectFrameChanged', () => {
+  const frame = { resolution: { width: 1080, height: 1920 }, fps: 30 };
+
+  it('sees a new size or a new rate', () => {
+    expect(
+      projectFrameChanged(frame, { ...frame, resolution: { width: 1920, height: 1080 } }),
+    ).toBe(true);
+    expect(projectFrameChanged(frame, { ...frame, fps: 23.976 })).toBe(true);
+  });
+
+  it('ignores an identical frame in a new object', () => {
+    expect(projectFrameChanged(frame, { resolution: { width: 1080, height: 1920 }, fps: 30 })).toBe(
+      false,
+    );
   });
 });

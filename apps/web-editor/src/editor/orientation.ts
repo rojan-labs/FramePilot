@@ -74,3 +74,21 @@ export function withOrientation(project: Project, presetId: string): Project {
   if (project.resolution.width === width && project.resolution.height === height) return project;
   return { ...project, resolution: { width, height } };
 }
+
+/**
+ * Whether `next` has a different frame (resolution or frame rate) from `previous`.
+ *
+ * The frame is the one project setting a running agent cannot learn from its own edits; the
+ * host reads it at the run's next step, so a change to it is saved without the autosave
+ * debounce.
+ */
+export function projectFrameChanged(
+  previous: Pick<Project, 'resolution' | 'fps'>,
+  next: Pick<Project, 'resolution' | 'fps'>,
+): boolean {
+  return (
+    previous.resolution.width !== next.resolution.width ||
+    previous.resolution.height !== next.resolution.height ||
+    previous.fps !== next.fps
+  );
+}
