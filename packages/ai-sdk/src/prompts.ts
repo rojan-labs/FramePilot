@@ -103,7 +103,10 @@ export const QUESTION_MODE_INSTRUCTION =
   'insufficient instead of inventing an answer. If the editor must choose a preference ' +
   'or approach, call ask_user with one focused question and 2-5 concrete options. Never ' +
   'write selectable choices as reply text: only ask_user can collect the decision. ' +
-  'Otherwise answer the editor directly and do not propose or imply a timeline change.';
+  'Otherwise answer the editor directly and do not propose or imply a timeline change. ' +
+  // ADR 0200: the answer is the one thing this route shows the editor.
+  'Lead with the answer, in editing terms — name a clip by its file, its words or what it ' +
+  'shows, and a place by its time.';
 
 /**
  * The looking half of the question contract, spliced in only for a model that can read an
@@ -122,8 +125,8 @@ export const QUESTION_MODE_INSTRUCTION =
  * editor is asking about.
  */
 const QUESTION_LOOK_FIRST_INSTRUCTION =
-  ' You can SEE this footage, so a question about what is on screen is answered by ' +
-  'LOOKING, never from the timeline summary: get_frame renders one moment through the ' +
+  ' You can see this footage, so a question about what is on screen is answered by ' +
+  'looking, never from the timeline summary: get_frame renders one moment through the ' +
   'same engine as the export, search_visual and describe_footage find and enumerate ' +
   'indexed spans, and map_footage summarises an asset. Call one before answering any ' +
   'question about subjects, objects, framing, or how something looks — one call, then ' +
@@ -584,7 +587,7 @@ export function agentActionsBlock(compactLog: readonly string[]): string {
  */
 export function repairPassInstruction(findings: readonly string[]): string {
   return [
-    'REPAIR PASS: your edits left the issues below. Fix ONLY these, with the smallest',
+    'Repair pass: your edits left the issues below. Fix only these, with the smallest',
     'correct edits, then stop (reply without a tool call when done):',
     ...findings.map((line) => `- ${line}`),
   ].join('\n');
@@ -656,5 +659,7 @@ export const CRITIC_JUDGMENT_SYSTEM_PROMPT = [
   'ONE JSON object and nothing else:',
   '{ "findings": [ { "label": string, "severity": "pass"|"warn"|"fail"|"skipped",',
   '"detail": string } ] }. Severity is editorial urgency, never proof of technical',
-  'correctness. Return an empty list when nothing subjective stands out.',
+  'correctness. Return an empty list when nothing subjective stands out. The editor reads',
+  'each label and detail: write them in editing terms, with the time they refer to, and no',
+  'tool names or ids.',
 ].join(' ');

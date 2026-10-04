@@ -11561,7 +11561,8 @@ gate over scripted runs and the recorded leak strings; the prompt dump and
   Check / Avoid) with numeric defaults; new playbooks `long-to-short` and
   `screen-recording-demos`.
 - [x] **PA6** ADR 0200, changelog, measured before → after.
-- [ ] **PA5** (deferred, not started) Router, question, plan-draft and critic prompts.
+- [x] **PA5** Question, repair and critic prompts say editor language; router and plan-draft
+  prompts reviewed and left unchanged.
 - [ ] **PA-F1** Sidebar track names ("Video 1") differ from the timeline's lane names ("V1");
   the editor voice leaves lane names alone, but `names.track` should use the timeline's.
 - [ ] **PA-F2** `load_tools` rewrites the tool list mid-run, which invalidates the provider's

@@ -27,6 +27,26 @@ Separately, the model-facing surface had grown by incident: a 2.6k-token contrac
 tool descriptions repeating contract rules, schemas repeating a 92-font list in four tools, and
 skills in a twelve-heading template with little numeric craft.
 
+## What the reference prompts and the editing research showed
+
+The published system prompts of about thirty agent products (IDE agents, CLI agents,
+autonomous agents, creator tools, Anthropic's own) were read against FramePilot's, together
+with vendor prompt guidance and editing sources (Murch, Dmytryk, caption and loudness
+standards, platform safe areas, the 2026 Timeline-Bench study of editing agents).
+
+- A bare "never name tools" sentence, as Cursor writes it, holds only where the product also
+  gives the model something else to say and catches what slips through. Hence authored copy
+  and a boundary, with the sentence as the third layer.
+- Current models over-apply shouted rules. A rule with its reason, stated once, covers cases
+  nobody listed.
+- Each rule has one home: a tool fact in the tool description, a cross-tool rule in the
+  contract, craft in a skill, a remedy in the tool result that needs it.
+- Editing agents fail on judgment before technique: they claim success on runs that failed,
+  cut less often than professionals, and look at the result late. Hence the short judgment
+  section, "look at a rough assembly before polishing", and the honest-finish rule.
+- Programming prompts' habits that do not transfer: narrating steps, citing code, asking
+  permission. An editor wants the reason a change makes the video better, and the time.
+
 ## Decision
 
 1. **Authored editor copy.** A skipped change is reported as _what was attempted: why_, built
@@ -82,7 +102,7 @@ Estimated tokens for the same request (`dump-prompt.mjs`, characters ÷ 4):
 
 ## Follow-ups (plan PA-F1 … PA-F5, PA5)
 
-Router, question and critic prompts are untouched. Not yet verified by a live agent run.
+The question, repair and critic prompts were brought in line with the editor-language rule; the router prompt was reviewed and left as it is. Not yet verified by a live agent run.
 Skill writers reported two possible engine defects that are not fixed here: solved colour
 tools replace rather than compose on one grade node, and `measure_loudness` suggests a move
 that drops existing fades and ducks.

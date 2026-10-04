@@ -346,7 +346,7 @@ describe('questionModeInstruction — looking is part of answering', () => {
     // insufficient (it is — a summary cannot see), and said so with get_frame and
     // search_visual sitting unused in its tool list.
     const sighted = questionModeInstruction({ canSeeFrames: true });
-    expect(sighted).toContain('You can SEE this footage');
+    expect(sighted).toContain('You can see this footage');
     expect(sighted).toContain('get_frame');
     expect(sighted).toContain('search_visual');
     expect(sighted).toContain('honest answer only once you have looked');
