@@ -11587,6 +11587,9 @@ tool; one host read reusing `ProjectCommandService`. Branch `fix/agent-sees-proj
   turn boundary, retires frame-dependent evidence, tells the editor and the model.
 - [x] **FR2** Desktop host reads the frame from the authority (`HubOptions.projectFrameFor`);
   mirrored in the agent-run harness.
+- [x] **FR2a** Review follow-ups: a frame change is saved without the 2s autosave debounce (a
+  quick "done" read the old frame; an agent commit in the window erased the switch); the
+  self-check baseline and the repeat-guard signature take the switched frame.
 - [ ] **FR3** Browser build: pass a live-project `readProjectFrame` from the sidebar
   (deferred — desktop first).
 - [ ] **FR4** There is no frame-rate control in the UI, yet the run asked the editor to set

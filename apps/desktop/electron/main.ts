@@ -3294,8 +3294,8 @@ function registerIpcHandlers(): void {
       return snapshot ?? undefined;
     },
     // The frame as the editor has it now. The orientation menu saves through
-    // `projectSave` → `projectCommands.write`, so the authority is current within the
-    // autosave debounce; a run that asked for 16:9 reads it at its next turn.
+    // `projectSave` → `projectCommands.write` with no debounce (App.tsx), so a run that
+    // asked for 16:9 reads it at its next turn.
     projectFrameFor: (projectId) => {
       const live = projectCommands.project(projectId);
       return live === undefined ? undefined : { resolution: live.resolution, fps: live.fps };
