@@ -141,7 +141,7 @@ export interface OpenedEditor {
 
 /**
  * Install the desktop host on `page`, open the workspace project from the Home screen as an
- * editor does (Open Project), and wait for the timeline.
+ * editor does (Open project), and wait for the timeline.
  */
 export async function openInDesktop(
   page: Page,
@@ -154,7 +154,7 @@ export async function openInDesktop(
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await desktop.install(page, testInfo.project.use.baseURL ?? 'http://127.0.0.1:5173');
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Project', exact: true }).click();
+  await page.getByRole('button', { name: 'Open project', exact: true }).click();
   await expect(page.getByLabel('project name')).toHaveText(projectName, { timeout: 30_000 });
   return { desktop, pageErrors };
 }

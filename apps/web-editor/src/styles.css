@@ -75,8 +75,7 @@
 .settings-panel,
 .transcript,
 .inspector,
-.media-bin,
-.home-recent-list {
+.media-bin {
   scroll-behavior: smooth;
   overscroll-behavior: contain;
 }
@@ -9855,155 +9854,6 @@ a.export-credits-license {
   gap: var(--space-2);
 }
 
-/* ---- Home / launch screen ------------------------------------------------ */
-.home-screen {
-  grid-row: 1 / -1; /* span topbar + body + statusbar rows */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg);
-  padding: var(--space-6, 3rem);
-}
-
-.home-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2.5rem;
-  width: min(560px, 100%);
-}
-
-.home-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  text-align: center;
-}
-
-.home-logo {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 1.4rem;
-  font-weight: 700;
-  flex: none;
-}
-
-/* When the real logo (logo.png) is used, it carries its own field — drop the
-   accent tile and let the mark fill the 48px rounded footprint. Shared with the
-   marketing site's nav lockup so the brand never differs across surfaces. */
-.home-logo--image {
-  background: transparent;
-}
-.home-logo--image img {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius);
-  display: block;
-}
-
-.home-brand h1 {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
-
-.home-brand p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.home-actions {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.home-recents {
-  width: 100%;
-}
-
-.home-recents h2 {
-  margin: 0 0 var(--space-3);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
-.home-recent-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.home-recent-item {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-rows: auto auto;
-  align-items: center;
-  gap: 2px var(--space-3);
-  width: 100%;
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  text-align: left;
-  transition:
-    border-color 0.12s ease,
-    background 0.12s ease;
-}
-
-.home-recent-item:hover {
-  border-color: var(--border-strong);
-  background: var(--panel-2);
-}
-
-.home-recent-name {
-  font-size: 0.88rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.home-recent-path {
-  grid-row: 2;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl; /* show filename end, not beginning */
-}
-
-.home-recent-date {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.home-empty {
-  color: var(--muted);
-  font-size: 0.85rem;
-  text-align: center;
-  padding: var(--space-4);
-}
-
 /* ---- New project dialog ------------------------------------------------- */
 .new-project-dialog {
   display: flex;
@@ -16780,32 +16630,6 @@ button.stock-present:hover {
 .ai-msg-attachment-dismiss:focus-visible {
   opacity: 1;
   background: color-mix(in srgb, currentColor 18%, transparent);
-}
-
-/* ---------------------------------------------------------------------------
- * Why a project would not open.
- *
- * Persistent, not a toast: it is the answer to a click the user just made, and a
- * notice that disappears on its own is how "the button does nothing" happened in
- * the first place. Dismissed explicitly, or cleared by the next open attempt.
- * ------------------------------------------------------------------------- */
-.launch-open-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3, 12px);
-  width: 100%;
-  max-width: 640px;
-  margin: 0 auto var(--space-4, 16px);
-  padding: var(--space-3, 12px) var(--space-3, 12px) var(--space-3, 12px) var(--space-4, 16px);
-  border: 1px solid color-mix(in srgb, var(--danger, #d92d20) 45%, var(--border-subtle));
-  border-radius: var(--radius-md, 8px);
-  background: color-mix(in srgb, var(--danger, #d92d20) 8%, var(--bg-elevated));
-  color: var(--text-primary);
-}
-.launch-open-error-text {
-  min-width: 0;
-  font-size: var(--text-sm, 13px);
 }
 
 /* ---- Jobs panel (background removal and other pack jobs, BR4.9) ------------ */

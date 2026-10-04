@@ -77,7 +77,7 @@ const savedCalls = (saveProject: ReturnType<typeof vi.fn>): readonly SavedCall[]
 async function openDesktopProject(): Promise<void> {
   render(<App />);
   await act(async () => {
-    fireEvent.click(screen.getByLabelText('Open Project'));
+    fireEvent.click(screen.getByLabelText('Open project'));
   });
 }
 
