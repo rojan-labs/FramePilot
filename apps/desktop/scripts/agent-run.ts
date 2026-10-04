@@ -1006,6 +1006,10 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
         undefined
       );
     },
+    projectFrameFor: (projectId) => {
+      const live = projectCommands.project(projectId);
+      return live === undefined ? undefined : { resolution: live.resolution, fps: live.fps };
+    },
     sessionContextFor: ai.createSessionContextDigester({ baseUrl: ENGINE_BASE_URL, fetchFn }),
     carriedForwardFor: (conversationId, projectId) =>
       runGatewayCoordinator.latestWorkingStateFor(conversationId, projectId),

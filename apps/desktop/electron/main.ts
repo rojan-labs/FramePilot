@@ -3293,6 +3293,13 @@ function registerIpcHandlers(): void {
       });
       return snapshot ?? undefined;
     },
+    // The frame as the editor has it now. The orientation menu saves through
+    // `projectSave` → `projectCommands.write`, so the authority is current within the
+    // autosave debounce; a run that asked for 16:9 reads it at its next turn.
+    projectFrameFor: (projectId) => {
+      const live = projectCommands.project(projectId);
+      return live === undefined ? undefined : { resolution: live.resolution, fps: live.fps };
+    },
     // What this project has LEARNED — the bin digest, the latest session note, and the
     // corrections/decisions tiers (which is where an answer the editor gave the model
     // lives). The digester has existed since the memory tiers landed and nothing called
