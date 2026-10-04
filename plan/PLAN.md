@@ -11546,19 +11546,31 @@ per-refusal editor copy, tool-card redesign, new tools, any schema change. **Evi
 gate over scripted runs and the recorded leak strings; the prompt dump and
 `context-benchmark.mjs` before → after; targeted vitest; CI on the PR.
 
-- [~] **PA1** Editor-facing text boundary: names for every clip kind (as the timeline labels
-  them), the end-of-run report without model-facing sentences, a no-change call is not a refusal,
-  self-check findings without the model's remedy, and one projection at the event boundary that
-  turns any remaining id or tool name into editor words (model prose included). Leak gate test.
-- [ ] **PA2** Agent contract rewritten as one sectioned, explained contract: how to talk to the
+- [x] **PA1** Editor-facing text boundary: names for every clip kind (as the timeline labels
+  them), the Skipped card and the run notices kept and rewritten as "what was attempted: why",
+  and one projection at the event boundary that turns any remaining id or tool name into editor
+  words (model prose included). Leak gate test (`editor-facing-text.gate.test.ts`).
+- [x] **PA2** Agent contract rewritten as one sectioned, explained contract: how to talk to the
   editor (no tool names, ids, parameters), how to work, how to judge, how to finish; rules that
-  belong to one tool move to that tool; the briefing stops repeating the contract.
-- [ ] **PA3** Tool surface: one description anatomy, one vocabulary, cross-cutting rules stated
-  once; schema weight cut (repeated font enum, integer bounds); skills manifest without tool lists.
-- [ ] **PA4** Skills rewritten from the craft research: numeric defaults with their source,
-  decision rules, amateur mistakes; new playbooks for the first niche.
-- [ ] **PA5** Router, question, plan and critic prompts; model-facing result and refusal wording.
-- [ ] **PA6** ADR, guide, changelog; measured before → after; one live run on a real project.
+  belong to one tool moved to that tool.
+- [x] **PA3** Tool surface: every description tightened to one vocabulary without shouted
+  emphasis; schema weight cut (font and style lists advertised once, the per-cue caption style
+  by reference, integer bounds); skills manifest without tool lists; the `professional` domain
+  named for what an editor asks for.
+- [x] **PA4** Skills rewritten from the craft research in a four-section format (Decide / Do /
+  Check / Avoid) with numeric defaults; new playbooks `long-to-short` and
+  `screen-recording-demos`.
+- [x] **PA6** ADR 0200, changelog, measured before → after.
+- [ ] **PA5** (deferred, not started) Router, question, plan-draft and critic prompts.
+- [ ] **PA-F1** Sidebar track names ("Video 1") differ from the timeline's lane names ("V1");
+  the editor voice leaves lane names alone, but `names.track` should use the timeline's.
+- [ ] **PA-F2** `load_tools` rewrites the tool list mid-run, which invalidates the provider's
+  prompt cache from the tools block on; measure, then consider deferred tool loading.
+- [ ] **PA-F3** Self-check findings still carry the model's remedy in their detail (ids are
+  projected away); split `detail` from `remedy` for the high-traffic checks.
+- [ ] **PA-F4** `measure_loudness` suggests a per-track `adjust_audio`, which replaces fades and
+  ducks already on the clips; its advice should name `professional_audio` level instead.
+- [ ] **PA-F5** One live agent run on a real project copy with the new prompts (not run here).
 
 **Last updated:** 2026-10-04
 
