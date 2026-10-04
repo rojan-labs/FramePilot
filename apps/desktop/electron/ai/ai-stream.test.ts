@@ -461,6 +461,45 @@ describe('runAiStream', () => {
     },
   );
 
+  it("hands an agent run the host's current project frame, for the run's own project", async () => {
+    // The editor switched a running agent's project from 9:16 to 16:9 and the run kept
+    // reading 1080×1920: it only ever saw the copy it was started with. The frame comes
+    // from the authority by the run's project id, at every turn.
+    const frame = { resolution: { width: 1920, height: 1080 }, fps: 23.976 };
+    const asked: string[] = [];
+    let readFrame: (() => Promise<unknown>) | undefined;
+    class CapturingOrchestrator extends Orchestrator {
+      public override async *streamEditorRun(
+        ...args: Parameters<Orchestrator['streamEditorRun']>
+      ): AsyncGenerator<AiEvent> {
+        readFrame = args[3]?.agent?.readProjectFrame;
+        yield* super.streamEditorRun(...args);
+      }
+    }
+    await runAiStream(
+      new CapturingOrchestrator(new MockProvider()),
+      request('agent'),
+      () => undefined,
+      new AbortController().signal,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (projectId) => {
+        asked.push(projectId);
+        return frame;
+      },
+    );
+    asked.length = 0;
+    expect(await readFrame?.()).toEqual(frame);
+    expect(asked).toEqual([project.id]);
+  });
+
   it('reads the visual-index status once per run and passes the project id', async () => {
     // The gap this closes: `ContextInput.visualStatus` existed in the SDK and no host
     // ever filled it, so every run started with no idea whether it could search this

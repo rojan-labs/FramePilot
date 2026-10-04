@@ -49,7 +49,7 @@ import {
   ReferenceProfileSchema,
 } from '@framepilot/ai-sdk';
 import { type Project, parseProject } from '@framepilot/timeline-schema';
-import type { PatchCommitLedger, ReferenceProfile } from '@framepilot/ai-sdk';
+import type { PatchCommitLedger, ProjectFrame, ReferenceProfile } from '@framepilot/ai-sdk';
 import { MAX_REFERENCES_PER_TURN, createLogger } from '@framepilot/shared-types';
 import type {
   AiProviderName,
@@ -807,6 +807,11 @@ export async function runAiStream(
   carriedForwardFor?: (conversationId: string, projectId: string) => Promise<unknown>,
   /** The run's pictures in and out (EQ18) — see {@link RunMediaHooks}. */
   media: RunMediaHooks = {},
+  /**
+   * Reads the project's current frame from the authoritative host copy (see
+   * `HubOptions.projectFrameFor`). Absent ⇒ the run keeps the frame it started with.
+   */
+  projectFrameFor?: (projectId: string) => ProjectFrame | undefined,
 ): Promise<void> {
   const project = parseProject(request.project);
   if (request.interaction) assertEditorInteractionReferences(project, request.interaction);
@@ -894,18 +899,30 @@ export async function runAiStream(
   // at the hub call site because the refresh has to re-read the whole run's asset set —
   // the orchestrator replaces its snapshot with what comes back — and the project is
   // parsed here.
-  const runControls: EditorRunControls = refreshShotLedgerFor
-    ? {
-        ...controls,
-        agent: {
-          ...controls.agent,
-          refreshLedger: async (assetIds) => {
-            const wanted = [...new Set([...project.assets.map((asset) => asset.id), ...assetIds])];
-            return (await refreshShotLedgerFor(project, wanted)) ?? null;
+  // And the project's frame as the editor has it NOW, keyed by the parsed project's id for
+  // the same reason: a frame the editor switches mid-run reaches the run at its next turn.
+  const runControls: EditorRunControls =
+    refreshShotLedgerFor || projectFrameFor
+      ? {
+          ...controls,
+          agent: {
+            ...controls.agent,
+            ...(refreshShotLedgerFor
+              ? {
+                  refreshLedger: async (assetIds: readonly string[]) => {
+                    const wanted = [
+                      ...new Set([...project.assets.map((asset) => asset.id), ...assetIds]),
+                    ];
+                    return (await refreshShotLedgerFor(project, wanted)) ?? null;
+                  },
+                }
+              : {}),
+            ...(projectFrameFor
+              ? { readProjectFrame: async () => projectFrameFor(project.id) }
+              : {}),
           },
-        },
-      }
-    : controls;
+        }
+      : controls;
   const options: StreamOptions = {
     conversationId: request.conversationId,
     turnId: request.turnId,
@@ -1099,6 +1116,15 @@ interface HubOptions {
     project: Project,
     assetIds: readonly string[],
   ) => Promise<LedgerSnapshot | undefined>;
+  /**
+   * The project's frame (resolution and frame rate) as the authoritative host holds it now.
+   *
+   * A run works on the copy it was handed at start, and the frame is the one project setting
+   * the editor changes outside any patch — from the monitor's orientation menu, often because
+   * the run asked. Read at every turn boundary, so it must answer from memory. Absent ⇒ the
+   * run keeps the frame it started with.
+   */
+  readonly projectFrameFor?: (projectId: string) => ProjectFrame | undefined;
 }
 
 interface ActiveRun {
@@ -1356,6 +1382,7 @@ export class AiStreamHub {
           hooks.commitLedger,
           this.options.carriedForwardFor,
           this.options.media,
+          this.options.projectFrameFor,
         );
         if (timedOut) {
           settlement = {

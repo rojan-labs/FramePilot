@@ -19,10 +19,17 @@
  * interface (`durable-run-controls.ts`); the renderer never owns these objects.
  */
 import { createLogger } from '@framepilot/shared-types';
+import type { Project } from '@framepilot/timeline-schema';
 import type { LedgerSnapshot } from './ledger.js';
 import type { TimerApi } from './reliability/timeout.js';
 
 const log = createLogger('ai-sdk:run-controls');
+
+/**
+ * The project's frame: the size and rate every placement, crop, caption size and cut grid
+ * in a run is computed against. Project-level settings, not timeline operations.
+ */
+export type ProjectFrame = Pick<Project, 'resolution' | 'fps'>;
 
 /** A guidance message the run folds in at the NEXT turn boundary (not mid-step). */
 export type SteeringMessage = string;
@@ -261,4 +268,20 @@ export interface AgentRunControls {
     assetIds: readonly string[],
     signal?: AbortSignal,
   ) => Promise<LedgerSnapshot | null>;
+  /**
+   * Reads the project's CURRENT frame from the host's authoritative copy. Called at every
+   * turn boundary.
+   *
+   * A run edits a private working copy taken at run start, and only the run's own patches
+   * move it. The frame is not a patch: the editor changes it from the monitor's orientation
+   * menu. So a run that asked the editor to switch a 9:16 project to 16:9 kept reading
+   * 1080×1920 after the editor had done it, asked again, and was about to cut every
+   * landscape shot to a portrait crop. This is how that change reaches the run.
+   *
+   * Cheap by contract (the host answers from memory), so it is read every turn. Absent, or
+   * resolving to `undefined`, ⇒ the frame stays as the run started with it.
+   *
+   * @returns The frame the project has now, or `undefined` when the host cannot say.
+   */
+  readonly readProjectFrame?: () => Promise<ProjectFrame | undefined>;
 }

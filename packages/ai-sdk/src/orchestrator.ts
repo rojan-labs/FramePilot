@@ -256,8 +256,10 @@ import type {
   AskUser,
   AskUserOption,
   LateReviewControl,
+  ProjectFrame,
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
+import { aspectLabel } from './state-block.js';
 import { indexFor } from './project-index.js';
 import { pictureFor } from './kernel/semantic-index/picture.js';
 import {
@@ -805,6 +807,41 @@ function ledgerRefreshCandidates(
   return [...placed].filter(
     (assetId) => !measured.has(assetId) && (acquired.has(assetId) || !asked.has(assetId)),
   );
+}
+
+/**
+ * The frame the host reports, when it differs from the run's working copy.
+ *
+ * A reading that is not a usable frame (a non-integer or non-positive size, a non-positive
+ * rate) is ignored rather than trusted: the working copy's frame passed schema validation at
+ * run start, and a host bug must not swap it for one no render could use.
+ *
+ * @param current - The run's working copy.
+ * @param live - What the host reports now (`AgentRunControls.readProjectFrame`).
+ * @returns The new frame, or `undefined` when there is nothing to change.
+ */
+export function changedProjectFrame(
+  current: ProjectFrame,
+  live: ProjectFrame | undefined,
+): ProjectFrame | undefined {
+  if (live === undefined) return undefined;
+  const { width, height } = live.resolution;
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    return undefined;
+  }
+  if (!Number.isFinite(live.fps) || live.fps <= 0) return undefined;
+  const same =
+    width === current.resolution.width &&
+    height === current.resolution.height &&
+    live.fps === current.fps;
+  return same ? undefined : { resolution: { width, height }, fps: live.fps };
+}
+
+/** "16:9 (1920×1080, 23.976 fps)" — a frame as an editor says it. */
+export function describeProjectFrame(frame: ProjectFrame): string {
+  const { width, height } = frame.resolution;
+  const fps = Number(frame.fps.toFixed(3));
+  return `${aspectLabel(width, height)} (${String(width)}×${String(height)}, ${String(fps)} fps)`;
 }
 
 /**
@@ -9447,6 +9484,15 @@ export class Orchestrator {
     const log: string[] = [];
     let plan: readonly string[] | undefined;
     let working: Project = input.project;
+    /**
+     * The project as the run found it — what the self-check grades the run's changes
+     * against — with any frame the editor switched to since (`adoptLiveProjectFrame`).
+     * Graded against the run-start frame, the editor's own switch to 16:9 reads as
+     * pillarboxing the run caused.
+     */
+    let baselineProject: Project = input.project;
+    /** How many times the editor has changed the frame under this run (see `turnSignature`). */
+    let frameChanges = 0;
     // The run's editor voice (`editor-voice.ts`). A route that wrapped this run in
     // `spoken` has already opened one; the parity seam (`agentConductorHandlers`) has no
     // route around it, so the run opens its own and `dispose` closes it.
@@ -9549,6 +9595,50 @@ export class Orchestrator {
       working = verdicts[firstRefused]!.patch.workingBefore;
       cumulativeOps.splice(Math.max(0, cumulativeOps.length - removedOps));
     };
+    /**
+     * Fold the host's CURRENT project frame into the working copy (see
+     * `AgentRunControls.readProjectFrame`).
+     *
+     * The frame is the one project setting the editor changes outside any patch, so nothing
+     * else carries it into a run in flight. When it moved, the working copy takes it, every
+     * reading that rested on the old frame is retired (or the next read is answered from the
+     * store with the old size), the editor is told the run saw it, and the returned line is
+     * what the model reads. The project state line follows the working copy on its own; the
+     * note is for the log above it, which still holds the old readings and, usually, the
+     * question that asked for the change.
+     *
+     * Never fails the run: a host that cannot answer leaves the frame as it was.
+     *
+     * @returns The model-facing note when the frame changed, else `undefined`.
+     */
+    async function* adoptLiveProjectFrame(
+      emit: TurnEmitter,
+    ): AsyncGenerator<AiEvent, string | undefined> {
+      if (!controls.readProjectFrame) return undefined;
+      let live: ProjectFrame | undefined;
+      try {
+        live = await controls.readProjectFrame();
+      } catch (error) {
+        orchestratorLog.warn("project frame read failed; keeping the run's frame", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return undefined;
+      }
+      const next = changedProjectFrame(working, live);
+      if (next === undefined) return undefined;
+      const before = describeProjectFrame(working);
+      const after = describeProjectFrame(next);
+      working = { ...working, resolution: next.resolution, fps: next.fps };
+      baselineProject = { ...baselineProject, resolution: next.resolution, fps: next.fps };
+      frameChanges += 1;
+      evidence.invalidateProjectFrame(`the switch to ${after}`);
+      orchestratorLog.action('project frame changed mid-run', { before, after });
+      yield emit.notification(`Now editing in ${after}.`);
+      return (
+        `The editor changed the project from ${before} to ${after}. The project state now ` +
+        'shows the new frame; readings taken before the change no longer hold.'
+      );
+    }
     // C1: the run's real, priced cost — accumulated across the classifier call (seeded
     // via `initialCost`), each turn's `streamAssistant` call (`runTurn`), and the Critic
     // repair pass (`runVerify`/`attemptRepair`'s `onUsage`). Mirrors `editVariations`'s
@@ -9867,6 +9957,11 @@ export class Orchestrator {
         // turn's patch. Collect the verdict BEFORE this turn reads the project, so a turn
         // is never planned against edits the authority refused.
         await reconcileHostVerdicts();
+        // The editor may have changed the project's frame since the last turn — typically
+        // because the run asked them to. Read AFTER the verdicts: a refusal rewinds `working`
+        // to a copy that predates the change, and this puts the change back on top of it.
+        const frameNotice = yield* adoptLiveProjectFrame(emit);
+        if (frameNotice) log.push(frameNotice);
         // A router alias is not a model. `openrouter/auto` normalises to the id `auto`,
         // which matches no capability entry: the run assumes a 128k window and withholds
         // `get_frame`, because it cannot know the routed model can see an image. Run
@@ -9935,7 +10030,9 @@ export class Orchestrator {
         // rather than falling back to one row per message (GAP-020).
         const built = () =>
           self.agentMessages(
-            input,
+            // The self-check's "before" (`standingFindings`) is the baseline, so it carries a
+            // frame the editor switched to; `working` is passed separately for everything else.
+            baselineProject === input.project ? input : { ...input, project: baselineProject },
             working,
             log,
             loadedSkills,
@@ -10166,7 +10263,12 @@ export class Orchestrator {
         yield emit.status(statusForToolCalls(turn.calls));
         // The run's own applied-work counter, read BEFORE this turn's calls run — the
         // signature describes "these calls, asked against this arrangement".
-        const signature = turnSignature(turn.calls, taskMemory?.currentProjectRevision ?? 0);
+        // A frame change is not an applied edit, so the revision does not move with it; the
+        // count does, so an identical edit re-sent after the switch (a reframe for the new
+        // shape) is a new edit rather than "already landed".
+        const signature =
+          turnSignature(turn.calls, taskMemory?.currentProjectRevision ?? 0) +
+          (frameChanges > 0 ? `#frame${String(frameChanges)}` : '');
         /* v8 ignore next 5 -- taskMemory is always defined on the live path (see the effect.working guard above), so the `undefined` side never runs. */
         const decisionId = taskMemory
           ? taskMemory.plan.decisionIds[Math.min(stepIdx, taskMemory.plan.decisionIds.length - 1)]
@@ -10529,7 +10631,7 @@ export class Orchestrator {
         // an advisory (`reconcileInheritedFailures`). It REPORTS: no repair pass edits behind
         // the model's back, and no finding re-opens or fails the run (ADR 0199).
         const report = reconcileInheritedFailures(
-          critique(input.project, verifyOptions),
+          critique(baselineProject, verifyOptions),
           critique(working, verifyOptions),
         );
         const named = (status: 'fail' | 'warn'): { label: string; detail: string }[] =>
