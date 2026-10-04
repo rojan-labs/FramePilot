@@ -4812,8 +4812,10 @@ workspace typecheck/lint clean, dist rebuilt.
   the first 64 KiB of each file on the returned page only. `useHomeProjects` falls back to the
   recents list when the preload lacks `listProjects`. Guide: `docs/guides/home-screen.md`.
   ```
-- [x] Home screen redesign: a bin of project posters at each project's own frame shape
-  (discovered, 2026-10-04, maintainer request)
+- [x] Home screen redesign: a resume card, then project posters at each project's own frame
+  shape, grouped This week / This month / Earlier (discovered, 2026-10-04, maintainer request;
+  second pass the same day: whole-card hover, blurred pillarbox fill, global actions in the
+  header, coarse date groups instead of a 2×2 lead tile)
   ```
   — the list entry gains `frame` (fps + resolution) and `posterPath`, both from the same 64 KiB
   head; posters are 480 px JPEGs made by the OS thumbnailer (`home-poster.ts`) and cached under

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   aspectLabel,
   fpsLabel,
+  groupByDay,
   frameBox,
   matchesQuery,
   relativeDay,
@@ -82,5 +83,31 @@ describe('matchesQuery', () => {
     expect(matchesQuery('Jatrā', 'jatra')).toBe(true);
     expect(matchesQuery('X-59 first flight', 'flight 60')).toBe(false);
     expect(matchesQuery('Anything', '   ')).toBe(true);
+  });
+});
+
+describe('groupByDay', () => {
+  const now = new Date(2026, 9, 4, 21, 0).getTime();
+  const at = (y: number, m: number, d: number, h = 12) => new Date(y, m, d, h).getTime();
+
+  it('orders groups newest first and items newest first, leaving empty groups out', () => {
+    const groups = groupByDay(
+      [
+        { name: 'old', date: at(2026, 6, 1) },
+        { name: 'morning', date: at(2026, 9, 4, 8) },
+        { name: 'evening', date: at(2026, 9, 4, 20) },
+        { name: 'friday', date: at(2026, 9, 1) },
+        { name: 'undated', date: 0 },
+      ],
+      now,
+    );
+    expect(groups.map((group) => group.label)).toEqual(['This week', 'Earlier']);
+    expect(groups[0]!.items.map((item) => item.name)).toEqual(['evening', 'morning', 'friday']);
+    expect(groups[1]!.items.map((item) => item.name)).toEqual(['old', 'undated']);
+  });
+
+  it('keeps the past month apart from older work', () => {
+    const groups = groupByDay([{ date: at(2026, 8, 20) }, { date: at(2026, 7, 1) }], now);
+    expect(groups.map((group) => group.label)).toEqual(['This month', 'Earlier']);
   });
 });

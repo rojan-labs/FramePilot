@@ -1,11 +1,18 @@
 /**
  * HomeScreen — the full-viewport launch screen shown when no project is open.
  *
- * Its one job is getting back into an edit: almost every launch reopens the last project,
- * so that project is the first, larger tile and plain Enter opens it. Starting something new
- * is the other job, one button (⌘N) away. Everything else is a bin of projects, each shown
- * as its poster inside a black program monitor at the project's own frame shape, so a 9:16
- * short and a 16:9 cut are told apart before a name is read.
+ * Organised by what people come here to do, in that order:
+ *
+ * 1. **Continue** the project they had open last — almost every launch. A resume card at the
+ *    top with a real primary button; plain Enter does the same.
+ * 2. **Start or open** something — global actions, so they live in the header, not in the
+ *    content.
+ * 3. **Find** an older project — the bin below, searchable and grouped by when each project
+ *    was last worked on (Today, Yesterday, This week, …), because people remember projects by
+ *    when, not by an alphabetical name.
+ *
+ * Every project is shown as its poster inside a program monitor at the project's own frame
+ * shape, so a 9:16 short and a 16:9 cut are told apart before a name is read.
  *
  * On desktop the bin pages through every project in the projects folder (recently opened
  * first) and searching loads the rest; see {@link useHomeProjects}. Drawing it never parses
@@ -27,6 +34,7 @@ import {
   aspectLabel,
   fpsLabel,
   frameBox,
+  groupByDay,
   matchesQuery,
   relativeDay,
   relativeMoment,
@@ -63,8 +71,8 @@ const CHORD = {
   resume: 'enter',
 } as const;
 
-/** Skeleton tiles while the first page loads: one featured plus a row's worth. */
-const SKELETON_TILES = 7;
+/** Skeleton tiles while the first page loads: about one row. */
+const SKELETON_TILES = 5;
 
 /** Tiles past this index enter together, so a long page never trickles in. */
 const MAX_STAGGERED_TILES = 8;
@@ -85,7 +93,7 @@ const modalIsOpen = (): boolean => document.querySelector('[aria-modal="true"]')
 
 /**
  * The tile to move to from `current` for an arrow key, read from the laid-out grid so it is
- * right however many columns the window allows (and around the double-size first tile).
+ * right however many columns the window allows, and across date groups.
  */
 function neighbourTile(
   tiles: readonly HTMLElement[],
@@ -119,24 +127,47 @@ function neighbourTile(
   return row[0]?.tile;
 }
 
-/** The project's poster, in its own frame shape, inside a black 16:9 monitor. */
+/** "9:16 · 30 fps", or with the pixel size too ("9:16 · 1080 × 1920 · 30 fps"). */
+function frameFacts(entry: HomeProjectEntry, withSize: boolean): string | null {
+  const { frame } = entry;
+  if (!frame) return null;
+  return [
+    aspectLabel(frame.width, frame.height),
+    withSize ? sizeLabel(frame) : null,
+    fpsLabel(frame.fps),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * The project's poster, in its own frame shape, inside a 16:9 monitor.
+ *
+ * Where the frame does not fill the monitor (a vertical project pillarboxes), the bars are
+ * filled with a dimmed, blurred copy of the same poster, as video players do, so a 9:16
+ * project reads as a picture rather than a black slab with a sliver in it. The sharp frame
+ * on top still shows the true shape.
+ */
 function TileMonitor({ entry }: { entry: HomeProjectEntry }): JSX.Element {
   const [posterFailed, setPosterFailed] = useState(false);
   const { frame } = entry;
   const box = frame ? frameBox(frame) : null;
-  const showPoster = entry.posterPath !== undefined && !posterFailed;
+  const poster =
+    entry.posterPath !== undefined && !posterFailed ? mediaSrc(entry.posterPath) : null;
+  const boxed = box !== null && (box.widthPct < 99.5 || box.heightPct < 99.5);
   return (
     <span className="home-monitor" aria-hidden="true">
+      {poster && boxed && <img className="home-poster-fill" src={poster} alt="" decoding="async" />}
       {box && frame ? (
         <span
           className="home-frame"
-          data-has-poster={showPoster ? '' : undefined}
+          data-has-poster={poster ? '' : undefined}
           style={{ width: `${box.widthPct}%`, height: `${box.heightPct}%` }}
         >
-          {showPoster ? (
+          {poster ? (
             <img
               className="home-poster"
-              src={mediaSrc(entry.posterPath!)}
+              src={poster}
               alt=""
               width={480}
               height={Math.round((480 * frame.height) / frame.width)}
@@ -155,35 +186,84 @@ function TileMonitor({ entry }: { entry: HomeProjectEntry }): JSX.Element {
   );
 }
 
-interface ProjectTileProps {
+interface ResumeCardProps {
   readonly entry: HomeProjectEntry;
-  readonly index: number;
-  readonly featured: boolean;
   readonly desktop: boolean;
   readonly revealLabel: string;
   readonly resumeHint: string;
   readonly onOpen: (path: string) => void;
 }
 
-const ProjectTile = memo(function ProjectTile({
+/** The project to pick back up: poster, what it is, and the one button that matters. */
+function ResumeCard({
   entry,
-  index,
-  featured,
   desktop,
   revealLabel,
   resumeHint,
   onOpen,
-}: ProjectTileProps): JSX.Element {
-  const { frame } = entry;
-  const shape = frame ? aspectLabel(frame.width, frame.height) : null;
+}: ResumeCardProps): JSX.Element {
+  const nameId = useId();
+  const facts = frameFacts(entry, true);
   const dateWord = entry.recent ? 'Opened' : 'Changed';
-  const facts = frame
-    ? [shape, featured ? sizeLabel(frame) : null, fpsLabel(frame.fps)].filter(Boolean).join(' · ')
-    : null;
+  return (
+    <section className="home-resume" aria-labelledby={nameId}>
+      {/* The poster opens the project too, for the pointer; keyboard users have the button. */}
+      <button
+        type="button"
+        className="home-resume-media"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={() => onOpen(entry.path)}
+      >
+        <TileMonitor entry={entry} />
+      </button>
+      <div className="home-resume-body">
+        <p className="home-resume-eyebrow">
+          {entry.date > 0 ? `${dateWord} ${relativeMoment(entry.date)}` : 'Last project'}
+        </p>
+        <h2 id={nameId} className="home-resume-name" title={entry.path}>
+          {entry.name}
+        </h2>
+        {facts !== null && <p className="home-resume-facts">{facts}</p>}
+        <div className="home-resume-actions">
+          <Button variant="primary" type="button" onClick={() => onOpen(entry.path)}>
+            Continue editing
+            <kbd className="home-kbd home-kbd--on-accent" aria-hidden="true">
+              {resumeHint}
+            </kbd>
+          </Button>
+          {desktop && (
+            <Button variant="ghost" type="button" onClick={() => void revealProject(entry.path)}>
+              <FolderOpen size={14} aria-hidden="true" />
+              {revealLabel}
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+interface ProjectTileProps {
+  readonly entry: HomeProjectEntry;
+  readonly index: number;
+  readonly desktop: boolean;
+  readonly revealLabel: string;
+  readonly onOpen: (path: string) => void;
+}
+
+const ProjectTile = memo(function ProjectTile({
+  entry,
+  index,
+  desktop,
+  revealLabel,
+  onOpen,
+}: ProjectTileProps): JSX.Element {
+  const facts = frameFacts(entry, false);
+  const dateWord = entry.recent ? 'opened' : 'changed';
   return (
     <li
       className="home-tile"
-      data-featured={featured ? '' : undefined}
       style={{ ['--tile-i' as string]: Math.min(index, MAX_STAGGERED_TILES) }}
     >
       <button
@@ -195,60 +275,91 @@ const ProjectTile = memo(function ProjectTile({
       >
         <TileMonitor entry={entry} />
         <span className="home-tile-copy">
-          {featured && entry.date > 0 && (
-            <span className="home-tile-eyebrow">
-              {dateWord} {relativeMoment(entry.date)}
-            </span>
-          )}
           <span className="home-tile-name">{entry.name}</span>
           <span className="home-tile-meta">
             {facts !== null && <span className="home-tile-facts">{facts}</span>}
-            {!featured && entry.date > 0 && (
-              <span className="home-tile-date tabular" title={`Last ${dateWord.toLowerCase()}`}>
+            {entry.date > 0 && (
+              <span className="home-tile-date tabular" title={`Last ${dateWord}`}>
                 {relativeDay(entry.date)}
-              </span>
-            )}
-            {featured && (
-              <span className="home-tile-resume">
-                Continue
-                <kbd className="home-kbd" aria-hidden="true">
-                  {resumeHint}
-                </kbd>
               </span>
             )}
           </span>
         </span>
       </button>
       {desktop && (
-        // A sibling of the open button, not inside it: a button may not contain another.
-        <Tooltip label={revealLabel} placement="left">
-          <button
-            type="button"
-            className="home-tile-reveal"
-            aria-label={`${revealLabel}: ${entry.name}`}
-            onClick={() => void revealProject(entry.path)}
-          >
-            <FolderOpen size={14} aria-hidden="true" />
-          </button>
-        </Tooltip>
+        // Its own positioned box, a sibling of the open button (a button may not contain
+        // another), so the corner placement never depends on how the tooltip wraps it.
+        <span className="home-tile-tools">
+          <Tooltip label={revealLabel} placement="left">
+            <button
+              type="button"
+              className="home-tile-reveal"
+              aria-label={`${revealLabel}: ${entry.name}`}
+              onClick={() => void revealProject(entry.path)}
+            >
+              <FolderOpen size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </span>
       )}
     </li>
   );
 });
 
-function SkeletonGrid(): JSX.Element {
+function TileGrid({
+  entries,
+  desktop,
+  revealLabel,
+  onOpen,
+}: {
+  entries: readonly HomeProjectEntry[];
+  desktop: boolean;
+  revealLabel: string;
+  onOpen: (path: string) => void;
+}): JSX.Element {
   return (
-    <ul className="home-grid" aria-hidden="true" data-skeleton="">
-      {Array.from({ length: SKELETON_TILES }, (_, index) => (
-        <li key={index} className="home-tile" data-featured={index === 0 ? '' : undefined}>
-          <span className="home-monitor home-skeleton" />
-          <span className="home-tile-copy">
-            <span className="home-skeleton home-skeleton-line" />
-            <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
-          </span>
-        </li>
+    <ul className="home-grid">
+      {entries.map((entry, index) => (
+        <ProjectTile
+          key={entry.path}
+          entry={entry}
+          index={index}
+          desktop={desktop}
+          revealLabel={revealLabel}
+          onOpen={onOpen}
+        />
       ))}
     </ul>
+  );
+}
+
+function HomeSkeleton(): JSX.Element {
+  return (
+    <div className="home-skeleton-screen" aria-hidden="true">
+      <div className="home-resume">
+        <span className="home-resume-media">
+          <span className="home-monitor home-skeleton" />
+        </span>
+        <div className="home-resume-body">
+          <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
+          <span className="home-skeleton home-skeleton-line home-skeleton-line--title" />
+          <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
+        </div>
+      </div>
+      <ul className="home-grid">
+        {Array.from({ length: SKELETON_TILES }, (_, index) => (
+          <li key={index} className="home-tile">
+            <span className="home-tile-open">
+              <span className="home-monitor home-skeleton" />
+              <span className="home-tile-copy">
+                <span className="home-skeleton home-skeleton-line" />
+                <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -269,7 +380,7 @@ export function HomeScreen({
   );
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const gridRef = useRef<HTMLUListElement>(null);
+  const binRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
 
   useEffect(() => {
@@ -294,15 +405,15 @@ export function HomeScreen({
     if (searching && hasMore) loadAll();
   }, [searching, hasMore, loadAll]);
 
-  const visible = useMemo(
-    () =>
-      searching
-        ? projects.entries.filter((entry) => matchesQuery(entry.name, query))
-        : projects.entries,
-    [projects.entries, query, searching],
+  const matches = useMemo(
+    () => projects.entries.filter((entry) => matchesQuery(entry.name, query)),
+    [projects.entries, query],
   );
-  // The project to resume: the first one listed (recents come first), never a search hit.
-  const resume = !searching ? projects.entries[0] : undefined;
+  // The project to resume: the first one listed, since recents come first.
+  const resume = projects.entries[0];
+  // Browsing leaves it out (its card is right above); a search still finds it.
+  const groups = useMemo(() => groupByDay(projects.entries.slice(1)), [projects.entries]);
+  const showGroupTitles = groups.length > 1;
 
   const hint = useCallback((chord: string) => formatChord(chord, isMac), [isMac]);
   const revealLabel = isMac ? 'Show in Finder' : 'Show in folder';
@@ -341,9 +452,9 @@ export function HomeScreen({
   }, [desktop, onNew, onOpen, onOpenRecent, resume]);
 
   const tiles = (): HTMLElement[] =>
-    Array.from(gridRef.current?.querySelectorAll<HTMLElement>('[data-tile]') ?? []);
+    Array.from(binRef.current?.querySelectorAll<HTMLElement>('[data-tile]') ?? []);
 
-  const onGridKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+  const onBinKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     const current = event.target as HTMLElement;
     if (!current.matches('[data-tile]')) return;
     const next = neighbourTile(tiles(), current, event.key);
@@ -365,9 +476,9 @@ export function HomeScreen({
       else event.currentTarget.blur();
       return;
     }
-    if (event.key === 'ArrowDown' || (event.key === 'Enter' && visible.length > 0)) {
+    if (event.key === 'ArrowDown' || (event.key === 'Enter' && matches.length > 0)) {
       event.preventDefault();
-      if (event.key === 'Enter' && visible.length === 1) onOpenRecent(visible[0]!.path);
+      if (event.key === 'Enter' && matches.length === 1) onOpenRecent(matches[0]!.path);
       else tiles()[0]?.focus();
     }
   };
@@ -376,16 +487,17 @@ export function HomeScreen({
     <Tooltip
       label={desktop ? 'Open a project file' : 'Only available in the desktop app'}
       shortcut={desktop ? hint(CHORD.openProject) : null}
+      placement="bottom"
     >
       <Button
-        variant="secondary"
+        variant="ghost"
         type="button"
         aria-label="Open project"
         onClick={desktop ? onOpen : undefined}
         disabled={!desktop}
       >
         <FolderOpen size={14} aria-hidden="true" />
-        Open…
+        <span className="home-action-label">Open…</span>
       </Button>
     </Tooltip>
   );
@@ -393,6 +505,7 @@ export function HomeScreen({
   const total = projects.total ?? projects.entries.length;
   const remaining = projects.total !== null ? projects.total - projects.entries.length : 0;
   const firstRun = !projects.loading && projects.entries.length === 0;
+  const gridProps = { desktop, revealLabel, onOpen: onOpenRecent };
 
   return (
     <div className="home">
@@ -403,66 +516,43 @@ export function HomeScreen({
             FramePilot
           </span>
         </div>
-        <Tooltip
-          label={effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          placement="bottom"
-        >
-          <Button
-            variant="ghost"
-            className="home-icon-button"
-            type="button"
-            aria-label="Toggle theme"
-            onClick={toggleTheme}
+        <div className="home-header-actions">
+          {/* On a first run the empty state carries these, so the page offers one of each. */}
+          {!firstRun && (
+            <>
+              {openButton}
+              <Tooltip
+                label="Start a new project"
+                shortcut={hint(CHORD.newProject)}
+                placement="bottom"
+              >
+                <Button variant="secondary" type="button" onClick={onNew}>
+                  <Plus size={14} aria-hidden="true" />
+                  New project
+                </Button>
+              </Tooltip>
+              <span className="home-header-divider" aria-hidden="true" />
+            </>
+          )}
+          <Tooltip
+            label={effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            placement="bottom"
           >
-            <Contrast size={16} aria-hidden="true" />
-          </Button>
-        </Tooltip>
+            <Button
+              variant="ghost"
+              className="home-icon-button"
+              type="button"
+              aria-label="Toggle theme"
+              onClick={toggleTheme}
+            >
+              <Contrast size={16} aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        </div>
       </header>
 
       <main className="home-main">
-        <div className="home-content">
-          <div className="home-toolbar">
-            <h1 id={headingId} className="home-title">
-              {listsAllProjects ? 'Projects' : 'Recent projects'}
-              {!projects.loading && total > 0 && (
-                <span className="home-count tabular" aria-label={`${total} projects`}>
-                  {total}
-                </span>
-              )}
-            </h1>
-            {/* On a first run the empty state carries these, so the page offers one of each. */}
-            {!firstRun && (
-              <div className="home-actions">
-                <label className="home-search">
-                  <Search className="home-search-icon" size={14} aria-hidden="true" />
-                  <input
-                    ref={searchRef}
-                    className="home-search-input"
-                    type="search"
-                    name="project-search"
-                    aria-label="Search projects"
-                    placeholder="Search projects…"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    onKeyDown={onSearchKeyDown}
-                  />
-                  <kbd className="home-kbd home-search-kbd" aria-hidden="true">
-                    /
-                  </kbd>
-                </label>
-                {openButton}
-                <Tooltip label="Start a new project" shortcut={hint(CHORD.newProject)}>
-                  <Button variant="primary" type="button" onClick={onNew}>
-                    <Plus size={14} aria-hidden="true" />
-                    New project
-                  </Button>
-                </Tooltip>
-              </div>
-            )}
-          </div>
-
+        <div className="home-content" aria-busy={projects.loading}>
           {openError != null && openError !== '' && (
             // `alert`, not a toast: this is the answer to a click the user just made, and a
             // notice that disappears on its own is how "the button does nothing" happened
@@ -483,86 +573,142 @@ export function HomeScreen({
             </div>
           )}
 
-          <section className="home-bin" aria-labelledby={headingId} aria-busy={projects.loading}>
-            {projects.loading ? (
-              <SkeletonGrid />
-            ) : firstRun ? (
-              <div className="home-empty">
-                <span className="home-monitor home-empty-monitor" aria-hidden="true">
-                  <span className="home-empty-frame" />
-                </span>
-                <div className="home-empty-copy">
-                  <p className="home-empty-title">No projects yet</p>
-                  <p className="home-empty-body">
-                    Start a project, bring in your footage, and FramePilot will help you cut it.
-                  </p>
-                  <div className="home-empty-actions">
-                    <Button variant="primary" type="button" onClick={onNew}>
-                      <Plus size={14} aria-hidden="true" />
-                      New project
-                      <kbd className="home-kbd home-kbd--on-accent" aria-hidden="true">
-                        {hint(CHORD.newProject)}
-                      </kbd>
+          {projects.loading ? (
+            <HomeSkeleton />
+          ) : firstRun ? (
+            <section className="home-empty" aria-labelledby={headingId}>
+              <span className="home-monitor home-empty-monitor" aria-hidden="true">
+                <span className="home-empty-frame" />
+              </span>
+              <div className="home-empty-copy">
+                <h1 id={headingId} className="home-empty-title">
+                  No projects yet
+                </h1>
+                <p className="home-empty-body">
+                  Start a project, bring in your footage, and FramePilot will help you cut it.
+                </p>
+                <div className="home-empty-actions">
+                  <Button variant="primary" type="button" onClick={onNew}>
+                    <Plus size={14} aria-hidden="true" />
+                    New project
+                    <kbd className="home-kbd home-kbd--on-accent" aria-hidden="true">
+                      {hint(CHORD.newProject)}
+                    </kbd>
+                  </Button>
+                  {openButton}
+                  {desktop && (
+                    <Button variant="ghost" type="button" onClick={() => void revealProject('')}>
+                      Show projects folder
                     </Button>
-                    {openButton}
-                    {desktop && (
-                      <Button variant="ghost" type="button" onClick={() => void revealProject('')}>
-                        Show projects folder
-                      </Button>
-                    )}
-                  </div>
+                  )}
                 </div>
               </div>
-            ) : visible.length === 0 ? (
-              <div className="home-no-match" role="status">
-                <p>
-                  No projects match <q>{query.trim()}</q>
-                  {projects.loadingMore ? ' yet…' : '.'}
-                </p>
-                <Button variant="secondary" size="sm" type="button" onClick={() => setQuery('')}>
-                  Clear search
-                </Button>
-              </div>
-            ) : (
-              <ul className="home-grid" ref={gridRef} onKeyDown={onGridKeyDown}>
-                {visible.map((entry, index) => (
-                  <ProjectTile
-                    key={entry.path}
-                    entry={entry}
-                    index={index}
-                    featured={entry === resume}
-                    desktop={desktop}
-                    revealLabel={revealLabel}
-                    resumeHint={hint(CHORD.resume)}
-                    onOpen={onOpenRecent}
-                  />
-                ))}
-              </ul>
-            )}
+            </section>
+          ) : (
+            <>
+              {resume && (
+                <ResumeCard
+                  entry={resume}
+                  desktop={desktop}
+                  revealLabel={revealLabel}
+                  resumeHint={hint(CHORD.resume)}
+                  onOpen={onOpenRecent}
+                />
+              )}
 
-            {searching && !firstRun && visible.length > 0 && (
-              <p className="sr-only" role="status">
-                {visible.length} {visible.length === 1 ? 'project matches' : 'projects match'}
-              </p>
-            )}
+              <section className="home-bin" aria-labelledby={headingId}>
+                <div className="home-bin-head">
+                  <h1 id={headingId} className="home-bin-title">
+                    {listsAllProjects ? 'Projects' : 'Recent projects'}
+                    <span className="home-count tabular" aria-label={`${total} projects`}>
+                      {total}
+                    </span>
+                  </h1>
+                  <label className="home-search">
+                    <Search className="home-search-icon" size={14} aria-hidden="true" />
+                    <input
+                      ref={searchRef}
+                      className="home-search-input"
+                      type="search"
+                      name="project-search"
+                      aria-label="Search projects"
+                      placeholder="Search projects…"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      onKeyDown={onSearchKeyDown}
+                    />
+                    <kbd className="home-kbd home-search-kbd" aria-hidden="true">
+                      /
+                    </kbd>
+                  </label>
+                </div>
 
-            {!searching && projects.hasMore && projects.total !== null && (
-              <div className="home-more">
-                <span className="home-more-count tabular">
-                  {projects.entries.length} of {projects.total}
-                </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  type="button"
-                  loading={projects.loadingMore}
-                  onClick={projects.loadMore}
-                >
-                  Show {Math.min(remaining, HOME_PROJECT_PAGE_SIZE)} more
-                </Button>
-              </div>
-            )}
-          </section>
+                <div ref={binRef} onKeyDown={onBinKeyDown}>
+                  {searching ? (
+                    matches.length === 0 ? (
+                      <div className="home-no-match" role="status">
+                        <p>
+                          No projects match <q>{query.trim()}</q>
+                          {projects.loadingMore ? ' yet…' : '.'}
+                        </p>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          onClick={() => setQuery('')}
+                        >
+                          Clear search
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <TileGrid entries={matches} {...gridProps} />
+                        <p className="sr-only" role="status">
+                          {matches.length}{' '}
+                          {matches.length === 1 ? 'project matches' : 'projects match'}
+                        </p>
+                      </>
+                    )
+                  ) : (
+                    groups.map((group) => {
+                      const groupId = `${headingId}-${group.label.replace(/\s+/g, '-')}`;
+                      return (
+                        <section key={group.label} className="home-group" aria-labelledby={groupId}>
+                          <h2
+                            id={groupId}
+                            className={showGroupTitles ? 'home-group-title' : 'sr-only'}
+                          >
+                            {group.label}
+                            <span className="home-group-count tabular">{group.items.length}</span>
+                          </h2>
+                          <TileGrid entries={group.items} {...gridProps} />
+                        </section>
+                      );
+                    })
+                  )}
+                </div>
+
+                {!searching && projects.hasMore && projects.total !== null && (
+                  <div className="home-more">
+                    <span className="home-more-count tabular">
+                      {projects.entries.length} of {projects.total}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      loading={projects.loadingMore}
+                      onClick={projects.loadMore}
+                    >
+                      Show {Math.min(remaining, HOME_PROJECT_PAGE_SIZE)} more
+                    </Button>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
         </div>
       </main>
     </div>

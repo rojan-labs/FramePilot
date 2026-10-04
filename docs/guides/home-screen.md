@@ -1,16 +1,18 @@
 # Home screen
 
-FramePilot's home screen has one job: get the editor back into an edit. Almost every launch reopens the last project, so that project leads the screen and plain Enter opens it. Starting something new is the other job, one button away. Everything else is a bin of projects. It uses the editor's own design tokens, so the light and dark themes carry over unchanged.
+FramePilot's home screen is organised by what people come to it for, in that order. Almost every launch reopens the last project, so that comes first. Starting or opening a project is a global action, so it lives in the header. Finding an older project is the bin below. The screen uses the editor's own design tokens, so the light and dark themes carry over unchanged.
 
 ## Layout
 
-1. **Header:** the FramePilot mark and one appearance toggle. It lines up with the content column below.
-2. **Toolbar:** the **Projects** heading with the project count, then search, **Open…** and **New project**.
-3. **The bin:** a grid of project tiles. The most recently opened project is the first tile and is double size once the window has room for two columns; on a phone it takes the full row.
+1. **Header:** the FramePilot mark on the left. On the right: **Open…**, **New project** and the appearance toggle. Below 480 px wide, Open shows as an icon. The header lines up with the content column.
+2. **Continue:** a resume card for the last project. It shows the poster, "Opened today at 9:04 PM", the name, the full frame ("9:16 · 1080 × 1920 · 30 fps"), **Continue editing ↩** (the page's one accent button) and **Show in Finder**. Poster and text sit side by side from 760 px, stacked below.
+3. **Projects:** the heading with the project count and search, then every other project as a tile. While browsing, tiles are grouped into **This week**, **This month** and **Earlier** by when each was last worked on: people remember projects by when, and a tile already says "Today" or "Yesterday". The groups are coarse on purpose, because day-sized groups of two or three projects each left a mostly empty row. With only one group there is no heading. The resumed project is left out of the groups (its card is right above), but a search still finds it.
 
-Each tile shows the project's poster inside a black program monitor at the project's own frame shape. A 9:16 short is pillarboxed, a 2.39:1 project letterboxed, and a 16:9 cut fills the monitor. Projects can be told apart by shape before their names are read. The monitor stays dark in the light theme, as a program monitor does. Under the monitor are the name, the frame as editors say it ("9:16 · 30 fps"; the first tile adds the size, "1080 × 1920") and the date. The first tile says "Opened today at 8:36 PM" and shows **Continue ↩**. A project without a poster shows its frame size inside the frame. One whose frame is unknown (browser projects, or a file whose head does not carry it) shows a neutral monitor.
+Each project is shown as its poster inside a program monitor at the project's own frame shape. A 9:16 short is pillarboxed, a 2.39:1 project letterboxed, and a 16:9 cut fills the monitor, so projects can be told apart by shape before their names are read. Where the frame does not fill the monitor, the bars are filled with a dimmed, blurred copy of the same poster, as video players do. A vertical project then reads as a picture rather than a black slab, and the sharp frame on top still shows its true shape. The monitor stays dark in the light theme, as a program monitor does.
 
-The page scrolls under a fixed header. Names truncate with an ellipsis; the full path is the tile's tooltip.
+A tile is one card: hovering lifts the whole thing (monitor, name and facts) onto a surface background, strengthens the monitor's edge and brightens the poster. **Show in Finder** (Windows/Linux: **Show in folder**) appears on the monitor's corner on hover or focus, and always on touch screens. A project without a poster shows its frame size inside the frame. One whose frame is unknown (browser projects, or a file whose head does not carry it) shows a neutral monitor.
+
+The page scrolls under a fixed header. Names truncate with an ellipsis; the full path is the tooltip.
 
 ## Keyboard
 
@@ -20,7 +22,7 @@ The page scrolls under a fixed header. Names truncate with an ellipsis; the full
 | ⌘N / Ctrl+N | New project |
 | ⌘O / Ctrl+O | Open a project file (desktop) |
 | / or ⌘F | Focus search |
-| ↓ in search, then arrow keys | Move between tiles, by the laid-out grid |
+| ↓ in search, then arrow keys | Move between tiles by the laid-out grid, across groups |
 | Enter on a tile | Open it |
 | Esc in search | Clear it, then leave it |
 
@@ -28,13 +30,11 @@ None of these fire while a dialog (New project, Settings) is open, and Enter onl
 
 ## States
 
-- **Loading:** skeleton tiles in the final layout until the first page arrives. The old list flashed "No projects yet" first.
-- **First run:** a monitor holding an empty vertical frame, one line on what to do, and **New project**, **Open…** and **Show projects folder**. The toolbar actions are hidden so the page offers one of each.
-- **Searching:** matches every word of the query in any order, ignoring case and accents. It loads the remaining pages so the whole folder is searched, not just what was shown. With no match: "No projects match “…”" and **Clear search**.
+- **Loading:** a skeleton of the resume card and a row of tiles, in the final layout, until the first page arrives. The old list flashed "No projects yet" first.
+- **First run:** a monitor holding an empty vertical frame, one line on what to do, and **New project**, **Open…** and **Show projects folder**. The header's project actions are hidden so the page offers one of each.
+- **Searching:** matches every word of the query in any order, ignoring case and accents, and shows the results as one ungrouped grid. It loads the remaining pages so the whole folder is searched, not just what was shown. With no match: "No projects match “…”" and **Clear search**.
 - **Open failed:** a persistent alert above the bin that says why, dismissed explicitly (it is the answer to a click, so it must not vanish on its own).
 - **More:** the first 12 projects load with the screen; **Show N more** appends the next 12. Twelve divides into two, three, four and six columns, so a full page never leaves a ragged row.
-
-On desktop each tile also has **Show in Finder** (Windows/Linux: **Show in folder**) on the monitor's corner. It appears on hover or focus, always on touch screens, and goes through the existing sandboxed reveal.
 
 ## Theme behavior
 

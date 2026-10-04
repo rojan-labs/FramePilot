@@ -8,12 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
-- **A home screen that shows your work.** Each project now appears as a poster in its own frame
-  shape, so a vertical short and a widescreen cut look different at a glance, with the aspect
-  ratio, frame rate and last-opened date beneath. The project you opened last comes first and
-  bigger: press Enter to pick up where you left off. Search your projects with `/`, start one
+- **A home screen that shows your work.** The project you opened last sits at the top with a
+  **Continue editing** button; press Enter to pick up where you left off. Your other projects
+  are grouped by when you last worked on them (this week, this month, earlier), each shown as
+  a poster in its own frame shape, so a vertical short and a widescreen cut look different at a
+  glance, with the aspect ratio, frame rate and date beneath. Search with `/`, start a project
   with ⌘N, open a file with ⌘O, move between projects with the arrow keys, and show any project
-  in Finder from its tile.
+  in Finder from its card.
 - **The assistant talks like an editor, not like its tools.** Its messages, the "Skipped" card
   and every notice now name a clip by its file, its words or what it shows, and say what was
   attempted and why it did not happen. Tool names, internal ids and parameter names no longer

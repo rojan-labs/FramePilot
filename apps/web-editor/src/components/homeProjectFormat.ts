@@ -147,3 +147,51 @@ export function matchesQuery(name: string, query: string): boolean {
   const haystack = searchKey(name);
   return words.every((word) => haystack.includes(word));
 }
+
+/**
+ * The date groups the bin is organised into, newest first. Coarse on purpose: a tile already
+ * says "Today" or "Yesterday", and day-sized groups of two or three projects each left a
+ * mostly empty row apiece.
+ */
+export const DAY_GROUPS = ['This week', 'This month', 'Earlier'] as const;
+export type DayGroup = (typeof DAY_GROUPS)[number];
+
+/** Days back that still count as "This week" / "This month". */
+const WEEK_SPAN_DAYS = 7;
+const MONTH_SPAN_DAYS = 30;
+
+/**
+ * Which group a date falls in. Rolling spans rather than calendar weeks: on a Monday,
+ * Friday's project is still "This week", which is how people remember it.
+ */
+export function dayGroup(ms: number, now: number = Date.now()): DayGroup {
+  if (!(ms > 0)) return 'Earlier';
+  const days = calendarDaysBetween(ms, now);
+  if (days < WEEK_SPAN_DAYS) return 'This week';
+  if (days < MONTH_SPAN_DAYS) return 'This month';
+  return 'Earlier';
+}
+
+/**
+ * Split items into date groups, newest group first, each newest first. Empty groups are
+ * left out.
+ *
+ * @param items - Anything with a `date` in epoch milliseconds.
+ * @param now - The reference instant (injected for tests).
+ */
+export function groupByDay<T extends { readonly date: number }>(
+  items: readonly T[],
+  now: number = Date.now(),
+): { readonly label: DayGroup; readonly items: readonly T[] }[] {
+  const byGroup = new Map<DayGroup, T[]>();
+  for (const item of items) {
+    const label = dayGroup(item.date, now);
+    const bucket = byGroup.get(label) ?? [];
+    bucket.push(item);
+    byGroup.set(label, bucket);
+  }
+  return DAY_GROUPS.filter((label) => byGroup.has(label)).map((label) => ({
+    label,
+    items: [...byGroup.get(label)!].sort((a, b) => b.date - a.date),
+  }));
+}

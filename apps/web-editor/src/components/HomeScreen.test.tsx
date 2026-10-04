@@ -72,7 +72,9 @@ describe('HomeScreen', () => {
     renderHome();
 
     await screen.findByText('Project 12');
-    expect(tiles()).toHaveLength(12);
+    // The last project leads in its own card; the other eleven are tiles.
+    expect(screen.getByRole('heading', { level: 2, name: 'Project 1' })).toBeDefined();
+    expect(tiles()).toHaveLength(11);
     expect(screen.getByRole('button', { name: /New project/ })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Open project' })).toBeDefined();
   });
@@ -133,7 +135,8 @@ describe('HomeScreen', () => {
     renderHome();
 
     expect(screen.queryByText('No projects yet')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Projects' }).getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelector('.home-content')?.getAttribute('aria-busy')).toBe('true');
+    expect(document.querySelector('.home-skeleton-screen')).not.toBeNull();
 
     await act(async () => release());
     expect(await screen.findByText('No projects yet')).toBeDefined();
@@ -198,6 +201,44 @@ describe('HomeScreen tiles', () => {
     fireEvent.click(await screen.findByRole('button', { name: /: Project 2$/ }));
 
     expect(revealProject).toHaveBeenCalledWith('/projects/project-2.fp.json');
+  });
+});
+
+describe('HomeScreen organisation', () => {
+  it('opens the last project from its resume card', async () => {
+    installDesktopProjects(3, 1);
+    const onOpenRecent = vi.fn();
+    renderHome({ onOpenRecent });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue editing' }));
+
+    expect(onOpenRecent).toHaveBeenCalledWith('/projects/project-1.fp.json');
+  });
+
+  it('groups older projects by when they were last worked on', async () => {
+    const day = 86_400_000;
+    installDesktopProjects(4, 0, (index) => ({
+      lastActiveAt: Date.now() - [0, 1, 10, 90][index]! * day,
+    }));
+    renderHome();
+    await screen.findByText('Project 4');
+
+    expect(screen.getByRole('region', { name: /^This week/ })).toBeDefined();
+    expect(screen.getByRole('region', { name: /^This month/ })).toBeDefined();
+    expect(
+      within(screen.getByRole('region', { name: /^Earlier/ })).getByText('Project 4'),
+    ).toBeDefined();
+  });
+
+  it('finds the resumed project through search too', async () => {
+    installDesktopProjects(3, 1);
+    renderHome();
+    await screen.findByText('Project 3');
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Project 1' } });
+
+    expect(tiles()).toHaveLength(1);
+    expect(within(tiles()[0]!).getByText('Project 1')).toBeDefined();
   });
 });
 
@@ -280,7 +321,7 @@ describe('HomeScreen search', () => {
     expect(screen.getByText(/No projects match/)).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(tiles()).toHaveLength(3);
+    expect(tiles()).toHaveLength(2);
   });
 
   it('clears on Escape', async () => {
@@ -303,7 +344,7 @@ describe('HomeScreen project list (desktop)', () => {
 
     await screen.findByText('Project 1');
     expect(screen.getByRole('heading', { name: /^Projects/ })).toBeDefined();
-    expect(tiles()).toHaveLength(12);
+    expect(tiles()).toHaveLength(11);
     expect(screen.queryByText('Project 13')).toBeNull();
     expect(screen.getByText('12 of 23')).toBeDefined();
     expect(listProjects).toHaveBeenCalledWith({ offset: 0, limit: 12 });
@@ -317,12 +358,12 @@ describe('HomeScreen project list (desktop)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show 12 more' }));
     await screen.findByText('Project 24');
-    expect(tiles()).toHaveLength(24);
+    expect(tiles()).toHaveLength(23);
     expect(screen.getByText('24 of 30')).toBeDefined();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show 6 more' }));
     await screen.findByText('Project 30');
-    expect(tiles()).toHaveLength(30);
+    expect(tiles()).toHaveLength(29);
     expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
     expect(listProjects.mock.calls.map(([request]) => request)).toEqual([
       { offset: 0, limit: 12 },
@@ -352,7 +393,7 @@ describe('HomeScreen project list (desktop)', () => {
         (screen.getByRole('button', { name: 'Show 11 more' }) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
-    expect(tiles()).toHaveLength(12);
+    expect(tiles()).toHaveLength(11);
   });
 
   it('falls back to recent projects when the desktop cannot list the folder yet', async () => {
@@ -362,7 +403,7 @@ describe('HomeScreen project list (desktop)', () => {
 
     await screen.findByText('Project 3');
     expect(screen.getByRole('heading', { name: /^Recent projects/ })).toBeDefined();
-    expect(tiles()).toHaveLength(3);
+    expect(tiles()).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
   });
 
@@ -383,7 +424,6 @@ describe('HomeScreen project list (desktop)', () => {
   it('keeps the browser list as it was, with Open… explained as desktop-only', async () => {
     renderHome();
     expect(await screen.findByText('No projects yet')).toBeDefined();
-    expect(screen.getByRole('heading', { name: /^Recent projects/ })).toBeDefined();
     expect(
       (screen.getByRole('button', { name: 'Open project' }) as HTMLButtonElement).disabled,
     ).toBe(true);
