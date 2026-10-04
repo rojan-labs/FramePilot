@@ -185,8 +185,8 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'detect_scenes',
       description:
-        "Detect scene-cut timestamps in an asset's video (ffmpeg scene score). " +
-        'Returns cut times; does not edit the timeline.',
+        'Find the scene cuts in an asset\'s video (ffmpeg scene score). Returns the ' +
+        'cut times in source seconds.',
     },
     detectScenesSchema,
   ),
@@ -194,10 +194,10 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'search_media',
       description:
-        'Full-text search over the transcript, markers, and asset names — use for ' +
-        '"find where I said X" instead of reading the whole transcript. Returns ranked ' +
-        'hits { type, assetId?, markerId?, start, end, snippet, score } with times in ' +
-        'timeline seconds (asset hits add clip placements); does not edit the timeline.',
+        'Full-text search over the transcript, markers and asset names — "find ' +
+        'where I said X" without reading the whole transcript. Returns ranked hits ' +
+        '{ type, assetId?, markerId?, start, end, snippet, score } with times in ' +
+        'timeline seconds (asset hits add where the asset is placed).',
     },
     searchMediaSchema,
   ),
@@ -205,11 +205,11 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'find_similar',
       description:
-        'Semantic similarity search over the project\'s media — use for "find moments ' +
-        'like X" / "shots similar to this" where exact words may differ. Returns ranked ' +
-        'hits like search_media; blends meaning-based and keyword matches when an ' +
-        'embeddings model is configured, and honestly degrades to keyword-only when ' +
-        'not (the result says which). Does not edit the timeline.',
+        'Find moments like a described one across the project\'s media, where the ' +
+        'exact words may differ ("shots similar to this"). Returns ranked hits like ' +
+        'search_media. It blends meaning-based and keyword matches when an ' +
+        'embeddings model is configured and falls back to keywords alone when not; ' +
+        'the result says which.',
     },
     findSimilarSchema,
   ),
@@ -217,19 +217,19 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'search_visual',
       description:
-        'Search what is actually ON SCREEN across the footage — the primary way to GROUND ' +
-        'any content-dependent edit ("cut to the product shot", "where does the whiteboard ' +
-        'appear", "find the b-roll of the city"). Retrieves ranked evidence packets ' +
-        '{ assetId, t0, t1 (asset seconds), sceneId, score, caption, transcriptOverlap, ' +
-        'sources } ranked by the PICTURE alone — frame vectors and frame captions. What the ' +
-        'footage SAYS never ranks a hit (find speech with search_media or the transcript); ' +
-        'transcriptOverlap only reports the words heard under each span. Prefer this over ' +
-        'guessing from dialogue: read the captions/spans and cite them. Honestly degrades ' +
-        '(available with a reason, no packets) when the footage is not indexed or no ' +
-        'embedding key is set. Optional k (1-50), assetIds, and timeRange narrow recall; `facts` ' +
-        'filters the hits by what the footage measured — shotSize (CU/MS/WS…), motion ' +
-        '(static/slow/handheld/fast), entities, setting — and every packet comes back with ' +
-        'the description or the measured words for its span. Does not edit the timeline.',
+        'Search what is on screen across the footage — the way to ground any edit ' +
+        'that depends on content ("cut to the product shot", "where does the ' +
+        'whiteboard appear", "find the b-roll of the city"). Returns ranked ' +
+        'evidence packets { assetId, t0, t1 (source seconds), sceneId, score, ' +
+        'caption, transcriptOverlap, sources }, ranked by the picture alone: frame ' +
+        'vectors and frame descriptions. What is said never ranks a hit (find ' +
+        'speech with search_media or the transcript); transcriptOverlap only ' +
+        'reports the words heard under each span. Prefer it to guessing from ' +
+        'dialogue, and cite the descriptions and spans it returns. When the footage ' +
+        'is not indexed or no embedding key is set it returns no packets and the ' +
+        'reason. Optional k (1–50), assetIds and timeRange narrow the search; ' +
+        '`facts` filters hits by what the footage measured — shotSize (CU/MS/WS…), ' +
+        'motion (static/slow/handheld/fast), entities, setting.',
       capabilities: ['analysis', 'visual'],
     },
     searchVisualSchema,
@@ -238,14 +238,15 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'describe_footage',
       description:
-        'Walk ONE asset in time order — its scene captions and spans from start to end — ' +
-        'the "what am I looking at" primer before you plan cuts on it. Returns the same ' +
-        'evidence packets as search_visual, sorted by time rather than ranked by a query, ' +
-        'so you can read the footage as a sequence. Use search_visual instead when you are ' +
-        'looking for a specific thing across all footage. Free and fast: it reads the index ' +
-        'index_media already built, and each packet carries the shot description where the ' +
-        'footage has one, or its measured words where it does not. Optional timeRange ' +
-        'limits the walk. Honestly reports when the asset is not indexed yet. Does not edit the timeline.',
+        'Walk one asset in time order — its scene descriptions and spans from start ' +
+        'to end: the "what am I looking at" read before you plan cuts on it. ' +
+        'Returns the same evidence packets as search_visual, sorted by time instead ' +
+        'of ranked by a query; use search_visual when you are looking for a ' +
+        'specific thing across all the footage. Free and fast: it reads the index ' +
+        'index_media built, and each packet carries the shot description where the ' +
+        'footage has one, or its measured words where it does not. Times are source ' +
+        'seconds; timeRange limits the walk. Says so when the asset is not indexed ' +
+        'yet.',
       capabilities: ['analysis', 'visual'],
     },
     describeFootageSchema,
@@ -254,19 +255,18 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'map_footage',
       description:
-        'Map the WHOLE footage with no query — the FIRST move on unfamiliar or long ' +
-        'material before you plan any edit. Returns a time-ordered digest ' +
-        '{ chapters: [{ t0, t1, title, summary, assetId }], highlights, summary, ' +
-        'durationSec, timeBase, unplacedAssets }, so you can see the story shape at a ' +
-        'glance and decide where to cut, tighten, punch in, or reframe. READ timeBase ' +
-        'before acting on a time: "timeline" means the times are timeline seconds and you ' +
-        'can act on them directly; "asset" means they are that footage\'s own source ' +
-        'seconds. Assets listed in unplacedAssets are not on the timeline at all, so their ' +
-        'rows are source seconds whatever timeBase says — place the asset before cutting ' +
-        'to one. Then drill into a chapter with describe_footage / search_visual (which ' +
-        'always answer in asset seconds). Optional assetId maps just one asset; refresh ' +
-        'recomputes past the cache. Honestly reports when the footage is not indexed yet ' +
-        'or generative understanding is unavailable. Does not edit the timeline.',
+        'Map the whole footage with no query: the first read on unfamiliar or long ' +
+        'material, before you plan an edit. Returns a time-ordered digest { ' +
+        'chapters: [{ t0, t1, title, summary, assetId }], highlights, summary, ' +
+        'durationSec, timeBase, unplacedAssets } — the shape of the story at a ' +
+        'glance. Read timeBase before acting on a time: "timeline" means timeline ' +
+        'seconds you can act on directly; "asset" means that footage\'s own source ' +
+        'seconds. Assets in unplacedAssets are not on the timeline, so their rows ' +
+        'are source seconds whatever timeBase says — place the asset before cutting ' +
+        'to one. Then look closer at a chapter with describe_footage or ' +
+        'search_visual (which always answer in source seconds). assetId maps one ' +
+        'asset; refresh recomputes past the cache. Says so when the footage is not ' +
+        'indexed or visual understanding is unavailable.',
       capabilities: ['analysis', 'visual'],
     },
     mapFootageSchema,
@@ -275,15 +275,14 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'index_media',
       description:
-        'Build (or finish) the visual index so search_visual and describe_footage can see ' +
-        'the footage: samples frames, embeds them, and captions scenes. Call it when a ' +
-        'visual search reports the footage is not indexed yet. Minutes on long footage; ' +
-        'runs in resumable slices and never re-embeds an indexed asset. ' +
-        'By default it waits until ' +
-        'indexing is complete (wait: false returns after starting, to continue in the ' +
-        'background); assetId indexes just that asset, omitted indexes every video/image ' +
-        'the project knows. Needs an embedding key configured — reports honestly when none ' +
-        'is set. Does not edit the timeline.',
+        'Build (or finish) the visual index so search_visual and describe_footage ' +
+        'can see the footage: samples frames, embeds them and describes scenes. ' +
+        'Call it when a visual search reports the footage is not indexed. Takes ' +
+        'minutes on long footage; it runs in resumable slices and never re-embeds ' +
+        'an indexed asset. By default it waits until indexing is complete (wait: ' +
+        'false returns after starting and continues in the background). assetId ' +
+        'indexes one asset; left out, every video and image in the project. Needs ' +
+        'an embedding key configured, and says so when none is set.',
       capabilities: ['analysis', 'visual'],
     },
     indexMediaSchema,
@@ -292,25 +291,22 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'search_music',
       description:
-        'Search for background music to lay under the edit — say the mood or ' +
-        'instrument you want ("calm piano", "driving synth"), not a song title — or for a ' +
-        'sound effect by what it is ("whoosh", "camera shutter", "waves"): the library holds ' +
-        'effects as well as music. ' +
-        'Two or three words: the library matches a PHRASE, so a long mood sentence ' +
-        'silently narrows to its opening words and the rest is discarded — the result ' +
-        'says which query actually matched, and re-running a longer one will not help. ' +
-        'Returns candidate tracks { remoteId, title, durationSeconds, license, ' +
-        'attributionRequired, creator }; play nothing, download nothing, spend nothing. ' +
-        'The provider rate-limits, so a repeated query is answered from cache. ' +
-        'Pass a remoteId to add_music to actually use one. Every result is cleared for ' +
-        'monetized video; some require crediting the artist, and the result says which. ' +
-        'A result carries NO tempo, key, energy or section structure — this library does ' +
-        'not publish them, so a title is all you have to go on and you cannot rank ' +
-        'candidates by BPM or by where their drop is from here. To actually know a ' +
-        "track's rhythm, add_music it and run detect_beats on the asset; that is the only " +
-        'route, and undo removes the track, its layer and the file in one step if you ' +
-        'then want a different one. Say you chose on mood and title if that is what you ' +
-        'did. Does not edit the timeline.',
+        'Search for background music by mood or instrument ("calm piano", "driving ' +
+        'synth"), not a song title — or for a sound effect by what it is ("whoosh", ' +
+        '"camera shutter", "waves"): the library holds effects as well as music. ' +
+        'Use two or three words: the library matches a phrase, so a long mood ' +
+        'sentence narrows to its opening words and the rest is discarded; the ' +
+        'result says which query matched, and a longer one will not help. Returns ' +
+        'candidates { remoteId, title, durationSeconds, license, ' +
+        'attributionRequired, creator }; it plays, downloads and spends nothing, ' +
+        'and a repeated query is answered from cache. Pass a remoteId to add_music ' +
+        'to use one. Every result is cleared for monetized video; some require ' +
+        'crediting the artist, and the result says which. A result carries no ' +
+        'tempo, key, energy or section structure — the library does not publish ' +
+        'them, so you cannot rank candidates by BPM or by where the drop is. To ' +
+        'know a track\'s rhythm, add_music it and run detect_beats on the asset; ' +
+        'undo removes the track, its layer and the file in one step if you then ' +
+        'want another. If you chose on mood and title, say so.',
       // Executes in the Electron main process (the provider network lives there and
       // the sidecar has no route for it), so the standalone MCP server neither
       // advertises nor accepts it. Desktop Agent mode is unaffected — this flag
@@ -324,14 +320,15 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
       name: 'search_stock',
       description:
         'Search a stock library for a shot the footage does not contain — say the ' +
-        'subject ("city skyline at dusk", "hands typing"), not a filename. Reach for ' +
-        'this only when the script genuinely calls for something the user never shot: ' +
-        'on a screen recording or a product demo, a punch-in or a reframe of their own ' +
-        'frame is almost always the better cut. Returns candidates { remoteId, kind, ' +
-        'title, durationSeconds, width, height, creator }; downloads nothing and spends ' +
-        'nothing. Pass a remoteId to add_stock to use one. Leave `orientation` off and it ' +
-        "follows the project's own frame — set it only to reframe deliberately, never to " +
-        'source landscape plates for a vertical cut. Does not edit the timeline.',
+        'subject ("city skyline at dusk", "hands typing"), not a file name. Use it ' +
+        'only when the script calls for something the editor never shot: on a ' +
+        'screen recording or a product demo, a punch-in or a reframe of their own ' +
+        'frame is almost always the better cut. Returns candidates { remoteId, ' +
+        'kind, title, durationSeconds, width, height, creator }; it downloads and ' +
+        'spends nothing. Pass a remoteId to add_stock to use one. Leave ' +
+        '`orientation` off and it follows the project\'s own frame; set it only to ' +
+        'reframe deliberately, never to source landscape footage for a vertical ' +
+        'cut.',
       // Executes in the Electron main process (the provider network and the API
       // key live there), so the standalone MCP server neither advertises nor
       // accepts it — same gate as `search_music`.
@@ -343,17 +340,17 @@ export const MEDIA_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_stock',
       description:
-        'Download a photo or clip from search_stock into this project. Pass its remoteId ' +
-        'and kind. With atSeconds it also lands on the timeline as a cutaway at that ' +
-        'moment; WITHOUT atSeconds it just arrives in the media bin, which is how you ' +
-        'gather several candidates before deciding the order — place them later with ' +
-        'add_clip. Fetched at the project’s own resolution, so it keeps working offline. ' +
-        'A few seconds to download, and a file already fetched is reused. ' +
-        'A cutaway over existing footage is placed on a layer in FRONT of it, so you do ' +
-        'not need to find a gap or cut a hole first. It fails with a reason only when the ' +
-        'clip could not hide what it covers — an unmeasured or odd-shaped source — or ' +
-        'when it would bury another cutaway. Undoing removes the clip and the file ' +
-        'reference in one step.',
+        'Download a photo or clip from search_stock into the project. Pass its ' +
+        'remoteId and kind. With atSeconds it also lands on the timeline as a ' +
+        'cutaway at that moment; without it the file just arrives in the media bin, ' +
+        'which is how you gather several candidates before deciding the order — ' +
+        'place them later with add_clip. Fetched at the project\'s own resolution, ' +
+        'so it keeps working offline; a few seconds to download, and a file already ' +
+        'fetched is reused. A cutaway over existing footage goes on a track in ' +
+        'front of it, so you do not need to find a gap or cut a hole first. It ' +
+        'fails with a reason only when the clip could not hide what it covers (an ' +
+        'unmeasured or odd-shaped source) or would bury another cutaway. Undoing ' +
+        'removes the clip and the file reference in one step.',
       // Main-process only, like `search_stock` — see the note there.
       hostUiOnly: true,
     },

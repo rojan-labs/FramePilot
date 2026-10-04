@@ -597,12 +597,12 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'match_color',
       description:
-        'Make one or more shots look like another one. Takes clip ids only — the grade is ' +
-        'solved from what the shots measure, so you never supply a number. Every target ' +
-        'gets its own correction on the same canonical grade layer. A target nothing has ' +
-        'measured is left alone and named; a match the parameter ranges cannot reach is ' +
-        'reported as partial rather than as done. Prefer this over apply_color_grade for ' +
-        'any "make these match" request.',
+        'Make one or more shots look like another. Takes clip ids only: the grade ' +
+        'is solved from what the shots measure, so you never supply a number. Each ' +
+        'target gets its own correction on its one grade layer. A target nothing ' +
+        'has measured is left alone and named; a match the parameter ranges cannot ' +
+        'reach is reported as partial, not as done. Prefer it over ' +
+        'apply_color_grade for any "make these match" request.',
       capabilities: ['color'],
     },
     matchColorSchema,
@@ -612,10 +612,10 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'normalize_exposure',
       description:
-        'Even out brightness across one track. Grades ONLY the shots that sit more than a ' +
-        'third of a stop from the anchor and leaves the rest untouched, so a track where ' +
-        'three clips are dark gets three corrections, not one per clip. anchor is `median` ' +
-        "(the default — the track's own middle) or a clip id to follow.",
+        'Even out brightness across one track. Grades only the shots more than a ' +
+        'third of a stop from the anchor and leaves the rest untouched, so a track ' +
+        'with three dark clips gets three corrections, not one per clip. anchor is ' +
+        '`median` (the default: the track\'s own middle) or a clip id to follow.',
       capabilities: ['color'],
     },
     normalizeExposureSchema,
@@ -625,12 +625,12 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'apply_look',
       description:
-        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, darker, ' +
-        'cinematic or clean, at subtle / medium / strong. Name the shots with clipIds or a ' +
-        'whole layer with trackId. The step is fixed in MEASURED units, not in parameters, ' +
-        'so the same request lands dark footage and bright footage in the same place. Use ' +
-        'this for "make it warmer"; use apply_color_grade only when the editor names a ' +
-        'number.',
+        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, ' +
+        'darker, cinematic or clean, at subtle, medium or strong. Name the shots ' +
+        'with clipIds, or a whole track with trackId. The step is fixed in measured ' +
+        'units, not in parameters, so the same request lands dark footage and ' +
+        'bright footage in the same place. Use it for "make it warmer"; use ' +
+        'apply_color_grade only when the editor names a number.',
       capabilities: ['color'],
     },
     applyLookSchema,

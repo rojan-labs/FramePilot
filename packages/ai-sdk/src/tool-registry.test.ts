@@ -1013,7 +1013,7 @@ describe('mutating tools — build valid operations', () => {
         },
       },
     ]);
-    expect(getTool('add_caption_layer')?.description).toContain('ONE short');
+    expect(getTool('add_caption_layer')?.description).toContain('one short');
     expect(getTool('add_caption_layer')?.description).toContain('never more than 14');
     // The rejection names the bulk tool that would have avoided it: a model that
     // over-reaches here should be steered to caption_the_edit, not left to guess
@@ -1345,7 +1345,7 @@ describe('mutating tools — build valid operations', () => {
   // track built for adventure" having heard nothing and measured nothing.
   it('says that music results carry no tempo, and names the route that does', () => {
     const description = getTool('search_music')?.description ?? '';
-    expect(description).toMatch(/NO tempo, key, energy or section structure/);
+    expect(description).toMatch(/no tempo, key, energy or section structure/);
     expect(description).toContain('detect_beats');
     // And that changing your mind is cheap, so the honest route is not the expensive one.
     expect(description).toMatch(/undo removes the track/);

@@ -66,11 +66,11 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'adjust_audio',
       description:
-        'Set audio gain (dB, absolute — 0 is unchanged, -18 is a quiet bed) on ONE clip by ' +
-        'clipId, or on EVERY clip of a track by trackId in one call: a music bed tiled from ' +
-        'a short file is one trackId call, never one call per tile. Give exactly one of the ' +
-        'two. To lower a bed only while someone speaks, use professional_audio duck_roles ' +
-        'instead.',
+        'Set the gain in dB (absolute: 0 is unchanged, -18 is a quiet bed) of one ' +
+        'clip by clipId, or of every clip on a track by trackId — a music bed tiled ' +
+        'from a short file is one trackId call, not one per tile. Give exactly one ' +
+        'of the two. To lower a bed only while someone speaks, use ' +
+        'professional_audio duck_roles.',
       // NOT `derivedFanOut`: that flag is per tool, and it would exempt a one-clip call
       // from the per-turn blast-radius cap too (a repair turn of 200 single adjustments
       // sailed through it). A track-wide call counts one op per clip against the cap,
@@ -118,14 +118,14 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_filler_words',
       description:
-        'Cut the "um"s and "uh"s out of a recording in ONE call: every hesitation word in ' +
-        'the transcript (um, uh, er, hmm and the like — pass words to use your own list) is ' +
-        'ripple-deleted from the clips that play it, with padSeconds (default 0.04) of ' +
-        'breath kept on each side so the neighbouring words are never touched. Needs a ' +
-        'transcript — run transcribe first. assetId limits it to one recording, trackId to ' +
-        'one track. Reports how many fillers were cut and the seconds removed; if the ' +
-        'transcript holds none it says so rather than cutting anything. Use ' +
-        'remove_silences for dead air, this for spoken filler. Returns a reversible patch.',
+        'Cut the "um"s and "uh"s out of a recording in one call: every hesitation ' +
+        'word in the transcript (um, uh, er, hmm and the like — pass words to use ' +
+        'your own list) is ripple-deleted from the clips that play it, with ' +
+        'padSeconds (default 0.04) of breath kept on each side so the neighbouring ' +
+        'words are not touched. Needs a transcript: run transcribe first. assetId ' +
+        'limits it to one recording, trackId to one track. Reports how many fillers ' +
+        'were cut and the seconds removed, or that the transcript holds none. Use ' +
+        'remove_silences for dead air, this for spoken filler.',
       // One ripple_delete per filler word: the count is a fact about the transcript, not
       // the model's choice — the same reasoning as remove_silences and caption_the_edit.
       derivedFanOut: true,
@@ -166,11 +166,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'transcribe',
       description:
-        'Transcribe an audio or video asset with the configured speech-to-text provider. ' +
-        'Minutes on a long recording, paid per audio-minute on hosted providers, ' +
-        'cached per file. ' +
-        'The trusted host produces word timestamps and writes them through a reversible ' +
-        'set_transcript patch; never provide transcript words yourself.',
+        'Transcribe an audio or video asset. Takes minutes on a long recording, is ' +
+        'paid per audio-minute on hosted providers, and is cached per file. The ' +
+        'words and their timestamps are written to the project for you; never ' +
+        'supply transcript words yourself.',
     },
     transcribeSchema,
   ),
@@ -178,11 +177,12 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'analyze_silence',
       description:
-        'Detect silent ranges in an asset\'s audio (ffmpeg silencedetect). "Silent" means ' +
-        'below noiseFloorDb (default -30 dB) for at least minSilenceSeconds (default 0.5): ' +
-        'on audio with no speech, quiet ambience counts, so answer "is there real silence" ' +
-        'from the level, not the count. Seconds of ffmpeg, free, cached per file at default ' +
-        'settings. Returns start/end/duration for each gap; does not edit the timeline.',
+        'Find the silent ranges in an asset\'s audio: below noiseFloorDb (default ' +
+        '-30 dB) for at least minSilenceSeconds (default 0.5). On audio with no ' +
+        'speech, quiet ambience counts, so answer "is there real silence" from the ' +
+        'level, not the count. Takes seconds, is free, and is cached per file at ' +
+        'the default settings. Returns the start, end and duration of each gap in ' +
+        'source seconds. Does not edit the timeline.',
     },
     analyzeSilenceSchema,
   ),
@@ -190,12 +190,13 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_loudness',
       description:
-        'Measure loudness as a delivery spec states it: integrated LUFS, loudness range, true ' +
-        'peak (dBTP) and sample peak of the timeline mix, or of one role (dialogue/music/sfx ' +
-        'as labelled with set_track_flags), over the whole timeline or startSeconds–endSeconds. ' +
-        'Pass the targetLufs / maxTruePeakDbtp the request names and it reports how far off ' +
-        'each is and the move that closes the gap. Run it after mixing and again after each ' +
-        'change; seconds to minutes. Measures; never edits.',
+        'Measure loudness the way a delivery spec states it: integrated LUFS, ' +
+        'loudness range, true peak (dBTP) and sample peak — of the whole mix or of ' +
+        'one role (dialogue, music or sfx, as labelled with set_track_flags), over ' +
+        'the whole timeline or startSeconds–endSeconds. Pass the targetLufs and ' +
+        'maxTruePeakDbtp you are mixing to and it reports how far off each is and ' +
+        'the move that closes the gap. Run it after mixing and again after each ' +
+        'change; takes seconds to minutes. Measures; never edits.',
       capabilities: ['audio'],
       // Composes the working project's sound through the engine, like `measure_color`; the
       // standalone MCP surface has no route for it.
@@ -207,16 +208,14 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'detect_beats',
       description:
-        "Detect musical beat/onset timestamps in an asset's audio (energy-flux onset " +
-        'detection) plus an estimated BPM. Use for beat-synced montage cuts. Seconds of ' +
-        'ffmpeg, free, cached per file at default settings. Returns ' +
-        'beat times in seconds; does not edit the timeline. Needs an asset that has an ' +
-        "audio track — silent footage has no beats, so pass the music asset's id. " +
-        "The onsets come back in the music's own seconds; once the bed is on the " +
-        'timeline, map_time converts them to timeline time. Where a cut lands against ' +
-        'them is your editorial call — nothing snaps or refuses a cut for you, so when ' +
-        'the editor asked for cuts on the beat, place each boundary on an onset time ' +
-        'exactly as returned.',
+        'Find the onsets in an asset\'s audio and estimate its BPM (energy-flux ' +
+        'onset detection: no bars, downbeats or sections). Takes seconds, is free, ' +
+        'and is cached per file at the default sensitivity. Pass the music asset\'s ' +
+        'id — silent footage has no beats. Onsets come back in the music\'s own ' +
+        'source seconds; once the music is on the timeline, map_time converts them. ' +
+        'Nothing snaps or refuses a cut for you: when the editor asks for cuts on ' +
+        'the beat, place each cut on an onset time as returned. Does not edit the ' +
+        'timeline.',
     },
     detectBeatsSchema,
   ),
@@ -224,16 +223,16 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_music',
       description:
-        'Put a track from search_music under the edit. Pass its remoteId; it lands on ' +
-        'its own music track, from atSeconds (default the start), the full length of the ' +
-        'track — so a sound effect lands at its moment for its own short length. Give ' +
-        'duckUnderTrackId the id of the track carrying the sound the bed must ' +
-        'stay out of the way of — narration usually, but a video track counts when its ' +
-        'own audio is what you mean. The track must have clips on it; if a refusal says ' +
-        'it does not, it names the tracks that do. Downloads the ' +
-        'file into the project, so it keeps working offline. If the track requires ' +
-        'crediting, the project records the credit and says so. Undoing removes the ' +
-        'track, its layer and the file reference in one step.',
+        'Put a track from search_music under the edit. Pass its remoteId; it lands ' +
+        'on its own music track from atSeconds (default the start) for the track\'s ' +
+        'full length — so a sound effect lands at its moment for its own short ' +
+        'length. duckUnderTrackId is the track carrying the sound the music must ' +
+        'stay out of the way of: narration usually, but a video track counts when ' +
+        'its own audio is what you mean. That track must have clips on it; a ' +
+        'refusal names the tracks that do. The file is downloaded into the project, ' +
+        'so it keeps working offline. If the track requires crediting, the project ' +
+        'records the credit and says so. Undoing removes the track, its layer and ' +
+        'the file reference in one step.',
       // Main-process only, like `search_music` — see the note there.
       hostUiOnly: true,
     },
@@ -243,19 +242,20 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_silences',
       description:
-        'Cut the dead air out of a recording in ONE call: measures the silences in the ' +
-        'asset that plays on the timeline and ripple-deletes them where that asset is placed, ' +
-        'keeping keepSeconds of breath on each side so words never touch. Use this instead of ' +
-        'analyze_silence followed by many delete_range calls. Seconds of ffmpeg, free, and ' +
-        'the measurement is cached per file. assetId names the recording ' +
-        '(default: the asset under the first picture clip); minSilenceSeconds (default 0.5) is ' +
-        'the shortest pause that counts as dead air — 0.25-0.35 for short-form, 0.8-1.0 to leave ' +
-        'long-form room to breathe; noiseFloorDb (default -30) is the level below which audio ' +
-        'counts as silent, so lower it to about -40 when room tone or breath is loud enough to ' +
-        'hide the gaps; trackId limits the cuts to one track. Returns how many cuts and seconds ' +
-        'were removed. If nothing was long enough to cut it reports how many silences it ' +
-        'measured and how long the longest one is, so LOWER minSilenceSeconds towards that ' +
-        'number rather than raising it. Returns a reversible patch.',
+        'Cut the dead air out of a recording in one call: measures the silences in ' +
+        'the asset that plays on the timeline and ripple-deletes them where that ' +
+        'asset is placed, keeping keepSeconds of breath on each side so words never ' +
+        'touch. Use it instead of analyze_silence followed by many delete_range ' +
+        'calls. Takes seconds, is free, and the measurement is cached per file. ' +
+        'assetId names the recording (default: the asset under the first picture ' +
+        'clip). minSilenceSeconds (default 0.5) is the shortest pause that counts ' +
+        'as dead air: 0.25–0.35 for short-form, 0.8–1.0 to leave long-form room to ' +
+        'breathe. noiseFloorDb (default -30) is the level below which audio counts ' +
+        'as silent: raise it (towards -25) when room tone or breath is loud enough ' +
+        'to hide the gaps. trackId limits the cuts to one track. Returns how many ' +
+        'cuts were made and the seconds removed. If nothing was long enough to cut ' +
+        'it reports how many silences it measured and the longest one, so lower ' +
+        'minSilenceSeconds towards that number rather than raising it.',
       // Runs in the TS executor (measure via the sidecar, cut in ai-sdk); it never reaches the
       // Python dispatcher, exactly like `add_music`.
       hostUiOnly: true,

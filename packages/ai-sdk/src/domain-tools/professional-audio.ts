@@ -118,7 +118,18 @@ function buildProfessionalAudio(rawArgs: unknown, ctx: ToolContext) {
 export const PROFESSIONAL_AUDIO_TOOL: ToolSpec = {
   name: 'professional_audio',
   description:
-    'Mix audio on the clips you name in clipIds (or, without it, the selected clip): level (gain, frame-based fades, mute, peak normalize), eq (shelves, peaks, and high/low-pass to clean up a recording), compress (even out a performance), automate_gain (ride the level over time), or duck one source under another. Use duck_roles with bedRole/sidechainRole for "duck the music under the dialogue" — it uses the roles authored on the tracks with set_track_flags; a video track takes a role too when its clips carry the sound (camera audio, wind), so "duck the wind under the music" is bedRole music, sidechainRole sfx on the VIDEO track. Use duck_selection when tracks carry no roles: select the bed clip last so it is primary, plus a clip on the sidechain track. An automation lane is the level over time and replaces the static gain, so author one or the other, not both. Clip ids come from get_clips; roles from authored labels, never from track or file names.',
+    'Mix the clips named in clipIds (or, without it, the selected clip): level ' +
+    '(gain, frame-based fades, mute, peak normalise), eq (shelves, peaks, high- and ' +
+    'low-pass to clean up a recording), compress (even out a performance), ' +
+    'automate_gain (ride the level over time), or duck one sound under another. ' +
+    'duck_roles lowers every clip of bedRole while sidechainRole sounds: "duck the ' +
+    'music under the dialogue" is bedRole music, sidechainRole dialogue. It uses ' +
+    'the roles set on tracks with set_track_flags, and a video track takes a role ' +
+    'when its clips carry the sound (camera audio, wind). duck_selection is for ' +
+    'tracks with no roles: select the bed clip last so it is primary, plus a clip ' +
+    'on the sidechain track. An automation lane is the level over time and replaces ' +
+    'the static gain, so author one or the other. Clip ids come from get_clips; ' +
+    'roles from the labels on the tracks, never from track or file names.',
   version: '1',
   capabilities: ['audio', 'professional-editing'],
   permissions: ['write'],

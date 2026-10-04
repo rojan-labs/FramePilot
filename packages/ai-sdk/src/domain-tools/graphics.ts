@@ -682,13 +682,12 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_effects',
       description:
-        'Browse the effect catalog. Search by name, tag or use case ("vhs", ' +
-        '"teal orange", "censor"), or filter by category. Returns each effect’s ' +
-        'id, what it looks like, and its tunable parameters WITH their real ' +
-        'ranges and defaults. Call this before apply_effect or adjust_effect — ' +
-        'the ids and parameter names are not guessable, and out-of-range values ' +
-        'are rejected by the patch validator. Weighing several looks? Pass them ' +
-        'all as queries in one call.',
+        'Browse the effect catalog: search by name, tag or use ("vhs", "teal ' +
+        'orange", "censor") or filter by category. Returns each effect\'s id, what ' +
+        'it looks like, and its tunable parameters with their ranges and defaults. ' +
+        'Call it before apply_effect or adjust_effect — the ids and parameter names ' +
+        'cannot be guessed, and out-of-range values are rejected. To weigh several ' +
+        'looks, pass them all as queries in one call.',
       capabilities: ['inspect', 'effects'],
     },
     catalogBrowseArgs,
@@ -733,13 +732,12 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_transitions',
       description:
-        'Browse the transition catalog. Search by name, direction, feel or use ' +
-        'case ("left", "fast", "cinematic", "social media"), or filter by ' +
-        'category. Returns each transition’s id, what it does, its default ' +
-        'length, and the parameters it actually reads. Call this before ' +
-        'add_transition — the ids are not guessable, and a kind this build does ' +
-        'not know is refused outright rather than rendering as nothing. Weighing ' +
-        'several looks? Pass them all as queries in one call.',
+        'Browse the transition catalog: search by name, direction, feel or use ' +
+        '("left", "fast", "cinematic", "social media") or filter by category. ' +
+        'Returns each transition\'s id, what it does, its default length and the ' +
+        'parameters it reads. Call it before add_transition names a kind — the ids ' +
+        'cannot be guessed, and an unknown kind is refused. To weigh several looks, ' +
+        'pass them all as queries in one call.',
       capabilities: ['inspect'],
     },
     catalogBrowseArgs,
@@ -786,12 +784,12 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'verify_transitions',
       description:
-        'Read back every transition actually present in timeline state and check each ' +
-        'sits at a real cut, references the correct adjacent clips, and has a duration ' +
-        'the boundary can carry. Also reports boundaries you may have intended to treat ' +
-        'but did not. Returns { ok, transitionCount, issues[] }. Every add_transition ' +
-        'result already carries this check as "verified: …", so call this only to ' +
-        're-check after other edits have moved the cuts.',
+        'Read back every transition on the timeline and check that each sits at a ' +
+        'real cut, names the two clips either side of it, and has a length the cut ' +
+        'can carry. Also reports cuts you may have meant to treat but did not. ' +
+        'Returns { ok, transitionCount, issues[] }. Every add_transition result ' +
+        'already carries this check as "verified: …", so call it only after other ' +
+        'edits have moved the cuts.',
     },
     noArgs,
     (_args, ctx) => verifyTransitions(ctx.project),
@@ -800,11 +798,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_text_overlay_styles',
       description:
-        'Browse the designed text overlay styles add_text_layer can apply by `style` — ' +
-        'headings, lower thirds, callouts, social, quotes, script and retro looks. Each ' +
-        'comes with one line saying what it puts on screen (typeface, colour, size, where ' +
-        'it sits, how it stands off the picture). Filter by category or search by name, ' +
-        'font or colour.',
+        'Browse the designed text overlay styles add_text_layer applies by `style` ' +
+        '— headings, lower thirds, callouts, social, quotes, script and retro looks ' +
+        '— each with one line saying what it puts on screen (typeface, colour, ' +
+        'size, where it sits, how it stands off the picture). Filter by category or ' +
+        'search by name, font or colour.',
       capabilities: ['inspect'],
     },
     z
@@ -843,28 +841,27 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_text_layer',
       description:
-        'Add a text overlay clip on a track over a timeline range (start/end seconds). ' +
-        'Simultaneous text elements are fine: clips on one track cannot overlap, so if ' +
-        'the track you name is already busy over that range the overlay is placed on ' +
-        'another free overlay track, or a new one, and the result reports where it ' +
-        'landed. Style it here. `style` applies a designed text overlay style whole — ' +
-        'typeface, size, colour, outline/shadow/chip and placement (ids and what each ' +
-        'looks like: discover_text_overlay_styles); any other styling arg you also pass ' +
-        'overrides just that field of the style. A LOCKUP style sets each line of `text` in ' +
-        'its own face (a small kicker over a headline, a name over a role): write one line ' +
-        'per part, joined by \\n, in the order its look lists. sizePercent is the glyph ' +
-        'height as a percentage of the frame (8 is a caption, 18+ is a headline that ' +
-        'dominates the frame), xPercent/yPercent place the box centre (50/50 is the ' +
-        'middle, y 15 is near the top), fontFamily (a bundled family) and fontWeight set ' +
-        'the typeface, and color/background/align/' +
-        'boxWidthPercent do what they say. Typography, each overriding one field of the ' +
-        "style's: letterSpacing (tracking in em, -0.2–0.6; a brief's +250 tracking is 0.25, tight headline tracking is negative), " +
-        'lineHeight (0.7–3), fontStyle italic (families that ship one), textTransform, ' +
-        'textOpacity (0–1, the letters only), outlineColor/outlineWidth (sixteenths of the ' +
-        'size; 0 = no outline) and shadow {color, blur, offsetX, offsetY} in em, or "none". ' +
-        'Everything renders exactly as the preview ' +
-        'shows it. To restyle it later, set_text_style. For motion, follow this with ' +
-        'punch_in on the clip it creates.',
+        'Add a text overlay on a track over a timeline range (start/end seconds). ' +
+        'If the track is busy over that range the overlay goes on another free ' +
+        'overlay track, or a new one, and the result says where it landed. `style` ' +
+        'applies a designed text overlay style whole — typeface, size, colour, ' +
+        'outline, shadow or box, and placement (discover_text_overlay_styles shows ' +
+        'what each looks like); any other styling argument overrides just that ' +
+        'field. A lockup style sets each line of `text` in its own face (a small ' +
+        'kicker over a headline, a name over a role): write one line per part, ' +
+        'joined by \\n, in the order its look lists. sizePercent is the glyph height ' +
+        'as a percentage of the frame height (8 is caption-sized, 18 and up is a ' +
+        'headline that dominates the frame); xPercent/yPercent place the box centre ' +
+        '(50/50 is the middle, y 15 is near the top); fontFamily and fontWeight set ' +
+        'the typeface; color, background, align and boxWidthPercent do what they ' +
+        'say. Typography: letterSpacing (tracking in em, -0.2–0.6; a brief\'s +250 ' +
+        'tracking is 0.25, tight headline tracking is negative), lineHeight ' +
+        '(0.7–3), fontStyle italic (families that ship one), textTransform, ' +
+        'textOpacity (0–1, the letters only), outlineColor/outlineWidth (sixteenths ' +
+        'of the size; 0 = no outline) and shadow {color, blur, offsetX, offsetY} in ' +
+        'em, or "none". The export draws it exactly as the preview shows it. ' +
+        'Restyle it later with set_text_style; for motion, punch_in or ' +
+        'set_element_animation on the clip it creates.',
     },
     z
       .object({
@@ -1007,14 +1004,15 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       // and told the editor it could not enlarge its titles.
       name: 'set_text_style',
       description:
-        'Restyle a text overlay already on the timeline — its words, a designed `style` ' +
-        '(ids and looks: discover_text_overlay_styles; applied the way the Text panel ' +
-        'applies it, keeping the overlay where it sits), size, font, weight, colour, ' +
-        'background, alignment, box width, position or typography (letterSpacing, ' +
-        'lineHeight, fontStyle, textTransform, textOpacity, outline, shadow). Pass the clipId add_text_layer ' +
-        "created and only what changes, in add_text_layer's units; a styling arg overrides " +
-        'that field of the style, and the words are re-fitted to the box the same way. ' +
-        'Timing and track stay as they are (move_clip / trim_clip change those).',
+        'Restyle a text overlay already on the timeline: its words, a designed ' +
+        '`style` (applied as the Text panel applies it, keeping the overlay where ' +
+        'it sits), size, font, weight, colour, background, alignment, box width, ' +
+        'position or typography (letterSpacing, lineHeight, fontStyle, ' +
+        'textTransform, textOpacity, outline, shadow). Pass the clipId ' +
+        'add_text_layer created and only what changes, in add_text_layer\'s units; a ' +
+        'styling argument overrides that field of the style, and the words are ' +
+        're-fitted to the box. Timing and track stay as they are (move_clip and ' +
+        'trim_clip change those).',
     },
     z
       .object({
@@ -1108,15 +1106,15 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_transition',
       description:
-        'Add a transition at the cut between two adjacent clips on the same track ' +
-        '(trackId plus fromClipId and toClipId, which must be neighbours). Say WHY with ' +
-        '`reason` — continuity, time_jump, location_change, energy, montage, soften, ' +
-        'reveal — and the kind and the length are chosen from what the two shots measure ' +
-        'and how fast the sequence is cutting. `continuity` is answered with a hard cut ' +
-        'and no transition, which is the right answer at most cuts. Give `kind` (a ' +
-        'catalog id from discover_transitions) and/or `durationSeconds` only when the ' +
-        'editor named one. A cut can carry at most half of its shorter clip; ask for ' +
-        'longer and it is shortened to fit rather than refused.',
+        'Add a transition at the cut between two neighbouring clips on one track ' +
+        '(trackId, fromClipId, toClipId). Say why with `reason` — continuity, ' +
+        'time_jump, location_change, energy, montage, soften, reveal — and the kind ' +
+        'and length are chosen from what the two shots measure and how fast the ' +
+        'sequence is cutting. `continuity` is answered with a hard cut and no ' +
+        'transition, which is the right answer at most cuts. Give `kind` (a catalog ' +
+        'id from discover_transitions) and/or `durationSeconds` only when the ' +
+        'editor named one. A cut can carry at most half of its shorter clip; ask ' +
+        'for longer and it is shortened to fit, not refused.',
     },
     z
       .object({
@@ -1159,17 +1157,18 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_transitions',
       description:
-        'Decide what belongs at EVERY cut in one pass, instead of one call per cut. ' +
-        '`reason: "auto"` (the default) reads each cut: a jump cut is softened, a change ' +
-        'of setting gets a location transition, and every other cut is deliberately left ' +
-        'as a hard cut. Name one reason instead to apply it to every cut in scope, or ' +
-        'list `cuts` with a reason each — or with `kind` (a catalog id from ' +
-        'discover_transitions, e.g. whip-pan-left, light-leak) where the editor named the ' +
-        'transition for that cut. Optionally limit to one trackId. includeCutaways ' +
-        'also treats where b-roll laid over the A-roll enters and leaves (auto keeps those ' +
-        'hard; soften gives quick dissolves, energy punchier entrances). The result names ' +
-        'every cut it left hard and why — those are decisions, not omissions, so do not go ' +
-        'back and fill them in.',
+        'Decide what belongs at every cut in one pass, instead of one call per cut. ' +
+        '`reason: "auto"` (the default) reads each cut: a jump cut is softened, a ' +
+        'change of setting gets a location transition, and every other cut is ' +
+        'deliberately left as a hard cut. Name one reason instead to apply it to ' +
+        'every cut in scope, or list `cuts` with a reason each — or with `kind` (a ' +
+        'catalog id from discover_transitions, e.g. whip-pan-left, light-leak) ' +
+        'where the editor named the transition for that cut. trackId limits it to ' +
+        'one track. includeCutaways also treats where b-roll laid over the main ' +
+        'picture enters and leaves (auto keeps those hard; soften gives quick ' +
+        'dissolves, energy punchier entrances). The result names every cut it left ' +
+        'hard and why: those are decisions, not omissions, so do not go back and ' +
+        'fill them in.',
     },
     z
       .object({
@@ -1240,14 +1239,14 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'apply_effect',
       description:
-        'Apply a catalog effect as its own timeline LAYER over a time range. The ' +
-        'effect affects every visible clip beneath it for that range — it is not ' +
-        'attached to one clip. Use discover_effects first to get a real effectId ' +
-        'and its parameter ranges. Creates an effect track if the project has ' +
-        'none. Omit endTime to use the effect’s own default duration. ' +
-        'Finishing and texture layers (grain, print emulation, vignette) may run the ' +
-        'whole programme; light, glow, leak and flash accents belong on a moment, ' +
-        'around their defaultDuration.',
+        'Apply a catalog effect as its own layer over a time range. It affects ' +
+        'every visible clip beneath it for that range; it is not attached to one ' +
+        'clip. Call discover_effects first for a real effectId and its parameter ' +
+        'ranges. An effect track is created if the project has none. Leave endTime ' +
+        'out to use the effect\'s own default duration. Finishing and texture layers ' +
+        '(grain, print emulation, vignette) may run the whole programme; light, ' +
+        'glow, leak and flash accents belong on a moment, around their ' +
+        'defaultDuration.',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1310,9 +1309,9 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'move_effect',
       description:
-        'Move an effect layer to a new start time, keeping its duration. Pass ' +
-        'toTrackId to move it onto a different effect lane (which changes the ' +
-        'order it combines in — lower lanes apply first).',
+        'Move an effect layer to a new start time, keeping its duration. toTrackId ' +
+        'moves it to another effect track, which changes the order effects combine ' +
+        'in (lower tracks apply first).',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1335,8 +1334,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'resize_effect',
       description:
-        'Change an effect layer’s in/out points — trim, extend or shorten it. ' +
-        'Both times are absolute timeline seconds.',
+        'Change an effect layer\'s in and out points, in timeline seconds.',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1352,10 +1350,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'adjust_effect',
       description:
-        'Retune an effect layer placed with apply_effect (its layerId). `params` is a ' +
-        'PARTIAL patch — send only the values to change. `intensity` (0–1) is the master strength every effect ' +
-        'honours; pass null to reset it to full. Call discover_effects for the ' +
-        'valid parameter names and ranges of the effect’s kind.',
+        'Retune an effect layer placed with apply_effect (its layerId). `params` is ' +
+        'a partial patch: send only the values to change. `intensity` (0–1) is the ' +
+        'master strength every effect honours; null resets it to full. ' +
+        'discover_effects gives the parameter names and ranges for the effect\'s ' +
+        'kind.',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1403,8 +1402,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_effect_enabled',
       description:
-        'Temporarily bypass an effect layer, or re-enable it. The layer stays on ' +
-        'the timeline either way — use remove_effect to delete it.',
+        'Bypass an effect layer, or turn it back on. The layer stays on the ' +
+        'timeline either way; remove_effect deletes it.',
       capabilities: ['edit', 'effects'],
     },
     z.object({ layerId: z.string(), enabled: z.boolean() }).strict(),

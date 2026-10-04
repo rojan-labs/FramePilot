@@ -14,10 +14,10 @@ export const VERIFICATION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'render_preview',
       description:
-        'Render a fast low-res preview. Encodes the whole edit — tens of seconds, ' +
-        'uncached, so run it when the edit is settled.',
+        'Render a fast low-resolution preview of the whole edit. Takes tens of ' +
+        'seconds and is not cached, so run it once the edit is settled.',
     },
     noArgs,
   ),
-  actionTool({ name: 'export_video', description: 'Render the final export video.' }, noArgs),
+  actionTool({ name: 'export_video', description: 'Render the final video file.' }, noArgs),
 ];

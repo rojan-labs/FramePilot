@@ -48,19 +48,18 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'apply_color_grade',
       description:
-        'Grade ONE clip with NUMBERS YOU SUPPLY. Reach for this only when the editor names ' +
-        'a value; otherwise match_color, normalize_exposure and apply_look solve the ' +
-        'numbers from what the shots measure and are right more often. ' +
-        'Three kinds: `color_grade` (the default) takes signed offsets ' +
-        `where 0 changes nothing — ${GRADE_PARAMS}. A value outside its range, or a name ` +
-        'not on that list, is refused rather than silently ignored, and every parameter ' +
-        'you omit stays at 0, so a correction can name only the axis it fixes. ' +
-        '`lut` instead takes params.path — a .cube file inside the project. `blur` softens ' +
-        `the whole clip: params.amount 0..${String(MAX_CLIP_BLUR_AMOUNT)}, the radius as a ` +
+        'Grade one clip with numbers you supply. Use it only when the editor names a value; ' +
+        'otherwise match_color, normalize_exposure and apply_look solve the numbers from ' +
+        'what the shots measure and are right more often. Three kinds. `color_grade` (the ' +
+        `default) takes signed offsets where 0 changes nothing — ${GRADE_PARAMS}. A value ` +
+        'outside its range, or a name not on that list, is refused, and every parameter ' +
+        'you leave out stays at 0, so a correction can name only the axis it fixes. ' +
+        '`lut` takes params.path, a .cube file inside the project. `blur` softens the ' +
+        `whole clip: params.amount 0..${String(MAX_CLIP_BLUR_AMOUNT)}, the radius as a ` +
         "fraction of the picture's smaller side (0.05–0.08 for a blurred-fill background; " +
-        'the same call again replaces it, amount 0 turns it off). There is no ' +
-        'grade for position, scale or rotation: those are keyframes (add_keyframes, ' +
-        'punch_in). Grading is per clip, so a whole-sequence look is one call per clip.',
+        'the same call again replaces it, amount 0 turns it off). Position, scale and ' +
+        'rotation are not grades: those are keyframes (add_keyframes, punch_in). Grading ' +
+        'is per clip, so a whole-sequence look is one call per clip.',
     },
     z
       .object({
@@ -94,11 +93,11 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_color',
       description:
-        'Measure one timeline shot through the deterministic render path before matching color. ' +
-        'Returns a revision-bound evidence handle with RGB/luma/saturation distributions and ' +
-        'whether another visible layer contaminated the sample. Call once for the target and once ' +
-        'for the reference, then match_color grades one to the other from those readings. Never ' +
-        'invent or copy the numeric measurements.',
+        'Measure one clip on the timeline as it renders: RGB, luma and saturation ' +
+        'distributions, and whether another visible layer contaminated the sample. ' +
+        'Returns an evidence handle bound to this revision of the timeline. Measure ' +
+        'the shot to change and the reference, then match_color grades one to the ' +
+        'other from those readings — never type the numbers yourself.',
       capabilities: ['color', 'vision'],
       hostUiOnly: true,
     },
