@@ -3608,7 +3608,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:notice:8",
-      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Rejected "trim_clip" — op 1 of 1 (trim_clip, 0s–8s): Clips 'clip_a' and 'clip_b' overlap on track 'video_1'. Shorten one, move 'clip_b' later, or place it on another track.). Try rephrasing the request.",
+      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Trimming a.mp4: Clips a.mp4 and a.mp4 overlap on track Video 1.). Try rephrasing the request.",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "warning",
@@ -7182,7 +7182,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:notice:9",
-      "text": "No edits were applied — 2 proposed changes couldn't be applied to the timeline (Turn rejected: 2 model-composed operations exceeds the per-turn cap of 1. Make the change in smaller steps.). Try rephrasing the request.",
+      "text": "No edits were applied — 2 proposed changes couldn't be applied to the timeline (Too many changes were proposed in one step (2; a step takes up to 1)). Try rephrasing the request.",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "warning",

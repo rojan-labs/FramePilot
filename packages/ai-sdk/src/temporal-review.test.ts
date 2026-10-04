@@ -1269,7 +1269,7 @@ describe('a review over partial evidence', () => {
     const account = describePartialTemporalReview(requests, report, 'The deadline passed.');
     expect(account).toBe(
       'Partial review: checked 1 of 3 requested moments and found nothing wrong there; ' +
-        'not checked: edit_range_1491 (frames 1489–1494), ending (frame 3299). The deadline passed.',
+        'not checked: frames 1489–1494, frame 3299. The deadline passed.',
     );
   });
 
@@ -1279,7 +1279,7 @@ describe('a review over partial evidence', () => {
     const report = reviewTemporalEvidence(requests, [black]);
     const account = describePartialTemporalReview(requests, report, 'x');
     expect(account).toMatch(
-      /^Partial review: checked 1 of 2 requested moments; not checked: ending/,
+      /^Partial review: checked 1 of 2 requested moments; not checked: frame 3299/,
     );
   });
 

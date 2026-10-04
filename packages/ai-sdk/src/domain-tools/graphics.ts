@@ -1097,6 +1097,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
             : `Nothing to change on ${a.clipId}: name at least one of text, style, sizePercent, ` +
                 'color, background, align, boxWidthPercent, xPercent, yPercent, fontFamily, ' +
                 `fontWeight or ${TYPOGRAPHY_ARG_NAMES.join(', ')}.`,
+          // The model is told which arguments matched; the editor is told what that means.
+          { editorReason: 'it already looks that way, so nothing changed' },
         );
       }
       return [{ type: 'set_effect_params', clipId: clip.id, effectId: effect.id, params }];

@@ -245,7 +245,16 @@
       "turnId": "turn_parity",
       "type": "assistant_delta",
       "parentId": "turn_parity:assistant:seg-1",
-      "chunk": "The intro is already tight."
+      "chunk": "The intro is already "
+    },
+    {
+      "id": "turn_parity:delta:4",
+      "conversationId": "conv_parity",
+      "ts": 1000,
+      "turnId": "turn_parity",
+      "type": "assistant_delta",
+      "parentId": "turn_parity:assistant:seg-1",
+      "chunk": "tight."
     },
     {
       "id": "turn_parity:reasoning:1",
@@ -478,7 +487,7 @@
       }
     },
     {
-      "id": "turn_parity:status:4",
+      "id": "turn_parity:status:5",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -577,7 +586,7 @@
       }
     },
     {
-      "id": "turn_parity:usage:5",
+      "id": "turn_parity:usage:6",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -590,7 +599,7 @@
       "cacheWriteTokens": 10
     },
     {
-      "id": "turn_parity:status:6",
+      "id": "turn_parity:status:7",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",

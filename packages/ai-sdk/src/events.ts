@@ -1385,6 +1385,8 @@ export type ToolResultDetail = Omit<
 export interface TurnEmitter {
   /** The stable id of this turn's assistant message (parent of its deltas). */
   readonly assistantId: string;
+  /** Identifies the turn this emitter builds events for — see {@link turnKeyOf}. */
+  readonly turnKey: string;
   /**
    * The emitter's current monotonic sequence counter (the number stamped into the
    * LAST one-off event id, `${turnId}:kind:seq`). The Conductor driver reads this
@@ -1493,6 +1495,14 @@ export interface TurnEmitter {
  * reducer threads — keeping the split control/execution path byte-identical to
  * `streamAgent`'s single emitter (K1.2 parity, §7).
  */
+/**
+ * One string per (conversation, turn): what run-scoped state that cannot ride in the
+ * serialisable {@link TurnRef} is filed under (the editor voice, `editor-voice.ts`).
+ */
+export function turnKeyOf(ref: TurnRef): string {
+  return `${ref.conversationId}\u0000${ref.turnId}`;
+}
+
 export function createTurnEmitter(ref: TurnRef, startSeq = 0): TurnEmitter {
   const now = ref.now ?? Date.now;
   const assistantId = `${ref.turnId}:assistant`;
@@ -1514,6 +1524,7 @@ export function createTurnEmitter(ref: TurnRef, startSeq = 0): TurnEmitter {
 
   return {
     assistantId,
+    turnKey: turnKeyOf(ref),
     seq: () => seq,
     status: (status) => ({ ...base(seqId('status')), type: 'status', status }),
     userMessage: (text, attachments) => ({

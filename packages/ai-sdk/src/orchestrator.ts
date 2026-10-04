@@ -102,6 +102,7 @@ import {
   type ToolStatus,
   type TurnEmitter,
   type TurnRef,
+  turnKeyOf,
   createTurnEmitter,
   isTerminalStatus,
 } from './events.js';
@@ -321,7 +322,9 @@ import {
 import { type HostToolExecutor, type HostToolOutcome } from './tool-executor.js';
 import { ToolRefusalError, type RefusalCause } from './tool-refusal.js';
 import { withToolInputContract } from './tool-input-contract.js';
-import { concurrencySafe, getTool, toolDescriptors } from './tool-registry.js';
+import { TOOL_REGISTRY, concurrencySafe, getTool, toolDescriptors } from './tool-registry.js';
+import { createEditorVoice, type EditorVoice } from './editor-voice.js';
+import { skippedChange, tallied, whyNotApplied } from './editor-reason.js';
 import { recordToolRun } from './run-log.js';
 import { IMPLICIT_ONLY_TOOL_NAMES, QUESTION_ROUTE_PERMISSIONS, selectTools } from './tool-scope.js';
 
@@ -1405,6 +1408,48 @@ const TIER_LABELS: Record<ContextTier, string> = {
   transcript: 'transcript',
 };
 
+/** The registry's own words: the closed vocabulary {@link createEditorVoice} rewrites. */
+let editorVoiceVocabulary:
+  { readonly toolNames: readonly string[]; readonly parameterNames: readonly string[] } | undefined;
+
+/**
+ * Every tool name and every parameter name any tool takes, read off the registry once.
+ *
+ * Closed sets on purpose. The editor voice rewrites the model's prose, and a rule that
+ * rewrote "anything that looks like an identifier" would eventually rewrite something the
+ * editor typed. A token is treated as a tool or a parameter only because the registry says
+ * it is one.
+ */
+function registryVocabulary(): {
+  readonly toolNames: readonly string[];
+  readonly parameterNames: readonly string[];
+} {
+  if (editorVoiceVocabulary) return editorVoiceVocabulary;
+  const parameterNames = new Set<string>();
+  const walk = (schema: unknown): void => {
+    if (schema === null || typeof schema !== 'object') return;
+    if (Array.isArray(schema)) {
+      for (const member of schema) walk(member);
+      return;
+    }
+    const record = schema as Record<string, unknown>;
+    const properties = record['properties'];
+    if (properties !== null && typeof properties === 'object') {
+      for (const [name, child] of Object.entries(properties)) {
+        parameterNames.add(name);
+        walk(child);
+      }
+    }
+    for (const key of ['items', 'anyOf', 'oneOf', 'allOf']) walk(record[key]);
+  };
+  for (const tool of TOOL_REGISTRY) walk(tool.parameters);
+  editorVoiceVocabulary = {
+    toolNames: TOOL_REGISTRY.map((tool) => tool.name),
+    parameterNames: [...parameterNames],
+  };
+  return editorVoiceVocabulary;
+}
+
 /**
  * Emit one {@link NotificationEvent} per tier dropped to fit the model's context
  * window — never silent (R2 B2). No-op when nothing was trimmed.
@@ -2210,6 +2255,13 @@ interface AgentCallOutcome {
    * built any — one refused call being one thing the run could not do.
    */
   rejectedOpCount?: number;
+  /**
+   * Why this call did not go through, in the EDITOR's words — the tool's own
+   * `ToolRefusalError.editorReason` when it gave one. Absent ⇒ the reason shown is the
+   * first statement of the model-facing failure (`editor-reason.ts#whyNotApplied`).
+   * Never read by the model: {@link note} is its copy.
+   */
+  editorReason?: string;
   /**
    * How many of this call's applied ops are DERIVED fan-out rather than model-composed
    * choices, and so do not count against the blast-radius bounds. See
@@ -4001,6 +4053,15 @@ export class Orchestrator {
   private readonly tierProviders: Partial<Record<ModelTier, AiProvider>>;
   /** See {@link OrchestratorOptions.packagedStickers}. */
   private readonly packagedStickers: boolean;
+  /**
+   * The editor voice of each run in flight, by {@link turnKeyOf}.
+   *
+   * Held here rather than threaded, because the two places that need it share nothing else:
+   * {@link streamAssistant} projects the model's prose as it streams, and {@link spoken}
+   * projects every other event on its way out. A `TurnRef` cannot carry it — the reducer
+   * serialises that into every checkpoint.
+   */
+  private readonly voices = new Map<string, EditorVoice>();
 
   public constructor(
     private readonly provider: AiProvider,
@@ -6031,6 +6092,9 @@ export class Orchestrator {
         // The rule's name, so run memory identifies the refusal by what it IS rather than
         // by a sentence that changes with every placement (see `deterministicFailureKey`).
         ...(refusal?.refusalCause ? { refusalCause: refusal.refusalCause } : {}),
+        // The editor's half of the refusal: the tool's own reason, or the sentence's first
+        // statement. The note above is the model's half and never reaches the Skipped card.
+        ...(refusal ? { editorReason: whyNotApplied(refusal.editorSummary) } : {}),
         // A refusal loses its call's work, and until now it left NO trace in the run's
         // working state: only a landed patch's `describedActions` reach `recordOperation`,
         // so the remedy lived in a tool result and aged out of the window with it. Run
@@ -6900,6 +6964,8 @@ export class Orchestrator {
      * line is built from this field instead.
      */
     rejection?: string;
+    /** {@link rejection} for the editor: no validator, tool or id in it. */
+    rejectionLabel?: string;
     /**
      * The refusal's STABLE identity — the same refusal twice produces the same key,
      * however much of the message varies with the offending values.
@@ -7003,6 +7069,11 @@ export class Orchestrator {
         },
         applied: false,
         rejection: `rejected by the validator: ${problems}`,
+        // The editor's copy: the first problem, without the validator's name on it.
+        rejectionLabel: skippedChange(
+          'These changes did not fit the timeline together',
+          whyNotApplied(problems),
+        ),
         rejectionKey: `validator:${problemKey}`,
         // The number of errors left to fix: a turn that took eight overlaps down to one is
         // converging, and must not be filed as the same nothing as one that took eight to
@@ -7167,6 +7238,17 @@ export class Orchestrator {
     // reducer signatures the turn by are all the same string — there is no second, dirtier
     // copy of the message anywhere downstream.
     const narration = createNarrationFilter();
+    // The second boundary on the same stream (`editor-voice.ts`): what the narration filter
+    // lets through is then said in the editor's words, so an id or a tool name the model
+    // wrote never renders. Same reason it sits on the deltas, and same guarantee — `text`
+    // is what was shown.
+    const spokenProse = this.voices.get(emit.turnKey)?.stream();
+    /** `surfaced` and anything the voice was holding, as the editor may read it. */
+    const inEditorWords = (surfaced: string, end: boolean): string => {
+      if (spokenProse === undefined) return surfaced;
+      const shown = surfaced === '' ? '' : spokenProse.push(surfaced);
+      return end ? shown + spokenProse.flush() : shown;
+    };
     const calls: ToolCall[] = [];
     // Real usage this call reported (C1), if any — a caller (e.g. the agent loop's
     // `runTurn`) folds this into the run's cost accumulator. Never fabricated: stays
@@ -7306,7 +7388,7 @@ export class Orchestrator {
           // half-written sentence about the edit, not chatter (chatter was already dropped
           // the moment its terminator arrived), and swallowing it would make a cancelled
           // reply read as if the model said nothing at all.
-          const tail = narration.flush();
+          const tail = inEditorWords(narration.flush(), true);
           if (tail !== '') {
             text += tail;
             if (sink.kind === 'assistant') yield emit.delta(sink.id, tail);
@@ -7316,7 +7398,7 @@ export class Orchestrator {
           return { text, calls, aborted: true, ...(usage ? { usage } : {}) };
         }
         if (chunk.type === 'text-delta') {
-          const surfaced = narration.push(chunk.text);
+          const surfaced = inEditorWords(narration.push(chunk.text), false);
           if (surfaced !== '') {
             text += surfaced;
             if (sink.kind === 'assistant') {
@@ -7347,7 +7429,7 @@ export class Orchestrator {
       settled = true;
       // Release the tail the filter never got a terminator for (a message that ends without
       // punctuation). `flush` still refuses it when it is unmistakable run chatter.
-      const tail = narration.flush();
+      const tail = inEditorWords(narration.flush(), true);
       if (tail !== '') {
         text += tail;
         if (sink.kind === 'assistant') yield emit.delta(sink.id, tail);
@@ -7467,6 +7549,8 @@ export class Orchestrator {
       rejectedOpCount: number;
       derivedOpCount: number;
       rejectionNotes: string[];
+      /** The same rejections for the editor, one per note. */
+      rejectionLabels: string[];
       /** Per-call progress facts the reducer folds (see `TurnCallFact`). */
       callFacts: TurnCallFact[];
       /**
@@ -7517,6 +7601,8 @@ export class Orchestrator {
     let rejectedOpCount = 0;
     let derivedOpCount = 0;
     const rejectionNotes: string[] = [];
+    /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
+    const rejectionLabels: string[] = [];
     const proposalCards: { id: string; name: string }[] = [];
     // The turn's speculative working copy: each validated mutating call advances it,
     // so the NEXT call is validated against the timeline as it will actually exist
@@ -7844,11 +7930,27 @@ export class Orchestrator {
         if (outcome.rejectedOpCount) {
           rejectedOpCount += outcome.rejectedOpCount;
           rejectionNotes.push(outcome.note);
+          // The same refusal for the editor: what was attempted, then why it did not
+          // happen. `data` over `note` for the reason `toolAttempts` gives above — it is
+          // the original error, where the note may be the repeat guard's wrapper.
+          rejectionLabels.push(
+            skippedChange(
+              describeToolCall(call, turnNames),
+              outcome.editorReason ??
+                whyNotApplied(
+                  typeof outcome.data === 'string' && outcome.data.trim() !== ''
+                    ? outcome.data
+                    : outcome.note,
+                ),
+            ),
+          );
         }
         if (outcome.derivedOpCount) derivedOpCount += outcome.derivedOpCount;
         if (outcome.project) {
           turnCtx = advanceToolContext(turnCtx, outcome.project);
           turnNames = projectNames(outcome.project);
+          // The clips this call just made have names now; the cards that follow use them.
+          this.voices.get(emit.turnKey)?.observe(outcome.project);
         }
         // The user stopped the run while this call was in flight — don't start
         // the turn's remaining calls; the caller settles the turn as cancelled.
@@ -7871,6 +7973,7 @@ export class Orchestrator {
       rejectedOpCount,
       derivedOpCount,
       rejectionNotes,
+      rejectionLabels,
       callFacts,
       toolAttempts,
       frames,
@@ -7982,6 +8085,32 @@ export class Orchestrator {
   }
 
   /**
+   * Run `stream` in the editor's voice (`editor-voice.ts`, ADR 0200): every event that
+   * leaves the SDK has its editor-visible text projected, so no internal id, tool name or
+   * parameter name reaches the person reading the sidebar.
+   *
+   * One voice per turn. The routes nest ({@link streamAuto} → {@link streamEditorRun} →
+   * {@link streamAgent}), and the innermost one must not close the voice the outermost one
+   * is still speaking in, so only the call that opened it removes it. Projecting twice is
+   * projecting once — the projection is idempotent.
+   */
+  private async *spoken(
+    ref: TurnRef,
+    project: Project,
+    stream: AsyncGenerator<AiEvent>,
+  ): AsyncGenerator<AiEvent> {
+    const key = turnKeyOf(ref);
+    const opened = !this.voices.has(key);
+    const voice = this.voices.get(key) ?? createEditorVoice({ ...registryVocabulary(), project });
+    if (opened) this.voices.set(key, voice);
+    try {
+      for await (const event of stream) yield voice.event(event);
+    } finally {
+      if (opened) this.voices.delete(key);
+    }
+  }
+
+  /**
    * The intelligent, model-routed entry point (ADR 0055). One classification call reads the
    * *whole* command and picks the honest path — a greeting gets a direct reply (no
    * planning), a read-only question gets an answer (which may include LOOKING at frames),
@@ -7994,7 +8123,7 @@ export class Orchestrator {
    * downstream behavior (events, self-check, cost) is identical — only the *decision* is now
    * model-made instead of keyword-made.
    */
-  public async *streamAuto(
+  public streamAuto(
     input: ContextInput,
     options: StreamOptions,
     autoOptions: {
@@ -8004,6 +8133,21 @@ export class Orchestrator {
       readonly temporalEvidence?: TemporalEvidenceAcquirer;
       readonly visionReview?: VisionRunReviewControls;
     } = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.autoRoute(input, options, autoOptions));
+  }
+
+  /** {@link streamAuto} before the editor voice is applied. */
+  private async *autoRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    autoOptions: {
+      readonly agentOptions?: AgentOptions;
+      readonly controls?: AgentRunControls;
+      readonly onLifecycleEvent?: (event: EditorRunStageEvent) => void;
+      readonly temporalEvidence?: TemporalEvidenceAcquirer;
+      readonly visionReview?: VisionRunReviewControls;
+    },
   ): AsyncGenerator<AiEvent> {
     const emit = createTurnEmitter(options);
     // A transient "thinking" while we classify — never an editing/planning status, so a
@@ -8134,10 +8278,19 @@ export class Orchestrator {
    * Mutating/render calls are refused with an honest failed card — a question turn has
    * no apply step, so executing one would edit nothing and claim otherwise.
    */
-  public async *streamChat(
+  public streamChat(
     input: ContextInput,
     options: StreamOptions,
     chatOptions: { readonly controls?: AgentRunControls } = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.chatRoute(input, options, chatOptions));
+  }
+
+  /** {@link streamChat} before the editor voice is applied. */
+  private async *chatRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    chatOptions: { readonly controls?: AgentRunControls },
   ): AsyncGenerator<AiEvent> {
     const emit = createTurnEmitter(options);
     yield emit.status('thinking');
@@ -8333,7 +8486,12 @@ export class Orchestrator {
   }
 
   /** Streaming plan (PRD §7.3): a read-only, no-mutation, numbered edit plan. */
-  public async *streamPlan(input: ContextInput, options: StreamOptions): AsyncGenerator<AiEvent> {
+  public streamPlan(input: ContextInput, options: StreamOptions): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.planRoute(input, options));
+  }
+
+  /** {@link streamPlan} before the editor voice is applied. */
+  private async *planRoute(input: ContextInput, options: StreamOptions): AsyncGenerator<AiEvent> {
     const emit = createTurnEmitter(options);
     yield emit.status('planning');
     yield emit.reasoning(['Drafting an edit plan'], false);
@@ -8386,11 +8544,25 @@ export class Orchestrator {
    * call this boundary so lifecycle, policy, and durable execution can converge without
    * browser/desktop dispatch forks or a flag day rewrite of the route internals.
    */
-  public async *streamEditorRun(
+  public streamEditorRun(
     input: ContextInput,
     options: StreamOptions,
     request: EditorRunRequest,
     controls: EditorRunControls = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(
+      options,
+      input.project,
+      this.editorRunRoute(input, options, request, controls),
+    );
+  }
+
+  /** {@link streamEditorRun} before the editor voice is applied. */
+  private async *editorRunRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    request: EditorRunRequest,
+    controls: EditorRunControls,
   ): AsyncGenerator<AiEvent> {
     const projector = controls.onLifecycleEvent
       ? new EditorRunLifecycleProjector({
@@ -8706,8 +8878,10 @@ export class Orchestrator {
       (check) => check.id === 'vision_review' && check.status === 'pass',
     );
     const unresolved = report.checks.filter((check) => check.status !== 'pass');
+    // What the review saw, without the request id it was filed under: the id is this
+    // module's bookkeeping (it stays in `lineage`), and the editor reads this sentence.
     const detail = unresolved
-      .map((check) => `${check.requestId}: ${check.reason}`)
+      .map((check) => check.reason)
       .join(' ')
       .slice(0, 1000);
     return {
@@ -8800,10 +8974,10 @@ export class Orchestrator {
     const failing = report.checks.filter((check) =>
       partial === undefined ? check.status !== 'pass' : check.status === 'fail',
     );
-    const detail = [
-      failing.map((check) => `${check.requestId}: ${check.issues.join(' ')}`).join(' '),
-      partial ?? '',
-    ]
+    // The issues name the frames they were found at; the request id (`edit_range_300`,
+    // `representative_0_0`) is this module's bookkeeping and stays in `lineage`. Printed in
+    // front of each issue it reached the editor as the opening word of every finding.
+    const detail = [failing.map((check) => check.issues.join(' ')).join(' '), partial ?? '']
       .filter((part) => part.length > 0)
       .join(' ')
       .slice(0, 1000);
@@ -9017,10 +9191,19 @@ export class Orchestrator {
     }
   }
 
-  public async *streamEdit(
+  public streamEdit(
     input: ContextInput,
     options: StreamOptions,
     editOptions: { readonly variations?: boolean } = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.editRoute(input, options, editOptions));
+  }
+
+  /** {@link streamEdit} before the editor voice is applied. */
+  private async *editRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    editOptions: { readonly variations?: boolean },
   ): AsyncGenerator<AiEvent> {
     if (editOptions.variations) {
       yield* this.streamEditVariations(input, options);
@@ -9148,13 +9331,29 @@ export class Orchestrator {
    * event is the whole turn's true combined cost, not just the agent loop's own calls.
    * Every other caller omits it (defaults to zero), unaffected.
    */
-  public async *streamAgent(
+  public streamAgent(
     input: ContextInput,
     options: StreamOptions,
     agentOptions: AgentOptions = {},
     controls: AgentRunControls = {},
     initialCost: RunCostSeed = { tokens: 0, usd: 0, modelCalls: 0 },
     review: AgentReviewControls = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(
+      options,
+      input.project,
+      this.agentRoute(input, options, agentOptions, controls, initialCost, review),
+    );
+  }
+
+  /** {@link streamAgent} before the editor voice is applied. */
+  private async *agentRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    agentOptions: AgentOptions,
+    controls: AgentRunControls,
+    initialCost: RunCostSeed,
+    review: AgentReviewControls,
   ): AsyncGenerator<AiEvent> {
     orchestratorLog.action('streamAgent start', {
       provider: this.provider.name,
@@ -9289,6 +9488,15 @@ export class Orchestrator {
     const log: string[] = [];
     let plan: readonly string[] | undefined;
     let working: Project = input.project;
+    // The run's editor voice (`editor-voice.ts`). A route that wrapped this run in
+    // `spoken` has already opened one; the parity seam (`agentConductorHandlers`) has no
+    // route around it, so the run opens its own and `dispose` closes it.
+    const voiceKey = turnKeyOf(options);
+    const ownsVoice = !self.voices.has(voiceKey);
+    const voice =
+      self.voices.get(voiceKey) ??
+      createEditorVoice({ ...registryVocabulary(), project: input.project });
+    if (ownsVoice) self.voices.set(voiceKey, voice);
     /**
      * The run's picture facts. Fixed for the run by design — it renders into the prompt
      * prefix — except for placed footage it has no rows for (see the VU8 refresh).
@@ -9566,6 +9774,8 @@ export class Orchestrator {
         );
         if (replay.validation.valid) {
           working = applyProjectPatch(input.project, replay.patch);
+          // A resumed run's clips exist from its first event on; name them now.
+          voice.observe(working);
           cumulativeOps.push(...checkpoint.ops);
           appliedPatchIds.add(replay.patch.patchId);
           log.push(...checkpoint.log);
@@ -10057,6 +10267,7 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectionLabels,
           callFacts,
           toolAttempts: turnToolAttempts,
           frames,
@@ -10127,6 +10338,7 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectionLabels,
           // E4.1: the turn's real reported usage, so the reducer can measure the
           // output-token delta this turn actually produced (diminishing-returns stop).
           ...(turn.usage ? { usage: turn.usage } : {}),
@@ -10165,6 +10377,9 @@ export class Orchestrator {
             anyToolFailed,
             note: overCap,
             rejection: overCap,
+            rejectionLabel:
+              `Too many changes were proposed in one step (${String(turnOps.length - derivedOpCount)}; ` +
+              `a step takes up to ${String(maxOpsPerTurn)})`,
             // The cap message names the op count, which changes every attempt.
             rejectionKey: 'over-cap',
             // …and the overage IS the measurement of how far over it still is, so a turn
@@ -10318,6 +10533,9 @@ export class Orchestrator {
           note: applied.record.note,
           ...(applied.edit ? { patchId: applied.edit.patch.patchId } : {}),
           ...(applied.rejection === undefined ? {} : { rejection: applied.rejection }),
+          ...(applied.rejectionLabel === undefined
+            ? {}
+            : { rejectionLabel: applied.rejectionLabel }),
           ...(applied.rejectionKey === undefined ? {} : { rejectionKey: applied.rejectionKey }),
           ...(applied.rejectionScale === undefined
             ? {}
@@ -10555,7 +10773,16 @@ export class Orchestrator {
       finishEffects();
     };
 
-    return { command, handlers, settle, dispose: () => deadline.dispose() };
+    return {
+      command,
+      // Every event of the run is said in the editor's voice, whoever drives the handlers.
+      handlers: { ...handlers, present: (event) => voice.event(event) },
+      settle,
+      dispose: () => {
+        deadline.dispose();
+        if (ownsVoice) self.voices.delete(voiceKey);
+      },
+    };
   }
 
   /**
@@ -11044,18 +11271,29 @@ function repeatedFailureOutcome(call: ToolCall, error: string): AgentCallOutcome
 /** How many "Not done" lines the report prints before collapsing the rest into a count. */
 const NOT_DONE_MAX_LINES = 6;
 
-/**
- * How much of a failure reason survives into the report. The reason is a tool result
- * written for the MODEL — a paragraph, sometimes — and this block is a list, not the
- * error card. Enough to recognise the wall; not enough to bury the other five lines.
- */
-const NOT_DONE_REASON_MAX_CHARS = 160;
+/** How many Skipped lines the report prints before collapsing the rest into a count. */
+const SKIPPED_MAX_LINES = 6;
 
-/** One-line failure reason: first sentence's worth, ellipsised, never a paragraph. */
-function trimFailureReason(reason: string): string {
-  const flat = reason.replace(/\s+/g, ' ').trim();
-  if (flat.length <= NOT_DONE_REASON_MAX_CHARS) return flat;
-  return `${flat.slice(0, NOT_DONE_REASON_MAX_CHARS).trimEnd()}…`;
+/**
+ * The Skipped card: the changes the run proposed that were not applied, and why.
+ *
+ * It stays in every report that has one (maintainer, 2026-10-04: "skipped card could be
+ * there, don't gate that, that is needed") — what changed is what it says. It used to
+ * quote the refusals as the MODEL was given them, so the editor read a tool name, a clip
+ * id, two parameter names and an instruction to restyle "only with a value different from
+ * what it has" (desktop run `b1bfc5b9`). Each line is now what was attempted and why it
+ * did not happen, in editing words (`editor-reason.ts`), said once with a count when the
+ * same thing was refused repeatedly.
+ */
+function skippedBlock(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
+  if (rejectedOpCount <= 0) return '';
+  const head = `**Skipped:** ${String(rejectedOpCount)} proposed change${rejectedOpCount === 1 ? '' : 's'} did not go through`;
+  const lines = tallied(rejectionReasons.filter((reason) => reason.trim() !== ''));
+  if (lines.length === 0) return `\n\n${head}.`;
+  const shown = lines.slice(0, SKIPPED_MAX_LINES).map((line) => `- ${line}`);
+  const more = lines.length - SKIPPED_MAX_LINES;
+  if (more > 0) shown.push(`- …and ${String(more)} more`);
+  return `\n\n${head}:\n${shown.join('\n')}`;
 }
 
 /**
@@ -11093,8 +11331,10 @@ function notDoneBlock(
   }
   for (const { tool, reason } of neverSucceeded) {
     const label = describeToolCall({ name: tool, arguments: {} });
-    const why = reason === '' ? '' : `: ${trimFailureReason(reason)}`;
-    lines.push(`- ${label} — never succeeded${why}`);
+    // The reason is a tool result written for the model. The editor gets its first
+    // statement, with the wrapper and the remedy taken off (`editor-reason.ts`).
+    const why = whyNotApplied(reason);
+    lines.push(`- ${label} — never succeeded${why === '' ? '' : `: ${why}`}`);
   }
   if (lines.length === 0) return '';
   const shown = lines.slice(0, NOT_DONE_MAX_LINES);
@@ -11271,10 +11511,7 @@ export function agentCompletionReport(args: {
       : // Present tense, no "proposed": the edits are on the timeline by the time this
         // renders (edits apply as they land; the receipt card already says "Edited").
         `${applied} — on your timeline now; each one can be undone.`;
-  const skipped =
-    args.rejectedOpCount > 0
-      ? `\n\n**Skipped:** ${args.rejectedOpCount} proposed change${args.rejectedOpCount === 1 ? '' : 's'} did not validate (${args.rejectionReasons.join('; ')}).`
-      : '';
+  const skipped = skippedBlock(args.rejectedOpCount, args.rejectionReasons);
   // After "Skipped" (work that was attempted and refused) and before the caveats: what was
   // never delivered at all. A cancelled run keeps it — that is the run that needs it most.
   const notDone = notDoneBlock(

@@ -263,7 +263,7 @@
       "type": "tool_call",
       "toolName": "trim_clip",
       "status": "running",
-      "title": "Trimming does_not_exist",
+      "title": "Trimming does not exist",
       "argsSummary": "clipId: \"does_not_exist\", start: 0, end: 2"
     },
     {
@@ -275,7 +275,7 @@
       "toolName": "trim_clip",
       "status": "failed",
       "runtimeMs": 0,
-      "title": "Trimming does_not_exist",
+      "title": "Trimming does not exist",
       "argsSummary": "clipId: \"does_not_exist\", start: 0, end: 2"
     },
     {
@@ -675,7 +675,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "warning",
-      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Rejected \"trim_clip\" — op 1 of 1 (trim_clip, 0s–2s): Clip not found: does_not_exist. Clips on the timeline: clip_a (video_1 0–6s), clip_b (video_1 6–10s).). Try rephrasing the request."
+      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Trimming does not exist: Clip not found: does not exist.). Try rephrasing the request."
     },
     {
       "id": "turn_golden:run-state",

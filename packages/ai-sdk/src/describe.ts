@@ -257,6 +257,58 @@ const TOOL_VERBS: Record<string, string> = {
   session_context: 'Recalling this project',
   auto_emphasize_captions: 'Emphasising key words in the captions',
   update_plan: 'Updating the plan',
+  // Every registered tool has a verb. The ones below had none, so their rows fell back to
+  // the tool's own name with the underscores taken out — "Load tools", "Get clip",
+  // "Professional audio", "Create shape mask" — which is the tool name shown to the editor
+  // in the one place they always look (`describe-verbs.test.ts` keeps the table whole).
+  load_tools: 'Getting set up for',
+  read_edit_signals: 'Reading the pacing of the edit',
+  get_clips: 'Reading the clips on',
+  get_clip: 'Looking at',
+  delete_clip: 'Deleting',
+  delete_clips: 'Deleting clips',
+  reorder_clips: 'Reordering the clips on',
+  tighten_clips: 'Tightening the shots on',
+  add_track: 'Adding a track',
+  remove_track: 'Removing',
+  move_track: 'Reordering',
+  add_clips: 'Placing clips on',
+  set_clip_speed_ramp: 'Ramping the speed of',
+  add_stock: 'Adding stock footage',
+  add_music: 'Adding music',
+  remove_keyframes: 'Removing animation from',
+  measure_color: 'Measuring the colour of',
+  measure_subject: 'Measuring the subject on',
+  measure_loudness: 'Measuring loudness',
+  find_mask_targets: 'Finding what to mask on',
+  create_mask: 'Masking',
+  create_shape_mask: 'Adding a shape mask to',
+  remove_background: 'Removing the background of',
+  track_mask: 'Tracking the mask on',
+  refine_mask: 'Refining the mask on',
+  get_masks: 'Checking the masks on',
+  delete_mask: 'Removing a mask from',
+  follow_subject: 'Making a mask follow the subject on',
+  mask_with_layer: 'Masking with another layer on',
+  style_cutout_edge: 'Styling the cut-out edge on',
+  put_text_behind_subject: 'Putting text behind the subject on',
+  remove_filler_words: 'Cutting filler words',
+  remove_silences: 'Cutting the silences',
+  check_caption_legibility: 'Checking the captions are readable',
+  caption_the_edit: 'Captioning the edit',
+  move_effect: 'Moving an effect',
+  resize_effect: 'Retiming an effect',
+  adjust_effect: 'Adjusting an effect',
+  set_effect_enabled: 'Switching an effect on or off',
+  remove_effect: 'Removing an effect',
+  remember_preference: 'Remembering your preference',
+  professional_edit: 'Refining the cut',
+  professional_motion: 'Animating',
+  professional_color: 'Grading',
+  professional_audio: 'Mixing the audio',
+  professional_tracking_mask: 'Tracking the mask',
+  track_subject_automatically: 'Tracking the subject',
+  detect_subjects: 'Finding who and what is on screen',
 };
 
 /** The dangling tails `stripTrailingDangle` peels off, longest-first within a length. */
@@ -315,6 +367,8 @@ function stripTrailingDangle(text: string): string {
  */
 const SUBJECT_ARG_KEYS: Record<string, readonly string[]> = {
   load_skill: ['name'],
+  // The kinds of work being set up for — "Getting set up for captions, audio".
+  load_tools: ['domains'],
   // The moment being inspected is the subject — "Looking at the frame at 12.4s".
   get_frame: ['timeSeconds'],
   // Browsing tools: the filter IS the subject. Blank means "show me everything", which

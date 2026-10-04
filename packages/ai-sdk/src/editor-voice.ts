@@ -33,8 +33,11 @@
  *
  * ## What it deliberately leaves alone
  *
- * - `tool_result.result`, tool `input` and `run_state`: structured payloads the host reads
- *   (cards, resume) and the place a developer debugs a run from. They are not default-visible.
+ * - `tool_result` (its summary, result and input) and `run_state`: what the host's cards
+ *   parse, what a run resumes from, and what a developer reads a failed run from — an
+ *   exported run must still say which call failed on which id. None of it is on screen
+ *   until the editor opens a row, and the sidebar projects what it prints there with this
+ *   same voice ({@link EditorVoice.notice}).
  * - A track id shaped like a lane name (`V1`, `A2`): that is editing vocabulary.
  * - File names. `raw_x59_first_flight_broll.mp4` is what the editor called their footage.
  */
@@ -202,7 +205,8 @@ export function createEditorVoice(options: EditorVoiceOptions): EditorVoice {
       for (const clip of track.clips) {
         const label = names.clip(clip.id);
         if (label !== clip.id) labels.set(clip.id, label);
-        for (const effect of clip.effects) {
+        // `?? []`: a project handed over by a caller that never parsed it has no defaults.
+        for (const effect of clip.effects ?? []) {
           // An effect on a clip is addressed as `<clip>__<kind>`; it reads as the clip.
           if (label !== clip.id) labels.set(effect.id, label);
         }
@@ -301,7 +305,8 @@ export function createEditorVoice(options: EditorVoiceOptions): EditorVoice {
     if (refs === undefined) return undefined;
     let moved = false;
     const next = refs.map((ref) => {
-      const label = labels.get(ref.label) ?? (MINTED_ID.test(ref.label) ? notice(ref.label) : ref.label);
+      const label =
+        labels.get(ref.label) ?? (MINTED_ID.test(ref.label) ? notice(ref.label) : ref.label);
       if (label === ref.label) return ref;
       moved = true;
       return { ...ref, label };
@@ -358,11 +363,6 @@ export function createEditorVoice(options: EditorVoiceOptions): EditorVoice {
         if (e.title === undefined) return input;
         const title = notice(e.title);
         return (title === e.title ? e : { ...e, title }) as E;
-      }
-      case 'tool_result': {
-        if (e.summary === undefined) return input;
-        const summary = notice(e.summary);
-        return (summary === e.summary ? e : { ...e, summary }) as E;
       }
       case 'ask': {
         const question = prose(e.question);

@@ -71,7 +71,7 @@ function syntheticClipLabel(clip: Clip): string | undefined {
   const kind = syntheticClipKind(clip.assetId);
   if (kind === null) return undefined;
   if (kind === 'text') {
-    const text = clip.effects.find((effect) => effect.type === 'text')?.params['text'];
+    const text = clip.effects?.find((effect) => effect.type === 'text')?.params?.['text'];
     return (typeof text === 'string' ? quotedWords(text) : undefined) ?? 'text overlay';
   }
   if (kind === 'caption') {
@@ -79,7 +79,9 @@ function syntheticClipLabel(clip: Clip): string | undefined {
     const said = typeof words === 'string' ? quotedWords(words) : undefined;
     return said === undefined ? 'caption' : `caption ${said}`;
   }
-  const shape = clip.effects.find((effect) => effect.type === SHAPE_EFFECT_TYPE)?.params['shape'];
+  const shape = clip.effects?.find((effect) => effect.type === SHAPE_EFFECT_TYPE)?.params?.[
+    'shape'
+  ];
   return (typeof shape === 'string' ? shapeDescriptor(shape)?.name : undefined) ?? 'shape';
 }
 

@@ -26,7 +26,11 @@ const project = (): Project =>
     schemaVersion: 25,
     id: 'p',
     assets: [
-      { id: 'asset_raw_x59_first_flight_broll', path: 'media/raw_x59_first_flight_broll.mp4', kind: 'video' },
+      {
+        id: 'asset_raw_x59_first_flight_broll',
+        path: 'media/raw_x59_first_flight_broll.mp4',
+        kind: 'video',
+      },
       { id: 'asset_spaced', path: 'media/My file_name here.mp4', kind: 'video' },
     ],
     timeline: {
@@ -43,7 +47,9 @@ const project = (): Project =>
               end: 5.8,
               sourceStart: 0,
               sourceEnd: 5.2,
-              effects: [{ id: 'text__T1_600__text', type: 'text', params: { text: 'N' }, keyframes: [] }],
+              effects: [
+                { id: 'text__T1_600__text', type: 'text', params: { text: 'N' }, keyframes: [] },
+              ],
               keyframes: [],
             },
           ],
@@ -97,7 +103,8 @@ const voice = () =>
   createEditorVoice({ toolNames: TOOL_NAMES, parameterNames: PARAMETER_NAMES, project: project() });
 
 /** Anything shaped like an internal identifier. */
-const IDENTIFIER = /[a-z0-9]+__[A-Za-z0-9_]+|\b[a-z]+_[a-z_]+\b|\b[a-z]+[A-Z][a-zA-Z]+\b|\bev_\d+\b/;
+const IDENTIFIER =
+  /[a-z0-9]+__[A-Za-z0-9_]+|\b[a-z]+_[a-z_]+\b|\b[a-z]+[A-Z][a-zA-Z]+\b|\bev_\d+\b/;
 
 describe('editor voice — the sentences real runs showed', () => {
   it('rewrites the "Skipped" refusal from run b1bfc5b9 with no tool name, id or parameter', () => {
@@ -240,20 +247,22 @@ describe('editor voice — events', () => {
     expect(call.argsSummary).toBe('clipId: "text__T1_600"');
     expect(call.toolName).toBe('set_text_style');
 
-    const result = v.event(
-      emit.toolResult('call_1', {
-        summary: 'Adjusted effect text__T1_600',
-        result: { clipId: 'text__T1_600' },
-      }),
-    );
-    expect(result.summary).toBe('Adjusted effect “N”');
-    expect(result.result).toEqual({ clipId: 'text__T1_600' });
+    // A tool result is what the host's cards parse and what an exported run is debugged
+    // from, so it leaves untouched; the sidebar projects what it prints from it.
+    const raw = emit.toolResult('call_1', {
+      summary: 'Adjusted effect text__T1_600',
+      result: { clipId: 'text__T1_600' },
+    });
+    expect(v.event(raw)).toBe(raw);
+    expect(v.notice(raw.summary ?? '')).toBe('Adjusted effect “N”');
   });
 
   it('projects plan labels, chip labels and questions', () => {
     const v = voice();
     const plan = v.event(
-      emit.plan([{ id: 'plan-item-1', label: 'Restyle text__T1_600 with set_text_style', status: 'pending' }]),
+      emit.plan([
+        { id: 'plan-item-1', label: 'Restyle text__T1_600 with set_text_style', status: 'pending' },
+      ]),
     );
     expect(plan.steps[0]?.label).toBe('Restyle “N” with set text style');
 

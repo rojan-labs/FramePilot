@@ -217,6 +217,17 @@ export interface ConductorHandlers {
   readonly runTurn: TurnHandler;
   readonly runVerify: VerifyHandler;
   readonly finalize: FinalizeHandler;
+  /**
+   * The host's last word on an event before it leaves the run: every event the graph
+   * yields — the reducer's and the handlers' alike — passes through this once.
+   *
+   * It is on the handlers, not a parameter of {@link runAgentGraph}, so that whoever
+   * compiles a run decides how it is presented and every driver of those handlers presents
+   * it the same way. The orchestrator puts the editor voice here (`editor-voice.ts`), which
+   * is how the parity seam and `streamAgent` stay event-identical. Absent ⇒ events leave
+   * exactly as they were built.
+   */
+  readonly present?: (event: AiEvent) => AiEvent;
 }
 
 /**
@@ -543,7 +554,8 @@ export async function* runAgentGraph(
       events.close();
     });
 
-  for await (const event of events.drain()) yield event;
+  const present = handlers.present;
+  for await (const event of events.drain()) yield present ? present(event) : event;
   await completed;
   if (failure !== null) throw (failure as { readonly thrown: unknown }).thrown;
 }

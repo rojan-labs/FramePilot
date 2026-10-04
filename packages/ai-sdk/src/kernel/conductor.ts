@@ -54,6 +54,7 @@ import {
   statedDuration,
 } from '../acceptance.js';
 import { survivesAppliedEdit } from '../tool-refusal.js';
+import { tallied } from '../editor-reason.js';
 import type { Command } from './commands.js';
 import { deriveObjectiveText } from './continuation.js';
 import type { Distillation } from './briefing.js';
@@ -810,8 +811,16 @@ export interface AgentTurnResult {
   readonly turnOpCount: number;
   /** Ops proposed by the turn's calls but refused by the per-call validator. */
   readonly rejectedOpCount: number;
-  /** The per-call validator rejection notes (drive the empty-run notice). */
+  /** The per-call validator rejection notes, as the MODEL reads them (the run ledger). */
   readonly rejectionNotes: readonly string[];
+  /**
+   * The same rejections as the EDITOR reads them — what was attempted and why it did not
+   * happen, with no tool name, id or remedy (`editor-reason.ts`). One per note. These, not
+   * the notes, are what the Skipped card and the run's notices quote. Absent on a producer
+   * that states none; the notes are then quoted, and the editor voice still puts them in
+   * editing words on the way out.
+   */
+  readonly rejectionLabels?: readonly string[];
   /** The validator accepted and applied this turn. */
   readonly applied: boolean;
   /**
@@ -899,6 +908,8 @@ export interface AgentTurnResult {
    * rejection; this is what the editor is shown, so it must never carry a tool payload.
    */
   readonly rejection?: string;
+  /** {@link rejection} as the editor reads it. See {@link rejectionLabels}. */
+  readonly rejectionLabel?: string;
   /**
    * The refusal's STABLE identity, free of the values that vary between attempts —
    * `beat-grid:off-grid`, `validator:overlap_error`, `over-cap`. Absent for a refusal
@@ -1047,13 +1058,24 @@ export type Emitter = ReturnType<typeof createTurnEmitter>;
 /** The honest empty-run explanation when a run attempted edits but landed none. */
 function emptyRunMessage(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
   const plural = rejectedOpCount === 1 ? '' : 's';
-  return `No edits were applied — ${rejectedOpCount} proposed change${plural} couldn't be applied to the timeline (${rejectionReasons.join('; ')}). Try rephrasing the request.`;
+  return `No edits were applied — ${rejectedOpCount} proposed change${plural} couldn't be applied to the timeline${skippedReasons(rejectionReasons)}. Try rephrasing the request.`;
+}
+
+/**
+ * The reasons behind a rejection count, as a parenthesis: each one once, with how often.
+ *
+ * A run refused the same thing six times says so once (`×6`), not six times over — the
+ * count is the information, the repetition was noise.
+ */
+function skippedReasons(rejectionReasons: readonly string[]): string {
+  const reasons = tallied(rejectionReasons);
+  return reasons.length === 0 ? '' : ` (${reasons.join('; ')})`;
 }
 
 /** The honest partial-run explanation: some edits landed, others were refused. */
 function partialRunMessage(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
   const plural = rejectedOpCount === 1 ? '' : 's';
-  const why = rejectionReasons.length > 0 ? ` (${rejectionReasons.join('; ')})` : '';
+  const why = skippedReasons(rejectionReasons);
   return (
     `Some of this edit did not land — ${rejectedOpCount} proposed change${plural} ` +
     `couldn't be applied to the timeline${why}. What did apply is on the timeline and can ` +
@@ -1074,10 +1096,11 @@ function stalledRunMessage(rejectionReasons: readonly string[]): string {
   if (rejectionReasons.length === 0) {
     return 'The run stopped making progress — no further edits could be found for this request.';
   }
-  const plural = rejectionReasons.length === 1 ? '' : 's';
+  const reasons = tallied(rejectionReasons);
+  const plural = reasons.length === 1 ? '' : 's';
   return (
-    `The run stopped making progress — its edits kept being refused (${rejectionReasons.length} ` +
-    `reason${plural}): ${rejectionReasons.join('; ')}.`
+    `The run stopped making progress — its edits kept being refused (${reasons.length} ` +
+    `reason${plural}): ${reasons.join('; ')}.`
   );
 }
 
@@ -2162,7 +2185,9 @@ export function onTurnResult(
   // turn also landed other calls' ops — the notice only fires when the whole RUN
   // lands nothing, so this only ever surfaces honest, user-relevant reasons.
   const rejectionTally = [...state.rejectionReasons];
-  for (const note of r.rejectionNotes) {
+  // The editor's wording where the producer gave one. The notes stay the model's: they are
+  // what `recordedFailureReason` files in the run ledger below.
+  for (const note of r.rejectionLabels ?? r.rejectionNotes) {
     // Never bank a blank. These become the user-facing "(reason; reason)" list, and an
     // empty one renders as bare punctuation that says nothing and cannot be acted on.
     if (note.trim() === '') continue;
@@ -2308,7 +2333,9 @@ export function onTurnResult(
   // through. That is exactly what happened — three refused turns produced three empty
   // strings, and the editor was shown `(; ; )`. Fall through blanks, and if a branch still
   // manages to refuse a turn without saying why, say THAT rather than showing nothing.
-  const rejectionReason = [r.rejection, r.note].find((candidate) => candidate?.trim());
+  const rejectionReason = [r.rejectionLabel, r.rejection, r.note].find((candidate) =>
+    candidate?.trim(),
+  );
   const rejectionReasons =
     rejected && withPlan.rejectionReasons.length < MAX_REJECTION_REASONS
       ? [

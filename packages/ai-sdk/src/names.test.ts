@@ -99,7 +99,11 @@ describe('projectNames', () => {
                 id: 'text__overlay_1_long',
                 assetId: '__text__',
                 effects: [
-                  { id: 'e3', type: 'text', params: { text: 'A headline that runs well past forty characters' } },
+                  {
+                    id: 'e3',
+                    type: 'text',
+                    params: { text: 'A headline that runs well past forty characters' },
+                  },
                 ],
               },
               {

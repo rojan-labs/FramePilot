@@ -369,9 +369,10 @@ export function operationsForCall(call: ToolCall, ctx: ToolContext): AnyOperatio
       log.warn('operationsForCall → refused', { tool: call.name, reason: cause.message });
       throw new ToolInvocationError('refusal', call.name, cause.message, {
         cause,
-        // Refusals are written in plain language for the model, which is the same
-        // language the editor needs. No second string.
-        editorSummary: cause.message,
+        // The editor's reason when the tool gave one; else the sentence, which the
+        // orchestrator reduces to its first statement before showing it
+        // (`editor-reason.ts#whyNotApplied`).
+        editorSummary: cause.editorReason ?? cause.message,
         // …and the rule's own name alongside it, because the sentence is too specific to
         // be an identity: run `369e8c82` was refused the same picture-over-picture rule
         // four times and banked four different keys off four different sentences.
