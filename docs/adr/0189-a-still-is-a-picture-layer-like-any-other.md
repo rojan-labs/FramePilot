@@ -82,3 +82,24 @@ row comparing the monitor's pixels to the export's.
   (ADR 0190): the export turns a layer inside its own box, and a raster tight to its glyphs lost
   most of a word at a right angle. The padding is one function per runtime (`rotation_safe`,
   `rotationSafe`), the odd pixel to the right and the bottom in both.
+
+## Amendment — background removal on a still (EL13, 2026-10-04)
+
+The EL2b amendment refused a background removal on a still because the matte pipeline was
+measured on video. That was a gap, not a property of the matte: a photo's background removal is
+the existing artifact with **one frame** in it, made from the photo itself, held for every moment
+of the clip.
+
+- **The host** makes a still's artifact at frame 0 whatever source range was asked for, so a split
+  photo's second half, a review fix or a click at any instant all resolve to that frame.
+- **Coverage does not apply to a still.** Every moment of a photo is the same frame, so the
+  validator and the export skip the coverage rule for an image clip; a trim or a split never
+  makes the matte stale.
+- **The monitor** reads the matte at source frame 0 with no picture-time alignment check (a still
+  has no presentation clock); the image and video branches share one lookup.
+- **The export** binds frame 0 to every output time and checks that the photo is still the file
+  the matte was made from, as it does for footage.
+- **Tracked masks stay refused** on a still, with the same sentence at edit time and at render: a
+  track follows motion a photo does not have. A title still refuses a background removal.
+
+No schema change and no migration: the artifact format, the mask and its review are unchanged.

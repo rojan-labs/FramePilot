@@ -8,6 +8,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Remove the background of a photo or a sticker.** The Mask tab's **Remove background** now
+  works on a still image as it does on footage: the subject is cut out of the picture once and the
+  cut-out holds for as long as the photo is on screen, on the monitor and in the export. It is one
+  frame of work, so it takes seconds, and trimming or splitting the photo never makes it stale.
+  The assistant can do it too. Tracking still needs footage, since a photo has no motion to follow.
 - **A home screen that shows your work.** The project you opened last sits at the top with a
   **Continue editing** button; press Enter to pick up where you left off. Your other projects
   are grouped by when you last worked on them (this week, this month, earlier), each shown as

@@ -42,6 +42,27 @@ is deliberate: hiding a capability teaches you it does not exist.
 | Verified             | A **VERIFIED** badge                                                    | Nothing.                                        |
 | Stale or broken      | The engine's own remedy sentence                                        | Run it again; it replaces the old one.          |
 
+## On a photo or a sticker
+
+A photo is one frame, so its background removal is one frame too: the subject is cut out of the
+photo itself, and that cut-out holds for every moment the photo is on screen. That changes three
+things compared with footage:
+
+- **It is quick.** The estimate prices one frame, not the clip's length, and there are no
+  handles. A photo held for ten seconds is the same seconds of work as one held for two.
+- **Trimming or splitting never makes it stale.** Every moment of a photo is the same frame, so
+  both halves of a split photo keep the cut-out, and stretching the photo needs no new run.
+- **Review is about that one frame.** If the checks were unsure, **Looks right**, **Lock this
+  frame** and a brush fix all act on it, wherever the playhead is inside the clip.
+
+What still needs footage: **tracking**. A tracked mask follows motion, and a photo has none, so it
+is refused on a still with "A tracked mask needs video, and this clip is a still image." A
+**title** takes no background removal at all: it has no picture of its own to cut.
+
+Why it works this way: the cut-out is the same artifact footage gets, with exactly one frame in
+it (frame 0), so the monitor, the export, the review list and the cache treat it like any other
+matte. No new file format and no project-format change.
+
 ## Choosing the subject
 
 - **Auto (main subject)** asks the pack to find it. If it cannot, it asks you to click instead
@@ -256,3 +277,10 @@ Hover highlight on real weights measured p95 431 ms on the M1 Pro, over the 100 
   honest way to know a clip is HDR without a probe field and a migration.
 - **Flag reasons do not survive a reopen.** A flagged range is stored as a time range and nothing
   else, so a reopened project shows "Needs a look" rather than a reason invented to fill the space.
+- **A phone photo turned by its EXIF tag.** The pack's ffmpeg and the export both read a JPEG as
+  stored and ignore its orientation tag, so the cut-out and the exported photo agree. The monitor's
+  browser decode honours the tag, so such a photo already shows turned on the monitor and unturned
+  in the export, with or without a background removal. That is a photo-wide gap, not this feature's.
+- **HEIC photos** are not in the host's accepted formats, so Remove background refuses them.
+- **A re-saved photo is stale.** A photo has no other frames to sample, so any change to its bytes
+  makes the export refuse the cut-out as "Media changed"; run Remove background again.
