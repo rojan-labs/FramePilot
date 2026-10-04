@@ -364,7 +364,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "c1",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -376,7 +376,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "c1",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -385,7 +385,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:4",
-      "summary": "Deleted range Video 1 · 0s–3s",
+      "summary": "Deleted range V1 · 0s–3s",
       "toolCallId": "c1",
       "ts": 1000,
       "turnId": "turn_1",
@@ -485,9 +485,9 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             },
           ],
           "patchId": "patch_bce93659",
-          "reason": "Deleted range Video 1 · 0s–3s",
+          "reason": "Deleted range V1 · 0s–3s",
         },
-        "text": "Deleted range Video 1 · 0s–3s",
+        "text": "Deleted range V1 · 0s–3s",
         "validation": {
           "issues": [],
           "valid": true,
@@ -510,7 +510,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         {
           "id": "video_1",
           "kind": "track",
-          "label": "Video 1",
+          "label": "V1",
         },
       ],
       "ts": 1000,
@@ -752,7 +752,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 23,
+            "tokenEstimate": 22,
             "type": "system",
           },
           {
@@ -766,8 +766,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13134,
-          "estimatedRemainingCapacity": 178674,
+          "estimatedInputTokensBeforeSend": 13133,
+          "estimatedRemainingCapacity": 178675,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -777,7 +777,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13134,
+      "usedTokens": 13133,
     },
     {
       "chunk": "done",
@@ -1103,7 +1103,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s",
+- Deleted range V1 · 0s–3s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",
@@ -3608,7 +3608,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:notice:8",
-      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Trimming a.mp4: Clips a.mp4 and a.mp4 overlap on track Video 1.). Try rephrasing the request.",
+      "text": "No edits were applied — 1 proposed change couldn't be applied to the timeline (Trimming a.mp4: Clips a.mp4 and a.mp4 overlap on track V1.). Try rephrasing the request.",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "warning",
@@ -4013,7 +4013,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "c1",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -4025,7 +4025,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "c1",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -4034,7 +4034,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:4",
-      "summary": "Deleted range Video 1 · 0s–3s",
+      "summary": "Deleted range V1 · 0s–3s",
       "toolCallId": "c1",
       "ts": 1000,
       "turnId": "turn_1",
@@ -4134,9 +4134,9 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             },
           ],
           "patchId": "patch_bce93659",
-          "reason": "Deleted range Video 1 · 0s–3s",
+          "reason": "Deleted range V1 · 0s–3s",
         },
-        "text": "Deleted range Video 1 · 0s–3s",
+        "text": "Deleted range V1 · 0s–3s",
         "validation": {
           "issues": [],
           "valid": true,
@@ -4159,7 +4159,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         {
           "id": "video_1",
           "kind": "track",
-          "label": "Video 1",
+          "label": "V1",
         },
       ],
       "ts": 1000,
@@ -4397,7 +4397,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 23,
+            "tokenEstimate": 22,
             "type": "system",
           },
           {
@@ -4411,8 +4411,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13104,
-          "estimatedRemainingCapacity": 178704,
+          "estimatedInputTokensBeforeSend": 13103,
+          "estimatedRemainingCapacity": 178705,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -4422,7 +4422,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13104,
+      "usedTokens": 13103,
     },
     {
       "chunk": "done",
@@ -4731,7 +4731,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s",
+- Deleted range V1 · 0s–3s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",
@@ -5019,7 +5019,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "c1",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -5031,7 +5031,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "c1",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -5040,7 +5040,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:5",
-      "summary": "Deleted range Video 1 · 0s–3s",
+      "summary": "Deleted range V1 · 0s–3s",
       "toolCallId": "c1",
       "ts": 1000,
       "turnId": "turn_1",
@@ -5165,7 +5165,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         {
           "id": "video_1",
           "kind": "track",
-          "label": "Video 1",
+          "label": "V1",
         },
       ],
       "ts": 1000,
@@ -5403,7 +5403,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 23,
+            "tokenEstimate": 22,
             "type": "system",
           },
           {
@@ -5417,8 +5417,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13104,
-          "estimatedRemainingCapacity": 178704,
+          "estimatedInputTokensBeforeSend": 13103,
+          "estimatedRemainingCapacity": 178705,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -5428,7 +5428,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13104,
+      "usedTokens": 13103,
     },
     {
       "chunk": "done",
@@ -5737,7 +5737,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s",
+- Deleted range V1 · 0s–3s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",
@@ -6008,7 +6008,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "c1",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6020,7 +6020,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "c1",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6029,7 +6029,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:4",
-      "summary": "Deleted range Video 1 · 0s–3s",
+      "summary": "Deleted range V1 · 0s–3s",
       "toolCallId": "c1",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6129,9 +6129,9 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             },
           ],
           "patchId": "patch_bce93659",
-          "reason": "Deleted range Video 1 · 0s–3s",
+          "reason": "Deleted range V1 · 0s–3s",
         },
-        "text": "Deleted range Video 1 · 0s–3s",
+        "text": "Deleted range V1 · 0s–3s",
         "validation": {
           "issues": [],
           "valid": true,
@@ -6154,7 +6154,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         {
           "id": "video_1",
           "kind": "track",
-          "label": "Video 1",
+          "label": "V1",
         },
       ],
       "ts": 1000,
@@ -6450,7 +6450,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s",
+- Deleted range V1 · 0s–3s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",
@@ -6721,7 +6721,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "a",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6733,7 +6733,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "a",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6742,7 +6742,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:4",
-      "summary": "Deleted range Video 1 · 0s–2s",
+      "summary": "Deleted range V1 · 0s–2s",
       "toolCallId": "a",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6753,7 +6753,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "b",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6765,7 +6765,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "b",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -6774,7 +6774,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:5",
-      "summary": "Deleted range Video 1 · 4s–5s",
+      "summary": "Deleted range V1 · 4s–5s",
       "toolCallId": "b",
       "ts": 1000,
       "turnId": "turn_1",
@@ -7701,7 +7701,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:plan",
       "steps": [
         {
-          "detail": "Deleting a range on Video 1",
+          "detail": "Deleting a range on V1",
           "id": "step-1",
           "label": "Trim the intro",
           "status": "running",
@@ -7729,7 +7729,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "c1",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -7741,7 +7741,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "c1",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -7750,7 +7750,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:6",
-      "summary": "Deleted range Video 1 · 0s–3s",
+      "summary": "Deleted range V1 · 0s–3s",
       "toolCallId": "c1",
       "ts": 1000,
       "turnId": "turn_1",
@@ -7850,9 +7850,9 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             },
           ],
           "patchId": "patch_bce93659",
-          "reason": "Deleted range Video 1 · 0s–3s",
+          "reason": "Deleted range V1 · 0s–3s",
         },
-        "text": "Deleted range Video 1 · 0s–3s",
+        "text": "Deleted range V1 · 0s–3s",
         "validation": {
           "issues": [],
           "valid": true,
@@ -7872,7 +7872,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:plan",
       "steps": [
         {
-          "detail": "Deleting a range on Video 1",
+          "detail": "Deleting a range on V1",
           "id": "step-1",
           "label": "Trim the intro",
           "status": "completed",
@@ -7896,7 +7896,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         {
           "id": "video_1",
           "kind": "track",
-          "label": "Video 1",
+          "label": "V1",
         },
       ],
       "ts": 1000,
@@ -8159,7 +8159,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 23,
+            "tokenEstimate": 21,
             "type": "system",
           },
           {
@@ -8173,8 +8173,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13233,
-          "estimatedRemainingCapacity": 178575,
+          "estimatedInputTokensBeforeSend": 13231,
+          "estimatedRemainingCapacity": 178577,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -8184,7 +8184,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13233,
+      "usedTokens": 13231,
     },
     {
       "chunk": "done",
@@ -8480,7 +8480,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 26,
+            "tokenEstimate": 24,
             "type": "system",
           },
           {
@@ -8494,8 +8494,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13198,
-          "estimatedRemainingCapacity": 178610,
+          "estimatedInputTokensBeforeSend": 13196,
+          "estimatedRemainingCapacity": 178612,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -8505,7 +8505,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13198,
+      "usedTokens": 13196,
     },
     {
       "chunk": "done",
@@ -8707,7 +8707,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:plan",
       "steps": [
         {
-          "detail": "Deleting a range on Video 1",
+          "detail": "Deleting a range on V1",
           "id": "step-1",
           "label": "Trim the intro",
           "status": "completed",
@@ -8902,7 +8902,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s
+- Deleted range V1 · 0s–3s
 
 **Not done:**
 - Wrap up — pending",
@@ -9675,7 +9675,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s",
+- Deleted range V1 · 0s–3s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",
@@ -10351,8 +10351,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 2 edits** in 2 steps, but the run did not finish cleanly — see the error above. They are on your timeline and can be undone.
 
-- Deleted range Video 1 · 0s–2s
-- Deleted range Video 1 · 3s–4s",
+- Deleted range V1 · 0s–2s
+- Deleted range V1 · 3s–4s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",
@@ -10934,7 +10934,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "conversationId": "conv_1",
       "id": "c1",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -10946,7 +10946,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "c1",
       "runtimeMs": 0,
       "status": "completed",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "toolName": "delete_range",
       "ts": 1000,
       "turnId": "turn_1",
@@ -10955,7 +10955,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "turn_1:result:7",
-      "summary": "Deleted range Video 1 · 0s–3s",
+      "summary": "Deleted range V1 · 0s–3s",
       "toolCallId": "c1",
       "ts": 1000,
       "turnId": "turn_1",
@@ -11055,9 +11055,9 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             },
           ],
           "patchId": "patch_bce93659",
-          "reason": "Deleted range Video 1 · 0s–3s",
+          "reason": "Deleted range V1 · 0s–3s",
         },
-        "text": "Deleted range Video 1 · 0s–3s",
+        "text": "Deleted range V1 · 0s–3s",
         "validation": {
           "issues": [],
           "valid": true,
@@ -11080,7 +11080,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         {
           "id": "video_1",
           "kind": "track",
-          "label": "Video 1",
+          "label": "V1",
         },
       ],
       "ts": 1000,
@@ -11318,7 +11318,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 43,
+            "tokenEstimate": 42,
             "type": "system",
           },
           {
@@ -11332,8 +11332,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 14357,
-          "estimatedRemainingCapacity": 177451,
+          "estimatedInputTokensBeforeSend": 14356,
+          "estimatedRemainingCapacity": 177452,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -11343,7 +11343,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 14357,
+      "usedTokens": 14356,
     },
     {
       "chunk": "done",
@@ -11652,7 +11652,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "id": "turn_1:assistant",
       "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.
 
-- Deleted range Video 1 · 0s–3s",
+- Deleted range V1 · 0s–3s",
       "ts": 1000,
       "turnId": "turn_1",
       "type": "assistant_message",

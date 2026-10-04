@@ -55,11 +55,13 @@ describe('projectNames', () => {
     expect(names.asset('asset_2')).toBe('B Roll.mov');
   });
 
-  it('numbers tracks per type in order (Video 1, Video 2, Audio 1)', () => {
+  it('names tracks as the timeline header does (V1, V2, A1)', () => {
+    // One rule, shared with the timeline (`editor-core/lane-names.ts`): the sidebar used
+    // to say "Video 1" for the lane the header beside it called "V1".
     const names = projectNames(project());
-    expect(names.track('video_1')).toBe('Video 1');
-    expect(names.track('video_2')).toBe('Video 2');
-    expect(names.track('audio_1')).toBe('Audio 1');
+    expect(names.track('video_1')).toBe('V1');
+    expect(names.track('video_2')).toBe('V2');
+    expect(names.track('audio_1')).toBe('A1');
   });
 
   it('falls back to the id for unknown clip/track/asset and orphaned clips', () => {

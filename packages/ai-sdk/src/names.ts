@@ -8,7 +8,7 @@
  * reference chips can say "Intro.mp4" / "Video 1" instead. It never mutates the project
  * and falls back to the raw id when nothing better exists (so it is always safe).
  */
-import { syntheticClipKind } from '@framepilot/editor-core';
+import { syntheticClipKind, timelineLaneNames } from '@framepilot/editor-core';
 import {
   SHAPE_EFFECT_TYPE,
   shapeDescriptor,
@@ -25,7 +25,7 @@ export interface ProjectNames {
    * name, a caption cue by what it says, anything else by its source file — else the clip id.
    */
   clip(id: string): string;
-  /** A track's label — a type-indexed name like "Video 1", else the track id. */
+  /** A track's lane name as the timeline shows it ("V1", "A2"), else the track id. */
   track(id: string): string;
   /** An asset's label — its file name (basename of the path), else the asset id. */
   asset(id: string): string;
@@ -85,11 +85,6 @@ function syntheticClipLabel(clip: Clip): string | undefined {
   return (typeof shape === 'string' ? shapeDescriptor(shape)?.name : undefined) ?? 'shape';
 }
 
-/** Title-case a track type for a friendly prefix ("video" → "Video"). */
-function typeLabel(type: string): string {
-  return type.replace(/^./, (c) => c.toUpperCase());
-}
-
 /**
  * Build a name resolver for `project`. Precomputes id→name maps once so repeated
  * lookups during a streaming run are O(1) and allocation-free.
@@ -110,13 +105,13 @@ export function projectNames(project: Project): ProjectNames {
 
   // Clip → what the timeline calls it: its words or shape, else its source asset's file name.
   const clipName = new Map<string, string>();
-  // Track → a "Type N" label, numbered per type in track order (Video 1, Video 2…).
-  const trackName = new Map<string, string>();
-  const perTypeCount = new Map<string, number>();
+  // Track → the lane name the timeline header shows (V1, A2, T1, C1, FX1), from the one
+  // shared rule. It was "Video 1" / "Overlay 2", numbered by advisory type: a name the
+  // editor saw nowhere on screen, beside a timeline that called the same lane "V1".
+  const trackName = new Map(
+    timelineLaneNames(project.timeline.tracks, (assetId) => assetById.get(assetId)?.kind),
+  );
   for (const track of project.timeline.tracks) {
-    const next = (perTypeCount.get(track.type) ?? 0) + 1;
-    perTypeCount.set(track.type, next);
-    trackName.set(track.id, `${typeLabel(track.type)} ${next}`);
     for (const clip of track.clips) {
       clipName.set(
         clip.id,

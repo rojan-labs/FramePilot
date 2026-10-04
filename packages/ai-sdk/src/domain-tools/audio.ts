@@ -13,6 +13,7 @@
 import { z } from 'zod/v4';
 import type { ToolSpec } from '../tool-registry.js';
 import type { Operation } from '@framepilot/editor-core';
+import type { Clip } from '@framepilot/timeline-schema';
 import { analysisTool, mutateTool } from './tool-factories.js';
 import { filterString, numeric, seconds } from './tool-args.js';
 import { DEFAULT_FILLER_WORDS, fillerCutOps } from '../silence-cut.js';
@@ -61,6 +62,37 @@ const addMusicSchema = z
   })
   .strict();
 
+/** The mix settings an `adjust_audio` op drops unless it restates them. */
+const KEPT_MIX_FIELDS = [
+  'fadeInSeconds',
+  'fadeOutSeconds',
+  'fadeCurve',
+  'muted',
+  'normalize',
+  'duckUnderTrackId',
+  'duckAmountDb',
+] as const;
+
+/**
+ * The fades, mute, normalise and duck already on a clip, restated for a level change.
+ *
+ * WHY: the `adjust_audio` operation rebuilds a clip's mix from the op, so one that says
+ * only `gainDb` removes a fade or a duck authored a moment earlier — and the patch still
+ * reports success. This tool means "set the level", and `measure_loudness` sends the
+ * model here to close a loudness gap after the mix is built, which is exactly when there
+ * is a duck to lose. Restating what is there makes the tool do what its name says. (EQ,
+ * compression and automation are already carried by the operation itself.)
+ */
+function keptMix(clip: Clip | undefined): Record<string, unknown> {
+  const params = clip?.effects.find((effect) => effect.type === 'audio_gain')?.params ?? {};
+  return Object.fromEntries(
+    KEPT_MIX_FIELDS.filter((field) => params[field] !== undefined).map((field) => [
+      field,
+      params[field],
+    ]),
+  );
+}
+
 export const AUDIO_TOOLS: readonly ToolSpec[] = [
   mutateTool(
     {
@@ -95,7 +127,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
         );
       }
       if (a.clipId !== undefined) {
-        return [{ type: 'adjust_audio', clipId: a.clipId, gainDb: a.gainDb }];
+        const clip = ctx.project.timeline.tracks
+          .flatMap((t) => t.clips)
+          .find((c) => c.id === a.clipId);
+        return [{ type: 'adjust_audio', clipId: a.clipId, gainDb: a.gainDb, ...keptMix(clip) }];
       }
       const track = ctx.project.timeline.tracks.find((t) => t.id === a.trackId);
       if (!track) {
@@ -111,6 +146,7 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
         type: 'adjust_audio' as const,
         clipId: clip.id,
         gainDb: a.gainDb,
+        ...keptMix(clip),
       }));
     },
   ),

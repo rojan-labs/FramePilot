@@ -137,6 +137,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant calls a track what the timeline calls it** — V1, A2, T1 — instead of
+  "Video 1" or "Overlay 2".
+- **Changing a clip's volume no longer removes its fades or ducking** when the assistant sets
+  a level after the mix is built.
+- **A second colour match on a shot now builds on the first** instead of replacing it, so
+  re-matching an already-graded shot moves it closer rather than further away.
 - **Long footage gets indexed.** Importing an interview or event recording of most of an hour
   used to leave it with no shot list and nothing searchable: the measurement step gave up after a
   minute, and the upload to the visual index was cut off after five. Long files are now measured

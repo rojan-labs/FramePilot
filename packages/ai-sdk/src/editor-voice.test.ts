@@ -137,7 +137,7 @@ describe('editor voice — the sentences real runs showed', () => {
 
   it('names a machine-shaped track id and leaves a lane name as written', () => {
     const v = voice();
-    expect(v.prose('hide the layer_overlay_5 track first')).toBe('hide the Overlay 2 track first');
+    expect(v.prose('hide the layer_overlay_5 track first')).toBe('hide the L1 track first');
     expect(v.prose('Montage on V1, letters on T1')).toBe('Montage on V1, letters on T1');
   });
 

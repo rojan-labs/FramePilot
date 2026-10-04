@@ -593,7 +593,7 @@
       "type": "tool_call",
       "toolName": "delete_range",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 3"
     },
     {
@@ -605,7 +605,7 @@
       "toolName": "delete_range",
       "status": "completed",
       "runtimeMs": 0,
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 3"
     },
     {
@@ -615,7 +615,7 @@
       "turnId": "turn_golden",
       "type": "tool_result",
       "toolCallId": "c1",
-      "summary": "Deleted range Video 1 · 0s–3s"
+      "summary": "Deleted range V1 · 0s–3s"
     },
     {
       "id": "turn_golden:diff:8",
@@ -627,7 +627,7 @@
         "patch": {
           "patchId": "patch_bce93659",
           "createdBy": "agent",
-          "reason": "Deleted range Video 1 · 0s–3s",
+          "reason": "Deleted range V1 · 0s–3s",
           "operations": [
             {
               "type": "delete_range",
@@ -721,7 +721,7 @@
             "[video_1] ~ clip clip_a (0–6s → 3–6s)"
           ]
         },
-        "text": "Deleted range Video 1 · 0s–3s"
+        "text": "Deleted range V1 · 0s–3s"
       },
       "scope": "turn",
       "turnIndex": 2,
@@ -739,7 +739,7 @@
         {
           "kind": "track",
           "id": "video_1",
-          "label": "Video 1"
+          "label": "V1"
         }
       ]
     },
@@ -898,7 +898,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13298,
+      "usedTokens": 13297,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -980,7 +980,7 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 163,
+            "tokenEstimate": 162,
             "included": true
           },
           {
@@ -995,9 +995,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13298,
+          "estimatedInputTokensBeforeSend": 13297,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178510,
+          "estimatedRemainingCapacity": 178511,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1366,7 +1366,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "assistant_message",
-      "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.\n\n- Deleted range Video 1 · 0s–3s"
+      "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.\n\n- Deleted range V1 · 0s–3s"
     },
     {
       "id": "turn_golden:status:16",

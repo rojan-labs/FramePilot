@@ -106,3 +106,10 @@ The question, repair and critic prompts were brought in line with the editor-lan
 Skill writers reported two possible engine defects that are not fixed here: solved colour
 tools replace rather than compose on one grade node, and `measure_loudness` suggests a move
 that drops existing fades and ducks.
+
+## Addendum, same day
+
+Three of the follow-ups are closed: track names come from one shared lane-name rule
+(`editor-core/lane-names.ts`), a level change keeps a clip's fades and duck, and a solved
+colour grade measured from the rendered shot is added to the existing grade, not written over
+it.

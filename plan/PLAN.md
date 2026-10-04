@@ -11563,14 +11563,16 @@ gate over scripted runs and the recorded leak strings; the prompt dump and
 - [x] **PA6** ADR 0200, changelog, measured before → after.
 - [x] **PA5** Question, repair and critic prompts say editor language; router and plan-draft
   prompts reviewed and left unchanged.
-- [ ] **PA-F1** Sidebar track names ("Video 1") differ from the timeline's lane names ("V1");
-  the editor voice leaves lane names alone, but `names.track` should use the timeline's.
+- [x] **PA-F1** The sidebar names a track as the timeline header does (V1, A2, T1, C1, FX1):
+  the lane-name rule moved to `editor-core/lane-names.ts` and both sides use it.
 - [ ] **PA-F2** `load_tools` rewrites the tool list mid-run, which invalidates the provider's
   prompt cache from the tools block on; measure, then consider deferred tool loading.
 - [ ] **PA-F3** Self-check findings still carry the model's remedy in their detail (ids are
   projected away); split `detail` from `remedy` for the high-traffic checks.
-- [ ] **PA-F4** `measure_loudness` suggests a per-track `adjust_audio`, which replaces fades and
-  ducks already on the clips; its advice should name `professional_audio` level instead.
+- [x] **PA-F4** `adjust_audio` (the tool) restates the fades, mute, normalise and duck a clip
+  already has, so a level change after mixing no longer drops them (TS and Python handlers).
+- [x] **PA-F6** `match_color` / `normalize_exposure` / `apply_look` add a solve onto the clip's
+  existing grade when the shot was measured as rendered, instead of replacing it.
 - [ ] **PA-F5** One live agent run on a real project copy with the new prompts (not run here).
 
 **Last updated:** 2026-10-04
