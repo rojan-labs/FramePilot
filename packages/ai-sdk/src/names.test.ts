@@ -74,6 +74,70 @@ describe('projectNames', () => {
     expect(projectNames(project()).asset('asset_blank')).toBe('asset_blank');
   });
 
+  it('labels a clip with no media file the way the timeline does', () => {
+    const p = {
+      schemaVersion: 25,
+      id: 'p',
+      assets: [],
+      timeline: {
+        tracks: [
+          {
+            id: 'overlay_1',
+            type: 'overlay',
+            clips: [
+              {
+                id: 'text__overlay_1_600',
+                assetId: '__text__',
+                effects: [{ id: 'e1', type: 'text', params: { text: 'Until next\nweekend.' } }],
+              },
+              {
+                id: 'text__overlay_1_900',
+                assetId: '__text__',
+                effects: [{ id: 'e2', type: 'text', params: { text: '   ' } }],
+              },
+              {
+                id: 'text__overlay_1_long',
+                assetId: '__text__',
+                effects: [
+                  { id: 'e3', type: 'text', params: { text: 'A headline that runs well past forty characters' } },
+                ],
+              },
+              {
+                id: 'shape__overlay_1_1200',
+                assetId: '__shape__',
+                effects: [{ id: 'e4', type: 'shape', params: { shape: 'rounded-rect' } }],
+              },
+              { id: 'shape__overlay_1_1500', assetId: '__shape__', effects: [] },
+            ],
+          },
+          {
+            id: 'captions',
+            type: 'caption',
+            clips: [
+              {
+                id: 'caption_captions_0',
+                assetId: '__caption__',
+                effects: [],
+                captionCue: { text: 'so here is the thing', words: [] },
+              },
+              { id: 'caption_captions_1', assetId: '__caption__', effects: [] },
+            ],
+          },
+        ],
+      },
+    } as unknown as Project;
+    const names = projectNames(p);
+    // A title is named by its words, on one line.
+    expect(names.clip('text__overlay_1_600')).toBe('“Until next weekend.”');
+    // Blank or missing words still never fall back to the id.
+    expect(names.clip('text__overlay_1_900')).toBe('text overlay');
+    expect(names.clip('text__overlay_1_long')).toBe('“A headline that runs well past forty ch…”');
+    expect(names.clip('shape__overlay_1_1200')).not.toContain('__');
+    expect(names.clip('shape__overlay_1_1500')).toBe('shape');
+    expect(names.clip('caption_captions_0')).toBe('caption “so here is the thing”');
+    expect(names.clip('caption_captions_1')).toBe('caption');
+  });
+
   it('handles a project with no assets array', () => {
     const p = { schemaVersion: 4, id: 'p', timeline: { tracks: [] } } as unknown as Project;
     expect(projectNames(p).asset('x')).toBe('x');

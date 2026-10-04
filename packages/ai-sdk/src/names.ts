@@ -8,12 +8,22 @@
  * reference chips can say "Intro.mp4" / "Video 1" instead. It never mutates the project
  * and falls back to the raw id when nothing better exists (so it is always safe).
  */
-import type { Asset, Project } from '@framepilot/timeline-schema';
+import { syntheticClipKind } from '@framepilot/editor-core';
+import {
+  SHAPE_EFFECT_TYPE,
+  shapeDescriptor,
+  type Asset,
+  type Clip,
+  type Project,
+} from '@framepilot/timeline-schema';
 import { indexFor } from './project-index.js';
 
 /** Resolves editor ids → friendly labels. Every method is total (falls back to the id). */
 export interface ProjectNames {
-  /** A clip's label — its source asset's file name, else the clip id. */
+  /**
+   * A clip's label, as the timeline shows it: a text overlay by its words, a shape by its
+   * name, a caption cue by what it says, anything else by its source file — else the clip id.
+   */
   clip(id: string): string;
   /** A track's label — a type-indexed name like "Video 1", else the track id. */
   track(id: string): string;
@@ -28,6 +38,49 @@ function baseName(asset: Asset | undefined, fallback: string): string {
   /* v8 ignore next */
   const base = asset.path.split(/[/\\]/).pop() ?? '';
   return base.length > 0 ? base : fallback;
+}
+
+/** A text overlay or caption line longer than this is ellipsised: a label is not the copy. */
+const CLIP_TEXT_LABEL_MAX_CHARS = 40;
+
+/**
+ * Words on one line, quoted — how a text overlay or a caption cue is named. `undefined`
+ * for blank text, so the caller names the thing by its kind instead.
+ */
+export function quotedWords(text: string): string | undefined {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat === '') return undefined;
+  const shown =
+    flat.length <= CLIP_TEXT_LABEL_MAX_CHARS
+      ? flat
+      : `${flat.slice(0, CLIP_TEXT_LABEL_MAX_CHARS - 1).trimEnd()}…`;
+  return `“${shown}”`;
+}
+
+/**
+ * A label for a clip that has no media file behind it, or `undefined` for one that does.
+ *
+ * WHY: these fell through to the clip id. A text overlay, a shape and a caption cue carry a
+ * sentinel `assetId`, so "its source asset's file name" had nothing to resolve, and every
+ * surface that names a clip — tool cards, the end-of-run receipt, the action chips — printed
+ * `text__layer_overlay_5_2133` at the editor (desktop runs `09d97de5`, `b1bfc5b9`). The
+ * timeline itself labels these by what they are (`TimelineView.tsx#clipLabel`); this is the
+ * same rule, so the sidebar and the timeline call one thing by one name.
+ */
+function syntheticClipLabel(clip: Clip): string | undefined {
+  const kind = syntheticClipKind(clip.assetId);
+  if (kind === null) return undefined;
+  if (kind === 'text') {
+    const text = clip.effects.find((effect) => effect.type === 'text')?.params['text'];
+    return (typeof text === 'string' ? quotedWords(text) : undefined) ?? 'text overlay';
+  }
+  if (kind === 'caption') {
+    const words = clip.captionCue?.text;
+    const said = typeof words === 'string' ? quotedWords(words) : undefined;
+    return said === undefined ? 'caption' : `caption ${said}`;
+  }
+  const shape = clip.effects.find((effect) => effect.type === SHAPE_EFFECT_TYPE)?.params['shape'];
+  return (typeof shape === 'string' ? shapeDescriptor(shape)?.name : undefined) ?? 'shape';
 }
 
 /** Title-case a track type for a friendly prefix ("video" → "Video"). */
@@ -53,7 +106,7 @@ export function projectNames(project: Project): ProjectNames {
   // Entity lookup comes from the shared project index (built once per snapshot).
   const { assetById } = indexFor(project);
 
-  // Clip → its source asset's file name.
+  // Clip → what the timeline calls it: its words or shape, else its source asset's file name.
   const clipName = new Map<string, string>();
   // Track → a "Type N" label, numbered per type in track order (Video 1, Video 2…).
   const trackName = new Map<string, string>();
@@ -63,7 +116,10 @@ export function projectNames(project: Project): ProjectNames {
     perTypeCount.set(track.type, next);
     trackName.set(track.id, `${typeLabel(track.type)} ${next}`);
     for (const clip of track.clips) {
-      clipName.set(clip.id, baseName(assetById.get(clip.assetId), clip.id));
+      clipName.set(
+        clip.id,
+        syntheticClipLabel(clip) ?? baseName(assetById.get(clip.assetId), clip.id),
+      );
     }
   }
 

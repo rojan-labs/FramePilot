@@ -91,7 +91,7 @@ describe('the tool-result note names the call when its operations cannot', () =>
     const emphasis = notes.filter((n) => n.includes('Emphasising key words'));
     expect(emphasis.length).toBeGreaterThan(0);
     // The outcome is still reported — the note says intent AND effect.
-    expect(emphasis[0]).toContain('Set track caption style');
+    expect(emphasis[0]).toContain('Styled captions');
     expect(emphasis[0]).toContain('→');
   });
 
@@ -108,8 +108,8 @@ describe('the tool-result note names the call when its operations cannot', () =>
       name: 'set_track_caption_style',
       arguments: { trackId: 'caption_1', captionStyle: KARAOKE },
     });
-    const emphasisNote = emphasis.find((n) => n.includes('Set track caption style'));
-    const stylingNote = styling.find((n) => n.includes('Set track caption style'));
+    const emphasisNote = emphasis.find((n) => n.includes('Styled captions'));
+    const stylingNote = styling.find((n) => n.includes('Styled captions'));
     expect(emphasisNote).toBeDefined();
     expect(stylingNote).toBeDefined();
     // The regression: these two were byte-identical, so the run could not tell them apart.
@@ -122,7 +122,7 @@ describe('the tool-result note names the call when its operations cannot', () =>
       name: 'set_track_caption_style',
       arguments: { trackId: 'caption_1', captionStyle: KARAOKE },
     });
-    const styled = notes.filter((n) => n.includes('Set track caption style'));
+    const styled = notes.filter((n) => n.includes('Styled captions'));
     expect(styled.length).toBeGreaterThan(0);
     // `trim_clip → Trimmed …` would be pure restatement; the line stays as it was.
     for (const note of styled) expect(note).not.toContain('→');
