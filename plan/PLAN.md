@@ -11516,7 +11516,51 @@ Runs: `apps/desktop/scripts/agent-run.ts`, claude-agent-sdk + claude-opus-5-5.
   - Parked: #176 (long-media proxies / silent preview), #177 (built-in tier 1 synchronous), #178
     (per-call cache write; persistent session), #179 (whisper speed/VAD/old transcripts).
 
-**Last updated:** 2026-10-03
+## Prompt architecture — the editor reads editing, the model reads one contract (2026-10-04)
+
+**Maintainer request (2026-10-04):** "critically analyse [the published system prompts of other
+AI tools] and refine our prompts, tools, system prompt, skills and all other prompts that goes to
+ai … for editing purpose … [the Skipped card] should never happen, it's showing the tool name to
+the user and the id of the things … revisit everything end to end … optimizing the tokens as well
+and making the editing experience even better". Broad scope is the maintainer's explicit choice;
+it is sequenced as vertical slices on one branch (`feat/prompt-architecture-2026-10-04`).
+
+Evidence read before designing: the 454 conversations stored by the desktop app (3,079 assistant
+messages, every notice, warning and tool card), the request the agent loop actually sends
+(`scratchpad/dump-prompt.mjs`: 15.3k tokens on turn one, 30.8k with three domains loaded, of which
+the tool block is 9.5k → 22.4k), the reference prompt corpus
+(x1xhlol/system-prompts-and-models-of-ai-tools, all files), the vendors' current prompting and
+tool-design guidance, and the editing craft literature.
+
+Scope gate — **user outcome:** the editor reads about their video in editing language (never a
+tool name, an internal id or a parameter), and the agent edits with better craft for fewer tokens
+per turn. **Current gap:** the end-of-run report prints model-facing refusal sentences verbatim;
+`names.ts` falls back to the raw id for every clip without a media file (titles, shapes, captions,
+clips created this turn); self-check findings carry the model's remedy; the agent contract is one
+2.6k-token incident-ordered block that names unloaded tools and repeats what tool descriptions
+say; skills are a uniform template with little numeric craft; the first niche (screen recordings,
+talking heads, long-to-short) has no playbook. **Minimum slice per step:** below. **Reuse:**
+`names.ts`/`describe.ts`, the ADR 0130 narration boundary, the skills pipeline, the registry and
+its generators — no new subsystem, runtime or store. **Deferred:** a structured "say" channel,
+per-refusal editor copy, tool-card redesign, new tools, any schema change. **Evidence:** a leak
+gate over scripted runs and the recorded leak strings; the prompt dump and
+`context-benchmark.mjs` before → after; targeted vitest; CI on the PR.
+
+- [~] **PA1** Editor-facing text boundary: names for every clip kind (as the timeline labels
+  them), the end-of-run report without model-facing sentences, a no-change call is not a refusal,
+  self-check findings without the model's remedy, and one projection at the event boundary that
+  turns any remaining id or tool name into editor words (model prose included). Leak gate test.
+- [ ] **PA2** Agent contract rewritten as one sectioned, explained contract: how to talk to the
+  editor (no tool names, ids, parameters), how to work, how to judge, how to finish; rules that
+  belong to one tool move to that tool; the briefing stops repeating the contract.
+- [ ] **PA3** Tool surface: one description anatomy, one vocabulary, cross-cutting rules stated
+  once; schema weight cut (repeated font enum, integer bounds); skills manifest without tool lists.
+- [ ] **PA4** Skills rewritten from the craft research: numeric defaults with their source,
+  decision rules, amateur mistakes; new playbooks for the first niche.
+- [ ] **PA5** Router, question, plan and critic prompts; model-facing result and refusal wording.
+- [ ] **PA6** ADR, guide, changelog; measured before → after; one live run on a real project.
+
+**Last updated:** 2026-10-04
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)
