@@ -86,6 +86,7 @@ import {
   type MatteStackInputs,
 } from '../masks/mask-stack.js';
 import { MatteSource } from '../masks/matte-source.js';
+import { STILL_MATTE_SOURCE_FRAME, STILL_MATTE_SOURCE_SECONDS } from '../masks/still-matte.js';
 import { TrackSource } from '../masks/track-source.js';
 import { resolveTrackArtifactLocator } from '../masks/track-location.js';
 import { resolveMatteArtifactLocator, resolveMatteTierLocator } from '../masks/matte-location.js';
@@ -321,14 +322,6 @@ interface FrameNeed {
 }
 
 const pictureKey = (assetId: string, frame: number): string => `${assetId}@${frame}`;
-
-/**
- * The source frame a still's matte is read at. A photo's background removal is one frame,
- * made from the photo itself, and holds for every moment of the clip.
- */
-const STILL_MATTE_SOURCE_FRAME = 0;
-/** That frame's time: the review ranges a still's matte carries are all at it. */
-const STILL_MATTE_SOURCE_SECONDS = 0;
 
 /** Scale authored `x`/`y` keyframes from project pixels to canvas pixels. */
 function timelineForCanvas(timeline: Timeline, ratio: number): Timeline {

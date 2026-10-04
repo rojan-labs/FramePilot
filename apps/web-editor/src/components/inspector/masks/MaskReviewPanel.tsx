@@ -31,6 +31,7 @@ import {
 } from '../../../editor/mask-editing.js';
 import { encodeGrayPng, paintCorrection } from './matteCorrectionPng.js';
 import { formatDuration } from './matteEstimate.js';
+import { STILL_MATTE_SOURCE_SECONDS } from '../../../preview/masks/still-matte.js';
 import { reviewReasonFor } from './matteReviewReasons.js';
 import { matteJobStore, type MatteJobStore } from './matteJobStore.js';
 import { maskToolStore, useMaskTools, type MaskToolStore } from './useMaskTools.js';
@@ -80,6 +81,13 @@ export function MaskReviewPanel({
         : null
       : (mask.tracking?.review ?? null);
   const artifactKey = mask.kind === 'matte' ? mask.artifact.key : null;
+  // A photo's matte is one frame: every flag, lock and fix on it is at that frame's time, and
+  // any moment of the clip shows it.
+  const stillMatte =
+    subject === 'matte' &&
+    editor.state.assets.find((asset) => asset.id === clip.assetId)?.kind === 'image';
+  const matteTime = (sourceTime: number): number =>
+    stillMatte ? STILL_MATTE_SOURCE_SECONDS : sourceTime;
   const flagged: readonly Range[] = review?.flagged ?? [];
   const approved: readonly Range[] = review?.approved ?? [];
   const [current, setCurrent] = useState(0);
@@ -94,11 +102,14 @@ export function MaskReviewPanel({
       const range = flagged[index];
       if (range === undefined) return;
       setCurrent(index);
-      editor.seek(clipTimelineTimeForSource(clip, range.start));
+      if (!stillMatte) editor.seek(clipTimelineTimeForSource(clip, range.start));
+      else if (editor.state.playhead < clip.start || editor.state.playhead >= clip.end) {
+        editor.seek(clip.start);
+      }
       // Overlay is the view that shows WHAT was removed, which is what a flagged moment is about.
       store.requestMaskView('overlay');
     },
-    [clip, editor, flagged, store],
+    [clip, editor, flagged, stillMatte, store],
   );
 
   if (review === null) return null;
@@ -133,7 +144,7 @@ export function MaskReviewPanel({
   const lockFrame = async (): Promise<void> => {
     // The source instant under the playhead: the clock mask keyframes and locks both use, so
     // re-speeding or trimming the clip cannot move the frame the editor confirmed.
-    const at = clipSourceTimeAt(clip, editor.state.playhead);
+    const at = matteTime(clipSourceTimeAt(clip, editor.state.playhead));
     if (subject === 'tracking') {
       setMessage(
         runMaskCommand(editor, {
@@ -173,7 +184,7 @@ export function MaskReviewPanel({
       setMessage('Draw over the mistake with the Keep, Remove or Edge brush first.');
       return;
     }
-    const at = strokes[strokes.length - 1]!.sourceTime;
+    const at = matteTime(strokes[strokes.length - 1]!.sourceTime);
     setBusy(true);
     try {
       const png = await encodeGrayPng(
