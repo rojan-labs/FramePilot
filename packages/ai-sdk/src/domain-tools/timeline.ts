@@ -1333,7 +1333,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       name: 'delete_range',
       description:
         'Delete a timeline range (seconds) on one track, leaving a gap. Use ' +
-        'ripple_delete instead when the gap should close.',
+        'ripple_delete instead when the gap should close, and delete_clip / delete_clips ' +
+        'when you mean specific clips — ids are safer than times worked out by hand.',
     },
     deleteSchema,
     (a) => [{ type: 'delete_range', trackId: a.trackId, start: a.start, end: a.end }],

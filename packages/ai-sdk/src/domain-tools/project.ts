@@ -303,7 +303,11 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
         'Organize the media bin into folders. Provide an explicit semantic plan ' +
         `(folders + assignments, at most ${String(MAX_ASSET_PLAN_ENTRIES)} of each) to group ` +
         'assets by meaning (e.g. "B-roll", "Music"), or pass strategy="by-kind" to ' +
-        'auto-group into Video/Audio/Images.',
+        // Lived in the agent contract until ADR 0200, paid for on every turn of every run
+        // that never touched the bin. It is this tool's rule, so it is this tool's text.
+        'auto-group into Video/Audio/Images. Use it only when the bin is actually ' +
+        'disorganized, and in the same step as a timeline edit — tidying alone is not the ' +
+        'edit the editor asked for.',
       // by-kind emits one `move_asset` per asset in the bin, so a 300-photo montage is
       // 301 operations and the whole "organize my bin" turn was discarded by the
       // blast-radius bound. That count is a fact about the project, not a choice the
