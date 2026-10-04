@@ -137,6 +137,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant sees a project shape you change while it works.** When a run asked you to
+  switch the project from 9:16 to 16:9 and you did, it kept reading the old 1080×1920 frame and
+  asked again. It now picks up the new frame size and frame rate on its next step, says so, and
+  stops relying on anything it read about the old frame.
 - **The assistant calls a track what the timeline calls it** — V1, A2, T1 — instead of
   "Video 1" or "Overlay 2".
 - **Changing a clip's volume no longer removes its fades or ducking** when the assistant sets

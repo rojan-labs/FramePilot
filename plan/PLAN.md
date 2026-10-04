@@ -11575,6 +11575,24 @@ gate over scripted runs and the recorded leak strings; the prompt dump and
   existing grade when the shot was measured as rendered, instead of replacing it.
 - [ ] **PA-F5** One live agent run on a real project copy with the new prompts (not run here).
 
+### A running agent sees a frame the editor changed (2026-10-04)
+
+Maintainer: the run asked to switch 9:16 → 16:9, the editor did it from the monitor's orientation
+menu, and the run kept reading 1080×1920 @ 30 and asked again. Cause: the run edits a private
+copy taken at start and only its own patches move it; the frame is not a patch, and the repeat
+`get_project_state` was answered from the run's evidence memo. Scope: no schema change, no new
+tool; one host read reusing `ProjectCommandService`. Branch `fix/agent-sees-project-frame-change`.
+
+- [x] **FR1** `AgentRunControls.readProjectFrame`; the agent loop adopts a changed frame at each
+  turn boundary, retires frame-dependent evidence, tells the editor and the model.
+- [x] **FR2** Desktop host reads the frame from the authority (`HubOptions.projectFrameFor`);
+  mirrored in the agent-run harness.
+- [ ] **FR3** Browser build: pass a live-project `readProjectFrame` from the sidebar
+  (deferred — desktop first).
+- [ ] **FR4** There is no frame-rate control in the UI, yet the run asked the editor to set
+  23.976 fps. Either expose frame rate beside the orientation menu or tell the model which
+  frame settings the editor can change.
+
 **Last updated:** 2026-10-04
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
