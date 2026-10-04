@@ -972,7 +972,11 @@ def _assert_legacy_drawable(mask: Any, clip_id: str) -> None:
 # --- A clip's stacks --------------------------------------------------------------------
 
 
-def _animated(mask: Any) -> bool:
+def _animated(mask: Any, *, still_mattes: bool = False) -> bool:
+    # A still's matte is one frame bound for every instant: only its own keyframes move it, and
+    # drawing it once instead of per frame is most of what a cut-out photo costs to export.
+    if mask.kind == "matte" and still_mattes:
+        return bool(mask.keyframes)
     # A matte reads a new artifact frame per instant; a key reads the picture itself. Neither
     # can be drawn once and reused, whatever its keyframes say.
     if mask.kind in ("matte", "key", "layer"):
@@ -1009,6 +1013,9 @@ class ClipMaskStacks:
     placements: Callable[[float, int, int], tuple[PicturePlacement, tuple[int, int]]] | None = None
     #: The frame frame-space masks are authored in (the project's); ``None``: the frame drawn on.
     frame_geometry_size: tuple[float, float] | None = None
+    #: Every bound matte returns the same frame at every ``t`` (a still's one-frame artifact),
+    #: so a matte with no keyframes of its own does not make the stack animate.
+    still_mattes: bool = False
 
     def _placement_at(self, t: float) -> FramePlacementSource | None:
         bound = self.placements
@@ -1042,10 +1049,13 @@ class ClipMaskStacks:
 
     @property
     def alpha_animated(self) -> bool:
-        return any(_animated(mask) for mask in self.alpha)
+        return any(_animated(mask, still_mattes=self.still_mattes) for mask in self.alpha)
 
     def effect_animated(self, effect_id: str) -> bool:
-        return any(_animated(mask) for mask in self.by_effect.get(effect_id, ()))
+        return any(
+            _animated(mask, still_mattes=self.still_mattes)
+            for mask in self.by_effect.get(effect_id, ())
+        )
 
     def alpha_at(
         self, t: float, width: int, height: int, picture: PictureSource | None = None
