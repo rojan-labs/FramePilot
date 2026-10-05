@@ -2133,6 +2133,24 @@ g.mask-canvas-draft circle {
   opacity: 0.85;
 }
 
+/* A tab's live count (Jobs): visible from any tab, so a long job running elsewhere is never
+   out of sight. Quiet while jobs only wait; the accent while one is running. */
+.rail-tab-count {
+  min-width: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.125rem;
+  text-align: center;
+}
+.rail-tab-count[data-highlighted='true'] {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
 .rail-body {
   flex: 1;
   min-height: 0;

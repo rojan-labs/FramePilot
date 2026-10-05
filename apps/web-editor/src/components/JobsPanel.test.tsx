@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { CapabilityPackJobWire } from '@framepilot/shared-types';
-import { formatElapsed, formatEta, JobsPanel, useCapabilityPackJobs } from './JobsPanel.js';
+import type { Asset, Timeline } from '@framepilot/timeline-schema';
+import {
+  countLiveJobs,
+  formatElapsed,
+  formatEta,
+  jobOutcomeMessages,
+  JobsPanel,
+  JobsRail,
+  useCapabilityPackJobs,
+  useJobOutcomeAnnouncements,
+} from './JobsPanel.js';
 
 const job = (overrides: Partial<CapabilityPackJobWire> = {}): CapabilityPackJobWire => ({
   id: 'job-1',
@@ -246,5 +256,86 @@ describe('useCapabilityPackJobs', () => {
     unmount();
     expect(unsubscribe).toHaveBeenCalled();
     expect(renderHook(() => useCapabilityPackJobs(null)).result.current.jobs).toEqual([]);
+  });
+});
+
+describe('countLiveJobs', () => {
+  it('counts running, waiting and paused jobs, not finished ones', () => {
+    expect(
+      countLiveJobs([
+        job({ id: 'a' }),
+        job({ id: 'b', state: 'queued' }),
+        job({ id: 'c', state: 'paused_export' }),
+        job({ id: 'd', state: 'completed' }),
+        job({ id: 'e', state: 'failed' }),
+        job({ id: 'f', state: 'cancelled' }),
+      ]),
+    ).toBe(3);
+    expect(countLiveJobs([])).toBe(0);
+  });
+});
+
+describe('job outcome announcements', () => {
+  it('names a job that finished or failed after being live, and nothing else', () => {
+    const before = new Map<string, CapabilityPackJobWire['state']>([
+      ['a', 'running'],
+      ['b', 'paused'],
+      ['c', 'running'],
+      ['d', 'completed'],
+    ]);
+    expect(
+      jobOutcomeMessages(before, [
+        job({ id: 'a', state: 'completed' }),
+        job({ id: 'b', label: 'Second clip', state: 'failed' }),
+        job({ id: 'c', state: 'cancelled' }),
+        job({ id: 'd', state: 'completed' }),
+        job({ id: 'new', state: 'completed' }),
+      ]),
+    ).toEqual(['Remove background finished', 'Second clip failed']);
+  });
+
+  it('speaks once on running to completed, never on progress ticks or the first list', () => {
+    const announce = vi.fn();
+    const { rerender } = renderHook(({ jobs }) => useJobOutcomeAnnouncements(jobs, announce), {
+      initialProps: { jobs: [job({ id: 'old', state: 'completed' })] as readonly CapabilityPackJobWire[] },
+    });
+    rerender({ jobs: [job({ progress: { phase: 'segment', completed: 1, total: 10 } })] });
+    rerender({ jobs: [job({ progress: { phase: 'segment', completed: 2, total: 10 } })] });
+    expect(announce).not.toHaveBeenCalled();
+    rerender({ jobs: [job({ state: 'completed' })] });
+    rerender({ jobs: [job({ state: 'completed' })] });
+    expect(announce.mock.calls).toEqual([['Remove background finished']]);
+  });
+});
+
+describe('JobsRail', () => {
+  const timeline = { tracks: [] } as unknown as Timeline;
+  const assets: readonly Asset[] = [];
+
+  it('uses the list it is given and does not subscribe again', () => {
+    const bridge = {
+      capabilityPackJobs: vi.fn(async () => []),
+      onCapabilityPackJobsChanged: vi.fn(() => () => undefined),
+      capabilityPackJobAction: vi.fn(async () => true),
+    };
+    const onAction = vi.fn();
+    render(
+      <JobsRail timeline={timeline} assets={assets} onShowClip={vi.fn()} bridge={bridge} jobs={[job({ state: 'paused' })]} onAction={onAction} />,
+    );
+    expect(bridge.capabilityPackJobs).not.toHaveBeenCalled();
+    expect(bridge.onCapabilityPackJobsChanged).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume Remove background' }));
+    expect(onAction).toHaveBeenCalledWith('job-1', 'resume');
+  });
+
+  it('subscribes itself when no list is given', async () => {
+    const bridge = {
+      capabilityPackJobs: vi.fn(async () => [job()]),
+      onCapabilityPackJobsChanged: vi.fn(() => () => undefined),
+      capabilityPackJobAction: vi.fn(async () => true),
+    };
+    render(<JobsRail timeline={timeline} assets={assets} onShowClip={vi.fn()} bridge={bridge} />);
+    expect(await screen.findByRole('button', { name: 'Pause Remove background' })).toBeTruthy();
+    expect(bridge.onCapabilityPackJobsChanged).toHaveBeenCalledTimes(1);
   });
 });

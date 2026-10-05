@@ -58,6 +58,51 @@ const LIVE: ReadonlySet<CapabilityPackJobWire['state']> = new Set(['queued', 'ru
 
 export type JobActionName = 'pause' | 'resume' | 'cancel';
 
+type JobState = CapabilityPackJobWire['state'];
+
+/** Jobs the editor can still act on: what the Jobs tab counts. */
+export function countLiveJobs(jobs: readonly CapabilityPackJobWire[]): number {
+  return jobs.filter((job) => LIVE.has(job.state)).length;
+}
+
+/**
+ * What to say for jobs that finished or failed since `previous` (id to state). Only a job seen
+ * live before counts: a list that arrives already holding finished jobs says nothing, and a
+ * cancelled job was the editor's own doing.
+ */
+export function jobOutcomeMessages(
+  previous: ReadonlyMap<string, JobState>,
+  jobs: readonly CapabilityPackJobWire[],
+): readonly string[] {
+  const messages: string[] = [];
+  for (const job of jobs) {
+    const before = previous.get(job.id);
+    if (before === undefined || !LIVE.has(before)) continue;
+    if (job.state === 'completed') messages.push(`${job.label} finished`);
+    if (job.state === 'failed') messages.push(`${job.label} failed`);
+  }
+  return messages;
+}
+
+/**
+ * Say, politely, when a job finishes or fails, wherever the editor is. Progress ticks change no
+ * state, so they are never spoken.
+ *
+ * @param jobs - The host's job list, as `useCapabilityPackJobs` follows it.
+ * @param announce - A live region's announce (`useLiveAnnouncement`).
+ */
+export function useJobOutcomeAnnouncements(
+  jobs: readonly CapabilityPackJobWire[],
+  announce: (message: string) => void,
+): void {
+  const previous = useRef<ReadonlyMap<string, JobState>>(new Map());
+  useEffect(() => {
+    const messages = jobOutcomeMessages(previous.current, jobs);
+    previous.current = new Map(jobs.map((job) => [job.id, job.state]));
+    if (messages.length > 0) announce(messages.join('. '));
+  }, [jobs, announce]);
+}
+
 export interface JobsPanelProps {
   readonly jobs: readonly CapabilityPackJobWire[];
   readonly onAction: (jobId: string, action: JobActionName) => void;
@@ -430,6 +475,12 @@ export interface JobsRailProps {
   readonly bridge?: Parameters<typeof useCapabilityPackJobs>[0];
   /** Switch the rail to the Inspector (the empty state's way to start a job). */
   readonly onOpenInspector?: () => void;
+  /**
+   * The job list and its actions when the editor already follows the host (it does, for the
+   * tab's count). Given both, the rail does not subscribe a second time.
+   */
+  readonly jobs?: readonly CapabilityPackJobWire[];
+  readonly onAction?: (jobId: string, action: JobActionName) => void;
 }
 
 /**
@@ -437,9 +488,21 @@ export interface JobsRailProps {
  * the open timeline, and "Show clip" that lands on the clip. A job whose clip was deleted keeps
  * its row (it may still be running); Show clip then leaves the selection alone.
  */
-export function JobsRail({ timeline, assets, onShowClip, bridge, onOpenInspector }: JobsRailProps): JSX.Element {
-  const [source] = useState(() => (bridge === undefined ? getBridge() : bridge));
-  const { jobs, act } = useCapabilityPackJobs(source);
+export function JobsRail({
+  timeline,
+  assets,
+  onShowClip,
+  bridge,
+  onOpenInspector,
+  jobs: liftedJobs,
+  onAction: liftedAction,
+}: JobsRailProps): JSX.Element {
+  const lifted = liftedJobs !== undefined && liftedAction !== undefined;
+  // A null bridge keeps the hook inert, so a lifted list means exactly one subscription.
+  const [source] = useState(() => (lifted ? null : bridge === undefined ? getBridge() : bridge));
+  const own = useCapabilityPackJobs(source);
+  const jobs = lifted ? liftedJobs : own.jobs;
+  const act = lifted ? liftedAction : own.act;
   const clipLabel = useCallback(
     (clipId: string) => jobClipLabel(timeline, assets, clipId),
     [timeline, assets],
