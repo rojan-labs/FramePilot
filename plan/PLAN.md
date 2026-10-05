@@ -11131,6 +11131,11 @@ stickers, CC BY 4.0 (EL10).
   (Recents spec). Live run with the installed pack (Fast): a split photo's second half matted
   in 2.3 s as one frame, and it exports cut out at both clip ends. Not exercised: the Mask tab
   inside running Electron.
+- [x] **JOBS-UX** Jobs tab: active/finished groups, inline cancel confirm, explanatory empty state
+  with Open Inspector, live-job count on the tab, finish/fail announcement (2026-10-05). Branch
+  `feat/jobs-panel-ux-2026-10-05`; renderer-only (no IPC or wire change). The count is the tab's
+  accessible description so its name stays "Jobs" (the masking e2e specs match it exactly). Not
+  visually verified in running Electron.
 - [x] **Found in EL6a — the release workflow has never completed a build.** electron-builder
   rejected the Linux executable name (`@framepilotdesktop`), macOS stopped at "not a file", Windows
   failed building editor-core. **Fixed in EL12 (2026-09-26):** scripts import built modules by
