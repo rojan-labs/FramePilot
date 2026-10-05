@@ -11,10 +11,9 @@ name: Mission nightly (real provider · desktop host)
 # So these jobs run on the self-hosted mission runner named by the repository variable
 # `MISSION_DESKTOP_RUNNER`, and are skipped entirely when it is unset — which is why
 # the PR lane keeps only the cheap JSON gate (`mission-gates` in ci.yml).
+# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
+# schedule. Run it from the Actions tab when needed.
 on:
-  schedule:
-    # 07:00 UTC — after the working day, so a red nightly is the first thing seen.
-    - cron: '0 7 * * *'
   workflow_dispatch:
     inputs:
       note:

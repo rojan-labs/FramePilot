@@ -1,7 +1,17 @@
 name: Dependency Review
 
+# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
+# schedule. Run it from the Actions tab when needed.
 on:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Base ref to compare against'
+        required: true
+        default: 'main'
+      head:
+        description: 'Head ref (branch or SHA) to review'
+        required: true
 
 permissions:
   contents: read
@@ -17,3 +27,5 @@ jobs:
       - uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
+          base-ref: ${{ inputs.base }}
+          head-ref: ${{ inputs.head }}
