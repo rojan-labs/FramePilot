@@ -12,8 +12,8 @@
  * left are the JOB's, with the step named beside them; from an older pack they are the current
  * step's and say so, and the only whole-job fact shown is how long it has been running.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@framepilot/ui';
 import type { CapabilityPackJobWire, FramePilotBridge } from '@framepilot/shared-types';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
@@ -88,7 +88,7 @@ export function jobOutcomeMessages(
  * Say, politely, when a job finishes or fails, wherever the editor is. Progress ticks change no
  * state, so they are never spoken.
  *
- * @param jobs - The host's job list, as `useCapabilityPackJobs` follows it.
+ * @param jobs - The host's job list, as a {@link PackJobsStore} holds it.
  * @param announce - A live region's announce (`useLiveAnnouncement`).
  */
 export function useJobOutcomeAnnouncements(
@@ -101,6 +101,118 @@ export function useJobOutcomeAnnouncements(
     previous.current = new Map(jobs.map((job) => [job.id, job.state]));
     if (messages.length > 0) announce(messages.join('. '));
   }, [jobs, announce]);
+}
+
+/** The slice of the desktop bridge the job store reads. */
+export type PackJobsBridge = Pick<
+  FramePilotBridge,
+  'capabilityPackJobs' | 'onCapabilityPackJobsChanged' | 'capabilityPackJobAction'
+>;
+
+/**
+ * The host's job list as an external store, so a component can select only what it shows.
+ *
+ * The host pushes the whole list on every progress tick (up to twice a second for hours of a
+ * background removal). Held in the editor's React state, that re-rendered the whole editor on
+ * every tick; read through `useSyncExternalStore` with a selector that returns a primitive (the
+ * live count), a tick that changes no state re-renders nothing.
+ */
+export interface PackJobsStore {
+  /** The current list: the same array until the host sends a new one. */
+  readonly getSnapshot: () => readonly CapabilityPackJobWire[];
+  /** Follow changes. The first listener starts following the host; the last to leave stops it. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Pause, resume or cancel one job on the host. */
+  readonly act: (jobId: string, action: JobActionName) => void;
+  /** Stop following the host now and drop every listener (a later subscribe starts again). */
+  readonly dispose: () => void;
+}
+
+const NO_JOBS: readonly CapabilityPackJobWire[] = [];
+
+/**
+ * A job store over the desktop bridge. Creating one does nothing: the host is asked for its list
+ * and followed only once something subscribes, so it is safe to create during render.
+ *
+ * @param bridge - The desktop bridge; `null` (the browser build) gives an inert, empty store.
+ * @returns The store; one host subscription however many components read it.
+ */
+export function createPackJobsStore(bridge: PackJobsBridge | null): PackJobsStore {
+  let jobs = NO_JOBS;
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | undefined;
+  const publish = (next: readonly CapabilityPackJobWire[]): void => {
+    jobs = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const start = (): void => {
+    if (bridge === null || stop !== undefined) return;
+    let following = true;
+    let pushed = false;
+    void bridge.capabilityPackJobs?.().then((initial) => {
+      // A push that landed first is newer than this answer.
+      if (following && !pushed) publish(initial);
+    });
+    const unsubscribe = bridge.onCapabilityPackJobsChanged?.((next) => {
+      pushed = true;
+      if (following) publish(next);
+    });
+    stop = () => {
+      following = false;
+      stop = undefined;
+      unsubscribe?.();
+    };
+  };
+  return {
+    getSnapshot: () => jobs,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      start();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) stop?.();
+      };
+    },
+    act: (jobId, action) => {
+      void bridge?.capabilityPackJobAction?.({ jobId, action });
+    },
+    dispose: () => {
+      listeners.clear();
+      stop?.();
+    },
+  };
+}
+
+/**
+ * Read one value from a job store; the component re-renders only when that value changes
+ * (`Object.is`), so select a primitive, or the list itself.
+ */
+export function usePackJobs<T>(store: PackJobsStore, select: (jobs: readonly CapabilityPackJobWire[]) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(store.getSnapshot()));
+}
+
+/** The whole list, for the components that draw or diff it. */
+export const selectAllJobs = (jobs: readonly CapabilityPackJobWire[]): readonly CapabilityPackJobWire[] => jobs;
+
+/** Whether any job is running right now (the tab's count turns to the accent). */
+export function anyJobRunning(jobs: readonly CapabilityPackJobWire[]): boolean {
+  return jobs.some((job) => job.state === 'running');
+}
+
+/**
+ * Says a job's finish or failure through `announce`. A leaf that renders nothing, so the editor
+ * itself never re-renders for the list it watches.
+ */
+export function JobOutcomeAnnouncer({
+  store,
+  announce,
+}: {
+  readonly store: PackJobsStore;
+  readonly announce: (message: string) => void;
+}): null {
+  const jobs = usePackJobs(store, selectAllJobs);
+  useJobOutcomeAnnouncements(jobs, announce);
+  return null;
 }
 
 export interface JobsPanelProps {
@@ -119,6 +231,21 @@ export function JobsPanel({ jobs, onAction, onShowClip, clipLabel, onOpenInspect
   const active = jobs.filter((job) => LIVE.has(job.state));
   const finished = jobs.filter((job) => !LIVE.has(job.state));
   const now = useNow(jobs.some((job) => job.state === 'running' && job.startedAt !== undefined));
+  // A row's buttons can vanish under the keyboard: Stop turns the job cancelled, a job finishes
+  // while its confirm is open, and either way the row moves to Finished (a new element). When
+  // the last thing focused in the panel is gone and focus fell to the page, the heading takes it.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const last = lastFocused.current;
+    if (last === null || last.isConnected) return;
+    lastFocused.current = null;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    headingRef.current?.focus();
+  });
+  const trackFocus = useCallback((event: FocusEvent<HTMLElement>) => {
+    lastFocused.current = event.target;
+  }, []);
   const rowProps = {
     now,
     onAction,
@@ -126,9 +253,11 @@ export function JobsPanel({ jobs, onAction, onShowClip, clipLabel, onOpenInspect
     ...(clipLabel === undefined ? {} : { clipLabel }),
   };
   return (
-    <section className="jobs-panel" aria-labelledby="jobs-panel-title">
+    <section className="jobs-panel" aria-labelledby="jobs-panel-title" onFocus={trackFocus}>
       <div className="panel-head">
-        <h2 id="jobs-panel-title">Jobs</h2>
+        <h2 id="jobs-panel-title" ref={headingRef} tabIndex={-1}>
+          Jobs
+        </h2>
         {active.length > 0 && <span className="panel-head-count">{active.length} active</span>}
       </div>
       {jobs.length === 0 ? (
@@ -428,32 +557,6 @@ export function formatEta(seconds: number): string {
   return rest === 0 ? `About ${hours} h left` : `About ${hours} h ${rest} min left`;
 }
 
-/** Live job list from the desktop host; empty (and inert) in the browser build. */
-export function useCapabilityPackJobs(
-  bridge: Pick<FramePilotBridge, 'capabilityPackJobs' | 'onCapabilityPackJobsChanged' | 'capabilityPackJobAction'> | null,
-): { readonly jobs: readonly CapabilityPackJobWire[]; readonly act: (jobId: string, action: JobActionName) => void } {
-  const [jobs, setJobs] = useState<readonly CapabilityPackJobWire[]>([]);
-  useEffect(() => {
-    if (bridge === null) return undefined;
-    let active = true;
-    void bridge.capabilityPackJobs?.().then((initial) => {
-      if (active) setJobs(initial);
-    });
-    const unsubscribe = bridge.onCapabilityPackJobsChanged?.((next) => setJobs(next));
-    return () => {
-      active = false;
-      unsubscribe?.();
-    };
-  }, [bridge]);
-  const act = useCallback(
-    (jobId: string, action: JobActionName) => {
-      void bridge?.capabilityPackJobAction?.({ jobId, action });
-    },
-    [bridge],
-  );
-  return { jobs, act };
-}
-
 /** The media file a clip plays, by name, for the jobs list ("interview.mov"). */
 export function jobClipLabel(timeline: Timeline, assets: readonly Asset[], clipId: string): string | undefined {
   for (const track of timeline.tracks) {
@@ -471,16 +574,15 @@ export interface JobsRailProps {
   readonly assets: readonly Asset[];
   /** Select the clip, move the playhead to it and show it in the Inspector. */
   readonly onShowClip: (clipId: string) => void;
-  /** Injected in tests; the desktop bridge otherwise. */
-  readonly bridge?: Parameters<typeof useCapabilityPackJobs>[0];
+  /** Injected in tests (used only without a `store`); the desktop bridge otherwise. */
+  readonly bridge?: PackJobsBridge | null;
   /** Switch the rail to the Inspector (the empty state's way to start a job). */
   readonly onOpenInspector?: () => void;
   /**
-   * The job list and its actions when the editor already follows the host (it does, for the
-   * tab's count). Given both, the rail does not subscribe a second time.
+   * The editor's job store (it follows the host for the tab's count). Given, the rail reads it and
+   * the host is followed once; without it the rail makes its own.
    */
-  readonly jobs?: readonly CapabilityPackJobWire[];
-  readonly onAction?: (jobId: string, action: JobActionName) => void;
+  readonly store?: PackJobsStore;
 }
 
 /**
@@ -488,21 +590,14 @@ export interface JobsRailProps {
  * the open timeline, and "Show clip" that lands on the clip. A job whose clip was deleted keeps
  * its row (it may still be running); Show clip then leaves the selection alone.
  */
-export function JobsRail({
-  timeline,
-  assets,
-  onShowClip,
-  bridge,
-  onOpenInspector,
-  jobs: liftedJobs,
-  onAction: liftedAction,
-}: JobsRailProps): JSX.Element {
-  const lifted = liftedJobs !== undefined && liftedAction !== undefined;
-  // A null bridge keeps the hook inert, so a lifted list means exactly one subscription.
-  const [source] = useState(() => (lifted ? null : bridge === undefined ? getBridge() : bridge));
-  const own = useCapabilityPackJobs(source);
-  const jobs = lifted ? liftedJobs : own.jobs;
-  const act = lifted ? liftedAction : own.act;
+export function JobsRail({ timeline, assets, onShowClip, bridge, onOpenInspector, store }: JobsRailProps): JSX.Element {
+  // Creating a store subscribes to nothing, so an unused one costs nothing.
+  const source = useMemo(
+    () => store ?? createPackJobsStore(bridge === undefined ? getBridge() : bridge),
+    [store, bridge],
+  );
+  const jobs = usePackJobs(source, selectAllJobs);
+  const act = source.act;
   const clipLabel = useCallback(
     (clipId: string) => jobClipLabel(timeline, assets, clipId),
     [timeline, assets],

@@ -84,10 +84,12 @@ import { useLiveAnnouncement } from '../editor/useLiveAnnouncement.js';
 import { Toasts, type ToastNotice } from './Toasts.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import {
+  anyJobRunning,
   countLiveJobs,
+  createPackJobsStore,
+  JobOutcomeAnnouncer,
   JobsRail,
-  useCapabilityPackJobs,
-  useJobOutcomeAnnouncements,
+  usePackJobs,
 } from './JobsPanel.js';
 import { FootageUnderstandingPanel } from './FootageUnderstandingPanel.js';
 import { TranscriptionPanel } from './TranscriptionPanel.js';
@@ -633,14 +635,15 @@ export function Editor({
   // on a lane the panel it came from cannot show, so each arrival is announced, politely — the
   // region is emptied before each message, so the same arrival twice is read twice.
   const [addedAnnouncement, announceAdded] = useLiveAnnouncement();
-  // Pack jobs (desktop only; a null bridge keeps this inert in the browser): followed here, not
-  // only while the Jobs tab is open, so the tab can count live jobs from any tab and a job that
-  // finishes or fails is said aloud wherever the editor is. The same polite region carries it.
-  const [packJobsBridge] = useState(() => getBridge());
-  const packJobs = useCapabilityPackJobs(packJobsBridge);
-  useJobOutcomeAnnouncements(packJobs.jobs, announceAdded);
-  const liveJobCount = countLiveJobs(packJobs.jobs);
-  const jobRunning = packJobs.jobs.some((job) => job.state === 'running');
+  // Pack jobs (desktop only; a null bridge gives an inert store in the browser): followed here,
+  // not only while the Jobs tab is open, so the tab can count live jobs from any tab and a job
+  // that finishes or fails is said aloud wherever the editor is (JobOutcomeAnnouncer, through
+  // the same polite region). The editor selects only a number and a boolean: the host pushes
+  // the list on every progress tick, and those must not re-render the editor.
+  const [packJobs] = useState(() => createPackJobsStore(getBridge()));
+  useEffect(() => () => packJobs.dispose(), [packJobs]);
+  const liveJobCount = usePackJobs(packJobs, countLiveJobs);
+  const jobRunning = usePackJobs(packJobs, anyJobRunning);
   // What an element placement reads once main has copied a sticker in: the editor as it is then.
   const liveElementTarget = useCallback((): StickerTarget => {
     const live = liveEditor.current.state;
@@ -1395,8 +1398,7 @@ export function Editor({
                   assets={editor.state.assets}
                   onShowClip={showJobClip}
                   onOpenInspector={openInspectorTab}
-                  jobs={packJobs.jobs}
-                  onAction={packJobs.act}
+                  store={packJobs}
                 />
               )}
             </div>
@@ -1527,6 +1529,7 @@ export function Editor({
           <p className="sr-only" role="status" aria-live="polite" data-live="added">
             {addedAnnouncement}
           </p>
+          <JobOutcomeAnnouncer store={packJobs} announce={announceAdded} />
           <HistoryPanel
             editor={editor}
             project={project}

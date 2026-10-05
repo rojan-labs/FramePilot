@@ -3,15 +3,37 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import type { CapabilityPackJobWire } from '@framepilot/shared-types';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
 import {
+  anyJobRunning,
   countLiveJobs,
+  createPackJobsStore,
   formatElapsed,
   formatEta,
   jobOutcomeMessages,
+  JobOutcomeAnnouncer,
   JobsPanel,
   JobsRail,
-  useCapabilityPackJobs,
+  type PackJobsStore,
   useJobOutcomeAnnouncements,
+  usePackJobs,
 } from './JobsPanel.js';
+
+/** A desktop bridge whose pushes the test drives. */
+function fakeBridge(initial: readonly CapabilityPackJobWire[] = []) {
+  let listener: ((jobs: readonly CapabilityPackJobWire[]) => void) | undefined;
+  const unsubscribe = vi.fn(() => {
+    listener = undefined;
+  });
+  return {
+    capabilityPackJobs: vi.fn(async () => initial),
+    onCapabilityPackJobsChanged: vi.fn((next: (jobs: readonly CapabilityPackJobWire[]) => void) => {
+      listener = next;
+      return unsubscribe;
+    }),
+    capabilityPackJobAction: vi.fn(async () => true),
+    unsubscribe,
+    push: (jobs: readonly CapabilityPackJobWire[]) => listener?.(jobs),
+  };
+}
 
 const job = (overrides: Partial<CapabilityPackJobWire> = {}): CapabilityPackJobWire => ({
   id: 'job-1',
@@ -209,6 +231,38 @@ describe('JobsPanel', () => {
     expect(screen.queryByRole('button', { name: 'Stop Remove background' })).toBeNull();
   });
 
+  it('after Stop, focus lands on the panel heading once the job is cancelled, not on the page', () => {
+    const onAction = vi.fn();
+    const { rerender } = render(<JobsPanel jobs={[job()]} onAction={onAction} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Remove background' }));
+    expect(onAction).toHaveBeenCalledWith('job-1', 'cancel');
+    rerender(<JobsPanel jobs={[job({ state: 'cancelled' })]} onAction={onAction} />);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Jobs' }));
+  });
+
+  it('a job that finishes under an open confirm does not drop focus to the page', () => {
+    const { rerender } = render(<JobsPanel jobs={[job()]} onAction={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep Remove background running' }));
+    rerender(<JobsPanel jobs={[job({ state: 'completed' })]} onAction={vi.fn()} />);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Jobs' }));
+  });
+
+  it('leaves focus alone when it is already somewhere else', () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    try {
+      const { rerender } = render(<JobsPanel jobs={[job()]} onAction={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+      outside.focus();
+      rerender(<JobsPanel jobs={[job({ state: 'completed' })]} onAction={vi.fn()} />);
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
   it('explains an empty tab: what lands here and where to start one', () => {
     render(<JobsPanel jobs={[]} onAction={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Jobs' })).toBeTruthy();
@@ -235,27 +289,88 @@ describe('JobsPanel', () => {
   });
 });
 
-describe('useCapabilityPackJobs', () => {
-  it('loads the list, follows pushes, sends actions, and unsubscribes', async () => {
-    let push: ((jobs: readonly CapabilityPackJobWire[]) => void) | undefined;
-    const unsubscribe = vi.fn();
-    const bridge = {
-      capabilityPackJobs: vi.fn(async () => [job()]),
-      onCapabilityPackJobsChanged: vi.fn((handler: (jobs: readonly CapabilityPackJobWire[]) => void) => {
-        push = handler;
-        return unsubscribe;
-      }),
-      capabilityPackJobAction: vi.fn(async () => true),
-    };
-    const { result, unmount } = renderHook(() => useCapabilityPackJobs(bridge));
-    await waitFor(() => expect(result.current.jobs).toHaveLength(1));
-    act(() => push?.([job({ state: 'completed' })]));
-    expect(result.current.jobs[0]?.state).toBe('completed');
-    result.current.act('job-1', 'cancel');
+describe('createPackJobsStore', () => {
+  it('follows the host only while something listens, once, and sends actions', async () => {
+    const bridge = fakeBridge([job()]);
+    const store = createPackJobsStore(bridge);
+    // Creating it asks nothing of the host.
+    expect(bridge.capabilityPackJobs).not.toHaveBeenCalled();
+    const first = vi.fn();
+    const second = vi.fn();
+    const stopFirst = store.subscribe(first);
+    const stopSecond = store.subscribe(second);
+    expect(bridge.onCapabilityPackJobsChanged).toHaveBeenCalledTimes(1);
+    expect(bridge.capabilityPackJobs).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
+    const pushed = [job({ state: 'completed' })];
+    bridge.push(pushed);
+    expect(store.getSnapshot()).toBe(pushed);
+    expect(first).toHaveBeenCalledTimes(2);
+    store.act('job-1', 'cancel');
     expect(bridge.capabilityPackJobAction).toHaveBeenCalledWith({ jobId: 'job-1', action: 'cancel' });
-    unmount();
-    expect(unsubscribe).toHaveBeenCalled();
-    expect(renderHook(() => useCapabilityPackJobs(null)).result.current.jobs).toEqual([]);
+    stopFirst();
+    expect(bridge.unsubscribe).not.toHaveBeenCalled();
+    stopSecond();
+    expect(bridge.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a push that lands before the first answer', async () => {
+    let answer: (jobs: readonly CapabilityPackJobWire[]) => void = () => undefined;
+    const bridge = { ...fakeBridge(), capabilityPackJobs: vi.fn(() => new Promise<readonly CapabilityPackJobWire[]>((resolve) => (answer = resolve))) };
+    const store = createPackJobsStore(bridge);
+    store.subscribe(() => undefined);
+    const pushed = [job({ state: 'paused' })];
+    bridge.push(pushed);
+    answer([job()]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.getSnapshot()).toBe(pushed);
+  });
+
+  it('stops on dispose', () => {
+    const bridge = fakeBridge();
+    const store = createPackJobsStore(bridge);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.dispose();
+    expect(bridge.unsubscribe).toHaveBeenCalledTimes(1);
+    bridge.push([job()]);
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toEqual([]);
+  });
+
+  it('is inert and empty without a bridge (the browser build)', () => {
+    const store = createPackJobsStore(null);
+    const listener = vi.fn();
+    store.subscribe(listener)();
+    store.act('job-1', 'pause');
+    expect(store.getSnapshot()).toEqual([]);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('usePackJobs', () => {
+  function CountProbe({ store, onRender }: { readonly store: PackJobsStore; readonly onRender: () => void }): JSX.Element {
+    onRender();
+    const count = usePackJobs(store, countLiveJobs);
+    const running = usePackJobs(store, anyJobRunning);
+    return <span data-testid="probe">{`${count} ${running}`}</span>;
+  }
+
+  it('does not re-render a count reader on a progress-only push', () => {
+    const bridge = fakeBridge();
+    const store = createPackJobsStore(bridge);
+    const onRender = vi.fn();
+    render(<CountProbe store={store} onRender={onRender} />);
+    act(() => bridge.push([job({ progress: { phase: 'segment', completed: 1, total: 10 } })]));
+    expect(screen.getByTestId('probe').textContent).toBe('1 true');
+    const renders = onRender.mock.calls.length;
+    act(() => bridge.push([job({ progress: { phase: 'segment', completed: 2, total: 10 } })]));
+    act(() => bridge.push([job({ progress: { phase: 'segment', completed: 3, total: 10, etaSeconds: 40 } })]));
+    expect(onRender).toHaveBeenCalledTimes(renders);
+    act(() => bridge.push([job({ state: 'paused' })]));
+    expect(screen.getByTestId('probe').textContent).toBe('1 false');
+    expect(onRender).toHaveBeenCalledTimes(renders + 1);
   });
 });
 
@@ -294,6 +409,19 @@ describe('job outcome announcements', () => {
     ).toEqual(['Remove background finished', 'Second clip failed']);
   });
 
+  it('the announcer leaf speaks once on running to completed and renders nothing', () => {
+    const bridge = fakeBridge();
+    const store = createPackJobsStore(bridge);
+    const announce = vi.fn();
+    const { container } = render(<JobOutcomeAnnouncer store={store} announce={announce} />);
+    act(() => bridge.push([job()]));
+    act(() => bridge.push([job({ progress: { phase: 'segment', completed: 5, total: 10 } })]));
+    act(() => bridge.push([job({ state: 'failed' })]));
+    act(() => bridge.push([job({ state: 'failed' })]));
+    expect(announce.mock.calls).toEqual([['Remove background failed']]);
+    expect(container.innerHTML).toBe('');
+  });
+
   it('speaks once on running to completed, never on progress ticks or the first list', () => {
     const announce = vi.fn();
     const { rerender } = renderHook(({ jobs }) => useJobOutcomeAnnouncements(jobs, announce), {
@@ -312,20 +440,16 @@ describe('JobsRail', () => {
   const timeline = { tracks: [] } as unknown as Timeline;
   const assets: readonly Asset[] = [];
 
-  it('uses the list it is given and does not subscribe again', () => {
-    const bridge = {
-      capabilityPackJobs: vi.fn(async () => []),
-      onCapabilityPackJobsChanged: vi.fn(() => () => undefined),
-      capabilityPackJobAction: vi.fn(async () => true),
-    };
-    const onAction = vi.fn();
-    render(
-      <JobsRail timeline={timeline} assets={assets} onShowClip={vi.fn()} bridge={bridge} jobs={[job({ state: 'paused' })]} onAction={onAction} />,
-    );
-    expect(bridge.capabilityPackJobs).not.toHaveBeenCalled();
-    expect(bridge.onCapabilityPackJobsChanged).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Resume Remove background' }));
-    expect(onAction).toHaveBeenCalledWith('job-1', 'resume');
+  it('reads the store it is given and never touches its own bridge', async () => {
+    const unused = fakeBridge();
+    const shared = fakeBridge([job({ state: 'paused' })]);
+    const store = createPackJobsStore(shared);
+    render(<JobsRail timeline={timeline} assets={assets} onShowClip={vi.fn()} bridge={unused} store={store} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume Remove background' }));
+    expect(shared.capabilityPackJobAction).toHaveBeenCalledWith({ jobId: 'job-1', action: 'resume' });
+    expect(shared.onCapabilityPackJobsChanged).toHaveBeenCalledTimes(1);
+    expect(unused.capabilityPackJobs).not.toHaveBeenCalled();
+    expect(unused.onCapabilityPackJobsChanged).not.toHaveBeenCalled();
   });
 
   it('subscribes itself when no list is given', async () => {
