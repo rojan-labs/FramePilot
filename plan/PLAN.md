@@ -13,6 +13,26 @@ then deterministic **render + validation**, then the **AI layer** on top, then
 **professional compositing**, then **full agent mode**. The AI layer is only
 powerful if the editing engine is structured, testable, and deterministic.
 
+**Linked media (2026-10-06, maintainer: "importing lots of big files takes a very very long
+time … make it like Premiere, handling all the references … what if the video moves?").**
+Scope gate: user outcome = a bin full of camera files in seconds, and an edit that survives the
+footage moving. Gap = every import copies the whole file into the project before its card appears,
+and a moved file has no recovery path. Slice = import LINKS the original (a symlink in the
+project's media folder, Final Cut's "leave files in place"), a moved file reads as offline, and a
+relink repoints it (siblings in the same folder follow). Reuses the media folder, the sandbox, the
+derived-media keys and the bin; no schema change. Deferred: the background proxy queue (PB10.1),
+parallel import, bookmarks that follow a move on the same disk. ADR 0201, branch
+`feat/link-media-in-place-2026-10-06`.
+- [x] **LM1** A proxy killed by its timeout no longer leaves a truncated file that is reused forever.
+- [~] **LM2** Read-only media resolver (TS + engine) admits a symlinked media file inside the
+  projects folder; every write keeps the strict sandbox.
+- [ ] **LM3** Bin import links the original (copies from SD cards / disk images, copies when the OS
+  refuses a link); copies stream in the main process instead of 16 MB renderer chunks.
+- [ ] **LM4** Offline detection on open/focus; bin badge + banner; export refuses with the names.
+- [ ] **LM5** Relink: pick the file, duration must match, siblings in the same folder relink too;
+  preview reloads without a restart.
+- [ ] **LM6** ADR, guide, CHANGELOG; live run on real media in the desktop app.
+
 **Status snapshot (2026-09-24, EDIT QUALITY + VISUAL UNDERSTANDING — the 2026-09-19…23 desktop
 runs on `project_test_new_project`):** the maintainer: "the end edit is not looking like edited by
 a video editor … detailing is very bad … visual understanding, knowing what is there on the screen,
