@@ -53,7 +53,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveWithin } from './safety.js';
+import { resolveMediaWithin, resolveWithin } from './safety.js';
 import { servableOverMcp } from './tools.js';
 
 /** The bundled skills an MCP client can act on; see `EditorSession#context`. */
@@ -442,9 +442,12 @@ export class EditorSession {
     for (const op of operations) {
       for (const mediaPath of operationMediaPaths(op)) {
         try {
-          resolveWithin(this.projectsRoot, mediaPath);
+          // The media resolver: a clip the desktop bin linked in place (ADR 0201) is a symlink
+          // inside the root, and restoring or relinking to it must not read as an escape. A
+          // link that leads anywhere but a media file is still refused.
+          resolveMediaWithin(this.projectsRoot, mediaPath);
         } catch (cause) {
-          // resolveWithin only throws PathTraversalError, so any failure here is a
+          // resolveMediaWithin only throws PathTraversalError, so any failure here is a
           // containment violation — surface it as a typed, agent-readable error.
           throw new SessionError(
             'unsafe_path',
