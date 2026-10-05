@@ -107,7 +107,18 @@ describe('Editor Jobs tab (BR6.12)', () => {
     expect(document.activeElement).toBe(tab);
     // A native button activates on Enter/Space with a click event.
     fireEvent.click(tab);
-    expect(await screen.findByText('No background jobs.')).toBeTruthy();
+    expect(await screen.findByText('Nothing running')).toBeTruthy();
+  });
+
+  it('the empty Jobs tab opens the Inspector, where a job starts', async () => {
+    installBridge([]);
+    render(<Editor project={demoProject} />);
+    const tabs = screen.getByRole('tablist', { name: 'rail tabs' });
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Jobs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Inspector' }));
+    expect(within(tabs).getByRole('tab', { name: 'Inspector' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 
   it('Show clip selects the clip, moves the playhead to it and opens the Inspector', async () => {

@@ -199,9 +199,23 @@ describe('JobsPanel', () => {
     expect(screen.queryByRole('button', { name: 'Stop Remove background' })).toBeNull();
   });
 
-  it('shows an empty state', () => {
+  it('explains an empty tab: what lands here and where to start one', () => {
     render(<JobsPanel jobs={[]} onAction={vi.fn()} />);
-    expect(screen.getByText('No background jobs.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Jobs' })).toBeTruthy();
+    expect(screen.getByText('Nothing running')).toBeTruthy();
+    expect(screen.getByText('Background removal runs here while you keep editing.')).toBeTruthy();
+    expect(screen.getByText('Start one from a clip’s Inspector → Mask.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open Inspector' })).toBeNull();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('offers Open Inspector from the empty state only when it can switch the rail', () => {
+    const onOpenInspector = vi.fn();
+    const { rerender } = render(<JobsPanel jobs={[]} onAction={vi.fn()} onOpenInspector={onOpenInspector} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Inspector' }));
+    expect(onOpenInspector).toHaveBeenCalledTimes(1);
+    rerender(<JobsPanel jobs={[job()]} onAction={vi.fn()} onOpenInspector={onOpenInspector} />);
+    expect(screen.queryByRole('button', { name: 'Open Inspector' })).toBeNull();
   });
 
   it('formats ETAs in plain words', () => {

@@ -452,6 +452,7 @@ export function Editor({
     setMonitorTab('source');
   }, []);
   const [rightTab, setRightTab] = useViewPreference<RightTab>('rightTab', 'ai', coerceRightTab);
+  const openInspectorTab = useCallback(() => setRightTab('inspector'), [setRightTab]);
   const showJobClip = useCallback(
     (clipId: string) => {
       const clip = editor.state.timeline.tracks
@@ -1349,6 +1350,7 @@ export function Editor({
                   timeline={editor.state.timeline}
                   assets={editor.state.assets}
                   onShowClip={showJobClip}
+                  onOpenInspector={openInspectorTab}
                 />
               )}
             </div>

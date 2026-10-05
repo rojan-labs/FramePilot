@@ -18,6 +18,7 @@ import { Button } from '@framepilot/ui';
 import type { CapabilityPackJobWire, FramePilotBridge } from '@framepilot/shared-types';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
 import { getBridge } from '../editor/bridge.js';
+import { ICON_SIZE, ListChecks } from './icons.js';
 
 const STATE_LABEL: Readonly<Record<CapabilityPackJobWire['state'], string>> = {
   queued: 'Waiting',
@@ -64,9 +65,11 @@ export interface JobsPanelProps {
   readonly onShowClip?: (clipId: string) => void;
   /** A readable name for a clip (its media file); the raw id is shown without it. */
   readonly clipLabel?: (clipId: string) => string | undefined;
+  /** Switch the rail to the Inspector, where jobs start; the empty state's button is hidden without it. */
+  readonly onOpenInspector?: () => void;
 }
 
-export function JobsPanel({ jobs, onAction, onShowClip, clipLabel }: JobsPanelProps): JSX.Element {
+export function JobsPanel({ jobs, onAction, onShowClip, clipLabel, onOpenInspector }: JobsPanelProps): JSX.Element {
   // Live jobs first: they are what the editor can still act on. Host order within each group.
   const active = jobs.filter((job) => LIVE.has(job.state));
   const finished = jobs.filter((job) => !LIVE.has(job.state));
@@ -84,7 +87,7 @@ export function JobsPanel({ jobs, onAction, onShowClip, clipLabel }: JobsPanelPr
         {active.length > 0 && <span className="panel-head-count">{active.length} active</span>}
       </div>
       {jobs.length === 0 ? (
-        <p className="panel-empty">No background jobs.</p>
+        <JobsEmpty {...(onOpenInspector === undefined ? {} : { onOpenInspector })} />
       ) : (
         <>
           <JobGroup title="Active" jobs={active} rowProps={rowProps} />
@@ -95,7 +98,30 @@ export function JobsPanel({ jobs, onAction, onShowClip, clipLabel }: JobsPanelPr
   );
 }
 
-type JobRowProps = { readonly job: CapabilityPackJobWire; readonly now: number } & Omit<JobsPanelProps, 'jobs'>;
+/**
+ * What the tab is for, and where a job comes from. Only background removal is scheduled as a pack
+ * job today (mask tracking does not go through the host's job scheduler), so the copy names that one.
+ */
+function JobsEmpty({ onOpenInspector }: { readonly onOpenInspector?: () => void }): JSX.Element {
+  return (
+    <div className="jobs-empty">
+      <ListChecks className="jobs-empty-icon" size={ICON_SIZE.lg} aria-hidden="true" />
+      <p className="jobs-empty-title">Nothing running</p>
+      <p className="jobs-empty-text">Background removal runs here while you keep editing.</p>
+      <p className="jobs-empty-hint">Start one from a clip&rsquo;s Inspector → Mask.</p>
+      {onOpenInspector !== undefined && (
+        <Button variant="ghost" size="sm" onClick={onOpenInspector}>
+          Open Inspector
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type JobRowProps = { readonly job: CapabilityPackJobWire; readonly now: number } & Omit<
+  JobsPanelProps,
+  'jobs' | 'onOpenInspector'
+>;
 
 /** One titled list of jobs; nothing at all when the group is empty. */
 function JobGroup({
@@ -402,6 +428,8 @@ export interface JobsRailProps {
   readonly onShowClip: (clipId: string) => void;
   /** Injected in tests; the desktop bridge otherwise. */
   readonly bridge?: Parameters<typeof useCapabilityPackJobs>[0];
+  /** Switch the rail to the Inspector (the empty state's way to start a job). */
+  readonly onOpenInspector?: () => void;
 }
 
 /**
@@ -409,7 +437,7 @@ export interface JobsRailProps {
  * the open timeline, and "Show clip" that lands on the clip. A job whose clip was deleted keeps
  * its row (it may still be running); Show clip then leaves the selection alone.
  */
-export function JobsRail({ timeline, assets, onShowClip, bridge }: JobsRailProps): JSX.Element {
+export function JobsRail({ timeline, assets, onShowClip, bridge, onOpenInspector }: JobsRailProps): JSX.Element {
   const [source] = useState(() => (bridge === undefined ? getBridge() : bridge));
   const { jobs, act } = useCapabilityPackJobs(source);
   const clipLabel = useCallback(
@@ -422,5 +450,13 @@ export function JobsRail({ timeline, assets, onShowClip, bridge }: JobsRailProps
     },
     [timeline, onShowClip],
   );
-  return <JobsPanel jobs={jobs} onAction={act} onShowClip={showClip} clipLabel={clipLabel} />;
+  return (
+    <JobsPanel
+      jobs={jobs}
+      onAction={act}
+      onShowClip={showClip}
+      clipLabel={clipLabel}
+      {...(onOpenInspector === undefined ? {} : { onOpenInspector })}
+    />
+  );
 }

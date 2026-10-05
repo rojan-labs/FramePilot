@@ -16645,6 +16645,38 @@ button.stock-present:hover {
 .jobs-panel > .panel-head {
   margin-bottom: 0;
 }
+/* Empty: under the heading, not centred in the rail's empty height, so the explanation
+   is where the eye already is. */
+.jobs-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+}
+.jobs-empty-icon {
+  margin-bottom: var(--space-1);
+  color: var(--text-tertiary);
+}
+.jobs-empty-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+.jobs-empty-text,
+.jobs-empty-hint {
+  max-width: 34ch;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.jobs-empty-text {
+  color: var(--text-secondary);
+}
+.jobs-empty-hint {
+  color: var(--text-tertiary);
+}
 .jobs-group {
   display: grid;
   gap: var(--space-2);
