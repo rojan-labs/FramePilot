@@ -18,7 +18,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { Asset } from '@framepilot/timeline-schema';
-import { mediaSrc } from './media.js';
+import { mediaSrc, useMediaRevision } from './media.js';
 import { LruCache } from './lruCache.js';
 import { ThumbnailCapturePool } from './thumbnailCapturePool.js';
 
@@ -81,6 +81,9 @@ function initialState(asset: Asset | undefined, enginePath: string | undefined):
 
 export function useAssetThumbnail(asset: Asset | undefined): ThumbnailState {
   const enginePath = asset?.media?.thumbnailPaths?.[0];
+  // A file back from offline gets a new media URL (ADR 0201); a picture's thumbnail IS that
+  // URL, so it must be recomputed or the card keeps showing the failed load.
+  const mediaRevision = useMediaRevision();
   const [state, setState] = useState<ThumbnailState>(() => initialState(asset, enginePath));
 
   useEffect(() => {
@@ -113,7 +116,7 @@ export function useAssetThumbnail(asset: Asset | undefined): ThumbnailState {
       cancelled = true;
       request.release();
     };
-  }, [asset, asset?.kind, asset?.path, enginePath]);
+  }, [asset, asset?.kind, asset?.path, enginePath, mediaRevision]);
 
   return state;
 }
@@ -139,6 +142,11 @@ function captureVideoFrame(src: string, signal: AbortSignal): Promise<string> {
     const video = document.createElement('video');
     video.muted = true;
     video.preload = 'metadata';
+    // `fp-media://` is cross-origin to the renderer. Without a CORS request the frame taints
+    // the canvas and `toDataURL` throws; the protocol handler answers CORS for the editor's
+    // own origin. Since import shows a card before the engine's thumbnails exist (ADR 0201),
+    // this capture is what every new card shows first.
+    video.crossOrigin = 'anonymous';
     let settled = false;
 
     const cleanup = (): void => {
@@ -194,7 +202,13 @@ function captureVideoFrame(src: string, signal: AbortSignal): Promise<string> {
         return;
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      succeed(canvas.toDataURL('image/jpeg', 0.7));
+      try {
+        succeed(canvas.toDataURL('image/jpeg', 0.7));
+      } catch (error) {
+        // A tainted canvas (a source served without CORS) must fail the capture, not throw
+        // out of an event handler and leave its promise pending forever.
+        fail(error instanceof Error ? error : new Error('thumbnail capture failed'));
+      }
     };
     video.onerror = () => fail(new Error('thumbnail capture failed'));
     video.src = src;

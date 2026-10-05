@@ -56,6 +56,9 @@ function capture(crop: CandidateCrop, signal: AbortSignal): Promise<string> {
     const video = document.createElement('video');
     video.muted = true;
     video.preload = 'auto';
+    // `fp-media://` is cross-origin to the renderer: without a CORS request the crop taints
+    // the canvas and `toDataURL` throws.
+    video.crossOrigin = 'anonymous';
     const finish = (outcome: () => void): void => {
       signal.removeEventListener('abort', abort);
       video.onloadedmetadata = null;
@@ -97,7 +100,13 @@ function capture(crop: CandidateCrop, signal: AbortSignal): Promise<string> {
         canvas.width,
         canvas.height,
       );
-      finish(() => resolve(canvas.toDataURL('image/jpeg', 0.8)));
+      finish(() => {
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error('Thumbnail capture failed.'));
+        }
+      });
     };
     video.src = mediaSrc(crop.path);
   });
