@@ -15,6 +15,7 @@ from framepilot_engine.media.derive import (
     extract_frame,
     generate_proxy,
     generate_thumbnails,
+    proxy_decode_args,
     thumbnail_timestamps,
     wrap_audio_in_video,
 )
@@ -299,3 +300,24 @@ def test_wrap_audio_in_video_maps_black_picture_and_the_audio(tmp_path: Path) ->
 def test_wrap_audio_in_video_rejects_missing_source(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         wrap_audio_in_video(tmp_path / "missing.m4a", tmp_path / "carrier.mp4")
+
+
+def test_proxy_decodes_in_hardware_on_macos_only(tmp_path: Path) -> None:
+    """VideoToolbox decode halves a 4K HEVC proxy's cost and leaves its bytes unchanged."""
+    assert proxy_decode_args("darwin") == ["-hwaccel", "videotoolbox"]
+    assert proxy_decode_args("linux") == []
+    assert proxy_decode_args("win32") == []
+
+    source = tmp_path / "in.mp4"
+    source.write_bytes(b"\x00")
+    captured: dict[str, Sequence[str]] = {}
+
+    def runner(argv: Sequence[str]) -> str:
+        captured["argv"] = argv
+        return ""
+
+    generate_proxy(source, tmp_path / "proxy.mp4", runner=runner)
+    argv = list(captured["argv"])
+    decode = proxy_decode_args()
+    assert argv[2 : 2 + len(decode)] == decode
+    assert argv[2 + len(decode)] == "-i"

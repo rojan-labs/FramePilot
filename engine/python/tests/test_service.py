@@ -89,9 +89,7 @@ def test_failing_health_probe_still_logs_at_info(caplog: pytest.LogCaptureFixtur
     app = create_app()
     # Replace the real route rather than adding a second one: FastAPI matches the
     # FIRST route registered for a path, so an added /health would never run.
-    app.router.routes = [
-        r for r in app.router.routes if getattr(r, "path", None) != "/health"
-    ]
+    app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/health"]
 
     @app.get("/health")
     def _unhealthy() -> Response:
@@ -2177,3 +2175,34 @@ def test_inline_project_never_resolves_media_against_the_process_cwd(
     resp = client.post("/detect-beats", json={"project": INLINE_PROJECT_FIXTURE})
     assert resp.status_code == 503, resp.text
     assert "projects_root is not configured" in resp.json()["detail"]
+
+
+def test_asset_media_proxy_timeout_scales_with_long_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 30-minute source gets a proxy, with a budget sized to it (ADR 0201, PB10.1).
+
+    The bin derives behind the card now, so the old 15-minute cap and the fixed 300 s
+    budget only meant long 4K footage never had a proxy at all.
+    """
+    import framepilot_engine.service as service_module
+
+    _fake_media_module(monkeypatch, has_video=True, duration=1800.0)
+    budgets: list[float | None] = []
+
+    def _fake_proxy(source: Path, output: Path, *, timeout: float | None = None) -> Path:
+        budgets.append(timeout)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"mp4")
+        return output
+
+    monkeypatch.setattr(service_module, "generate_proxy", _fake_proxy)
+    client, src = _sandboxed_client_with_source(tmp_path, "feature.mp4")
+
+    resp = client.post(
+        "/asset-media", json={"input_path": str(src), "thumbnails": 0, "proxy": True}
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["proxyPath"] is not None
+    assert budgets == [1800.0]

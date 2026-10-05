@@ -247,3 +247,32 @@ export function probeMediaFile(file: File): Promise<ImportedMedia> {
     element.src = path;
   });
 }
+
+/**
+ * Engine derivations run at most this many at once. Matches the sidecar's own
+ * `/asset-media` gate (`asset_media_concurrency`, 2): asking for more only queues there,
+ * and the picture of every card would wait behind the slowest transcode.
+ */
+export const DERIVE_CONCURRENCY = 2;
+
+/**
+ * A FIFO limiter: `run(task)` starts `task` once fewer than `limit` are in flight.
+ * A task that rejects still frees its slot.
+ */
+export function createTaskLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const release = (): void => {
+    active -= 1;
+    waiting.shift()?.();
+  };
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      release();
+    }
+  };
+}

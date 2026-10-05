@@ -26,7 +26,8 @@ import type { UseEditor } from '../editor/useEditor.js';
 import type { EditMode } from '../editor/useEditMode.js';
 import {
   buildAsset,
-  assetIdFor,
+  createTaskLimiter,
+  DERIVE_CONCURRENCY,
   deriveEngineMedia,
   placeImportedMedia,
   probeMediaFile,
@@ -1076,6 +1077,29 @@ export function MediaBin({
    * placing them directly into `folderId` (the folder they were dropped on).
    * Shared by the file picker and OS drag-and-drop.
    */
+  /**
+   * Derive engine media for an asset already in the bin and attach it when it lands, at most
+   * {@link DERIVE_CONCURRENCY} at once. The asset id goes with the request so the sidecar
+   * records the import in the project brain under the same id (plan B0.4). Best-effort: when
+   * the engine is down (or in the browser) the card keeps its skeleton waveform and the
+   * preview plays the original.
+   */
+  const deriveLimiterRef = useRef(createTaskLimiter(DERIVE_CONCURRENCY));
+  const [preparing, setPreparing] = useState(0);
+  const deriveInBackground = useCallback(
+    (asset: Asset): void => {
+      setPreparing((count) => count + 1);
+      void deriveLimiterRef
+        .current(() => deriveEngineMedia(asset.path, { projectId: project.id, assetId: asset.id }))
+        .then((media) => {
+          if (media !== undefined) editor.setDerivedMedia(asset.id, asset.path, media);
+        })
+        .catch(() => undefined)
+        .finally(() => setPreparing((count) => count - 1));
+    },
+    [editor, project.id],
+  );
+
   const importFiles = useCallback(
     async (files: readonly File[], folderId: string | null = null) => {
       if (files.length === 0) return;
@@ -1104,14 +1128,13 @@ export function MediaBin({
           // asset id is computed up front so the sidecar can record the import
           // in the project brain under the same id (plan B0.4).
           const existingIds = [...assets.map((a) => a.id), ...importedIds];
-          const assetId = assetIdFor(media.fileName, existingIds);
-          const engineMedia = await deriveEngineMedia(media.path, {
-            projectId: project.id,
-            assetId,
-          });
-          const asset = buildAsset(media, existingIds, engineMedia);
+          // The card goes in now; the engine's waveform, thumbnails and proxy follow
+          // (ADR 0201). A proxy is minutes of transcode for long 4K footage, and the card
+          // used to wait for it — that wait, file after file, was most of an import.
+          const asset = buildAsset(media, existingIds);
           editor.applyPatch(addAssetPatch(folderId ? { ...asset, folderId } : asset));
           importedIds.push(asset.id);
+          deriveInBackground(asset);
         } catch (error) {
           setStatus(error instanceof Error ? error.message : String(error));
         } finally {
@@ -1145,6 +1168,7 @@ export function MediaBin({
     [
       assets,
       editor,
+      deriveInBackground,
       project.id,
       project.transcript,
       settings.transcribeOnImport,
@@ -1970,6 +1994,12 @@ export function MediaBin({
         )}
       </div>
 
+      {preparing > 0 && (
+        <p className="panel-status" role="status" aria-label="preparing previews">
+          Preparing previews for {preparing} file{preparing === 1 ? '' : 's'}… You can edit
+          meanwhile.
+        </p>
+      )}
       {status && (
         <p className="panel-status" role="status" aria-label="import status">
           {status}

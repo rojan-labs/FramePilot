@@ -70,6 +70,7 @@ function fakeEditor(
     toggleMarker: vi.fn(),
     setPlaying: vi.fn(),
     registerAssets: vi.fn(),
+    setDerivedMedia: vi.fn(),
     replaceAuthoritativeProject: vi.fn(),
     canUndo: false,
     canRedo: false,

@@ -277,6 +277,7 @@ from framepilot_engine.masking.subject_layout import (
 )
 from framepilot_engine.media.derive import (
     PROXY_ENCODE_VERSION,
+    PROXY_TIMEOUT_PER_SOURCE_SECOND,
     generate_proxy,
     generate_thumbnails,
     wrap_audio_in_video,
@@ -2938,10 +2939,10 @@ def create_app(
         compositor plan, P-1) so bumping the encode settings in
         :func:`generate_proxy` lands every source at a fresh, unwritten path
         instead of silently reusing a stale transcode under the old settings.
-        Sources longer than ``settings.proxy_max_duration_seconds`` are
-        skipped — a synchronous import must stay bounded; long-form footage
-        gets proxies from a background queue (plan Phase 15 follow-up). Any
-        failure degrades to ``None`` — the preview then plays the original.
+        Sources longer than ``settings.proxy_max_duration_seconds`` (4 h) are
+        skipped. The desktop bin asks for this AFTER the card is in (ADR 0201), so
+        a long transcode delays only the proxy, never the import. Any failure
+        degrades to ``None`` — the preview then plays the original.
         """
         root = settings.projects_root
         if root is None:
@@ -2954,7 +2955,7 @@ def create_app(
             return None
         if duration > settings.proxy_max_duration_seconds:
             _log.warning(
-                "Source %r is %.0fs (> %ss cap); skipping synchronous proxy derivation.",
+                "Source %r is %.0fs (> %ss cap); skipping proxy derivation.",
                 str(input_path),
                 duration,
                 settings.proxy_max_duration_seconds,
@@ -2976,7 +2977,12 @@ def create_app(
         if output.exists():
             return rel_output  # idempotent reuse — same source, same proxy
         try:
-            generate_proxy(input_path, output, timeout=float(settings.proxy_timeout_seconds))
+            # Scaled with the source: a fixed 300 s killed every long 4K transcode half way.
+            timeout = max(
+                float(settings.proxy_timeout_seconds),
+                duration * PROXY_TIMEOUT_PER_SOURCE_SECOND,
+            )
+            generate_proxy(input_path, output, timeout=timeout)
         except (FFmpegError, OSError) as exc:
             _log.warning("Proxy derivation failed for %r; continuing: %s", rel_source, exc)
             return None

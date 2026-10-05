@@ -5,6 +5,7 @@ import {
   MEDIA_IMPORT_CHUNK_BYTES,
   assetIdFor,
   buildAsset,
+  createTaskLimiter,
   deriveEngineMedia,
   kindOf,
   materializeImportedMedia,
@@ -291,5 +292,34 @@ describe('placeImportedMedia (ADR 0201)', () => {
     await placeImportedMedia(probed, file, 'p1');
 
     expect(importMediaChunk).toHaveBeenCalled();
+  });
+});
+
+describe('createTaskLimiter', () => {
+  it('runs at most `limit` tasks at once, in order, and frees a slot when one fails', async () => {
+    const run = createTaskLimiter(2);
+    const started: string[] = [];
+    const releases = new Map<string, (ok: boolean) => void>();
+    const task = (name: string) => () =>
+      new Promise<string>((resolve, reject) => {
+        started.push(name);
+        releases.set(name, (ok) => (ok ? resolve(name) : reject(new Error(name))));
+      });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const a = run(task('a'));
+    const b = run(task('b'));
+    const c = run(task('c'));
+    await settle();
+    expect(started).toEqual(['a', 'b']);
+
+    releases.get('a')!(false);
+    await expect(a).rejects.toThrow('a');
+    await settle();
+    expect(started).toEqual(['a', 'b', 'c']);
+
+    releases.get('b')!(true);
+    releases.get('c')!(true);
+    await expect(Promise.all([b, c])).resolves.toEqual(['b', 'c']);
   });
 });
