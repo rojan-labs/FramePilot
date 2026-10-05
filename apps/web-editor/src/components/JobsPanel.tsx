@@ -12,8 +12,8 @@
  * left are the JOB's, with the step named beside them; from an older pack they are the current
  * step's and say so, and the only whole-job fact shown is how long it has been running.
  */
-import { useCallback, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@framepilot/ui';
 import type { CapabilityPackJobWire, FramePilotBridge } from '@framepilot/shared-types';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
@@ -67,89 +67,206 @@ export interface JobsPanelProps {
 }
 
 export function JobsPanel({ jobs, onAction, onShowClip, clipLabel }: JobsPanelProps): JSX.Element {
-  const live = jobs.filter((job) => LIVE.has(job.state)).length;
+  // Live jobs first: they are what the editor can still act on. Host order within each group.
+  const active = jobs.filter((job) => LIVE.has(job.state));
+  const finished = jobs.filter((job) => !LIVE.has(job.state));
   const now = useNow(jobs.some((job) => job.state === 'running' && job.startedAt !== undefined));
+  const rowProps = {
+    now,
+    onAction,
+    ...(onShowClip === undefined ? {} : { onShowClip }),
+    ...(clipLabel === undefined ? {} : { clipLabel }),
+  };
   return (
     <section className="jobs-panel" aria-labelledby="jobs-panel-title">
       <div className="panel-head">
         <h2 id="jobs-panel-title">Jobs</h2>
-        {live > 0 && <span className="panel-head-count">{live} active</span>}
+        {active.length > 0 && <span className="panel-head-count">{active.length} active</span>}
       </div>
       {jobs.length === 0 ? (
         <p className="panel-empty">No background jobs.</p>
       ) : (
-        <ul className="jobs-list">
-          {jobs.map((job) => (
-            <JobRow
-              key={job.id}
-              job={job}
-              now={now}
-              onAction={onAction}
-              {...(onShowClip === undefined ? {} : { onShowClip })}
-              {...(clipLabel === undefined ? {} : { clipLabel })}
-            />
-          ))}
-        </ul>
+        <>
+          <JobGroup title="Active" jobs={active} rowProps={rowProps} />
+          <JobGroup title="Finished" jobs={finished} rowProps={rowProps} />
+        </>
       )}
     </section>
   );
 }
 
-function JobRow({
-  job,
-  now,
-  onAction,
-  onShowClip,
-  clipLabel,
-}: { readonly job: CapabilityPackJobWire; readonly now: number } & Omit<JobsPanelProps, 'jobs'>): JSX.Element {
+type JobRowProps = { readonly job: CapabilityPackJobWire; readonly now: number } & Omit<JobsPanelProps, 'jobs'>;
+
+/** One titled list of jobs; nothing at all when the group is empty. */
+function JobGroup({
+  title,
+  jobs,
+  rowProps,
+}: {
+  readonly title: string;
+  readonly jobs: readonly CapabilityPackJobWire[];
+  readonly rowProps: Omit<JobRowProps, 'job'>;
+}): JSX.Element | null {
+  const titleId = useId();
+  if (jobs.length === 0) return null;
+  return (
+    <div className="jobs-group">
+      <h3 className="jobs-group-title" id={titleId}>
+        {title}
+      </h3>
+      <ul className="jobs-list" aria-labelledby={titleId}>
+        {jobs.map((job) => (
+          <JobRow key={job.id} job={job} {...rowProps} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function JobRow({ job, now, onAction, onShowClip, clipLabel }: JobRowProps): JSX.Element {
   const isLive = LIVE.has(job.state);
   const running = job.state === 'running';
   const pausing = running && job.pausePending === true;
   const elapsed = running && job.startedAt !== undefined ? formatElapsed((now - job.startedAt) / 1_000) : undefined;
+  const clipName = job.clipId === undefined ? undefined : (clipLabel?.(job.clipId) ?? `Clip ${job.clipId}`);
+  // Cancel deletes the job's staging folder (everything it has computed), so it asks first;
+  // Pause keeps the finished parts and stays one click.
+  const [confirming, setConfirming] = useState(false);
+  // A job that stops being live (finished, failed, cancelled elsewhere) drops its confirm.
+  const showConfirm = confirming && isLive;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const returnFocusToCancel = useRef(false);
+  useEffect(() => {
+    const actions = actionsRef.current;
+    if (actions === null) return;
+    if (showConfirm) {
+      actions.querySelector<HTMLButtonElement>('[data-job-keep]')?.focus();
+      return;
+    }
+    if (!returnFocusToCancel.current) return;
+    returnFocusToCancel.current = false;
+    actions.querySelector<HTMLButtonElement>('[data-job-cancel]')?.focus();
+  }, [showConfirm]);
+  const closeConfirm = useCallback(() => {
+    returnFocusToCancel.current = true;
+    setConfirming(false);
+  }, []);
+  const onConfirmKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Escape') return;
+      // The editor's own Escape (clear selection) must not fire under an open confirm.
+      event.stopPropagation();
+      closeConfirm();
+    },
+    [closeConfirm],
+  );
   return (
     <li className="jobs-row" data-state={job.state} aria-label={`${job.label}: ${STATE_LABEL[job.state]}`}>
       <div className="jobs-row-head">
-        <span className="jobs-row-name">{job.label}</span>
-        {job.clipId !== undefined && (
-          <span className="jobs-row-clip">{clipLabel?.(job.clipId) ?? `Clip ${job.clipId}`}</span>
+        <span className="jobs-row-name" title={job.label}>
+          {job.label}
+        </span>
+        {clipName !== undefined && (
+          <span className="jobs-row-clip" title={clipName}>
+            {clipName}
+          </span>
         )}
       </div>
       <div className="jobs-row-status">
+        <span className="jobs-status-dot" aria-hidden="true" />
         <span>{pausing ? 'Pausing after this step' : STATE_LABEL[job.state]}</span>
         {elapsed !== undefined && <span> · {elapsed}</span>}
         {job.resumed && <span className="jobs-row-resumed"> · Resumed after restart</span>}
       </div>
       {isLive && job.progress !== undefined && <JobStep label={job.label} progress={job.progress} running={running} />}
-      {job.state === 'failed' && job.error !== undefined && <p className="panel-hint">{job.error}</p>}
-      <div className="jobs-row-actions">
-        {(running || job.state === 'queued' || job.state === 'preempted') && (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={pausing}
-            onClick={() => onAction(job.id, 'pause')}
-            aria-label={`Pause ${job.label}`}
-          >
-            {pausing ? 'Pausing…' : 'Pause'}
-          </Button>
-        )}
-        {job.state === 'paused' && (
-          <Button variant="ghost" size="sm" onClick={() => onAction(job.id, 'resume')} aria-label={`Resume ${job.label}`}>
-            Resume
-          </Button>
-        )}
-        {isLive && (
-          <Button variant="ghost" size="sm" onClick={() => onAction(job.id, 'cancel')} aria-label={`Cancel ${job.label}`}>
-            Cancel
-          </Button>
-        )}
-        {job.clipId !== undefined && onShowClip !== undefined && (
-          <Button variant="ghost" size="sm" onClick={() => onShowClip(job.clipId!)} aria-label={`Show clip for ${job.label}`}>
-            Show clip
-          </Button>
+      {job.state === 'failed' && job.error !== undefined && <p className="panel-hint jobs-row-error">{job.error}</p>}
+      <div className="jobs-row-actions" ref={actionsRef}>
+        {showConfirm ? (
+          <CancelConfirm
+            job={job}
+            onStop={() => {
+              closeConfirm();
+              onAction(job.id, 'cancel');
+            }}
+            onKeep={closeConfirm}
+            onKeyDown={onConfirmKeyDown}
+          />
+        ) : (
+          <>
+            {(running || job.state === 'queued' || job.state === 'preempted') && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={pausing}
+                onClick={() => onAction(job.id, 'pause')}
+                aria-label={`Pause ${job.label}`}
+              >
+                {pausing ? 'Pausing…' : 'Pause'}
+              </Button>
+            )}
+            {job.state === 'paused' && (
+              <Button variant="ghost" size="sm" onClick={() => onAction(job.id, 'resume')} aria-label={`Resume ${job.label}`}>
+                Resume
+              </Button>
+            )}
+            {isLive && (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-job-cancel=""
+                onClick={() => setConfirming(true)}
+                aria-label={`Cancel ${job.label}`}
+              >
+                Cancel
+              </Button>
+            )}
+            {job.clipId !== undefined && onShowClip !== undefined && (
+              <Button variant="ghost" size="sm" onClick={() => onShowClip(job.clipId!)} aria-label={`Show clip for ${job.label}`}>
+                Show clip
+              </Button>
+            )}
+          </>
         )}
       </div>
     </li>
+  );
+}
+
+/** The inline "are you sure" that replaces a row's actions while Cancel waits for an answer. */
+function CancelConfirm({
+  job,
+  onStop,
+  onKeep,
+  onKeyDown,
+}: {
+  readonly job: CapabilityPackJobWire;
+  readonly onStop: () => void;
+  readonly onKeep: () => void;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}): JSX.Element {
+  const promptId = useId();
+  // "Keep running" is only true of a running job; a paused or waiting one is kept as it is.
+  const keepRunning = job.state === 'running';
+  return (
+    <div className="jobs-confirm" role="group" aria-labelledby={promptId} onKeyDown={onKeyDown}>
+      <p className="jobs-confirm-text" id={promptId}>
+        Cancel this job? Its progress is lost.
+      </p>
+      <div className="jobs-confirm-actions">
+        <Button variant="danger" size="sm" onClick={onStop} aria-label={`Stop ${job.label}`}>
+          Stop job
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          data-job-keep=""
+          onClick={onKeep}
+          aria-label={keepRunning ? `Keep ${job.label} running` : `Keep ${job.label}`}
+        >
+          {keepRunning ? 'Keep running' : 'Keep job'}
+        </Button>
+      </div>
+    </div>
   );
 }
 

@@ -16633,9 +16633,35 @@ button.stock-present:hover {
 }
 
 /* ---- Jobs panel (background removal and other pack jobs, BR4.9) ------------ */
+/* The rail body is unpadded (the AI sidebar and Inspector draw their own gutter), so the
+   panel takes its own. */
+.jobs-panel {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-3);
+}
+.jobs-panel > .panel-head {
+  margin-bottom: 0;
+}
+.jobs-group {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.jobs-group-title {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
 .jobs-list {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -16643,9 +16669,18 @@ button.stock-present:hover {
 .jobs-row {
   display: grid;
   gap: var(--space-1);
+  min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+}
+/* Finished work is quiet: no frame competing with the jobs still running. */
+.jobs-row[data-state='completed'],
+.jobs-row[data-state='cancelled'] {
+  border-color: var(--border-subtle);
+}
+.jobs-row[data-state='failed'] {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
 }
 .jobs-row-head {
   display: flex;
@@ -16653,9 +16688,25 @@ button.stock-present:hover {
   align-items: baseline;
   min-width: 0;
 }
+/* The job's name keeps its width until it would crowd the clip out; the clip's file name
+   takes the rest. Both ellipsize, and both carry the full text in a title. */
 .jobs-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 65%;
+  overflow: hidden;
   font-weight: 600;
   color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs-row[data-state='completed'] .jobs-row-name,
+.jobs-row[data-state='cancelled'] .jobs-row-name {
+  color: var(--muted);
+}
+.jobs-row-clip {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .jobs-row-clip,
 .jobs-row-status {
@@ -16664,6 +16715,35 @@ button.stock-present:hover {
   font-size: 0.8rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.jobs-status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+.jobs-row[data-state='running'] .jobs-status-dot {
+  background: var(--accent);
+}
+.jobs-row[data-state='completed'] .jobs-status-dot {
+  background: var(--success);
+}
+.jobs-row[data-state='failed'] .jobs-status-dot {
+  background: var(--danger);
+}
+.jobs-row[data-state='cancelled'] .jobs-status-dot {
+  background: var(--text-tertiary);
+}
+.jobs-row[data-state='failed'] .jobs-row-status {
+  color: var(--danger);
+}
+/* The reason a job failed is the one thing on the row worth reading in full. */
+.jobs-row-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .jobs-row-resumed {
   color: var(--text-tertiary);
@@ -16730,6 +16810,28 @@ button.stock-present:hover {
   }
 }
 .jobs-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
+/* Cancel's inline confirm takes the whole actions row: the question, then Stop and Keep. */
+.jobs-confirm {
+  display: grid;
+  flex: 1 1 100%;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--danger-subtle);
+}
+.jobs-confirm-text {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+.jobs-confirm-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);

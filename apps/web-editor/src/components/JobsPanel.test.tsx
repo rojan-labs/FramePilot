@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { CapabilityPackJobWire } from '@framepilot/shared-types';
 import { formatElapsed, formatEta, JobsPanel, useCapabilityPackJobs } from './JobsPanel.js';
 
@@ -79,8 +79,9 @@ describe('JobsPanel', () => {
     const onShowClip = vi.fn();
     render(<JobsPanel jobs={[job()]} onAction={onAction} onShowClip={onShowClip} />);
     fireEvent.click(screen.getByRole('button', { name: 'Pause Remove background' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show clip for Remove background' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Remove background' }));
     expect(onAction.mock.calls).toEqual([
       ['job-1', 'pause'],
       ['job-1', 'cancel'],
@@ -111,6 +112,91 @@ describe('JobsPanel', () => {
     expect(screen.queryByRole('button', { name: /Show clip/ })).toBeNull();
     expect(screen.queryAllByRole('progressbar')).toHaveLength(2);
     expect(screen.getByText('2 active')).toBeTruthy();
+  });
+
+  it('lists live jobs above finished ones, each group in host order', () => {
+    render(
+      <JobsPanel
+        jobs={[
+          job({ id: 'f', label: 'Failed job', state: 'failed', error: 'Out of memory.' }),
+          job({ id: 'r', label: 'Running job' }),
+          job({ id: 'd', label: 'Done job', state: 'completed' }),
+          job({ id: 'q', label: 'Queued job', state: 'queued' }),
+        ]}
+        onAction={vi.fn()}
+      />,
+    );
+    const active = screen.getByRole('list', { name: 'Active' });
+    const finished = screen.getByRole('list', { name: 'Finished' });
+    expect(within(active).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Running job: Running',
+      'Queued job: Waiting',
+    ]);
+    expect(within(finished).getAllByRole('listitem').map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Failed job: Failed',
+      'Done job: Done',
+    ]);
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(headings).toEqual(['Active', 'Finished']);
+    // A failed job's reason stays whole and readable.
+    expect(screen.getByText('Out of memory.').className).toContain('jobs-row-error');
+  });
+
+  it('hides a group with nothing in it', () => {
+    render(<JobsPanel jobs={[job({ state: 'completed' })]} onAction={vi.fn()} />);
+    expect(screen.queryByRole('list', { name: 'Active' })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Finished' })).toBeTruthy();
+  });
+
+  it('keeps a long job name and clip name reachable when they are cut short', () => {
+    const label = 'Remove background from the whole interview, every take';
+    render(<JobsPanel jobs={[job({ label })]} onAction={vi.fn()} clipLabel={() => 'a-very-long-camera-file-name-A001_C002.mov'} />);
+    expect(screen.getByText(label).getAttribute('title')).toBe(label);
+    expect(screen.getByText('a-very-long-camera-file-name-A001_C002.mov').getAttribute('title')).toBe(
+      'a-very-long-camera-file-name-A001_C002.mov',
+    );
+  });
+
+  it('asks before cancelling: Keep is focused, Escape backs out to Cancel, Stop cancels once', () => {
+    const onAction = vi.fn();
+    render(<JobsPanel jobs={[job()]} onAction={onAction} />);
+    const cancel = screen.getByRole('button', { name: 'Cancel Remove background' });
+    fireEvent.click(cancel);
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByText('Cancel this job? Its progress is lost.')).toBeTruthy();
+    // The row's other actions give way to the question.
+    expect(screen.queryByRole('button', { name: 'Pause Remove background' })).toBeNull();
+    const keep = screen.getByRole('button', { name: 'Keep Remove background running' });
+    expect(document.activeElement).toBe(keep);
+    fireEvent.keyDown(keep, { key: 'Escape' });
+    expect(screen.queryByText('Cancel this job? Its progress is lost.')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    expect(onAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep Remove background running' }));
+    expect(onAction).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Pause Remove background' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Remove background' }));
+    expect(onAction.mock.calls).toEqual([['job-1', 'cancel']]);
+  });
+
+  it('says Keep job, not Keep running, for a paused job', () => {
+    render(<JobsPanel jobs={[job({ state: 'paused' })]} onAction={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    expect(screen.getByRole('button', { name: 'Keep Remove background' }).textContent).toBe('Keep job');
+    expect(screen.queryByText('Keep running')).toBeNull();
+  });
+
+  it('drops an open cancel confirm when the job stops being live', () => {
+    const { rerender } = render(<JobsPanel jobs={[job()]} onAction={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Remove background' }));
+    expect(screen.getByText('Cancel this job? Its progress is lost.')).toBeTruthy();
+    rerender(<JobsPanel jobs={[job({ state: 'completed' })]} onAction={vi.fn()} />);
+    expect(screen.queryByText('Cancel this job? Its progress is lost.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop Remove background' })).toBeNull();
   });
 
   it('shows an empty state', () => {
