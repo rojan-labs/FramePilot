@@ -16655,6 +16655,9 @@ button.stock-present:hover {
    panel takes its own. */
 .jobs-panel {
   display: grid;
+  /* minmax(0, 1fr) on every grid in the panel: a grid item's default min-width is its
+     content, so one long nowrap name would otherwise widen the rail past its edge. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   align-content: start;
   min-width: 0;
@@ -16697,6 +16700,7 @@ button.stock-present:hover {
 }
 .jobs-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
 }
@@ -16710,6 +16714,7 @@ button.stock-present:hover {
 }
 .jobs-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
   margin: 0;
@@ -16718,6 +16723,7 @@ button.stock-present:hover {
 }
 .jobs-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   min-width: 0;
   padding: var(--space-3);
@@ -16800,6 +16806,7 @@ button.stock-present:hover {
 }
 .jobs-step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   margin-top: var(--space-1);
 }
@@ -16812,6 +16819,8 @@ button.stock-present:hover {
   font-size: 0.8rem;
 }
 .jobs-step-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
   text-overflow: ellipsis;
@@ -16868,6 +16877,7 @@ button.stock-present:hover {
 /* Cancel's inline confirm takes the whole actions row: the question, then Stop and Keep. */
 .jobs-confirm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 100%;
   gap: var(--space-2);
   min-width: 0;
