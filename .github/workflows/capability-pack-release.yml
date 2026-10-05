@@ -30,9 +30,10 @@
 #   CAPABILITY_PACK_MIN_APP_VERSION    minimum app version for tag-triggered runs
 name: Capability Pack — Release
 
+# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
+# schedule. Run it from the Actions tab when needed.
+# For a release, pick the tag under "Use workflow from" so GITHUB_REF is the tag.
 on:
-  push:
-    tags: ['capability-pack/*/v*']
   workflow_dispatch:
     inputs:
       packs:

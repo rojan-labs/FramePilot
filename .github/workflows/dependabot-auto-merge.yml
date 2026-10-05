@@ -1,6 +1,9 @@
 name: Dependabot auto-merge
 
-on: pull_request_target
+# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
+# schedule. Run it from the Actions tab when needed.
+on:
+  workflow_dispatch:
 
 permissions:
   contents: write

@@ -18,15 +18,9 @@
 #      re-downloads them.
 name: Capability Pack — Visual Embed
 
+# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
+# schedule. Run it from the Actions tab when needed.
 on:
-  pull_request:
-    paths:
-      - 'workers/visual-embed/**'
-      - '.github/workflows/capability-pack-visual-embed.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'workers/visual-embed/**'
   workflow_dispatch:
 
 permissions:

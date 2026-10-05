@@ -15,10 +15,9 @@ name: Smart Mask — matte eval (BR7.4)
 # writes reports/smart-mask/<date>-linux-x64-ci-<label>.json plus a contact sheet and uploads
 # them; they are committed by hand. linux-x64 CPU numbers are evidence of the pipeline's
 # accuracy, not the release gate (06 names darwin-arm64 and win32-x64; MO-9, MO-13).
+# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
+# schedule. Run it from the Actions tab when needed.
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/smart-mask-eval.yml'
   workflow_dispatch:
     inputs:
       label:
