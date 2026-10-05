@@ -12,12 +12,20 @@ import { registerRelinkIpc } from './matte-relink-ipc.js';
 
 const TIMING = constantRateTiming(30);
 
-async function setup(options: { chosen?: string | undefined; licensed?: boolean } = {}) {
+async function setup(options: { chosen?: string | undefined; licensed?: boolean; linked?: boolean } = {}) {
   const projectDir = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-'));
   const projectPath = path.join(projectDir, 'edit.fp.json');
   const original = path.join(projectDir, 'take1.mov');
   const replacement = path.join(projectDir, 'take2.mov');
-  await writeFile(original, 'take one');
+  if (options.linked === true) {
+    // A clip the bin linked in place (ADR 0201): the asset's path is a symlink to footage
+    // that lives outside the project.
+    const card = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-card-'));
+    await writeFile(path.join(card, 'take1.mov'), 'take one');
+    await symlink(path.join(card, 'take1.mov'), original);
+  } else {
+    await writeFile(original, 'take one');
+  }
   await writeFile(replacement, 'take two, different pictures');
   const sources = new Map<string, FakeSourceMedia>([
     [original, { timing: TIMING }],
@@ -100,6 +108,13 @@ async function setup(options: { chosen?: string | undefined; licensed?: boolean 
 }
 
 describe('relink and matte re-check IPC', () => {
+  it('runs background removal on a clip linked in place and re-checks it clean (ADR 0201)', async () => {
+    // `setup` throws unless the matte job completed on the linked clip.
+    const h = await setup({ linked: true });
+    h.placeOnAsset();
+    expect(await h.call(IpcChannels.matteRecheckMedia, { assetIds: ['asset-1'] })).toEqual({ ok: true, issues: [] });
+  });
+
   it('chooses a file in main and reports mattes on different footage as STALE', async () => {
     const h = await setup();
     expect(await h.call(IpcChannels.projectChooseRelinkFile, 'asset-1')).toEqual({ ok: true, assetId: 'asset-1', path: h.replacement });
