@@ -108,8 +108,11 @@ describe('CapabilityPackWarmWorker (BR6.11)', () => {
   it('refuses a capability with a write handle and media outside the root, before spawning', async () => {
     const { root, media } = await sandbox();
     const outside = await sandbox();
+    // A link to a media file is a clip linked in place (ADR 0201); one to anything else escapes.
+    const secret = path.join(outside.root, 'id_rsa');
+    await writeFile(secret, 'secret');
     const escape = path.join(root, 'escape.mp4');
-    await symlink(outside.media, escape);
+    await symlink(secret, escape);
     const spawned = { count: 0 };
     const warm = session('success', spawned);
     const matte = {

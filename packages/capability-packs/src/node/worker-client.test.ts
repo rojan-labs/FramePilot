@@ -208,10 +208,14 @@ describe('runCapabilityPackWorker', () => {
       }),
     ).rejects.toMatchObject({ code: 'media_escape' });
 
+    // A link inside the root is admitted only when it leads to MEDIA (ADR 0201); one
+    // planted to reach anything else is still an escape.
+    const externalSecret = path.join(outside, 'id_rsa');
+    await writeFile(externalSecret, 'secret');
     const links = path.join(root, 'links');
     await mkdir(links);
     const escapedLink = path.join(links, 'shot.mp4');
-    await symlink(externalMedia, escapedLink);
+    await symlink(externalSecret, escapedLink);
     await expect(
       runCapabilityPackWorker({
         entrypoint: '/signed/worker',
@@ -221,6 +225,24 @@ describe('runCapabilityPackWorker', () => {
       }),
     ).rejects.toMatchObject({ code: 'media_escape' });
     expect(launched).toBe(false);
+  });
+
+  it('reads a clip the bin linked in place (ADR 0201)', async () => {
+    const { root } = await sandbox();
+    const outside = await mkdtemp(path.join(tmpdir(), 'framepilot-worker-footage-'));
+    const original = path.join(outside, 'A001.mp4');
+    await writeFile(original, 'footage');
+    const linked = path.join(root, 'A001.mp4');
+    await symlink(original, linked);
+
+    await expect(
+      runCapabilityPackWorker({
+        entrypoint: '/signed/worker',
+        mediaRoot: root,
+        request: request(linked),
+        launch: launcher('success'),
+      }),
+    ).resolves.toBeDefined();
   });
 
   it('sandbox-checks EVERY capability that is not on the media-free list', async () => {

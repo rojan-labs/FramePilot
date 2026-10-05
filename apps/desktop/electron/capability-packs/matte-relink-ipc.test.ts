@@ -172,3 +172,45 @@ describe('relink and matte re-check IPC', () => {
     await expect((await setup({ licensed: false })).call(IpcChannels.projectChooseRelinkFile, 'asset-1')).rejects.toThrow(/license/);
   });
 });
+
+describe('projectChooseRelinkFile placement (ADR 0201)', () => {
+  async function choose(placeChosenFile: (projectId: string, file: string) => Promise<string>) {
+    const dir = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-place-'));
+    const chosen = path.join(dir, 'take2.mov');
+    await writeFile(chosen, 'take two');
+    const project = { id: 'p1', assets: [{ id: 'asset-1', path: 'media/p1/take1.mov', kind: 'video' }] } as unknown as Project;
+    const handlers = new Map<string, (event: MatteIpcEvent, ...args: unknown[]) => unknown>();
+    registerRelinkIpc({
+      ipcMain: { handle: (channel, listener) => void handlers.set(channel, listener), on: () => undefined },
+      requireLicense: () => undefined,
+      activeProjectPath: async () => path.join(dir, 'edit.fp.json'),
+      readProject: async () => project,
+      chooseFile: async () => chosen,
+      placeChosenFile,
+      inspector: async () => fakeMatteInspector(new Map()),
+    });
+    const event = { sender: { isDestroyed: () => false, send: () => undefined } } as unknown as MatteIpcEvent;
+    return { chosen, result: await handlers.get(IpcChannels.projectChooseRelinkFile)!(event, 'asset-1') };
+  }
+
+  it('points the asset at the file as placed in the media folder, not at the original', async () => {
+    const place = vi.fn(async () => '/projects/media/p1/take2.mov');
+
+    const { chosen, result } = await choose(place);
+
+    expect(place).toHaveBeenCalledWith('p1', chosen);
+    expect(result).toEqual({ ok: true, assetId: 'asset-1', path: '/projects/media/p1/take2.mov' });
+  });
+
+  it('reports a file that cannot be placed', async () => {
+    const { result } = await choose(async () => {
+      throw new Error('"take2.mov" is not a video, audio or image file FramePilot can link.');
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'not_a_file',
+      error: '"take2.mov" is not a video, audio or image file FramePilot can link.',
+    });
+  });
+});

@@ -5,7 +5,16 @@
  * and raw requests remain accepted through `importMediaFile` for bridge compatibility.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  lstat,
+  mkdir,
+  readdir,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 import {
   createLogger,
@@ -190,7 +199,10 @@ export const nodeMediaImportIO: MediaImportIO = {
   },
   exists: async (file) => {
     try {
-      await stat(file);
+      // `lstat`, not `stat`: a clip linked in place whose original moved is a DANGLING link
+      // (ADR 0201). `stat` calls it absent, and an import would then take its name and
+      // overwrite the link, silently turning an offline clip into a different file.
+      await lstat(file);
       return true;
     } catch {
       return false;
@@ -309,6 +321,35 @@ async function claimName(dir: string, safeName: string, io: MediaImportIO): Prom
   return pickFreeName(dir, safeName, io, reservedFinalPaths, (claimed) =>
     reservedFinalPaths.add(claimed),
   );
+}
+
+/**
+ * Claim a free name in a project's media folder for a file another importer places there
+ * (the in-place link, ADR 0201). Shares {@link reservedFinalPaths} with the chunked copy, so a
+ * link and a copy of two different `clip.mp4`s can never land on one name.
+ *
+ * @returns The project-relative path and its absolute twin. The caller MUST pass the absolute
+ *   path to {@link releaseMediaPath} once the file exists (or the attempt is abandoned).
+ */
+export async function claimMediaPath(
+  projectsRoot: string,
+  projectId: string,
+  fileName: string,
+  io: MediaImportIO = nodeMediaImportIO,
+): Promise<{ relativePath: string; absolutePath: string }> {
+  const relativeDir = mediaRelativeDir(projectId);
+  const absoluteDir = resolveWithin(projectsRoot, relativeDir);
+  await io.mkdirp(absoluteDir);
+  const name = await claimName(absoluteDir, safeFileName(fileName), io);
+  return {
+    relativePath: path.posix.join(relativeDir, name),
+    absolutePath: path.join(absoluteDir, name),
+  };
+}
+
+/** Release a {@link claimMediaPath} reservation; the name is then judged by disk alone. */
+export function releaseMediaPath(absolutePath: string): void {
+  reservedFinalPaths.delete(absolutePath);
 }
 
 /**

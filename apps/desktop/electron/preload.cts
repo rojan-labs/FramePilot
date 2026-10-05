@@ -31,6 +31,12 @@ import type {
   StockQuotaSnapshot,
   ImportAssetRequest,
   ImportAssetResult,
+  MediaLinkRequest,
+  MediaLinkResult,
+  MediaRelinkRequest,
+  MediaRelinkResult,
+  MediaStatusRequest,
+  MediaStatusResult,
   TranscriptionRequest,
   TranscriptionResult,
   ConversationRecord,
@@ -109,7 +115,7 @@ import type {
 } from '@framepilot/shared-types';
 import type { IpcRendererEvent } from 'electron';
 
-const { contextBridge, ipcRenderer } = electron;
+const { contextBridge, ipcRenderer, webUtils } = electron;
 
 // Sandboxed CJS cannot import the ESM channel registry at runtime. The parity test pins this
 // literal exactly to ipc/contract.ts.
@@ -137,6 +143,9 @@ const Channels = {
   mediaImport: 'framepilot:media:import',
   mediaImportChunk: 'framepilot:media:import-chunk',
   mediaImportAsset: 'framepilot:media:import-asset',
+  mediaLink: 'framepilot:media:link',
+  mediaStatus: 'framepilot:media:status',
+  mediaRelink: 'framepilot:media:relink',
   referencesAnalyze: 'framepilot:references:analyze',
   previewTextRaster: 'framepilot:preview:text-raster',
   transcribe: 'framepilot:ai:transcribe',
@@ -438,6 +447,15 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(Channels.mediaImportChunk, req) as Promise<MediaImportChunkResult>,
   importAsset: (req: ImportAssetRequest) =>
     ipcRenderer.invoke(Channels.mediaImportAsset, req) as Promise<ImportAssetResult>,
+  // The renderer cannot see a picked file's path since Electron 32 (`File.path` is gone);
+  // main re-validates whatever this returns before linking it (ADR 0201).
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
+  linkMedia: (req: MediaLinkRequest) =>
+    ipcRenderer.invoke(Channels.mediaLink, req) as Promise<MediaLinkResult>,
+  mediaStatus: (req: MediaStatusRequest) =>
+    ipcRenderer.invoke(Channels.mediaStatus, req) as Promise<MediaStatusResult>,
+  relinkMedia: (req: MediaRelinkRequest) =>
+    ipcRenderer.invoke(Channels.mediaRelink, req) as Promise<MediaRelinkResult>,
   previewTextRaster: (req: PreviewTextRasterRequest) =>
     ipcRenderer.invoke(Channels.previewTextRaster, req) as Promise<PreviewTextRasterResult>,
   analyzeReference: (req: AnalyzeReferenceRequest) =>
