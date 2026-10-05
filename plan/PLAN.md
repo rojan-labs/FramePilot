@@ -24,14 +24,24 @@ derived-media keys and the bin; no schema change. Deferred: the background proxy
 parallel import, bookmarks that follow a move on the same disk. ADR 0201, branch
 `feat/link-media-in-place-2026-10-06`.
 - [x] **LM1** A proxy killed by its timeout no longer leaves a truncated file that is reused forever.
-- [~] **LM2** Read-only media resolver (TS + engine) admits a symlinked media file inside the
-  projects folder; every write keeps the strict sandbox.
-- [ ] **LM3** Bin import links the original (copies from SD cards / disk images, copies when the OS
-  refuses a link); copies stream in the main process instead of 16 MB renderer chunks.
-- [ ] **LM4** Offline detection on open/focus; bin badge + banner; export refuses with the names.
-- [ ] **LM5** Relink: pick the file, duration must match, siblings in the same folder relink too;
-  preview reloads without a restart.
-- [ ] **LM6** ADR, guide, CHANGELOG; live run on real media in the desktop app.
+- [x] **LM2** Read-only media resolver (TS + engine) admits a symlinked media file inside the
+  projects folder; every write keeps the strict sandbox (a render targeting the link fails and
+  leaves the original untouched — `test_linked_media_routes.py`).
+- [x] **LM3** Bin import links the original (copies from SD cards / disk images, copies when the OS
+  refuses a link); copies stream in main with a clone instead of 16 MB renderer chunks.
+- [x] **LM4** Offline detection on open/focus; bin badge + banner; export refuses with the names.
+- [x] **LM5** Relink: pick the file, duration must match, siblings in the same folder relink too;
+  preview reloads without a restart (media revision in the `fp-media://` query).
+- [x] **LM6** ADR 0201, `docs/guides/linked-media.md`, CHANGELOG. Live run in the real desktop app
+  (isolated profile + projects root, Playwright `_electron`): 3 camera clips + a 1 GB file
+  imported as links (0 bytes copied; the 10 s clips' cards in 3.9 s, the 1 GB file's in 43 s, all
+  of it its still-synchronous proxy); moving the shoot folder showed 3 offline badges + the banner
+  while the monitor kept playing the proxy; export named the clip and stayed disabled; a 6:55 file
+  was refused for a 10 s clip; one relink brought all 3 back (one from a sub-folder); re-import
+  reused the link.
+- [ ] **LM7** Follow-ups: background proxy queue (PB10.1) so the 1 GB card lands with the link,
+  not after its transcode; parallel import; "Collect files into project"; macOS bookmarks so a
+  same-disk move needs no relink.
 
 **Status snapshot (2026-09-24, EDIT QUALITY + VISUAL UNDERSTANDING — the 2026-09-19…23 desktop
 runs on `project_test_new_project`):** the maintainer: "the end edit is not looking like edited by
