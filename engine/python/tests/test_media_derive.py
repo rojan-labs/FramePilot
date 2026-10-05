@@ -59,6 +59,43 @@ def test_generate_proxy_builds_scale_argv(tmp_path: Path) -> None:
     assert "scale=-2:480,fps=30" in captured["argv"]
 
 
+def test_generate_proxy_timeout_leaves_no_file_at_the_proxy_path(tmp_path: Path) -> None:
+    """A transcode killed mid-write must not leave a truncated proxy behind.
+
+    ``derive_proxy_path`` reuses any file already at the proxy path, so a partial
+    file there would be served as the clip's preview on every later import.
+    """
+    source = tmp_path / "in.mp4"
+    source.write_bytes(b"\x00")
+    output = tmp_path / "proxy.mp4"
+
+    def runner(argv: Sequence[str]) -> str:
+        Path(argv[-1]).write_bytes(b"truncated")
+        raise FFmpegError("Timed out after 300s")
+
+    with pytest.raises(FFmpegError):
+        generate_proxy(source, output, runner=runner)
+    assert not output.exists()
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_generate_proxy_renames_the_finished_transcode_into_place(tmp_path: Path) -> None:
+    source = tmp_path / "in.mp4"
+    source.write_bytes(b"\x00")
+    output = tmp_path / "proxy.mp4"
+    written: list[str] = []
+
+    def runner(argv: Sequence[str]) -> str:
+        written.append(argv[-1])
+        Path(argv[-1]).write_bytes(b"proxy")
+        return ""
+
+    generate_proxy(source, output, runner=runner)
+    assert written[0] != str(output)
+    assert output.read_bytes() == b"proxy"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.mp4", "proxy.mp4"]
+
+
 def _argv_pairs(argv: Sequence[str]) -> dict[str, str]:
     """Zip ``[..., "-flag", "value", ...]`` into ``{"-flag": "value"}`` for assertions."""
     return dict(pairwise(argv))
