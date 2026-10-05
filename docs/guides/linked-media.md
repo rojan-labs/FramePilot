@@ -16,6 +16,11 @@ long as importing a photo. Decision record: [ADR 0201](../adr/0201-media-linked-
 Importing a file the project already links reuses that link, along with its proxy and
 thumbnails. AI sidebar attachments are always copied.
 
+The card appears as soon as the file is linked. Its waveform, thumbnails and preview proxy are
+prepared in the background, two files at a time; the bin shows **Preparing previews for N
+files… You can edit meanwhile.** On a Mac, proxies decode on the hardware video decoder, and
+sources up to 4 hours get one.
+
 The original stays yours. FramePilot only ever **reads** through a link: renders, mattes, proxies
 and thumbnails are written to their own folders, and the sandbox refuses any write through a link.
 
@@ -52,6 +57,12 @@ Click **Relink…** on the banner, or use **Relink media…** on an offline card
 
 Relinking an offline clip is not an edit and does not appear in the history. Relinking a clip
 that is online replaces its file with another one, as an undoable edit.
+
+## The assistant
+
+Before each run the assistant is told which files are offline. It can still cut, move and trim
+their clips, but it cannot export, transcribe, analyse or look at them, and it will name the
+file and ask you to relink it rather than try.
 
 ## Moving a project to another computer
 

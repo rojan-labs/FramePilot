@@ -4,8 +4,8 @@
 - **Date:** 2026-10-06
 - **Amends:** ADR 0025 (path sandbox: one read-only exception), ADR 0013 (desktop import copies
   bytes into the project).
-- **Relates to:** ADR 0094 (background proxy queue, still deferred), BR4.14 (replace an asset's
-  file).
+- **Relates to:** ADR 0094 (background proxy derivation, delivered here for bin imports),
+  BR4.14 (replace an asset's file).
 - **Decided by:** the maintainer, 2026-10-06: "importing lots of big files takes a very very long
   time … make it like Premiere, handling all the references … what if the video moves from the
   original destination?"
@@ -77,8 +77,20 @@ monitor fetches it again without a restart.
 
 ## Consequences
 
-- Import no longer costs a copy of the file. The proxy transcode is still in the import's
-  blocking path; that is ADR 0094's background queue, deferred here.
+- **Import costs no copy, and the card no longer waits for the engine.** The bin adds the asset
+  as soon as the file is placed. Waveform, thumbnails, proxy and the brain's fingerprint are
+  derived behind it, two at a time, and land through a store action outside the undo history
+  (`setDerivedAssetMedia`): a proxy arriving is not an edit. Live, a 1 GB file's card took
+  0.07 s, down from 43 s.
+- **Proxies decode with VideoToolbox on macOS.** That is 2x faster on 4K 10-bit HEVC, and the
+  output is bit-identical (PSNR inf) because the encoder is unchanged. With nothing waiting on
+  the transcode, long sources get a proxy too:
+  - the cap went from 15 minutes to 4 hours;
+  - the timeout became a floor scaled to the source.
+  This closes PB10.1.
+- **The agent knows which footage is offline.** The desktop reads it before each run, and the
+  context carries a "Media offline" block. The engine's own refusal names the file and the
+  remedy.
 - **Moving the projects folder to another machine leaves every linked clip offline** until it is
   relinked. Relinking one clip brings back the clips that sit beside it. Premiere behaves the
   same way. A "collect files into project" command is the follow-up that makes a project fully
@@ -89,9 +101,14 @@ monitor fetches it again without a restart.
 - **Asset-path invariants:**
   - The import name check uses `lstat`, so a new import can never take an offline clip's name
     and overwrite its link.
+  - Caches keyed on a media file's size and mtime use `stat`, so a re-exported original behind
+    a link invalidates them.
   - The pre-existing "replace this clip's file" relink also links the chosen file into the media
     folder. It used to store a path outside the projects folder, which preview and export refuse.
+- **Known edge:** redoing an undone import restores the card without its derived media, so the
+  preview plays the original. Rewriting committed patches to carry it would change what a patch
+  id stands for.
 - **Deferred:**
   - macOS bookmarks, which would follow a file moved on the same disk with no relink.
-  - Parallel import.
-  - The background proxy queue.
+  - "Collect files into project".
+  - A live check on Windows, where links fall back to copies.

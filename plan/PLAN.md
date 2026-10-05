@@ -39,9 +39,23 @@ parallel import, bookmarks that follow a move on the same disk. ADR 0201, branch
   while the monitor kept playing the proxy; export named the clip and stayed disabled; a 6:55 file
   was refused for a 10 s clip; one relink brought all 3 back (one from a sub-folder); re-import
   reused the link.
-- [ ] **LM7** Follow-ups: background proxy queue (PB10.1) so the 1 GB card lands with the link,
-  not after its transcode; parallel import; "Collect files into project"; macOS bookmarks so a
-  same-disk move needs no relink.
+- [x] **LM7** Cover every path end to end (maintainer, 2026-10-06: "cover each and every bits and
+  pieces"):
+  - Import puts the card in first and derives behind it (non-undo `setDerivedAssetMedia`, 2 at a
+    time). Live: the 1 GB card went from 43 s to 0.07 s.
+  - Proxies decode with VideoToolbox (2x on 4K HEVC, bit-identical output). The cap went from
+    15 min to 4 h and the timeout scales with the source (PB10.1).
+  - The agent gets a "Media offline" context block, and the engine names the file and the remedy.
+  - MCP `restore_assets` on a linked clip is no longer refused.
+  - Tests over a link: hosted-transcription bytes, silence analysis, tier-0 measurement, a
+    TwelveLabs upload, hover segmentation (fixed: its timing cache keyed on the link's lstat).
+  - Live run 2: Finder drag-and-drop links; a mounted disk image is copied and stays online when
+    ejected; a 25 s export rendered from two linked clips and a linked photo.
+  - Fixed the "Tainted canvas" thumbnail capture.
+  - A relinked photo reloads (`?r=1`).
+- [ ] **LM8** Deferred: "Collect files into project"; macOS bookmarks for same-disk moves; a
+  Windows live check of the copy fallback; redo-after-undo of an import keeping its derived
+  media.
 
 **Status snapshot (2026-09-24, EDIT QUALITY + VISUAL UNDERSTANDING — the 2026-09-19…23 desktop
 runs on `project_test_new_project`):** the maintainer: "the end edit is not looking like edited by
