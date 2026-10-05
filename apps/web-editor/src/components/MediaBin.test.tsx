@@ -32,7 +32,7 @@ vi.mock('../editor/import.js', async () => {
       durationSeconds: 10,
       kind: 'video' as const,
     })),
-    materializeImportedMedia: vi.fn(async () => ({
+    placeImportedMedia: vi.fn(async () => ({
       path: 'media/p/clip.mp4',
       fileName: 'clip.mp4',
       durationSeconds: 10,
@@ -1054,5 +1054,76 @@ describe('MediaBin — a card’s More actions', () => {
     // The badge says what it is, too: a sticker, not a vague "element".
     const card = screen.getByLabelText(`asset ${sticker.id}`);
     expect(card.querySelector('.bin-card-element')?.textContent).toBe('Sticker');
+  });
+});
+
+/**
+ * Media linked in place goes offline when its original moves (ADR 0201): the card says so, the
+ * bin counts it, and Relink reconnects it through the host instead of making an edit.
+ */
+describe('MediaBin — media offline', () => {
+  const interview: Asset = {
+    id: 'asset_interview',
+    path: 'media/p/interview.mov',
+    kind: 'video',
+    durationSeconds: 42,
+  };
+  const broll: Asset = {
+    id: 'asset_broll',
+    path: 'media/p/broll.mov',
+    kind: 'video',
+    durationSeconds: 8,
+  };
+
+  afterEach(() => {
+    delete (window as unknown as { framepilot?: unknown }).framepilot;
+  });
+
+  it('badges the offline card, counts it, and relinks it from the banner', async () => {
+    let offline = ['media/p/interview.mov'];
+    const relinkMedia = vi.fn(async () => {
+      offline = [];
+      return { ok: true, relinked: ['media/p/interview.mov'] };
+    });
+    (window as unknown as { framepilot?: unknown }).framepilot = {
+      mediaStatus: vi.fn(async ({ assetPaths }: { assetPaths: string[] }) => ({
+        ok: true,
+        entries: assetPaths.map((path) => ({
+          path,
+          online: !offline.includes(path),
+          linkedTo: offline.includes(path) ? '/Volumes/SSD/DAY1/interview.mov' : null,
+        })),
+      })),
+      relinkMedia,
+    };
+    const binProject = parseProject({ ...newProject('Offline Test'), assets: [interview, broll] });
+    function Host(): JSX.Element {
+      const editor = useEditor(binProject.timeline, { assets: binProject.assets, folders: [] });
+      return <MediaBin editor={editor} project={binProject} />;
+    }
+    await act(async () => {
+      render(<Host />);
+    });
+
+    const card = screen.getByLabelText(`asset ${interview.id}`);
+    expect(card.className).toContain('is-offline');
+    expect(card.querySelector('.bin-card-offline')?.getAttribute('title')).toContain(
+      '/Volumes/SSD/DAY1/interview.mov',
+    );
+    expect(screen.getByLabelText(`asset ${broll.id}`).className).not.toContain('is-offline');
+    expect(screen.getByText(/1 clip is offline/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Relink…' }));
+    });
+
+    expect(relinkMedia).toHaveBeenCalledWith({
+      projectId: binProject.id,
+      target: { path: 'media/p/interview.mov', kind: 'video', durationSeconds: 42 },
+      others: [],
+    });
+    expect(screen.getByText('Relinked 1 clip.')).toBeTruthy();
+    expect(screen.queryByText(/clip is offline/)).toBeNull();
+    expect(screen.getByLabelText(`asset ${interview.id}`).className).not.toContain('is-offline');
   });
 });

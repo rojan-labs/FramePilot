@@ -193,6 +193,33 @@ export async function materializeImportedMedia(
   return targetPath === undefined ? media : { ...media, path: targetPath };
 }
 
+/**
+ * Bring a picked or dropped file into the project (desktop): LINKED in place, the way
+ * Premiere and Resolve reference footage, so import costs the same for a 40 GB camera file as
+ * for a photo (ADR 0201). The host copies instead where a link would be wrong (an SD card, a
+ * disk image) and says so in `placement`.
+ *
+ * Falls back to {@link materializeImportedMedia}'s copy when there is nothing to link: the
+ * browser build, a `File` with no path on disk, a host whose preload predates linking, or a
+ * file the host declines to link.
+ */
+export async function placeImportedMedia(
+  media: ImportedMedia,
+  file: File,
+  projectId: string,
+): Promise<ImportedMedia> {
+  const bridge = getBridge();
+  const sourcePath = bridge?.pathForFile?.(file) ?? '';
+  if (bridge?.linkMedia !== undefined && sourcePath !== '') {
+    const placed = await bridge.linkMedia({ projectId, sourcePath });
+    if (placed.ok) {
+      URL.revokeObjectURL(media.path);
+      return { ...media, path: placed.path };
+    }
+  }
+  return materializeImportedMedia(media, file, projectId);
+}
+
 const IMAGE_DEFAULT_SECONDS = 5;
 
 export function probeMediaFile(file: File): Promise<ImportedMedia> {

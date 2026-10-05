@@ -3375,6 +3375,52 @@ g.mask-canvas-draft circle {
   pointer-events: none;
 }
 
+/* Media offline (ADR 0201): the file behind the card is missing. Top-left, where nothing
+   else sits, in the warning colour; the picture dims so the state reads at a glance even at
+   the smallest density. Inert, like the other badges. */
+.bin-card-offline {
+  position: absolute;
+  left: var(--space-1);
+  top: var(--space-1);
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--warning);
+  color: #111;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.bin-card.is-offline .bin-card-thumb img,
+.bin-card.is-offline .bin-card-thumb video {
+  opacity: 0.45;
+}
+
+/* One line under the search: how many clips are offline, and the way back. */
+.bin-offline-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--bin-gutter) var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--warning-subtle, var(--bg-active));
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.bin-offline-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.bin-offline-banner > button {
+  flex: none;
+}
+
 /* A sticker in the bin says it is an element, not footage (plan/elements EL6a), in the graphic
    clip colour it has on the timeline. */
 .bin-card-element {

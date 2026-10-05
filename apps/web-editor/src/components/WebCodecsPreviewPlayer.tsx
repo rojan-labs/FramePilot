@@ -29,7 +29,7 @@ import {
   shapeClipParams,
 } from '@framepilot/editor-core';
 import { useFramePlayhead, type UseEditor } from '../editor/useEditor.js';
-import { previewMediaSrc } from '../editor/media.js';
+import { previewMediaSrc, useMediaRevision } from '../editor/media.js';
 import {
   assetKind,
   canvasPreviewEligible,
@@ -210,6 +210,8 @@ export function WebCodecsPreviewPlayer({
 }: WebCodecsPreviewPlayerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const previewRef = useRef<HTMLElement>(null);
+  // A relinked clip keeps its path; its URL changes with this so the engine loads it again.
+  const mediaRevision = useMediaRevision();
   // RD2.1: the frame-plan layer compositor, or the legacy flat-EDL engine (kill switch).
   const [layered] = useState(layerCompositorEnabled);
   const engineRef = useRef<WebCodecsPreviewEngine | LayerPreviewEngine | null>(null);
@@ -542,7 +544,8 @@ export function WebCodecsPreviewPlayer({
               : compositing,
         };
       }),
-    [segments, assetById, showGrade],
+    // `mediaRevision`: `previewMediaSrc` reads it, so a relinked clip gets a new url.
+    [segments, assetById, showGrade, mediaRevision],
   );
 
   const isGraded = useMemo(
@@ -969,7 +972,7 @@ export function WebCodecsPreviewPlayer({
     const urls = new Map<string, string>();
     for (const asset of assets) urls.set(asset.id, previewMediaSrc(asset));
     return urls;
-  }, [assets]);
+  }, [assets, mediaRevision]);
   const hiddenOverlayIds = useMemo(
     () => new Set(selectedOverlay ? [selectedOverlay.id] : []),
     [selectedOverlay?.id],
