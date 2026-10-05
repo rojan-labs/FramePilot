@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from framepilot_engine.media.ffmpeg import Runner
 from framepilot_engine.media.probe import MediaInfo, inspect_media
-from framepilot_engine.safety import PathTraversalError, resolve_within
+from framepilot_engine.safety import PathTraversalError, resolve_media_within
 
 
 class AssetEntry(BaseModel):
@@ -87,7 +87,7 @@ def index_assets(
         kind = asset.get("kind")
 
         try:
-            resolved = resolve_within(base_dir, declared)
+            resolved = resolve_media_within(base_dir, declared)
         except PathTraversalError as exc:
             entries.append(
                 AssetEntry(

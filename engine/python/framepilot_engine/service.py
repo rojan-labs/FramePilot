@@ -348,7 +348,11 @@ from framepilot_engine.render.source_sheet import (
     grab_source_sheet,
 )
 from framepilot_engine.render.text_overlay import title_drawn_size
-from framepilot_engine.safety import PathTraversalError, resolve_within
+from framepilot_engine.safety import (
+    PathTraversalError,
+    resolve_media_within,
+    resolve_within,
+)
 from framepilot_engine.singleflight import AsyncSingleFlight, SingleFlight
 from framepilot_engine.timeline.models import Asset, Project, ProjectFile, ProjectFileError
 from framepilot_engine.validation.render_validation import (
@@ -2851,6 +2855,22 @@ def create_app(
         except PathTraversalError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
+    def sandbox_media(candidate: str) -> Path:
+        """:func:`sandbox` for a route that only READS a clip's bytes (ADR 0201).
+
+        Also admits a clip linked in place — a symlink in the project's media folder
+        pointing at the user's original — via :func:`resolve_media_within`. Never use
+        it for a path the engine writes to: a write through the link would land on
+        the user's footage.
+        """
+        root = settings.projects_root
+        if root is None:
+            return sandbox(candidate)  # refuses with sandbox()'s 503
+        try:
+            return resolve_media_within(root, candidate)
+        except PathTraversalError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
     def derive_thumbnails(
         input_path: Path, kind: str, duration: float | None, count: int, *, timeout: float
     ) -> list[str] | None:
@@ -3402,7 +3422,7 @@ def create_app(
         if asset is None:
             return VisualIndexItem(asset_id=asset_id, ok=False, reason="asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return VisualIndexItem(asset_id=asset_id, ok=False, reason=str(exc))
         info = (
@@ -3597,7 +3617,7 @@ def create_app(
         if asset is None:
             return _TierOutcome("failed", "asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return _TierOutcome("failed", str(exc))
         try:
@@ -3834,7 +3854,7 @@ def create_app(
         if asset is None:
             return _TierOutcome("failed", "asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return _TierOutcome("failed", str(exc))
         try:
@@ -4057,7 +4077,7 @@ def create_app(
         if asset is None:
             return _TierOutcome("failed", "asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return _TierOutcome("failed", str(exc))
         try:
@@ -5060,7 +5080,7 @@ def create_app(
                 still_item.tiers = tiers
                 return _AssetOutcome(item=still_item, advanced=True)
             try:
-                media_path = resolve_within(resolved_root, asset.path)
+                media_path = resolve_media_within(resolved_root, asset.path)
             except PathTraversalError as exc:
                 return _AssetOutcome(
                     item=VisualIndexItem(asset_id=asset_id, ok=False, reason=str(exc), tiers=tiers),
@@ -7651,7 +7671,7 @@ def create_app(
     @app.post("/inspect-media", response_model=MediaInfo)
     def inspect_media_route(req: InspectMediaRequest) -> MediaInfo:
         """Probe a media file (plan 2.1)."""
-        input_path = sandbox(req.input_path)
+        input_path = sandbox_media(req.input_path)
         try:
             return inspect_media(input_path)
         except FileNotFoundError as exc:
@@ -7668,9 +7688,9 @@ def create_app(
         "monitor-tier": threading.BoundedSemaphore(1),
     }
 
-    def matte_path(candidate: str) -> Path:
+    def matte_path(candidate: str, *, media: bool = False) -> Path:
         try:
-            return sandbox(candidate)
+            return sandbox_media(candidate) if media else sandbox(candidate)
         except HTTPException as exc:
             if exc.status_code == status.HTTP_400_BAD_REQUEST:
                 raise HTTPException(
@@ -7695,7 +7715,7 @@ def create_app(
     @app.post("/mattes/frame-hashes", response_model=MatteFrameHashesResponse)
     def matte_frame_hashes_route(req: MatteFrameHashesRequest) -> MatteFrameHashesResponse:
         """Decoded-frame sha256 by exact pts, for the host's media re-check (BR4.13)."""
-        input_path = matte_path(req.input_path)
+        input_path = matte_path(req.input_path, media=True)
         if not input_path.is_file():
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Media file not found.")
         lock = matte_route_locks["frame-hashes"]
@@ -7819,7 +7839,7 @@ def create_app(
         the ``/mattes/*`` routes: sandboxed path, one request at a time (503 busy), one total
         deadline (504), hardened decodes, and no path echoed back.
         """
-        media = matte_path(req.input_path)
+        media = matte_path(req.input_path, media=True)
         if not media.is_file():
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Media file not found.")
         if not crop_colour_lock.acquire(blocking=False):
@@ -7984,7 +8004,7 @@ def create_app(
         """The derivation itself, run on a threadpool thread under the gate above."""
         # Loopback-only route; the path is sandbox-checked before any disk access.
         derive_timeout = float(settings.asset_media_timeout_seconds)
-        input_path = sandbox(req.input_path)
+        input_path = sandbox_media(req.input_path)
         try:
             info = inspect_media(input_path, timeout=derive_timeout)
         except FileNotFoundError as exc:
@@ -8173,7 +8193,7 @@ def create_app(
                     "No asset with the required media kind to analyse.",
                 )
         # Resolve the declared (project-relative) path inside the sandbox.
-        media_path = sandbox(str(media_base / asset.path))
+        media_path = sandbox_media(str(media_base / asset.path))
         return asset.id, media_path
 
     #: Bound on how many candidates §S5's wrong-kind reason will actually probe —
@@ -8210,7 +8230,7 @@ def create_app(
             if asset is None:
                 return None
             try:
-                path = sandbox(str(media_base / asset.path))
+                path = sandbox_media(str(media_base / asset.path))
                 return inspect_media(path, timeout=timeout)
             except (FileNotFoundError, FFmpegError, OSError, PathTraversalError):
                 return None
