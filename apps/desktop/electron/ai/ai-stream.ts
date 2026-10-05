@@ -812,6 +812,11 @@ export async function runAiStream(
    * `HubOptions.projectFrameFor`). Absent ⇒ the run keeps the frame it started with.
    */
   projectFrameFor?: (projectId: string) => ProjectFrame | undefined,
+  /**
+   * The ids of this project's assets whose files are missing (see
+   * `HubOptions.offlineMediaFor`, ADR 0201). Best-effort like every read above.
+   */
+  offlineMediaFor?: (project: Project) => Promise<readonly string[] | undefined>,
 ): Promise<void> {
   const project = parseProject(request.project);
   if (request.interaction) assertEditorInteractionReferences(project, request.interaction);
@@ -850,23 +855,34 @@ export async function runAiStream(
   // them, and best-effort per reference like every read above.
   const references =
     request.references === undefined ? undefined : toReferenceProfiles(request.references);
-  const [visualStatus, footageMap, shotLedger, sessionContext, carriedForward, referenceImages] =
-    await Promise.all([
-      readOptionalContext(readVisualStatus, project.id, 'visual status'),
-      readContextFor(footageMapFor, project, 'footage map'),
-      readContextFor(shotLedgerFor, project, 'shot ledger'),
-      readOptionalContext(sessionContextFor, project.id, 'session context'),
-      readCarriedForward(carriedForwardFor, request.conversationId, project.id),
-      loadReferenceImages(
-        media.referenceStill,
-        references,
-        request.referenceFiles,
-        canSeeFrames,
-        signal,
-      ),
-    ]);
+  const [
+    visualStatus,
+    footageMap,
+    shotLedger,
+    sessionContext,
+    carriedForward,
+    referenceImages,
+    offlineMedia,
+  ] = await Promise.all([
+    readOptionalContext(readVisualStatus, project.id, 'visual status'),
+    readContextFor(footageMapFor, project, 'footage map'),
+    readContextFor(shotLedgerFor, project, 'shot ledger'),
+    readOptionalContext(sessionContextFor, project.id, 'session context'),
+    readCarriedForward(carriedForwardFor, request.conversationId, project.id),
+    loadReferenceImages(
+      media.referenceStill,
+      references,
+      request.referenceFiles,
+      canSeeFrames,
+      signal,
+    ),
+    // The seventh is which footage is OFFLINE (ADR 0201): only the host can see a file is
+    // gone, and a run that does not know plans an export the engine then refuses.
+    readContextFor(offlineMediaFor, project, 'offline media'),
+  ]);
   const input: ContextInput = {
     project,
+    ...(offlineMedia === undefined || offlineMedia.length === 0 ? {} : { offlineMedia }),
     ...(visualStatus === undefined ? {} : { visualStatus }),
     ...(footageMap === undefined ? {} : { footageMap }),
     ...(shotLedger === undefined ? {} : { ledger: shotLedger }),
@@ -1054,6 +1070,11 @@ interface HubOptions {
     projectId: string,
     canSeeFrames: boolean,
   ) => Promise<string | undefined>;
+  /**
+   * The ids of a project's assets whose files are missing — footage linked in place whose
+   * original moved (ADR 0201). Read once per run; optional and fail-soft like the status line.
+   */
+  readonly offlineMediaFor?: (project: Project) => Promise<readonly string[] | undefined>;
   /**
    * Reads the compact footage-map digest — the time-ordered chapters of what is IN the
    * footage — for a project. Must be a CACHE-ONLY read (`cachedOnly`): this runs before
@@ -1383,6 +1404,7 @@ export class AiStreamHub {
           this.options.carriedForwardFor,
           this.options.media,
           this.options.projectFrameFor,
+          this.options.offlineMediaFor,
         );
         if (timedOut) {
           settlement = {

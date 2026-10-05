@@ -155,3 +155,16 @@ def test_render_never_writes_through_a_link(linked: tuple[Path, Path]) -> None:
 
     assert job.state == RenderState.FAILED
     assert original.read_bytes() == before
+
+
+def test_render_names_a_moved_original_and_the_way_back(linked: tuple[Path, Path]) -> None:
+    """An offline clip fails the render with its file name and the remedy, not an asset id."""
+    root, original = linked
+    original.unlink()
+
+    job = render(_project(), RenderOptions(preview=True), base_dir=root)
+
+    assert job.state == RenderState.FAILED
+    assert job.error is not None
+    assert "A001.mp4 (a1)" in job.error
+    assert "Relink them in the Media bin" in job.error

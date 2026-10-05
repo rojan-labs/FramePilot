@@ -19,6 +19,7 @@ import {
   MediaLinkError,
   mediaStatus,
   nodeMediaLinkIO,
+  offlineAssetIds,
   relinkOfflineMedia,
   type MediaLinkIO,
   type RelinkDependencies,
@@ -338,5 +339,25 @@ describe('relinkOfflineMedia', () => {
     );
 
     expect(result).toEqual({ ok: false, error: 'That clip is not offline.' });
+  });
+});
+
+describe('offlineAssetIds', () => {
+  it('returns the ids of the assets whose files are gone, for the AI run', async () => {
+    const { root, card, media } = tree();
+    footage(media, 'copy.mp4');
+    symlinkSync(path.join(card, 'gone.mov'), path.join(media, 'gone.mov'));
+
+    const ids = await offlineAssetIds(
+      root,
+      root,
+      [
+        { id: 'a_copy', path: 'media/p1/copy.mp4' },
+        { id: 'a_gone', path: 'media/p1/gone.mov' },
+      ],
+      io(),
+    );
+
+    expect(ids).toEqual(['a_gone']);
   });
 });

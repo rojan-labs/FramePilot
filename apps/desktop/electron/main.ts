@@ -248,7 +248,7 @@ import {
 } from './projects/media-import.js';
 import { activePointerPath } from '@framepilot/shared-types/projects-root';
 import { sandboxMediaPath, sandboxProjectPath } from './ipc/sandbox.js';
-import { linkMediaFile, nodeMediaLinkIO } from './projects/media-link.js';
+import { linkMediaFile, nodeMediaLinkIO, offlineAssetIds } from './projects/media-link.js';
 import { registerMediaLinkIpc } from './projects/media-link-ipc.js';
 import { createRemovableVolumeProbe } from './projects/volume-kind.js';
 import {
@@ -3264,6 +3264,14 @@ function registerIpcHandlers(): void {
     // content while carrying no idea whether the footage was indexed, and reasoned from
     // the timeline summary instead of searching. Reads the sidecar once per run and
     // degrades to no block when it cannot.
+    // Which footage is OFFLINE (ADR 0201): a linked original that moved. Only main can see
+    // the disk; the run is told so it never plans an export the engine cannot read.
+    offlineMediaFor: async (project) => {
+      const root = await ensureProjectsDir();
+      const active = await activeProject.current();
+      const baseDir = active?.path === undefined ? root : path.dirname(active.path);
+      return offlineAssetIds(baseDir, root, project.assets, mediaLinkIO);
+    },
     visualStatusFor: createVisualStatusDigester({
       baseUrl: engineBaseUrl,
       fetchFn: electronFetch,

@@ -244,8 +244,15 @@ def render(
         output.parent.mkdir(parents=True, exist_ok=True)
 
         if asset_index.missing:
-            missing = ", ".join(e.asset_id for e in asset_index.missing)
-            raise RenderError(f"Cannot render: unusable assets [{missing}].")
+            # Named by file, the way the bin shows them: an offline clip (ADR 0201) is fixed by
+            # the editor with Relink, and an asset id tells them nothing.
+            missing = ", ".join(
+                f"{Path(e.declared_path).name} ({e.asset_id})" for e in asset_index.missing
+            )
+            raise RenderError(
+                f"Cannot render: these files are missing or unreadable: {missing}. "
+                "Relink them in the Media bin, then export again."
+            )
 
         if timeline_duration(project.timeline) <= 0:
             raise RenderError("Cannot render an empty timeline (zero duration).")

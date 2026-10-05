@@ -301,6 +301,27 @@ describe('buildContext', () => {
     expect(content).toContain('search_visual');
   });
 
+  it('names offline media under the bin, and says only the editor can relink it (ADR 0201)', () => {
+    const content =
+      buildContext({ project: makeProject(), userPrompt: 'export it', offlineMedia: ['asset_1'] })[1]
+        ?.content ?? '';
+    expect(content).toContain('Media offline — 1 asset(s): a.mp4 (asset_1).');
+    expect(content).toContain('with Relink… in the Media bin');
+    expect(content.indexOf('Media offline')).toBeGreaterThan(content.indexOf('Media bin —'));
+  });
+
+  it('omits the offline block when nothing is offline or the ids are not in the project', () => {
+    for (const offlineMedia of [undefined, [], ['asset_gone']]) {
+      const content =
+        buildContext({
+          project: makeProject(),
+          userPrompt: 'hi',
+          ...(offlineMedia === undefined ? {} : { offlineMedia }),
+        })[1]?.content ?? '';
+      expect(content).not.toContain('Media offline');
+    }
+  });
+
   it('omits the visual-index line when absent or blank (browser build, no sidecar)', () => {
     const none = buildContext({ project: makeProject(), userPrompt: 'hi' })[1]?.content ?? '';
     expect(none).not.toContain('Visual index:');

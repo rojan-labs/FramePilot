@@ -148,6 +148,14 @@ export interface ContextInput {
    */
   readonly visualStatus?: string;
   /**
+   * Ids of the assets whose files the host found missing (ADR 0201): footage linked in place
+   * whose original moved, was renamed or sits on a drive that is not connected. Only the host
+   * can know this — the project file still names every path. Absent or empty ⇒ no block.
+   *
+   * Rides the `timeline` tier beside the media bin it qualifies.
+   */
+  readonly offlineMedia?: readonly string[];
+  /**
    * A pre-rendered, compact chapter-segmented digest of the footage map (plan FI3.3):
    * chapters (t0–t1, title, one-line summary) and the top highlights, in time order,
    * bounded to a token budget. Hosts build it with `summarizeFootageMap` (footage-map.ts)
@@ -625,6 +633,49 @@ const MEDIA_BIN_CHARS = 4000;
  * Rides the `timeline` tier: it is factual project state, and it drops with the timeline
  * under budget pressure — where `list_assets` remains available to answer on demand.
  */
+/**
+ * The block naming assets whose files are missing (ADR 0201), or `''` when none are.
+ *
+ * WHY the model needs it: the project still names every path, so nothing it reads says a file
+ * is gone. Without this a run plans a cut, a caption pass or an export on footage the engine
+ * cannot open, and the first sign is an engine error mid-run. The editor fixes it with one
+ * button the model cannot press, so the block says exactly that. Names are the file names
+ * the editor sees in the bin (ADR 0200: ids are for the model, not for the reply).
+ */
+export function summarizeOfflineMedia(
+  project: Project,
+  offlineIds: readonly string[] | undefined,
+): string {
+  if (offlineIds === undefined || offlineIds.length === 0) return '';
+  const offline = new Set(offlineIds);
+  const assets = project.assets.filter((asset) => offline.has(asset.id));
+  if (assets.length === 0) return '';
+  const named = assets
+    .slice(0, OFFLINE_NAMED_LIMIT)
+    .map((asset) => `${fileNameOf(asset.path)} (${asset.id})`)
+    .join(', ');
+  const more =
+    assets.length > OFFLINE_NAMED_LIMIT
+      ? `, and ${String(assets.length - OFFLINE_NAMED_LIMIT)} more`
+      : '';
+  return (
+    `Media offline — ${String(assets.length)} asset(s): ${named}${more}. Their files were ` +
+    'moved, renamed or are on a drive that is not connected. Their clips stay on the ' +
+    'timeline and can be cut, moved and trimmed, but nothing can read their picture or ' +
+    'sound: no export, transcript, analysis or frame. Only the editor can bring them back, ' +
+    'with Relink… in the Media bin. When the request needs one of them, say which file is ' +
+    'offline and carry on with the rest.'
+  );
+}
+
+/** How many offline files the block names before it counts the rest. */
+const OFFLINE_NAMED_LIMIT = 8;
+
+/** The last path segment, as the bin shows it. */
+function fileNameOf(assetPath: string): string {
+  return assetPath.split(/[\\/]/).pop() ?? assetPath;
+}
+
 export function summarizeMediaBin(project: Project): string {
   const assets = project.assets;
   if (assets.length === 0) return '';
@@ -1193,6 +1244,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // ~15-token overshoot by dropping the WHOLE transcript tier. Counting it costs the
   // transcript slice a few words instead of all of them.
   const mediaBin = summarizeMediaBin(project);
+  const offlineMedia = summarizeOfflineMedia(project, input.offlineMedia);
   const spentElsewhere = [
     SYSTEM_PROMPT,
     ...mandatory,
@@ -1202,6 +1254,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
     pictureDigest,
     sourceMedia,
     mediaBin,
+    offlineMedia,
     promptBlock,
     ...history.map((m) => m.content),
   ].reduce((sum, text) => sum + estimateTokens(text), 0);
@@ -1239,6 +1292,10 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // placed" and "what there is to place", which is the pair a montage reasons over.
   if (mediaBin !== '') {
     tiered.push({ tier: 'timeline', label: 'media bin', text: mediaBin });
+  }
+  // Offline media qualifies the bin, so it reads directly under it (ADR 0201).
+  if (offlineMedia !== '') {
+    tiered.push({ tier: 'timeline', label: 'media offline', text: offlineMedia });
   }
   // Source facts (file, dimensions, orientation vs the sequence) ride with the bin: they
   // are what the model otherwise re-derives with recall/describe calls (P1.3a).

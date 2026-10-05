@@ -22,6 +22,14 @@ from framepilot_engine.media.ffmpeg import Runner
 from framepilot_engine.media.probe import MediaInfo, inspect_media
 from framepilot_engine.safety import PathTraversalError, resolve_media_within
 
+#: Why an asset whose file is gone is unusable. Since footage is linked in place (ADR 0201)
+#: the usual cause is an original that moved, which the editor fixes with Relink, so the
+#: sentence says that instead of only "does not exist".
+MISSING_FILE_ERROR = (
+    "The file is missing: it was moved, renamed or is on a drive that is not connected. "
+    "Relink it in the Media bin."
+)
+
 
 class AssetEntry(BaseModel):
     """The resolution status of a single project asset."""
@@ -112,7 +120,7 @@ def index_assets(
                 within_sandbox=True,
                 exists=exists,
                 media=media,
-                error=None if exists else "Asset file does not exist.",
+                error=None if exists else MISSING_FILE_ERROR,
             )
         )
 

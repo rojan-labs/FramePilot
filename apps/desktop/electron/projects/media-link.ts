@@ -440,3 +440,23 @@ function formatSeconds(seconds: number): string {
   const total = Math.round(seconds);
   return `${String(Math.floor(total / 60))}:${String(total % 60).padStart(2, '0')}`;
 }
+
+/**
+ * The ids of `assets` whose files are missing, for the AI run's context (ADR 0201): a run
+ * that does not know plans an export or a transcript the engine then cannot read.
+ */
+export async function offlineAssetIds(
+  baseDir: string,
+  projectsRoot: string,
+  assets: readonly { readonly id: string; readonly path: string }[],
+  io: MediaLinkIO,
+): Promise<string[]> {
+  const entries = await mediaStatus(
+    baseDir,
+    projectsRoot,
+    assets.map((asset) => asset.path),
+    io,
+  );
+  const offline = new Set(entries.filter((entry) => !entry.online).map((entry) => entry.path));
+  return assets.filter((asset) => offline.has(asset.path)).map((asset) => asset.id);
+}
