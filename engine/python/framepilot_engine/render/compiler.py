@@ -65,7 +65,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -181,8 +181,10 @@ from framepilot_engine.render.matte_edges import decontaminate
 from framepilot_engine.render.matte_media import assert_media_unchanged
 from framepilot_engine.render.mattes import (
     MatteFrame,
+    MatteFrameMissing,
     MatteReader,
     MatteRefusal,
+    MatteRefusalCode,
     PreparedMatte,
     assert_frames_align,
     prepare_matte,
@@ -552,15 +554,20 @@ def _compile_image_clip(
     layer_mattes: LayerMatteResolver | None = None,
     *,
     project_size: tuple[int, int] | None,
+    mattes: dict[str, PreparedMatte] | None = None,
 ) -> Any:
     """A still through the picture pipeline, in the video path's order (plan/elements EL2a, EL2b).
 
-    Crop, the mask stack, grade (an effect-target mask limits it), the legacy transition's blur,
-    the alpha (stack * opacity * a fade * a wipe, multiplied into the image's own transparency),
-    a key's despill, the edge styles, the catalog transitions, then placement with any geometry
-    transition. A still's masks are in its own pixels, as a video's are in its frame's; its edge
-    styles trace the stack times its own alpha, so a sticker with no mask is outlined around its
-    art. A still borrows no under-layer.
+    Crop, the mask stack, a background removal's edge decontamination, grade (an effect-target
+    mask limits it), the legacy transition's blur, the alpha (stack * opacity * a fade * a wipe,
+    multiplied into the image's own transparency), a key's despill, the edge styles, the catalog
+    transitions, then placement with any geometry transition. A still's masks are in its own
+    pixels, as a video's are in its frame's; its edge styles trace the stack times its own alpha,
+    so a sticker with no mask is outlined around its art. A still borrows no under-layer.
+
+    :param mattes: The clip's prepared background removals (one-frame artifacts, checked by
+        :func:`_refuse_unrenderable_masks`); a sticker's own transparency is multiplied by the
+        stack they cut, never replaced.
     """
     source = image_clip_cls(path).with_duration(clip.end - clip.start)
     decoded = (int(source.size[0]), int(source.size[1]))
@@ -570,7 +577,7 @@ def _compile_image_clip(
     stacks = _clip_mask_stacks(
         clip,
         media_size,
-        None,
+        _bind_still_mattes(clip, mattes or {}, path, decoded),
         decoded,
         None,
         None
@@ -581,6 +588,9 @@ def _compile_image_clip(
         _frame_placement_binding(clip, target, transition, project_size=project_size),
         project_size=project_size,
     )
+    if stacks is not None and stacks.mattes:
+        stacks = replace(stacks, still_mattes=True)
+    source = _apply_matte_decontamination(source, stacks)
     source = _apply_color_grade(source, clip, lut_base_dir, stacks)
     source = _apply_transition_blur(source, transition)
     own_alpha = source.mask
@@ -1188,8 +1198,13 @@ def _prepare_clip_tracks(clip: Clip, base_dir: Path) -> dict[str, TrackArtifact]
     return prepared
 
 
-def _prepare_clip_mattes(project: Project, clip: Clip, base_dir: Path) -> dict[str, PreparedMatte]:
-    """Check every enabled matte on ``clip`` (files, digests, format, size, coverage) (BR2.3)."""
+def _prepare_clip_mattes(
+    project: Project, clip: Clip, base_dir: Path, *, still: bool = False
+) -> dict[str, PreparedMatte]:
+    """Check every enabled matte on ``clip`` (files, digests, format, size, coverage) (BR2.3).
+
+    :param still: The clip shows a still image: its matte is one frame and has no coverage.
+    """
     asset = next((a for a in project.assets if a.id == clip.asset_id), None)
     media = asset.media if asset is not None else None
     prepared: dict[str, PreparedMatte] = {}
@@ -1197,7 +1212,9 @@ def _prepare_clip_mattes(project: Project, clip: Clip, base_dir: Path) -> dict[s
         if not mask.enabled or mask.kind != "matte":
             continue
         try:
-            prepared[mask.id] = prepare_matte(mask, clip, base_dir, media, float(project.fps))
+            prepared[mask.id] = prepare_matte(
+                mask, clip, base_dir, media, float(project.fps), still=still
+            )
         except MatteRefusal as exc:
             raise CompileError(str(exc)) from exc
     return prepared
@@ -1286,8 +1303,58 @@ def _bind_mattes(
     return bound
 
 
+def _bind_still_mattes(
+    clip: Clip,
+    prepared: dict[str, PreparedMatte],
+    path: str,
+    decoded: tuple[int, int],
+) -> dict[str, Callable[[float], MatteFrame]]:
+    """Bind every matte on a still to its artifact's one frame, decoded once (photo mattes).
+
+    A photo is one picture, so its matte is one frame and that frame holds at every instant:
+    there is no source clock to align, so :func:`assert_frames_align` has nothing to check.
+    Two things still must hold before a frame renders. The photo must be the file the matte was
+    made from (:func:`assert_media_unchanged`). And the matte must be the size the export decodes
+    the photo at: ``to_frame`` resamples a plane onto the decoded size without complaint, so a
+    matte measured on another orientation or scale would be stretched onto the wrong pixels.
+    The decoded frame is kept and the reader closed at once: no decoder stays open for a still.
+    """
+    bound: dict[str, Callable[[float], MatteFrame]] = {}
+    for mask_id, matte in prepared.items():
+        try:
+            assert_media_unchanged(matte, path)
+            if (matte.width, matte.height) != decoded:
+                raise MatteRefusal(MatteRefusalCode.SIZE_MISMATCH, matte.mask_id, matte.clip_id)
+        except MatteRefusal as exc:
+            raise CompileError(str(exc)) from exc
+        mask = next(m for m in clip.masks or [] if m.id == mask_id)
+        want_foreground = bool(getattr(mask, "decontaminate", False))
+        matte_reader = MatteReader(matte, want_foreground=want_foreground)
+        try:
+            frame = matte_reader.frame(0)
+        except MatteFrameMissing as exc:
+            refusal = MatteRefusal(MatteRefusalCode.UNREADABLE, matte.mask_id, matte.clip_id)
+            raise CompileError(str(refusal)) from exc
+        finally:
+            matte_reader.close()
+
+        def frame_at(t: float, frame: MatteFrame = frame) -> MatteFrame:
+            return frame
+
+        bound[mask_id] = frame_at
+    if bound:
+        _log.debug("clip %s: %d still matte(s) bound", clip.id, len(bound))
+    return bound
+
+
 def _apply_matte_decontamination(source: VideoClip, stacks: ClipMaskStacks | None) -> VideoClip:
-    """Replace edge colour with each matte's foreground estimate before any effect or alpha."""
+    """Replace edge colour with each matte's foreground estimate before any effect or alpha.
+
+    A still (an ``ImageClip``) is cleaned once, on its one picture, as its grade is: its mattes
+    are bound to their one frame (:func:`_bind_still_mattes`), so every instant is the same.
+    """
+    from moviepy import ImageClip
+
     from framepilot_engine.render.lazy_frames import same_size_transform
 
     if stacks is None:
@@ -1297,8 +1364,7 @@ def _apply_matte_decontamination(source: VideoClip, stacks: ClipMaskStacks | Non
         return source
     clip = stacks.clip
 
-    def cleaned(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
-        picture = get_frame(t)
+    def clean(picture: np.ndarray, t: float) -> np.ndarray:
         for mask in reversed(cleaning):
             matte = stacks.mattes[str(mask.id)](t)
             if matte.foreground is None:  # pragma: no cover - reader opened with foreground
@@ -1307,6 +1373,12 @@ def _apply_matte_decontamination(source: VideoClip, stacks: ClipMaskStacks | Non
                 picture, matte.alpha, matte.maximum, matte.foreground, clip, stacks.decoded_size
             )
         return picture
+
+    if isinstance(source, ImageClip):
+        return source.image_transform(lambda picture: clean(picture, 0.0))
+
+    def cleaned(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
+        return clean(get_frame(t), t)
 
     return same_size_transform(source, cleaned)
 
@@ -1337,18 +1409,18 @@ def _apply_key_despill(source: VideoClip, stacks: ClipMaskStacks | None) -> Vide
 
 
 def _refuse_still_only_video_masks(clip: Clip) -> None:
-    """Refuse a background removal or a tracked mask on a still: both are measured on video.
+    """Refuse a tracked mask on a still: its transform track is measured on video motion.
 
-    Without this a matte mask on a photo would fail mid-render with a message about missing
-    decoded frames, which says nothing true about a photo (plan/elements EL2b).
+    Without this it would fail mid-render with a message about missing tracking data, which says
+    nothing true about a photo (plan/elements EL2b). A background removal is not refused: a
+    still's matte is a one-frame artifact that holds for every moment of the clip.
     """
     for mask in clip.masks or []:
         if not mask.enabled:
             continue
-        if mask.kind == "matte" or getattr(mask, "tracking", None) is not None:
-            what = "Background removal" if mask.kind == "matte" else "A tracked mask"
+        if getattr(mask, "tracking", None) is not None:
             raise CompileError(
-                f"{what} on clip {clip.id!r} needs video, and this clip is a still image. "
+                f"A tracked mask on clip {clip.id!r} needs video, and this clip is a still image. "
                 "Remove that mask, or draw a shape mask on the photo instead."
             )
 
@@ -1566,6 +1638,10 @@ def _refuse_unrenderable_masks(
                 _refuse_still_only_video_masks(clip)
                 _clip_mask_stacks(clip, _asset_media_size(project, clip))
                 _refuse_unrenderable_edge_styles(clip, _asset_media_size(project, clip))
+                if base_dir is not None:
+                    matte = _prepare_clip_mattes(project, clip, base_dir, still=True)
+                    if matte:
+                        prepared[clip.id] = matte
                 continue
             if track.type != TrackType.VIDEO:
                 continue
@@ -2147,6 +2223,7 @@ def compile_timeline(
                             _asset_media_size(project, clip),
                             layer_mattes,
                             project_size=project_size,
+                            mattes=prepared_mattes.get(clip.id),
                         )
                         opened.append(picture)
                         if matte_sources.consumes(track.id, clip.id, None):

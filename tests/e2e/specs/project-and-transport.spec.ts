@@ -49,7 +49,11 @@ test.describe('project load + transport', () => {
 
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'Home' }).click();
-    await expect(page.getByRole('button', { name: /Recents Check/ })).toBeVisible();
+    // The last project opened is the home screen's Continue card, not a tile in the grid
+    // (home screen redesign, #184): a region named by the project, with Continue editing.
+    const resume = page.getByRole('region', { name: 'Recents Check', exact: true });
+    await expect(resume).toBeVisible();
+    await expect(resume.getByRole('button', { name: /Continue editing/ })).toBeVisible();
   });
 
   test('Space / K / L drive the program-monitor play state', async ({ page }) => {

@@ -56,6 +56,29 @@ describe('buildTrackingWorkerRequest', () => {
     expect(result.request.media.sourceEndSeconds).toBeCloseTo(3);
   });
 
+  it('reads a photo’s frame 0 only for an opted-in single-frame subject read, never a track', () => {
+    const photo = project({
+      assets: [{ id: 'asset-1', path: '/projects/demo/media/photo.jpg', kind: 'image' }],
+    } as Partial<Project>);
+    const detect = intent({
+      capability: 'subject.detect',
+      lastFrameExclusive: 1,
+      parameters: { labels: ['person'], maxDetections: 4 },
+    });
+    expect(buildTrackingWorkerRequest(photo, 1, detect, undefined, { allowStill: true }).status).toBe('built');
+    // Renderer requests stay video-only, as do tracks and any frame but the one.
+    for (const [request, options] of [
+      [detect, {}],
+      [intent({ lastFrameExclusive: 1 }), { allowStill: true }],
+      [{ ...detect, firstFrame: 1, lastFrameExclusive: 2 }, { allowStill: true }],
+    ] as const) {
+      expect(buildTrackingWorkerRequest(photo, 1, request, undefined, options)).toMatchObject({
+        status: 'rejected',
+        code: 'wrong_asset_kind',
+      });
+    }
+  });
+
   it('carries the host revision rather than any renderer-supplied revision', () => {
     const result = buildTrackingWorkerRequest(project(), 42, {
       ...intent(),

@@ -11121,6 +11121,16 @@ stickers, CC BY 4.0 (EL10).
 - [!] **EL12** Docs, changelogs, desktop evidence runs, close-out — done except the human release
   steps (evidence runs A–E, the paid evaluation runs, the macOS and Windows manual script); CI
   green on `c0bd695b` and all four installers built within budget (release run 36251044811)
+- [x] **EL13** Background removal on a photo or a sticker (maintainer request, 2026-10-04: "right
+  now only video clips can be masked"). EL2b gave stills shape masks but refused the matte in the
+  Mask tab, the validator, the monitor and the export. Scope gate: user outcome = cut the subject
+  out of a photo; no new subsystem, no schema change — a still's matte is the existing artifact
+  with ONE frame (frame 0), held for every moment of the clip. Tracked masks stay video-only (a
+  photo has no motion). Branch `feat/photo-background-removal-2026-10-04`, PR #185. Done
+  2026-10-04: CI green on `04df1360` except E2E smoke, which already fails on main from #184
+  (Recents spec). Live run with the installed pack (Fast): a split photo's second half matted
+  in 2.3 s as one frame, and it exports cut out at both clip ends. Not exercised: the Mask tab
+  inside running Electron.
 - [x] **Found in EL6a — the release workflow has never completed a build.** electron-builder
   rejected the Linux executable name (`@framepilotdesktop`), macOS stopped at "not a file", Windows
   failed building editor-core. **Fixed in EL12 (2026-09-26):** scripts import built modules by

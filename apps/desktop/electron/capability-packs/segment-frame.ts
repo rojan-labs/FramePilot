@@ -31,7 +31,7 @@ import {
 } from '@framepilot/capability-packs/node';
 import { createLogger, maskingEventPayload, type MatteSegmentFrameResultWire } from '@framepilot/shared-types';
 import type { Project } from '@framepilot/timeline-schema';
-import { displaySizeOf, frameAt, type CapabilityPackMatteService } from './matte.js';
+import { displaySizeOf, frameAt, STILL_FRAME_RATE, type CapabilityPackMatteService } from './matte.js';
 import type { MatteMediaInspector, MatteVideoTiming } from './matte-media-inspector.js';
 import { decodeGrayPng, MattePngError } from './matte-png.js';
 
@@ -40,8 +40,6 @@ const log = createLogger('desktop:capability-packs:segment-frame');
 const MAX_PREVIEW_HEIGHT = 1080;
 /** Decoded timings kept for hover (each is one ffprobe of the whole file). */
 const TIMING_CACHE_ENTRIES = 8;
-/** The rate a single-frame source (a still image) is described at in the media handle. */
-const STILL_FRAME_RATE = 30;
 /** Largest base64 the host decodes (mirrors CAPABILITY_PACK_SEGMENT_FRAME_MAX_PNG_CHARS). */
 const MAX_PNG_BASE64_CHARS = 900_000;
 
@@ -156,7 +154,9 @@ export class CapabilityPackSegmentFrameService {
       if (signal.aborted) return failure('superseded', 'A newer hover replaced this one.');
       return failure('media_unreadable', 'The media file could not be read.');
     }
-    const index = frameAt(timing, intent.sourceTime);
+    // A photo is one picture at every instant (the matte job resolves it the same way): an
+    // animated image imported as a photo still shows, and is matted on, its first frame.
+    const index = asset.kind === 'image' ? 0 : frameAt(timing, intent.sourceTime);
     if (index === undefined)
       return failure('invalid_request', 'That instant is before the media starts.');
     const pts = timing.pts[index]!;

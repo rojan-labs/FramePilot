@@ -316,7 +316,11 @@ export function registerMatteIpc(dependencies: MatteIpcDependencies): void {
     if (record === undefined) {
       return { ok: false, code: 'artifact_missing', error: 'The background removal this fix belongs to is missing.' };
     }
-    if (correction.sourceTime < record.coverage.sourceStart || correction.sourceTime > record.coverage.sourceEnd) {
+    const outside = correction.sourceTime < record.coverage.sourceStart || correction.sourceTime > record.coverage.sourceEnd;
+    // A photo's matte is its one frame, and its recorded coverage is whichever range first asked
+    // for it (two halves of a split photo share one artifact), so a fix anywhere on a still is a
+    // fix on that frame. An unreadable project keeps the range check: it never lets more through.
+    if (outside && !(await isStillAsset(dependencies, projectPath, record.assetId))) {
       return { ok: false, code: 'out_of_coverage', error: 'The fix is outside the range background removal covers.' };
     }
     try {
@@ -334,6 +338,16 @@ export function registerMatteIpc(dependencies: MatteIpcDependencies): void {
       return { ok: false, code: 'output_unwritable', error: 'Disk full or folder not writable. Free up space and try again.' };
     }
   });
+}
+
+/** Whether the saved project's asset is a photo (its matte is one frame for every moment). */
+async function isStillAsset(
+  dependencies: Pick<MatteIpcDependencies, 'readProject'>,
+  projectPath: string,
+  assetId: string,
+): Promise<boolean> {
+  const project = await dependencies.readProject(projectPath).catch(() => undefined);
+  return project?.assets.find((asset) => asset.id === assetId)?.kind === 'image';
 }
 
 /** Storage summary and "Clean unused mattes" for the open project (BR4.6). */

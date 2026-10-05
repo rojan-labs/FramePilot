@@ -65,7 +65,11 @@ import {
   runMaskTrackJob,
   type MaskTrackJobResult,
 } from '../capability-packs/mask-track-service.js';
-import type { CapabilityPackMatteService, MatteRunOutcome } from '../capability-packs/matte.js';
+import {
+  STILL_FRAME_RATE,
+  type CapabilityPackMatteService,
+  type MatteRunOutcome,
+} from '../capability-packs/matte.js';
 import { scheduleMatteJob } from '../capability-packs/matte-ipc.js';
 import { readTrackArtifact, TrackArtifactReadError } from '../capability-packs/track-job.js';
 import { buildTrackingWorkerRequest } from '../capability-packs/tracking-request.js';
@@ -183,6 +187,8 @@ class HostRefusal extends Error {
 interface ResolvedClip {
   readonly clip: Clip;
   readonly assetId: string;
+  /** A photo: one frame (0) stands for every source second of the clip. */
+  readonly still: boolean;
   readonly fps: number;
   readonly firstFrame: number;
   readonly lastFrameExclusive: number;
@@ -217,8 +223,20 @@ class MaskingRun {
       .find((item) => item.id === clipId);
     if (clip === undefined) this.fail('unknown_clip', 'That clip is not on the timeline.');
     const asset = this.project.assets.find((item) => item.id === clip.assetId);
-    if (asset === undefined || asset.kind !== 'video')
-      this.fail('unsupported_media', 'Only video clips can be masked this way.');
+    if (asset === undefined || (asset.kind !== 'video' && asset.kind !== 'image'))
+      this.fail('unsupported_media', 'Only video and photo clips can be masked this way.');
+    // A photo's clip seconds are nominal (a split's second half starts seconds in): it has one
+    // frame, described at the rate the matte host and hover use for a still.
+    if (asset.kind === 'image') {
+      return {
+        clip,
+        assetId: asset.id,
+        still: true,
+        fps: STILL_FRAME_RATE,
+        firstFrame: 0,
+        lastFrameExclusive: 1,
+      };
+    }
     const fps = Number(this.project.fps);
     if (!Number.isFinite(fps) || fps <= 0)
       this.fail('unsupported_media', 'The project has no usable frame rate.');
@@ -226,6 +244,7 @@ class MaskingRun {
     return {
       clip,
       assetId: asset.id,
+      still: false,
       fps,
       firstFrame,
       lastFrameExclusive: Math.max(firstFrame + 1, Math.round(clip.sourceEnd * fps)),
@@ -254,6 +273,8 @@ class MaskingRun {
         parameters,
       },
       await this.projectDir(),
+      // Detection and a single-frame outline read a photo's one frame; tracking never does.
+      { allowStill: resolved.still },
     );
     if (built.status === 'rejected') this.fail(built.code, built.detail);
     log.action('packJobStart', {
@@ -470,7 +491,7 @@ class MaskingRun {
     resolved: ResolvedClip,
     candidate: MaskCandidate,
   ): Promise<{ width: number; height: number; counts: number[] } | undefined> {
-    const frame = Math.round(candidate.sourceTime * resolved.fps);
+    const frame = resolved.still ? 0 : Math.round(candidate.sourceTime * resolved.fps);
     const job = await this.packJob(resolved, 'subject.segment', frame, frame + 1, {
       region: candidate.box,
     });
@@ -507,8 +528,9 @@ class MaskingRun {
     // The estimate must be for the engine that will run: Fast is ~50x quicker than Best, and
     // judging a Fast job by Best's numbers refused nearly every clip the agent was asked about.
     const quality = await (await this.options.matte()).defaultQuality();
+    // A photo is matted once, as one frame, however long its clip runs on the timeline.
     const estimate = estimateMatteJob(
-      job.sourceEnd - job.sourceStart,
+      resolved.still ? 1 / resolved.fps : job.sourceEnd - job.sourceStart,
       assetDisplaySize(asset?.media),
       quality,
     );

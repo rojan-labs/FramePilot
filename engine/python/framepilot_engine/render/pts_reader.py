@@ -139,7 +139,10 @@ def video_timing(path: str | Path) -> VideoTiming:
     fields = dict(line.split("=", 1) for line in header.stdout.decode().splitlines() if "=" in line)
     try:
         num, den = (int(part) for part in fields["time_base"].split("/"))
-        start = float(fields.get("start_time") or 0.0)
+        # A still (PNG, JPEG) reports no container start: ffprobe prints "N/A". That is the
+        # clock's zero, not an unreadable file; the desktop's parser ignores the field entirely.
+        start_text = fields.get("start_time") or ""
+        start = 0.0 if start_text in ("", "N/A") else float(start_text)
     except (KeyError, ValueError) as exc:
         raise VideoTimingError(f"{resolved.name} has no readable video time base.") from exc
     values: list[int] = []

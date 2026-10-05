@@ -45,7 +45,9 @@ expansion and inner/outer feather.
 - **Photos and stickers** take drawn masks in their own pixels, keys and track mattes, as footage
   does. **Titles** take a track matte, a key, or a shape set to **Frame** space; a shape drawn on
   a title's own picture has nothing fixed to be measured against, so FramePilot asks you to set
-  it to Frame. Background removal and tracking need video, so they are not offered on either.
+  it to Frame. A photo or a sticker also takes **background removal**: one cut-out made from the
+  picture, held for the whole clip ([Background removal](./background-removal.md#on-a-photo-or-a-sticker)).
+  Tracking needs motion, so a still refuses it; a title takes neither.
 - **Animation.** Every property keys at the playhead; a path keys its whole shape. Mask keyframes
   live on the clip's own media clock, so trims, splits and speed changes never make a mask drift.
 

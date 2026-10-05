@@ -60,7 +60,12 @@ import { AudioMasterClock, type AudioSegment } from '../clock/audio-clock.js';
 import { projectFrameIndex, projectFrameTime } from '../clock/project-frame.js';
 import type { FrameEffectInstance } from './gl/frame-effects.js';
 import { LayerCompositor, type CompositeLayer, type LayerSource } from './layer-compositor.js';
-import { pictureRasterStep, textRasterStep, type PixelSize } from './layer-raster.js';
+import {
+  pictureRasterStep,
+  textRasterStep,
+  type PictureRasterStep,
+  type PixelSize,
+} from './layer-raster.js';
 import { withTrackMattes } from './track-mattes.js';
 import {
   exportText,
@@ -81,6 +86,7 @@ import {
   type MatteStackInputs,
 } from '../masks/mask-stack.js';
 import { MatteSource } from '../masks/matte-source.js';
+import { STILL_MATTE_SOURCE_FRAME, STILL_MATTE_SOURCE_SECONDS } from '../masks/still-matte.js';
 import { TrackSource } from '../masks/track-source.js';
 import { resolveTrackArtifactLocator } from '../masks/track-location.js';
 import { resolveMatteArtifactLocator, resolveMatteTierLocator } from '../masks/matte-location.js';
@@ -290,7 +296,8 @@ interface MatteDebugState {
   readonly maskId: string;
   readonly artifact: string;
   readonly sourceFrame: number;
-  readonly pictureSeconds: number;
+  /** The presented picture's timestamp; `null` for a still, which has one frame. */
+  readonly pictureSeconds: number | null;
   readonly state: MatteLookup['state'];
   readonly code: string | null;
   readonly frameIndex: number | null;
@@ -975,13 +982,20 @@ export class LayerPreviewEngine {
     return Math.min(Math.max(0, source.frame), Math.max(0, info.frameCount - 1));
   }
 
+  /** The source frame a picture's matte is read at: the decoded frame, or a still's one frame. */
+  private matteSourceFrameFor(layer: FramePlanLayer): number | null {
+    return layer.source?.assetKind === 'image'
+      ? STILL_MATTE_SOURCE_FRAME
+      : this.frameIndexFor(layer);
+  }
+
   /** The matte layers the plan's clips draw, each at its picture's decoded source frame. */
   private matteNeedsOf(plan: FramePlan): MatteNeed[] {
     const needs: MatteNeed[] = [];
     for (const layer of plan.layers) {
       if (layer.kind !== 'picture' || layer.role !== 'clip' || layer.clipId === null) continue;
       if (!layer.mask?.layers.some((planned) => planned.kind === 'matte')) continue;
-      const frame = this.frameIndexFor(layer);
+      const frame = this.matteSourceFrameFor(layer);
       const clip = this.clipsById.get(layer.clipId);
       if (frame === null || clip === undefined) continue;
       for (const mask of clip.masks ?? []) {
@@ -1507,11 +1521,21 @@ export class LayerPreviewEngine {
         const url = project.mediaUrls.get(asset.id);
         const bitmap = url ? this.images.get(url) : undefined;
         if (!bitmap) return null;
-        const step = pictureRasterStep(layer, clip, asset, size, {
-          width: bitmap.width,
-          height: bitmap.height,
-        });
-        if (!step) continue;
+        const decoded = { width: bitmap.width, height: bitmap.height };
+        const placed = pictureRasterStep(layer, clip, asset, size, decoded);
+        if (!placed) continue;
+        // A photo's background removal is its one frame, the same at every moment of the clip.
+        const resolved = this.resolveMattes(
+          clip,
+          placed,
+          STILL_MATTE_SOURCE_FRAME,
+          null,
+          decoded,
+          matteStates,
+        );
+        if (resolved === 'pending') return null;
+        const { step, mattes } = resolved;
+        if (resolved.processing) processing = true;
         const source: LayerSource = {
           kind: 'image',
           key: `image:${url}`,
@@ -1519,7 +1543,24 @@ export class LayerPreviewEngine {
           width: bitmap.width,
           height: bitmap.height,
         };
-        layers.push({ kind: 'picture', step, source });
+        const viewed =
+          layer.role === 'clip' && layer.clipId === this.maskViewClipId && step.mask !== null;
+        const flagged =
+          viewed && this.maskView === 'flagged' && step.mask !== null
+            ? this.isFlagged(
+                step.mask.stack.mattes,
+                STILL_MATTE_SOURCE_FRAME,
+                STILL_MATTE_SOURCE_SECONDS,
+              )
+            : false;
+        layers.push({
+          kind: 'picture',
+          step,
+          source,
+          ...(mattes !== null ? { mattes } : {}),
+          ...(flagged ? { flagged } : {}),
+          ...(viewed ? { maskView: this.maskView } : {}),
+        });
         origins.push(layer);
         presented.push({
           role: layer.role === 'underlay' ? 'held' : 'clip',
@@ -1546,7 +1587,7 @@ export class LayerPreviewEngine {
       const tracks = this.tracksOf(clip);
       // A track still loading: keep the previous presentation, as for a matte frame.
       if (tracks === 'pending') return null;
-      let step = pictureRasterStep(
+      const placed = pictureRasterStep(
         layer,
         clip,
         asset,
@@ -1554,57 +1595,20 @@ export class LayerPreviewEngine {
         { width: cached.picture.width, height: cached.picture.height },
         tracks,
       );
-      if (!step) continue;
-      let mattes: MatteStackInputs | null = null;
-      if (step.mask !== null && step.mask.stack.mattes.length > 0) {
-        const frames = new Map<string, MatteFrameData | null>();
-        const decoded =
-          step.decode.kind === 'scaled'
-            ? step.decode
-            : { width: cached.picture.width, height: cached.picture.height };
-        for (const mask of step.mask.stack.mattes) {
-          const pictureSeconds = cached.timestampUs / 1_000_000;
-          const found = this.mattes.lookup(mask, frame, pictureSeconds, decoded);
-          matteStates.push({
-            clipId: clip.id,
-            maskId: mask.id,
-            artifact: mask.artifact.key.slice(0, 12),
-            sourceFrame: frame,
-            pictureSeconds,
-            state: found.state,
-            code: found.state === 'refused' ? found.code : null,
-            frameIndex: this.mattes.frameIndexFor(mask, frame),
-            // The compositor takes the tier's planes whenever they fit, foreground or not, so
-            // one frame is always drawn one way.
-            fromTier:
-              found.state === 'ready' &&
-              mask.decontaminate &&
-              planesFit(found.frame, decoded.width, decoded.height),
-            // The compositor takes the alpha plane wherever it fits and the chain qualifies
-            // (a keyframed control is judged per instant; its frames rarely carry a plane).
-            alphaFromTier:
-              found.state === 'ready' &&
-              matteAlphaTierable(mask) &&
-              alphaPlaneFits(found.frame, decoded.width, decoded.height),
-            ...this.mattes.debugState(mask),
-          });
-          if (found.state === 'pending') return null;
-          if (found.state === 'refused') {
-            // The export refuses this clip; the monitor draws it unmasked and says why.
-            step = {
-              ...step,
-              mask: null,
-              maskRefusal: { clipId: clip.id, maskId: mask.id, task: null, message: found.message },
-            };
-            break;
-          }
-          if (found.state === 'unprocessed') processing = true;
-          frames.set(mask.id, found.state === 'ready' ? found.frame : null);
-        }
-        if (step.mask !== null) {
-          mattes = { decodedWidth: decoded.width, decodedHeight: decoded.height, frames };
-        }
-      }
+      if (!placed) continue;
+      const resolved = this.resolveMattes(
+        clip,
+        placed,
+        frame,
+        cached.timestampUs / 1_000_000,
+        placed.decode.kind === 'scaled'
+          ? placed.decode
+          : { width: cached.picture.width, height: cached.picture.height },
+        matteStates,
+      );
+      if (resolved === 'pending') return null;
+      const { step, mattes } = resolved;
+      if (resolved.processing) processing = true;
       const viewed =
         layer.role === 'clip' && layer.clipId === this.maskViewClipId && step.mask !== null;
       const flagged =
@@ -1630,6 +1634,80 @@ export class LayerPreviewEngine {
       });
     }
     return { layers: withTrackMattes(origins, layers), presented, processing };
+  }
+
+  /**
+   * The matte frames `placed`'s mask stack draws with, looked up at `sourceFrame`, each lookup
+   * recorded in `matteStates`. `'pending'` means a matte frame is still loading and the paused
+   * frame must wait for it. A refused matte returns the step unmasked, carrying why: the export
+   * refuses that clip, so the monitor draws it unmasked and says so.
+   *
+   * @param pictureSeconds - The presented picture's timestamp, for the alignment check; `null`
+   *   for a still, whose one matte frame is the photo it was made from.
+   * @param decoded - The size the picture was decoded at.
+   */
+  private resolveMattes(
+    clip: Clip,
+    placed: PictureRasterStep,
+    sourceFrame: number,
+    pictureSeconds: number | null,
+    decoded: PixelSize,
+    matteStates: MatteDebugState[],
+  ):
+    | {
+        readonly step: PictureRasterStep;
+        readonly mattes: MatteStackInputs | null;
+        readonly processing: boolean;
+      }
+    | 'pending' {
+    let step = placed;
+    if (step.mask === null || step.mask.stack.mattes.length === 0) {
+      return { step, mattes: null, processing: false };
+    }
+    let processing = false;
+    const frames = new Map<string, MatteFrameData | null>();
+    for (const mask of step.mask.stack.mattes) {
+      const found = this.mattes.lookup(mask, sourceFrame, pictureSeconds, decoded);
+      matteStates.push({
+        clipId: clip.id,
+        maskId: mask.id,
+        artifact: mask.artifact.key.slice(0, 12),
+        sourceFrame,
+        pictureSeconds,
+        state: found.state,
+        code: found.state === 'refused' ? found.code : null,
+        frameIndex: this.mattes.frameIndexFor(mask, sourceFrame),
+        // The compositor takes the tier's planes whenever they fit, foreground or not, so
+        // one frame is always drawn one way.
+        fromTier:
+          found.state === 'ready' &&
+          mask.decontaminate &&
+          planesFit(found.frame, decoded.width, decoded.height),
+        // The compositor takes the alpha plane wherever it fits and the chain qualifies
+        // (a keyframed control is judged per instant; its frames rarely carry a plane).
+        alphaFromTier:
+          found.state === 'ready' &&
+          matteAlphaTierable(mask) &&
+          alphaPlaneFits(found.frame, decoded.width, decoded.height),
+        ...this.mattes.debugState(mask),
+      });
+      if (found.state === 'pending') return 'pending';
+      if (found.state === 'refused') {
+        step = {
+          ...step,
+          mask: null,
+          maskRefusal: { clipId: clip.id, maskId: mask.id, task: null, message: found.message },
+        };
+        return { step, mattes: null, processing };
+      }
+      if (found.state === 'unprocessed') processing = true;
+      frames.set(mask.id, found.state === 'ready' ? found.frame : null);
+    }
+    return {
+      step,
+      mattes: { decodedWidth: decoded.width, decodedHeight: decoded.height, frames },
+      processing,
+    };
   }
 
   /**

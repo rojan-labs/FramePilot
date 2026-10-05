@@ -718,6 +718,103 @@ describe('matte frame ranges', () => {
   });
 });
 
+describe('still images (photos and stickers)', () => {
+  /** What ffprobe reports for a JPEG or PNG: one packet at pts 0 in a 1/25 time base. */
+  const STILL: MatteVideoTiming = { timeBase: [1, 25], pts: [0] };
+  const photo = (h: Awaited<ReturnType<typeof harness>>): void =>
+    h.setProject({
+      id: 'p',
+      assets: [{ id: 'asset-1', path: h.mediaPath, kind: 'image', media: { width: 64, height: 36 } }],
+      timeline: { tracks: [], revision: 4 },
+    } as unknown as Project);
+  const box = { x: 0.1, y: 0.1, width: 0.4, height: 0.8 };
+
+  it('mattes the one frame for a range far past it (a split photo’s second half), and both halves share it', async () => {
+    const h = await harness({ timing: STILL });
+    photo(h);
+    const second = await h.service.run(
+      h.intent({ sourceStart: 4, sourceEnd: 6.5, prompts: [{ kind: 'box', sourceTime: 5, box }] }),
+      h.context(),
+    );
+    expect(second, JSON.stringify(second)).toMatchObject({ status: 'completed', cacheHit: false });
+    if (second.status !== 'completed') return;
+    // Coverage is what was asked for; the frames are the image's only one.
+    expect(second.artifact.coverage).toEqual({ sourceStart: 4, sourceEnd: 6.5 });
+    const request = h.requests[0]!;
+    if (request.capability !== 'subject.matte') throw new Error('expected a matte request');
+    expect(request.media).toMatchObject({
+      firstFrame: 0,
+      lastFrameExclusive: 1,
+      fps: 30,
+      sourceStartSeconds: 0,
+      sourceEndSeconds: 1 / 30,
+    });
+    expect(request.parameters.prompts).toEqual([{ kind: 'box', pts: 0, box }]);
+    const record = await readMatteRecord(h.projectDir, second.artifact.key);
+    expect(record?.sourceSamples.map((sample) => sample.pts)).toEqual([0]);
+
+    // The first half asks for other seconds and clicks elsewhere in time: the same picture, so
+    // the same artifact.
+    const first = await h.service.run(
+      h.intent({ requestId: 'half1', sourceStart: 0, sourceEnd: 3.5, prompts: [{ kind: 'box', sourceTime: 1, box }] }),
+      h.context(),
+    );
+    expect(first).toMatchObject({ status: 'completed', cacheHit: true, artifact: { key: second.artifact.key } });
+    expect(h.worker).toHaveBeenCalledTimes(1);
+  });
+
+  it('decides by kind: a many-frame image (an animated sticker) is matted on its first frame', async () => {
+    const h = await harness();
+    photo(h);
+    const outcome = await h.service.run(
+      h.intent({ sourceStart: 1, sourceEnd: 2, prompts: [{ kind: 'box', sourceTime: 1.5, box }] }),
+      h.context(),
+    );
+    expect(outcome.status).toBe('completed');
+    const request = h.requests[0]!;
+    if (request.capability !== 'subject.matte') throw new Error('expected a matte request');
+    expect(request.media).toMatchObject({ firstFrame: 0, lastFrameExclusive: 1 });
+    expect(request.parameters.prompts).toEqual([{ kind: 'box', pts: TIMING.pts[0], box }]);
+  });
+
+  it('asks auto-prompt about the one frame, wherever the clip starts', async () => {
+    const autoPrompt = vi.fn<MatteAutoPrompt>(async () => [{ kind: 'box', pts: 0, box }]);
+    const h = await harness({ timing: STILL, autoPrompt });
+    photo(h);
+    const outcome = await h.service.run(h.intent({ sourceStart: 8, sourceEnd: 9, prompts: [] }), h.context());
+    expect(outcome.status).toBe('completed');
+    expect(autoPrompt.mock.calls[0]![0]).toMatchObject({ frame: { index: 0, seconds: 0, pts: 0 }, fps: 30 });
+  });
+
+  it('refines a flagged still as one Best run of its frame', async () => {
+    const newer = packRecord();
+    const h = await harness({ timing: STILL, records: [{ ...newer, identity: { ...newer.identity, version: '1.1.0' } }] });
+    photo(h);
+    const first = await h.service.run(h.intent({ sourceStart: 3, sourceEnd: 5 }), h.context());
+    if (first.status !== 'completed') throw new Error(`expected completion: ${JSON.stringify(first)}`);
+    // Refined from the other half of the split: other seconds, the same frame.
+    const refined = await h.service.run(
+      h.intent({ requestId: 'refine1', sourceStart: 0, sourceEnd: 3, previousArtifactKey: first.artifact.key, refineFlagged: true }),
+      h.context(),
+    );
+    expect(refined, JSON.stringify(refined)).toMatchObject({ status: 'completed' });
+    const request = h.requests.at(-1)!;
+    if (request.capability !== 'subject.matte') throw new Error('expected matte');
+    expect(request.parameters.quality).toBe('best');
+    expect(request.parameters.recompute).toBeUndefined();
+    expect(request.parameters.previousArtifact).toBeUndefined();
+  });
+
+  it('leaves video ranges alone: past the end of a clip is still refused', async () => {
+    const h = await harness();
+    expect(await h.service.run(h.intent({ sourceStart: 10, sourceEnd: 11, prompts: [] }), h.context())).toMatchObject({
+      status: 'failed',
+      code: 'invalid_intent',
+    });
+    expect(h.worker).not.toHaveBeenCalled();
+  });
+});
+
 describe('unmeasured media (BR4.12 L3)', () => {
   it('refuses media_unreadable instead of skipping the display-size check', async () => {
     const h = await harness();

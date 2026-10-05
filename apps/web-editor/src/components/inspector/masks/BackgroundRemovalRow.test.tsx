@@ -154,14 +154,28 @@ function Committer({ jobs }: { readonly jobs: MatteJobStore }): null {
   return null;
 }
 
+/** The same clip showing a photo: a still's background removal is its one frame. */
+const photoAssets: readonly Asset[] = [
+  {
+    id: 'a1',
+    path: 'media/a1.jpg',
+    kind: 'image',
+    media: { width: 1920, height: 1080 },
+  } as unknown as Asset,
+];
+
 function Harness({
   jobs,
   withMatte = false,
+  photo = false,
 }: {
   readonly jobs: MatteJobStore;
   readonly withMatte?: boolean;
+  readonly photo?: boolean;
 }): JSX.Element {
-  const editor = useEditor(withMatte ? timelineWithMatte : timeline, { assets });
+  const editor = useEditor(withMatte ? timelineWithMatte : timeline, {
+    assets: photo ? photoAssets : assets,
+  });
   const clip = editor.state.timeline.tracks[0]!.clips[0]!;
   return (
     <BackgroundRemovalRow
@@ -280,6 +294,30 @@ describe('BackgroundRemovalRow', () => {
       prompts: [],
       timelineRevision: 2,
     });
+  });
+
+  it('runs a photo’s job over the clip’s own range, priced as the one frame it is', async () => {
+    bridge.capabilityPackMatte.mockResolvedValue({ ok: false, code: 'needs_prompt' });
+    render(<Harness jobs={jobs} photo />);
+
+    expect(await screen.findByText(/Cuts the subject out of this photo/)).toBeTruthy();
+    expect(screen.queryByText(/of handles/)).toBeNull();
+    // One frame (1/30 s) of 1080p at the measured 520 compute-seconds per footage second.
+    expect(screen.getByText(/About 17 seconds on this computer/)).toBeTruthy();
+    const button = screen.getByRole('button', { name: 'Remove background' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+
+    await waitFor(() => expect(bridge.capabilityPackMatte).toHaveBeenCalled());
+    // No handles: every moment of a photo is the same frame.
+    expect(bridge.capabilityPackMatte.mock.calls[0]![0]).toMatchObject({
+      assetId: 'a1',
+      clipId: 'c1',
+      sourceStart: 2,
+      sourceEnd: 6,
+      prompts: [],
+    });
+    expect(window.confirm).not.toHaveBeenCalled();
   });
 
   it('asks for a click before running in pick mode instead of guessing a subject', async () => {

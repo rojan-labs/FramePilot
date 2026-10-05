@@ -24,6 +24,7 @@ import type { MattePromptRefWire } from '@framepilot/shared-types';
 import { Button } from '@framepilot/ui';
 import type { UseEditor } from '../../../editor/useEditor.js';
 import { runMaskCommand } from '../../../editor/mask-editing.js';
+import { STILL_MATTE_SOURCE_SECONDS } from '../../../preview/masks/still-matte.js';
 import { currentMatteIssues, hasPictureBehind } from '../../../editor/matteReview.js';
 import { useOpenedMatteIssues } from '../../../editor/openedMattes.js';
 import { useRelinkedMatteIssues } from '../../../editor/relinkAsset.js';
@@ -66,6 +67,17 @@ const SUBJECT_LABELS = ['Auto (main subject)', 'Click to pick'] as const;
 /** RD0 parity control (Premiere Object Mask). The delivered matte is precise either way. */
 const EDGE_MODES: readonly ('smooth' | 'sharp')[] = ['smooth', 'sharp'];
 const EDGE_LABELS = ['Smooth (hair and soft edges)', 'Sharp (hard edges)'] as const;
+
+/**
+ * The work a photo's background removal is: one frame, at the rate the host describes a still
+ * at (`STILL_FRAME_RATE`, 30 fps), so the estimate prices one frame, not the clip's length.
+ */
+const STILL_MATTE_WORK_SECONDS = 1 / 30;
+
+/** On a photo every click is on its one frame, so they are one prompt at that frame's time. */
+function onStillFrame<T extends { readonly sourceTime: number }>(item: T): T {
+  return { ...item, sourceTime: STILL_MATTE_SOURCE_SECONDS };
+}
 
 const TOOL_NAME = 'Background removal';
 const WARNING_ID = 'background-removal-pack-note';
@@ -139,11 +151,20 @@ export function BackgroundRemovalRow({
   const clipAsset = editor.state.assets.find((asset) => asset.id === clip.assetId);
   const media = clipAsset?.media;
   const size = assetDisplaySize(media);
-  const coverage = {
-    sourceStart: Math.max(0, clip.sourceStart - MATTE_HANDLE_SECONDS),
-    sourceEnd: clip.sourceEnd + MATTE_HANDLE_SECONDS,
-  };
-  const estimate = estimateMatteJob(coverage.sourceEnd - coverage.sourceStart, size, quality);
+  // A photo's matte is one frame, made from the photo itself: no handles to cover, and one
+  // frame of work however long the clip plays.
+  const isStill = clipAsset?.kind === 'image';
+  const coverage = isStill
+    ? { sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd }
+    : {
+        sourceStart: Math.max(0, clip.sourceStart - MATTE_HANDLE_SECONDS),
+        sourceEnd: clip.sourceEnd + MATTE_HANDLE_SECONDS,
+      };
+  const estimate = estimateMatteJob(
+    isStill ? STILL_MATTE_WORK_SECONDS : coverage.sourceEnd - coverage.sourceStart,
+    size,
+    quality,
+  );
   const running = job !== null;
   const matte = masksOf(clip).find((mask) => mask.kind === 'matte') ?? null;
   const applied = matte !== null;
@@ -190,7 +211,15 @@ export function BackgroundRemovalRow({
       ...(matte !== null ? { maskId: matte.id } : {}),
       sourceStart: coverage.sourceStart,
       sourceEnd: coverage.sourceEnd,
-      prompts: subject === 'auto' ? [] : subjectPrompts(tools.subjectPoints, tools.subjectBox),
+      prompts:
+        subject === 'auto'
+          ? []
+          : isStill
+            ? subjectPrompts(
+                tools.subjectPoints.map(onStillFrame),
+                tools.subjectBox === null ? null : onStillFrame(tools.subjectBox),
+              )
+            : subjectPrompts(tools.subjectPoints, tools.subjectBox),
       edgeMode,
       ...(fastAvailable ? { quality } : {}),
       timelineRevision: editor.state.timeline.revision ?? 0,
@@ -271,8 +300,11 @@ export function BackgroundRemovalRow({
             </p>
           )}
           <p className="inspector-empty">
-            Covers this clip plus {String(MATTE_HANDLE_SECONDS)} s of handles. The first run on this
-            computer also prepares the models, so it takes longer than later ones.
+            {isStill
+              ? 'Cuts the subject out of this photo. '
+              : `Covers this clip plus ${String(MATTE_HANDLE_SECONDS)} s of handles. `}
+            The first run on this computer also prepares the models, so it takes longer than later
+            ones.
           </p>
         </>
       )}
