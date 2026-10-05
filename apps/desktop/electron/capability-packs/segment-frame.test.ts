@@ -3,7 +3,7 @@
  * verification of the worker's mask, latest-wins, and the hover latency with a stub pack.
  */
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +159,39 @@ describe('CapabilityPackSegmentFrameService (BR6.11)', () => {
         previewHeight: 360,
       });
     }
+  });
+
+  it('reads a clip linked in place, and re-probes when the original behind the link changes (ADR 0201)', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'framepilot-hover-linked-'));
+    const original = path.join(root, 'card', 'A001.mov');
+    await mkdir(path.dirname(original));
+    await writeFile(original, 'take one');
+    const linked = path.join(root, 'media', 'A001.mov');
+    await mkdir(path.dirname(linked));
+    await symlink(original, linked);
+    const project = {
+      id: 'p',
+      assets: [
+        { id: 'asset-1', path: linked, kind: 'video', media: { width: 1920, height: 1080 } },
+      ],
+      timeline: { tracks: [], revision: 4 },
+    } as unknown as Project;
+    const { instance, timingCalls } = service(async (request) =>
+      result(request, 640, 360, encodeGrayPng(640, 360, new Uint8Array(640 * 360).fill(255))),
+    );
+
+    expect(await instance.segment(hover(), { project, projectRevision: 4 })).toMatchObject({
+      ok: true,
+    });
+    // The editor re-exports the original in place: same link, different file behind it.
+    await writeFile(original, 'take two, a longer file');
+    expect(
+      await instance.segment(hover({ requestId: 'h2' }), { project, projectRevision: 4 }),
+    ).toMatchObject({
+      ok: true,
+    });
+
+    expect(timingCalls).toEqual([linked, linked]);
   });
 
   it('hovers a photo on its one frame, whatever instant the playhead names', async () => {

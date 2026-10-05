@@ -248,7 +248,12 @@ import {
 } from './projects/media-import.js';
 import { activePointerPath } from '@framepilot/shared-types/projects-root';
 import { sandboxMediaPath, sandboxProjectPath } from './ipc/sandbox.js';
-import { linkMediaFile, nodeMediaLinkIO, offlineAssetIds } from './projects/media-link.js';
+import {
+  linkMediaFile,
+  nodeMediaLinkIO,
+  offlineAssetIds,
+  readAssetBytes,
+} from './projects/media-link.js';
 import { registerMediaLinkIpc } from './projects/media-link-ipc.js';
 import { createRemovableVolumeProbe } from './projects/volume-kind.js';
 import {
@@ -2237,14 +2242,7 @@ function registerIpcHandlers(): void {
                 }
                 return transcribeHostedMaybeChunked({
                   provider,
-                  bytes: new Uint8Array(
-                    await readFile(
-                      resolveMediaWithin(
-                        projectsRoot,
-                        path.resolve(path.dirname(projectGuard.path), asset.path),
-                      ),
-                    ),
-                  ),
+                  bytes: await readAssetBytes(projectsRoot, projectGuard.path, asset.path),
                   filename: path.basename(asset.path),
                   mimeType: mediaContentType(asset.path),
                   durationSeconds: asset.durationSeconds,
@@ -2509,11 +2507,7 @@ function registerIpcHandlers(): void {
           ),
         };
       }
-      const bytes = new Uint8Array(
-        await readFile(
-          resolveMediaWithin(projectsRoot, path.resolve(path.dirname(active.path), asset.path)),
-        ),
-      );
+      const bytes = await readAssetBytes(projectsRoot, active.path, asset.path);
       const result = await transcribeHostedMaybeChunked({
         provider,
         bytes,

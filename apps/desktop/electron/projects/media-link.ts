@@ -21,6 +21,7 @@ import {
   lstat,
   mkdir,
   readdir,
+  readFile,
   readlink,
   realpath,
   rename,
@@ -459,4 +460,24 @@ export async function offlineAssetIds(
   );
   const offline = new Set(entries.filter((entry) => !entry.online).map((entry) => entry.path));
   return assets.filter((asset) => offline.has(asset.path)).map((asset) => asset.id);
+}
+
+/**
+ * Read a project asset's bytes for a host that uploads them (hosted speech-to-text): resolved
+ * against the project file's folder through the read-only media resolver, so a clip linked in
+ * place is read from its original (ADR 0201) and a link to anything but media is refused.
+ *
+ * @param projectFilePath - The project file; asset paths are relative to its folder.
+ * @throws {PathTraversalError} When the asset path escapes the projects root.
+ */
+export async function readAssetBytes(
+  projectsRoot: string,
+  projectFilePath: string,
+  assetPath: string,
+): Promise<Uint8Array> {
+  const absolute = resolveMediaWithin(
+    projectsRoot,
+    path.resolve(path.dirname(projectFilePath), assetPath),
+  );
+  return new Uint8Array(await readFile(absolute));
 }

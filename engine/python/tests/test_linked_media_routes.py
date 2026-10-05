@@ -13,11 +13,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from framepilot_engine.brain.store import open_brain
 from framepilot_engine.config import Settings
 from framepilot_engine.media.assets import index_assets
 from framepilot_engine.render.pipeline import RenderOptions, RenderState, render
 from framepilot_engine.service import create_app
-from framepilot_engine.timeline.models import Project
+from framepilot_engine.timeline.models import Project, ProjectFile
 
 LINK = "media/p1/A001.mp4"
 
@@ -168,3 +169,34 @@ def test_render_names_a_moved_original_and_the_way_back(linked: tuple[Path, Path
     assert job.error is not None
     assert "A001.mp4 (a1)" in job.error
     assert "Relink them in the Media bin" in job.error
+
+
+def test_analysis_routes_read_a_linked_clip(linked: tuple[Path, Path]) -> None:
+    """Silence analysis (the agent's and the panel's) decodes the linked original."""
+    root, _ = linked
+    project_path = root / "p1.fp.json"
+    ProjectFile.save(_project(), project_path)
+    client = TestClient(create_app(Settings(projects_root=root)))
+
+    resp = client.post("/analyze-silence", json={"project_path": str(project_path)})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["assetId"] == "a1"
+
+
+def test_footage_indexing_measures_a_linked_clip(linked: tuple[Path, Path]) -> None:
+    """Tier 0 (local shot measurement) decodes the linked original, keyed by the link."""
+    root, _ = linked
+    client = TestClient(create_app(Settings(projects_root=root)))
+    imported = client.post(
+        "/asset-media",
+        json={"input_path": LINK, "thumbnails": 0, "projectId": "p1", "assetId": "a1"},
+    )
+    assert imported.status_code == 200, imported.text
+
+    body = client.post("/brain/visual/index", json={"projectId": "p1", "assetIds": ["a1"]}).json()
+
+    assert body["available"] is True, body
+    assert body["tiers"]["measured"] == "ok", body
+    with open_brain(root, "p1") as store:
+        assert store.list_shots(["a1"]), "tier 0 recorded no shots for the linked clip"

@@ -20,6 +20,7 @@ import {
   mediaStatus,
   nodeMediaLinkIO,
   offlineAssetIds,
+  readAssetBytes,
   relinkOfflineMedia,
   type MediaLinkIO,
   type RelinkDependencies,
@@ -359,5 +360,31 @@ describe('offlineAssetIds', () => {
     );
 
     expect(ids).toEqual(['a_gone']);
+  });
+});
+
+describe('readAssetBytes', () => {
+  it('reads a linked clip from its original, for a hosted transcription upload', async () => {
+    const { root, card, media } = tree();
+    mkdirSync(media, { recursive: true });
+    symlinkSync(footage(card, 'interview.m4a', 'speech'), path.join(media, 'interview.m4a'));
+
+    const bytes = await readAssetBytes(
+      root,
+      path.join(root, 'p1.fp.json'),
+      'media/p1/interview.m4a',
+    );
+
+    expect(Buffer.from(bytes).toString()).toBe('speech');
+  });
+
+  it('refuses a link planted to reach a non-media file', async () => {
+    const { root, card, media } = tree();
+    mkdirSync(media, { recursive: true });
+    symlinkSync(footage(card, 'id_rsa', 'key'), path.join(media, 'voice.m4a'));
+
+    await expect(
+      readAssetBytes(root, path.join(root, 'p1.fp.json'), 'media/p1/voice.m4a'),
+    ).rejects.toThrow(/escapes sandbox/);
   });
 });
