@@ -164,10 +164,26 @@ media-sandbox change that has not been decided.)
 ### The Jobs tab
 
 On desktop the right rail has a **Jobs** tab beside AI and Inspector (BR6.12). It lists every pack
-job in the project — background removals and mask tracks, running, waiting, paused, paused for an
-export, or finished — with the clip's media file, the phase, progress and ETA, and **Pause**,
-**Resume**, **Cancel** and **Show clip**. Show clip selects the clip, moves the playhead to it and
-opens the Inspector, where the job's row is. A job resumed after a restart says so.
+job in the project (today that means background removals; mask tracking runs outside the job
+scheduler) with the clip's media file, the phase, progress and ETA, and **Pause**, **Resume**,
+**Cancel** and **Show clip**. Show clip selects the clip, moves the playhead to it and opens the
+Inspector, where the job's row is. A job resumed after a restart says so.
+
+- **Active, then Finished.** Running, waiting and paused jobs are listed first under *Active*;
+  done, failed and cancelled ones sit below under *Finished*. Each row's state has a coloured dot
+  (accent while running, red when it failed), and a failed job's reason is shown in full.
+- **The tab counts live jobs from any tab.** The editor follows the host's job list all the time
+  on desktop, not only while the tab is open, so the Jobs tab shows how many jobs are live while
+  you work in AI or Inspector (in the accent while one is running). The count is the tab's
+  accessible description, so its name stays "Jobs". When a job finishes or fails, a screen reader
+  hears "Remove background finished" (or "failed") through the editor's polite live region.
+- **Cancel asks first.** Cancel deletes the job's staging folder, and with it every part of the
+  clip already computed, so it opens an inline question ("Cancel this job? Its progress is lost.")
+  with **Stop job** and **Keep running** (**Keep job** for a paused or waiting job); focus starts
+  on Keep, and Escape backs out. Pause is the
+  reversible choice and stays one click.
+- **Empty.** With no jobs the tab says what lands there and where to start one (a clip's Inspector,
+  Mask section), with an **Open Inspector** button.
 
 **Pause really pauses.** Pausing a running background removal (or starting an export) stops the
 worker within seconds and keeps the parts of the clip it has finished; Resume, or the end of the

@@ -131,6 +131,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- **A clearer Jobs tab.** The tab now shows how many jobs are running or waiting, so a long
+  background removal stays in sight while you work in AI or Inspector, and a screen reader hears
+  when one finishes or fails. Live jobs are listed above finished ones, each with a coloured
+  status dot, and a failed job's reason is easy to read. **Cancel** now asks before stopping a
+  job, because cancelling throws away everything it has computed; **Pause** keeps that work and
+  is still one click. With nothing running, the tab explains what appears there and has a button
+  to open the Inspector, where background removal starts.
 - **The assistant's questions stay in view, and your answers read as answers.** When the
   assistant asks you something, the question now sits just above the message box until you
   answer, instead of scrolling away in the activity list. If it asks several at once, you step
