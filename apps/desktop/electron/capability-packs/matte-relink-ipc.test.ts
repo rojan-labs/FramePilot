@@ -12,12 +12,20 @@ import { registerRelinkIpc } from './matte-relink-ipc.js';
 
 const TIMING = constantRateTiming(30);
 
-async function setup(options: { chosen?: string | undefined; licensed?: boolean } = {}) {
+async function setup(options: { chosen?: string | undefined; licensed?: boolean; linked?: boolean } = {}) {
   const projectDir = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-'));
   const projectPath = path.join(projectDir, 'edit.fp.json');
   const original = path.join(projectDir, 'take1.mov');
   const replacement = path.join(projectDir, 'take2.mov');
-  await writeFile(original, 'take one');
+  if (options.linked === true) {
+    // A clip the bin linked in place (ADR 0201): the asset's path is a symlink to footage
+    // that lives outside the project.
+    const card = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-card-'));
+    await writeFile(path.join(card, 'take1.mov'), 'take one');
+    await symlink(path.join(card, 'take1.mov'), original);
+  } else {
+    await writeFile(original, 'take one');
+  }
   await writeFile(replacement, 'take two, different pictures');
   const sources = new Map<string, FakeSourceMedia>([
     [original, { timing: TIMING }],
@@ -100,6 +108,13 @@ async function setup(options: { chosen?: string | undefined; licensed?: boolean 
 }
 
 describe('relink and matte re-check IPC', () => {
+  it('runs background removal on a clip linked in place and re-checks it clean (ADR 0201)', async () => {
+    // `setup` throws unless the matte job completed on the linked clip.
+    const h = await setup({ linked: true });
+    h.placeOnAsset();
+    expect(await h.call(IpcChannels.matteRecheckMedia, { assetIds: ['asset-1'] })).toEqual({ ok: true, issues: [] });
+  });
+
   it('chooses a file in main and reports mattes on different footage as STALE', async () => {
     const h = await setup();
     expect(await h.call(IpcChannels.projectChooseRelinkFile, 'asset-1')).toEqual({ ok: true, assetId: 'asset-1', path: h.replacement });
@@ -170,5 +185,47 @@ describe('relink and matte re-check IPC', () => {
       expect(await h.call(IpcChannels.matteRecheckMedia, bad)).toMatchObject({ ok: false, code: 'invalid_request' });
     }
     await expect((await setup({ licensed: false })).call(IpcChannels.projectChooseRelinkFile, 'asset-1')).rejects.toThrow(/license/);
+  });
+});
+
+describe('projectChooseRelinkFile placement (ADR 0201)', () => {
+  async function choose(placeChosenFile: (projectId: string, file: string) => Promise<string>) {
+    const dir = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-place-'));
+    const chosen = path.join(dir, 'take2.mov');
+    await writeFile(chosen, 'take two');
+    const project = { id: 'p1', assets: [{ id: 'asset-1', path: 'media/p1/take1.mov', kind: 'video' }] } as unknown as Project;
+    const handlers = new Map<string, (event: MatteIpcEvent, ...args: unknown[]) => unknown>();
+    registerRelinkIpc({
+      ipcMain: { handle: (channel, listener) => void handlers.set(channel, listener), on: () => undefined },
+      requireLicense: () => undefined,
+      activeProjectPath: async () => path.join(dir, 'edit.fp.json'),
+      readProject: async () => project,
+      chooseFile: async () => chosen,
+      placeChosenFile,
+      inspector: async () => fakeMatteInspector(new Map()),
+    });
+    const event = { sender: { isDestroyed: () => false, send: () => undefined } } as unknown as MatteIpcEvent;
+    return { chosen, result: await handlers.get(IpcChannels.projectChooseRelinkFile)!(event, 'asset-1') };
+  }
+
+  it('points the asset at the file as placed in the media folder, not at the original', async () => {
+    const place = vi.fn(async () => '/projects/media/p1/take2.mov');
+
+    const { chosen, result } = await choose(place);
+
+    expect(place).toHaveBeenCalledWith('p1', chosen);
+    expect(result).toEqual({ ok: true, assetId: 'asset-1', path: '/projects/media/p1/take2.mov' });
+  });
+
+  it('reports a file that cannot be placed', async () => {
+    const { result } = await choose(async () => {
+      throw new Error('"take2.mov" is not a video, audio or image file FramePilot can link.');
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'not_a_file',
+      error: '"take2.mov" is not a video, audio or image file FramePilot can link.',
+    });
   });
 });

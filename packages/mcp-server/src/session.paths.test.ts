@@ -1,5 +1,5 @@
 /** BR4.12 L5: the MCP sandbox check covers every operation that writes a media path. */
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -29,5 +29,23 @@ describe('MCP media path containment', () => {
       check([{ type: 'restore_assets', assets: [{ id: 'a', path: path.join(root, 'media', 'ok.mp4'), kind: 'video' }, { id: 'b', path: '/tmp/x.mp4', kind: 'video' }] } as AnyOperation]),
     ).toThrow(expect.objectContaining({ code: 'unsafe_path' }));
     expect(() => check([{ type: 'relink_asset', assetId: 'a', path: path.join(root, 'media', 'ok.mp4') } as AnyOperation])).not.toThrow();
+  });
+
+  it('restores a clip linked in place (ADR 0201), and still refuses a link to a non-media file', () => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'framepilot-mcp-links-')));
+    const root = path.join(dir, 'projects');
+    mkdirSync(path.join(root, 'media'), { recursive: true });
+    writeFileSync(path.join(dir, 'A001.mov'), 'clip');
+    writeFileSync(path.join(dir, 'id_rsa'), 'key');
+    symlinkSync(path.join(dir, 'A001.mov'), path.join(root, 'media', 'A001.mov'));
+    symlinkSync(path.join(dir, 'id_rsa'), path.join(root, 'media', 'planted.mov'));
+    const session = new EditorSession(root);
+    const check = (operations: AnyOperation[]) =>
+      (session as unknown as { assertAssetPathsSandboxed(ops: AnyOperation[]): void }).assertAssetPathsSandboxed(operations);
+    const restore = (file: string) =>
+      [{ type: 'restore_assets', assets: [{ id: 'a', path: path.join(root, 'media', file), kind: 'video' }] } as AnyOperation];
+
+    expect(() => check(restore('A001.mov'))).not.toThrow();
+    expect(() => check(restore('planted.mov'))).toThrow(expect.objectContaining({ code: 'unsafe_path' }));
   });
 });

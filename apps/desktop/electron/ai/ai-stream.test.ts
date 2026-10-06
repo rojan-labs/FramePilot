@@ -520,6 +520,51 @@ describe('runAiStream', () => {
     expect(seen).toEqual([project.id]);
   });
 
+  it('tells the run which footage is offline (ADR 0201)', async () => {
+    // Only main can see a linked original has moved; the project still names its path. A
+    // run that is not told plans an export or a transcript the engine then cannot read.
+    const prompts: string[] = [];
+    const capturing: AiProvider = {
+      name: 'mock',
+      modelId: 'mock',
+      complete: async () => ({ text: 'ok' }),
+      async *stream(req: AiCompletionRequest): AsyncIterable<ProviderChunk> {
+        prompts.push(
+          req.messages
+            .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+            .join('\n'),
+        );
+        yield { type: 'done', text: 'ok' };
+      },
+    };
+    const asked: string[] = [];
+    const offlineId = project.assets[0]!.id;
+
+    await runAiStream(
+      new Orchestrator(capturing),
+      request('chat'),
+      () => undefined,
+      new AbortController().signal,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      undefined,
+      async (doc) => {
+        asked.push(doc.id);
+        return [offlineId];
+      },
+    );
+
+    expect(asked).toEqual([project.id]);
+    expect(prompts.join('\n')).toContain(`(${offlineId}). Their files were moved`);
+  });
+
   it('reads the footage map alongside the status, and both fail soft', async () => {
     // The map is the structure of what is IN the footage. It reaches the model through
     // the same fail-soft channel, and — critically — through a CACHE-ONLY read, so a cold

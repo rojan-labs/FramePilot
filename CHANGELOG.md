@@ -8,6 +8,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Import no longer copies your footage.** Like Premiere and Resolve, the bin now links each
+  file where it already is, so a drop of large camera files no longer waits on copying every one
+  of them into the project, and the projects folder no longer holds a second copy of your media.
+  Files on an SD card or a disk image are still copied, because the card gets ejected. If a file
+  moves, is renamed, or its drive is unplugged, its clip shows **Offline** and nothing in the edit
+  is lost. **Relink…** finds it again: the chosen file must be the same clip (same length), and
+  every other offline clip in that folder comes back with it. Export names the offline clips
+  instead of failing halfway, and the assistant knows which files are offline. (ADR 0201)
+- **A big file's card appears straight away.** Waveforms, thumbnails and preview copies are now
+  prepared in the background while you keep working. A 1 GB file's card used to take 43 seconds
+  and now appears at once. On a Mac, preview copies are made twice as fast, and footage longer
+  than 15 minutes gets one too, so long clips no longer play from the heavy original.
+
 - **Remove the background of a photo or a sticker.** The Mask tab's **Remove background** now
   works on a still image as it does on footage: the subject is cut out of the picture once and the
   cut-out holds for as long as the photo is on screen, on the monitor and in the export. It is one
@@ -162,6 +175,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- A preview proxy whose transcode hit its time limit was left half-written and then reused for
+  that clip every time it was imported, so the clip previewed black. Proxies are now written
+  aside and only put in place when finished.
+- **Relink media…** on a clip pointed it at a file outside the projects folder, which the monitor
+  and the export could not read, so the relinked clip previewed black and failed to export. The
+  chosen file is now linked into the project.
+- A new card's fallback thumbnail, and the assistant's crop previews, failed with "Tainted
+  canvases may not be exported" and never finished; they now load.
 - **The assistant sees a project shape you change while it works.** When a run asked you to
   switch the project from 9:16 to 16:9 and you did, it kept reading the old 1080×1920 frame and
   asked again. It now picks up the new frame size and frame rate on its next step, says so, and

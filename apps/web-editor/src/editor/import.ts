@@ -193,6 +193,33 @@ export async function materializeImportedMedia(
   return targetPath === undefined ? media : { ...media, path: targetPath };
 }
 
+/**
+ * Bring a picked or dropped file into the project (desktop): LINKED in place, the way
+ * Premiere and Resolve reference footage, so import costs the same for a 40 GB camera file as
+ * for a photo (ADR 0201). The host copies instead where a link would be wrong (an SD card, a
+ * disk image) and says so in `placement`.
+ *
+ * Falls back to {@link materializeImportedMedia}'s copy when there is nothing to link: the
+ * browser build, a `File` with no path on disk, a host whose preload predates linking, or a
+ * file the host declines to link.
+ */
+export async function placeImportedMedia(
+  media: ImportedMedia,
+  file: File,
+  projectId: string,
+): Promise<ImportedMedia> {
+  const bridge = getBridge();
+  const sourcePath = bridge?.pathForFile?.(file) ?? '';
+  if (bridge?.linkMedia !== undefined && sourcePath !== '') {
+    const placed = await bridge.linkMedia({ projectId, sourcePath });
+    if (placed.ok) {
+      URL.revokeObjectURL(media.path);
+      return { ...media, path: placed.path };
+    }
+  }
+  return materializeImportedMedia(media, file, projectId);
+}
+
 const IMAGE_DEFAULT_SECONDS = 5;
 
 export function probeMediaFile(file: File): Promise<ImportedMedia> {
@@ -219,4 +246,33 @@ export function probeMediaFile(file: File): Promise<ImportedMedia> {
     };
     element.src = path;
   });
+}
+
+/**
+ * Engine derivations run at most this many at once. Matches the sidecar's own
+ * `/asset-media` gate (`asset_media_concurrency`, 2): asking for more only queues there,
+ * and the picture of every card would wait behind the slowest transcode.
+ */
+export const DERIVE_CONCURRENCY = 2;
+
+/**
+ * A FIFO limiter: `run(task)` starts `task` once fewer than `limit` are in flight.
+ * A task that rejects still frees its slot.
+ */
+export function createTaskLimiter(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const release = (): void => {
+    active -= 1;
+    waiting.shift()?.();
+  };
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      release();
+    }
+  };
 }

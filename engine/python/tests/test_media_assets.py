@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from framepilot_engine.media.assets import index_assets
+from framepilot_engine.media.assets import MISSING_FILE_ERROR, index_assets
 
 
 def test_index_resolves_existing_asset(tmp_project_dir: Path) -> None:
@@ -29,7 +29,7 @@ def test_index_flags_missing_file(tmp_project_dir: Path) -> None:
     entry = index.by_id("a1")
     assert entry is not None
     assert entry.within_sandbox and not entry.exists and not entry.ok
-    assert entry.error == "Asset file does not exist."
+    assert entry.error == MISSING_FILE_ERROR
     assert index.missing == [entry] and not index.ok
 
 

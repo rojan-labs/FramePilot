@@ -17,7 +17,7 @@
  * cares), and nothing runs while a background job or an export holds the model slot (`busy`), so
  * the warm model is never resident beside a matte job on a 16 GB machine.
  */
-import { lstat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   MatteSegmentFrameIntentSchema,
@@ -229,8 +229,10 @@ export class CapabilityPackSegmentFrameService {
 
   /** Decoded timing per file, re-probed when the file's size or mtime changes. */
   private async timing(file: string, signal: AbortSignal): Promise<MatteVideoTiming> {
-    const stat = await lstat(file);
-    const stamp = `${String(stat.size)}:${String(stat.mtimeMs)}`;
+    // `stat`, not `lstat`: a clip linked in place (ADR 0201) is a symlink, whose own size and
+    // mtime never change when the original behind it is re-exported.
+    const info = await stat(file);
+    const stamp = `${String(info.size)}:${String(info.mtimeMs)}`;
     const cached = this.timings.get(file);
     if (cached?.stamp === stamp) {
       this.timings.delete(file);

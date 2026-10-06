@@ -133,7 +133,7 @@ def test_unknown_settings_values_are_rejected_at_the_model() -> None:
 def test_render_missing_asset_fails(tmp_project_dir: Path) -> None:
     job = render(_video_project("gone.mp4"), RenderOptions(), base_dir=tmp_project_dir)
     assert job.state == RenderState.FAILED
-    assert job.error is not None and "assets" in job.error
+    assert job.error is not None and "gone.mp4 (a1)" in job.error and "Relink" in job.error
     assert job.output_path is None
 
 

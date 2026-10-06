@@ -151,6 +151,7 @@ function useShadowEditor(
       setPlaying: (next: boolean) => setPlaying(next),
       // No-op: nothing here ever registers new bin assets.
       registerAssets: () => {},
+      setDerivedMedia: () => {},
       replaceAuthoritativeProject: () => {},
       canUndo: false,
       canRedo: false,

@@ -26,7 +26,7 @@ import {
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { cpus, hostname, totalmem } from 'node:os';
 import path from 'node:path';
@@ -247,7 +247,15 @@ import {
   writeToolImageAttachment,
 } from './projects/media-import.js';
 import { activePointerPath } from '@framepilot/shared-types/projects-root';
-import { sandboxProjectPath } from './ipc/sandbox.js';
+import { sandboxMediaPath, sandboxProjectPath } from './ipc/sandbox.js';
+import {
+  linkMediaFile,
+  nodeMediaLinkIO,
+  offlineAssetIds,
+  readAssetBytes,
+} from './projects/media-link.js';
+import { registerMediaLinkIpc } from './projects/media-link-ipc.js';
+import { createRemovableVolumeProbe } from './projects/volume-kind.js';
 import {
   FP_MEDIA_SCHEME,
   buildCsp,
@@ -256,11 +264,11 @@ import {
   parseByteRange,
   pathFromMediaUrl,
 } from './security/media-protocol.js';
-import { resolveWithin } from '@framepilot/shared-types/safety';
+import { resolveMediaWithin, resolveWithin } from '@framepilot/shared-types/safety';
 import { exportViaSidecar } from './render/export-client.js';
 import { ExportHub } from './render/export-hub.js';
 import { saveExportAs } from './render/export-save.js';
-import { importAssetViaSidecar } from './media/asset-media-client.js';
+import { importAssetViaSidecar, inspectMediaDurationViaSidecar } from './media/asset-media-client.js';
 import { previewTextRasterViaSidecar } from './render/preview-text-client.js';
 import { cacheDerivedMedia, sidecarDerive } from './media/derived-media-cache.js';
 import { MusicService } from './media/music-service.js';
@@ -609,6 +617,9 @@ function activeProjectIO(): ActiveProjectIO {
 }
 
 const activeProject = new ActiveProjectStore(activeProjectIO());
+
+/** Filesystem access for media linked in place (ADR 0201); one removability cache per session. */
+const mediaLinkIO = nodeMediaLinkIO(createRemovableVolumeProbe());
 
 /**
  * The renderer window, captured so the project watcher can push live external
@@ -1454,6 +1465,11 @@ function registerIpcHandlers(): void {
           : await dialog.showOpenDialog(mainWindow, options);
       return picked.canceled ? undefined : picked.filePaths[0];
     },
+    placeChosenFile: async (projectId, file) => {
+      const root = await realpath(await ensureProjectsDir());
+      const placed = await linkMediaFile(root, projectId, file, mediaLinkIO);
+      return path.join(root, placed.path);
+    },
   });
   ipcMain.handle(
     IpcChannels.capabilityPackInstall,
@@ -2060,7 +2076,7 @@ function registerIpcHandlers(): void {
     async (_event, req: unknown): Promise<ImportAssetResult> => {
       try {
         const request = req as ImportAssetRequest;
-        const guard = sandboxProjectPath(await ensureProjectsDir(), request?.inputPath);
+        const guard = sandboxMediaPath(await ensureProjectsDir(), request?.inputPath);
         if (!guard.ok) return guard;
         const derived = await importAssetViaSidecar(
           engineBaseUrl,
@@ -2083,6 +2099,29 @@ function registerIpcHandlers(): void {
       }
     },
   );
+
+  // Media linked in place (ADR 0201): import by reference, offline status, relink.
+  registerMediaLinkIpc({
+    ipcMain,
+    io: mediaLinkIO,
+    projectsRoot: ensureProjectsDir,
+    activeProjectPath: async () => (await activeProject.current())?.path ?? null,
+    chooseFile: async (title, defaultPath) => {
+      const options: OpenDialogOptions = {
+        title,
+        buttonLabel: 'Relink',
+        properties: ['openFile'],
+        ...(defaultPath === undefined ? {} : { defaultPath }),
+      };
+      const picked =
+        mainWindow === null
+          ? await dialog.showOpenDialog(options)
+          : await dialog.showOpenDialog(mainWindow, options);
+      return picked.canceled ? undefined : picked.filePaths[0];
+    },
+    probeDuration: (absolutePath) =>
+      inspectMediaDurationViaSidecar(engineBaseUrl, absolutePath, electronFetch),
+  });
 
   // Reference analysis (plan/system-mission Phase 3) is host-owned for the same reasons
   // as transcription: the renderer names a file it just imported, main proves the path
@@ -2203,14 +2242,7 @@ function registerIpcHandlers(): void {
                 }
                 return transcribeHostedMaybeChunked({
                   provider,
-                  bytes: new Uint8Array(
-                    await readFile(
-                      resolveWithin(
-                        projectsRoot,
-                        path.resolve(path.dirname(projectGuard.path), asset.path),
-                      ),
-                    ),
-                  ),
+                  bytes: await readAssetBytes(projectsRoot, projectGuard.path, asset.path),
                   filename: path.basename(asset.path),
                   mimeType: mediaContentType(asset.path),
                   durationSeconds: asset.durationSeconds,
@@ -2475,11 +2507,7 @@ function registerIpcHandlers(): void {
           ),
         };
       }
-      const bytes = new Uint8Array(
-        await readFile(
-          resolveWithin(projectsRoot, path.resolve(path.dirname(active.path), asset.path)),
-        ),
-      );
+      const bytes = await readAssetBytes(projectsRoot, active.path, asset.path);
       const result = await transcribeHostedMaybeChunked({
         provider,
         bytes,
@@ -3230,6 +3258,14 @@ function registerIpcHandlers(): void {
     // content while carrying no idea whether the footage was indexed, and reasoned from
     // the timeline summary instead of searching. Reads the sidecar once per run and
     // degrades to no block when it cannot.
+    // Which footage is OFFLINE (ADR 0201): a linked original that moved. Only main can see
+    // the disk; the run is told so it never plans an export the engine cannot read.
+    offlineMediaFor: async (project) => {
+      const root = await ensureProjectsDir();
+      const active = await activeProject.current();
+      const baseDir = active?.path === undefined ? root : path.dirname(active.path);
+      return offlineAssetIds(baseDir, root, project.assets, mediaLinkIO);
+    },
     visualStatusFor: createVisualStatusDigester({
       baseUrl: engineBaseUrl,
       fetchFn: electronFetch,
@@ -3973,8 +4009,9 @@ function hardenRendererSession(): void {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
       const requested = pathFromMediaUrl(request.url);
-      // Containment: reject any media path outside the projects sandbox.
-      const safePath = resolveWithin(projectsRoot, requested);
+      // Containment: reject any media path outside the projects sandbox. Read-only, so a clip
+      // linked in place (ADR 0201) is served too; nothing here ever writes.
+      const safePath = resolveMediaWithin(projectsRoot, requested);
       const { size } = await stat(safePath);
       const contentType = mediaContentType(safePath);
       // Honour Range requests so the renderer's <video>/<audio> can stream and

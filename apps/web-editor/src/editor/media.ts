@@ -16,6 +16,8 @@
  * at real bytes and pass through unchanged.
  */
 
+import { useSyncExternalStore } from 'react';
+
 /** A source that is already a usable URL and must not be `fp-media://`-wrapped. */
 const PASSTHROUGH_SCHEME = /^(blob:|https?:|fp-media:|data:)/;
 
@@ -29,7 +31,41 @@ const PASSTHROUGH_SCHEME = /^(blob:|https?:|fp-media:|data:)/;
  */
 export function mediaSrc(path: string): string {
   if (PASSTHROUGH_SCHEME.test(path)) return path;
-  return `fp-media://local/${encodeURIComponent(path)}`;
+  const revision = mediaRevisions.get(path);
+  const url = `fp-media://local/${encodeURIComponent(path)}`;
+  return revision === undefined ? url : `${url}?r=${String(revision)}`;
+}
+
+/**
+ * How many times each on-disk path has come back from offline this session (ADR 0201).
+ *
+ * WHY: a relink repoints the clip's link in place, so `asset.path` — and therefore the
+ * `fp-media://` URL — does not change. Every preview cache is keyed by that URL, and a source
+ * that failed to load while the file was missing would stay failed until a restart. A
+ * revision in the query makes the URL new (the main-process handler reads only the pathname),
+ * so the monitor, the bin and the Source monitor fetch the file again.
+ */
+const mediaRevisions = new Map<string, number>();
+const revisionListeners = new Set<() => void>();
+let revisionVersion = 0;
+
+/** Mark `paths` as changed on disk: their media URLs change, and subscribers re-render. */
+export function bumpMediaRevision(paths: readonly string[]): void {
+  if (paths.length === 0) return;
+  for (const path of paths) mediaRevisions.set(path, (mediaRevisions.get(path) ?? 0) + 1);
+  revisionVersion += 1;
+  for (const listener of [...revisionListeners]) listener();
+}
+
+/** A number that changes whenever {@link bumpMediaRevision} runs; use it as a memo dependency. */
+export function useMediaRevision(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      revisionListeners.add(listener);
+      return () => revisionListeners.delete(listener);
+    },
+    () => revisionVersion,
+  );
 }
 
 /** The minimal asset shape {@link previewMediaSrc} reads (kind + path + optional proxy). */

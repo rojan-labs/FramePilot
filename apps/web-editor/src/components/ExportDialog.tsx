@@ -50,6 +50,7 @@ import { currentMatteIssues, matteAssetIds, uncheckedMattes } from '../editor/ma
 import { useOpenedMatteIssues } from '../editor/openedMattes.js';
 import { maskToolStore } from './inspector/masks/useMaskTools.js';
 import { getBridge } from '../editor/bridge.js';
+import { offlineExportMessage, offlineTimelineMedia } from '../editor/offlineMedia.js';
 import { exportJobEndPayload } from '../editor/export-telemetry.js';
 
 /** Loudness normalization targets (mirrors the engine's audio presets). */
@@ -423,6 +424,22 @@ export function ExportDialog({
     };
   }, [open, timeline]);
 
+  // Media offline (ADR 0201): clips whose linked original moved. Asked fresh each time the
+  // dialog opens, because the bin's answer is only as recent as the window's last focus.
+  const [offlineNames, setOfflineNames] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!open || timeline === undefined) return;
+    let live = true;
+    void offlineTimelineMedia(timeline, assets)
+      .then((names) => {
+        if (live) setOfflineNames(names);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, timeline, assets]);
+
   // Dismiss on an outside press or Escape while open (mirrors Menu.tsx).
   useEffect(() => {
     if (!open) return;
@@ -597,6 +614,13 @@ export function ExportDialog({
     etaFirst.current = null;
     setSecondsLeft(undefined);
     setPhase({ kind: 'queued' });
+    // Checked again here, not only on open: a drive can be unplugged with the dialog showing.
+    const offline = timeline === undefined ? [] : await offlineTimelineMedia(timeline, assets);
+    if (offline.length > 0) {
+      setOfflineNames(offline);
+      setPhase({ kind: 'error', message: offlineExportMessage(offline) });
+      return;
+    }
     const projectPath = await ensureSaved();
     if (!projectPath) {
       setPhase({ kind: 'error', message: 'Could not save the project before exporting.' });
@@ -644,6 +668,8 @@ export function ExportDialog({
     eq,
     compression,
     handleMessage,
+    timeline,
+    assets,
   ]);
 
   const cancelExport = useCallback(() => {
@@ -835,6 +861,11 @@ export function ExportDialog({
                 >
                   Review
                 </Button>
+              </div>
+            )}
+            {offlineNames.length > 0 && (
+              <div className="export-note" role="alert">
+                <p>{offlineExportMessage(offlineNames)}</p>
               </div>
             )}
             {matteIssues.length > 0 && (
@@ -1120,7 +1151,7 @@ export function ExportDialog({
                     variant="primary"
                     type="button"
                     onClick={() => void run()}
-                    disabled={exporting || !desktop}
+                    disabled={exporting || !desktop || offlineNames.length > 0}
                   >
                     {phase.kind === 'queued' && 'Queued…'}
                     {phase.kind === 'running' && 'Exporting…'}

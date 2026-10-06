@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { resolveWithin } from '@framepilot/shared-types/safety';
+import { resolveMediaWithin } from '@framepilot/shared-types/safety';
 import type { Patch } from '@framepilot/editor-core';
 
 /**
@@ -57,7 +57,8 @@ export function unresolvableAddedAssets(
     const asset = operation.asset;
     let absolute: string;
     try {
-      absolute = resolveWithin(
+      // The media resolver: an asset can name a clip the bin linked in place (ADR 0201).
+      absolute = resolveMediaWithin(
         projectsRoot,
         path.resolve(path.dirname(projectFilePath), asset.path),
       );

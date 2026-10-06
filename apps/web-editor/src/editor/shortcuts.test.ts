@@ -129,6 +129,7 @@ function fakeEditor(selection: string | null, playhead = 2): UseEditor {
     toggleMarker: vi.fn(),
     setPlaying: vi.fn(),
     registerAssets: vi.fn(),
+    setDerivedMedia: vi.fn(),
     replaceAuthoritativeProject: vi.fn(),
     canUndo: false,
     canRedo: false,

@@ -1040,3 +1040,60 @@ describe('ExportDialog — mattes main found broken when the project opened (BR4
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+/** ADR 0201: a clip whose linked original moved cannot be exported until it is relinked. */
+describe('ExportDialog — media offline', () => {
+  afterEach(() => {
+    delete window.framepilot;
+  });
+
+  const clipAsset: Asset = {
+    id: 'a1',
+    path: 'media/p/A001.mov',
+    kind: 'video',
+    durationSeconds: 4,
+  };
+  const timeline = {
+    tracks: [
+      {
+        id: 'v1',
+        type: 'video',
+        clips: [{ id: 'c1', assetId: 'a1', start: 0, end: 4, sourceStart: 0, sourceEnd: 4 }],
+      },
+    ],
+  } as unknown as Timeline;
+
+  it('names the offline clip and will not start the export', async () => {
+    const { exportVideoStart } = installBridge();
+    const ensureSaved = vi.fn(async () => '/projects/p.fp.json');
+    window.framepilot = {
+      ...window.framepilot!,
+      mediaStatus: vi.fn(async () => ({
+        ok: true as const,
+        entries: [{ path: 'media/p/A001.mov', online: false, linkedTo: '/Volumes/SSD/A001.mov' }],
+      })),
+    } as RendererBridge;
+
+    render(
+      <ExportDialog
+        frame={FRAME}
+        durationSeconds={4}
+        assets={[clipAsset]}
+        timeline={timeline}
+        ensureSaved={ensureSaved}
+        onReveal={vi.fn()}
+      />,
+    );
+    openExportMenu();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('A001.mov is offline. Relink it in the Media bin before exporting.'),
+      ).toBeDefined(),
+    );
+    const exportButton = screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    expect(exportButton.disabled).toBe(true);
+    expect(exportVideoStart).not.toHaveBeenCalled();
+    expect(ensureSaved).not.toHaveBeenCalled();
+  });
+});

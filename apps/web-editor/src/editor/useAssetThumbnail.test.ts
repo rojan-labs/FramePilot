@@ -7,9 +7,10 @@
  * The async video-frame capture path is DOM/canvas-only (jsdom has no media
  * pipeline) and is `v8 ignore`d in the hook; it is exercised manually / in e2e.
  */
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Asset } from '@framepilot/timeline-schema';
+import { bumpMediaRevision } from './media.js';
 import { useAssetThumbnail } from './useAssetThumbnail.js';
 
 describe('useAssetThumbnail', () => {
@@ -59,5 +60,21 @@ describe('useAssetThumbnail', () => {
     const { result } = renderHook(() => useAssetThumbnail(video));
     // jsdom never resolves the capture, so the hook stays in its initial loading state.
     expect(result.current).toEqual({ status: 'loading' });
+  });
+});
+
+describe('useAssetThumbnail after a relink (ADR 0201)', () => {
+  it('gives a picture a new URL when its file comes back, so the card reloads it', () => {
+    const photo = { id: 'p', path: 'media/p/still.png', kind: 'image' as const };
+    const { result } = renderHook(() => useAssetThumbnail(photo));
+    const before = result.current;
+
+    act(() => bumpMediaRevision(['media/p/still.png']));
+
+    expect(before).toEqual({ status: 'ready', url: 'fp-media://local/media%2Fp%2Fstill.png' });
+    expect(result.current).toEqual({
+      status: 'ready',
+      url: expect.stringMatching(/^fp-media:\/\/local\/media%2Fp%2Fstill\.png\?r=\d+$/),
+    });
   });
 });

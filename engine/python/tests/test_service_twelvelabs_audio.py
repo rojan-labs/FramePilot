@@ -165,3 +165,34 @@ def test_a_carrier_that_cannot_be_encoded_fails_the_asset_with_a_reason(
     (item,) = last["items"]
     assert item["ok"] is False
     assert "Could not prepare voiceover.m4a for TwelveLabs" in item["reason"]
+
+
+def test_footage_linked_in_place_uploads_the_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clip the bin linked in place (ADR 0201) uploads the original's bytes via the link."""
+    root = tmp_path / "projects"
+    (root / "media").mkdir(parents=True)
+    original = tmp_path / "card" / "A001.mp4"
+    original.parent.mkdir()
+    original.write_bytes(b"\x00\x00original footage\x00\x00")
+    (root / "media" / "A001.mp4").symlink_to(original)
+    with open_brain(root, "p1") as store:
+        store.upsert_asset(
+            "cam",
+            path="media/A001.mp4",
+            content_sha256="sha-cam",
+            probe=_probe([_FOOTAGE, _AUDIO]),
+        )
+    tl, wrap = _RecordingTL(), _RecordingWrap()
+    monkeypatch.setattr(
+        service_module,
+        "resolve_twelvelabs",
+        lambda key=None: TwelveLabsClientResolution(client=tl),  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(service_module, "wrap_audio_in_video", wrap)
+    client = TestClient(create_app(Settings(projects_root=root, twelvelabs_api_key="tl-key")))
+
+    assert _index(client, "cam")["done"] is True
+    (uploaded,) = tl.uploads
+    assert uploaded.read_bytes() == original.read_bytes()

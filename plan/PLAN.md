@@ -13,6 +13,50 @@ then deterministic **render + validation**, then the **AI layer** on top, then
 **professional compositing**, then **full agent mode**. The AI layer is only
 powerful if the editing engine is structured, testable, and deterministic.
 
+**Linked media (2026-10-06, maintainer: "importing lots of big files takes a very very long
+time … make it like Premiere, handling all the references … what if the video moves?").**
+Scope gate: user outcome = a bin full of camera files in seconds, and an edit that survives the
+footage moving. Gap = every import copies the whole file into the project before its card appears,
+and a moved file has no recovery path. Slice = import LINKS the original (a symlink in the
+project's media folder, Final Cut's "leave files in place"), a moved file reads as offline, and a
+relink repoints it (siblings in the same folder follow). Reuses the media folder, the sandbox, the
+derived-media keys and the bin; no schema change. Deferred: the background proxy queue (PB10.1),
+parallel import, bookmarks that follow a move on the same disk. ADR 0201, branch
+`feat/link-media-in-place-2026-10-06`.
+- [x] **LM1** A proxy killed by its timeout no longer leaves a truncated file that is reused forever.
+- [x] **LM2** Read-only media resolver (TS + engine) admits a symlinked media file inside the
+  projects folder; every write keeps the strict sandbox (a render targeting the link fails and
+  leaves the original untouched — `test_linked_media_routes.py`).
+- [x] **LM3** Bin import links the original (copies from SD cards / disk images, copies when the OS
+  refuses a link); copies stream in main with a clone instead of 16 MB renderer chunks.
+- [x] **LM4** Offline detection on open/focus; bin badge + banner; export refuses with the names.
+- [x] **LM5** Relink: pick the file, duration must match, siblings in the same folder relink too;
+  preview reloads without a restart (media revision in the `fp-media://` query).
+- [x] **LM6** ADR 0201, `docs/guides/linked-media.md`, CHANGELOG. Live run in the real desktop app
+  (isolated profile + projects root, Playwright `_electron`): 3 camera clips + a 1 GB file
+  imported as links (0 bytes copied; the 10 s clips' cards in 3.9 s, the 1 GB file's in 43 s, all
+  of it its still-synchronous proxy); moving the shoot folder showed 3 offline badges + the banner
+  while the monitor kept playing the proxy; export named the clip and stayed disabled; a 6:55 file
+  was refused for a 10 s clip; one relink brought all 3 back (one from a sub-folder); re-import
+  reused the link.
+- [x] **LM7** Cover every path end to end (maintainer, 2026-10-06: "cover each and every bits and
+  pieces"):
+  - Import puts the card in first and derives behind it (non-undo `setDerivedAssetMedia`, 2 at a
+    time). Live: the 1 GB card went from 43 s to 0.07 s.
+  - Proxies decode with VideoToolbox (2x on 4K HEVC, bit-identical output). The cap went from
+    15 min to 4 h and the timeout scales with the source (PB10.1).
+  - The agent gets a "Media offline" context block, and the engine names the file and the remedy.
+  - MCP `restore_assets` on a linked clip is no longer refused.
+  - Tests over a link: hosted-transcription bytes, silence analysis, tier-0 measurement, a
+    TwelveLabs upload, hover segmentation (fixed: its timing cache keyed on the link's lstat).
+  - Live run 2: Finder drag-and-drop links; a mounted disk image is copied and stays online when
+    ejected; a 25 s export rendered from two linked clips and a linked photo.
+  - Fixed the "Tainted canvas" thumbnail capture.
+  - A relinked photo reloads (`?r=1`).
+- [ ] **LM8** Deferred: "Collect files into project"; macOS bookmarks for same-disk moves; a
+  Windows live check of the copy fallback; redo-after-undo of an import keeping its derived
+  media.
+
 **Status snapshot (2026-09-24, EDIT QUALITY + VISUAL UNDERSTANDING — the 2026-09-19…23 desktop
 runs on `project_test_new_project`):** the maintainer: "the end edit is not looking like edited by
 a video editor … detailing is very bad … visual understanding, knowing what is there on the screen,

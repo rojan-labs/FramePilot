@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger, maskingEventPayload } from '@framepilot/shared-types';
+import { resolveMediaWithin } from '@framepilot/shared-types/safety';
 import {
   CAPABILITY_PACK_OUTPUT_HANDLE_CAPABILITIES,
   CAPABILITY_PACK_WORKER_MAX_LINE_BYTES,
@@ -157,15 +158,32 @@ async function assertTemporaryDirectory(temporaryDirectory: string, outputRoot: 
  */
 const MEDIA_FREE_CAPABILITIES: ReadonlySet<string> = new Set(['visual.text']);
 
-/** Refuse a media path whose real location is outside the approved project root. */
+/**
+ * Refuse a media path whose real location is outside the approved project root.
+ *
+ * One exception, the same one every other media reader makes (ADR 0201): a clip the bin
+ * linked in place — a symlink inside the root whose target is a media file. The pack only
+ * READS the media handle; its writes go through the output handles checked below.
+ */
 export async function assertMediaInsideRoot(mediaRoot: string, mediaPath: string): Promise<void> {
   const [root, media] = await Promise.all([realpath(mediaRoot), realpath(mediaPath)]);
   const relative = path.relative(root, media);
   if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) return;
+  if (isLinkedMediaInside(root, mediaPath)) return;
   throw new CapabilityPackWorkerRuntimeError(
     'media_escape',
     'Capability Pack media handle escapes the approved project root.',
   );
+}
+
+/** True when `mediaPath` is a media link inside `root` (see {@link resolveMediaWithin}). */
+function isLinkedMediaInside(root: string, mediaPath: string): boolean {
+  try {
+    resolveMediaWithin(root, mediaPath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -296,6 +296,82 @@ export interface MediaImportRequest {
  */
 export type MediaImportResult = { ok: true; path: string } | { ok: false; error: string };
 
+/**
+ * Bring a file the user picked or dropped into a project WITHOUT copying it (ADR 0201).
+ *
+ * The main process links the original into `media/<projectId>/` (a symlink), so import
+ * costs nothing however large the file is, the way Premiere and Resolve reference media.
+ * `sourcePath` comes from the OS (the file picker, or `webUtils.getPathForFile` on a drop);
+ * main re-checks it is an existing video, audio or image file before linking.
+ */
+export interface MediaLinkRequest {
+  /** The owning project's id; namespaces the media subfolder. */
+  projectId: string;
+  /** Absolute path of the file on disk. */
+  sourcePath: string;
+}
+
+/**
+ * How a linked import landed in the media folder.
+ *
+ * - `linked`: a symlink to the original (the normal case).
+ * - `copied`: a copy, because the file is on removable media (an SD card or a disk image,
+ *   gone when ejected) or the OS refused a link (Windows without developer mode).
+ * - `in-place`: the file already lives inside the projects folder; its own path is used.
+ */
+export type MediaPlacement = 'linked' | 'copied' | 'in-place';
+
+/** `path` is project-relative POSIX (`media/<projectId>/<file>`), stored in `asset.path`. */
+export type MediaLinkResult =
+  | { ok: true; path: string; placement: MediaPlacement }
+  | { ok: false; error: string };
+
+/** Ask which of the open project's media files are reachable (ADR 0201). */
+export interface MediaStatusRequest {
+  /** `asset.path` values, as stored. */
+  assetPaths: readonly string[];
+}
+
+/** One asset path's reachability. */
+export interface MediaStatusEntry {
+  /** The `asset.path` asked about. */
+  path: string;
+  /** False when the file is gone: the original moved, was renamed, or its drive is out. */
+  online: boolean;
+  /** Where the link points (the original's last known location); `null` for a copied file. */
+  linkedTo: string | null;
+}
+
+export type MediaStatusResult =
+  | { ok: true; entries: MediaStatusEntry[] }
+  | { ok: false; error: string };
+
+/** An offline clip the relink may reconnect. */
+export interface MediaRelinkCandidate {
+  /** `asset.path`, as stored. */
+  path: string;
+  kind: 'video' | 'audio' | 'image';
+  /** The clip's known length; a replacement must match it (images are not timed). */
+  durationSeconds?: number;
+}
+
+/**
+ * Reconnect offline media (ADR 0201): main shows the file dialog for `target`, checks the
+ * chosen file is the same clip (same length), and repoints the link in place — `asset.path`
+ * does not change, so no edit is made and derived media (proxy, thumbnails) is reused. Every
+ * clip in `others` whose file sits in the chosen folder, under the same name or the same
+ * sub-path, is reconnected too, the way Premiere's "relink others automatically" works.
+ */
+export interface MediaRelinkRequest {
+  projectId: string;
+  target: MediaRelinkCandidate;
+  others: readonly MediaRelinkCandidate[];
+}
+
+export type MediaRelinkResult =
+  | { ok: true; relinked: string[] }
+  | { ok: false; cancelled?: true; error: string };
+
 /** Speech-to-text engines selectable in Settings → AI → Speech-to-text. */
 export type AsrProviderName = 'whisper-cli' | 'twelvelabs' | 'groq' | 'nvidia';
 
@@ -2530,6 +2606,17 @@ export interface FramePilotBridge {
   /** Derive engine media (waveform peaks + thumbnails) for an on-disk media file,
    * so the timeline draws real waveforms/frames. Non-fatal on engine failure. */
   importAsset(req: ImportAssetRequest): Promise<ImportAssetResult>;
+  /**
+   * The on-disk path of a picked or dropped `File` (Electron `webUtils.getPathForFile`);
+   * `''` when it has none (a file made in memory). Optional: absent in the browser build.
+   */
+  pathForFile?(file: File): string;
+  /** Link a file in place instead of copying it (ADR 0201). */
+  linkMedia?(req: MediaLinkRequest): Promise<MediaLinkResult>;
+  /** Which media files of the open project are reachable (ADR 0201). */
+  mediaStatus?(req: MediaStatusRequest): Promise<MediaStatusResult>;
+  /** Reconnect offline media through the native file dialog (ADR 0201). */
+  relinkMedia?(req: MediaRelinkRequest): Promise<MediaRelinkResult>;
   /** Rasterise one text or caption layer through the engine (program monitor, PX2.3). */
   previewTextRaster?(req: PreviewTextRasterRequest): Promise<PreviewTextRasterResult>;
   /** Analyze one attached reference file (video/image) once, in the trusted host. */
