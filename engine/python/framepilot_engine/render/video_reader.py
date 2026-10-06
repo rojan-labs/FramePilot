@@ -50,6 +50,9 @@ from moviepy.video.io.ffmpeg_reader import FFMPEG_VideoReader, ffmpeg_parse_info
 from moviepy.video.io.VideoFileClip import VideoFileClip
 from moviepy.video.VideoClip import VideoClip
 
+# Imported for its effect: MoviePy's parser must survive iPhone HDR side data before any
+# reader below is built (see the module).
+import framepilot_engine.render.moviepy_compat  # noqa: F401
 from framepilot_engine.render.audio_reads import bound_audio_reads
 from framepilot_engine.render.lazy_frames import LazySize
 

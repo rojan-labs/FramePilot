@@ -73,6 +73,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
 
+# Imported for its effect before any AudioFileClip is built here (see the module).
+import framepilot_engine.render.moviepy_compat  # noqa: F401
 from framepilot_engine.audio.filters import (
     apply_audio_filter,
     build_clip_filter,

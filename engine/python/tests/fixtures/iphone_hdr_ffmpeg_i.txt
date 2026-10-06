@@ -1,0 +1,60 @@
+[mov,mp4,m4a,3gp,3g2,mj2 @ 0x132804080] Could not find codec parameters for stream 2 (Audio: none (apac / 0x63617061), 48000 Hz, 4 channels, 398 kb/s): unknown codec
+Consider increasing the value for the 'analyzeduration' (0) and 'probesize' (5000000) options
+[aist#0:2/none @ 0x131f05780] Guessed Channel Layout: 4.0
+Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/footage/IMG_0001.MOV':
+  Metadata:
+    major_brand     : qt  
+    minor_version   : 0
+    compatible_brands: qt  
+    creation_time   : 2026-04-10T08:46:44.000000Z
+    com.apple.quicktime.full-frame-rate-playback-intent: 0
+    com.apple.quicktime.make: Apple
+    com.apple.quicktime.model: iPhone 16 Pro
+    com.apple.quicktime.software: 26.4
+    com.apple.quicktime.creationdate: 2026-04-10T14:31:44+0545
+  Duration: 00:00:15.35, start: 0.000000, bitrate: 56818 kb/s
+  Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 3840x2160, 56106 kb/s, 59.94 fps, 59.94 tbr, 600 tbn (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Video
+        vendor_id       : [0][0][0][0]
+        encoder         : HEVC
+      Side data:
+        DOVI configuration record: version: 1.0, profile: 8, level: 9, rpu flag: 1, el flag: 0, bl flag: 1, compatibility id: 4, compression: 0
+        displaymatrix: rotation of -90.00 degrees
+        Ambient Viewing Environment, ambient_illuminance=314.000000, ambient_light_x=0.312700, ambient_light_y=0.329000
+  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, stereo, fltp, 193 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Audio
+        vendor_id       : [0][0][0][0]
+  Stream #0:2[0x3](und): Audio: none (apac / 0x63617061), 48000 Hz, 4.0, 398 kb/s
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Audio
+        vendor_id       : [0][0][0][0]
+  Stream #0:3[0x4](und): Data: none (mebx / 0x7862656D), 0 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Metadata
+  Stream #0:4[0x5](und): Data: none (mebx / 0x7862656D), 0 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Metadata
+  Stream #0:5[0x6](und): Data: none (mebx / 0x7862656D), 0 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Metadata
+  Stream #0:6[0x7](und): Data: none (mebx / 0x7862656D), 69 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Metadata
+  Stream #0:7[0x8](und): Data: none (mebx / 0x7862656D), 5 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Metadata
+  Stream #0:8[0x9](und): Data: none (mebx / 0x7862656D), 0 kb/s (default)
+      Metadata:
+        creation_time   : 2026-04-10T08:46:44.000000Z
+        handler_name    : Core Media Metadata
+At least one output file must be specified
