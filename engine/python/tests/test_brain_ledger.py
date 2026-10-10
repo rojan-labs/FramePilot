@@ -502,6 +502,34 @@ def test_tier_coverage_counts_each_column_independently(store: BrainStore) -> No
     assert store.tier_coverage([]).total == 0
 
 
+def test_tier_coverage_does_not_count_a_twelvelabs_chapter_summary_as_described(
+    store: BrainStore,
+) -> None:
+    """A Pegasus chapter row fills one field of nine; it is not a tier-2 description.
+
+    Counting it is how three real projects read "described 272/273" in Settings while not
+    one shot had a subject, an action, a setting or a camera.
+    """
+    rows = _measured_rows(_stats(0), _stats(1))
+    store.upsert_shots(ASSET, HASH, "measured", rows)
+    chapter_only = rows[0].model_copy(
+        update={
+            "described": DescribedFacts(
+                tier2_version=1, model="twelvelabs/pegasus1.5", summary="Intro — setup"
+            )
+        }
+    )
+    store.upsert_shots(ASSET, HASH, "described", [chapter_only, _described(rows[1])])
+
+    coverage = store.tier_coverage([ASSET])
+    assert (coverage.measured, coverage.labelled, coverage.described, coverage.total) == (
+        2,
+        0,
+        1,
+        2,
+    )
+
+
 # --- ledger_store: stats → rows ------------------------------------------------------
 
 

@@ -54,6 +54,11 @@ TIER0_VERSION = 1
 #: a bank bump is not mirrored there.
 TIER1_VERSION = PROMPT_BANK_VERSION
 TIER2_VERSION = 1
+#: ``DescribedFacts.model`` prefix of a tier-2 row copied from a TwelveLabs chapter. Such a
+#: row fills the summary and nothing else, so tier 2 re-describes it and tier coverage
+#: does not count it. Lives here, not beside the TwelveLabs code, because the store reads
+#: it and must not import that module.
+SUMMARY_ONLY_MODEL_PREFIX = "twelvelabs/"
 
 
 class MotionClass(StrEnum):

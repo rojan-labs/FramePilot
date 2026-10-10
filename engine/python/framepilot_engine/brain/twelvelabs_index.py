@@ -43,7 +43,11 @@ from typing import Protocol
 
 from framepilot_engine.brain.described import DescribedParseError, described_from_summary
 from framepilot_engine.brain.fts import SupportsWord
-from framepilot_engine.brain.ledger_models import DescribedFacts, ShotRecord
+from framepilot_engine.brain.ledger_models import (
+    SUMMARY_ONLY_MODEL_PREFIX,
+    DescribedFacts,
+    ShotRecord,
+)
 from framepilot_engine.brain.models import Provenance
 from framepilot_engine.brain.slice_work import Pending
 from framepilot_engine.brain.store import BrainStore
@@ -135,7 +139,7 @@ TL_TOOL = "twelvelabs"
 #: ``DescribedFacts.model`` for a shot described from a Pegasus chapter. Distinct from
 #: every structured producer's id, which is what lets tier 2 recognise these rows as
 #: summary-only (:func:`is_twelvelabs_description`) and replace them with a full record.
-TL_DESCRIBED_MODEL = f"{TL_TOOL}/{DEFAULT_PEGASUS_MODEL_NAME}"
+TL_DESCRIBED_MODEL = f"{SUMMARY_ONLY_MODEL_PREFIX}{DEFAULT_PEGASUS_MODEL_NAME}"
 #: The share of a shot a chapter must cover to describe it when the chapter misses the
 #: shot's keyframe. Below half, most of the shot shows something the chapter did not talk
 #: about, and writing its prose onto the row would label the shot with its neighbour.
@@ -1001,7 +1005,7 @@ def is_twelvelabs_description(facts: DescribedFacts | None) -> bool:
     never stop a structured producer (the local pack, the hosted captioner) from filling
     subject, camera and on-screen text for the same shot.
     """
-    return facts is not None and facts.model == TL_DESCRIBED_MODEL
+    return facts is not None and facts.model.startswith(SUMMARY_ONLY_MODEL_PREFIX)
 
 
 def _chapter_for_shot(shot: ShotRecord, chapters: Sequence[TLChapter]) -> TLChapter | None:
