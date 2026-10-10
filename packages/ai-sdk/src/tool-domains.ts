@@ -344,6 +344,34 @@ export function domainsForSkill(
 }
 
 /**
+ * The skills whose work touches any of `domains`: the reverse of {@link domainsForSkill}.
+ *
+ * `load_tools` is the one call a run makes before specialised work, so its answer is where
+ * the playbooks for that work get named. Run `001be135` loaded `footage` for a seven-minute
+ * "match every narration beat to its shot" brief and never loaded a footage playbook; the
+ * manifest that lists them sat at the top of a 13k-token prompt. Ordered by how many of
+ * the loaded domains a skill covers, then manifest order, so a multi-domain load leads
+ * with the playbook for the whole job.
+ *
+ * @param domains - The domains just loaded.
+ * @param skills - The run's skills on offer, in manifest order.
+ * @returns Skill names, empty when no skill touches these domains.
+ */
+export function skillsForDomains(
+  domains: readonly string[],
+  skills: Iterable<{ readonly name: string; readonly tools: readonly string[] }>,
+): readonly string[] {
+  const wanted = new Set(domains);
+  const scored: { name: string; overlap: number }[] = [];
+  for (const skill of skills) {
+    const overlap = domainsForSkill(skill.name, skill.tools).filter((d) => wanted.has(d)).length;
+    if (overlap > 0) scored.push({ name: skill.name, overlap });
+  }
+  // Array#sort is stable, so equal overlaps keep manifest order.
+  return scored.sort((a, b) => b.overlap - a.overlap).map((s) => s.name);
+}
+
+/**
  * What `masking` holds when the AI masking tools are switched off (RD2.1) and only the two
  * tools folded in from `tracking` remain. The full summary would promise outcomes no tool on
  * offer can deliver — and the summary is the whole discovery surface.

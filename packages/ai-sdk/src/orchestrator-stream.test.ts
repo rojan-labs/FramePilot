@@ -6000,6 +6000,47 @@ describe('load_tools changes what the next turn is offered', () => {
     // Loading a domain grows the block; the point is that turn one never paid for it.
     expect(second.length).toBeGreaterThan(first.length);
   });
+
+  // Run 001be135: one skill loaded in 31 calls. load_tools is the call every run makes
+  // before specialised work, so its answer names the playbooks for that work.
+  const captionSkills = [
+    { name: 'caption-craft', description: 'Captions.', tools: ['caption_the_edit'], body: 'b' },
+    { name: 'grade-craft', description: 'Colour.', tools: ['apply_color_grade'], body: 'b' },
+  ];
+  // The run log (each call's note) rides in the request's STATE message.
+  const toolNote = (provider: ScriptedProvider, i: number) =>
+    (provider.requests[i]?.messages ?? []).map((m) => String(m.content)).join('\n');
+
+  it('names the skills whose work touches the loaded domains', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'getting the caption tools', toolCalls: [loadCall] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    await drain(
+      new Orchestrator(provider).streamAgent({ ...input, skills: captionSkills }, opts()),
+    );
+    const note = toolNote(provider, 1);
+    expect(note).toContain(
+      'Skills for this work — load_skill the ones that fit before you start: caption-craft.',
+    );
+  });
+
+  it('says nothing about skills when the only matching one is already loaded', async () => {
+    const provider = new ScriptedProvider([
+      {
+        text: 'reading the playbook',
+        toolCalls: [{ id: 'ls', name: 'load_skill', arguments: { name: 'caption-craft' } }],
+      },
+      { text: 'getting the caption tools', toolCalls: [loadCall] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    await drain(
+      new Orchestrator(provider).streamAgent({ ...input, skills: captionSkills }, opts()),
+    );
+    const note = toolNote(provider, 2);
+    expect(note).toContain('caption_the_edit');
+    expect(note).not.toContain('Skills for this work');
+  });
 });
 
 /**

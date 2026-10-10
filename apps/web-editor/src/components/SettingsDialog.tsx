@@ -1149,9 +1149,11 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
   const keyConfigured = hostedKey || onDeviceKey;
   const activeBackend = hostedKey ? 'TwelveLabs' : onDeviceKey ? 'On-device' : undefined;
   /**
-   * What this machine could run above the measured floor. `described` also counts a
-   * configured, ready caption provider — on desktop its key lives in main, so `ready` is
-   * all the renderer is told about it, and that is exactly the fact needed here.
+   * What this machine could run above the measured floor. `described` is a configured,
+   * ready caption provider only; on desktop its key lives in main, so `ready` is all the
+   * renderer is told about it, and that is exactly the fact needed here. A TwelveLabs key
+   * does not count: it buys search and a chapter summary per stretch, never a shot's
+   * subject, action or setting, so counting it hid why `described` stays at zero.
    */
   const captionProviderReady =
     config.visualCaptionProvider !== undefined &&
@@ -1159,7 +1161,7 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
       false);
   const tierProviders: TierProviders = {
     labelled: onDeviceKey,
-    described: hostedKey || captionProviderReady,
+    described: captionProviderReady,
   };
   let statusText = 'Open a project to see media-understanding coverage.';
   let tone: CoverageTone = 'idle';

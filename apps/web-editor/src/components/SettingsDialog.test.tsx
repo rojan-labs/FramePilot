@@ -557,13 +557,26 @@ describe('SettingsDialog', () => {
         expect(screen.getByText('completed')).toBeTruthy();
       });
 
-      it('blames no provider for a zero tier when a key IS configured', async () => {
+      it('blames no provider for a zero tier whose provider IS configured', async () => {
         applyBrowserUpdate({ nvidiaEmbeddings: 'nvapi-1', twelveLabs: 'tlk-1' });
         withCoverage({ measured: 61, labelled: 0, described: 0, total: 61 });
         openAiForProject('p1');
         await waitFor(() => expect(screen.getByText(/measured 61\/61/)).toBeTruthy());
         expect(screen.queryByText(/needs an embedding key/)).toBeNull();
-        expect(screen.queryByText(/needs a vision provider/)).toBeNull();
+      });
+
+      // TwelveLabs fills search and a chapter summary per stretch, never a shot's subject,
+      // action or setting. Counting its key as the described tier's provider hid the one
+      // sentence that says why described stays at zero on a TwelveLabs project.
+      it('still asks for a vision provider when only a TwelveLabs key is set', async () => {
+        applyBrowserUpdate({ twelveLabs: 'tlk-1' });
+        withCoverage({ measured: 61, labelled: 0, described: 0, total: 61 });
+        openAiForProject('p1');
+        await waitFor(() =>
+          expect(
+            screen.getByText(/described 0\/61 — .*described needs a vision provider/),
+          ).toBeTruthy(),
+        );
       });
 
       it('reports every tier covered without a trailing excuse', async () => {

@@ -16,6 +16,7 @@ import {
   LOADABLE_DOMAINS,
   domainMembers,
   domainsForSkill,
+  skillsForDomains,
   toolDomain,
   toolIsAdvertised,
   type ToolDomain,
@@ -233,5 +234,45 @@ describe('domainsForSkill — a playbook arrives with the tools it names', () =>
     const colorSkill = BUNDLED_SKILLS.find((skill) => skill.name === 'color-grading');
     expect(colorSkill).toBeDefined();
     expect(domainsForSkill(colorSkill!.name, colorSkill!.tools)).toContain('color');
+  });
+});
+
+/**
+ * The reverse of `domainsForSkill`. Run 001be135 loaded `footage` and never loaded a footage
+ * playbook: the `load_tools` result named the tools and no skill, and the manifest that does
+ * name them sits 13k tokens up the prompt.
+ */
+describe('skillsForDomains', () => {
+  const skill = (name: string, tools: string[]) => ({ name, tools });
+
+  it('names every bundled footage playbook when footage is loaded', () => {
+    const names = skillsForDomains(['footage'], BUNDLED_SKILLS);
+    expect(names).toContain('footage-intelligence');
+    expect(names).toContain('broll-and-layering');
+    expect(names).toContain('story-structure');
+    expect(names).not.toContain('caption-design');
+  });
+
+  it('puts the skill that covers more of the loaded domains first, else keeps manifest order', () => {
+    const skills = [
+      skill('colour-only', ['apply_color_grade']),
+      skill('captions-only', ['caption_the_edit']),
+      skill('both', ['caption_the_edit', 'apply_color_grade']),
+      skill('unrelated', ['trim_clip']),
+    ];
+    expect(skillsForDomains(['captions', 'color'], skills)).toEqual([
+      'both',
+      'colour-only',
+      'captions-only',
+    ]);
+  });
+
+  it('counts the hand-written SKILL_DOMAINS extras', () => {
+    // caption-design names no audio tool; SKILL_DOMAINS gives it audio.
+    expect(skillsForDomains(['audio'], [skill('caption-design', [])])).toEqual(['caption-design']);
+  });
+
+  it('returns nothing for a domain no skill touches', () => {
+    expect(skillsForDomains(['tracking'], BUNDLED_SKILLS)).toEqual([]);
   });
 });
