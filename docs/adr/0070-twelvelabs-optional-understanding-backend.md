@@ -91,6 +91,34 @@ Key points:
   no per-call key channel for search — the same limitation the built-in NVIDIA
   search already has). Desktop sets the sidecar env from its config slot.
 
+## Amendment (2026-10-10) — TwelveLabs is a search backend, not a substitute for the ledger
+
+The hosted route was written before the shot ledger (ADR 0175) and skipped the
+ledger's labelled and described tiers for every video, with the dispositions
+"the TwelveLabs backend produces no tier-1 labels" and "TwelveLabs describes
+footage in its own index, not the ledger". On a keyed machine that meant the
+configured describer (a local `visual-describe` pack or the hosted caption
+provider Settings names) never ran. Three of the maintainer's projects showed
+the result: 273 measured shots, 272 `described` rows all `twelvelabs/pegasus1.5`
+with empty subject, action, setting and camera (ten distinct chapter summaries
+copied onto every shot by `describe_shots_from_chapters`), zero labelled rows,
+and a coverage line that read "described 272/273". The agent's `search_visual`
+and `describe_footage` packets therefore carried no shot facts, and a seven-minute
+narration-to-footage brief was cut in source order and then near-randomly
+(desktop run `001be135`).
+
+Decision: on the TwelveLabs route, tier 2 runs for videos exactly as it does
+for stills — the local pack when installed, otherwise the hosted caption
+provider — after the asset's hosted outcome is terminal, with the same per-asset
+budget and cursor rules as the built-in route. Tier 1 runs through the local
+embed pack when one is installed; the hosted NVIDIA embedder stays off this
+route because it writes the built-in vector index that TwelveLabs replaces, and
+the disposition says so. A Pegasus chapter summary remains a reading fallback
+(`_describe_tier2` treats it as pending) and is no longer counted as a described
+shot by `tier_coverage`, so Settings and the agent's status line report what the
+ledger actually knows. ADR 0175's rule stands: the tiers degrade independently,
+and Pegasus is an optional tier-2 producer, never the tier.
+
 ## Alternatives considered
 
 - **Swap only the embedder** (call TwelveLabs' embedding endpoint to fill the

@@ -175,6 +175,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant now knows what each shot shows on a TwelveLabs project.** With a TwelveLabs
+  key set, footage was never described shot by shot: every shot carried only the chapter summary
+  it fell inside, the describer chosen in Settings never ran, and Settings still reported the
+  footage as described. Shot-by-shot descriptions and local labels now run beside TwelveLabs,
+  the coverage line counts only real shot descriptions, and the assistant's briefing says how
+  much of the footage is described so it looks at frames where the ledger is thin. (ADR 0070
+  amendment)
+- **Loading a kind of tool now names the editing notes that go with it.** The assistant loaded
+  one playbook in a seven-minute, seven-turn edit and never the one on choosing shots; the
+  reply to loading footage or caption tools now lists the playbooks for that work.
 - A preview proxy whose transcode hit its time limit was left half-written and then reused for
   that clip every time it was imported, so the clip previewed black. Proxies are now written
   aside and only put in place when finished.

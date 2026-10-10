@@ -4507,6 +4507,35 @@ unstandable subset fails validation honestly. **Totals:** web-editor 1051 (new
 `DiffPreviewModal.test.tsx` + rewritten `EventNode`/`AiSidebar` specs); typecheck +
 lint clean. No schema change; `validate→apply→record` untouched.
 
+**Ledger tiers under TwelveLabs — `[x]` (2026-10-10; maintainer: "the AI is not getting
+creative … for the longer clips it's completely unusable").** Audit of the orchestration and
+prompt surfaces against desktop run `001be135` (7-minute narration-to-footage brief, 31 model
+calls) and the maintainer's brain databases. Every harness defect that run shows (word-severed
+on a muted track, 222-op reframe double count, 64 MB log of `run_state` ledgers, caption dedupe,
+Latin-only accent font) had been fixed on 2026-10-04. What was still open, measured in
+`brain.sqlite` on three TwelveLabs-keyed projects: zero structured shot descriptions and zero
+labels, because `_tl_index_slice` hard-coded the labelled/described tiers as skipped, while
+`tier_coverage` counted Pegasus chapter rows as described (272/273). Scope gate: user outcome =
+shot-level facts in every `search_visual`/`describe_footage` packet on a keyed machine; gap =
+the configured describer never ran; slice = tier 2 (pack or hosted) and local tier 1 run on the
+TwelveLabs route for videos, honest dispositions and coverage, the agent's status line states
+described coverage, `load_tools` names the skills for the loaded work; reuse = `_describe_tier2`,
+`_still_backend`, `domainsForSkill`; deferred = describing through the agent's own vision model
+when no describer is configured (claude-agent-sdk has no key to hand the sidecar), a roll-edit
+tool, run budgets expressed in operations. Evidence required: red-then-green engine tests on the
+TwelveLabs route, a live index of `project_raw` (22 shots) in a scratch root with structured
+rows counted, ai-sdk tests for the status line and the load_tools result. ADR 0070 amendment.
+- [x] **LT1** Engine: tiers 1 (local pack) and 2 (pack or hosted) run on the TwelveLabs route;
+  coverage counts structured rows only; dispositions honest.
+- [x] **LT2** ai-sdk: `load_tools` result names the skills for the loaded domains; the visual
+  status line states shot-description coverage; Settings no longer credits the TwelveLabs key
+  with the described tier.
+- [x] **LT3** Live verification on `project_raw` in a scratch root: 22 shots with a non-empty
+  subject after, 0 before (sidecar on :8813, openrouter describer, 179 s for 3 assets);
+  dispositions read `described: ok`, `labelled: skipped: … local embed pack`. Found on the way:
+  an mp3 with embedded cover art sits in the video worklist and tier 0 reports the whole ffmpeg
+  log as its disposition (pre-existing, not fixed here).
+
 **Media intelligence closure — `[~]` IN PROGRESS (2026-08-28; see
 `plan/media-intelligence-closure/`).** A 61-photo project reported `0/61 assets
 prepared · 0%` with a "running" badge and never produced a footage map. Diagnosed
