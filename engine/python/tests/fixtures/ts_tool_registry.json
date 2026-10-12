@@ -2361,6 +2361,19 @@
               "social"
             ]
           },
+          "fonts": {
+            "type": [
+              "string"
+            ],
+            "enum": [
+              "all",
+              "display",
+              "handwritten",
+              "mono",
+              "sans",
+              "serif"
+            ]
+          },
           "query": {
             "type": [
               "string"

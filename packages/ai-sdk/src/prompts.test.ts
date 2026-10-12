@@ -136,6 +136,17 @@ describe('agentModeInstruction', () => {
     expect(work).toContain('Scale the work to the request');
     expect(work).toContain('Do what was asked');
     expect(work).toContain('mention it rather than changing it');
+    // An open brief is not held to the existing-cut caution (ADR 0202): the model makes the
+    // creative choices and says what it chose.
+    expect(work).toContain('leaves the creative choices to you');
+    expect(work).toContain('chose and why');
+  });
+
+  it('sends choices of look to the catalogues, not to memory (ADR 0202)', () => {
+    const tools = section('tools_and_skills');
+    expect(tools).toContain('Choices of look');
+    expect(tools).toContain('browsing the\ncatalogues');
+    expect(tools).toContain('An open brief is an invitation');
   });
 
   it('batches independent calls and points a re-read at recall_evidence', () => {
@@ -222,7 +233,10 @@ describe('agentModeInstruction', () => {
     const judgment = section('editing_judgment');
     expect(judgment).toContain('Every change needs a reason a viewer would feel');
     expect(judgment).toContain('feeling outranks story, story outranks rhythm');
-    expect(judgment).toContain('A straight cut is the default');
+    expect(judgment).toContain('Within one moment the straight cut is right');
+    // A brief that asks for transitions or effects is their reason (ADR 0202): the Nike run
+    // was asked for transitions and delivered none.
+    expect(judgment).toContain('a brief that asks for them');
     expect(judgment).toContain('belongs only at a real cut between two clips');
     expect(judgment).toContain('never trim speech to the word');
     expect(judgment).toContain('What the editor asks for decides');
