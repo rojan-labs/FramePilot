@@ -190,6 +190,12 @@ function laneGain(lane: SampledLane, local: number): number {
   return slope * (local - times[j]!) + gains[j]!;
 }
 
+/** `compiler._duck_track_ids`: the listed trigger ids, ignoring anything that is not an id. */
+function duckTriggerIds(raw: unknown): ReadonlySet<string> {
+  if (!Array.isArray(raw)) return new Set();
+  return new Set(raw.filter((id): id is string => typeof id === 'string' && id !== ''));
+}
+
 const SILENT: ClipMix = { muted: true, varies: false, gainAt: () => 0 };
 
 /**
@@ -209,15 +215,14 @@ export function clipMix(clip: Clip, tracks: readonly Track[]): ClipMix {
   const fadeIn = numberParam(params, 'fadeInSeconds', 0);
   const fadeOut = numberParam(params, 'fadeOutSeconds', 0);
   const curve = typeof params.fadeCurve === 'string' && params.fadeCurve ? params.fadeCurve : '';
-  const sidechainId = params.duckUnderTrackId;
-  const sidechain =
-    typeof sidechainId === 'string' && sidechainId
-      ? tracks.find((track) => track.id === sidechainId)
-      : undefined;
+  // `compiler._duck_intervals`: the clips of EVERY listed trigger track (schema v26), concatenated.
+  // `duckGain` takes the minimum over spans, so where two triggers overlap the clip dips once.
+  const triggerIds = duckTriggerIds(params.duckUnderTrackIds);
   const duck = duckSpans(
-    (sidechain?.clips ?? []).map(
-      (other) => [other.start - clip.start, other.end - clip.start] as const,
-    ),
+    tracks
+      .filter((track) => triggerIds.has(track.id))
+      .flatMap((track) => track.clips)
+      .map((other) => [other.start - clip.start, other.end - clip.start] as const),
   );
   const reduced = dbToGain(numberParam(params, 'duckAmountDb', DEFAULT_DUCK_DB));
   const varies = fadeIn > 0 || fadeOut > 0 || duck.starts.length > 0 || lane !== null;

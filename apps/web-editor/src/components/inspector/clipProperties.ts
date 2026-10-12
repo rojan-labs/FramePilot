@@ -108,7 +108,8 @@ function sameAudio(a: AudioSettings, b: AudioSettings): boolean {
     a.fadeOutSeconds === b.fadeOutSeconds &&
     a.muted === b.muted &&
     a.normalize === b.normalize &&
-    a.duckUnderTrackId === b.duckUnderTrackId
+    a.duckUnderTrackIds.length === b.duckUnderTrackIds.length &&
+    a.duckUnderTrackIds.every((id, index) => id === b.duckUnderTrackIds[index])
   );
 }
 

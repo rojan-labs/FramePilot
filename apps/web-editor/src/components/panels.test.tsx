@@ -685,6 +685,70 @@ describe('Inspector keyframes', () => {
     expect(screen.getByLabelText('effects').textContent).toContain('audio_gain');
   });
 
+  it('shows every duck trigger and keeps them all through an unrelated audio edit', () => {
+    // Schema v26: a bed ducks under several tracks. The inspector must show each trigger and
+    // never collapse the list to one when the editor only changes, say, the mute.
+    const timeline: Timeline = {
+      ...demoProject.timeline,
+      tracks: [
+        ...demoProject.timeline.tracks.map((track) =>
+          track.id !== 'video_1'
+            ? track
+            : {
+                ...track,
+                clips: track.clips.map((clip) =>
+                  clip.id !== 'clip_intro'
+                    ? clip
+                    : {
+                        ...clip,
+                        effects: [
+                          {
+                            id: 'clip_intro__gain',
+                            type: 'audio_gain',
+                            params: { gainDb: 0, duckUnderTrackIds: ['audio_1', 'sfx_1'] },
+                            keyframes: [],
+                          },
+                        ],
+                      },
+                ),
+              },
+        ),
+        { id: 'sfx_1', type: 'audio', clips: [] },
+      ],
+    };
+    function DuckHost(): JSX.Element {
+      const editor = useEditor(timeline, assetIdsOf(demoProject));
+      const gain = editor.state.timeline.tracks
+        .flatMap((track) => track.clips)
+        .find((clip) => clip.id === 'clip_intro')
+        ?.effects.find((effect) => effect.type === 'audio_gain');
+      return (
+        <>
+          <button type="button" onClick={() => editor.select('clip_intro')}>
+            pick
+          </button>
+          <output data-testid="duck">{JSON.stringify(gain?.params ?? {})}</output>
+          <Inspector editor={editor} />
+        </>
+      );
+    }
+    render(<DuckHost />);
+    fireEvent.click(screen.getByRole('button', { name: 'pick' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }));
+    expect((screen.getByLabelText('duck under audio_1') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('duck under sfx_1') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByLabelText('mute'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply audio' }));
+    const params = JSON.parse(screen.getByTestId('duck').textContent ?? '{}');
+    expect(params).toMatchObject({ muted: true, duckUnderTrackIds: ['audio_1', 'sfx_1'] });
+    // Unticking one trigger keeps the other.
+    fireEvent.click(screen.getByLabelText('duck under audio_1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply audio' }));
+    expect(JSON.parse(screen.getByTestId('duck').textContent ?? '{}').duckUnderTrackIds).toEqual([
+      'sfx_1',
+    ]);
+  });
+
   it('applies a color grade and then resets it to identity', () => {
     render(<Host />);
     fireEvent.click(screen.getByRole('button', { name: 'pick' }));
