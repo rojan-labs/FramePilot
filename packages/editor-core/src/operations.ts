@@ -336,8 +336,13 @@ export interface AdjustAudioOp {
   readonly muted?: boolean;
   /** When true, the clip is peak-normalized before its gain is applied. */
   readonly normalize?: boolean;
-  /** Duck this clip under another track's clips (e.g. music under voice). */
-  readonly duckUnderTrackId?: string;
+  /**
+   * Duck this clip under other tracks' clips (e.g. music under voice and every effects lane).
+   * The duck applies while ANY listed track has a clip playing; where two overlap the clip
+   * dips once, never twice. Duplicates collapse on apply; an empty list is refused (omit the
+   * field to remove the duck). Schema v26 — a list replaced the single `duckUnderTrackId`.
+   */
+  readonly duckUnderTrackIds?: readonly string[];
   readonly duckAmountDb?: number;
   /**
    * Corrective EQ for this clip. Absent leaves the clip's spectrum untouched;
@@ -2390,7 +2395,9 @@ function applyAdjustAudio(timeline: Timeline, op: AdjustAudioOp): Timeline {
   if (op.fadeCurve !== undefined) params.fadeCurve = op.fadeCurve;
   if (op.muted !== undefined) params.muted = op.muted;
   if (op.normalize !== undefined) params.normalize = op.normalize;
-  if (op.duckUnderTrackId !== undefined) params.duckUnderTrackId = op.duckUnderTrackId;
+  if (op.duckUnderTrackIds !== undefined && op.duckUnderTrackIds.length > 0) {
+    params.duckUnderTrackIds = [...new Set(op.duckUnderTrackIds)];
+  }
   if (op.duckAmountDb !== undefined) params.duckAmountDb = op.duckAmountDb;
   // EQ, compression, and the automation lane are CARRIED FORWARD when the op does
   // not mention them, unlike the fields above.
