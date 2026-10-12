@@ -127,6 +127,18 @@ class ExpectedRender(BaseModel):
             "would call a fade-to-black."
         ),
     )
+    authored_dark_tail_seconds: float = Field(
+        default=0.0,
+        ge=0.0,
+        description=(
+            "Seconds at the end of the timeline with no footage or image under them: an end "
+            "card set on black, a fade to black. The export draws them dark on purpose, so a "
+            "black tail this long is the edit, and only what runs past it (plus "
+            "max_black_tail_seconds) fails. A white title on black covers about 1% of the "
+            "frame, under blackdetect's 2% floor, so without this the Nike spot's \"JUST DO "
+            'IT." card failed its own export as "ends on black".'
+        ),
+    )
     max_silent_tail_seconds: float = Field(
         default=1.0,
         description=(
@@ -458,7 +470,8 @@ def _black_checks(
     ratio = black_seconds / info.duration_seconds
     ratio_status = CheckStatus.FAIL if ratio >= expected.max_black_ratio else CheckStatus.PASS
     tail = tail_seconds(spans, info.duration_seconds)
-    tail_status = CheckStatus.FAIL if tail >= expected.max_black_tail_seconds else CheckStatus.PASS
+    allowed_tail = expected.authored_dark_tail_seconds + expected.max_black_tail_seconds
+    tail_status = CheckStatus.FAIL if tail >= allowed_tail else CheckStatus.PASS
     # A render that is black throughout already failed the ratio; naming its tail as
     # well would report one defect twice.
     if ratio_status == CheckStatus.FAIL:

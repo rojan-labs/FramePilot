@@ -467,6 +467,9 @@ def expected_render(project: Project, preset: ExportPreset) -> ExpectedRender:
         # Sound that stops before the picture is the edit, not a defect; only a timeline
         # whose sound reaches the end is held to "no silent tail".
         expect_audio_to_end=audio_end >= duration - _AUDIO_END_SLACK_SECONDS,
+        # Picture that stops before the timeline does (an end card on black) is the edit too:
+        # the export may end that dark, and no darker for longer.
+        authored_dark_tail_seconds=max(0.0, duration - _picture_content_end(project, asset_kinds)),
         **_element_expectations(project, (preset.width, preset.height)),
     )
 
@@ -517,6 +520,23 @@ def _element_expectations(project: Project, target: tuple[int, int]) -> dict[str
 #: Sound may end this close to the picture's end and still count as "to the end" — a
 #: single frame of slack for a clip whose audio was trimmed on the frame grid.
 _AUDIO_END_SLACK_SECONDS = 0.1
+
+
+def _picture_content_end(project: Project, asset_kinds: Mapping[str, str | None]) -> float:
+    """The latest timeline second with footage or an image on a shown track (0 when none).
+
+    Text and shapes are drawn over whatever is under them, which past this point is black.
+    """
+    return max(
+        (
+            clip.end
+            for track in project.timeline.tracks
+            if not track.hidden
+            for clip in track.clips
+            if clip_kind(clip, asset_kinds) in _PICTURE_KINDS
+        ),
+        default=0.0,
+    )
 
 
 def _audio_content_end(project: Project) -> float:

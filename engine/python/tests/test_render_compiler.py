@@ -475,6 +475,29 @@ def test_expected_render_sound_that_stops_early_is_the_edit() -> None:
     assert not expected.expect_audio_to_end
 
 
+def test_expected_render_an_end_card_on_black_is_authored_dark() -> None:
+    # The Nike spot: footage to 27.42 s, then "JUST DO IT." over nothing until 30 s.
+    project = _project(
+        [
+            {"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 27.42, "vid")]},
+            {"id": "ov", "type": "overlay", "clips": [_clip("t1", "ov", 27.42, 30, "__text__")]},
+        ],
+        assets=_MEDIA_ASSETS,
+    )
+    assert expected_render(project, REELS).authored_dark_tail_seconds == pytest.approx(2.58)
+
+
+def test_expected_render_footage_to_the_end_leaves_no_authored_dark() -> None:
+    project = _project(
+        [
+            {"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 4, "vid")]},
+            {"id": "ov", "type": "overlay", "clips": [_clip("t1", "ov", 3, 4, "__text__")]},
+        ],
+        assets=_MEDIA_ASSETS,
+    )
+    assert expected_render(project, REELS).authored_dark_tail_seconds == 0.0
+
+
 def test_expected_render_ignores_sound_on_a_muted_track() -> None:
     project = _project(
         [

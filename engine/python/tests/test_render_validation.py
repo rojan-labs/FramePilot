@@ -427,6 +427,31 @@ def test_validate_black_tail_fails_while_the_black_ratio_passes(tmp_path: Path) 
     assert not report.ok
 
 
+def test_validate_an_end_card_on_black_is_not_a_black_tail(tmp_path: Path) -> None:
+    # "JUST DO IT." on black covers ~1% of the frame, so blackdetect calls the last 2.58 s
+    # black. The timeline put nothing under it on purpose, so that is the edit.
+    logs = "black_start:27.42 black_end:29.97 black_duration:2.55"
+    report = validate_render(
+        _out(tmp_path),
+        _spec(duration_seconds=30.0, authored_dark_tail_seconds=2.58),
+        probe=lambda _p: _media(30.0),
+        log_runner=lambda argv: _logs_for(argv, black=logs),
+    )
+    assert _status(report, "black_tail") == CheckStatus.PASS
+
+
+def test_validate_black_running_past_the_authored_dark_still_fails(tmp_path: Path) -> None:
+    # The card was authored for 1 s; a render that goes dark 2.5 s before the end lost picture.
+    logs = "black_start:27.5 black_end:29.97 black_duration:2.47"
+    report = validate_render(
+        _out(tmp_path),
+        _spec(duration_seconds=30.0, authored_dark_tail_seconds=1.0),
+        probe=lambda _p: _media(30.0),
+        log_runner=lambda argv: _logs_for(argv, black=logs),
+    )
+    assert _status(report, "black_tail") == CheckStatus.FAIL
+
+
 def test_validate_black_tail_skips_when_the_whole_render_is_black(tmp_path: Path) -> None:
     logs = "black_start:0 black_end:9.97 black_duration:9.97"
     report = validate_render(
