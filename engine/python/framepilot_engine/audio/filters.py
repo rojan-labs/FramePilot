@@ -64,6 +64,18 @@ def _build_compression_filter(preset: str) -> str:
     )
 
 
+def _build_post_loudnorm_resample(sample_rate: int | None) -> str:
+    # WHY: loudnorm upsamples to 192 kHz internally and emits at that rate, and its output
+    # carries a timestamp gap. Encoded to AAC the export came back at 96 kHz and ~0.1 s
+    # longer than the timeline (37.6 s for 37.5 s), so render validation's duration check
+    # rejected EVERY export with a loudness preset. `async=1` repairs the timestamps; the
+    # explicit rate restores the export's own. Runs before the limiter, so the ceiling is
+    # enforced on the samples actually delivered.
+    if sample_rate is not None and sample_rate > 0:
+        return f"aresample={sample_rate}:async=1"
+    return "aresample=async=1"
+
+
 def build_master_filter(
     *,
     denoise: bool = False,
@@ -71,7 +83,14 @@ def build_master_filter(
     compression: str | None = None,
     loudness: str | None = None,
     limiter: bool = False,
+    sample_rate: int | None = None,
 ) -> str | None:
+    """Build the master-bus ``-af`` chain: denoise → EQ → compression → loudness → limiter.
+
+    :param sample_rate: The export's audio sample rate (Hz), restored after ``loudnorm``.
+        ``None`` when it is unknown: timestamps are still repaired, the rate is never guessed.
+    :returns: The comma-joined filtergraph, or ``None`` when no option asks for a pass.
+    """
     parts: list[str] = []
     if denoise:
         parts.append(f"afftdn=nr={_DENOISE_NR_DB}")
@@ -87,6 +106,7 @@ def build_master_filter(
                 f"Unknown loudness preset {loudness!r}. Known: {sorted(LOUDNESS_PRESETS)}."
             ) from exc
         parts.append(f"loudnorm=I={target}:TP={_TRUE_PEAK_DB}:LRA={_LOUDNESS_RANGE}")
+        parts.append(_build_post_loudnorm_resample(sample_rate))
     if limiter:
         parts.append(f"alimiter=limit={_LIMITER_CEILING}")
     return ",".join(parts) if parts else None

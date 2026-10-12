@@ -294,6 +294,28 @@ def test_master_audio_pass_failure_leaves_no_partial_temp(tmp_path: Path, monkey
     assert output.read_bytes() == b"render"
 
 
+def _audio_rate_and_duration(path: Path) -> tuple[int, float]:
+    out = subprocess.run(
+        [
+            find_ffprobe(),
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,duration",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    rate, duration = out.split(",")[:2]
+    return int(rate), float(duration)
+
+
 @pytest.mark.usefixtures("require_ffprobe")
 def test_master_audio_pass_runs_on_real_ffmpeg(
     tmp_path: Path, media_factory: Callable[..., Path]
@@ -305,10 +327,22 @@ def test_master_audio_pass_runs_on_real_ffmpeg(
     de-noise, EQ, compression or a limiter, and every other test here replaces ffmpeg.
     """
     output = tmp_path / "out.mp4"
-    shutil.copyfile(media_factory("master-pass.mp4"), output)
+    # Three seconds or more: loudnorm only shows its timestamp gap once its 3 s analysis window
+    # fills (a 1 s clip passed with the bug present). A whole number of 1024-sample AAC frames
+    # at the lavfi sine's 44.1 kHz, so re-encoding adds no frame padding and the length must
+    # come back exact rather than within a frame.
+    aac_frames = 130
+    seconds = aac_frames * 1024 / 44100
+    shutil.copyfile(media_factory("master-pass.mp4", seconds=seconds), output)
     before = output.read_bytes()
+    rate_before, duration_before = _audio_rate_and_duration(output)
     _apply_master_audio_pass(output, REELS, RenderOptions(loudness="social", limiter=True))
     assert output.read_bytes() != before
+    # loudnorm emits 192 kHz with a timestamp gap: unrepaired, the export came back at 96 kHz
+    # and ~0.1 s longer than the timeline, and validation rejected every loudness export.
+    rate_after, duration_after = _audio_rate_and_duration(output)
+    assert rate_after == rate_before
+    assert duration_after == pytest.approx(duration_before, abs=0.01)
     probe = [find_ffprobe(), "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]
     streams = subprocess.run(
         [*probe, str(output)],

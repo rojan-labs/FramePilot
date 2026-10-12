@@ -40,7 +40,35 @@ def test_order_is_denoise_loudness_limiter() -> None:
     parts = filt.split(",")
     assert parts[0].startswith("afftdn")
     assert parts[1].startswith("loudnorm")
-    assert parts[2].startswith("alimiter")
+    assert parts[2] == "aresample=async=1"
+    assert parts[3].startswith("alimiter")
+
+
+def test_loudness_restores_known_sample_rate_before_limiter() -> None:
+    """loudnorm emits 192 kHz with a timestamp gap: an export came back 96 kHz and 0.1 s long,
+    so the duration check rejected every loudness export. The rate and timestamps are restored
+    right after it, and the limiter runs on the delivered samples."""
+    filt = build_master_filter(
+        compression="voice", loudness="social", limiter=True, sample_rate=44100
+    )
+    assert filt is not None
+    parts = filt.split(",")
+    assert [p.split("=")[0] for p in parts] == ["acompressor", "loudnorm", "aresample", "alimiter"]
+    assert parts[2] == "aresample=44100:async=1"
+
+
+def test_unknown_sample_rate_only_repairs_timestamps() -> None:
+    """The rate is never guessed: without one, only the timestamps are repaired."""
+    assert build_master_filter(loudness="social") == (
+        f"loudnorm=I={LOUDNESS_PRESETS['social']}:TP=-1.5:LRA=11.0,aresample=async=1"
+    )
+    assert build_master_filter(loudness="social", sample_rate=0) == build_master_filter(
+        loudness="social"
+    )
+
+
+def test_sample_rate_without_loudness_adds_no_resample() -> None:
+    assert build_master_filter(limiter=True, sample_rate=48000) == "alimiter=limit=0.95"
 
 
 def test_unknown_loudness_preset_raises() -> None:
@@ -113,13 +141,14 @@ def test_full_chain_order() -> None:
     )
     assert filt is not None
     parts = filt.split(",")
-    # denoise(1) + eq(3 bands) + compression(1) + loudness(1) + limiter(1) = 7
-    assert len(parts) == 7
+    # denoise(1) + eq(3 bands) + compression(1) + loudness(1) + aresample(1) + limiter(1) = 8
+    assert len(parts) == 8
     assert parts[0].startswith("afftdn")
     assert all(p.startswith("equalizer") for p in parts[1:4])
     assert parts[4].startswith("acompressor")
     assert parts[5].startswith("loudnorm")
-    assert parts[6].startswith("alimiter")
+    assert parts[6].startswith("aresample")
+    assert parts[7].startswith("alimiter")
 
 
 def test_apply_master_audio_invokes_ffmpeg_with_filter() -> None:
