@@ -48,6 +48,7 @@ import { verifyTransitions } from '../verify.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
 import { ToolRefusalError } from '../tool-refusal.js';
+import { shapeColour } from './elements.js';
 import type { ToolContext } from '../tool-context.js';
 import {
   largestFittingSizePercent,
@@ -238,7 +239,7 @@ function fitTextOverlayParams(
 function authoredTextParams(a: {
   readonly sizePercent?: number | undefined;
   readonly color?: string | undefined;
-  readonly background?: string | undefined;
+  readonly background?: string | null | undefined;
   readonly align?: 'left' | 'center' | 'right' | undefined;
   readonly boxWidthPercent?: number | undefined;
   readonly xPercent?: number | undefined;
@@ -258,6 +259,52 @@ function authoredTextParams(a: {
     background: a.background,
   };
   return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined));
+}
+
+/** What a text overlay's colour args accept, said once for every refusal. */
+const TEXT_COLOUR_FORMAT =
+  'is a colour as #rrggbb, or #rrggbbaa for a see-through one (rgba(28,16,10,0.82) is ' +
+  '#1c100ad1), or a name like white or black. CSS functions such as rgba() are not read.';
+
+/**
+ * The colour args of `add_text_layer`/`set_text_style` as the export draws them.
+ *
+ * The engine parses `#rrggbb[aa]` only and draws anything else opaque white
+ * (`render/captions.py#_hex_to_rgba`), which is why the style catalog keeps to hex
+ * (`caption-templates.ts`). The args took any string, so a model's `rgba(28,16,10,0.82)` plate
+ * exported as a white box over white letters: the coffee-ad run restyled one end card nine
+ * times, each time seeing "a pale box", and shipped it empty. Each colour goes through the
+ * shape tools' `shapeColour` (#rgb, #rrggbb[aa], a name; `none` for no background), and
+ * anything else is refused with the form it takes.
+ *
+ * @throws ToolRefusalError naming the arg when a colour is not one the export can draw.
+ */
+function textColourArgs<
+  T extends {
+    readonly color?: string | undefined;
+    readonly background?: string | undefined;
+    readonly outlineColor?: string | undefined;
+    readonly shadow?: { readonly color: string } | 'none' | undefined;
+  },
+>(a: T): T & { readonly background?: string | null | undefined } {
+  const colour = (name: string, value: string, allowNone: boolean): string | null => {
+    const parsed = shapeColour(value);
+    if (parsed === undefined || (parsed === null && !allowNone)) {
+      throw new ToolRefusalError(`${name} ${TEXT_COLOUR_FORMAT}`);
+    }
+    return parsed;
+  };
+  return {
+    ...a,
+    ...(a.color === undefined ? {} : { color: colour('color', a.color, false) }),
+    ...(a.background === undefined ? {} : { background: colour('background', a.background, true) }),
+    ...(a.outlineColor === undefined
+      ? {}
+      : { outlineColor: colour('outlineColor', a.outlineColor, false) }),
+    ...(a.shadow === undefined || a.shadow === 'none'
+      ? {}
+      : { shadow: { ...a.shadow, color: colour('shadow.color', a.shadow.color, false) } }),
+  };
 }
 
 /**
@@ -734,7 +781,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       description:
         'Browse the transition catalog: search by name, direction, feel or use ' +
         '("left", "fast", "cinematic", "social media") or filter by category. ' +
-        'Returns each transition\'s id, what it does, its default length and the ' +
+        "Returns each transition's id, what it does, its default length and the " +
         'parameters it reads. Call it before add_transition names a kind — the ids ' +
         'cannot be guessed, and an unknown kind is refused. To weigh several looks, ' +
         'pass them all as queries in one call.',
@@ -854,7 +901,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'headline that dominates the frame); xPercent/yPercent place the box centre ' +
         '(50/50 is the middle, y 15 is near the top); fontFamily and fontWeight set ' +
         'the typeface; color, background, align and boxWidthPercent do what they ' +
-        'say. Typography: letterSpacing (tracking in em, -0.2–0.6; a brief\'s +250 ' +
+        "say. Every colour is #rrggbb, or #rrggbbaa to see through. Typography: letterSpacing (tracking in em, -0.2–0.6; a brief's +250 " +
         'tracking is 0.25, tight headline tracking is negative), lineHeight ' +
         '(0.7–3), fontStyle italic (families that ship one), textTransform, ' +
         'textOpacity (0–1, the letters only), outlineColor/outlineWidth (sixteenths ' +
@@ -884,7 +931,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         ...TYPOGRAPHY_ARGS,
       })
       .strict(),
-    (a, ctx) => {
+    (args, ctx) => {
+      const a = textColourArgs(args);
       // Resolve the lane instead of trusting the one the model named.
       //
       // A track cannot hold overlapping clips, and the description below has always
@@ -1009,7 +1057,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'it sits), size, font, weight, colour, background, alignment, box width, ' +
         'position or typography (letterSpacing, lineHeight, fontStyle, ' +
         'textTransform, textOpacity, outline, shadow). Pass the clipId ' +
-        'add_text_layer created and only what changes, in add_text_layer\'s units; a ' +
+        "add_text_layer created and only what changes, in add_text_layer's units; a " +
         'styling argument overrides that field of the style, and the words are ' +
         're-fitted to the box. Timing and track stay as they are (move_clip and ' +
         'trim_clip change those).',
@@ -1031,7 +1079,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         ...TYPOGRAPHY_ARGS,
       })
       .strict(),
-    (a, ctx) => {
+    (args, ctx) => {
+      const a = textColourArgs(args);
       const clip = ctx.project.timeline.tracks
         .flatMap((track) => track.clips)
         .find((candidate) => candidate.id === a.clipId);
@@ -1243,7 +1292,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'every visible clip beneath it for that range; it is not attached to one ' +
         'clip. Call discover_effects first for a real effectId and its parameter ' +
         'ranges. An effect track is created if the project has none. Leave endTime ' +
-        'out to use the effect\'s own default duration. Finishing and texture layers ' +
+        "out to use the effect's own default duration. Finishing and texture layers " +
         '(grain, print emulation, vignette) may run the whole programme; light, ' +
         'glow, leak and flash accents belong on a moment, around their ' +
         'defaultDuration.',
@@ -1333,8 +1382,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
   mutateTool(
     {
       name: 'resize_effect',
-      description:
-        'Change an effect layer\'s in and out points, in timeline seconds.',
+      description: "Change an effect layer's in and out points, in timeline seconds.",
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1353,7 +1401,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'Retune an effect layer placed with apply_effect (its layerId). `params` is ' +
         'a partial patch: send only the values to change. `intensity` (0–1) is the ' +
         'master strength every effect honours; null resets it to full. ' +
-        'discover_effects gives the parameter names and ranges for the effect\'s ' +
+        "discover_effects gives the parameter names and ranges for the effect's " +
         'kind.',
       capabilities: ['edit', 'effects'],
     },

@@ -410,3 +410,59 @@ describe('typography args override one field of the typography (#135)', () => {
     ).toThrow(/already has the letterSpacing you gave, so nothing changed/);
   });
 });
+
+describe('text overlay colours are ones the export draws', () => {
+  // The engine parses #rrggbb[aa] only and draws anything else opaque white. The coffee-ad
+  // run set its end card's plate as rgba(28,16,10,0.82) nine times and exported a white box
+  // over white letters.
+  const build = (name: string, project: Project, args: Record<string, unknown>) => {
+    const tool = getTool(name);
+    if (!tool || tool.kind !== 'mutate') throw new Error(`${name} is not a mutate tool`);
+    return () => tool.buildOps!(args, { project });
+  };
+  const title = { trackId: 'titles', text: 'Your brand', start: 0, end: 3 };
+
+  it('refuses a CSS colour function, saying the form it takes', () => {
+    for (const args of [
+      { background: 'rgba(28,16,10,0.82)' },
+      { color: 'rgb(255,255,255)' },
+      { outlineColor: 'hsl(0,0%,0%)' },
+      { shadow: { color: 'rgba(0,0,0,0.7)', blur: 0.2, offsetX: 0, offsetY: 0.05 } },
+    ]) {
+      expect(build('add_text_layer', vertical(), { ...title, ...args })).toThrow(
+        /#rrggbbaa for a see-through one/,
+      );
+    }
+  });
+
+  it('refuses it on a restyle too', () => {
+    const before = run('add_text_layer', vertical(), title);
+    expect(
+      build('set_text_style', before, {
+        clipId: titleClipId(before),
+        background: 'rgba(28,16,10,0.82)',
+      }),
+    ).toThrow(/background is a colour as #rrggbb/);
+  });
+
+  it('writes hex, short hex and names as the hex the engine parses', () => {
+    const after = run('add_text_layer', vertical(), {
+      ...title,
+      color: '#fff',
+      background: '#1c100ad1',
+      outlineColor: 'black',
+      outlineWidth: 1,
+    });
+    expect(textParams(after)).toMatchObject({ color: '#ffffff', background: '#1c100ad1' });
+    expect(textParams(after).typography).toMatchObject({ outlineColor: '#111111' });
+  });
+
+  it('takes none as no background', () => {
+    const before = run('add_text_layer', vertical(), { ...title, background: '#000000' });
+    const after = run('set_text_style', before, {
+      clipId: titleClipId(before),
+      background: 'none',
+    });
+    expect(textParams(after).background).toBeNull();
+  });
+});
