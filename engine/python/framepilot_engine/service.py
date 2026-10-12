@@ -5240,8 +5240,25 @@ def create_app(
                 # RUN of them is caught below. A refusal of the FILE itself never lands
                 # here: `poll_index_asset` remembers it as `rejected` and returns it.
                 reason = str(exc)
-                store_video_mapping(store, asset_id, content_hash=content_hash, status="failed")
-                _log.warning("twelvelabs index asset failed: asset=%s reason=%s", asset_id, reason)
+                # A request that failed while polling an upload TwelveLabs already holds
+                # leaves that upload's task in the mapping: the next job resumes the poll.
+                # Writing `failed` here would drop the task, so the next job uploaded the
+                # whole file again (a 228 MB clip, after one poll read timed out).
+                mapping = read_video_mapping(store, asset_id)
+                in_flight = (
+                    mapping is not None
+                    and mapping.content_hash == content_hash
+                    and mapping.task_id is not None
+                    and mapping.status not in ("ready", "failed", TL_REJECTED_STATUS)
+                )
+                if not in_flight:
+                    store_video_mapping(store, asset_id, content_hash=content_hash, status="failed")
+                _log.warning(
+                    "twelvelabs index asset failed: asset=%s reason=%s upload_kept=%s",
+                    asset_id,
+                    reason,
+                    in_flight,
+                )
                 return _with_ledger_tiers(
                     VisualIndexItem(asset_id=asset_id, ok=False, reason=reason, tiers=tiers)
                 )
@@ -5302,17 +5319,33 @@ def create_app(
         # exhausted the rule applies again, so a job — a one-asset transcribe above all —
         # never ends `done` having indexed nothing, and its `reason` is the sentence that
         # says why (the desktop shows `last.reason` verbatim).
+        #
+        # Mid-job, one failed asset is NOT that condition. A slice is one asset by
+        # default, so applying the rule mid-job made every failure terminal: one poll
+        # read timeout on the first of 11 assets stopped the job, and the other 10 were
+        # never tried. Mid-job, the run-of-failures bound above decides; the failures are
+        # carried on the job, and the job that reaches the end of its worklist with any
+        # of them is FAILED, not done, so the enroller hands the ids back for a retry
+        # (the assets that did index answer that retry from the brain, without uploading).
         processed = items[:advanced]
         failed_count = sum(1 for item in processed if not item.ok)
-        only_rejections = all(item.ok or item.asset_id in rejected_ids for item in processed)
+        job_failures = [
+            *job.payload.get("failedAssets", []),
+            *(
+                {"assetId": item.asset_id, "reason": item.reason}
+                for item in processed
+                if not item.ok and item.asset_id not in rejected_ids
+            ),
+        ]
         more_to_do = cursor + advanced < total
-        if (
-            stop_reason is None
-            and processed
-            and failed_count == len(processed)
-            and not (only_rejections and more_to_do)
-        ):
-            stop_reason = processed[-1].reason or "every asset in this slice failed to index"
+        if stop_reason is None and not more_to_do:
+            if processed and failed_count == len(processed):
+                stop_reason = processed[-1].reason or "every asset in this slice failed to index"
+            elif job_failures:
+                stop_reason = (
+                    f"{len(job_failures)} of {total} assets failed to index; last: "
+                    f"{job_failures[-1]['reason'] or 'no reason given'}"
+                )
 
         # Phase 3 — persist the advanced cursor + terminal state.
         new_cursor = cursor + advanced
@@ -5338,6 +5371,7 @@ def create_app(
                         **job.payload,
                         "cursor": new_cursor,
                         "consecutiveFailures": consecutive_failures,
+                        "failedAssets": job_failures,
                     },
                     error=stop_reason,
                 )

@@ -747,6 +747,20 @@ def _advance_index_asset(
         # The current TwelveLabs workflow is upload asset → attach to index. Its
         # opaque polling token advances at that boundary, so persist and continue
         # with the returned token instead of repeatedly creating indexed assets.
+        #
+        # Persisted the moment it advances, not only at the loop's exits: the next poll
+        # is a network call, and if it fails the stored token must already be the
+        # indexed asset. Otherwise a later job resumes from the upload token and attaches
+        # the same upload to the index a second time.
+        if status.task_id != task_id:
+            store_video_mapping(
+                store,
+                asset_id,
+                content_hash=content_hash,
+                status=status.status,
+                task_id=status.task_id,
+                source_asset_id=status.source_asset_id or source_asset_id,
+            )
         task_id = status.task_id
         # The uploaded-asset id is what Pegasus generates from, and the task token
         # stops carrying it once the asset is attached to the index — so keep the
