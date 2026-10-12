@@ -1,0 +1,15 @@
+[aist#0:0/pcm_s16le @ 0x126904e40] Guessed Channel Layout: stereo
+Input #0, wav, from '/music/The Intro (Version B).wav':
+  Metadata:
+    encoded_by      : Logic Pro X
+    date            : 2017-08-01
+    creation_time   : 19:51:39
+    time_reference  : 187147153
+    coding_history  : 
+  Duration: 00:00:13.71, bitrate: 1414 kb/s
+  Chapters:
+    Chapter #0:0: start 0.000000, end 13.714286
+      Metadata:
+        title           : Tempo: 140.0
+  Stream #0:0: Audio: pcm_s16le ([1][0][0][0] / 0x0001), 44100 Hz, stereo, s16, 1411 kb/s
+At least one output file must be specified

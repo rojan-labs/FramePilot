@@ -1,4 +1,4 @@
-"""Make MoviePy's ``ffmpeg -i`` parser survive side-data lines it does not know.
+"""Make MoviePy's ``ffmpeg -i`` parser survive output it does not handle (side data, one chapter).
 
 WHY: every iPhone 15/16 Pro HDR clip failed to open in MoviePy, so it could not be exported,
 and nothing could look at a frame of it ("Could not compile the timeline for a frame: Error
@@ -19,6 +19,15 @@ that crashes. A line with NO colon at all is never the continuation of a multi-l
 becomes its own field: ``Ambient Viewing Environment`` → ``ambient_illuminance=…``. Rotation,
 duration, fps and the streams are parsed exactly as before.
 
+A second crash in the same parser: a file whose input has exactly ONE chapter. Logic Pro
+writes one ("Chapter #0:0 … title: Tempo: 140.0") into every bounced WAV, so the music for
+the coffee ad could not be exported. ``parse`` creates an input's chapter list only when a
+SECOND chapter starts, then appends the last chapter to that list at the next ``Stream`` line,
+so a single chapter raises ``IndexError`` ("list index out of range"). Fixed upstream only by a
+parser rewrite on master; 2.2.1, the latest release, still has it. Nothing in FramePilot reads
+MoviePy's chapters, so the chapter block is left out of the text MoviePy parses, and the
+duration, streams and metadata parse exactly as before.
+
 Installed on import, and idempotent. The modules that open media through MoviePy
 (``video_reader``, ``compiler``) import it, so no reader is built before it is in place.
 """
@@ -31,6 +40,11 @@ _INSTALLED_FLAG = "_framepilot_side_data_safe"
 
 #: MoviePy's own method, kept so a test can show the captured iPhone output still breaks it.
 MOVIEPY_PARSE_METADATA_FIELD_VALUE = FFmpegInfosParser.parse_metadata_field_value
+#: MoviePy's own ``parse``, kept so a test can show a one-chapter file still breaks it.
+MOVIEPY_PARSE = FFmpegInfosParser.parse
+
+#: ffmpeg indents an input's sections by two spaces and their contents by four or more.
+_SECTION_INDENT = 2
 
 
 def split_side_data_line(line: str) -> tuple[str, str] | None:
@@ -47,8 +61,28 @@ def split_side_data_line(line: str) -> tuple[str, str] | None:
     return field.strip(), value.strip()
 
 
+def without_chapters(infos: str) -> str:
+    """``ffmpeg -i`` output with every input's ``Chapters:`` section left out.
+
+    The section is the ``  Chapters:`` line and the lines indented deeper than it that
+    follow (``    Chapter #0:0: …`` and its metadata). Every other line is kept as it is.
+    """
+    kept: list[str] = []
+    in_chapters = False
+    for line in infos.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        if line.strip() == "Chapters:" and indent == _SECTION_INDENT:
+            in_chapters = True
+            continue
+        if in_chapters and indent > _SECTION_INDENT:
+            continue
+        in_chapters = False
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def install() -> None:
-    """Patch ``FFmpegInfosParser.parse_metadata_field_value`` once per process."""
+    """Patch ``FFmpegInfosParser`` (side-data lines, one-chapter inputs) once per process."""
     if getattr(FFmpegInfosParser, _INSTALLED_FLAG, False):
         return
     original = MOVIEPY_PARSE_METADATA_FIELD_VALUE
@@ -61,6 +95,15 @@ def install() -> None:
         return result
 
     FFmpegInfosParser.parse_metadata_field_value = parse_metadata_field_value
+
+    original_parse = MOVIEPY_PARSE
+
+    def parse(self: FFmpegInfosParser) -> dict[str, object]:
+        self.infos = without_chapters(self.infos)
+        result: dict[str, object] = original_parse(self)
+        return result
+
+    FFmpegInfosParser.parse = parse
     setattr(FFmpegInfosParser, _INSTALLED_FLAG, True)
 
 
