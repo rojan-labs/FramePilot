@@ -28,6 +28,20 @@ the one `adjust_audio` op and the shared mix vectors; no new op or tool. ADR 002
   `add_music` keeps its one-track argument (no prompt change). Not run: e2e (`audio-strip-parity`
   fixture updated only) and a live agent run on the Nike project.
 
+**Creative choices come from described catalogues (2026-10-13, maintainer: "the AI is not
+being creative on choosing … typography … everytime using the same one").** Evidence: the Nike
+run set all 17 overlays in Barlow Condensed 800, never browsed the styles, never loaded
+`text-overlays`/`motion-design`, and shipped no transitions the brief asked for. Scope gate: user
+outcome = type, motion, grade and transitions chosen for the piece; gap = 92 font names with no
+description, styles with no purpose, skills that capped choice without teaching it, contract
+lines that read as "be cautious". Slice = describe the catalogues, show them in the existing
+browser, teach choosing in the skills, loosen the contract; no new tool, gate or router. ADR 0202.
+- [x] **CC1** `character` + `pairsWith` on all 92 fonts, `useFor` on all 74 styles, drift tests,
+  `schema:generate` mirrors; `discover_text_overlay_styles` shows purpose + `fonts` listing (TS +
+  Python twin enum), digest; skills `text-overlays`/`motion-design`/`color-grading`/
+  `cut-and-transition-grammar`; contract open-brief / look-choice / transition wording; goldens
+  +97 tokens/request. Not run: a live agent run on the Nike project to see the type vary.
+
 **Linked media (2026-10-06, maintainer: "importing lots of big files takes a very very long
 time … make it like Premiere, handling all the references … what if the video moves?").**
 Scope gate: user outcome = a bin full of camera files in seconds, and an edit that survives the

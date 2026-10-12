@@ -8,6 +8,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **The assistant chooses type, motion and looks for the piece instead of by habit.** Every
+  bundled font now says what it is like and what it suits (and which fonts pair with it), and
+  every text style says what it is for, so when the assistant browses the text styles it can
+  match a sports promo, a wedding or a quiet documentary to a face that fits rather than setting
+  every title in the same one. Its guidance now asks it to read the tone of the brief and the
+  footage, choose type, motion, grade and transitions that fit, and say what it chose and why.
+  An open brief is treated as room to make bold choices, and a brief that asks for transitions or
+  effects gets them. (ADR 0202)
 - **Music can duck under several tracks at once.** A bed can now dip whenever any of several
   tracks plays: the voice-over and every sound-effects lane, for example. In the Audio inspector,
   **Duck under** has a checkbox for each track. Where two of those tracks play at the same time,
