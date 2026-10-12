@@ -48,6 +48,7 @@ from pydantic import (
 
 from framepilot_engine.ai_tools.text_overlay_styles import (
     bundled_font_families,
+    font_listing_groups,
     text_overlay_style_categories,
     text_overlay_style_ids,
 )
@@ -656,6 +657,15 @@ class DiscoverTextOverlayStylesArgs(BaseModel):
             str,
             _one_of(text_overlay_style_categories(), "text overlay style category"),
             WithJsonSchema({"type": "string", "enum": list(text_overlay_style_categories())}),
+        ]
+        | None
+    ) = None
+    # Typefaces with their character (TS ``fonts``): "all" or one font category.
+    fonts: (
+        Annotated[
+            str,
+            _one_of(font_listing_groups(), "font group"),
+            WithJsonSchema({"type": "string", "enum": list(font_listing_groups())}),
         ]
         | None
     ) = None

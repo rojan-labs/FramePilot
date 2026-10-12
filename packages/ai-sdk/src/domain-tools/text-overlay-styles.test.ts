@@ -60,7 +60,17 @@ function discover(args: Record<string, unknown> = {}): {
   matched: number;
   total: number;
   note?: string;
-  styles: { styleId: string; label: string; category: string; look: string }[];
+  styles: { styleId: string; label: string; category: string; useFor: string; look: string }[];
+  fontCount?: number;
+  fontGroup?: string;
+  fontNote?: string;
+  fonts?: {
+    family: string;
+    category: string;
+    character: string;
+    pairsWith: string[];
+    weights: string;
+  }[];
 } {
   const tool = getTool('discover_text_overlay_styles');
   if (!tool?.read) throw new Error('discover_text_overlay_styles is not a read tool');
@@ -222,6 +232,17 @@ describe('discover_text_overlay_styles', () => {
     expect(heading!.look).not.toContain('LOCKUP');
   });
 
+  it('says what each style is for, and finds a style by the words a brief uses (ADR 0202)', () => {
+    const result = discover();
+    for (const style of result.styles) {
+      expect(style.useFor).toBe(getTextOverlayStyle(style.styleId)!.useFor);
+    }
+    // "documentary" is in no id, label or look line; only what the style is for says it.
+    const documentary = discover({ query: 'documentary' }).styles.map((s) => s.styleId);
+    expect(documentary).toContain('doc-title');
+    expect(documentary).toContain('minimal-lower');
+  });
+
   it('filters by category and by search', () => {
     const lowerThirds = discover({ category: 'lower-thirds' });
     expect(lowerThirds.styles.length).toBeGreaterThan(0);
@@ -237,7 +258,9 @@ describe('discover_text_overlay_styles', () => {
   it('answers a name searched in the wrong category with where it really is', () => {
     const result = discover({ query: 'poster', category: 'script' });
     expect(result.matched).toBe(0);
-    expect(result.styles.map((s) => s.styleId)).toEqual(['poster']);
+    // `poster` itself, plus any style whose purpose says poster ("poster-like").
+    expect(result.styles.map((s) => s.styleId)).toContain('poster');
+    expect(result.styles.every((s) => s.category !== 'script')).toBe(true);
     expect(result.note).toContain('own category');
   });
 
@@ -251,8 +274,14 @@ describe('discover_text_overlay_styles', () => {
     const lines = note.split('\n');
     expect(lines[0]).toContain(`${TEXT_OVERLAY_STYLE_CATALOG.length} of`);
     expect(lines[0]).toContain('add_text_layer `style`');
-    expect(note).toContain('basic: heading (Inter 800 #ffffff, 8% high, middle, shadow)');
-    expect(lines).toHaveLength(1 + TEXT_OVERLAY_STYLE_CATEGORIES.length);
+    expect(note).toContain(
+      'basic: heading — a neutral headline that suits most things; clean, modern ' +
+        '(Inter 800 #ffffff, 8% high, middle, shadow)',
+    );
+    // One line per category, then the pointer to the described typefaces.
+    expect(lines).toHaveLength(1 + TEXT_OVERLAY_STYLE_CATEGORIES.length + 1);
+    expect(lines.at(-1)).toContain(`${String(CAPTION_FONT_CATALOG.length)} bundled typefaces`);
+    expect(lines.at(-1)).toContain('pass fonts');
   });
 
   it('says so when nothing matches, and falls back on a payload of another shape', () => {
@@ -261,6 +290,65 @@ describe('discover_text_overlay_styles', () => {
     );
     expect(summarizeReadResult('discover_text_overlay_styles', { unexpected: true })).toContain(
       'unexpected',
+    );
+  });
+});
+
+describe('discover_text_overlay_styles fonts (ADR 0202)', () => {
+  it('lists no typefaces unless asked, and says how many there are', () => {
+    const result = discover();
+    expect(result.fonts).toBeUndefined();
+    expect(result.fontCount).toBe(CAPTION_FONT_CATALOG.length);
+  });
+
+  it('answers fonts alone with only the typefaces of that group, each described', () => {
+    const result = discover({ fonts: 'serif' });
+    expect(result.styles).toBeUndefined();
+    const serifs = CAPTION_FONT_CATALOG.filter((font) => font.category === 'serif');
+    expect(result.fonts!.map((font) => font.family)).toEqual(serifs.map((font) => font.family));
+    const playfair = result.fonts!.find((font) => font.family === 'Playfair Display')!;
+    expect(playfair.character).toBe(serifs.find((f) => f.family === 'Playfair Display')!.character);
+    expect(playfair.pairsWith.length).toBeGreaterThan(0);
+    expect(playfair.weights).toMatch(/^\d{3}–\d{3}$/);
+    // A single-weight face says its one weight, not a range.
+    const bebas = discover({ fonts: 'display' }).fonts!.find((f) => f.family === 'Bebas Neue')!;
+    expect(bebas.weights).toBe('400');
+  });
+
+  it('lists every family for "all"', () => {
+    expect(discover({ fonts: 'all' }).fonts).toHaveLength(CAPTION_FONT_CATALOG.length);
+  });
+
+  it('searches the typefaces by what they are like, beside the styles', () => {
+    const result = discover({ fonts: 'all', query: 'wedding' });
+    expect(result.styles.map((s) => s.styleId)).toContain('wedding');
+    const families = result.fonts!.map((font) => font.family);
+    expect(families).toContain('Great Vibes');
+    expect(families).not.toContain('Bangers');
+  });
+
+  it('answers a font search with no match with the whole group, and says so', () => {
+    const result = discover({ fonts: 'mono', query: 'zzz' });
+    expect(result.fonts!.map((f) => f.category).every((c) => c === 'mono')).toBe(true);
+    expect(result.fonts!.length).toBe(
+      CAPTION_FONT_CATALOG.filter((font) => font.category === 'mono').length,
+    );
+    expect(result.fontNote).toContain('"zzz"');
+  });
+
+  it('refuses a font group the catalog does not have', () => {
+    expect(() => discover({ fonts: 'gothic' })).toThrow();
+  });
+
+  it('reaches the model as typefaces grouped by category with character and pairings', () => {
+    const note = summarizeReadResult('discover_text_overlay_styles', discover({ fonts: 'all' }));
+    const lines = note.split('\n');
+    expect(lines[0]).toContain(`${String(CAPTION_FONT_CATALOG.length)} bundled typefaces`);
+    expect(lines[0]).toContain('fontFamily');
+    expect(lines).toHaveLength(1 + new Set(CAPTION_FONT_CATALOG.map((f) => f.category)).size);
+    const inter = CAPTION_FONT_CATALOG.find((font) => font.family === 'Inter')!;
+    expect(note).toContain(
+      `Inter 100–900 — ${inter.character} Pairs with ${inter.pairsWith.join(', ')}.`,
     );
   });
 });

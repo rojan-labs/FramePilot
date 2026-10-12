@@ -26,7 +26,11 @@ import {
   searchTransitions,
 } from '@framepilot/timeline-schema/transition-catalog';
 import { transitionParamsForKind } from '@framepilot/timeline-schema/transition-params';
-import { CAPTION_FONT_CATALOG, getCaptionFont } from '@framepilot/timeline-schema/caption-fonts';
+import {
+  CAPTION_FONT_CATALOG,
+  getCaptionFont,
+  type CaptionFontFamily,
+} from '@framepilot/timeline-schema/caption-fonts';
 import {
   DEFAULT_TEXT_BOX_WIDTH_PERCENT,
   PLAIN_TEXT_OVERLAY_TYPOGRAPHY,
@@ -445,12 +449,17 @@ function typographyOf(value: unknown): TextOverlayTypography | undefined {
   return typeof value === 'object' && value !== null ? (value as TextOverlayTypography) : undefined;
 }
 
-/** A style's catalog entry as the model reads it: id, name, group, and what it looks like. */
+/**
+ * A style's catalog entry as the model reads it: id, name, group, what it is for, and what it
+ * looks like. `useFor` is the half a brief is written in ("a documentary title", "playful");
+ * the look line is the half the frame shows (ADR 0202).
+ */
 function styleListing(style: TextOverlayStyle): Record<string, unknown> {
   return {
     styleId: style.id,
     label: style.label,
     category: style.category,
+    useFor: style.useFor,
     look: describeTextOverlayLook(style.look),
   };
 }
@@ -464,10 +473,73 @@ function matchTextOverlayStyles(
     (style) =>
       (category === undefined || style.category === category) &&
       (query === undefined ||
-        [style.id, style.label, style.category, describeTextOverlayLook(style.look)].some((value) =>
+        [
+          style.id,
+          style.label,
+          style.category,
+          style.useFor,
+          describeTextOverlayLook(style.look),
+        ].some((value) => value.toLocaleLowerCase().includes(query))),
+  );
+}
+
+/**
+ * The font groups `discover_text_overlay_styles` takes as `fonts`: every family, or one
+ * category, in catalog order. Read from the catalog so a new category is listable at once;
+ * the Python twin derives the same list from the font manifest.
+ */
+const FONT_LISTING_CHOICES = [
+  'all',
+  ...new Set(CAPTION_FONT_CATALOG.map((font) => font.category)),
+] as [string, ...string[]];
+
+/**
+ * A bundled family as the model chooses it: what it is and suits, what sets beside it, and
+ * the weights it ships. A name alone is what made every title the same face (ADR 0202).
+ */
+function fontListing(font: CaptionFontFamily): Record<string, unknown> {
+  return {
+    family: font.family,
+    category: font.category,
+    character: font.character,
+    pairsWith: font.pairsWith,
+    weights:
+      font.minWeight === font.maxWeight
+        ? String(font.minWeight)
+        : `${String(font.minWeight)}–${String(font.maxWeight)}`,
+  };
+}
+
+/** The families a `fonts` group and an optional query select, matched on every field shown. */
+function matchFonts(group: string, query: string | undefined): CaptionFontFamily[] {
+  return CAPTION_FONT_CATALOG.filter(
+    (font) =>
+      (group === 'all' || font.category === group) &&
+      (query === undefined ||
+        [font.family, font.category, font.character, ...font.pairsWith].some((value) =>
           value.toLocaleLowerCase().includes(query),
         )),
   );
+}
+
+/**
+ * The `fonts` half of a discovery result. A query that matches no face in the group answers
+ * with the whole group rather than nothing: the words a brief uses ("grungy") are not always
+ * the words a face is described in, and the group is still the shelf to choose from.
+ */
+function fontsResult(
+  group: string | undefined,
+  query: string | undefined,
+): Record<string, unknown> {
+  if (group === undefined) return { fontCount: CAPTION_FONT_CATALOG.length };
+  const strict = query === undefined ? [] : matchFonts(group, query);
+  const fonts = strict.length > 0 ? strict : matchFonts(group, undefined);
+  return {
+    ...(query !== undefined && strict.length === 0
+      ? { fontNote: `No typeface description matches "${query}"; all of "${group}" is below.` }
+      : {}),
+    fonts: fonts.map(fontListing),
+  };
 }
 
 /**
@@ -863,19 +935,29 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       description:
         'Browse the designed text overlay styles add_text_layer applies by `style` ' +
         '— headings, lower thirds, callouts, social, quotes, script and retro looks ' +
-        '— each with one line saying what it puts on screen (typeface, colour, ' +
-        'size, where it sits, how it stands off the picture). Filter by category or ' +
-        'search by name, font or colour.',
+        '— each with what it is for and one line saying what it puts on screen ' +
+        '(typeface, colour, size, where it sits, how it stands off the picture). ' +
+        'Filter by category or search any of those words. `fonts` also lists the ' +
+        'bundled typefaces, each with its character, what it suits, what pairs with ' +
+        'it and its weights: "all" or one of sans, display, serif, mono, handwritten. ' +
+        'Pass `fonts` alone to read only the typefaces.',
       capabilities: ['inspect'],
     },
     z
       .object({
         query: filterString(),
         category: z.enum(TEXT_OVERLAY_STYLE_CATEGORY_IDS).optional(),
+        fonts: z.enum(FONT_LISTING_CHOICES).optional(),
       })
       .strict(),
     (a) => {
       const query = a.query?.toLocaleLowerCase();
+      const fonts = fontsResult(a.fonts, query);
+      // `fonts` alone is a question about typefaces; seventy-four styles beside the answer
+      // would bury it.
+      if (a.fonts !== undefined && a.query === undefined && a.category === undefined) {
+        return { fontGroup: a.fonts, ...fonts };
+      }
       const strict = matchTextOverlayStyles(query, a.category);
       // A name searched in the wrong category is still the style that was meant: drop the
       // category rather than answer "none" (the caption catalog learned this the hard way).
@@ -897,6 +979,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         ...(a.query === undefined ? {} : { query: a.query }),
         categories: TEXT_OVERLAY_STYLE_CATEGORY_IDS,
         styles: styles.map(styleListing),
+        ...(a.fonts === undefined ? {} : { fontGroup: a.fonts }),
+        ...fonts,
       };
     },
   ),
@@ -916,7 +1000,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'as a percentage of the frame height (8 is caption-sized, 18 and up is a ' +
         'headline that dominates the frame); xPercent/yPercent place the box centre ' +
         '(50/50 is the middle, y 15 is near the top); fontFamily and fontWeight set ' +
-        'the typeface; color, background, align and boxWidthPercent do what they ' +
+        'the typeface (discover_text_overlay_styles with `fonts` says what each ' +
+        'family is like and suits); color, background, align and boxWidthPercent do what they ' +
         "say. Every colour is #rrggbb, or #rrggbbaa to see through. Typography: letterSpacing (tracking in em, -0.2–0.6; a brief's +250 " +
         'tracking is 0.25, tight headline tracking is negative), lineHeight ' +
         '(0.7–3), fontStyle italic (families that ship one), textTransform, ' +

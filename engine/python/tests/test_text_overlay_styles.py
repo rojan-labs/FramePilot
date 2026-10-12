@@ -28,3 +28,17 @@ def test_the_packaged_catalog_is_the_generated_one() -> None:
 def test_the_catalog_names_its_default_style() -> None:
     data = json.loads(PACKAGED.read_text(encoding="utf-8"))
     assert data["defaultStyleId"] in {style["id"] for style in data["styles"]}
+
+
+def test_the_font_groups_are_all_and_every_catalog_category_in_order() -> None:
+    # The discovery twin's `fonts` enum must be the TS one: "all", then each font category in
+    # catalog order (TS derives it from CAPTION_FONT_CATALOG, Python from the font manifest).
+    from framepilot_engine.ai_tools.text_overlay_styles import font_listing_groups
+
+    catalog = json.loads(
+        (REPO / "packages" / "timeline-schema" / "schema" / "caption-fonts.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    categories = list(dict.fromkeys(font["category"] for font in catalog["fonts"]))
+    assert font_listing_groups() == ("all", *categories)

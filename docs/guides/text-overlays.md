@@ -143,8 +143,10 @@ The box hugs the words as the export lays them out, so its size is the size of t
 
 The assistant knows the styles. `add_text_layer` takes a `style` id and applies the whole look;
 any colour, size, position, font or weight you ask for overrides just that field.
-`discover_text_overlay_styles` lists the styles with one line describing each (typeface, colour,
-size, placement, separation). The `text-overlays` skill tells it when to use which. It restyles
+`discover_text_overlay_styles` lists the styles with what each is for and one line describing
+it (typeface, colour, size, placement, separation), and, asked for `fonts`, the bundled
+typefaces with what each is like, what it suits and what pairs with it, so the assistant
+chooses type for the piece rather than reaching for the same face every time. The `text-overlays` skill tells it when to use which. It restyles
 an overlay it already placed with `set_text_style` (new words, a new style that keeps the overlay
 where it sits, or any single field) instead of deleting and re-adding it. It can also
 stretch or squash a text overlay (`add_keyframes` with `scaleX`/`scaleY`).

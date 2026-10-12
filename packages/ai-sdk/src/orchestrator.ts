@@ -2654,32 +2654,71 @@ function boundedDescription(text: string): string {
 }
 
 /**
- * The text overlay styles as the model reads them: grouped by category, each id with its
- * one-line look. The look IS the point of the call — an id like "sticker" or "chrome" does
- * not say what lands on screen — so it is rendered here rather than left in the payload.
+ * The text overlay styles as the model reads them: grouped by category, each id with what it
+ * is for and its one-line look. Both are the point of the call — an id like "sticker" or
+ * "chrome" does not say what lands on screen or when to reach for it — so they are rendered
+ * here rather than left in the payload. Typefaces, when asked for, follow grouped the same
+ * way with their character; when not, one line says they can be (ADR 0202).
  * `undefined` for a payload of another shape (the house rule: never report an empty result
  * about something that was not a result).
  */
 function textOverlayStyleDigest(obj: Record<string, unknown>): string | undefined {
-  if (!Array.isArray(obj.styles)) return undefined;
+  const fonts = Array.isArray(obj.fonts) ? (obj.fonts as Record<string, unknown>[]) : undefined;
+  if (!Array.isArray(obj.styles)) return fonts ? fontDigest(obj, fonts).join('\n') : undefined;
   const styles = obj.styles as Record<string, unknown>[];
   const note = typeof obj.note === 'string' ? [obj.note] : [];
+  const fontLines = fonts
+    ? fontDigest(obj, fonts)
+    : typeof obj.fontCount === 'number'
+      ? [
+          `${String(obj.fontCount)} bundled typefaces are described too: pass fonts ("all" or a ` +
+            'category) to read what each is like and choose for this piece.',
+        ]
+      : [];
   if (styles.length === 0) {
     const asked = typeof obj.query === 'string' ? ` "${obj.query}"` : '';
-    return `no text overlay style matches${asked} (${String(obj.total ?? 0)} in catalog); browse a category or the whole list`;
+    return [
+      `no text overlay style matches${asked} (${String(obj.total ?? 0)} in catalog); browse a category or the whole list`,
+      ...fontLines,
+    ].join('\n');
   }
   const byCategory = new Map<string, string[]>();
   for (const style of styles) {
     const category = String(style.category ?? 'other');
     const entries = byCategory.get(category) ?? [];
-    entries.push(`${String(style.styleId)} (${String(style.look ?? '')})`);
+    const useFor = typeof style.useFor === 'string' ? ` — ${style.useFor}` : '';
+    entries.push(`${String(style.styleId)}${useFor} (${String(style.look ?? '')})`);
     byCategory.set(category, entries);
   }
   return [
     ...note,
     `${String(styles.length)} of ${String(obj.total ?? styles.length)} text overlay styles — pass the id as add_text_layer \`style\`:`,
     ...[...byCategory.entries()].map(([category, entries]) => `${category}: ${entries.join('; ')}`),
+    ...fontLines,
   ].join('\n');
+}
+
+/** Typefaces grouped by category: family, weights, character and what pairs with it. */
+function fontDigest(obj: Record<string, unknown>, fonts: readonly Record<string, unknown>[]) {
+  const note = typeof obj.fontNote === 'string' ? [obj.fontNote] : [];
+  const byCategory = new Map<string, string[]>();
+  for (const font of fonts) {
+    const category = String(font.category ?? 'other');
+    const entries = byCategory.get(category) ?? [];
+    const pairs = Array.isArray(font.pairsWith) ? font.pairsWith.map(String).join(', ') : '';
+    entries.push(
+      `${String(font.family)} ${String(font.weights ?? '')} — ${String(font.character ?? '')}` +
+        (pairs === '' ? '' : ` Pairs with ${pairs}.`),
+    );
+    byCategory.set(category, entries);
+  }
+  return [
+    ...note,
+    `${String(fonts.length)} bundled typefaces — pass the family as fontFamily, a weight in its range as fontWeight:`,
+    ...[...byCategory.entries()].map(
+      ([category, entries]) => `${category}: ${entries.join(' | ')}`,
+    ),
+  ];
 }
 
 function assetsDigest(assets: readonly Asset[]): string {
