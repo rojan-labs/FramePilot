@@ -321,3 +321,44 @@ def test_proxy_decodes_in_hardware_on_macos_only(tmp_path: Path) -> None:
     decode = proxy_decode_args()
     assert argv[2 : 2 + len(decode)] == decode
     assert argv[2 + len(decode)] == "-i"
+
+
+# --- a file that ends before its stated duration --------------------------------
+
+
+def test_extract_frame_with_no_frame_written_raises(tmp_path: Path) -> None:
+    """ffmpeg exits 0 and writes nothing when the seek lands past the last decodable frame."""
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"\x00")
+
+    def _runner(_argv: Sequence[str]) -> str:
+        return "Output file is empty, nothing was encoded"
+
+    with pytest.raises(FFmpegError, match="ends before that point"):
+        extract_frame(source, tmp_path / "still.png", time_seconds=18.988, runner=_runner)
+
+
+def test_generate_thumbnails_leaves_out_a_frame_past_the_real_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Nike set's truncated clip states 21.1 s and decodes 17.8 s: its fifth thumbnail
+    (18.99 s) was listed on the asset without ever being written."""
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"\x00")
+
+    from framepilot_engine.media.probe import MediaInfo
+
+    monkeypatch.setattr(
+        "framepilot_engine.media.derive.inspect_media",
+        lambda _p, *, timeout=None: MediaInfo(path=str(source), duration_seconds=21.098),
+    )
+
+    def _runner(argv: Sequence[str]) -> str:
+        if float(argv[argv.index("-ss") + 1]) < 17.8:
+            Path(argv[-1]).write_bytes(b"png")
+        return ""
+
+    paths = generate_thumbnails(source, tmp_path / "thumbs", count=5, runner=_runner)
+
+    assert [p.name for p in paths] == [f"thumb_00{i}.png" for i in range(4)]
+    assert all(p.exists() for p in paths)
