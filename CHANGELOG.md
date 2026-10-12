@@ -191,6 +191,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Matching colour on a shot that already has a grade no longer stacks a second full correction
+  on it.** When the assistant matched shots using the footage's import-time measurements, it wrote
+  the whole correction beside any grade the shot already had, and both were drawn: on a sports
+  spot that turned a 3.5-second stretch and the final shot pure black in the export. The new
+  correction now allows for the grades already on the shot, so together they land where the match
+  asked, and those earlier grades are kept rather than removed.
 - **An export with a loudness preset no longer fails its own length check or changes the audio
   sample rate.** The loudness pass works at a very high internal sample rate and left a small
   timing gap behind, so the finished file came back a tenth of a second longer than the timeline,

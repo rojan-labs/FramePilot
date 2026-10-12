@@ -79,6 +79,14 @@ applies it. This is required because the measured timeline composite already inc
 grade; replacing the grade with a measured delta would regress repeated matching. The model never
 supplies the measurements or computed grade values.
 
+The solved tools write the same primary layer and follow the same rule for a timeline-composite
+reading. When they fall back to the ledger's tier-0 reading of the **ungraded source**, the solve
+is the whole grade the shot needs, so the primary is written as that solve **minus every other
+`color_grade` on the clip** (an Inspector grade, an earlier `apply_color_grade`), per axis and
+clamped to the contract. The renderer draws every grade on a clip, so this is what makes the drawn
+total equal the solve; writing the solve alone stacked it on the earlier grade and crushed shots
+to black. Axes the solve did not move are left to the other grades.
+
 The model-facing schema remains one strict top-level object for provider compatibility. Conditional
 validation still enforces the two legal forms: explicit correction requires `adjustments` and no
 evidence handles, while reference matching requires two evidence handles, one target shot, and no
