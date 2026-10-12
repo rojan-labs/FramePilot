@@ -175,6 +175,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Every colour grade on a clip now shows.** A clip graded more than once (by the assistant
+  correcting its own grade, or by the Inspector after the assistant) showed only the first grade
+  in the preview and the export, and dropped the rest without a word. All of them now apply, in
+  order. Clips that already carry more than one grade will look the way they were graded.
+- **A title card on black exports.** Ending on white type over black, such as a "JUST DO IT."
+  card, stopped the export with "The export ends on black", because the type covers only about
+  1% of the frame. A stretch the timeline leaves without footage now counts as the edit.
+- **A clip TwelveLabs could not index says why.** Instead of "TwelveLabs failed to index this
+  asset", the reason TwelveLabs gives is shown, for example "We couldn't access the uploaded
+  file. Please try re-uploading."
 - **Music bounced from Logic Pro exports.** A WAV that carries one chapter marker, which every
   Logic Pro bounce does, stopped the export with "The video encoder failed", and the assistant
   could not review the edit either. Such files now open like any other.
