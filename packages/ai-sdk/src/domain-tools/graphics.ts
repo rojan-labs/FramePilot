@@ -8,7 +8,7 @@
  * with `apply_effect` sitting beside it.
  */
 import { z } from 'zod/v4';
-import type { EffectLayer, Project } from '@framepilot/timeline-schema';
+import { effectLayersOf, type EffectLayer, type Project } from '@framepilot/timeline-schema';
 import {
   EFFECT_CATALOG,
   EFFECT_CATEGORIES,
@@ -485,6 +485,22 @@ const effectTrackOf = (project: Project, preferred?: string): string | undefined
     if (named !== undefined) return named.id;
   }
   return project.timeline.tracks.find((t) => t.type === 'effect')?.id;
+};
+
+/**
+ * `base` when no effect layer in the project uses it, else the first free
+ * `base_<n>`. The base id comes from effect + start only, so a second request
+ * with the same pair (a different range, say) would collide and editor-core
+ * would refuse it with an id error the model cannot act on. Checked across every
+ * track because move/remove find a layer by id timeline-wide. Deterministic:
+ * the same project and arguments still yield the same patch.
+ */
+const nextEffectLayerId = (project: Project, base: string): string => {
+  const taken = new Set(project.timeline.tracks.flatMap((t) => effectLayersOf(t).map((l) => l.id)));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}_${String(n)}`)) n += 1;
+  return `${base}_${String(n)}`;
 };
 
 /** Overlay text long enough to bury a refusal is trimmed for the sentence, not for the check. */
@@ -1328,7 +1344,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       }
 
       const layer: EffectLayer = {
-        id: id('fx', entry.id, a.startTime),
+        id: nextEffectLayerId(ctx.project, id('fx', entry.id, a.startTime)),
         effectId: entry.id,
         kind: entry.kind,
         start: a.startTime,

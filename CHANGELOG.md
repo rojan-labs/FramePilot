@@ -175,6 +175,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A second effect of the same kind, starting at the same moment, applies.** Asking the
+  assistant for an effect that was already on the timeline from the same start time, for example a
+  shorter Edge Fall from 0s over an existing one, was refused with an internal "id already exists"
+  error the assistant could not fix. The new effect now gets its own id and lands next to the
+  first.
 - **Every colour grade on a clip now shows.** A clip graded more than once (by the assistant
   correcting its own grade, or by the Inspector after the assistant) showed only the first grade
   in the preview and the export, and dropped the rest without a word. All of them now apply, in
