@@ -1988,13 +1988,30 @@ def _audio_gain_factor(clip: Clip) -> float:
     return db_to_gain(float(params.get("gainDb", 0.0)))
 
 
-def _duck_intervals(
-    timeline: Timeline, track_id: str, clip_start: float
-) -> list[tuple[float, float]]:
-    track = next((t for t in timeline.tracks if t.id == track_id), None)
-    if track is None:
+def _duck_track_ids(params: Mapping[str, Any]) -> list[str]:
+    """The trigger tracks an ``audio_gain`` duck follows (schema v26 list; junk ignored)."""
+    raw = params.get("duckUnderTrackIds")
+    if not isinstance(raw, list):
         return []
-    return [(c.start - clip_start, c.end - clip_start) for c in track.clips]
+    return [track_id for track_id in raw if isinstance(track_id, str) and track_id]
+
+
+def _duck_intervals(
+    timeline: Timeline, track_ids: Sequence[str], clip_start: float
+) -> list[tuple[float, float]]:
+    """Clip-local spans where ANY trigger track has a clip.
+
+    The spans of every track are simply concatenated: ``duck_gain_at`` takes the minimum over
+    spans, so where two triggers overlap the bed dips once to the duck depth, never twice. A
+    track id that no longer exists contributes nothing, as before.
+    """
+    wanted = set(track_ids)
+    return [
+        (c.start - clip_start, c.end - clip_start)
+        for track in timeline.tracks
+        if track.id in wanted
+        for c in track.clips
+    ]
 
 
 def _eq_bands(params: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -2111,8 +2128,8 @@ def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
     fade_curve = str(params.get("fadeCurve", "linear") or "linear")
     fade_in = float(params.get("fadeInSeconds", 0.0) or 0.0)
     fade_out = float(params.get("fadeOutSeconds", 0.0) or 0.0)
-    duck_track = params.get("duckUnderTrackId")
-    duck_intervals = _duck_intervals(timeline, str(duck_track), clip.start) if duck_track else []
+    duck_tracks = _duck_track_ids(params)
+    duck_intervals = _duck_intervals(timeline, duck_tracks, clip.start) if duck_tracks else []
     duck_amount = float(params.get("duckAmountDb", -12.0))
 
     time_varying = fade_in > 0.0 or fade_out > 0.0 or bool(duck_intervals) or lane is not None

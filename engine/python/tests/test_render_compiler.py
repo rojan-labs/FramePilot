@@ -1682,10 +1682,10 @@ def test_compile_track_role_never_changes_the_mix(
 ) -> None:
     """§D11: ``Track.role`` (schema v17) is authored mix-intent metadata for the
     AI layer (``resolveDuckRoles`` in ai-sdk resolves an explicit "duck X under
-    Y" request to a ``duckUnderTrackId``/``duckAmountDb`` clip effect) — the
+    Y" request to a ``duckUnderTrackIds``/``duckAmountDb`` clip effect) — the
     render compiler itself never reads it. A camera track labelled ``sfx``
     instead of ``dialogue`` must render byte-identically to one labelled
-    anything else, or left unlabelled: only ``muted``/``duckUnderTrackId``/
+    anything else, or left unlabelled: only ``muted``/``duckUnderTrackIds``/
     per-clip ``audio_gain`` control the mix.
 
     Verified against a real project (D11, TRACKING.md): a music-led montage

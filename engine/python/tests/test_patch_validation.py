@@ -173,7 +173,7 @@ def test_adjust_audio_rejects_invalid_sidechain_links() -> None:
     )
     own_track = validate_patch(
         _timeline(),
-        [AdjustAudio(clip_id="AU", gain_db=-3, duck_under_track_id="a", duck_amount_db=-12)],
+        [AdjustAudio(clip_id="AU", gain_db=-3, duck_under_track_ids=["a"], duck_amount_db=-12)],
     )
     assert "broken_audio_link" in _codes(no_track)
     assert "broken_audio_link" in _codes(own_track)

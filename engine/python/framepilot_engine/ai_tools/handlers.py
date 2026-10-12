@@ -1070,7 +1070,7 @@ _KEPT_MIX_FIELDS = (
     "fadeCurve",
     "muted",
     "normalize",
-    "duckUnderTrackId",
+    "duckUnderTrackIds",
     "duckAmountDb",
 )
 
