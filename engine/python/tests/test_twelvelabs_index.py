@@ -230,6 +230,37 @@ def test_attached_token_survives_a_failed_poll(tmp_path: Path) -> None:
         assert mapping.status == "indexing"
 
 
+def test_a_failed_task_says_twelvelabs_reason(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+
+    class _FailedWithReason(_FakeTL):
+        def get_task(self, task_id: str) -> TaskStatus:
+            return TaskStatus(
+                task_id,
+                "failed",
+                None,
+                failure_reason="We couldn't access the uploaded file. Please try re-uploading.",
+            )
+
+    with open_brain(tmp_path, "p1") as store:
+        outcome = poll_index_asset(
+            _FailedWithReason(),
+            store,
+            "idx",
+            "vid",
+            "vid.mp4",
+            upload=lambda: "task-1",
+            content_hash="sha-vid",
+            sleep=lambda _s: None,
+            now=lambda: 0.0,
+        )
+    assert not outcome.ok
+    assert outcome.reason == (
+        "TwelveLabs failed to index this asset: "
+        "We couldn't access the uploaded file. Please try re-uploading."
+    )
+
+
 def test_poll_failed_task_advances_but_not_ok(tmp_path: Path) -> None:
     _seed_asset(tmp_path)
     fake = _FakeTL(fail=True)

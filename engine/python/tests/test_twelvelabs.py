@@ -925,6 +925,36 @@ def test_rejection_at_index_attach_is_a_media_rejection() -> None:
 
 
 @respx.mock
+def test_a_failed_upload_carries_twelvelabs_own_reason() -> None:
+    # The body TwelveLabs returned for the Nike set's pexels-6022792.mp4, failed twice.
+    respx.get(url(f"/assets/{ASSET_ID}")).respond(
+        200,
+        json={
+            "_id": ASSET_ID,
+            "method": "direct",
+            "status": "failed",
+            "error": {
+                "code": "source_acquisition_failed",
+                "message": "We couldn't access the uploaded file. Please try re-uploading.",
+            },
+        },
+    )
+    status = make_client().get_task(f"asset-v1:{INDEX_ID}:{ASSET_ID}")
+    assert status.failed
+    assert status.failure_reason == (
+        "We couldn't access the uploaded file. Please try re-uploading."
+    )
+
+
+@respx.mock
+def test_a_failed_upload_without_an_error_has_no_reason() -> None:
+    respx.get(url(f"/assets/{ASSET_ID}")).respond(
+        200, json={"_id": ASSET_ID, "method": "direct", "status": "failed"}
+    )
+    assert make_client().get_task(f"asset-v1:{INDEX_ID}:{ASSET_ID}").failure_reason is None
+
+
+@respx.mock
 def test_413_without_a_code_is_a_media_rejection(tmp_path: Path) -> None:
     media = tmp_path / "clip.mp4"
     media.write_bytes(b"fake")

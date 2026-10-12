@@ -792,13 +792,22 @@ def _advance_index_asset(
                 task_id=task_id,
                 source_asset_id=source_asset_id,
             )
-            _log.warning("twelvelabs index asset FAILED: asset=%s task=%s", asset_id, task_id)
+            _log.warning(
+                "twelvelabs index asset FAILED: asset=%s task=%s reason=%s",
+                asset_id,
+                task_id,
+                status.failure_reason or "-",
+            )
             return TLIndexOutcome(
                 advanced=True,
                 ok=False,
                 newly_indexed=0,
                 status="failed",
-                reason="TwelveLabs failed to index this asset",
+                reason=(
+                    f"TwelveLabs failed to index this asset: {status.failure_reason}"
+                    if status.failure_reason
+                    else "TwelveLabs failed to index this asset"
+                ),
             )
         current = now()
         if current >= deadline:
