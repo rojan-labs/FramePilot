@@ -56,8 +56,10 @@ from pydantic import BaseModel, Field, field_validator
 # and a frosted ``CaptionBackground`` (``blur``, ``borderColor``, ``borderWidth``;
 # ADR 0185); v25 added shapes — a clip with the shape sentinel asset id carrying one
 # ``shape`` effect whose params are a :class:`ShapeParams` (plan/elements, ADR 0190);
+# v26 made the ``audio_gain`` duck a list of trigger tracks (``duckUnderTrackIds``
+# replaces ``duckUnderTrackId``; the TS migration lifts every single trigger, ADR 0021);
 # the engine rejects any file whose envelope version exceeds this.
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 
 class ProjectFileError(Exception):

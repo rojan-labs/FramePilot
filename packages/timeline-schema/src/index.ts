@@ -22,7 +22,7 @@ import { ShapeParamsSchema } from './shape-params.js';
  * Bump on any breaking change to the schema. A migration is required before the
  * schema can change in a way that invalidates existing `project.fp.json` files.
  */
-export const SCHEMA_VERSION = 25 as const;
+export const SCHEMA_VERSION = 26 as const;
 
 // ---------------------------------------------------------------------------
 // Primitives
