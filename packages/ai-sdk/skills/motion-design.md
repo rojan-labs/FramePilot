@@ -1,6 +1,6 @@
 ---
 name: motion-design
-description: Motion across a whole piece — animated text, graphics and zooms that should feel like one design: what earns a move, one entrance and exit language, durations and easing, loops, restraint, or applying the motion rules a brief sets. Building a single move is keyframe-animation.
+description: Motion across a whole piece — animated or kinetic titles, graphics and zooms that should feel like one design: choosing a motion language for the brief, presets or keyframes, what earns a move, durations and easing, loops, restraint, a brief's motion rules. A single move is keyframe-animation.
 tools: [get_timeline, get_frame, set_element_animation, add_keyframes, remove_keyframes, punch_in, detect_beats, map_time]
 ---
 
@@ -10,6 +10,8 @@ The motion language of a piece (which elements move, how they enter, hold and le
 
 ## Decide
 
+- **Choose a motion language for this piece.** The register sets it, read from the brief and the footage: quick pops and slides landing on the beat for energetic social and sport, slow fades and drifts for documentary, luxury and anything contemplative, hard cuts in and out for brutalist or glitch work, a bounce for kids and comedy. Decide it before the first element, say it in your plan, and give it to every element. A brief that asks for something animated, dynamic or kinetic is asking you to commit to a language and carry it through; leaving everything still does not answer it.
+- **Presets or keyframes.** `set_element_animation` presets are a fast, consistent language and suit most pieces. Hand keyframes (`add_keyframes`) are for what the presets do not have: a specific easing or travel, a scale-and-settle on a hero title, a move timed across several beats. One hero moment built by hand inside a preset language is a choice, not an inconsistency.
 - **Every move points at something.** A move lands the eye on a word, a product, a face or a new piece of information. When nothing new is being said or shown the move is noise, and leaving the frame still is a design decision.
 - **One language per video.** One entrance, one exit and one emphasis behaviour per role (every lower third alike, every callout alike), because consistency is what makes simple animation look designed. A different entrance on each title reads as templates stacked together.
 - **Durations.** Quick moves take about 0.3–0.5 s: entrances, exits, a punch on a word. Deliberate moves take about 0.8–1.5 s: a push that settles. A slow push, or a drift on a still, spans the whole shot instead of moving and then sitting. An exit is no longer than its entrance, and a move never eats the reading time: the hold in `text-overlays` starts when the entrance ends.
@@ -40,6 +42,7 @@ The motion language of a piece (which elements move, how they enter, hold and le
 ## Avoid
 
 - Motion as filler: zooms, shakes and bounces on everything.
+- The same `fade` on every piece by habit, or a still frame when the brief asked for motion.
 - A different entrance, easing or duration for each element of one role.
 - Constant-speed moves.
 - Entrances longer than the text can afford, or text read while it is still moving.

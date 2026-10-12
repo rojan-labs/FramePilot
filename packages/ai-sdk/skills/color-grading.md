@@ -12,6 +12,7 @@ The color pass on a cut that is already settled: correcting exposure and balance
 
 - Correct, then grade: exposure and contrast, white balance, saturation, match the scene to one hero shot, then the look. A look sits on balanced footage, because on a dark or tinted shot it exaggerates the fault and no two shots take it alike.
 - One hero shot per scene (one place, one light): the best exposed, with a face where there is one. The rest is matched to it, because a viewer notices a jump between shots before one shot looking its best. A new place or light is a new group.
+- **Choose the look from the picture and the brief.** Ask what the viewer should feel, then read it from the brief (a brand, a mood, an era) and from the footage (its light, the colours already in it, the subject). Warm and soft for nostalgia, food and family; cool and contrasty for tech, night or tension; punchy and saturated for sport and social; flatter and muted for documentary or a film look; clean for product and interviews. When `apply_look`'s directions do not reach the register, browse the catalog looks (`discover_effects` for film, faded, teal and orange, vintage). `cinematic` is one of these choices, not the default, and an open brief is room to commit to a look and say why.
 - A look reads best short of full strength and identical across a scene: `subtle` for a scene carried by faces, `medium` otherwise, `strong` only for a look the request calls bold.
 - Protect skin: a face stays a natural hue, not orange, green or grey, so white-balance and saturation moves stay small on faces.
 - Keep detail at both ends: more contrast, `punchier` and `darker` are what crush shadows and clip highlights by accident.
@@ -54,6 +55,7 @@ The color pass on a cut that is already settled: correcting exposure and balance
 ## Avoid
 
 - A look on uncorrected footage, or at full strength.
+- The same look on every piece whatever its mood.
 - Different looks or strengths inside one scene.
 - Matching shots from different light or places to each other.
 - Typed numbers where a solved tool can run.
