@@ -8,6 +8,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Music can duck under several tracks at once.** A bed can now dip whenever any of several
+  tracks plays: the voice-over and every sound-effects lane, for example. In the Audio inspector,
+  **Duck under** has a checkbox for each track. Where two of those tracks play at the same time,
+  the music dips once and is not pushed down twice as far. Asking the assistant to "duck the music
+  under the effects" now works when the effects are spread over several tracks; before, it
+  refused. Older projects open with the same ducking they had. The project format moves to
+  version 26, so an older FramePilot will ask to be updated before it opens a newer project.
+  (ADR 0021)
 - **Import no longer copies your footage.** Like Premiere and Resolve, the bin now links each
   file where it already is, so a drop of large camera files no longer waits on copying every one
   of them into the project, and the projects folder no longer holds a second copy of your media.

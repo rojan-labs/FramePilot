@@ -13,6 +13,21 @@ then deterministic **render + validation**, then the **AI layer** on top, then
 **professional compositing**, then **full agent mode**. The AI layer is only
 powerful if the editing engine is structured, testable, and deterministic.
 
+**Ducking follows several tracks (2026-10-13, maintainer: "handle ducking follow several
+tracks").** Evidence: a Nike spot run asked `professional_audio duck_roles` to duck the music
+under `sfx` and was refused because seven tracks carried that role. Scope gate: user outcome =
+the bed dips under every effects lane; gap = a duck stored one trigger track, so the AI refused
+and the inspector could pick one. Slice = the `audio_gain` duck stores a list of trigger tracks
+(schema v26 + migration), the renderer and the monitor duck under the union of their clips,
+`duck_roles`/`duck_selection` resolve every matching track, the inspector picks several. Reuses
+the one `adjust_audio` op and the shared mix vectors; no new op or tool. ADR 0021 amendment.
+- [x] **DK1** Multi-track duck: schema v26 (`duckUnderTrackIds`), migration (timeline + undo
+  history), editor-core/engine op + validators in step, compiler/preview union (shared vector
+  case with an overlap: one dip, not two), `duck_roles`/`duck_selection` resolve every trigger,
+  inspector checkboxes that keep triggers through unrelated edits, ADR 0021 amendment.
+  `add_music` keeps its one-track argument (no prompt change). Not run: e2e (`audio-strip-parity`
+  fixture updated only) and a live agent run on the Nike project.
+
 **Linked media (2026-10-06, maintainer: "importing lots of big files takes a very very long
 time … make it like Premiere, handling all the references … what if the video moves?").**
 Scope gate: user outcome = a bin full of camera files in seconds, and an edit that survives the
