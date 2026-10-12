@@ -188,6 +188,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   timing gap behind, so the finished file came back a tenth of a second longer than the timeline,
   at 96 kHz, and the export threw it away. The pass now restores the export's own sample rate and
   timing before the limiter, so a 37.5 s timeline exports at 37.5 s.
+- **The limiter no longer pushes a loudness preset louder than it asked for.** Turning on the
+  limiter alongside a loudness preset raised the finished audio back up (a -14 LUFS export
+  measured -13.6) and ate the headroom the preset leaves below full scale. The limiter now only
+  catches peaks, at the preset's own peak ceiling, and no longer delays the sound against the
+  picture by 5 ms.
 - **The assistant is told which clip or track it named wrongly.** When the assistant compressed,
   graded or animated clips by name and one of them did not exist, it heard only that "one or
   more" were missing, could not tell which, and gave up on the edit. It now hears the exact names

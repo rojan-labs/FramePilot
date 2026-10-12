@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from framepilot_engine.audio.filters import LOUDNESS_PRESETS
 from framepilot_engine.media.ffmpeg import find_ffprobe
 from framepilot_engine.render.export_settings import ExportSettings
 from framepilot_engine.render.pipeline import (
@@ -352,6 +354,66 @@ def test_master_audio_pass_runs_on_real_ffmpeg(
     ).stdout.split()
     assert sorted(streams) == ["audio", "video"]
     assert sorted(entry.name for entry in tmp_path.iterdir()) == ["out.mp4"]
+
+
+_EBUR128_INTEGRATED = re.compile(r"I:\s+(-?\d+(?:\.\d+)?) LUFS")
+_EBUR128_TRUE_PEAK = re.compile(r"True peak:\s+Peak:\s+(-?\d+(?:\.\d+)?) dBFS")
+
+
+def _loudness_and_true_peak(ffmpeg: str, path: Path) -> tuple[float, float]:
+    stderr = subprocess.run(
+        [ffmpeg, "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stderr
+    summary = stderr[stderr.rindex("Summary:") :]
+    integrated = _EBUR128_INTEGRATED.search(summary)
+    true_peak = _EBUR128_TRUE_PEAK.search(summary)
+    assert integrated is not None and true_peak is not None, summary
+    return float(integrated.group(1)), float(true_peak.group(1))
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_master_limiter_keeps_the_loudness_preset(tmp_path: Path, ffmpeg_bin: str) -> None:
+    """alimiter auto-levels by default: after loudnorm it re-gained the programme, so a -14 LUFS
+    export measured -13.6 and spent the preset's true-peak headroom. The limiter must leave the
+    level loudnorm set alone.
+
+    Pink noise, not the sine fixture: a steady tone never reaches the ceiling, and its
+    loudness hardly moves under auto-level. Pink noise is a worst case for the AAC encode,
+    which overshoots a -1.5 dBFS sample ceiling by about 0.7 dB in true peak on it (measured,
+    identical with no limiter at all), so the peak bound allows for the codec, not the limiter.
+    """
+    seconds = 130 * 1024 / 44100
+    output = tmp_path / "out.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=red:s=320x240:r=30:d={seconds}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anoisesrc=color=pink:amplitude=0.5:seed=7:d={seconds}",
+            "-pix_fmt",
+            "yuv420p",
+            "-ar",
+            "44100",
+            "-shortest",
+            str(output),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    _apply_master_audio_pass(output, REELS, RenderOptions(loudness="social", limiter=True))
+    integrated, true_peak = _loudness_and_true_peak(ffmpeg_bin, output)
+    assert integrated == pytest.approx(LOUDNESS_PRESETS["social"], abs=0.3)
+    aac_true_peak_overshoot_db = 1.0
+    assert true_peak <= -1.5 + aac_true_peak_overshoot_db
 
 
 def test_master_audio_pass_never_writes_through_a_planted_link(

@@ -244,3 +244,11 @@ follows `loudnorm` with `aresample=<export rate>:async=1` (rate probed from the 
 `_apply_master_audio_pass`; `aresample=async=1` alone when the probe cannot say, never a guessed
 rate), before the limiter. Reproduce with any source of 3 s or more (`loudnorm` only shows the gap
 once its 3 s window fills): `ffmpeg -i in.mp4 -af loudnorm=I=-14 -c:v copy -c:a aac out.mp4`.
+
+Same pass, related: `alimiter` auto-levels by default (`level=true`), which re-gained the output
+after `loudnorm` (a -14 LUFS export measured -13.6 with its true-peak headroom spent), and without
+`latency=true` its 5 ms lookahead delays the audio against the picture. The limiter is
+`alimiter=limit=<ceiling>:level=false:latency=true`; with a loudness preset the ceiling is the
+preset's true-peak target (-1.5 dBFS = 0.841395), otherwise 0.95. It is a sample-peak limiter:
+the AAC encode can still overshoot the ceiling in true peak (about 0.3 dB on programme material,
+0.7 dB on pink noise, the same with no limiter at all).

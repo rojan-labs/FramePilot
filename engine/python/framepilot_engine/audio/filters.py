@@ -76,6 +76,18 @@ def _build_post_loudnorm_resample(sample_rate: int | None) -> str:
     return "aresample=async=1"
 
 
+def _build_limiter_filter(*, loudness_set: bool) -> str:
+    # WHY `level=false`: alimiter's auto-level (on by default) re-gains the output toward the
+    # ceiling, so after loudnorm it spent the preset's true-peak headroom and pushed the
+    # delivered loudness ~0.4 LU over target (-13.6 LUFS for a -14 preset). WHY
+    # `latency=true`: without it the limiter's 5 ms lookahead delays the audio against the
+    # picture. With a loudness preset the ceiling is that preset's true-peak target, so the
+    # limiter guards the headroom loudnorm set instead of a looser one of its own; it is a
+    # sample-peak limiter, so a lossy encode can still overshoot it slightly.
+    ceiling = 10.0 ** (_TRUE_PEAK_DB / 20.0) if loudness_set else _LIMITER_CEILING
+    return f"alimiter=limit={ceiling:.6g}:level=false:latency=true"
+
+
 def build_master_filter(
     *,
     denoise: bool = False,
@@ -108,7 +120,7 @@ def build_master_filter(
         parts.append(f"loudnorm=I={target}:TP={_TRUE_PEAK_DB}:LRA={_LOUDNESS_RANGE}")
         parts.append(_build_post_loudnorm_resample(sample_rate))
     if limiter:
-        parts.append(f"alimiter=limit={_LIMITER_CEILING}")
+        parts.append(_build_limiter_filter(loudness_set=loudness is not None))
     return ",".join(parts) if parts else None
 
 
