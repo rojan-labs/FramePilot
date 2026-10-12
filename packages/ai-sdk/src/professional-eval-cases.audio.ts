@@ -139,7 +139,7 @@ const SPECS: readonly AudioEvalSpec[] = [
     // selected audio track is the sidechain. No track ids come from the model.
     selectedClipIds: ['voice', BED_CLIP_ID],
     objective: { intent: 'duck_selection', reductionDb: 12 },
-    expectedParams: { duckUnderTrackId: SIDECHAIN_TRACK_ID, duckAmountDb: -12 },
+    expectedParams: { duckUnderTrackIds: [SIDECHAIN_TRACK_ID], duckAmountDb: -12 },
   },
   {
     fixtureId: 'audio.eq.outcome',
