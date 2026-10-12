@@ -523,13 +523,15 @@ _AUDIO_END_SLACK_SECONDS = 0.1
 
 
 def _picture_content_end(project: Project, asset_kinds: Mapping[str, str | None]) -> float:
-    """The latest timeline second with footage or an image on a shown track (0 when none).
+    """The latest timeline second with visible footage or an image on a shown track (0 when none).
 
     Text and shapes are drawn over whatever is under them, which past this point is black.
+    A clip faded out by its opacity keyframes stops counting where it reaches 0
+    (:func:`_visible_end`).
     """
     return max(
         (
-            clip.end
+            _visible_end(clip)
             for track in project.timeline.tracks
             if not track.hidden
             for clip in track.clips
@@ -537,6 +539,25 @@ def _picture_content_end(project: Project, asset_kinds: Mapping[str, str | None]
         ),
         default=0.0,
     )
+
+
+def _visible_end(clip: Clip) -> float:
+    """The timeline second after which ``clip`` draws nothing, by its opacity keyframes.
+
+    Opacity is keyframed only, and holds its last keyframe's value to the clip's end
+    (``effects.keyframes.evaluate_keyframes``). A clip whose last opacity keyframes are 0 is
+    therefore invisible from the first of that final run of zeros: a fade to black the editor
+    keyframed, which the export must not read as picture lost (the Nike spot faded its last
+    shot out at 34.25 s under "JUST DO IT." and the clip ran on, invisible, to 37.5 s).
+    """
+    points = sorted((k for k in clip.keyframes if k.property == OPACITY), key=lambda k: k.time)
+    if not points or points[-1].value > 0.0:
+        return clip.end
+    first_zero = len(points)
+    while first_zero > 0 and points[first_zero - 1].value <= 0.0:
+        first_zero -= 1
+    local = 0.0 if first_zero == 0 else max(0.0, points[first_zero].time)
+    return min(clip.end, clip.start + local)
 
 
 def _audio_content_end(project: Project) -> float:
@@ -550,8 +571,13 @@ def _audio_content_end(project: Project) -> float:
             asset = assets.get(clip.asset_id)
             if asset is None:
                 continue
+            # A video's own track counts only when its probed peaks rise above zero. Stock
+            # footage ships with a digitally silent audio track (the Nike set's Pexels clips
+            # measure -91 dB, every peak 0): counting its presence as sound held a cut that
+            # ends on such a clip, after the music, to "no silent tail" and failed it.
             has_sound = asset.kind == "audio" or (
-                asset.kind == "video" and bool(asset.media and asset.media.peaks)
+                asset.kind == "video"
+                and bool(asset.media and asset.media.peaks and max(asset.media.peaks) > 0.0)
             )
             if has_sound:
                 end = max(end, clip.end)
