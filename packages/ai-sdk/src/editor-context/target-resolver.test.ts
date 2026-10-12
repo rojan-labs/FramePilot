@@ -297,7 +297,36 @@ describe('resolveEditorTarget', () => {
         referent: 'explicit',
         clipIds: ['a', 'missing'],
       }),
-    ).toMatchObject({ status: 'unresolved', reason: 'missing_explicit_target' });
+    ).toMatchObject({
+      status: 'unresolved',
+      reason: 'missing_explicit_target',
+      detail: 'No clip has the id "missing" — get_clips lists the clips.',
+    });
+  });
+
+  it('names only the clip ids that do not exist, capped, and keeps the empty list distinct', () => {
+    const fixture = project();
+    const context = captureEditorInteractionContext({
+      project: fixture,
+      projectRevision: 1,
+      playheadSeconds: 0,
+    });
+    const detail = (clipIds: string[]): string | undefined => {
+      const resolution = resolveEditorTarget(fixture, context, {
+        kind: 'clips',
+        referent: 'explicit',
+        clipIds,
+      });
+      return resolution.status === 'unresolved' ? resolution.detail : undefined;
+    };
+
+    expect(detail(['x1', 'a', 'x2', 'x1'])).toBe(
+      'No clip has the id "x1", "x2" — get_clips lists the clips.',
+    );
+    expect(detail(['a', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'])).toBe(
+      'No clip has the id "m1", "m2", "m3", "m4", "m5" and 2 more — get_clips lists the clips.',
+    );
+    expect(detail([])).toBe('No clip ids were given — get_clips lists the clips.');
   });
 
   it('resolves explicit and selected tracks without inventing a track role', () => {
@@ -322,7 +351,18 @@ describe('resolveEditorTarget', () => {
         referent: 'explicit',
         trackIds: ['v1', 'missing'],
       }),
-    ).toMatchObject({ status: 'unresolved', reason: 'missing_explicit_track' });
+    ).toMatchObject({
+      status: 'unresolved',
+      reason: 'missing_explicit_track',
+      detail: 'No track has the id "missing" — get_timeline lists the tracks.',
+    });
+    expect(
+      resolveEditorTarget(fixture, context, { kind: 'tracks', referent: 'explicit', trackIds: [] }),
+    ).toMatchObject({
+      status: 'unresolved',
+      reason: 'missing_explicit_track',
+      detail: 'No track ids were given — get_timeline lists the tracks.',
+    });
   });
 
   it('resolves selected and visible ranges with the selected track scope', () => {

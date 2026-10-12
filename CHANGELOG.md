@@ -175,6 +175,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant is told which clip or track it named wrongly.** When the assistant compressed,
+  graded or animated clips by name and one of them did not exist, it heard only that "one or
+  more" were missing, could not tell which, and gave up on the edit. It now hears the exact names
+  that are wrong, so it can correct them and carry on.
 - **A second effect of the same kind, starting at the same moment, applies.** Asking the
   assistant for an effect that was already on the timeline from the same start time, for example a
   shorter Edge Fall from 0s over an existing one, was refused with an internal "id already exists"
