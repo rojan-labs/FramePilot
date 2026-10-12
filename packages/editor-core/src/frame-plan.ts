@@ -941,8 +941,14 @@ function cropJson(clip: Clip): FramePlanLayer['crop'] {
 function effectsJson(clip: Clip): FramePlanLayer['effects'] {
   const found: { type: string; params: Record<string, unknown> }[] = [];
   for (const type of PICTURE_EFFECT_ORDER) {
-    const effect = effectOfType(clip, type);
-    if (effect !== undefined) found.push({ type: effect.type, params: { ...effect.params } });
+    // Every grade applies, in the clip's order (`frame_plan.picture_effects`): editor-core
+    // appends a grade with a new id, and the Inspector, the agent and the colour solver each
+    // write their own. Only the first used to draw, so the others were dropped silently.
+    const effects =
+      type === 'color_grade'
+        ? clip.effects.filter((effect) => effect.type === type)
+        : [effectOfType(clip, type)].filter((effect) => effect !== undefined);
+    for (const effect of effects) found.push({ type: effect.type, params: { ...effect.params } });
   }
   return found;
 }

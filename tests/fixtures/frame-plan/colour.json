@@ -1373,6 +1373,150 @@
           "frameEffects": []
         }
       ]
+    },
+    {
+      "id": "stacked-grades",
+      "row": "Colour: stacked grades",
+      "description": "Two colour grades on one clip, as the agent leaves after correcting its own grade: both apply, in order.",
+      "burnCaptions": false,
+      "probe": {
+        "fps": {
+          "land": 30
+        }
+      },
+      "project": {
+        "id": "fp-stacked-grades",
+        "name": "stacked-grades",
+        "version": 1,
+        "fps": 30,
+        "resolution": {
+          "width": 1280,
+          "height": 720
+        },
+        "assets": [
+          {
+            "id": "land",
+            "path": "media/land.mp4",
+            "kind": "video",
+            "media": {
+              "width": 1920,
+              "height": 1080,
+              "proxyPath": "proxies/land.mp4"
+            },
+            "durationSeconds": 60.0
+          }
+        ],
+        "timeline": {
+          "tracks": [
+            {
+              "id": "v1",
+              "type": "video",
+              "clips": [
+                {
+                  "id": "c1",
+                  "assetId": "land",
+                  "trackId": "v1",
+                  "start": 0.0,
+                  "end": 4.0,
+                  "sourceStart": 0.0,
+                  "sourceEnd": 4.0,
+                  "effects": [
+                    {
+                      "id": "grade_c1",
+                      "type": "color_grade",
+                      "params": {
+                        "saturation": -0.6,
+                        "contrast": 0.45,
+                        "shadows": -0.45,
+                        "highlights": -0.1,
+                        "temperature": -0.08
+                      },
+                      "keyframes": []
+                    },
+                    {
+                      "id": "color__c1__primary",
+                      "type": "color_grade",
+                      "params": {
+                        "exposure": -0.35
+                      },
+                      "keyframes": []
+                    }
+                  ],
+                  "keyframes": []
+                }
+              ]
+            }
+          ]
+        },
+        "transcript": []
+      },
+      "samples": [
+        1.0
+      ],
+      "expected": [
+        {
+          "time": 1.0,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "c1",
+              "forClipId": null,
+              "localTime": 1.0,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 1.0,
+                "frame": 30
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [
+                {
+                  "type": "color_grade",
+                  "params": {
+                    "saturation": -0.6,
+                    "contrast": 0.45,
+                    "shadows": -0.45,
+                    "highlights": -0.1,
+                    "temperature": -0.08
+                  }
+                },
+                {
+                  "type": "color_grade",
+                  "params": {
+                    "exposure": -0.35
+                  }
+                }
+              ],
+              "mask": null,
+              "transitions": []
+            }
+          ],
+          "frameEffects": []
+        }
+      ]
     }
   ]
 }
