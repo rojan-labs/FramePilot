@@ -175,6 +175,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Music bounced from Logic Pro exports.** A WAV that carries one chapter marker, which every
+  Logic Pro bounce does, stopped the export with "The video encoder failed", and the assistant
+  could not review the edit either. Such files now open like any other.
+- **Title colours look the same in the export as you asked for.** A see-through box or shadow
+  the assistant wrote as `rgba(…)` was drawn as a solid white box, with the words lost inside
+  it. The assistant now sets every title colour in the form the export draws.
+- **One clip that fails to upload no longer stops indexing the rest.** On a TwelveLabs project,
+  a single upload that timed out ended indexing for every clip after it, and the next attempt
+  uploaded the same file again. The other clips now carry on, the failed one is retried, and an
+  upload TwelveLabs already holds is not sent twice.
 - **The assistant now knows what each shot shows on a TwelveLabs project.** With a TwelveLabs
   key set, footage was never described shot by shot: every shot carried only the chapter summary
   it fell inside, the describer chosen in Settings never ran, and Settings still reported the
