@@ -471,6 +471,51 @@ describe('visual status (MI6.2)', () => {
       expect(line).toContain('get_frame');
     });
 
+    // Run 001be135: a TwelveLabs project whose ledger held chapter summaries and no shot
+    // facts was told to "read an asset in order" with describe_footage, and treated chapter
+    // prose as evidence of what each shot showed.
+    const tl = (described: number) =>
+      status({
+        backend: 'twelvelabs',
+        counts: { videos: 3 },
+        coverage: { measured: 273, labelled: 273, described, total: 273 },
+      });
+
+    it('says how many shots carry a description, and what to trust for the rest', () => {
+      const line = summarizeVisualStatus(tl(0), SIGHTED);
+      expect(line).toContain(
+        ' Shot descriptions: 0 of 273 shots. For the rest describe_footage has no shot-level ' +
+          'description, so a passage that covers them (a chapter summary) tells you what that ' +
+          'stretch is about, not what a given shot shows; judge a shot by looking at it with ' +
+          'get_frame (several sources fit on one sheet).',
+      );
+    });
+
+    it('states full shot coverage in one clause', () => {
+      const line = summarizeVisualStatus(tl(273), SIGHTED);
+      expect(line.endsWith(' Shot descriptions: 273 of 273 shots.')).toBe(true);
+    });
+
+    it('never names get_frame in the shot clause to a sightless run', () => {
+      const line = summarizeVisualStatus(tl(12), SIGHTLESS);
+      expect(line).toContain('Shot descriptions: 12 of 273 shots.');
+      expect(line).not.toContain('get_frame');
+    });
+
+    it('leaves the line byte-identical when the engine reports no coverage or no shots', () => {
+      const before =
+        'Visual index: 3/4 assets, 2841 vectors, sqlite-vec backend — use search_visual to ' +
+        'ground content-dependent edits and describe_footage to read an asset in order.';
+      expect(summarizeVisualStatus(status(), SIGHTED)).toBe(before);
+      expect(summarizeVisualStatus(status({ coverage: null }), SIGHTED)).toBe(before);
+      expect(
+        summarizeVisualStatus(
+          status({ coverage: { measured: 0, labelled: 0, described: 0, total: 0 } }),
+          SIGHTED,
+        ),
+      ).toBe(before);
+    });
+
     it('uses the singular "1 vector" when the count is exactly one', () => {
       const line = summarizeVisualStatus(status({ counts: { assets: 3, vectors: 1 } }), SIGHTED);
       expect(line).toContain('1 vector,');

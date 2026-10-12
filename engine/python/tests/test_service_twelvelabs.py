@@ -719,8 +719,11 @@ def test_describe_writes_the_chapters_into_the_shot_ledger(
     described = [shot["described"] for shot in ledger["shots"]]
     assert [d["summary"] for d in described] == ["Intro — setup", "Reveal — payoff"]
     assert {d["model"] for d in described} == {TL_DESCRIBED_MODEL}
-    assert ledger["coverage"]["described"] == 2
-    # The digest is rebuilt too (duration from the probe), so its coverage agrees.
+    # Status coverage counts structured descriptions only: a chapter summary fills one
+    # field of nine, so Settings must not read it as "described 2/2".
+    assert ledger["coverage"]["described"] == 0
+    # The digest is rebuilt too (duration from the probe). Its coverage still counts the
+    # summaries, because it tells the agent which assets carry prose it can read.
     assert ledger["digests"][0]["coverage"]["described"] == 2
     assert ledger["digests"][0]["durationS"] == 3.0
     with open_brain(tmp_path, "p1") as store:

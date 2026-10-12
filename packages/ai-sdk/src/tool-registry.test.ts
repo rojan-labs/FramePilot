@@ -286,6 +286,33 @@ describe('read tools', () => {
     });
   });
 
+  it('load_tools names the skills whose work touches the loaded domains', () => {
+    const footage = { name: 'footage-intelligence', description: 'd', tools: [], body: 'b' };
+    const colour = {
+      name: 'color-grading',
+      description: 'd',
+      tools: ['apply_color_grade'],
+      body: 'b',
+    };
+    const ctx: ToolContext = {
+      project: makeProject(),
+      skills: new Map([
+        ['footage-intelligence', { ...footage, tools: ['describe_footage'] }],
+        ['color-grading', colour],
+      ]),
+    };
+    const result = getTool('load_tools')?.read?.({ domains: ['footage'] }, ctx) as {
+      skills: readonly string[];
+    };
+    expect(result.skills).toEqual(['footage-intelligence']);
+    // No skills wired (an MCP-less unit context) still answers, with none named.
+    const bare = getTool('load_tools')?.read?.(
+      { domains: ['footage'] },
+      { project: makeProject() },
+    );
+    expect((bare as { skills: readonly string[] }).skills).toEqual([]);
+  });
+
   describe('update_plan', () => {
     const plan = getTool('update_plan')!;
     const read = (args: unknown): unknown => plan.read!(args, ctx);

@@ -74,7 +74,13 @@ import { analysisTool, askTool, noArgs, readTool } from './domain-tools/tool-fac
 // `tool-input-contract.ts` only imports the `ToolSpec`/`ToolParameterSchema` *types* from
 // this module (also erased at runtime), so importing its runtime export here is safe.
 import { withToolInputContract } from './tool-input-contract.js';
-import { DOMAIN_INDEX, LOADABLE_DOMAINS, domainMembers, type ToolDomain } from './tool-domains.js';
+import {
+  DOMAIN_INDEX,
+  LOADABLE_DOMAINS,
+  domainMembers,
+  skillsForDomains,
+  type ToolDomain,
+} from './tool-domains.js';
 import { PROFESSIONAL_EDIT_TOOL } from './domain-tools/professional-edit.js';
 import { PROFESSIONAL_MOTION_TOOL } from './domain-tools/professional-motion.js';
 import { PROFESSIONAL_COLOR_TOOL } from './domain-tools/professional-color.js';
@@ -473,11 +479,12 @@ const readTools: ToolSpec[] = [
       .strict(),
     // The pin itself happens in the orchestrator (it owns the run-scoped ledger, exactly
     // as it does for `load_skill`); this returns what the pin will make reachable.
-    (a) => ({
+    (a, ctx) => ({
       loaded: a.domains,
       tools: a.domains.flatMap((domain) => [
         ...domainMembers(domain as Exclude<ToolDomain, 'core'>),
       ]),
+      skills: skillsForDomains(a.domains, ctx.skills?.values() ?? []),
     }),
   ),
   readTool(

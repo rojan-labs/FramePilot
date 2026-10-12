@@ -4880,6 +4880,41 @@ def create_app(
             _log.warning("still-image embed failed: asset=%s reason=%s", asset_id, reason)
             return VisualIndexItem(asset_id=asset_id, ok=False, reason=reason)
 
+    def _tl_labelled_state(embed_res: VisualEmbedderResolution, *, wanted: bool) -> str:
+        """Tier 1's disposition for videos on the TwelveLabs route.
+
+        Only the LOCAL pack labels here. The hosted NVIDIA embedder writes the built-in
+        backend's vector index, which nothing reads while TwelveLabs owns search, so a
+        machine with only an NVIDIA key is told why it has no labels instead of paying for
+        vectors no query will touch.
+        """
+        if not wanted:
+            return f"skipped: {NOT_REQUESTED_REASON}"
+        if embed_res.local is not None:
+            return "ok"
+        if embed_res.client is not None:
+            return (
+                "skipped: tier-1 labels on the TwelveLabs route come from the local embed "
+                "pack; the hosted embedder indexes the built-in backend only"
+            )
+        return f"skipped: {embed_res.reason or 'no tier-1 producer'}"
+
+    def _tl_described_state(producer: Tier2Producer | None, *, wanted: bool) -> str:
+        """Tier 2's disposition for videos on the TwelveLabs route.
+
+        Pegasus chapter summaries are not a tier-2 description (they fill the summary and
+        nothing else), so "no describer" is said as a skip, never as coverage.
+        """
+        if not wanted:
+            return f"skipped: {NOT_REQUESTED_REASON}"
+        if producer is None:
+            return (
+                "skipped: no describer configured (install the visual-describe pack or set a "
+                "caption provider); TwelveLabs chapter summaries stand in"
+            )
+        low_memory = index_governor.tier2_skip_reason()
+        return "ok" if low_memory is None else f"skipped: {low_memory}"
+
     def _tl_index_slice(
         client: TwelveLabsClient, req: VisualIndexRequest, resolved_root: Path
     ) -> VisualIndexResponse:
@@ -4889,10 +4924,17 @@ def create_app(
         + cursor), but each asset is uploaded to a TwelveLabs index and its
         ``video_id`` recorded in the brain. An asset still measuring, uploading or
         indexing does NOT advance the cursor — the slice is re-posted (like the built-in
-        loop) until every asset is terminal. Captioning is a no-op: TwelveLabs understands
-        the audio track natively, so no per-scene VLM captions are needed. Honest-
-        unavailable: an auth failure reports ``invalid_api_key``; other API
-        failures surface their message; no key never reaches here.
+        loop) until every asset is terminal. Honest-unavailable: an auth failure reports
+        ``invalid_api_key``; other API failures surface their message; no key never
+        reaches here.
+
+        Once a video's TwelveLabs outcome is terminal, the ledger's own tiers 1 and 2 run
+        for it, with the local embed pack and the configured describer. TwelveLabs search
+        does not replace them (ADR 0175: Pegasus is an optional tier-2 producer only).
+        When this route skipped them, three real projects held 272 "described" shots out
+        of 273, every one a Pegasus chapter summary with no subject, action, setting or
+        camera, and not one labelled shot. The hosted NVIDIA embedder still never runs
+        here: it writes the built-in vector index, and on this route TwelveLabs owns search.
 
         Those three "still working" states surface ONLY as an un-advanced item (its
         ``reason`` is ``measuring``/``uploading``/``indexing``), never as the response's
@@ -4905,8 +4947,36 @@ def create_app(
         # cores with it — the exact symptom the governor exists to remove, on the one route
         # that skipped it. Waited before the brain is opened, like the built-in route.
         index_governor.wait_until_clear()
-        tl_captions_reason = (
-            "TwelveLabs indexes the audio track natively; per-scene captions are not used."
+        # The ledger's producers, resolved once per slice with the built-in route's
+        # preference order: an installed local pack beats a hosted key, because it needs
+        # neither the key nor the network. Both resolvers share the process HTTP client,
+        # so resolving costs no connection. Stills use them for everything (TwelveLabs
+        # cannot index a photo); videos use them for tiers 1 and 2 only.
+        describe_pack = parse_pack_handle(
+            req.visual_describe_pack or settings.visual_describe_pack,
+            require=(CAPABILITY_DESCRIBE,),
+        )
+        provider = req.caption_provider
+        describe_producer: Tier2Producer | None = (
+            LocalVisualDescribeClient(describe_pack)
+            if describe_pack is not None
+            else resolve_describer(
+                CaptionProviderConfig(
+                    kind=provider.kind,
+                    model=provider.model,
+                    api_key=provider.api_key,
+                    base_url=provider.base_url,
+                )
+                if provider is not None
+                else None
+            ).describer
+        )
+        embed_res = resolve_visual_embedder(
+            req.nvidia_keys or settings.nvidia_embeddings_keys,
+            pack=parse_pack_handle(
+                req.visual_embed_pack or settings.visual_embed_pack,
+                require=(CAPABILITY_EMBED, CAPABILITY_TEXT),
+            ),
         )
         # Tier 0 is the floor under EVERY backend, hosted included (ADR 0175): the hosted
         # index answers questions about footage, but nothing in it is a measurement the
@@ -4914,9 +4984,14 @@ def create_app(
         want_measured = "measured" in req.tiers
         tier_states = {
             "measured": "ok" if want_measured else f"skipped: {NOT_REQUESTED_REASON}",
-            "labelled": "skipped: the TwelveLabs backend produces no tier-1 labels",
-            "described": ("skipped: TwelveLabs describes footage in its own index, not the ledger"),
+            "labelled": _tl_labelled_state(embed_res, wanted="labelled" in req.tiers),
+            "described": _tl_described_state(describe_producer, wanted="described" in req.tiers),
         }
+        tl_captions_reason = (
+            None
+            if tier_states["described"] == "ok"
+            else tier_states["described"].removeprefix("skipped: ")
+        )
         # Phase 1 — resolve/create the job + ensure the project's TL index exists.
         try:
             with open_brain(resolved_root, req.project_id) as store:
@@ -4970,52 +5045,7 @@ def create_app(
         timeout = float(settings.asset_media_timeout_seconds)
         # Stills never reach TwelveLabs (see `_asset_is_still_image`); they are
         # embedded on the built-in path instead, so the hosted key does not withdraw
-        # image understanding from a photo project. Resolved lazily because
-        # `resolve_visual_embedder`/`resolve_describer` each construct an HTTP client:
-        # a video-only project must not pay for one on every slice. Guarded because the
-        # slice's assets are prepared concurrently and two photos would otherwise race
-        # to build two clients.
-        still_backend: tuple[VisualEmbedderResolution, Tier2Producer | None] | None = None
-        still_backend_lock = threading.Lock()
-
-        def _still_backend() -> tuple[VisualEmbedderResolution, Tier2Producer | None]:
-            nonlocal still_backend
-            with still_backend_lock:
-                if still_backend is not None:
-                    return still_backend
-                provider = req.caption_provider
-                # Same preference order as the built-in route: an installed local pack
-                # beats a hosted key, because it needs neither the key nor the network.
-                pack = parse_pack_handle(
-                    req.visual_describe_pack or settings.visual_describe_pack,
-                    require=(CAPABILITY_DESCRIBE,),
-                )
-                producer: Tier2Producer | None = (
-                    LocalVisualDescribeClient(pack)
-                    if pack is not None
-                    else resolve_describer(
-                        CaptionProviderConfig(
-                            kind=provider.kind,
-                            model=provider.model,
-                            api_key=provider.api_key,
-                            base_url=provider.base_url,
-                        )
-                        if provider is not None
-                        else None
-                    ).describer
-                )
-                still_backend = (
-                    resolve_visual_embedder(
-                        req.nvidia_keys or settings.nvidia_embeddings_keys,
-                        pack=parse_pack_handle(
-                            req.visual_embed_pack or settings.visual_embed_pack,
-                            require=(CAPABILITY_EMBED, CAPABILITY_TEXT),
-                        ),
-                    ),
-                    producer,
-                )
-                return still_backend
-
+        # image understanding from a photo project.
         # Journaled on the job, not counted per slice: a slice is one asset by
         # default (`DEFAULT_VISUAL_SLICE`), so a per-slice counter could never
         # reach the bound and a broken index would upload every asset in the
@@ -5072,19 +5102,45 @@ def create_app(
                     "cannot index a photo)",
                     asset_id,
                 )
-                embed_res, still_producer = _still_backend()
                 still_item = _tl_still_image_item(
                     store, vstore, embed_res, asset_id, resolved_root, timeout
                 )
                 # A still is the one asset the hosted backend cannot describe at all, so
                 # tier 2 runs locally for it — the same producer the built-in route uses,
                 # writing the same `shots.described` rows.
-                if still_producer is not None:
-                    tier2 = _describe_tier2(store, still_producer, asset_id, resolved_root, timeout)
+                if describe_producer is not None:
+                    tier2 = _describe_tier2(
+                        store, describe_producer, asset_id, resolved_root, timeout
+                    )
                     tiers = {**tiers, "described": tier2.label()}
                     still_item.captioned = tier2.shots
                 still_item.tiers = tiers
                 return _AssetOutcome(item=still_item, advanced=True)
+
+            def _with_ledger_tiers(item: VisualIndexItem) -> _AssetOutcome:
+                """Tiers 1 and 2 for a video TwelveLabs has finished with, either way.
+
+                Run on every terminal outcome, a refusal included: a file TwelveLabs will
+                not take for its size can still be labelled and described on this machine.
+                The item's ``ok`` stays the hosted arm's verdict; a tier's own failure is
+                reported in ``tiers``, like tier 0's. An asset whose tier-2 budget expired
+                keeps the cursor, exactly as on the built-in route.
+                """
+                advanced = True
+                if tier_states["labelled"] == "ok" and embed_res.local is not None:
+                    tier1 = _label_tier1_local(
+                        store, embed_res.local, asset_id, resolved_root, timeout
+                    )
+                    item.tiers = {**item.tiers, "labelled": tier1.label()}
+                if tier_states["described"] == "ok" and describe_producer is not None:
+                    tier2 = _describe_tier2(
+                        store, describe_producer, asset_id, resolved_root, timeout
+                    )
+                    item.tiers = {**item.tiers, "described": tier2.label()}
+                    item.captioned = tier2.shots
+                    advanced = tier2.complete
+                return _AssetOutcome(item=item, advanced=advanced)
+
             try:
                 media_path = resolve_media_within(resolved_root, asset.path)
             except PathTraversalError as exc:
@@ -5186,22 +5242,22 @@ def create_app(
                 reason = str(exc)
                 store_video_mapping(store, asset_id, content_hash=content_hash, status="failed")
                 _log.warning("twelvelabs index asset failed: asset=%s reason=%s", asset_id, reason)
-                return _AssetOutcome(
-                    item=VisualIndexItem(asset_id=asset_id, ok=False, reason=reason, tiers=tiers),
-                    advanced=True,
+                return _with_ledger_tiers(
+                    VisualIndexItem(asset_id=asset_id, ok=False, reason=reason, tiers=tiers)
                 )
-            return _AssetOutcome(
-                item=VisualIndexItem(
-                    asset_id=asset_id,
-                    ok=outcome.ok,
-                    indexed=outcome.newly_indexed,
-                    reason=outcome.reason,
-                    tiers=tiers,
-                ),
-                # Still indexing — yield the slice and keep the cursor, so the caller's
-                # re-post keeps polling this asset rather than skipping it.
-                advanced=outcome.advanced,
+            item = VisualIndexItem(
+                asset_id=asset_id,
+                ok=outcome.ok,
+                indexed=outcome.newly_indexed,
+                reason=outcome.reason,
+                tiers=tiers,
             )
+            if not outcome.advanced:
+                # Still uploading or indexing — yield the slice and keep the cursor, so the
+                # caller's re-post keeps polling this asset rather than skipping it. The
+                # ledger tiers wait for a terminal outcome rather than racing the upload.
+                return _AssetOutcome(item=item, advanced=False)
+            return _with_ledger_tiers(item)
 
         try:
             items, advanced, stop_reason = _prepare_slice(

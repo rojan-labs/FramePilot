@@ -2922,6 +2922,18 @@ export function evidencePayload(toolName: string, value: unknown): unknown {
 const BIN_SUMMARY_HEADING = /^## (\S+) \(([^)]*)\)$/;
 
 /**
+ * The sentence a `load_tools` answer ends with when skills cover the loaded work, or `''`
+ * so a load no skill touches reads exactly as it did before skills were named.
+ *
+ * Run `001be135` loaded one of 25 skills in 31 calls. The manifest names them at the top of
+ * the prompt; this names them at the moment the run turns to the work (ADR 0199: inform).
+ */
+function skillsForWorkSentence(skills: readonly string[]): string {
+  if (skills.length === 0) return '';
+  return ` Skills for this work — load_skill the ones that fit before you start: ${skills.join(', ')}.`;
+}
+
+/**
  * The brain's media-bin summary, reconciled against the bin the project ACTUALLY has.
  *
  * ## Why the memory has to be filtered before the model reads it
@@ -3446,7 +3458,8 @@ export function summarizeReadResult(
       // may now reach; the default preview would render that as an escaped object.
       const loaded = Array.isArray(obj.loaded) ? obj.loaded.map(String) : [];
       const names = Array.isArray(obj.tools) ? obj.tools.map(String) : [];
-      return `${loaded.join(', ')} loaded — now available: ${names.join(', ')}`;
+      const skills = Array.isArray(obj.skills) ? obj.skills.map(String) : [];
+      return `${loaded.join(', ')} loaded — now available: ${names.join(', ')}${skillsForWorkSentence(skills)}`;
     }
     case 'load_skill': {
       // ADR 0057 §6: load_skill returns the FULL skill — the body IS the deliverable,
@@ -5933,10 +5946,16 @@ export class Orchestrator {
           const names = loaded
             .flatMap((domain) => domainMembers(domain as Exclude<ToolDomain, 'core'>))
             .filter((name) => !unroutable.has(name));
+          // Playbooks already pinned are left out: naming one again invites a reload the
+          // load_skill guard then has to refuse.
+          const skills = ((value as { skills?: readonly string[] }).skills ?? []).filter(
+            (name) => !host.loadedSkills.has(name),
+          );
           const note =
-            fresh.length > 0
+            (fresh.length > 0
               ? `${desc} → loaded ${fresh.join(', ')} — these tools are available from your next turn: ${names.join(', ')}.`
-              : `${desc} → already loaded earlier this run; these tools are already available to you: ${names.join(', ')}. Use them now rather than loading again.`;
+              : `${desc} → already loaded earlier this run; these tools are already available to you: ${names.join(', ')}. Use them now rather than loading again.`) +
+            skillsForWorkSentence(skills);
           return {
             ops: [],
             note,
