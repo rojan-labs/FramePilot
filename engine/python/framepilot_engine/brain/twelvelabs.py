@@ -396,6 +396,20 @@ class TwelveLabsMediaRejectedError(TwelveLabsError):
         )
 
 
+def _asset_error_message(asset: object) -> str | None:
+    """TwelveLabs' ``error.message`` on a failed asset, or ``None``.
+
+    The API says why an asset failed (``{"code": "source_acquisition_failed", "message":
+    "We couldn't access the uploaded file. Please try re-uploading."}``). ``assets.retrieve``
+    returns an ``AssetDetail`` whose ``error`` is an object with ``message``; read as a dict
+    too, since the plain ``Asset`` model keeps it as an untyped extra. Without it the editor
+    read only "TwelveLabs failed to index this asset".
+    """
+    error = getattr(asset, "error", None)
+    message = error.get("message") if isinstance(error, dict) else getattr(error, "message", None)
+    return message.strip() if isinstance(message, str) and message.strip() else None
+
+
 @dataclass(frozen=True)
 class TaskStatus:
     """State of one media-indexing operation.
@@ -414,6 +428,8 @@ class TaskStatus:
     status: str
     video_id: str | None
     source_asset_id: str | None = None
+    #: TwelveLabs' own sentence for a failed asset (its ``error.message``), when it gave one.
+    failure_reason: str | None = None
 
     @property
     def ready(self) -> bool:
@@ -988,7 +1004,11 @@ class TwelveLabsClient:
             raise TwelveLabsError("TwelveLabs asset status missing.")
         if asset_status == _TASK_FAILED:
             return TaskStatus(
-                task_id=task_id, status=_TASK_FAILED, video_id=None, source_asset_id=asset_id
+                task_id=task_id,
+                status=_TASK_FAILED,
+                video_id=None,
+                source_asset_id=asset_id,
+                failure_reason=_asset_error_message(asset),
             )
         if asset_status != _TASK_READY:
             return TaskStatus(

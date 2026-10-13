@@ -55,6 +55,7 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--max-rss-gb` / `--max-swap-growth-gb` | `10` / `1.5` | Watchdog limits. Crossing either kills the whole process tree. |
 | `--min-free-percent` | `10` | Watchdog floor on system free memory (`memory_pressure -Q`). On a Mac that already carries a lot of swap, swap growth over-reports (idle pages move out under file-cache pressure): loosen `--max-swap-growth-gb` and rely on this floor and `--max-rss-gb`. |
 | `--skip-memory-check` | off | Skips the refusal to start when less than 40% of memory is free. |
+| `--packs-from` | none (empty store) | Run over a copy of an installed Capability Pack store, so masking, background removal, subject detection and the local visual packs work as in the app. See [Installed Capability Packs](#installed-capability-packs). |
 
 ## A project from raw footage
 
@@ -80,6 +81,44 @@ settled. Pass that path to `agent-run.ts --project`, with an `--out` outside `--
 run clones the media, proxies and brain, so the import is paid once per project, not per
 run.
 
+## Installed Capability Packs
+
+By default the run sees an empty pack store, which is what a fresh install sees:
+`find_mask_targets` answers `pack_missing`, and `remove_background` estimates for the slow
+Best engine and asks the editor to start the job. To edit with the packs the app has, pass
+the app's store:
+
+```sh
+--packs-from "$HOME/Library/Application Support/@framepilot/desktop/capability-packs"
+```
+
+If you moved pack storage in Settings, pass the root named in
+`capability-pack-location.json` instead. The directory must hold `index.json`.
+
+What happens:
+
+- The store (`index.json` and `packs/`) is **APFS-cloned** into `<out>/state/capability-packs/`.
+  The store's lock directory and temp index are left out. Symlinks are kept as they are, so a
+  dev-registered pack's `bin/python` still points at the same interpreter.
+- The app's live store is never used directly. The pack service writes `lastUsedAt` and lease
+  counts into the `index.json` of the store it runs over, and the running dev app owns that
+  file.
+- The runtime cache (`capability-pack-cache/`) is not copied. It only holds derived caches
+  that a pack rebuilds when they're missing, and the run makes its own under `<out>/state/`.
+- With Smart Mask 1.1.0 or later installed, background removal defaults to the Fast engine
+  (Apple Vision), so a short clip's estimate stays under the 10-minute confirmation limit and
+  the matte runs inside the tool call.
+- As in the app, the visual-embed and visual-describe handles go out with visual-index and
+  visual-search requests, and each request holds a pack lease. The local-Whisper runtime
+  environment, if that pack is installed, is passed to the sidecar.
+
+`harness.log` records what the run saw: the installed packs, their health, the matte engine
+and whether the visual handles resolved.
+
+**Disk cost.** A clone on the same APFS volume shares its blocks with the source, so the
+6 GB store takes almost no space and copies in seconds. If `--out` is on another volume,
+the copy falls back to a full byte copy of the store.
+
 ## Outputs (in `--out`)
 
 - `events.jsonl`: every `AiEvent` as published to the renderer, including the `commit` stamp
@@ -92,7 +131,7 @@ run.
   (committed patches), operations applied, notices, errors, asks, the last two assistant
   messages, and peak process-tree RSS.
 - `harness.log`, `sidecar.log`, `projects/` (the scratch projects root), and `state/` (run
-  WAL, revisions, stock quota, empty pack store).
+  WAL, revisions, stock quota, and the pack store: empty, or the `--packs-from` clone).
 
 ## What differs from the app, and why
 
@@ -106,11 +145,18 @@ The header of the script lists every substitution. In short:
    engine's `resolve_within` resolves symlinks with realpath, so a symlink that points out
    of the sandbox is refused as path traversal. Clones cost no disk space and are
    independent of the source files. Nothing is ever written under the source projects root.
+   Background-removal mattes are cloned too: every `artifact.key` of a `matte` mask anywhere in
+   the project (clips, effect layers, presets, history) brings its `mattes/<key>/` folder, its
+   `matte-tiers/<key>/` monitor tier and its `mattes/.results/<key>.json` record (the engine
+   refuses a matte with no record once `.results` exists), so a follow-up run does not hit
+   `matte_missing` and pay for the cut-out again.
 4. **Sidecar.** The harness starts its own `uv run framepilot serve`, spawned the way
    `sidecar/spawn.ts` does it in dev.
-5. **Capability packs.** The real `CapabilityPackDesktopService` runs over an **empty**
-   store. Tracking, masking and `detect_subjects` return exactly what the app returns when
-   no pack is installed. No visual-pack handles are sent.
+5. **Capability packs.** The real `CapabilityPackDesktopService` runs over a store in
+   `<out>/state/`. By default it's **empty**: tracking, masking and `detect_subjects` return
+   exactly what the app returns when no pack is installed, and no visual-pack handles are
+   sent. With `--packs-from`, it's a clone of the installed store, and the run uses the packs
+   the way the app does.
 6. **Renderer.** The harness sends what the renderer sends: the project snapshot, the
    interaction context at playhead 0 with no selection, empty user memory, the agent
    options, and the active provider. It appends events the way the sidebar does. The usage

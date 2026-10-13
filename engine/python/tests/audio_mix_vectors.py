@@ -51,6 +51,17 @@ _SPEECH_TRACK: dict[str, Any] = {
     ],
 }
 
+#: A second trigger (schema v26 ducks under a LIST of tracks): ``fx-1`` overlaps the end of
+#: ``vo-1`` and bridges the gap before ``vo-2``; ``fx-2`` sits alone after the speech.
+_SFX_TRACK: dict[str, Any] = {
+    "id": "sfx",
+    "type": "audio",
+    "clips": [
+        {"id": "fx-1", "assetId": "tone", "trackId": "sfx", "start": 2.0, "end": 3.3},
+        {"id": "fx-2", "assetId": "tone", "trackId": "sfx", "start": 4.8, "end": 5.2},
+    ],
+}
+
 
 def _gain_effect(params: dict[str, Any], keyframes: list[dict[str, Any]] | None = None) -> Any:
     return {"id": "mix", "type": "audio_gain", "params": params, "keyframes": keyframes or []}
@@ -103,22 +114,29 @@ CASES: list[tuple[str, float, float, Any, list[float]]] = [
         "duck-under-speech",
         0.0,
         5.0,
-        _gain_effect({"duckUnderTrackId": "speech", "duckAmountDb": -18.0}),
+        _gain_effect({"duckUnderTrackIds": ["speech"], "duckAmountDb": -18.0}),
         [0.85, 1.0, 2.5, 2.65, 2.95, 3.1, 4.0, 4.15],
     ),
     (
         "duck-starts-mid-clip",
         2.0,
         5.0,
-        _gain_effect({"gainDb": -2.0, "duckUnderTrackId": "speech"}),
+        _gain_effect({"gainDb": -2.0, "duckUnderTrackIds": ["speech"]}),
         [0.0, 0.5, 0.65, 0.95, 1.1, 2.0, 2.15],
     ),
     (
         "duck-missing-track",
         0.0,
         3.0,
-        _gain_effect({"duckUnderTrackId": "gone", "duckAmountDb": -30.0}),
+        _gain_effect({"duckUnderTrackIds": ["gone"], "duckAmountDb": -30.0}),
         [],
+    ),
+    (
+        "duck-under-speech-and-sfx",
+        0.0,
+        6.0,
+        _gain_effect({"duckUnderTrackIds": ["speech", "sfx"], "duckAmountDb": -12.0}),
+        [0.85, 1.0, 2.0, 2.5, 2.75, 3.1, 3.3, 4.0, 4.15, 4.65, 4.8, 5.2, 5.35],
     ),
     (
         "lane-linear",
@@ -139,7 +157,7 @@ CASES: list[tuple[str, float, float, Any, list[float]]] = [
                 "fadeInSeconds": 0.4,
                 "fadeOutSeconds": 0.6,
                 "fadeCurve": "equal-power",
-                "duckUnderTrackId": "speech",
+                "duckUnderTrackIds": ["speech"],
                 "duckAmountDb": -9.0,
             },
             _lane(
@@ -181,7 +199,11 @@ def _project(start: float, end: float, effect: Any) -> Project:
             "resolution": {"width": 64, "height": 64},
             "assets": [{"id": "tone", "path": "tone.wav", "kind": "audio"}],
             "timeline": {
-                "tracks": [{"id": "bed", "type": "audio", "clips": [clip]}, _SPEECH_TRACK]
+                "tracks": [
+                    {"id": "bed", "type": "audio", "clips": [clip]},
+                    _SPEECH_TRACK,
+                    _SFX_TRACK,
+                ]
             },
         }
     )

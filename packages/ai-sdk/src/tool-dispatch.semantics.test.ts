@@ -272,6 +272,25 @@ describe('a rejected value is quoted back', () => {
     expect(reason).toContain('received "selection"');
   });
 
+  it('says which wrong shape a union refused, even without a message of its own', () => {
+    // Zod 4 says `Invalid input` for every union miss; the clause after it is the difference.
+    const unionSchema = z.object({
+      edge: z.union([z.object({ width: z.number().max(1) }).strict(), z.literal('none')]),
+    });
+    expect(reasonFor(unionSchema, { edge: { width: 2 } })).toBe(
+      'edge: Invalid input — in what was sent, width: Too big: expected number to be <=1.',
+    );
+    expect(reasonFor(unionSchema, { edge: 'thin' })).toBe('edge: Invalid input — received "thin".');
+    expect(reasonFor(unionSchema, { edge: 3 })).toBe('edge: Invalid input — received 3.');
+    expect(reasonFor(unionSchema, { edge: '{"width":0.5}' })).toBe(
+      'edge: Invalid input — received a string holding JSON; send the object itself, not a string.',
+    );
+    expect(reasonFor(unionSchema, { edge: 'x'.repeat(60) })).toBe(
+      `edge: Invalid input — received "${'x'.repeat(40)}…".`,
+    );
+    expect(reasonFor(unionSchema, { edge: ['none'] })).toBe('edge: Invalid input');
+  });
+
   it('is silent when the arguments were not passed, rather than inventing a value', () => {
     const result = kindSchema.safeParse({ query: 'q', kind: 'clip' });
     expect(result.success).toBe(false);

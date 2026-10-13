@@ -475,6 +475,76 @@ def test_expected_render_sound_that_stops_early_is_the_edit() -> None:
     assert not expected.expect_audio_to_end
 
 
+def test_expected_render_an_end_card_on_black_is_authored_dark() -> None:
+    # The Nike spot: footage to 27.42 s, then "JUST DO IT." over nothing until 30 s.
+    project = _project(
+        [
+            {"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 27.42, "vid")]},
+            {"id": "ov", "type": "overlay", "clips": [_clip("t1", "ov", 27.42, 30, "__text__")]},
+        ],
+        assets=_MEDIA_ASSETS,
+    )
+    assert expected_render(project, REELS).authored_dark_tail_seconds == pytest.approx(2.58)
+
+
+def test_expected_render_a_keyframed_fade_to_black_is_authored_dark() -> None:
+    # The Nike v2 cut: the last shot (31.25-37.5 s) fades out by its opacity keyframes,
+    # reaching 0 at clip time 3.0 (34.25 s), and runs on invisible under "JUST DO IT.".
+    shot = _clip("c1", "v", 31.25, 37.5, "vid")
+    shot["keyframes"] = [
+        {"id": "o0", "time": 0.0, "property": "opacity", "value": 1, "easing": "linear"},
+        {"id": "o1", "time": 2.54, "property": "opacity", "value": 1, "easing": "ease-in"},
+        {"id": "o2", "time": 3.0, "property": "opacity", "value": 0, "easing": "linear"},
+        {"id": "o3", "time": 3.0, "property": "opacity", "value": 0, "easing": "linear"},
+    ]
+    project = _project(
+        [
+            {"id": "v", "type": "video", "clips": [_clip("c0", "v", 0, 31.25, "vid"), shot]},
+            {"id": "ov", "type": "overlay", "clips": [_clip("t1", "ov", 34.29, 37.5, "__text__")]},
+        ],
+        assets=_MEDIA_ASSETS,
+    )
+    assert expected_render(project, REELS).authored_dark_tail_seconds == pytest.approx(3.25)
+
+
+def test_expected_render_a_fade_that_comes_back_up_is_not_dark() -> None:
+    shot = _clip("c1", "v", 0, 4, "vid")
+    shot["keyframes"] = [
+        {"id": "o1", "time": 1.0, "property": "opacity", "value": 0, "easing": "linear"},
+        {"id": "o2", "time": 2.0, "property": "opacity", "value": 1, "easing": "linear"},
+    ]
+    project = _project([{"id": "v", "type": "video", "clips": [shot]}], assets=_MEDIA_ASSETS)
+    assert expected_render(project, REELS).authored_dark_tail_seconds == 0.0
+
+
+def test_expected_render_a_silent_camera_track_is_not_sound() -> None:
+    # Stock footage ships a digitally silent track: probed, every peak 0 (-91 dB measured).
+    # Music that stops before the picture is then the edit, not a silent-tail defect.
+    assets: list[dict[str, Any]] = [
+        {"id": "vid", "path": "v.mp4", "kind": "video", "media": {"peaks": [0.0, 0.0, 0.0]}},
+        {"id": "aud", "path": "a.wav", "kind": "audio"},
+    ]
+    project = _project(
+        [
+            {"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 6, "vid")]},
+            {"id": "a", "type": "audio", "clips": [_clip("c2", "a", 0, 4, "aud")]},
+        ],
+        assets=assets,
+    )
+    assert not expected_render(project, REELS).expect_audio_to_end
+
+
+def test_expected_render_footage_to_the_end_leaves_no_authored_dark() -> None:
+    project = _project(
+        [
+            {"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 4, "vid")]},
+            {"id": "ov", "type": "overlay", "clips": [_clip("t1", "ov", 3, 4, "__text__")]},
+        ],
+        assets=_MEDIA_ASSETS,
+    )
+    assert expected_render(project, REELS).authored_dark_tail_seconds == 0.0
+
+
 def test_expected_render_ignores_sound_on_a_muted_track() -> None:
     project = _project(
         [
@@ -1612,10 +1682,10 @@ def test_compile_track_role_never_changes_the_mix(
 ) -> None:
     """§D11: ``Track.role`` (schema v17) is authored mix-intent metadata for the
     AI layer (``resolveDuckRoles`` in ai-sdk resolves an explicit "duck X under
-    Y" request to a ``duckUnderTrackId``/``duckAmountDb`` clip effect) — the
+    Y" request to a ``duckUnderTrackIds``/``duckAmountDb`` clip effect) — the
     render compiler itself never reads it. A camera track labelled ``sfx``
     instead of ``dialogue`` must render byte-identically to one labelled
-    anything else, or left unlabelled: only ``muted``/``duckUnderTrackId``/
+    anything else, or left unlabelled: only ``muted``/``duckUnderTrackIds``/
     per-clip ``audio_gain`` control the mix.
 
     Verified against a real project (D11, TRACKING.md): a music-led montage

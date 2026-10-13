@@ -225,6 +225,39 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     expect(stepFor(host, land)?.effectIds).toEqual(['g1']);
   });
 
+  it('gives each stacked grade its own id, so a mask on the second grade limits it', () => {
+    const land = video('land', 1920, 1080);
+    const host = {
+      ...clip('c', 'land'),
+      effects: [
+        { id: 'look', type: 'color_grade', params: { exposure: 0.5 } },
+        { id: 'c__blur', type: 'blur', params: { amount: 0.04 } },
+        { id: 'c__grade_2', type: 'color_grade', params: { exposure: -0.6 } },
+      ],
+    } as unknown as Clip;
+    const darken = MaskLayerSchema.parse({
+      ...maskLayerFromLegacyMaskEffect(
+        {
+          id: 'm',
+          params: { shape: 'rectangle', bounds: { x: 0, y: 0.5, width: 1, height: 0.5 } },
+          keyframes: [],
+        },
+        host as unknown as Record<string, unknown>,
+        { width: 1920, height: 1080 },
+      ),
+      target: { kind: 'effect', effectId: 'c__grade_2' },
+    });
+    const step = stepFor({ ...host, masks: [darken] }, land);
+    // Plan order is every grade in clip order, then the blur; each maps to its own clip effect.
+    expect(step?.effects.map((effect) => effect.type)).toEqual([
+      'color_grade',
+      'color_grade',
+      'blur',
+    ]);
+    expect(step?.effectIds).toEqual(['look', 'c__grade_2', 'c__blur']);
+    expect(step?.mask?.stack.byEffect.has('c__grade_2')).toBe(true);
+  });
+
   it('stretches the upright height of a quarter-turned anamorphic source (PX2.11)', () => {
     // Upright storage 1080x1440 (stored 1440x1080, turned 90), PAR 4/3: displays 1080x1920.
     expect(readerDecodeSize({ width: 1080, height: 1440 }, null, null, 4 / 3, 90)).toEqual({

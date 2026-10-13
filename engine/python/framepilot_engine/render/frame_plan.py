@@ -294,9 +294,20 @@ def underlay_material(
 
 
 def picture_effects(clip: Clip) -> list[Effect]:
-    """The per-clip picture effects the compiler applies, in apply order (grade, LUT, blur)."""
+    """The per-clip picture effects the compiler applies, in apply order (grade, LUT, blur).
+
+    EVERY ``color_grade`` applies, in the clip's own order. editor-core appends a grade with
+    a new id ("additive use"), and three writers use three ids (the Inspector's
+    ``<clip>__grade``, the agent's ``grade_<clip>``, the colour solver's
+    ``color__<clip>__primary``). Taking only the first dropped the rest silently: the Nike
+    spot's "darker" look never reached the preview or the export. A LUT and a blur stay
+    one per clip (the blur has one shared id; the first LUT is the one drawn).
+    """
     found: list[Effect] = []
     for effect_type in PICTURE_EFFECT_ORDER:
+        if effect_type == "color_grade":
+            found.extend(e for e in clip.effects if e.type == effect_type)
+            continue
         effect = next((e for e in clip.effects if e.type == effect_type), None)
         if effect is not None:
             found.append(effect)

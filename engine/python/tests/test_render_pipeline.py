@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from framepilot_engine.audio.filters import LOUDNESS_PRESETS
 from framepilot_engine.media.ffmpeg import find_ffprobe
 from framepilot_engine.render.export_settings import ExportSettings
 from framepilot_engine.render.pipeline import (
@@ -276,12 +278,32 @@ def test_master_audio_pass_threads_eq_and_compression(tmp_path: Path, monkeypatc
     assert output.read_bytes() == b"filtered"
 
 
+def test_master_audio_pass_keeps_the_preset_audio_codec_and_bitrate(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The re-encode carries the preset's bitrate: without it ffmpeg's 128 kbps default replaced
+    a 256 kbps preset, and at 128 kbps the AAC encoder overshot the limiter ceiling by 1.1 dB."""
+    seen: dict[str, Any] = {}
+
+    def fake_apply(src: Path, dst: Path, filter_str: str, **kwargs: Any) -> None:
+        seen.update(kwargs)
+        dst.write_bytes(b"filtered")
+
+    monkeypatch.setattr("framepilot_engine.render.pipeline.apply_master_audio", fake_apply)
+    output = tmp_path / "out.mp4"
+    output.write_bytes(b"original")
+    # The 1080p export preset's 256 kbps, as a derived target carries it.
+    preset = REELS.model_copy(update={"audio_bitrate_kbps": 256})
+    _apply_master_audio_pass(output, preset, RenderOptions(loudness="social", limiter=True))
+    assert seen == {"audio_codec": "aac", "audio_bitrate_kbps": 256}
+
+
 def test_master_audio_pass_failure_leaves_no_partial_temp(tmp_path: Path, monkeypatch: Any) -> None:
     """goal.md F: cleanup of temporary artifacts on failure, not only on success."""
     output = tmp_path / "out.mp4"
     output.write_bytes(b"render")
 
-    def failing_apply(src: Path, dst: Path, _filter: str, *, audio_codec: str) -> None:
+    def failing_apply(src: Path, dst: Path, _filter: str, **kwargs: Any) -> None:
         dst.write_bytes(b"half-written")
         raise RuntimeError("ffmpeg exploded")
 
@@ -292,6 +314,28 @@ def test_master_audio_pass_failure_leaves_no_partial_temp(tmp_path: Path, monkey
     assert sorted(entry.name for entry in tmp_path.iterdir()) == ["out.mp4"]
     # The finished render is the caller's to keep or discard; this pass never eats it.
     assert output.read_bytes() == b"render"
+
+
+def _audio_rate_and_duration(path: Path) -> tuple[int, float]:
+    out = subprocess.run(
+        [
+            find_ffprobe(),
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,duration",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    rate, duration = out.split(",")[:2]
+    return int(rate), float(duration)
 
 
 @pytest.mark.usefixtures("require_ffprobe")
@@ -305,10 +349,22 @@ def test_master_audio_pass_runs_on_real_ffmpeg(
     de-noise, EQ, compression or a limiter, and every other test here replaces ffmpeg.
     """
     output = tmp_path / "out.mp4"
-    shutil.copyfile(media_factory("master-pass.mp4"), output)
+    # Three seconds or more: loudnorm only shows its timestamp gap once its 3 s analysis window
+    # fills (a 1 s clip passed with the bug present). A whole number of 1024-sample AAC frames
+    # at the lavfi sine's 44.1 kHz, so re-encoding adds no frame padding and the length must
+    # come back exact rather than within a frame.
+    aac_frames = 130
+    seconds = aac_frames * 1024 / 44100
+    shutil.copyfile(media_factory("master-pass.mp4", seconds=seconds), output)
     before = output.read_bytes()
+    rate_before, duration_before = _audio_rate_and_duration(output)
     _apply_master_audio_pass(output, REELS, RenderOptions(loudness="social", limiter=True))
     assert output.read_bytes() != before
+    # loudnorm emits 192 kHz with a timestamp gap: unrepaired, the export came back at 96 kHz
+    # and ~0.1 s longer than the timeline, and validation rejected every loudness export.
+    rate_after, duration_after = _audio_rate_and_duration(output)
+    assert rate_after == rate_before
+    assert duration_after == pytest.approx(duration_before, abs=0.01)
     probe = [find_ffprobe(), "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0"]
     streams = subprocess.run(
         [*probe, str(output)],
@@ -318,6 +374,66 @@ def test_master_audio_pass_runs_on_real_ffmpeg(
     ).stdout.split()
     assert sorted(streams) == ["audio", "video"]
     assert sorted(entry.name for entry in tmp_path.iterdir()) == ["out.mp4"]
+
+
+_EBUR128_INTEGRATED = re.compile(r"I:\s+(-?\d+(?:\.\d+)?) LUFS")
+_EBUR128_TRUE_PEAK = re.compile(r"True peak:\s+Peak:\s+(-?\d+(?:\.\d+)?) dBFS")
+
+
+def _loudness_and_true_peak(ffmpeg: str, path: Path) -> tuple[float, float]:
+    stderr = subprocess.run(
+        [ffmpeg, "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stderr
+    summary = stderr[stderr.rindex("Summary:") :]
+    integrated = _EBUR128_INTEGRATED.search(summary)
+    true_peak = _EBUR128_TRUE_PEAK.search(summary)
+    assert integrated is not None and true_peak is not None, summary
+    return float(integrated.group(1)), float(true_peak.group(1))
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_master_limiter_keeps_the_loudness_preset(tmp_path: Path, ffmpeg_bin: str) -> None:
+    """alimiter auto-levels by default: after loudnorm it re-gained the programme, so a -14 LUFS
+    export measured -13.6 and spent the preset's true-peak headroom. The limiter must leave the
+    level loudnorm set alone.
+
+    Pink noise, not the sine fixture: a steady tone never reaches the ceiling, and its
+    loudness hardly moves under auto-level. Pink noise is a worst case for the AAC encode,
+    which overshoots a -1.5 dBFS sample ceiling by about 0.7 dB in true peak on it (measured,
+    identical with no limiter at all), so the peak bound allows for the codec, not the limiter.
+    """
+    seconds = 130 * 1024 / 44100
+    output = tmp_path / "out.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=red:s=320x240:r=30:d={seconds}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anoisesrc=color=pink:amplitude=0.5:seed=7:d={seconds}",
+            "-pix_fmt",
+            "yuv420p",
+            "-ar",
+            "44100",
+            "-shortest",
+            str(output),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    _apply_master_audio_pass(output, REELS, RenderOptions(loudness="social", limiter=True))
+    integrated, true_peak = _loudness_and_true_peak(ffmpeg_bin, output)
+    assert integrated == pytest.approx(LOUDNESS_PRESETS["social"], abs=0.3)
+    aac_true_peak_overshoot_db = 1.0
+    assert true_peak <= -1.5 + aac_true_peak_overshoot_db
 
 
 def test_master_audio_pass_never_writes_through_a_planted_link(

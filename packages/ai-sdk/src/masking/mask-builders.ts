@@ -237,13 +237,29 @@ function fittedGeometry(
 /**
  * The id the Inspector gives a clip's grade (`setColorGradePatch` in the web editor).
  *
- * The preview and the export both render only the FIRST `color_grade` on a clip, and the
- * Inspector reads that one and writes back under this id. A masked grade added under any
- * other id would be the one rendered while the Inspector's edits landed on a second, ignored
- * effect — so the AI's grade takes the Inspector's id and stays editable by hand.
+ * The preview and the export draw EVERY `color_grade` on a clip, in the clip's order
+ * (`frame-plan.ts` `effectsJson`, `frame_plan.picture_effects`), and each grade is limited by
+ * the masks that target its own id. The Inspector's colour section shows the clip's FIRST
+ * grade and writes back under this id, so a masked grade on an ungraded clip takes it and
+ * stays editable by hand.
  */
 export function inspectorGradeId(clipId: string): string {
   return `${clipId}__grade`;
+}
+
+/**
+ * The id for a mask-limited grade on a clip that already carries a grade: `<clip>__grade_<n>`,
+ * the smallest `n` from 2 that the clip does not use.
+ *
+ * It cannot take `inspectorGradeId`: `apply_color_grade` replaces an effect with the same id,
+ * so the editor's own grade would be overwritten, and the Inspector (which shows the first
+ * grade and writes under its id) would later overwrite the masked one.
+ */
+export function stackedGradeId(clip: Clip): string {
+  const taken = new Set(clip.effects.map((effect) => effect.id));
+  let n = 2;
+  while (taken.has(`${inspectorGradeId(clip.id)}_${n}`)) n += 1;
+  return `${inspectorGradeId(clip.id)}_${n}`;
 }
 
 /** Add the clip effect an `effect` mask limits; returns its id. */
@@ -271,14 +287,11 @@ export function addLimitedEffect(
     );
     return blur.id;
   }
-  if (clip.effects.some((effect) => effect.type === resolved.effect.type)) {
-    throw new ToolRefusalError(
-      'This clip already has a grade, and only one grade per clip is rendered, so a second one ' +
-        'limited to a mask would not show. Limit the existing grade instead: tell the editor to ' +
-        'add the mask to that grade in the Inspector.',
-    );
-  }
-  const effectId = inspectorGradeId(clip.id);
+  // Every grade on a clip is drawn, each limited by its own masks, so a masked darken beside
+  // the clip's look stacks on top of it rather than replacing it.
+  const effectId = clip.effects.some((item) => item.type === resolved.effect.type)
+    ? stackedGradeId(clip)
+    : inspectorGradeId(clip.id);
   chain.append(
     [
       {

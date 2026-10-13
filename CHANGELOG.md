@@ -8,6 +8,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **The assistant chooses type, motion and looks for the piece instead of by habit.** Every
+  bundled font now says what it is like and what it suits (and which fonts pair with it), and
+  every text style says what it is for, so when the assistant browses the text styles it can
+  match a sports promo, a wedding or a quiet documentary to a face that fits rather than setting
+  every title in the same one. Its guidance now asks it to read the tone of the brief and the
+  footage, choose type, motion, grade and transitions that fit, and say what it chose and why.
+  An open brief is treated as room to make bold choices, and a brief that asks for transitions or
+  effects gets them. (ADR 0202)
+- **Music can duck under several tracks at once.** A bed can now dip whenever any of several
+  tracks plays: the voice-over and every sound-effects lane, for example. In the Audio inspector,
+  **Duck under** has a checkbox for each track. Where two of those tracks play at the same time,
+  the music dips once and is not pushed down twice as far. Asking the assistant to "duck the music
+  under the effects" now works when the effects are spread over several tracks; before, it
+  refused. Older projects open with the same ducking they had. The project format moves to
+  version 26, so an older FramePilot will ask to be updated before it opens a newer project.
+  (ADR 0021)
 - **Import no longer copies your footage.** Like Premiere and Resolve, the bin now links each
   file where it already is, so a drop of large camera files no longer waits on copying every one
   of them into the project, and the projects folder no longer holds a second copy of your media.
@@ -141,6 +157,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **The home screen lists every project in your FramePilot Projects folder,** not only the last
   ten you opened. Recently opened projects come first, then the rest by when they last changed,
   10 at a time with a **Load more** button. Projects you copied into the folder show up too.
+- **Dev tooling: the headless agent-run harness can use the installed Capability Packs.**
+  `agent-run.ts --packs-from <store>` APFS-clones the app's pack store into the run's own
+  state, so masking, background removal (the Fast engine), subject detection and the local
+  visual packs answer as they do in the desktop app, without touching the running app's store.
+  Without the flag the run still sees an empty store.
 
 ### Changed
 
@@ -175,6 +196,75 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant is told what it got wrong when a text shadow is refused.** A text restyle
+  with a mis-shaped shadow was turned down with a bare "Invalid input", whatever the mistake
+  (an extra or missing setting, an offset out of range, a word like "soft", or the shadow
+  written as text instead of settings), so one run retried the same restyle sixteen times
+  before it stumbled on a shape that worked. The refusal now spells out the shadow it takes
+  (colour, blur 0–3 em, offsets within half an em, or "none") and points at the part that
+  was wrong. Any other either/or setting a tool refuses now says what arrived as well.
+- **The assistant can darken, brighten or desaturate part of a shot that already has a look.**
+  Asking for, say, a darkened bottom edge on a graded clip used to be refused ("only one grade
+  per clip is rendered"), which stopped being true once every grade on a clip was drawn. The
+  masked grade is now added beside the existing one under its own id and shows in both the
+  preview and the export; the preview also now applies each mask to the right grade when a clip
+  has more than one. A colour match on such a clip no longer cancels the masked grade across the
+  whole picture.
+- **Headless agent runs keep a project's background removals.** The agent-run harness now clones
+  the matte artifacts a project's masks reference (`mattes/<key>/`, its monitor tier and the host's
+  record) into the run's scratch root, so a follow-up run no longer hits `matte_missing` and pays
+  for the cut-out again.
+- **Matching colour on a shot that already has a grade no longer stacks a second full correction
+  on it.** When the assistant matched shots using the footage's import-time measurements, it wrote
+  the whole correction beside any grade the shot already had, and both were drawn: on a sports
+  spot that turned a 3.5-second stretch and the final shot pure black in the export. The new
+  correction now allows for the grades already on the shot, so together they land where the match
+  asked, and those earlier grades are kept rather than removed.
+- **An export with a loudness preset no longer fails its own length check or changes the audio
+  sample rate.** The loudness pass works at a very high internal sample rate and left a small
+  timing gap behind, so the finished file came back a tenth of a second longer than the timeline,
+  at 96 kHz, and the export threw it away. The pass now restores the export's own sample rate and
+  timing before the limiter, so a 37.5 s timeline exports at 37.5 s.
+- **A mastered export keeps its preset's audio quality, and the limiter ceiling holds in the
+  file.** Any export with a loudness preset, limiter, EQ, compression or de-noise re-encodes its
+  audio in a second pass, and that pass dropped the preset's audio bitrate: a 1080p export (256
+  kbps) shipped 128 kbps audio, and at that rate the encoder let peaks through 1.1 dB above the
+  limiter's ceiling. The pass now encodes at the preset's bitrate, and the ceiling is met in the
+  delivered file.
+- **The limiter no longer pushes a loudness preset louder than it asked for.** Turning on the
+  limiter alongside a loudness preset raised the finished audio back up (a -14 LUFS export
+  measured -13.6) and ate the headroom the preset leaves below full scale. The limiter now only
+  catches peaks, at the preset's own peak ceiling, and no longer delays the sound against the
+  picture by 5 ms.
+- **The assistant is told which clip or track it named wrongly.** When the assistant compressed,
+  graded or animated clips by name and one of them did not exist, it heard only that "one or
+  more" were missing, could not tell which, and gave up on the edit. It now hears the exact names
+  that are wrong, so it can correct them and carry on.
+- **A second effect of the same kind, starting at the same moment, applies.** Asking the
+  assistant for an effect that was already on the timeline from the same start time, for example a
+  shorter Edge Fall from 0s over an existing one, was refused with an internal "id already exists"
+  error the assistant could not fix. The new effect now gets its own id and lands next to the
+  first.
+- **Every colour grade on a clip now shows.** A clip graded more than once (by the assistant
+  correcting its own grade, or by the Inspector after the assistant) showed only the first grade
+  in the preview and the export, and dropped the rest without a word. All of them now apply, in
+  order. Clips that already carry more than one grade will look the way they were graded.
+- **A title card on black exports.** Ending on white type over black, such as a "JUST DO IT."
+  card, stopped the export with "The export ends on black", because the type covers only about
+  1% of the frame. A stretch the timeline leaves without footage now counts as the edit.
+- **A clip TwelveLabs could not index says why.** Instead of "TwelveLabs failed to index this
+  asset", the reason TwelveLabs gives is shown, for example "We couldn't access the uploaded
+  file. Please try re-uploading."
+- **Music bounced from Logic Pro exports.** A WAV that carries one chapter marker, which every
+  Logic Pro bounce does, stopped the export with "The video encoder failed", and the assistant
+  could not review the edit either. Such files now open like any other.
+- **Title colours look the same in the export as you asked for.** A see-through box or shadow
+  the assistant wrote as `rgba(…)` was drawn as a solid white box, with the words lost inside
+  it. The assistant now sets every title colour in the form the export draws.
+- **One clip that fails to upload no longer stops indexing the rest.** On a TwelveLabs project,
+  a single upload that timed out ended indexing for every clip after it, and the next attempt
+  uploaded the same file again. The other clips now carry on, the failed one is retried, and an
+  upload TwelveLabs already holds is not sent twice.
 - **The assistant now knows what each shot shows on a TwelveLabs project.** With a TwelveLabs
   key set, footage was never described shot by shot: every shot carried only the chapter summary
   it fell inside, the describer chosen in Settings never ran, and Settings still reported the

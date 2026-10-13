@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 // the logic they wire lives in the covered modules.
 export default defineConfig({
   test: {
-    include: ['electron/**/*.test.ts'],
+    include: ['electron/**/*.test.ts', 'scripts/**/*.test.ts'],
     environment: 'node',
     coverage: {
       provider: 'v8',

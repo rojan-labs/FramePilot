@@ -307,7 +307,9 @@ export function buildAddMusicOps(
             gainDb: 0,
             fadeInSeconds: 0,
             fadeOutSeconds: 0,
-            duckUnderTrackId: sidechain,
+            // `add_music` names one track; the op stores a list (schema v26), and a bed
+            // that must clear several lanes is ducked afterwards with `duck_roles`.
+            duckUnderTrackIds: [sidechain],
             duckAmountDb: DEFAULT_DUCK_DB,
           },
         ]

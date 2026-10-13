@@ -193,6 +193,74 @@ def test_poll_persists_advanced_asset_workflow_token(tmp_path: Path) -> None:
         assert mapping.task_id == "indexed-asset-v1:idx:remote"
 
 
+class _AttachThenTimeoutTL(_FakeTL):
+    """The attach advances the token, then the next poll's read times out."""
+
+    def get_task(self, task_id: str) -> TaskStatus:
+        self.polls += 1
+        if self.polls == 1:
+            return TaskStatus("indexed-asset-v1:idx:remote", "indexing", None)
+        raise TwelveLabsError("TwelveLabs request failed: The read operation timed out")
+
+
+def test_attached_token_survives_a_failed_poll(tmp_path: Path) -> None:
+    """A poll that fails after the attach must leave the indexed-asset token stored.
+
+    Kept only at the loop's exits, the token was lost with the exception, so a later job
+    resumed from the upload token and attached the same upload to the index again.
+    """
+    _seed_asset(tmp_path)
+    fake = _AttachThenTimeoutTL()
+    with open_brain(tmp_path, "p1") as store:
+        with pytest.raises(TwelveLabsError):
+            poll_index_asset(
+                fake,
+                store,
+                "idx",
+                "vid",
+                "vid.mp4",
+                upload=lambda: "asset-v1:idx:upload",
+                content_hash="sha-vid",
+                sleep=lambda _s: None,
+                now=lambda: 0.0,
+            )
+        mapping = read_video_mapping(store, "vid")
+        assert mapping is not None
+        assert mapping.task_id == "indexed-asset-v1:idx:remote"
+        assert mapping.status == "indexing"
+
+
+def test_a_failed_task_says_twelvelabs_reason(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+
+    class _FailedWithReason(_FakeTL):
+        def get_task(self, task_id: str) -> TaskStatus:
+            return TaskStatus(
+                task_id,
+                "failed",
+                None,
+                failure_reason="We couldn't access the uploaded file. Please try re-uploading.",
+            )
+
+    with open_brain(tmp_path, "p1") as store:
+        outcome = poll_index_asset(
+            _FailedWithReason(),
+            store,
+            "idx",
+            "vid",
+            "vid.mp4",
+            upload=lambda: "task-1",
+            content_hash="sha-vid",
+            sleep=lambda _s: None,
+            now=lambda: 0.0,
+        )
+    assert not outcome.ok
+    assert outcome.reason == (
+        "TwelveLabs failed to index this asset: "
+        "We couldn't access the uploaded file. Please try re-uploading."
+    )
+
+
 def test_poll_failed_task_advances_but_not_ok(tmp_path: Path) -> None:
     _seed_asset(tmp_path)
     fake = _FakeTL(fail=True)

@@ -12,6 +12,7 @@ The color pass on a cut that is already settled: correcting exposure and balance
 
 - Correct, then grade: exposure and contrast, white balance, saturation, match the scene to one hero shot, then the look. A look sits on balanced footage, because on a dark or tinted shot it exaggerates the fault and no two shots take it alike.
 - One hero shot per scene (one place, one light): the best exposed, with a face where there is one. The rest is matched to it, because a viewer notices a jump between shots before one shot looking its best. A new place or light is a new group.
+- **Choose the look from the picture and the brief.** Ask what the viewer should feel, then read it from the brief (a brand, a mood, an era) and from the footage (its light, the colours already in it, the subject). Warm and soft for nostalgia, food and family; cool and contrasty for tech, night or tension; punchy and saturated for sport and social; flatter and muted for documentary or a film look; clean for product and interviews. When `apply_look`'s directions do not reach the register, browse the catalog looks (`discover_effects` for film, faded, teal and orange, vintage). `cinematic` is one of these choices, not the default, and an open brief is room to commit to a look and say why.
 - A look reads best short of full strength and identical across a scene: `subtle` for a scene carried by faces, `medium` otherwise, `strong` only for a look the request calls bold.
 - Protect skin: a face stays a natural hue, not orange, green or grey, so white-balance and saturation moves stay small on faces.
 - Keep detail at both ends: more contrast, `punchier` and `darker` are what crush shadows and clip highlights by accident.
@@ -30,14 +31,14 @@ The color pass on a cut that is already settled: correcting exposure and balance
 - `apply_look { clipIds or trackId, look, amount }`. `look`: `warmer`, `cooler`, `punchier`, `flatter`, `brighter`, `darker`, `cinematic` (slightly cool, blacks lifted, less saturation, a little more contrast), `clean` (removes most of a cast). `amount`: `subtle`, `medium` (default), `strong`, about 0.5, 1 and 1.75 steps. A step is fixed in measured units (a third of a stop for `brighter`), so dark and bright shots move by the same amount.
 - Given a `measure_color` reading with skin in it, a match or look scales back its white-balance move to hold skin hue. The result says so, and says when an axis ran out of range (a partial match).
 
-**One grade per clip.** A clip draws one grade, then one LUT, then one blur (`get_clip` shows them). The solved tools and `professional_color` all write that one grade, and a solve is a move from the picture as measured, so a second solved call on a clip replaces the first instead of adding to it. Give each clip one:
+**One grade per clip.** A clip draws every grade in order, then one LUT, then one blur (`get_clip` shows them). The solved tools and `professional_color` all write that one grade, and a solve is a move from the picture as measured, so a second solved call on a clip replaces the first instead of adding to it. Give each clip one:
 
 - Correction and a look: bring the hero to the look with one `apply_look` (or leave it), measure the scene again, `match_color` the rest to it. The match carries exposure, balance and look in one grade; a requested "normalize, match, look" is delivered this way.
 - Shots that already match: one `apply_look` on the group.
 - Brightness only: `normalize_exposure`.
 - A look over clips that already carry a match: a catalog look (`discover_effects` for "film", "cinematic", "faded") laid over the scene with `apply_effect` at `intensity` 0.4–0.8. It sits over every clip under it and leaves their grades alone.
 
-**Numbers the editor names.** `apply_color_grade { clipId, type, params }`. `color_grade` (default) takes signed offsets, 0 = no change: `exposure` −5..5 (stops), `contrast` −1..1, `saturation` −1..3 (−1 is black and white), `temperature` −1..1 (positive warmer), `tint` −1..1 (positive greener), `shadows` and `highlights` −1..1 (positive lifts). Omitted parameters are 0, a second call replaces the first, and most corrections sit within ±0.3. It writes its own grade and only the first grade on a clip is drawn, so on a clip with a solved grade use `professional_color { intent: "correct", clipIds, adjustments }`, which sets those axes on the solved grade and keeps the rest. `type: "lut"` takes `params.path` (a `.cube` file inside the project) and replaces a `color_grade` from this tool. `type: "blur"` softens the whole clip (`params.amount` 0..0.25; see `vertical-reframe`).
+**Numbers the editor names.** `apply_color_grade { clipId, type, params }`. `color_grade` (default) takes signed offsets, 0 = no change: `exposure` −5..5 (stops), `contrast` −1..1, `saturation` −1..3 (−1 is black and white), `temperature` −1..1 (positive warmer), `tint` −1..1 (positive greener), `shadows` and `highlights` −1..1 (positive lifts). Omitted parameters are 0, a second call replaces the first, and most corrections sit within ±0.3. It writes its own grade, and every grade on a clip is drawn in order, so on a clip with a solved grade it stacks a second correction; use `professional_color { intent: "correct", clipIds, adjustments }` instead, which sets those axes on the solved grade and keeps the rest. `type: "lut"` takes `params.path` (a `.cube` file inside the project) and replaces a `color_grade` from this tool. `type: "blur"` softens the whole clip (`params.amount` 0..0.25; see `vertical-reframe`).
 
 `professional_color { intent: "match_reference", clipIds: [one], targetEvidenceId, referenceEvidenceId }` matches one shot from two `measure_color` handles; `preserveSkin: true` holds faces, `groupShots: true` grades every clip cut from the same source file ("match all of camera B"). It refuses an outdated or covered reading.
 
@@ -54,6 +55,7 @@ The color pass on a cut that is already settled: correcting exposure and balance
 ## Avoid
 
 - A look on uncorrected footage, or at full strength.
+- The same look on every piece whatever its mood.
 - Different looks or strengths inside one scene.
 - Matching shots from different light or places to each other.
 - Typed numbers where a solved tool can run.

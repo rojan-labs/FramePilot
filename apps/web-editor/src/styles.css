@@ -7311,6 +7311,19 @@ section.timeline .timeline-tool:focus-visible {
   flex: none;
 }
 
+/* The duck's trigger tracks: one checkbox per candidate, since a bed can follow several. */
+.inspector-duck-triggers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0.3rem 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
 /*
  * A short factual line inside a section — the speed panel's before/after duration,
  * the ramp readout (revamp Phase 10c). Secondary weight because it REPORTS rather

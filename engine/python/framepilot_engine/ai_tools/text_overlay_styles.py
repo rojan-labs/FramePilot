@@ -19,6 +19,7 @@ from typing import Any
 
 __all__ = [
     "bundled_font_families",
+    "font_listing_groups",
     "text_overlay_style_categories",
     "text_overlay_style_ids",
     "text_overlay_style_params",
@@ -99,6 +100,12 @@ def _font_manifest() -> dict[str, dict[str, Any]]:
 def bundled_font_families() -> tuple[str, ...]:
     """The families the renderer bundles (the TS ``bundledFontFamily`` enum)."""
     return tuple(_font_manifest())
+
+
+def font_listing_groups() -> tuple[str, ...]:
+    """``all`` and every font category in catalog order (the TS discovery tool's ``fonts`` enum)."""
+    categories = dict.fromkeys(str(entry["category"]) for entry in _font_manifest().values())
+    return ("all", *categories)
 
 
 def weight_the_family_has(family: object, weight: object) -> object:

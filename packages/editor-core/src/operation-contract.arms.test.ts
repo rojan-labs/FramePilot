@@ -399,22 +399,37 @@ describe('layer, transition, audio, and tracker arms', () => {
     // validator's richer pass reports it instead of the contract guessing.
     ok({ type: 'adjust_audio', clipId: 'ghost', gainDb: 0, fadeInSeconds: 99 });
     rejects(
-      { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackId: 'ghost' },
-      /references missing track/i,
+      { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackIds: ['voice', 'ghost'] },
+      /references missing track "ghost"/i,
     );
     rejects(
       { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckAmountDb: -12 },
-      /requires duckUnderTrackId/i,
+      /requires duckUnderTrackIds/i,
     );
     rejects(
-      { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackId: 'video-1' },
+      {
+        type: 'adjust_audio',
+        clipId: 'clip-1',
+        gainDb: 0,
+        duckUnderTrackIds: ['voice', 'video-1'],
+      },
       /own track/i,
     );
     rejects(
-      { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackId: 'fx-track' },
+      { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackIds: ['fx-track'] },
       /audio-capable/i,
     );
-    ok({ type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackId: 'voice' });
+    rejects(
+      { type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackIds: [] },
+      /at least one track/i,
+    );
+    ok({ type: 'adjust_audio', clipId: 'clip-1', gainDb: 0, duckUnderTrackIds: ['voice'] });
+    ok({
+      type: 'adjust_audio',
+      clipId: 'clip-1',
+      gainDb: 0,
+      duckUnderTrackIds: ['voice', 'voice'],
+    });
   });
 
   it('validates the EQ, compressor, and automation lane of an audio chain', () => {

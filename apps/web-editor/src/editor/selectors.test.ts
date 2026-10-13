@@ -294,7 +294,7 @@ describe('audibleAudioClipsAt', () => {
       {
         id: 'g',
         type: 'audio_gain',
-        params: { gainDb, duckUnderTrackId: 'dialogue', duckAmountDb: -12 },
+        params: { gainDb, duckUnderTrackIds: ['dialogue'], duckAmountDb: -12 },
         keyframes: [],
       },
     ];
@@ -1885,7 +1885,7 @@ describe('audio settings', () => {
     const a = audioSettings(sampleClip);
     expect(a.gainDb).toBe(0);
     expect(a.muted).toBe(false);
-    expect(a.duckUnderTrackId).toBeNull();
+    expect(a.duckUnderTrackIds).toEqual([]);
   });
 
   it('reads stored gain/fade/mute/normalize/duck', () => {
@@ -1895,14 +1895,14 @@ describe('audio settings', () => {
         fadeInSeconds: 1,
         muted: true,
         normalize: true,
-        duckUnderTrackId: 'v1',
+        duckUnderTrackIds: ['v1', 'sfx'],
       }),
     );
     expect(a.gainDb).toBe(-6);
     expect(a.fadeInSeconds).toBe(1);
     expect(a.muted).toBe(true);
     expect(a.normalize).toBe(true);
-    expect(a.duckUnderTrackId).toBe('v1');
+    expect(a.duckUnderTrackIds).toEqual(['v1', 'sfx']);
   });
 
   it('lists other audio/video tracks as duck sidechain options', () => {

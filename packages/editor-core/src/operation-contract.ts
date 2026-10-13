@@ -12,6 +12,7 @@ import {
   clipKeyframeContractIssue,
   colorGradeContractIssues,
   duckAmountContractIssue,
+  duckTriggerContractIssue,
 } from './edit-value-contracts.js';
 import type { MaskOwnerRef } from './mask-operations.js';
 import type { Operation } from './operations.js';
@@ -318,25 +319,17 @@ export function assertOperationContract(timeline: Timeline, op: Operation): void
       if (op.duckAmountDb !== undefined) {
         const duckIssue = duckAmountContractIssue(op.duckAmountDb);
         if (duckIssue) throw new OperationContractError(duckIssue.message);
-        if (op.duckUnderTrackId === undefined) {
-          throw new OperationContractError('duckAmountDb requires duckUnderTrackId.');
+        if (op.duckUnderTrackIds === undefined) {
+          throw new OperationContractError('duckAmountDb requires duckUnderTrackIds.');
         }
       }
-      if (op.duckUnderTrackId !== undefined) {
-        const sidechain = findTrack(timeline, op.duckUnderTrackId);
-        if (sidechain === undefined) {
-          throw new OperationContractError(
-            `duckUnderTrackId references missing track "${op.duckUnderTrackId}".`,
-          );
-        }
-        if (found?.track.id === sidechain.id) {
-          throw new OperationContractError('Audio cannot duck under its own track.');
-        }
-        if (sidechain.type === 'caption' || sidechain.type === 'effect') {
-          throw new OperationContractError(
-            'duckUnderTrackId must reference an audio-capable track.',
-          );
-        }
+      if (op.duckUnderTrackIds !== undefined) {
+        const triggerIssue = duckTriggerContractIssue(
+          timeline,
+          op.duckUnderTrackIds,
+          found?.track.id,
+        );
+        if (triggerIssue !== null) throw new OperationContractError(triggerIssue);
       }
       // An empty band list is the documented "clear the EQ" instruction, so it
       // skips the curve contract (which requires a band) rather than failing it —

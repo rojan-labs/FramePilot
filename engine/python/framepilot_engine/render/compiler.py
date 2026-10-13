@@ -467,6 +467,9 @@ def expected_render(project: Project, preset: ExportPreset) -> ExpectedRender:
         # Sound that stops before the picture is the edit, not a defect; only a timeline
         # whose sound reaches the end is held to "no silent tail".
         expect_audio_to_end=audio_end >= duration - _AUDIO_END_SLACK_SECONDS,
+        # Picture that stops before the timeline does (an end card on black) is the edit too:
+        # the export may end that dark, and no darker for longer.
+        authored_dark_tail_seconds=max(0.0, duration - _picture_content_end(project, asset_kinds)),
         **_element_expectations(project, (preset.width, preset.height)),
     )
 
@@ -519,6 +522,44 @@ def _element_expectations(project: Project, target: tuple[int, int]) -> dict[str
 _AUDIO_END_SLACK_SECONDS = 0.1
 
 
+def _picture_content_end(project: Project, asset_kinds: Mapping[str, str | None]) -> float:
+    """The latest timeline second with visible footage or an image on a shown track (0 when none).
+
+    Text and shapes are drawn over whatever is under them, which past this point is black.
+    A clip faded out by its opacity keyframes stops counting where it reaches 0
+    (:func:`_visible_end`).
+    """
+    return max(
+        (
+            _visible_end(clip)
+            for track in project.timeline.tracks
+            if not track.hidden
+            for clip in track.clips
+            if clip_kind(clip, asset_kinds) in _PICTURE_KINDS
+        ),
+        default=0.0,
+    )
+
+
+def _visible_end(clip: Clip) -> float:
+    """The timeline second after which ``clip`` draws nothing, by its opacity keyframes.
+
+    Opacity is keyframed only, and holds its last keyframe's value to the clip's end
+    (``effects.keyframes.evaluate_keyframes``). A clip whose last opacity keyframes are 0 is
+    therefore invisible from the first of that final run of zeros: a fade to black the editor
+    keyframed, which the export must not read as picture lost (the Nike spot faded its last
+    shot out at 34.25 s under "JUST DO IT." and the clip ran on, invisible, to 37.5 s).
+    """
+    points = sorted((k for k in clip.keyframes if k.property == OPACITY), key=lambda k: k.time)
+    if not points or points[-1].value > 0.0:
+        return clip.end
+    first_zero = len(points)
+    while first_zero > 0 and points[first_zero - 1].value <= 0.0:
+        first_zero -= 1
+    local = 0.0 if first_zero == 0 else max(0.0, points[first_zero].time)
+    return min(clip.end, clip.start + local)
+
+
 def _audio_content_end(project: Project) -> float:
     """The latest timeline second at which some unmuted clip carries sound (0 when none)."""
     assets = {asset.id: asset for asset in project.assets}
@@ -530,8 +571,13 @@ def _audio_content_end(project: Project) -> float:
             asset = assets.get(clip.asset_id)
             if asset is None:
                 continue
+            # A video's own track counts only when its probed peaks rise above zero. Stock
+            # footage ships with a digitally silent audio track (the Nike set's Pexels clips
+            # measure -91 dB, every peak 0): counting its presence as sound held a cut that
+            # ends on such a clip, after the music, to "no silent tail" and failed it.
             has_sound = asset.kind == "audio" or (
-                asset.kind == "video" and bool(asset.media and asset.media.peaks)
+                asset.kind == "video"
+                and bool(asset.media and asset.media.peaks and max(asset.media.peaks) > 0.0)
             )
             if has_sound:
                 end = max(end, clip.end)
@@ -1942,13 +1988,30 @@ def _audio_gain_factor(clip: Clip) -> float:
     return db_to_gain(float(params.get("gainDb", 0.0)))
 
 
-def _duck_intervals(
-    timeline: Timeline, track_id: str, clip_start: float
-) -> list[tuple[float, float]]:
-    track = next((t for t in timeline.tracks if t.id == track_id), None)
-    if track is None:
+def _duck_track_ids(params: Mapping[str, Any]) -> list[str]:
+    """The trigger tracks an ``audio_gain`` duck follows (schema v26 list; junk ignored)."""
+    raw = params.get("duckUnderTrackIds")
+    if not isinstance(raw, list):
         return []
-    return [(c.start - clip_start, c.end - clip_start) for c in track.clips]
+    return [track_id for track_id in raw if isinstance(track_id, str) and track_id]
+
+
+def _duck_intervals(
+    timeline: Timeline, track_ids: Sequence[str], clip_start: float
+) -> list[tuple[float, float]]:
+    """Clip-local spans where ANY trigger track has a clip.
+
+    The spans of every track are simply concatenated: ``duck_gain_at`` takes the minimum over
+    spans, so where two triggers overlap the bed dips once to the duck depth, never twice. A
+    track id that no longer exists contributes nothing, as before.
+    """
+    wanted = set(track_ids)
+    return [
+        (c.start - clip_start, c.end - clip_start)
+        for track in timeline.tracks
+        if track.id in wanted
+        for c in track.clips
+    ]
 
 
 def _eq_bands(params: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -2065,8 +2128,8 @@ def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
     fade_curve = str(params.get("fadeCurve", "linear") or "linear")
     fade_in = float(params.get("fadeInSeconds", 0.0) or 0.0)
     fade_out = float(params.get("fadeOutSeconds", 0.0) or 0.0)
-    duck_track = params.get("duckUnderTrackId")
-    duck_intervals = _duck_intervals(timeline, str(duck_track), clip.start) if duck_track else []
+    duck_tracks = _duck_track_ids(params)
+    duck_intervals = _duck_intervals(timeline, duck_tracks, clip.start) if duck_tracks else []
     duck_amount = float(params.get("duckAmountDb", -12.0))
 
     time_varying = fade_in > 0.0 or fade_out > 0.0 or bool(duck_intervals) or lane is not None

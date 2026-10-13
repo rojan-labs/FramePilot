@@ -27,6 +27,26 @@ describe('CAPTION_FONT_CATALOG', () => {
     expect(categories).toEqual(new Set(['sans', 'display', 'serif', 'mono', 'handwritten']));
   });
 
+  it('describes every family, and pairs it only with other bundled families', () => {
+    // The AI chooses a face by these words (ADR 0202): a family without them is one it can
+    // only pick by name, which is how every title came out in the same face.
+    const families = new Set(CAPTION_FONT_CATALOG.map((font) => font.family));
+    for (const font of CAPTION_FONT_CATALOG) {
+      expect(font.character.trim().length, font.family).toBeGreaterThan(40);
+      expect(font.character.length, font.family).toBeLessThanOrEqual(160);
+      expect(font.pairsWith.length, font.family).toBeGreaterThanOrEqual(1);
+      expect(font.pairsWith.length, font.family).toBeLessThanOrEqual(2);
+      for (const partner of font.pairsWith) {
+        expect(families.has(partner), `${font.family} pairs with ${partner}`).toBe(true);
+        expect(partner, font.family).not.toBe(font.family);
+      }
+    }
+    // Distinct words per face, not one sentence pasted across a category.
+    expect(new Set(CAPTION_FONT_CATALOG.map((font) => font.character)).size).toBe(
+      CAPTION_FONT_CATALOG.length,
+    );
+  });
+
   it('keeps the default and lookup on the canonical catalog', () => {
     expect(getCaptionFont(DEFAULT_CAPTION_FONT_FAMILY)?.family).toBe(DEFAULT_CAPTION_FONT_FAMILY);
     expect(getCaptionFont('not bundled')).toBeUndefined();

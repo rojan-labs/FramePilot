@@ -179,7 +179,7 @@ test.describe('channel strip: monitor worklet vs export filtergraph', () => {
               fadeInSeconds: 0.5,
               fadeOutSeconds: 1,
               fadeCurve: 'equal-power',
-              duckUnderTrackId: 'vo',
+              duckUnderTrackIds: ['vo'],
               duckAmountDb: -12,
             },
           },

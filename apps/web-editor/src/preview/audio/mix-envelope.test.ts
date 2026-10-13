@@ -90,8 +90,9 @@ describe('sampleClipMix', () => {
 });
 
 describe('the duck lookup', () => {
-  it('equals the engine’s minimum over every span, on a busy overlapping sidechain', () => {
-    // A deterministic scatter of 400 dialogue clips, some overlapping, some nested.
+  it('equals the engine’s minimum over every span, on busy overlapping sidechains', () => {
+    // A deterministic scatter of 400 trigger clips, some overlapping, some nested, dealt across
+    // TWO trigger tracks (schema v26): the duck follows the union of both, never ducking twice.
     let seed = 7;
     const random = (): number => {
       seed = (seed * 16807) % 2147483647;
@@ -102,7 +103,7 @@ describe('the duck lookup', () => {
       return {
         id: `vo-${index}`,
         assetId: 'tone',
-        trackId: 'speech',
+        trackId: index % 2 === 0 ? 'speech' : 'sfx',
         start,
         end: start + 0.05 + random() * (index % 17 === 0 ? 40 : 3),
         sourceStart: 0,
@@ -124,14 +125,15 @@ describe('the duck lookup', () => {
         {
           id: 'mix',
           type: 'audio_gain',
-          params: { duckUnderTrackId: 'speech', duckAmountDb: -15 },
+          params: { duckUnderTrackIds: ['speech', 'sfx', 'gone'], duckAmountDb: -15 },
           keyframes: [],
         },
       ],
     };
     const tracks = [
       { id: 'music', type: 'audio', clips: [bed] },
-      { id: 'speech', type: 'audio', clips: dialogue },
+      { id: 'speech', type: 'audio', clips: dialogue.filter((c) => c.trackId === 'speech') },
+      { id: 'sfx', type: 'audio', clips: dialogue.filter((c) => c.trackId === 'sfx') },
     ] as unknown as Timeline['tracks'];
     const mix = clipMix(tracks[0]!.clips[0]!, tracks);
     const reduced = 10 ** (-15 / 20);

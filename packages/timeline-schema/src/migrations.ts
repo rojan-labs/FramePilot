@@ -327,7 +327,79 @@ export const MIGRATIONS: readonly Migration[] = [
       'opening it with every shape missing and dropping them on save.',
     migrate: (raw) => raw,
   },
+  {
+    from: 25,
+    to: 26,
+    describe:
+      'A clip can duck under several trigger tracks (ADR 0021 amendment): the `audio_gain` ' +
+      'effect stores `duckUnderTrackIds` (a list) instead of `duckUnderTrackId`, and the ' +
+      '`adjust_audio` operation carries the same list. Every v25 single trigger becomes a ' +
+      'one-item list, in the timeline and in the persisted undo history (whose snapshots and ' +
+      'operations would otherwise restore the old key on undo), so the project ducks exactly ' +
+      'as before. An empty v25 trigger, which ducked nothing, is dropped.',
+    migrate: migrateDuckTriggersToList,
+  },
 ];
+
+/** The v25 single-trigger key and its v26 list replacement. */
+const LEGACY_DUCK_KEY = 'duckUnderTrackId';
+const DUCK_LIST_KEY = 'duckUnderTrackIds';
+
+/** `{...duckUnderTrackId: "x"}` → `{...duckUnderTrackIds: ["x"]}`; an empty id is dropped. */
+function liftDuckTrigger(record: Record<string, unknown>): Record<string, unknown> {
+  const { [LEGACY_DUCK_KEY]: legacy, ...rest } = record;
+  if (typeof legacy !== 'string' || legacy.trim() === '') return rest;
+  return { ...rest, [DUCK_LIST_KEY]: [legacy] };
+}
+
+/**
+ * Rewrite one raw JSON value, returning the SAME reference when nothing under it changed, so
+ * a large project (peaks, transcripts) is walked but not copied.
+ *
+ * Only two shapes carry the trigger: an `audio_gain` effect's `params`, and an `adjust_audio`
+ * operation (in the undo history). Both are matched by `type`, so a same-named key anywhere
+ * else is left alone. Defensive about shape throughout: the raw file is unvalidated here.
+ */
+function rewriteDuckTriggers(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const rewritten = rewriteDuckTriggers(item);
+      if (rewritten !== item) changed = true;
+      return rewritten;
+    });
+    return changed ? next : value;
+  }
+  if (typeof value !== 'object' || value === null) return value;
+  const record = value as Record<string, unknown>;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(record)) {
+    const rewritten = rewriteDuckTriggers(child);
+    if (rewritten !== child) changed = true;
+    next[key] = rewritten;
+  }
+  let result = changed ? next : record;
+  if (result.type === 'adjust_audio' && LEGACY_DUCK_KEY in result) {
+    result = liftDuckTrigger(result);
+  }
+  const params = result.params;
+  if (
+    result.type === 'audio_gain' &&
+    typeof params === 'object' &&
+    params !== null &&
+    !Array.isArray(params) &&
+    LEGACY_DUCK_KEY in params
+  ) {
+    result = { ...result, params: liftDuckTrigger(params as Record<string, unknown>) };
+  }
+  return result;
+}
+
+/** v25 → v26: every single duck trigger, live or in the undo history, becomes a list. */
+function migrateDuckTriggersToList(raw: RawProject): RawProject {
+  return rewriteDuckTriggers(raw) as RawProject;
+}
 
 /**
  * v9 preset id → v10 catalog template id (see

@@ -30,6 +30,8 @@ from pydantic import BaseModel, Field
 
 from framepilot_engine.audio.filters import apply_master_audio, build_master_filter
 from framepilot_engine.media.assets import index_assets
+from framepilot_engine.media.ffmpeg import FFmpegError
+from framepilot_engine.media.probe import inspect_media
 from framepilot_engine.render.compiler import compile_timeline, expected_render, timeline_duration
 from framepilot_engine.render.encoders import choose_encoder
 from framepilot_engine.render.export_settings import ExportSettings, SourceFacts
@@ -424,6 +426,23 @@ def _encode(
         close_clip_tree(composite)
 
 
+def _audio_sample_rate(path: Path) -> int | None:
+    """The first audio stream's sample rate, or ``None`` when ffprobe cannot say.
+
+    The loudness pass restores this rate after ``loudnorm`` (which emits 192 kHz). An
+    unknown rate is never guessed: the filter then only repairs timestamps.
+    """
+    try:
+        info = inspect_media(path)
+    except (FFmpegError, FileNotFoundError) as exc:
+        _log.warning("master pass: could not probe audio sample rate of %s: %s", path, exc)
+        return None
+    for stream in info.streams:
+        if stream.codec_type == "audio" and stream.sample_rate:
+            return stream.sample_rate
+    return None
+
+
 def _apply_master_audio_pass(output: Path, preset: ExportPreset, opts: RenderOptions) -> None:
     """Apply the optional master-bus audio filter to the rendered file in place.
 
@@ -447,13 +466,20 @@ def _apply_master_audio_pass(output: Path, preset: ExportPreset, opts: RenderOpt
         compression=opts.compression,
         loudness=opts.loudness,
         limiter=opts.limiter,
+        sample_rate=_audio_sample_rate(output) if opts.loudness is not None else None,
     )
     if filter_str is None:
         return
     workdir = Path(tempfile.mkdtemp(dir=output.parent, prefix=f".{output.name}.master-"))
     try:
         tmp = workdir / output.name
-        apply_master_audio(output, tmp, filter_str, audio_codec=preset.audio_codec)
+        apply_master_audio(
+            output,
+            tmp,
+            filter_str,
+            audio_codec=preset.audio_codec,
+            audio_bitrate_kbps=preset.audio_bitrate_kbps,
+        )
         tmp.replace(output)
     finally:
         # ffmpeg writes `tmp` progressively, so a failed pass leaves a half-written file

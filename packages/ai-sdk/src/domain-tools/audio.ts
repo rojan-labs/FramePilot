@@ -69,7 +69,7 @@ const KEPT_MIX_FIELDS = [
   'fadeCurve',
   'muted',
   'normalize',
-  'duckUnderTrackId',
+  'duckUnderTrackIds',
   'duckAmountDb',
 ] as const;
 
@@ -213,7 +213,7 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'analyze_silence',
       description:
-        'Find the silent ranges in an asset\'s audio: below noiseFloorDb (default ' +
+        "Find the silent ranges in an asset's audio: below noiseFloorDb (default " +
         '-30 dB) for at least minSilenceSeconds (default 0.5). On audio with no ' +
         'speech, quiet ambience counts, so answer "is there real silence" from the ' +
         'level, not the count. Takes seconds, is free, and is cached per file at ' +
@@ -244,10 +244,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'detect_beats',
       description:
-        'Find the onsets in an asset\'s audio and estimate its BPM (energy-flux ' +
+        "Find the onsets in an asset's audio and estimate its BPM (energy-flux " +
         'onset detection: no bars, downbeats or sections). Takes seconds, is free, ' +
-        'and is cached per file at the default sensitivity. Pass the music asset\'s ' +
-        'id — silent footage has no beats. Onsets come back in the music\'s own ' +
+        "and is cached per file at the default sensitivity. Pass the music asset's " +
+        "id — silent footage has no beats. Onsets come back in the music's own " +
         'source seconds; once the music is on the timeline, map_time converts them. ' +
         'Nothing snaps or refuses a cut for you: when the editor asks for cuts on ' +
         'the beat, place each cut on an onset time as returned. Does not edit the ' +
@@ -260,7 +260,7 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
       name: 'add_music',
       description:
         'Put a track from search_music under the edit. Pass its remoteId; it lands ' +
-        'on its own music track from atSeconds (default the start) for the track\'s ' +
+        "on its own music track from atSeconds (default the start) for the track's " +
         'full length — so a sound effect lands at its moment for its own short ' +
         'length. duckUnderTrackId is the track carrying the sound the music must ' +
         'stay out of the way of: narration usually, but a video track counts when ' +

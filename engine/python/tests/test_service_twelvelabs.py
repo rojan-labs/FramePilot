@@ -37,6 +37,7 @@ from framepilot_engine.brain.twelvelabs import (
     TwelveLabsAuthError,
     TwelveLabsClient,
     TwelveLabsClientResolution,
+    TwelveLabsError,
     TwelveLabsIndexInaccessibleError,
     TwelveLabsMediaRejectedError,
     TwelveLabsPegasusUnavailableError,
@@ -85,6 +86,7 @@ class _FakeTL:
         pegasus_unavailable: bool = False,
         reject: set[str] | None = None,
         inaccessible: bool = False,
+        poll_timeout_once: set[str] | None = None,
     ) -> None:
         self.clips = clips or []
         self.words = words or []
@@ -101,6 +103,8 @@ class _FakeTL:
         self.inaccessible = inaccessible
         self.searches = 0
         self.search_options: Any = None
+        #: File names whose first poll after upload fails with a transport read timeout.
+        self.poll_timeout_once = set(poll_timeout_once or ())
 
     def get_transcription(self, index_id: str, video_id: str) -> list[TLWord]:
         if self.auth_fail:
@@ -152,9 +156,15 @@ class _FakeTL:
             raise TwelveLabsMediaRejectedError(
                 _rejection_reason(media_path.name), code="video_duration_too_long"
             )
+        if media_path.name in self.poll_timeout_once:
+            return f"task-{media_path.name}"
         return "task-1"
 
     def get_task(self, task_id: str) -> TaskStatus:
+        name = task_id.removeprefix("task-")
+        if name in self.poll_timeout_once:
+            self.poll_timeout_once.discard(name)
+            raise TwelveLabsError("TwelveLabs request failed: The read operation timed out")
         return TaskStatus(task_id, "ready", "video-xyz")
 
     def search(
@@ -251,9 +261,9 @@ def _seed_videos(root: Path, names: list[str]) -> None:
             )
 
 
-def _index_job(client: TestClient, *, max_slices: int = 20) -> dict[str, Any]:
+def _index_job(client: TestClient, *, max_slices: int = 20, max_assets: int = 2) -> dict[str, Any]:
     """Drive one paced job the way the desktop loop does; return the last slice."""
-    body: dict[str, Any] = {"projectId": "p1", "maxAssets": 2, "tiers": ["labelled"]}
+    body: dict[str, Any] = {"projectId": "p1", "maxAssets": max_assets, "tiers": ["labelled"]}
     last: dict[str, Any] = {}
     for _ in range(max_slices):
         last = client.post("/brain/visual/index", json=body).json()
@@ -321,6 +331,39 @@ def test_a_rejected_file_does_not_stop_the_footage_behind_it(
             if (mapping := read_video_mapping(store, asset_id)) is not None
         }
     assert statuses == {"vid0": "rejected", "vid1": "ready", "vid2": "ready"}
+
+
+def test_one_failed_asset_does_not_stop_the_assets_behind_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One poll timeout on the first of three must not leave the other two untried.
+
+    A slice is one asset by default, so "every asset in this slice failed" was true of
+    any single failure and stopped the job: on the coffee project one read timeout on
+    the first of 11 clips left 10 never uploaded. The job still ends FAILED, not done,
+    so the desktop enroller retries it.
+    """
+    _seed_videos(tmp_path, ["slow.mp4", "a.mp4", "b.mp4"])
+    fake = _FakeTL(poll_timeout_once={"slow.mp4"})
+    client = _client(tmp_path, monkeypatch, fake)
+
+    first = _index_job(client, max_assets=1)
+
+    assert sorted(fake.uploads) == ["a.mp4", "b.mp4", "slow.mp4"]
+    assert first["cursor"] == 3
+    assert first["done"] is False
+    assert first["reason"] == (
+        "1 of 3 assets failed to index; last: "
+        "TwelveLabs request failed: The read operation timed out"
+    )
+
+    # The retry resumes the poll of the upload TwelveLabs already holds: no re-upload.
+    second = _index_job(client, max_assets=1)
+    assert second["done"] is True, second
+    assert sorted(fake.uploads) == ["a.mp4", "b.mp4", "slow.mp4"]
+    with open_brain(tmp_path, "p1") as store:
+        mapping = read_video_mapping(store, "vid0")
+    assert mapping is not None and mapping.ready
 
 
 def test_index_unavailable_without_projects_root(monkeypatch: pytest.MonkeyPatch) -> None:

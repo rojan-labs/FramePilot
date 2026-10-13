@@ -1,4 +1,4 @@
-import type { Effect, Keyframe } from '@framepilot/timeline-schema';
+import type { Effect, Keyframe, Timeline } from '@framepilot/timeline-schema';
 import { CLIP_BLUR_EFFECT_TYPE, MAX_CLIP_BLUR_AMOUNT } from './clip-blur.js';
 
 /**
@@ -467,6 +467,39 @@ export function duckAmountContractIssue(duckAmountDb: number): ContractIssue | u
           `${String(contract.min)}..${String(contract.max)} dB.`,
       }
     : undefined;
+}
+
+/**
+ * Why a duck's trigger tracks are not legal, or `null` when they are (schema v26).
+ *
+ * Every id must name an existing, audio-capable track (anything but a caption or an effect
+ * lane) other than the ducked clip's own. The list must not be empty: omitting it is how a
+ * duck is removed, and an empty list that silently means the same thing is a second spelling.
+ * Duplicates are legal here and collapse when the operation applies. Mirrored in the engine's
+ * `_validated_duck_tracks` (`timeline/operations.py`) — keep the two in step.
+ *
+ * @param timeline - The timeline the duck is authored on.
+ * @param trackIds - The trigger tracks as authored.
+ * @param ownTrackId - The ducked clip's track, when known.
+ * @returns A sentence naming the offending id, or `null`.
+ */
+export function duckTriggerContractIssue(
+  timeline: Timeline,
+  trackIds: readonly string[],
+  ownTrackId: string | undefined,
+): string | null {
+  if (trackIds.length === 0) {
+    return 'duckUnderTrackIds needs at least one track; omit it to remove the duck.';
+  }
+  for (const trackId of new Set(trackIds)) {
+    const track = timeline.tracks.find((candidate) => candidate.id === trackId);
+    if (track === undefined) return `duckUnderTrackIds references missing track "${trackId}".`;
+    if (track.id === ownTrackId) return 'Audio cannot duck under its own track.';
+    if (track.type === 'caption' || track.type === 'effect') {
+      return `duckUnderTrackIds must reference audio-capable tracks; "${trackId}" is a ${track.type} track.`;
+    }
+  }
+  return null;
 }
 
 export function audioFadeCurveSupported(curve: string): boolean {

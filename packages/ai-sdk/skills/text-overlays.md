@@ -1,6 +1,6 @@
 ---
 name: text-overlays
-description: On-screen text that is not speech — titles, headings, lower thirds and name tags, labels, stamps, quotes, end cards, story lines over silent footage: how long it stays up, size and typefaces, safe placement, designed styles and lockups, and restyling text already placed.
+description: On-screen text that is not speech — titles, typography and type choice, brand fonts, headings, lower thirds, labels, quotes, end cards, kinetic type, text over silent footage: choosing typefaces and styles that fit the brief, pairing, hold time, safe placement, lockups, restyling placed text.
 tools: [get_timeline, get_mapped_transcript, get_frame, discover_text_overlay_styles, add_text_layer, set_text_style, set_element_animation, add_keyframes, trim_clip, move_clip, detect_beats, map_time]
 ---
 
@@ -10,18 +10,20 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 
 ## Decide
 
+- **Choose the type for this piece.** Read the register from the brief and the footage: tone, brand, era, energy, audience. Then browse (`discover_text_overlay_styles` says what each style is for, and with `fonts` describes every bundled face) and pick one or two faces whose character fits, not the first that comes to mind: a sports film, a wedding and a quiet documentary should not share a typeface. On an open brief make a distinctive choice and say why. A brand's own type wins; when its face is not bundled, take the closest in character and say so.
+- **Pair with intent.** One face carries the headlines, a second (or another weight) the supporting lines, differing clearly in one way: a serif or display headline over a quiet sans, a condensed headline over a wide tracked kicker, a script accent over caps. Each listing names faces that pair well. A third face is only a script or hand accent.
 - **Earn it.** One overlay, one idea, and only information the voice and picture do not already give; text that repeats the narration fights the captions for the same eyes.
 - **Hold time.** Fully on screen for at least max(1.3 s, 0.3 s × words), on top of the entrance and exit, because text cannot be read while it is arriving. Add time for a name, a number or an unfamiliar word, and when the viewer is also watching action. Shorten the copy before extending the hold: 3–7 words, about 30 characters per line, 3 lines at most.
 - **Lower thirds.** The name comes up a beat after the person starts speaking, once face and voice are established, and stays 4–7 s (3–5 s for a short name and role). Left up for the whole answer it stops being information. Name large and bold, role smaller.
-- **Hierarchy.** At most two typefaces in a piece. A title is clearly larger than body text, about 1.5× or more. One style per role: every name in the same lower third, every section card in the same headline, because mixed looks read as inconsistency, not variety.
+- **Hierarchy.** A title is clearly larger than body text, about 1.5× or more. One style per role: every name in the same lower third, every section card in the same headline, because mixed looks read as inconsistency, not variety.
 - **Placement.** Landscape: inside the central 90%. Vertical for TikTok, Reels and Shorts: out of the top 15%, bottom 35%, left 6% and right 13%, where the apps draw their own text and buttons. Off faces, off the captions, off whatever the shot is about.
 - **Contrast.** 4.5:1 for small text and 3:1 for large text against the worst frame behind it, so over footage the style's outline, shadow or chip stays on.
 - **Together in, together out.** Text and graphics that appear together leave together; staggered exits look like a mistake.
 
 ## Do
 
-- Start from a designed style, not bare text. `discover_text_overlay_styles` lists each style with one line on what it puts on screen (typeface, colour, size, where it sits, how it stands off the picture); `category` narrows it: `lower-thirds` for names and roles, `headlines` for hooks and section cards, `callouts` for a word or number to notice, `social` for calls to action, `quotes` for a line someone said, `script` for a handwritten aside, `combos` for multi-font lockups, `basic` and `retro` for the rest.
-- `add_text_layer` with `style` brings the whole look: outline, shadow or chip, and placement. Any styling argument beside it overrides only that field.
+- Start from a designed style, not bare text. `discover_text_overlay_styles` lists each style with what it is for and one line on what it puts on screen (typeface, colour, size, where it sits, how it stands off the picture), and `query` searches both ("documentary", "playful", "luxury"); `category` narrows it: `lower-thirds` for names and roles, `headlines` for hooks and section cards, `callouts` for a word or number to notice, `social` for calls to action, `quotes` for a line someone said, `script` for a handwritten aside, `combos` for multi-font lockups, `basic` and `retro` for the rest.
+- `add_text_layer` with `style` brings the whole look: outline, shadow or chip, and placement. Any styling argument beside it overrides only that field, so a style whose layout fits but whose face does not takes the face you chose as `fontFamily`, with a `fontWeight` inside the range its listing gives.
 - A lockup style sets each line of `text` in its own face (a kicker over a headline, a name over a role). Its listing ends with the lines it expects: write one line per part, joined by a line break, in that order, or the parts land in the wrong faces.
 - `sizePercent` is the glyph height in percent of the frame height (8 is caption-sized, 18 or more dominates the frame). A pixel size in a brief converts as px ÷ frame height × 100: 140 px on a 1920-high frame is about 7.3.
 - `xPercent`/`yPercent` are the centre of the text box in percent of the frame, and `boxWidthPercent` is the wrap width. A style's box is wide, so an overlay asked for near an edge is moved until its box is in frame. Lower-third styles sit about three quarters of the way down, inside the bottom zone of the vertical apps: raise them with `yPercent` there.
@@ -43,7 +45,8 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 
 - Text that repeats what the captions already say.
 - Gone before it can be read, or a name left up for the whole interview.
-- More than two typefaces, or a different look for each title.
+- Type by habit: the same face on every piece whatever its register.
+- A third face without a reason, or a different look for each title of one role.
 - Text over a face, over the captions, or under an app's buttons.
 - Quietly replacing the editor's fonts and colours with a preset.
 - A crowded frame: when it will not clear, remove the least important text.

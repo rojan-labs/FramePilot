@@ -1378,7 +1378,7 @@ describe('clip-attribute operations', () => {
       fadeCurve: 'equal-power',
       muted: true,
       normalize: true,
-      duckUnderTrackId: 'video_1',
+      duckUnderTrackIds: ['video_1'],
       duckAmountDb: -10,
     });
     const params = findClipById(after, 'au')!.effects.find((e) => e.type === 'audio_gain')!.params;
@@ -1386,8 +1386,33 @@ describe('clip-attribute operations', () => {
     expect(params.fadeCurve).toBe('equal-power');
     expect(params.muted).toBe(true);
     expect(params.normalize).toBe(true);
-    expect(params.duckUnderTrackId).toBe('video_1');
+    expect(params.duckUnderTrackIds).toEqual(['video_1']);
     expect(params.fadeOutSeconds).toBeUndefined(); // unspecified → omitted
+  });
+
+  it('adjust_audio ducks under several tracks, deduplicated in order, reversibly', () => {
+    const before = baseTimeline();
+    const withSfx: Timeline = {
+      ...before,
+      tracks: [
+        ...before.tracks,
+        {
+          id: 'sfx_1',
+          type: 'audio',
+          clips: [clip({ id: 'fx', trackId: 'sfx_1', start: 2, end: 3, sourceEnd: 1 })],
+        },
+      ],
+    };
+    const after = expectRoundTrip(withSfx, {
+      type: 'adjust_audio',
+      clipId: 'au',
+      gainDb: -2,
+      duckUnderTrackIds: ['sfx_1', 'video_1', 'sfx_1'],
+      duckAmountDb: -15,
+    });
+    const params = findClipById(after, 'au')!.effects.find((e) => e.type === 'audio_gain')!.params;
+    expect(params.duckUnderTrackIds).toEqual(['sfx_1', 'video_1']);
+    expect(params.duckAmountDb).toBe(-15);
   });
 
   it('adjust_audio persists a fade-out when specified, reversibly', () => {

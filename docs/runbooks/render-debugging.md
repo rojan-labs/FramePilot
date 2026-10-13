@@ -232,3 +232,31 @@ Related, and not a crash any more: a clip whose `sourceEnd` is past its asset pl
 holds its last frame for the overrun (`compiler._hold_past_end`). The frame grid keeps new
 placements inside the media, and the validator refuses more than a frame past it
 (`source_past_media_end`), so an overrun in a project is legacy or hand-edited.
+
+## Recurring failure mode: every export with a loudness preset is ~0.1 s long
+
+`render --loudness …` fails validation with "The export is not the length of the timeline
+(actual=37.600s expected=37.500s)" and the output is discarded, and the audio probes at 96 kHz.
+`loudnorm` upsamples to 192 kHz internally, emits at that rate, and its output carries a
+timestamp gap; the AAC encode caps the rate at 96 kHz and the container keeps the gap. The decoded
+samples are the same length, so it is the timestamps, not padding. `build_master_filter` therefore
+follows `loudnorm` with `aresample=<export rate>:async=1` (rate probed from the rendered file in
+`_apply_master_audio_pass`; `aresample=async=1` alone when the probe cannot say, never a guessed
+rate), before the limiter. Reproduce with any source of 3 s or more (`loudnorm` only shows the gap
+once its 3 s window fills): `ffmpeg -i in.mp4 -af loudnorm=I=-14 -c:v copy -c:a aac out.mp4`.
+
+Same pass, related: `alimiter` auto-levels by default (`level=true`), which re-gained the output
+after `loudnorm` (a -14 LUFS export measured -13.6 with its true-peak headroom spent), and without
+`latency=true` its 5 ms lookahead delays the audio against the picture. The limiter is
+`alimiter=limit=<ceiling>:level=false:latency=true`; with a loudness preset the ceiling is the
+preset's true-peak target (-1.5 dBFS = 0.841395), otherwise 0.95. It is a sample-peak limiter:
+the AAC encode can still overshoot the ceiling in true peak (about 0.3 dB on programme material,
+0.7 dB on pink noise, the same with no limiter at all).
+
+Same pass, related: the re-encode must carry the preset's audio bitrate (`-b:a 256k` for the
+1080p preset). `apply_master_audio` used to pass only `-c:a aac`, so every mastered export shipped
+ffmpeg's 128 kbps default (the un-mastered render had 277 kbps), and at 128 kbps the encoder
+overshot the ceiling by 1.1 dB on a brick-walled spot (-1.50 dBFS out of the chain, -0.43 dBFS
+in the file; -1.54 dBFS at 256 kbps, -0.54 at 192 kbps). Reproduce: render with
+`--loudness social --limiter`, then `ffprobe -select_streams a:0 -show_entries stream=bit_rate`
+and `ffmpeg -i out.mp4 -af astats=measure_overall=Peak_level -f null -`.

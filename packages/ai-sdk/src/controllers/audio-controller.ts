@@ -371,8 +371,7 @@ export interface AudioObjective {
   readonly eqBands?: readonly z.infer<typeof AudioEqBandInputSchema>[] | undefined;
   readonly dynamics?: z.infer<typeof AudioDynamicsInputSchema> | undefined;
   readonly automationPoints?:
-    | readonly z.infer<typeof AudioAutomationPointInputSchema>[]
-    | undefined;
+    readonly z.infer<typeof AudioAutomationPointInputSchema>[] | undefined;
 }
 
 /**
@@ -397,8 +396,7 @@ export type AudioControllerRejectionCode =
   /** No track carries the requested bed role — labelling is the fix, not guessing. */
   | 'bed_role_unlabelled'
   | 'sidechain_role_unlabelled'
-  | 'sidechain_unresolved'
-  | 'sidechain_ambiguous';
+  | 'sidechain_unresolved';
 
 export type AudioControllerResult =
   | {
@@ -618,25 +616,19 @@ function resolveDuckSelection(input: ResolveAudioObjectiveInput): AudioControlle
     return rejected(
       input.objective,
       'sidechain_unresolved',
-      'Select a clip on exactly one other audio-capable track to supply the sidechain.',
-    );
-  }
-  if (sidechainTrackIds.length > 1) {
-    return rejected(
-      input.objective,
-      'sidechain_ambiguous',
-      `More than one selected sidechain track is possible: ${sidechainTrackIds.join(', ')}.`,
+      'Select a clip on at least one other audio-capable track to supply the sidechain.',
     );
   }
   const bedClipIds = selected
     .filter((found) => found.track.id === primary.track.id)
     .map((found) => found.clip.id);
   const rate = rationalFrameRate(input.project.fps);
-  const sidechainTrackId = sidechainTrackIds[0]!;
+  // Every other selected track is a trigger (schema v26): the bed dips while any of them
+  // plays, which is what selecting the voice AND the effects lane means.
   const duckAmountDb = -(input.objective.reductionDb ?? 12);
   log.action('Audio duck selection resolved', {
     bedTrackId: primary.track.id,
-    sidechainTrackId,
+    sidechainTrackIds,
     clipCount: bedClipIds.length,
   });
   return {
@@ -647,12 +639,12 @@ function resolveDuckSelection(input: ResolveAudioObjectiveInput): AudioControlle
       timelineRevision: input.project.timeline.revision ?? 0,
       clipId,
       rate,
-      settings: { duckUnderTrackId: sidechainTrackId, duckAmountDb },
+      settings: { duckUnderTrackIds: sidechainTrackIds, duckAmountDb },
     })),
     evidence: ['selection', 'selected_track'],
     facts: [
       { name: 'bedTrackId', value: primary.track.id },
-      { name: 'sidechainTrackId', value: sidechainTrackId },
+      { name: 'sidechainTrackIds', value: sidechainTrackIds.join(', ') },
       { name: 'reductionDb', value: -duckAmountDb },
       { name: 'bedClipCount', value: bedClipIds.length },
     ],
@@ -706,17 +698,10 @@ function resolveDuckRoles(input: ResolveAudioObjectiveInput): AudioControllerRes
       `No track is labelled ${sidechainRole}. ${labelWith(sidechainRole)}`,
     );
   }
-  if (sidechainTracks.length > 1) {
-    // The renderer ducks under exactly one trigger track; picking one silently would be a guess.
-    return rejected(
-      input.objective,
-      'sidechain_ambiguous',
-      `More than one track is labelled ${sidechainRole}: ${sidechainTracks
-        .map((track) => track.id)
-        .join(', ')}. Ducking can follow only one trigger track.`,
-    );
-  }
-  const sidechainTrackId = sidechainTracks[0]!.id;
+  // EVERY track in the trigger role is a trigger (schema v26). A real mix spreads effects over
+  // several lanes, and a Nike spot run was refused here when seven tracks were labelled sfx:
+  // the bed must dip under all of them, and the renderer ducks under the union of their clips.
+  const sidechainTrackIds = sidechainTracks.map((track) => track.id);
   const bedClipIds = bedTracks.flatMap((track) =>
     track.clips.filter((clip) => audioCapable(input.project, clip.id)).map((clip) => clip.id),
   );
@@ -731,7 +716,7 @@ function resolveDuckRoles(input: ResolveAudioObjectiveInput): AudioControllerRes
   log.action('Audio duck roles resolved', {
     bedRole,
     sidechainRole,
-    sidechainTrackId,
+    sidechainTrackIds,
     clipCount: bedClipIds.length,
   });
   return {
@@ -742,14 +727,14 @@ function resolveDuckRoles(input: ResolveAudioObjectiveInput): AudioControllerRes
       timelineRevision: input.project.timeline.revision ?? 0,
       clipId,
       rate: rationalFrameRate(input.project.fps),
-      settings: { duckUnderTrackId: sidechainTrackId, duckAmountDb },
+      settings: { duckUnderTrackIds: sidechainTrackIds, duckAmountDb },
     })),
     evidence: ['track_role'],
     facts: [
       { name: 'bedRole', value: bedRole },
       { name: 'sidechainRole', value: sidechainRole },
       { name: 'bedTrackIds', value: bedTracks.map((track) => track.id).join(', ') },
-      { name: 'sidechainTrackId', value: sidechainTrackId },
+      { name: 'sidechainTrackIds', value: sidechainTrackIds.join(', ') },
       { name: 'reductionDb', value: -duckAmountDb },
       { name: 'bedClipCount', value: bedClipIds.length },
     ],

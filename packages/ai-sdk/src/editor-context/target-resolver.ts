@@ -46,11 +46,7 @@ export interface RangeTarget {
 }
 
 export type ResolvedEditorTarget =
-  | ClipTarget
-  | EditPointTarget
-  | LinkedEditPointTarget
-  | TrackTarget
-  | RangeTarget;
+  ClipTarget | EditPointTarget | LinkedEditPointTarget | TrackTarget | RangeTarget;
 
 export type TargetResolution =
   | {
@@ -61,9 +57,7 @@ export type TargetResolution =
   | {
       readonly status: 'ambiguous';
       readonly reason:
-        | 'multiple_playhead_clips'
-        | 'multiple_edit_points'
-        | 'multiple_linked_edit_points';
+        'multiple_playhead_clips' | 'multiple_edit_points' | 'multiple_linked_edit_points';
       readonly candidateIds: readonly string[];
     }
   | {
@@ -113,6 +107,30 @@ export type TargetQuery =
 export interface ResolveEditorTargetOptions {
   /** Current host authority revision. Required by mutating call sites. */
   readonly projectRevision?: number;
+}
+
+/** How many unknown ids a refusal quotes before summarising the rest. */
+const MAX_QUOTED_MISSING_IDS = 5;
+
+/**
+ * Names the explicit ids that do not exist, so the model can correct the one it got wrong
+ * instead of abandoning the edit. Only the ids themselves vary: the repeated-failure guard
+ * keys on this text, and a different wrong id is a different mistake. This text reaches the
+ * model (as a controller refusal), never the editor UI, so naming tools is fine here.
+ *
+ * @param noun - `clip` or `track`
+ * @param missing - requested ids absent from the project, in request order
+ * @param remedy - where the model can read the real ids
+ */
+function missingIdsDetail(noun: string, missing: readonly string[], remedy: string): string {
+  if (missing.length === 0) return `No ${noun} ids were given — ${remedy}.`;
+  const quoted = missing
+    .slice(0, MAX_QUOTED_MISSING_IDS)
+    .map((id) => JSON.stringify(id))
+    .join(', ');
+  const rest = missing.length - MAX_QUOTED_MISSING_IDS;
+  const more = rest > 0 ? ` and ${rest} more` : '';
+  return `No ${noun} has the id ${quoted}${more} — ${remedy}.`;
 }
 
 function unresolved(
@@ -189,7 +207,14 @@ function resolveTracks(
     query.referent === 'explicit' &&
     (requested.length === 0 || tracks.length !== requested.length)
   ) {
-    return unresolved('missing_explicit_track', 'One or more explicit track ids do not exist.');
+    return unresolved(
+      'missing_explicit_track',
+      missingIdsDetail(
+        'track',
+        requested.filter((id) => !byId.has(id)),
+        'get_timeline lists the tracks',
+      ),
+    );
   }
   if (tracks.length === 0) {
     return unresolved('no_selected_track', 'No selected track could be resolved.');
@@ -232,7 +257,14 @@ function resolveClips(
     const requested = [...new Set(query.clipIds ?? [])];
     const clips = requested.map((id) => byId.get(id)).filter((clip): clip is Clip => !!clip);
     if (requested.length === 0 || clips.length !== requested.length) {
-      return unresolved('missing_explicit_target', 'One or more explicit clip ids do not exist.');
+      return unresolved(
+        'missing_explicit_target',
+        missingIdsDetail(
+          'clip',
+          requested.filter((id) => !byId.has(id)),
+          'get_clips lists the clips',
+        ),
+      );
     }
     return resolvedClips(clips, 'explicit_id');
   }

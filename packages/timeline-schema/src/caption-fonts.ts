@@ -54,6 +54,14 @@ export type CaptionFontScript = (typeof CAPTION_FONT_SCRIPTS)[number];
 export interface CaptionFontFamily {
   readonly family: string;
   readonly category: CaptionFontCategory;
+  /**
+   * What the face is and what it suits, in one phrase: classification, feel, the work it
+   * fits. The AI chooses a typeface by reading this (`discover_text_overlay_styles` with
+   * `fonts`); a bare list of 92 names left it choosing the one it already knew (ADR 0202).
+   */
+  readonly character: string;
+  /** One or two catalog families that set well beside this one, e.g. headline over body. */
+  readonly pairsWith: readonly string[];
   readonly file: string;
   readonly variable: boolean;
   readonly minWeight: number;
@@ -68,6 +76,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Inter',
     category: 'sans',
+    character:
+      'Neo-grotesque drawn for screens; neutral, precise, invisible. Explainers, UI-style labels, body text and subtitles.',
+    pairsWith: ['Playfair Display', 'Fraunces'],
     file: 'Inter-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -77,6 +88,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Montserrat',
     category: 'sans',
+    character:
+      'Wide geometric sans after Buenos Aires signage; confident, friendly-corporate. Headlines, tracked-caps kickers, social.',
+    pairsWith: ['Lora', 'Playfair Display'],
     file: 'Montserrat-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -86,6 +100,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Roboto',
     category: 'sans',
+    character:
+      'Neo-grotesque with a mechanical skeleton; plain, functional, familiar. Utility labels, data, product UI.',
+    pairsWith: ['Roboto Slab', 'Merriweather'],
     file: 'Roboto-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -95,6 +112,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Open Sans',
     category: 'sans',
+    character:
+      'Humanist sans with open shapes; legible, warm-neutral. Longer lines, education, corporate.',
+    pairsWith: ['Merriweather', 'Lora'],
     file: 'OpenSans-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -104,6 +124,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Lato',
     category: 'sans',
+    character:
+      'Semi-rounded humanist sans; warm, calm, serious but friendly. Corporate, wellness, interview text.',
+    pairsWith: ['Playfair Display', 'Merriweather'],
     file: 'Lato-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -114,6 +137,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Raleway',
     category: 'sans',
+    character:
+      'Elegant geometric sans, hairline to black; airy and upscale at light weights. Fashion, lifestyle, events.',
+    pairsWith: ['Playfair Display', 'Bodoni Moda'],
     file: 'Raleway-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -123,6 +149,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Figtree',
     category: 'sans',
+    character:
+      'Clean geometric sans; crisp, contemporary, approachable. Product, tech and app promos.',
+    pairsWith: ['Instrument Serif', 'Fraunces'],
     file: 'Figtree-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -132,6 +161,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Manrope',
     category: 'sans',
+    character:
+      'Modern grotesque with geometric touches; technical, tidy, startup. SaaS, fintech, data callouts.',
+    pairsWith: ['Fraunces', 'JetBrains Mono'],
     file: 'Manrope-Variable.ttf',
     variable: true,
     minWeight: 200,
@@ -141,6 +173,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Poppins',
     category: 'sans',
+    character:
+      'Geometric sans built on near-perfect circles; round, upbeat, the default of social media. Creator content, tutorials.',
+    pairsWith: ['Lora', 'Pacifico'],
     file: 'Poppins-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -151,6 +186,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Nunito',
     category: 'sans',
+    character:
+      'Sans with fully rounded terminals; soft, kind, gentle. Kids, family, wellness, soft brands.',
+    pairsWith: ['Caveat', 'Fredoka'],
     file: 'Nunito-Variable.ttf',
     variable: true,
     minWeight: 200,
@@ -160,6 +198,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Plus Jakarta Sans',
     category: 'sans',
+    character:
+      'Modern geometric grotesque; polished, optimistic, product-launch. Brand promos, tech, name tags.',
+    pairsWith: ['Fraunces', 'Instrument Serif'],
     file: 'PlusJakartaSans-Variable.ttf',
     variable: true,
     minWeight: 200,
@@ -169,6 +210,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Outfit',
     category: 'sans',
+    character:
+      'Light-footed geometric sans; clean, airy, brand-forward. Tech, lifestyle, minimal titles.',
+    pairsWith: ['Young Serif', 'DM Serif Display'],
     file: 'Outfit-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -178,6 +222,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Lexend',
     category: 'sans',
+    character:
+      'Wide sans tuned for reading ease; open, clear, calm. Education, accessibility-minded explainer text.',
+    pairsWith: ['Merriweather', 'Space Mono'],
     file: 'Lexend-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -187,6 +234,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Sora',
     category: 'sans',
+    character:
+      'Geometric sans with squarish, techy details; futuristic yet clean. Crypto, tech, science products.',
+    pairsWith: ['JetBrains Mono', 'Fraunces'],
     file: 'Sora-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -196,6 +246,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Urbanist',
     category: 'sans',
+    character:
+      'Low-contrast geometric sans; minimal, modernist, urban. Architecture, real estate, fashion.',
+    pairsWith: ['Bodoni Moda', 'Instrument Serif'],
     file: 'Urbanist-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -205,6 +258,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'DM Sans',
     category: 'sans',
+    character:
+      'Low-contrast geometric grotesque; compact, quietly modern. Product demos, small text, UI.',
+    pairsWith: ['DM Serif Display', 'Instrument Serif'],
     file: 'DMSans-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -214,6 +270,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Space Grotesk',
     category: 'sans',
+    character:
+      'Grotesque grown from Space Mono, with quirky letters; techy, editorial, indie. Tech, design, music, zines.',
+    pairsWith: ['Space Mono', 'Instrument Serif'],
     file: 'SpaceGrotesk-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -223,6 +282,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Rubik',
     category: 'sans',
+    character:
+      'Sans with slightly rounded corners; chunky, sturdy, playful. Gaming, casual brands, prices, friendly headlines.',
+    pairsWith: ['Lora', 'Permanent Marker'],
     file: 'Rubik-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -232,6 +294,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Kanit',
     category: 'sans',
+    character:
+      'Squarish, loopless Thai-Latin sans; sporty and forceful at heavy weights. Fitness, sport, esports.',
+    pairsWith: ['Barlow', 'Oswald'],
     file: 'Kanit-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -242,6 +307,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Barlow',
     category: 'sans',
+    character:
+      'Slightly rounded grotesk from California highway signs; sturdy, industrial, sporty. Sport, automotive, outdoor, news bars.',
+    pairsWith: ['Barlow Condensed', 'Roboto Slab'],
     file: 'Barlow-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -252,6 +320,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'League Spartan',
     category: 'sans',
+    character:
+      'Bold geometric sans after early European geometrics; strong, constructivist, poster-ready. Campaign titles.',
+    pairsWith: ['Libre Baskerville', 'Playfair Display'],
     file: 'LeagueSpartan-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -261,6 +332,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Geist',
     category: 'sans',
+    character:
+      'Swiss-leaning grotesk from Vercel; minimal, precise, developer-modern. Tech, product, dev tools.',
+    pairsWith: ['JetBrains Mono', 'Instrument Serif'],
     file: 'Geist-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -270,6 +344,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Bricolage Grotesque',
     category: 'sans',
+    character:
+      'Expressive grotesque with ink traps and quirks; characterful, indie, editorial-funky. Culture, creative brands, documentary titles.',
+    pairsWith: ['Instrument Serif', 'Space Mono'],
     file: 'BricolageGrotesque-Variable.ttf',
     variable: true,
     minWeight: 200,
@@ -279,6 +356,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Fredoka',
     category: 'sans',
+    character:
+      'Rounded, bubbly sans; cute, toy-like, cheerful. Kids, food, casual gaming, happy callouts.',
+    pairsWith: ['Nunito', 'Caveat'],
     file: 'Fredoka-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -288,6 +368,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Quicksand',
     category: 'sans',
+    character:
+      'Light rounded geometric sans; gentle, airy, soft. Wellness, baby, beauty, calm labels.',
+    pairsWith: ['Playfair Display', 'Dancing Script'],
     file: 'Quicksand-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -297,6 +380,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Josefin Sans',
     category: 'sans',
+    character:
+      'Geometric sans with 1920s proportions and a low x-height; elegant, art-deco, vintage. Weddings, boutiques.',
+    pairsWith: ['Playfair Display', 'Great Vibes'],
     file: 'JosefinSans-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -306,6 +392,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Archivo Black',
     category: 'display',
+    character:
+      'Heavy grotesque; blunt, loud, punchy. Hook text, bold statements, explainers on a highlighter chip.',
+    pairsWith: ['Inter', 'Caveat'],
     file: 'ArchivoBlack-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -315,6 +404,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Oswald',
     category: 'display',
+    character:
+      'Condensed gothic in the Alternate Gothic tradition; tall, urgent, newsy. Headlines, sport, news.',
+    pairsWith: ['Lato', 'Merriweather'],
     file: 'Oswald-Variable.ttf',
     variable: true,
     minWeight: 200,
@@ -324,6 +416,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Bebas Neue',
     category: 'display',
+    character:
+      'All-caps condensed display; tall, clean, cinematic-poster. Titles, trailers, big numbers.',
+    pairsWith: ['Montserrat', 'Lora'],
     file: 'BebasNeue-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -333,6 +428,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Anton',
     category: 'display',
+    character:
+      'Heavy condensed impact sans; loud, compressed, thumbnail energy. Hooks, shouted titles, stats.',
+    pairsWith: ['Inter', 'Great Vibes'],
     file: 'Anton-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -342,6 +440,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Bangers',
     category: 'display',
+    character: 'Slanted comic-book caps; zany, action-packed. Memes, comedy, comic sound effects.',
+    pairsWith: ['Fredoka', 'Patrick Hand'],
     file: 'Bangers-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -351,6 +451,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Unbounded',
     category: 'display',
+    character:
+      'Wide rounded-geometric display; expansive, futuristic, loud. Tech launches, music, bold social hooks.',
+    pairsWith: ['Inter', 'Instrument Serif'],
     file: 'Unbounded-Variable.ttf',
     variable: true,
     minWeight: 200,
@@ -360,6 +463,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Syne',
     category: 'display',
+    character:
+      'Art-gallery display whose heavy weights turn wide and eccentric; avant-garde, artsy. Fashion, art, manifestos.',
+    pairsWith: ['Inter', 'Instrument Serif'],
     file: 'Syne-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -369,6 +475,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Exo 2',
     category: 'display',
+    character:
+      'Techno geometric sans with angled cuts; sci-fi, gaming, automotive. Esports, tech specs.',
+    pairsWith: ['Orbitron', 'Roboto'],
     file: 'Exo2-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -378,6 +487,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Barlow Condensed',
     category: 'display',
+    character:
+      'Condensed industrial grotesk; athletic, efficient, scoreboard. Sport, fitness stats, data tags. Common, so pick it on purpose.',
+    pairsWith: ['Barlow', 'Big Shoulders'],
     file: 'BarlowCondensed-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -388,6 +500,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Luckiest Guy',
     category: 'display',
+    character:
+      'Chunky cartoon caps; goofy, loud, Saturday-morning. Kids, gaming, comedy and challenge vlogs.',
+    pairsWith: ['Fredoka', 'Nunito'],
     file: 'LuckiestGuy-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -397,6 +512,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Lilita One',
     category: 'display',
+    character: 'Heavy rounded display; friendly, punchy, game-menu. Gaming, kids, food promos.',
+    pairsWith: ['Nunito', 'Poppins'],
     file: 'LilitaOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -406,6 +523,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Titan One',
     category: 'display',
+    character: 'Fat rounded display; bubbly, sweet, inflatable. Candy, toys, celebrations.',
+    pairsWith: ['Fredoka', 'Quicksand'],
     file: 'TitanOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -415,6 +534,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Bungee',
     category: 'display',
+    character:
+      'Blocky caps from vertical urban signage; street, arcade, loud. Hip-hop, gaming, city signage looks.',
+    pairsWith: ['Rubik', 'Space Mono'],
     file: 'Bungee-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -424,6 +546,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Rubik Mono One',
     category: 'display',
+    character: 'Heavy monospaced caps; blocky, graphic, retro-game poster. Bold labels, tech-pop.',
+    pairsWith: ['Rubik', 'Space Mono'],
     file: 'RubikMonoOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -433,6 +557,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Righteous',
     category: 'display',
+    character:
+      'Rounded deco-retro display; smooth 60s-70s groove. Neon signs, music, diners, surf.',
+    pairsWith: ['Lato', 'Pacifico'],
     file: 'Righteous-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -442,6 +569,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Staatliches',
     category: 'display',
+    character:
+      'Condensed caps with Bauhaus-industrial geometry; punchy, stencil-like. Posters, streetwear, labels.',
+    pairsWith: ['Montserrat', 'Space Mono'],
     file: 'Staatliches-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -451,6 +581,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Teko',
     category: 'display',
+    character:
+      'Squarish condensed sans; techy, athletic, HUD-like. Sport and esports overlays, timers.',
+    pairsWith: ['Exo 2', 'Barlow'],
     file: 'Teko-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -460,6 +593,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Big Shoulders',
     category: 'display',
+    character:
+      'Narrow display from Chicago civic signage; industrial, bold, civic. City stories, sport, documentary titles.',
+    pairsWith: ['Barlow Condensed', 'Libre Baskerville'],
     file: 'BigShoulders-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -469,6 +605,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'League Gothic',
     category: 'display',
+    character:
+      'Tall narrow gothic revived from the early 1900s; vintage newspaper, Americana. Headlines, history, posters.',
+    pairsWith: ['Libre Baskerville', 'Courier Prime'],
     file: 'LeagueGothic-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -478,6 +617,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Alfa Slab One',
     category: 'display',
+    character:
+      'Heavy slab serif; sturdy, western, vintage poster. Heritage, food, Americana, est.-dates.',
+    pairsWith: ['Lato', 'Josefin Sans'],
     file: 'AlfaSlabOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -487,6 +629,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Russo One',
     category: 'display',
+    character: 'Squarish heavy sans; motorsport and military-tech edge. Racing, gaming, hardware.',
+    pairsWith: ['Exo 2', 'Roboto'],
     file: 'RussoOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -496,6 +640,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Orbitron',
     category: 'display',
+    character:
+      'Geometric sci-fi display; futuristic, space-age, electronic. Sci-fi, synthwave, gaming HUDs.',
+    pairsWith: ['Exo 2', 'Space Mono'],
     file: 'Orbitron-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -505,6 +652,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Passion One',
     category: 'display',
+    character:
+      'Heavy rounded condensed display; energetic, party, sporty-casual. Promos, social hooks.',
+    pairsWith: ['Lato', 'Poppins'],
     file: 'PassionOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -515,6 +665,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Paytone One',
     category: 'display',
+    character: 'Bold rounded display sans; weighty, friendly, upbeat. Social titles, food, kids.',
+    pairsWith: ['Nunito', 'Lato'],
     file: 'PaytoneOne-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -524,6 +676,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Chewy',
     category: 'display',
+    character: 'Soft cartoon display; gummy, goofy, candy-like. Kids, snacks, comedy.',
+    pairsWith: ['Fredoka', 'Patrick Hand'],
     file: 'Chewy-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -533,6 +687,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Knewave',
     category: 'display',
+    character:
+      'Bold brush-painted italic; graffiti, surf and skate energy. Action sports, streetwear.',
+    pairsWith: ['Montserrat', 'Oswald'],
     file: 'Knewave-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -542,6 +699,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Shrikhand',
     category: 'display',
+    character:
+      'Heavy italic display with swelling, Gujarati-inspired curves; retro, sweet, flamboyant. 70s, food, festive.',
+    pairsWith: ['Poppins', 'Lato'],
     file: 'Shrikhand-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -551,6 +711,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Abril Fatface',
     category: 'display',
+    character:
+      'Fat-face Didone; high-contrast, dramatic, vintage magazine. Editorial titles, fashion, posters.',
+    pairsWith: ['Lato', 'Montserrat'],
     file: 'AbrilFatface-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -560,6 +723,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'DM Serif Display',
     category: 'serif',
+    character:
+      'High-contrast display serif; elegant, editorial, warm. Magazine titles, testimonials, lifestyle, food.',
+    pairsWith: ['DM Sans', 'Inter'],
     file: 'DMSerifDisplay-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -570,6 +736,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Playfair Display',
     category: 'serif',
+    character:
+      'High-contrast transitional serif; refined, literary, luxurious. Luxury, editorial, weddings, quotes.',
+    pairsWith: ['Montserrat', 'Lato'],
     file: 'PlayfairDisplay-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -580,6 +749,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Merriweather',
     category: 'serif',
+    character:
+      'Sturdy screen serif with a large x-height; trustworthy, bookish, readable. Documentary, news, long quotes.',
+    pairsWith: ['Open Sans', 'Montserrat'],
     file: 'Merriweather-Variable.ttf',
     variable: true,
     minWeight: 300,
@@ -589,6 +761,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Fraunces',
     category: 'serif',
+    character:
+      'Soft old-style display serif with wonky charm; warm, characterful, 70s-revival. Food, craft brands, chapter titles.',
+    pairsWith: ['Inter', 'Space Mono'],
     file: 'Fraunces-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -599,6 +774,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Instrument Serif',
     category: 'serif',
+    character:
+      'Condensed modern display serif; sleek, fashionable, current-editorial. Documentary and fashion titles, art.',
+    pairsWith: ['Inter', 'Geist'],
     file: 'InstrumentSerif-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -609,6 +787,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Lora',
     category: 'serif',
+    character:
+      'Contemporary calligraphic serif; balanced, gentle, literary. Quotes, storytelling, credits.',
+    pairsWith: ['Montserrat', 'Poppins'],
     file: 'Lora-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -619,6 +800,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Libre Baskerville',
     category: 'serif',
+    character:
+      'Classic transitional book serif; scholarly, timeless, trustworthy. History, law, literary quotes.',
+    pairsWith: ['Montserrat', 'League Spartan'],
     file: 'LibreBaskerville-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -629,6 +813,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Bodoni Moda',
     category: 'serif',
+    character: 'Didone with hairline contrast; haute couture, glamorous. Fashion, perfume, luxury.',
+    pairsWith: ['Raleway', 'Urbanist'],
     file: 'BodoniModa-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -639,6 +825,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Cinzel',
     category: 'serif',
+    character:
+      'Capitals after Roman inscriptions; monumental, classical, epic. Trailers, fantasy, history, ceremonies.',
+    pairsWith: ['Raleway', 'Great Vibes'],
     file: 'Cinzel-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -648,6 +837,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Prata',
     category: 'serif',
+    character:
+      'Delicate Didone-style display serif; graceful, jewellery-boutique. Beauty, weddings, luxury.',
+    pairsWith: ['Raleway', 'Josefin Sans'],
     file: 'Prata-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -657,6 +849,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Roboto Slab',
     category: 'serif',
+    character: 'Mechanical slab serif; solid, sober, utilitarian. Tech explainers, news, labels.',
+    pairsWith: ['Roboto', 'Barlow'],
     file: 'RobotoSlab-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -666,6 +860,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Young Serif',
     category: 'serif',
+    character: 'Heavy old-style serif; warm, crafty, vintage cookbook. Food, craft, cosy titles.',
+    pairsWith: ['Outfit', 'Inter'],
     file: 'YoungSerif-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -675,6 +871,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Gloock',
     category: 'serif',
+    character:
+      'High-contrast display serif with sharp wedges; bold, dramatic, magazine-cover. Headlines, editorial, fashion.',
+    pairsWith: ['Inter', 'Space Grotesk'],
     file: 'Gloock-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -684,6 +883,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Space Mono',
     category: 'mono',
+    character:
+      'Geometric retro-futurist monospace; techy, editorial, 70s sci-fi. Kickers, timestamps, data, indie.',
+    pairsWith: ['Space Grotesk', 'Fraunces'],
     file: 'SpaceMono-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -694,6 +896,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'JetBrains Mono',
     category: 'mono',
+    character:
+      'Coding monospace with a tall x-height; precise, developer. Code, specs, terminal looks.',
+    pairsWith: ['Inter', 'Geist'],
     file: 'JetBrainsMono-Variable.ttf',
     variable: true,
     minWeight: 100,
@@ -703,6 +908,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'IBM Plex Mono',
     category: 'mono',
+    character:
+      'Engineered corporate monospace with slab hints; rational, archival. Locations and timestamps, data, logs.',
+    pairsWith: ['Inter', 'Merriweather'],
     file: 'IBMPlexMono-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -713,6 +921,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Courier Prime',
     category: 'mono',
+    character:
+      'Refined Courier typewriter; screenplay, case file, nostalgic. Dates, journals, chapter cards.',
+    pairsWith: ['Libre Baskerville', 'Oswald'],
     file: 'CourierPrime-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -724,6 +935,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'VT323',
     category: 'mono',
+    character:
+      'Pixel font from a VT320 terminal; CRT, hacker, retro computing. Glitch, loading screens, 80s tech.',
+    pairsWith: ['Press Start 2P', 'Space Mono'],
     file: 'VT323-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -733,6 +947,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Press Start 2P',
     category: 'mono',
+    character:
+      '8-bit arcade bitmap; nostalgic, gamey, chunky. Retro games, level titles, scores. Keep it small.',
+    pairsWith: ['VT323', 'Silkscreen'],
     file: 'PressStart2P-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -742,6 +959,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Silkscreen',
     category: 'mono',
+    character: 'Tiny pixel capitals; lo-fi, early-web, 8-bit HUD. Retro labels, small tags.',
+    pairsWith: ['Press Start 2P', 'Space Mono'],
     file: 'Silkscreen-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -752,6 +971,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Caveat',
     category: 'handwritten',
+    character:
+      'Casual marker handwriting; personal, margin-note, friendly. Asides, annotations, vlog notes.',
+    pairsWith: ['Montserrat', 'Inter'],
     file: 'Caveat-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -761,6 +983,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Pacifico',
     category: 'handwritten',
+    character: 'Retro surf brush script; summery, fun, 50s logo. Beach, food, casual brands.',
+    pairsWith: ['Lato', 'Montserrat'],
     file: 'Pacifico-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -770,6 +994,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Shadows Into Light',
     category: 'handwritten',
+    character: 'Neat, thin handwriting; light, youthful, diary. Photo notes, crafts, scrapbook.',
+    pairsWith: ['Lato', 'Nunito'],
     file: 'ShadowsIntoLight-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -779,6 +1005,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Permanent Marker',
     category: 'handwritten',
+    character:
+      'Bold marker scrawl; raw, energetic, DIY. Day counts, street, skate, sports doodles.',
+    pairsWith: ['Oswald', 'Montserrat'],
     file: 'PermanentMarker-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -788,6 +1017,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Dancing Script',
     category: 'handwritten',
+    character: 'Bouncy casual script; lively, romantic-casual. Invitations, food, lifestyle.',
+    pairsWith: ['Montserrat', 'Josefin Sans'],
     file: 'DancingScript-Variable.ttf',
     variable: true,
     minWeight: 400,
@@ -797,6 +1028,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Satisfy',
     category: 'handwritten',
+    character: 'Relaxed brush cursive; warm, retro shop-sign. Cafes, travel, lifestyle.',
+    pairsWith: ['Lato', 'Raleway'],
     file: 'Satisfy-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -806,6 +1039,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Great Vibes',
     category: 'handwritten',
+    character:
+      'Formal flowing copperplate script; romantic, ornate. Weddings, luxury, sign-offs; a script accent over caps.',
+    pairsWith: ['Cinzel', 'Anton'],
     file: 'GreatVibes-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -815,6 +1051,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Sacramento',
     category: 'handwritten',
+    character: 'Thin monoline script; delicate, signature-like. Beauty, weddings, soft accents.',
+    pairsWith: ['Raleway', 'Josefin Sans'],
     file: 'Sacramento-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -824,6 +1062,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Yellowtail',
     category: 'handwritten',
+    character: '50s-60s brush script; vintage, Americana, team-jersey. Retro, diners, road trips.',
+    pairsWith: ['Poppins', 'League Gothic'],
     file: 'Yellowtail-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -833,6 +1073,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Lobster',
     category: 'handwritten',
+    character:
+      'Bold connected retro script; kitschy, loud, very familiar. Diners, fun food; use with intent.',
+    pairsWith: ['Lato', 'Open Sans'],
     file: 'Lobster-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -842,6 +1085,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Patrick Hand',
     category: 'handwritten',
+    character:
+      'Neat printed handwriting; friendly, teacherly, clear. Notes, whiteboard explainers, kids.',
+    pairsWith: ['Nunito', 'Fredoka'],
     file: 'PatrickHand-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -851,6 +1097,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Rock Salt',
     category: 'handwritten',
+    character: 'Rough marker handwriting; gritty, adventurous, road-trip. Travel, rock, outdoors.',
+    pairsWith: ['Oswald', 'Barlow Condensed'],
     file: 'RockSalt-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -860,6 +1108,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Gloria Hallelujah',
     category: 'handwritten',
+    character: 'Comic-style teen handwriting; playful, doodly. School, kids, comedy notes.',
+    pairsWith: ['Fredoka', 'Nunito'],
     file: 'GloriaHallelujah-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -869,6 +1119,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Homemade Apple',
     category: 'handwritten',
+    character:
+      'Realistic pen cursive; intimate, letter-writing. Signatures, family memories, personal quotes.',
+    pairsWith: ['Lora', 'Libre Baskerville'],
     file: 'HomemadeApple-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -878,6 +1131,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Kaushan Script',
     category: 'handwritten',
+    character:
+      'Brush script with strong strokes; dynamic, sporty-casual. Fitness, food, energetic accents.',
+    pairsWith: ['Montserrat', 'Oswald'],
     file: 'KaushanScript-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -887,6 +1143,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Mr Dafoe',
     category: 'handwritten',
+    character:
+      'Fast brush signature; stylish, autograph-like. Signatures, fashion and sport accents.',
+    pairsWith: ['Bebas Neue', 'Montserrat'],
     file: 'MrDafoe-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -896,6 +1155,9 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Caveat Brush',
     category: 'handwritten',
+    character:
+      'Brushier, bolder Caveat; expressive, sunny, casual. Playful titles, weekend and lifestyle lines.',
+    pairsWith: ['Poppins', 'Montserrat'],
     file: 'CaveatBrush-Regular.ttf',
     variable: false,
     minWeight: 400,
@@ -905,6 +1167,8 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
   {
     family: 'Amatic SC',
     category: 'handwritten',
+    character: 'Narrow hand-drawn small caps; rustic, crafty, farmers-market. Food, DIY, cosy.',
+    pairsWith: ['Josefin Sans', 'Lato'],
     file: 'AmaticSC-Regular.ttf',
     variable: false,
     minWeight: 400,

@@ -110,7 +110,7 @@ nothing in a non-empty bin.
 | `add_clip`                          | Add a clip from an existing asset                              | write            | yes        |
 | `add_clips`                         | Place a whole sequence on one track in a single call           | write            | yes        |
 | `add_text_layer`                    | Add a text overlay (`add_text_overlay` op)                     | write            | yes        |
-| `discover_text_overlay_styles`      | Text overlay styles by category, each with a one-line look     | read             | yes        |
+| `discover_text_overlay_styles`      | Text overlay styles (purpose + look); typefaces with `fonts`   | read             | yes        |
 | `set_text_style`                    | Restyle a placed text overlay (`set_effect_params`)            | write            | yes        |
 | `search_elements`                   | Find shapes, icons or stickers by words (kind, collection)     | read             | yes        |
 | `add_shape`                         | Draw a catalogue shape or icon on an overlay (`add_shape`)     | write            | yes        |
@@ -349,10 +349,15 @@ Text panel's Apply does (`applyTextOverlayStylePatch`): its whole look except `x
 fitted like a new overlay, and a call that changes nothing is refused. `adjust_effect` given a
 clip's own effect id (`<clipId>__text`) points here instead of failing as an unknown layer.
 
-`discover_text_overlay_styles` (`query`, `category`) lists the styles grouped by category, each
-with a look line derived from the catalog data (typeface and weight, colour, size, where it
-sits, chip/outline/glow/shadow), so the model can choose without the full looks in every
-request. It is static catalog data (`guidance`, revision-independent), in the `effects` domain.
+`discover_text_overlay_styles` (`query`, `category`, `fonts`) lists the styles grouped by
+category, each with what it is for (`useFor`, authored in the catalog) and a look line derived
+from the catalog data (typeface and weight, colour, size, where it sits,
+chip/outline/glow/shadow), so the model can choose without the full looks in every request.
+`fonts` (`all` or a font category) adds the bundled typefaces, each with its `character`,
+`pairsWith` and weight range; `fonts` alone returns only the typefaces. `query` searches every
+field shown, purpose and character included; a font search that matches nothing returns the
+whole group with a `fontNote`. Without `fonts` the result carries `fontCount` and the digest
+says the typefaces can be read (ADR 0202). It is static catalog data (`guidance`, revision-independent), in the `effects` domain.
 The Python twin mirrors `add_text_layer` from the packaged catalog copy
 (`framepilot_engine/ai_tools/text_overlay_styles.json`) and delegates discovery to the host.
 

@@ -340,6 +340,30 @@
       }
     },
     {
+      "name": "adjust audio ducks under several tracks",
+      "operation": {
+        "type": "adjust_audio",
+        "clipId": "clip_a",
+        "gainDb": -2,
+        "duckUnderTrackIds": [
+          "video_speed",
+          "video_fx",
+          "video_speed"
+        ],
+        "duckAmountDb": -15
+      },
+      "expect": {
+        "clipId": "clip_a",
+        "effectType": "audio_gain",
+        "gainDb": -2,
+        "duckUnderTrackIds": [
+          "video_speed",
+          "video_fx"
+        ],
+        "duckAmountDb": -15
+      }
+    },
+    {
       "name": "add transition",
       "operation": {
         "type": "add_transition",

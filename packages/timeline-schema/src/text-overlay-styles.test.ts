@@ -47,6 +47,17 @@ describe('TEXT_OVERLAY_STYLE_CATALOG', () => {
     expect(frosted.map((t) => t.id)).toEqual(expect.arrayContaining(['frosted', 'glass-pill']));
   });
 
+  it('says what every style is for, each in its own words (ADR 0202)', () => {
+    // The AI reads this beside the look line to match a style to a brief; a style without it
+    // can only be chosen by what it looks like, never by what it is for.
+    for (const template of TEXT_OVERLAY_STYLE_CATALOG) {
+      expect(template.useFor.trim().length, template.id).toBeGreaterThan(10);
+      expect(template.useFor.length, template.id).toBeLessThanOrEqual(80);
+    }
+    const intents = TEXT_OVERLAY_STYLE_CATALOG.map((t) => t.useFor);
+    expect(new Set(intents).size).toBe(intents.length);
+  });
+
   it('names every template differently, so a search never shows two tiles of one name', () => {
     const labels = TEXT_OVERLAY_STYLE_CATALOG.map((t) => t.label.toLowerCase());
     expect(new Set(labels).size).toBe(labels.length);

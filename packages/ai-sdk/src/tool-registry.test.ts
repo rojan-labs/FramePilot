@@ -351,7 +351,9 @@ describe('read tools', () => {
       );
       expect(
         read({ items: [{ task: 'SFX layer', status: 'done', note: 'add_music ×3 (whooshes)' }] }),
-      ).toEqual({ items: [{ task: 'SFX layer', status: 'done', note: 'add_music ×3 (whooshes)' }] });
+      ).toEqual({
+        items: [{ task: 'SFX layer', status: 'done', note: 'add_music ×3 (whooshes)' }],
+      });
     });
 
     it('refuses a blocked item with no reason', () => {
@@ -359,9 +361,9 @@ describe('read tools', () => {
       expect(() => read({ items: [{ task: 'Masking', status: 'blocked' }] })).toThrow(
         /blocked item needs a note/,
       );
-      expect(() =>
-        read({ items: [{ task: 'Masking', status: 'blocked', note: '   ' }] }),
-      ).toThrow(ZodError);
+      expect(() => read({ items: [{ task: 'Masking', status: 'blocked', note: '   ' }] })).toThrow(
+        ZodError,
+      );
     });
 
     it('refuses an empty plan, a blank task, an unknown status, and extra keys', () => {
@@ -915,11 +917,12 @@ describe('mutating tools — build valid operations', () => {
     const tool = getTool('tighten_clips')!;
     const track = ctx.project.timeline.tracks.find((t) => t.clips.length > 1)!;
     const first = [...track.clips].sort((a, b) => a.start - b.start)[0]!;
-    const ops = tool.buildOps!(
-      { trackId: track.id, shotSeconds: 1, keepClipIds: [first.id] },
-      ctx,
-    );
-    const trims = ops.filter((op) => op.type === 'trim_clip') as { clipId: string; start: number; end: number }[];
+    const ops = tool.buildOps!({ trackId: track.id, shotSeconds: 1, keepClipIds: [first.id] }, ctx);
+    const trims = ops.filter((op) => op.type === 'trim_clip') as {
+      clipId: string;
+      start: number;
+      end: number;
+    }[];
     expect(trims.length).toBeGreaterThan(0);
     expect(trims.every((t) => t.end - t.start === 1)).toBe(true);
     expect(trims.some((t) => t.clipId === first.id)).toBe(false);
@@ -927,11 +930,17 @@ describe('mutating tools — build valid operations', () => {
     expect(relay.type).toBe('reorder_clips');
     expect(relay.clipIds).toHaveLength(track.clips.length);
     // Applies and inverts like any other patch.
-    const applied = applyProjectPatch(ctx.project, assembleEdit(ctx.project, ops, 'tighten', 'agent').patch);
+    const applied = applyProjectPatch(
+      ctx.project,
+      assembleEdit(ctx.project, ops, 'tighten', 'agent').patch,
+    );
     const laid = applied.timeline.tracks.find((t) => t.id === track.id)!.clips;
-    for (let i = 1; i < laid.length; i += 1) expect(laid[i]!.start).toBeCloseTo(laid[i - 1]!.end, 3);
+    for (let i = 1; i < laid.length; i += 1)
+      expect(laid[i]!.start).toBeCloseTo(laid[i - 1]!.end, 3);
     expect(() => tool.buildOps!({ trackId: 'nope', shotSeconds: 1 }, ctx)).toThrow(/no track/);
-    expect(() => tool.buildOps!({ trackId: track.id, shotSeconds: 60 }, ctx)).toThrow(/nothing to tighten/);
+    expect(() => tool.buildOps!({ trackId: track.id, shotSeconds: 60 }, ctx)).toThrow(
+      /nothing to tighten/,
+    );
   });
 
   it('adjust_audio keeps the fades and duck a clip already has', () => {
@@ -960,7 +969,12 @@ describe('mutating tools — build valid operations', () => {
                             {
                               id: `${clip.id}__gain`,
                               type: 'audio_gain',
-                              params: { gainDb: 0, fadeInSeconds: 0.5, duckAmountDb: -12 },
+                              params: {
+                                gainDb: 0,
+                                fadeInSeconds: 0.5,
+                                duckUnderTrackIds: ['dialogue', 'sfx'],
+                                duckAmountDb: -12,
+                              },
                               keyframes: [],
                             },
                           ],
@@ -976,6 +990,8 @@ describe('mutating tools — build valid operations', () => {
       clipId: target.id,
       gainDb: -6,
       fadeInSeconds: 0.5,
+      // Every trigger survives a level change, not just the first (schema v26).
+      duckUnderTrackIds: ['dialogue', 'sfx'],
       duckAmountDb: -12,
     });
   });

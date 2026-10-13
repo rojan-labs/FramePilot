@@ -13,6 +13,35 @@ then deterministic **render + validation**, then the **AI layer** on top, then
 **professional compositing**, then **full agent mode**. The AI layer is only
 powerful if the editing engine is structured, testable, and deterministic.
 
+**Ducking follows several tracks (2026-10-13, maintainer: "handle ducking follow several
+tracks").** Evidence: a Nike spot run asked `professional_audio duck_roles` to duck the music
+under `sfx` and was refused because seven tracks carried that role. Scope gate: user outcome =
+the bed dips under every effects lane; gap = a duck stored one trigger track, so the AI refused
+and the inspector could pick one. Slice = the `audio_gain` duck stores a list of trigger tracks
+(schema v26 + migration), the renderer and the monitor duck under the union of their clips,
+`duck_roles`/`duck_selection` resolve every matching track, the inspector picks several. Reuses
+the one `adjust_audio` op and the shared mix vectors; no new op or tool. ADR 0021 amendment.
+- [x] **DK1** Multi-track duck: schema v26 (`duckUnderTrackIds`), migration (timeline + undo
+  history), editor-core/engine op + validators in step, compiler/preview union (shared vector
+  case with an overlap: one dip, not two), `duck_roles`/`duck_selection` resolve every trigger,
+  inspector checkboxes that keep triggers through unrelated edits, ADR 0021 amendment.
+  `add_music` keeps its one-track argument (no prompt change). Not run: e2e (`audio-strip-parity`
+  fixture updated only) and a live agent run on the Nike project.
+
+**Creative choices come from described catalogues (2026-10-13, maintainer: "the AI is not
+being creative on choosing … typography … everytime using the same one").** Evidence: the Nike
+run set all 17 overlays in Barlow Condensed 800, never browsed the styles, never loaded
+`text-overlays`/`motion-design`, and shipped no transitions the brief asked for. Scope gate: user
+outcome = type, motion, grade and transitions chosen for the piece; gap = 92 font names with no
+description, styles with no purpose, skills that capped choice without teaching it, contract
+lines that read as "be cautious". Slice = describe the catalogues, show them in the existing
+browser, teach choosing in the skills, loosen the contract; no new tool, gate or router. ADR 0202.
+- [x] **CC1** `character` + `pairsWith` on all 92 fonts, `useFor` on all 74 styles, drift tests,
+  `schema:generate` mirrors; `discover_text_overlay_styles` shows purpose + `fonts` listing (TS +
+  Python twin enum), digest; skills `text-overlays`/`motion-design`/`color-grading`/
+  `cut-and-transition-grammar`; contract open-brief / look-choice / transition wording; goldens
+  +97 tokens/request. Not run: a live agent run on the Nike project to see the type vary.
+
 **Linked media (2026-10-06, maintainer: "importing lots of big files takes a very very long
 time … make it like Premiere, handling all the references … what if the video moves?").**
 Scope gate: user outcome = a bin full of camera files in seconds, and an edit that survives the
@@ -11068,6 +11097,7 @@ masking; AI masking; everything production-grade. **Parity and production audit 
 - [x] MK3 — preview mask pass, byte-equal vectors, oracle rows
 - [x] MK4 — canvas tools (rect/ellipse/pen/freehand, tangents, feather handles, zoom) + mask panel + keyframe lane
 - [x] MK5 — effect-target masks (face blur, secondary grade)
+  - [x] 2026-10-13: a mask-limited grade on a clip that already has a grade stacks under `<clip>__grade_<n>` (was refused; every grade draws since 8733b5b6); preview maps each planned grade to its own effect id (`plannedEffectIds`); colour solves no longer subtract masked grades
 - [x] MK6 — key mask (colour/luma qualifier, despill)
 - [~] MK7 — mask tracking (all gates pass; MK7.6 blocked on MO-14) with review and constraint frames
 - [~] BR0 — verification build (findings committed: SAM fp32 CPU passes, CoreML disabled, pack ≈ 1.47 GB, recall not yet demonstrated, licence MO-11, hardware MO-12/13): ONNX exports + per-EP parity, verify-stage recall, throughput, pack sizes (models already decided)

@@ -30,7 +30,7 @@
  * costs the editor a re-do. See {@link colorSolveNote}, which is what the model reads.
  */
 import { z } from 'zod/v4';
-import type { Effect, Track } from '@framepilot/timeline-schema';
+import { masksOf, type Effect, type Track } from '@framepilot/timeline-schema';
 import {
   type ColorMeasurement as SolverMeasurement,
   type ColorSolution,
@@ -164,10 +164,12 @@ function pictureClipsOfTrack(ctx: ToolContext, trackId: string, tool: string): T
 /** The `apply_color_grade` operation for one solved grade. */
 function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): Operation {
   // The canonical technical-correction node (`professionalColorEffectId`), NOT a fresh id
-  // per call. Two consequences that both matter: a clip never carries two stacked grades
-  // (the renderer draws one; a second solve is folded into it by `gradeToWrite`),
-  // and a solved grade lands on the same layer `professional_color` writes, so the creative
-  // LUT/look layers above it are left alone.
+  // per call. Two consequences that both matter: a second solve replaces or is folded into
+  // the first rather than piling up beside it (`gradeToWrite`), and a solved grade lands on
+  // the same layer `professional_color` writes, so the creative LUT/look layers above it
+  // are left alone. Other `color_grade` effects on the clip — the Inspector's, the agent's
+  // `apply_color_grade` — are not ours to remove; the renderer draws every one of them, so
+  // `gradeToWrite` allows for them instead.
   const effect: Effect = {
     id: professionalColorEffectId(clipId),
     type: 'color_grade',
@@ -178,22 +180,89 @@ function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): O
 }
 
 /**
- * The grade to write for one solved clip: the solve alone, or the solve on top of the
- * grade the clip already carries.
+ * Every whole-frame `color_grade` on the clip other than the solver's own primary, in clip
+ * order. A grade an enabled mask limits (a darkened sky, a brightened face) moves only part of
+ * the picture: subtracting it from the whole-frame primary would shift everything outside the
+ * mask, so it is left out and stays a local move on top of the solve.
+ */
+function otherGrades(ctx: ToolContext, clipId: string): readonly Effect[] {
+  const primaryId = professionalColorEffectId(clipId);
+  const clip = ctx.project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((candidate) => candidate.id === clipId);
+  if (clip === undefined) return [];
+  const masked = new Set(
+    masksOf(clip).flatMap((mask) =>
+      mask.enabled && mask.target.kind === 'effect' ? [mask.target.effectId] : [],
+    ),
+  );
+  return clip.effects.filter(
+    (effect) => effect.type === 'color_grade' && effect.id !== primaryId && !masked.has(effect.id),
+  );
+}
+
+/** Per-axis sum of the numeric parameters of `grades`. */
+function summedAxes(grades: readonly Effect[]): Readonly<Record<string, number>> {
+  const sums: Record<string, number> = {};
+  for (const grade of grades) {
+    for (const [name, value] of Object.entries(grade.params)) {
+      if (!(name in COLOR_GRADE_PARAMETER_CONTRACTS)) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      sums[name] = (sums[name] ?? 0) + value;
+    }
+  }
+  return sums;
+}
+
+/** Float noise off a written parameter (`-2 + 0.7` is not `-1.3`), as the controller does. */
+function settled(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+/**
+ * The whole-grade solve, less what the clip's other grades already contribute.
+ *
+ * The renderer draws every `color_grade` on a clip, in order. A `ledger` solve is the whole
+ * correction the ungraded source needs, so writing it into the primary beside an earlier
+ * `apply_color_grade` drew both: a Nike spot's −0.6 grade plus a −2.0 solve exported 3.5 s of
+ * black. Subtracting keeps the other grade — an editor's or agent's deliberate offset, and
+ * its own undo — and makes the drawn total the solve. Only the axes the solve moved are
+ * offset; an axis it left alone keeps whatever the other grades do there.
+ */
+function wholeGradeBesideOthers(
+  ctx: ToolContext,
+  grade: SolvedGrade,
+): ProfessionalColorAdjustments {
+  const others = summedAxes(otherGrades(ctx, grade.clipId));
+  if (Object.keys(others).length === 0) return grade.params;
+  return Object.fromEntries(
+    Object.entries(grade.params).map(([name, value]) => {
+      const bounds = COLOR_GRADE_PARAMETER_CONTRACTS[name]!;
+      const remaining = (value as number) - (others[name] ?? 0);
+      return [name, settled(Math.max(bounds.min, Math.min(bounds.max, remaining)))];
+    }),
+  ) as ProfessionalColorAdjustments;
+}
+
+/**
+ * The grade to write for one solved clip: the solve alone, the solve less the clip's other
+ * grades, or the solve on top of the grade the clip already carries.
  *
  * WHY it depends on where the reading came from. A solve is a DIFFERENCE — how far the
  * shot is from where it should be. A `ledger` reading is the ungraded source, so the
- * difference is the whole grade and replaces what is there. A `rendered` reading is the
- * shot as it exports, existing grade included, so the difference is what is still missing
- * ON TOP of that grade. Writing it alone threw the first correction away and left the shot
- * further out than before the call — after the result's own advice to "measure_color
+ * difference is the whole grade: it replaces the primary, and every other grade the clip
+ * carries is taken out of it, because the renderer draws those too
+ * ({@link wholeGradeBesideOthers}). A `rendered` reading is the shot as it exports, every
+ * grade included, so the difference is what is still missing ON TOP of them and is summed
+ * into the primary alone. Writing it alone threw the first correction away and left the
+ * shot further out than before the call — after the result's own advice to "measure_color
  * first if this shot was graded before" had led the model straight into it.
  *
  * Offsets are summed per axis and held inside the renderer's range. That is exact for the
  * additive axes and close for the rest; the next measurement reads the true result.
  */
 function gradeToWrite(ctx: ToolContext, grade: SolvedGrade): ProfessionalColorAdjustments {
-  if (grade.provenance !== 'rendered') return grade.params;
+  if (grade.provenance !== 'rendered') return wholeGradeBesideOthers(ctx, grade);
   const existing = ctx.project.timeline.tracks
     .flatMap((track) => track.clips)
     .find((clip) => clip.id === grade.clipId)
@@ -271,8 +340,8 @@ export function colorSolveNote(toolName: string, ctx: ToolContext, rawArgs: unkn
   if (fromLedger.length > 0) {
     parts.push(
       `${fromLedger.map((grade) => grade.clipId).join(', ')} was solved against the imported ` +
-        "footage's own measurements, which do not include any grade already on the clip — " +
-        'measure_color first if this shot was graded before',
+        "footage's own measurements, which see the shot ungraded — any other grade on the " +
+        'clip was allowed for in this correction, and measure_color is the exact reading',
     );
   }
 
@@ -651,7 +720,7 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
         'Even out brightness across one track. Grades only the shots more than a ' +
         'third of a stop from the anchor and leaves the rest untouched, so a track ' +
         'with three dark clips gets three corrections, not one per clip. anchor is ' +
-        '`median` (the default: the track\'s own middle) or a clip id to follow.',
+        "`median` (the default: the track's own middle) or a clip id to follow.",
       capabilities: ['color'],
     },
     normalizeExposureSchema,

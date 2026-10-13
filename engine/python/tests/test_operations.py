@@ -370,7 +370,7 @@ def test_adjust_audio_persists_only_specified_extras() -> None:
                 "fadeCurve": "equal-power",
                 "muted": True,
                 "normalize": True,
-                "duckUnderTrackId": "v",
+                "duckUnderTrackIds": ["v"],
                 "duckAmountDb": -10,
             }
         ),
@@ -380,7 +380,7 @@ def test_adjust_audio_persists_only_specified_extras() -> None:
     assert params["fadeCurve"] == "equal-power"
     assert params["muted"] is True
     assert params["normalize"] is True
-    assert params["duckUnderTrackId"] == "v"
+    assert params["duckUnderTrackIds"] == ["v"]
     assert "fadeOutSeconds" not in params  # unspecified → omitted
 
 
@@ -533,18 +533,50 @@ def test_adjust_audio_clears_an_automation_lane_with_an_empty_point_list() -> No
 
 
 def test_adjust_audio_rejects_invalid_sidechain_links() -> None:
-    with pytest.raises(OperationError, match="requires duckUnderTrackId"):
+    with pytest.raises(OperationError, match="requires duckUnderTrackIds"):
         apply_operation(_timeline(), AdjustAudio(clip_id="AU", gain_db=0, duck_amount_db=-12))
     with pytest.raises(OperationError, match="own track"):
         apply_operation(
             _timeline(),
-            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_id="a", duck_amount_db=-12),
+            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=["v", "a"]),
         )
-    with pytest.raises(OperationError, match="missing track"):
+    with pytest.raises(OperationError, match="missing track: missing"):
         apply_operation(
             _timeline(),
-            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_id="missing", duck_amount_db=-12),
+            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=["v", "missing"]),
         )
+    with pytest.raises(OperationError, match="audio-capable tracks: cap"):
+        apply_operation(
+            _timeline(),
+            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=["cap"]),
+        )
+    with pytest.raises(OperationError, match="at least one track"):
+        apply_operation(_timeline(), AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=[]))
+
+
+def _two_trigger_timeline() -> Timeline:
+    base = _timeline()
+    return base.model_copy(
+        update={
+            "tracks": [
+                *base.tracks,
+                Track(id="fx", type=TrackType.AUDIO, clips=[_clip("FX", "fx", 1, 2)]),
+            ]
+        }
+    )
+
+
+def test_adjust_audio_ducks_under_several_tracks_deduplicated_and_reverts() -> None:
+    """Schema v26: one duck follows every trigger track; duplicates collapse in order."""
+    before = _two_trigger_timeline()
+    op = AdjustAudio(
+        clip_id="AU", gain_db=-4, duck_under_track_ids=["fx", "v", "fx"], duck_amount_db=-15
+    )
+    after = apply_operation(before, op)
+    params = _clips(after, "a")[0].effects[-1].params
+    assert params["duckUnderTrackIds"] == ["fx", "v"]
+    assert params["duckAmountDb"] == -15
+    _roundtrip(op, before)
 
 
 def _clean_cut_timeline() -> Timeline:

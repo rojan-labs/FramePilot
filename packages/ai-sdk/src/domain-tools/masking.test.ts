@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyPatch,
+  framePlanAt,
   invertPatch,
   validatePatch,
   type Operation,
@@ -319,18 +320,6 @@ describe('create_mask from a measurement', () => {
         ctxOf(project()),
       ),
     ).toThrow(/needs an effect/);
-    const graded = project(
-      [],
-      [{ id: 'g', type: 'color_grade', params: { exposure: 0.1 }, keyframes: [] }],
-    );
-    expect(() =>
-      maskingOpsFromMeasurement(
-        'create_mask',
-        { ...args, purpose: 'effect', effect: 'darken' },
-        measured,
-        ctxOf(graded),
-      ),
-    ).toThrow(/already has a grade/);
   });
 
   it('never substitutes: a measurement for another clip, candidate or precision is refused', () => {
@@ -864,6 +853,57 @@ describe('create_shape_mask (MK8)', () => {
       kind: 'effect',
       effectId: landed.effects[0]!.id,
     });
+  });
+
+  it('stacks a masked grade beside the grade the clip already has, and both are drawn', () => {
+    // The captured run: a bottom gradient darkening a clip that already carried the agent's
+    // look was refused as "only one grade per clip is rendered" — no longer true (every grade
+    // draws, in preview and export), so the masked darken stacks under its own id.
+    const look = {
+      id: 'grade_shot',
+      type: 'color_grade',
+      params: { saturation: 0.2 },
+      keyframes: [],
+    };
+    const p = project([], [look]);
+    const edit = shapeCall(
+      { preset: 'gradient', side: 'bottom', purpose: 'effect', effect: 'darken' },
+      p,
+    );
+    const landed = clipOf(land(p, edit.operations));
+    const grades = landed.effects.filter((effect) => effect.type === 'color_grade');
+    expect(grades.map((grade) => grade.id)).toEqual(['grade_shot', 'shot__grade_2']);
+    expect(grades[0]!.params).toEqual({ saturation: 0.2 });
+    expect(grades[1]!.params).toMatchObject({ exposure: -0.6 });
+    expect(masksOf(landed)[0]!.target).toEqual({ kind: 'effect', effectId: 'shot__grade_2' });
+
+    const plan = framePlanAt(
+      { ...p.timeline, tracks: [{ ...p.timeline.tracks[0]!, clips: [landed] }] },
+      p.assets,
+      1,
+      p.resolution,
+    );
+    const layer = plan.layers.find((item) => item.clipId === 'shot')!;
+    expect(layer.effects).toEqual([
+      { type: 'color_grade', params: { saturation: 0.2 } },
+      { type: 'color_grade', params: grades[1]!.params },
+    ]);
+    expect(layer.mask?.layers.map((mask) => mask.target)).toEqual([
+      { kind: 'effect', effectId: 'shot__grade_2' },
+    ]);
+
+    // A third masked grade takes the next free id; the Inspector's own id is never taken.
+    const inspectorGraded = project(
+      [],
+      [{ id: 'shot__grade', type: 'color_grade', params: { exposure: 0.1 }, keyframes: [] }],
+    );
+    const again = shapeCall(
+      { preset: 'gradient', side: 'top', purpose: 'effect', effect: 'brighten' },
+      inspectorGraded,
+    );
+    const twice = clipOf(land(inspectorGraded, again.operations));
+    expect(twice.effects.map((effect) => effect.id)).toEqual(['shot__grade', 'shot__grade_2']);
+    expect(twice.effects[0]!.params).toEqual({ exposure: 0.1 });
   });
 
   it('lays a frame preset out on the part of a cropped clip that is on screen', () => {

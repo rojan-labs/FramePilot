@@ -13,11 +13,14 @@ Callers are expected to sandbox-resolve input/output paths first (see
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
-from framepilot_engine.media.ffmpeg import Runner, find_ffmpeg, run_logs
+from framepilot_engine.media.ffmpeg import FFmpegError, Runner, find_ffmpeg, run_logs
 from framepilot_engine.media.probe import inspect_media
+
+_log = logging.getLogger(__name__)
 
 # Default proxy height — 540p is smooth to scrub while a fraction of source size.
 DEFAULT_PROXY_HEIGHT = 540
@@ -227,6 +230,15 @@ def extract_frame(
             str(output),
         ]
     )
+    if not output.exists():
+        # ffmpeg exits 0 with "Output file is empty, nothing was encoded" when the seek lands
+        # past the last frame it can decode: a file that ends before its stated duration. The
+        # Nike set's truncated download states 21.1 s and decodes 17.8 s, and its fifth
+        # thumbnail was listed on the asset without ever being written.
+        raise FFmpegError(
+            f"No frame at {time_seconds:.3f}s in {source.name}: the file ends before that "
+            "point (it may be damaged or cut short)."
+        )
     return output
 
 
@@ -256,15 +268,19 @@ def generate_thumbnails(
     # duration lookup that precedes frame extraction.
     info = inspect_media(source, timeout=timeout)  # also raises FileNotFoundError if missing
     if not info.duration_seconds:
-        from framepilot_engine.media.ffmpeg import FFmpegError
-
         raise FFmpegError(f"Cannot place thumbnails: {source} has no known duration.")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     for index, ts in enumerate(thumbnail_timestamps(info.duration_seconds, count)):
         out = output_dir / f"thumb_{index:03d}.png"
-        extract_frame(source, out, time_seconds=ts, runner=runner, timeout=timeout)
+        try:
+            extract_frame(source, out, time_seconds=ts, runner=runner, timeout=timeout)
+        except FFmpegError as exc:
+            # Leave out only the frame ffmpeg could not produce, so the asset never lists a
+            # thumbnail that was not written, and keep the ones before it.
+            _log.warning("thumbnail skipped: %s", exc)
+            continue
         paths.append(out)
     return paths
 
