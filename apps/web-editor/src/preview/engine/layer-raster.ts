@@ -402,9 +402,7 @@ export function pictureRasterStep(
     opacity,
     mask: alphaStack || (drawable?.byEffect.size ?? 0) > 0 ? mask : null,
     maskRefusal: stack?.refusal ?? null,
-    effectIds: layer.effects.map(
-      (planned) => clip.effects.find((effect) => effect.type === planned.type)?.id ?? null,
-    ),
+    effectIds: plannedEffectIds(clip, layer.effects),
     blurRadius,
     wipe,
     transitions,
@@ -478,6 +476,25 @@ function layerAlphaWork(
 }
 
 /** The clip's `transition` envelope when it takes the legacy compiler path, else `null`. */
+/**
+ * The clip effect id behind each planned picture effect, in plan order: the n-th planned
+ * effect of a type is the clip's n-th effect of that type. The plan draws every `color_grade`
+ * in clip order (and only the first LUT and blur), so matching by type alone gave every grade
+ * the FIRST grade's id, and a mask limiting a later grade was ignored in the preview while the
+ * export (`_masked_effect`, keyed by `effect.id`) honoured it.
+ */
+export function plannedEffectIds(
+  clip: Clip,
+  planned: readonly { readonly type: string }[],
+): (string | null)[] {
+  const seen = new Map<string, number>();
+  return planned.map(({ type }) => {
+    const nth = seen.get(type) ?? 0;
+    seen.set(type, nth + 1);
+    return clip.effects.filter((effect) => effect.type === type)[nth]?.id ?? null;
+  });
+}
+
 function legacyEnvelope(clip: Clip) {
   const effect = clip.effects.find((candidate) => candidate.type === 'transition');
   if (effect === undefined || effect.params.disabled === true) return null;

@@ -6,7 +6,7 @@
  * and everything that makes a result partial is said in words an editor would use.
  */
 import { describe, expect, it } from 'vitest';
-import { parseProject, type Project } from '@framepilot/timeline-schema';
+import { MaskLayerSchema, parseProject, type Project } from '@framepilot/timeline-schema';
 import {
   COLOR_GRADE_PARAMETER_CONTRACTS,
   applyOperation,
@@ -369,6 +369,49 @@ describe('match_color beside a grade the clip already carries', () => {
     const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];
     // The old primary is replaced, never subtracted.
     expect(op.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 0.7, 6);
+  });
+
+  it('leaves a mask-limited grade out of the sum: it moves only part of the picture', () => {
+    const alone = solveAlone();
+    const graded = withGradesOnB([
+      { id: 'grade_shot_b', params: { exposure: -0.5 } },
+      { id: 'shot_b__grade_2', params: { exposure: -0.6 } },
+    ]);
+    const maskOn = (enabled: boolean): Project => ({
+      ...graded,
+      timeline: {
+        ...graded.timeline,
+        tracks: graded.timeline.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === 'shot_b'
+              ? {
+                  ...clip,
+                  masks: [
+                    MaskLayerSchema.parse({
+                      id: 'mask_1',
+                      kind: 'gradient',
+                      shape: 'linear',
+                      startX: 960,
+                      startY: 540,
+                      endX: 960,
+                      endY: 1080,
+                      enabled,
+                      target: { kind: 'effect', effectId: 'shot_b__grade_2' },
+                    }),
+                  ],
+                }
+              : clip,
+          ),
+        })),
+      },
+    });
+    const [limited] = ops('match_color', args, ledgerCtx(maskOn(true))) as [GradeOp];
+    // Only the whole-frame grade is allowed for; the masked darken stays a local move on top.
+    expect(limited.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 0.5, 6);
+    // A disabled mask limits nothing: that grade draws on the whole frame and is summed.
+    const [whole] = ops('match_color', args, ledgerCtx(maskOn(false))) as [GradeOp];
+    expect(whole.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 1.1, 6);
   });
 
   it('holds the written primary inside the renderer range', () => {

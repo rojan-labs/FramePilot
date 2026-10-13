@@ -11097,6 +11097,7 @@ masking; AI masking; everything production-grade. **Parity and production audit 
 - [x] MK3 — preview mask pass, byte-equal vectors, oracle rows
 - [x] MK4 — canvas tools (rect/ellipse/pen/freehand, tangents, feather handles, zoom) + mask panel + keyframe lane
 - [x] MK5 — effect-target masks (face blur, secondary grade)
+  - [x] 2026-10-13: a mask-limited grade on a clip that already has a grade stacks under `<clip>__grade_<n>` (was refused; every grade draws since 8733b5b6); preview maps each planned grade to its own effect id (`plannedEffectIds`); colour solves no longer subtract masked grades
 - [x] MK6 — key mask (colour/luma qualifier, despill)
 - [~] MK7 — mask tracking (all gates pass; MK7.6 blocked on MO-14) with review and constraint frames
 - [~] BR0 — verification build (findings committed: SAM fp32 CPU passes, CoreML disabled, pack ≈ 1.47 GB, recall not yet demonstrated, licence MO-11, hardware MO-12/13): ONNX exports + per-EP parity, verify-stage recall, throughput, pack sizes (models already decided)

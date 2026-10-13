@@ -30,7 +30,7 @@
  * costs the editor a re-do. See {@link colorSolveNote}, which is what the model reads.
  */
 import { z } from 'zod/v4';
-import type { Effect, Track } from '@framepilot/timeline-schema';
+import { masksOf, type Effect, type Track } from '@framepilot/timeline-schema';
 import {
   type ColorMeasurement as SolverMeasurement,
   type ColorSolution,
@@ -179,14 +179,25 @@ function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): O
   return { type: 'apply_color_grade', clipId, effect };
 }
 
-/** Every `color_grade` on the clip other than the solver's own primary, in clip order. */
+/**
+ * Every whole-frame `color_grade` on the clip other than the solver's own primary, in clip
+ * order. A grade an enabled mask limits (a darkened sky, a brightened face) moves only part of
+ * the picture: subtracting it from the whole-frame primary would shift everything outside the
+ * mask, so it is left out and stays a local move on top of the solve.
+ */
 function otherGrades(ctx: ToolContext, clipId: string): readonly Effect[] {
   const primaryId = professionalColorEffectId(clipId);
-  return (
-    ctx.project.timeline.tracks
-      .flatMap((track) => track.clips)
-      .find((clip) => clip.id === clipId)
-      ?.effects.filter((effect) => effect.type === 'color_grade' && effect.id !== primaryId) ?? []
+  const clip = ctx.project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((candidate) => candidate.id === clipId);
+  if (clip === undefined) return [];
+  const masked = new Set(
+    masksOf(clip).flatMap((mask) =>
+      mask.enabled && mask.target.kind === 'effect' ? [mask.target.effectId] : [],
+    ),
+  );
+  return clip.effects.filter(
+    (effect) => effect.type === 'color_grade' && effect.id !== primaryId && !masked.has(effect.id),
   );
 }
 
@@ -709,7 +720,7 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
         'Even out brightness across one track. Grades only the shots more than a ' +
         'third of a stop from the anchor and leaves the rest untouched, so a track ' +
         'with three dark clips gets three corrections, not one per clip. anchor is ' +
-        '`median` (the default: the track\'s own middle) or a clip id to follow.',
+        "`median` (the default: the track's own middle) or a clip id to follow.",
       capabilities: ['color'],
     },
     normalizeExposureSchema,

@@ -196,6 +196,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant can darken, brighten or desaturate part of a shot that already has a look.**
+  Asking for, say, a darkened bottom edge on a graded clip used to be refused ("only one grade
+  per clip is rendered"), which stopped being true once every grade on a clip was drawn. The
+  masked grade is now added beside the existing one under its own id and shows in both the
+  preview and the export; the preview also now applies each mask to the right grade when a clip
+  has more than one. A colour match on such a clip no longer cancels the masked grade across the
+  whole picture.
 - **Headless agent runs keep a project's background removals.** The agent-run harness now clones
   the matte artifacts a project's masks reference (`mattes/<key>/`, its monitor tier and the host's
   record) into the run's scratch root, so a follow-up run no longer hits `matte_missing` and pays

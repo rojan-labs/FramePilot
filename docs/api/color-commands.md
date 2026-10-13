@@ -85,7 +85,9 @@ is the whole grade the shot needs, so the primary is written as that solve **min
 `color_grade` on the clip** (an Inspector grade, an earlier `apply_color_grade`), per axis and
 clamped to the contract. The renderer draws every grade on a clip, so this is what makes the drawn
 total equal the solve; writing the solve alone stacked it on the earlier grade and crushed shots
-to black. Axes the solve did not move are left to the other grades.
+to black. Axes the solve did not move are left to the other grades. A grade an enabled mask limits
+(a masked darken from `create_shape_mask`) is not subtracted: it moves only part of the picture, so
+it stays a local move on top of the solve.
 
 The model-facing schema remains one strict top-level object for provider compatibility. Conditional
 validation still enforces the two legal forms: explicit correction requires `adjustments` and no
