@@ -1,8 +1,14 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cloneTree, clonePackStore, resolvePackStoreSource } from './harness-clone.js';
+import {
+  cloneMatteArtifacts,
+  cloneTree,
+  clonePackStore,
+  matteReferences,
+  resolvePackStoreSource,
+} from './harness-clone.js';
 
 let scratch: string;
 
@@ -88,5 +94,106 @@ describe('resolvePackStoreSource', () => {
     const { store } = makeStore();
     expect(() => resolvePackStoreSource(store, path.join(store, 'run'))).toThrow(/must not contain/);
     expect(() => resolvePackStoreSource(store, scratch)).toThrow(/must not contain/);
+  });
+});
+
+const KEY_A = 'a'.repeat(64);
+const KEY_B = 'b'.repeat(64);
+const BRUSH = 'c'.repeat(64);
+
+function matte(key: string, prompts: unknown[] = []): Record<string, unknown> {
+  return { id: `m_${key.slice(0, 4)}`, kind: 'matte', artifact: { key, files: [] }, prompts };
+}
+
+describe('matteReferences', () => {
+  it('finds matte keys on clips, effect layers, presets and history, and brush/lock inputs', () => {
+    const project = {
+      timeline: {
+        tracks: [
+          {
+            clips: [
+              { masks: [matte(KEY_A, [{ kind: 'brush', sha256: BRUSH }, { kind: 'points', points: [] }])] },
+              { masks: [{ kind: 'rectangle' }] },
+            ],
+            effectLayers: [{ masks: [matte(KEY_A)] }],
+          },
+        ],
+      },
+      maskPresets: [{ masks: [matte(KEY_B)] }],
+      history: [{ operations: [{ type: 'set_masks', masks: [matte(KEY_B)] }] }],
+    };
+    expect(matteReferences(project)).toEqual({ artifactKeys: [KEY_A, KEY_B], inputDigests: [BRUSH] });
+  });
+
+  it('ignores malformed and escaping keys', () => {
+    const project = { masks: [matte('../../etc'), matte('A'.repeat(64)), { kind: 'matte' }, matte(KEY_A)] };
+    expect(matteReferences(project).artifactKeys).toEqual([KEY_A]);
+    expect(matteReferences(null)).toEqual({ artifactKeys: [], inputDigests: [] });
+  });
+});
+
+describe('cloneMatteArtifacts', () => {
+  it('clones the artifact, its tier, its record and its inputs, and nothing else', () => {
+    const source = path.join(scratch, 'src');
+    const target = path.join(scratch, 'dst');
+    const mattes = path.join(source, '.framepilot-derived/mattes');
+    mkdirSync(path.join(mattes, KEY_A), { recursive: true });
+    for (const name of ['matte.mkv', 'frames.json', 'report.json', 'foreground.mkv']) {
+      writeFileSync(path.join(mattes, KEY_A, name), name);
+    }
+    mkdirSync(path.join(mattes, '.results'), { recursive: true });
+    writeFileSync(path.join(mattes, '.results', `${KEY_A}.json`), '{}');
+    writeFileSync(path.join(mattes, '.results', `${KEY_B}.json`), '{}');
+    mkdirSync(path.join(mattes, '.inputs'), { recursive: true });
+    writeFileSync(path.join(mattes, '.inputs', `${BRUSH}.png`), 'png');
+    mkdirSync(path.join(mattes, '.staging/job1'), { recursive: true });
+    writeFileSync(path.join(mattes, '.staging/job1/matte.mkv'), 'partial');
+    mkdirSync(path.join(mattes, KEY_B), { recursive: true });
+    writeFileSync(path.join(mattes, KEY_B, 'matte.mkv'), 'unreferenced');
+    const tiers = path.join(source, '.framepilot-derived/matte-tiers');
+    mkdirSync(path.join(tiers, KEY_A), { recursive: true });
+    writeFileSync(path.join(tiers, KEY_A, 'tier.json'), '{}');
+    mkdirSync(path.join(tiers, '.staging/x'), { recursive: true });
+
+    const count = cloneMatteArtifacts(source, target, { artifactKeys: [KEY_A], inputDigests: [BRUSH] });
+
+    const out = path.join(target, '.framepilot-derived');
+    expect(count).toBe(1);
+    expect(readFileSync(path.join(out, 'mattes', KEY_A, 'matte.mkv'), 'utf8')).toBe('matte.mkv');
+    expect(readFileSync(path.join(out, 'mattes', KEY_A, 'frames.json'), 'utf8')).toBe('frames.json');
+    expect(readFileSync(path.join(out, 'matte-tiers', KEY_A, 'tier.json'), 'utf8')).toBe('{}');
+    expect(readFileSync(path.join(out, 'mattes/.results', `${KEY_A}.json`), 'utf8')).toBe('{}');
+    expect(readFileSync(path.join(out, 'mattes/.inputs', `${BRUSH}.png`), 'utf8')).toBe('png');
+    expect(existsSync(path.join(out, 'mattes', KEY_B))).toBe(false);
+    expect(existsSync(path.join(out, 'mattes/.results', `${KEY_B}.json`))).toBe(false);
+    expect(existsSync(path.join(out, 'mattes/.staging'))).toBe(false);
+    expect(existsSync(path.join(out, 'matte-tiers/.staging'))).toBe(false);
+  });
+
+  it('counts nothing and creates no record folder when the source has no matte files', () => {
+    const target = path.join(scratch, 'dst');
+    const count = cloneMatteArtifacts(path.join(scratch, 'src'), target, {
+      artifactKeys: [KEY_A],
+      inputDigests: [BRUSH],
+    });
+    expect(count).toBe(0);
+    // A `.results` folder with no record would make the engine refuse every matte as changed.
+    expect(existsSync(path.join(target, '.framepilot-derived/mattes/.results'))).toBe(false);
+  });
+
+  it('skips a symlinked record or artifact file (the engine reads regular files only)', () => {
+    const source = path.join(scratch, 'src');
+    const target = path.join(scratch, 'dst');
+    const mattes = path.join(source, '.framepilot-derived/mattes');
+    mkdirSync(path.join(mattes, KEY_A), { recursive: true });
+    mkdirSync(path.join(mattes, '.results'), { recursive: true });
+    const outside = path.join(scratch, 'outside.json');
+    writeFileSync(outside, '{}');
+    symlinkSync(outside, path.join(mattes, '.results', `${KEY_A}.json`));
+    symlinkSync(outside, path.join(mattes, KEY_A, 'matte.mkv'));
+    cloneMatteArtifacts(source, target, { artifactKeys: [KEY_A], inputDigests: [] });
+    const out = path.join(target, '.framepilot-derived/mattes');
+    expect(existsSync(path.join(out, '.results', `${KEY_A}.json`))).toBe(false);
+    expect(existsSync(path.join(out, KEY_A, 'matte.mkv'))).toBe(false);
   });
 });

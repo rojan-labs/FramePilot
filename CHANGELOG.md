@@ -196,6 +196,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Headless agent runs keep a project's background removals.** The agent-run harness now clones
+  the matte artifacts a project's masks reference (`mattes/<key>/`, its monitor tier and the host's
+  record) into the run's scratch root, so a follow-up run no longer hits `matte_missing` and pays
+  for the cut-out again.
 - **Matching colour on a shot that already has a grade no longer stacks a second full correction
   on it.** When the assistant matched shots using the footage's import-time measurements, it wrote
   the whole correction beside any grade the shot already had, and both were drawn: on a sports

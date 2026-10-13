@@ -19,7 +19,9 @@
  *     stock-quota file is copied in so `requestsLeftThisMonth` matches the app.
  *  3. The projects root → `<out>/projects/`. The project JSON is rewritten there as the baseline
  *     (see `--timeline`), and the project's media folder, its brain dir
- *     (`.framepilot-derived/<projectId>/`) and the proxy/thumbnail dirs its assets reference are
+ *     (`.framepilot-derived/<projectId>/`), the proxy/thumbnail dirs its assets reference and the
+ *     matte artifacts its masks reference (`mattes/<key>/`, `matte-tiers/<key>/`, the host's
+ *     `mattes/.results/<key>.json` record and brush/lock `mattes/.inputs/`) are
  *     APFS-CLONED (copy-on-write), not symlinked: the engine's `resolve_within` realpaths every
  *     path and would reject a symlink that leaves the sandbox. Nothing is ever written under the
  *     source projects root.
@@ -79,7 +81,14 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { cloneFile, clonePackStore, cloneTree, resolvePackStoreSource } from './harness-clone.js';
+import {
+  cloneFile,
+  cloneMatteArtifacts,
+  clonePackStore,
+  cloneTree,
+  matteReferences,
+  resolvePackStoreSource,
+} from './harness-clone.js';
 import { startHarnessSidecar, stopHarnessSidecar } from './harness-sidecar.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -284,6 +293,7 @@ function prepareProjectsRoot(): string {
     ),
     derived: 0,
     assetFiles: 0,
+    mattes: 0,
   };
   const derivedDirs = new Set<string>();
   for (const asset of raw.assets) {
@@ -306,6 +316,9 @@ function prepareProjectsRoot(): string {
       path.join(PROJECTS_ROOT, '.framepilot-derived', dir),
     );
   }
+  // Background-removal mattes live in `.framepilot-derived/mattes/<key>/`, not under the brain
+  // dir or any asset's proxy dir; without them every matte mask is `matte_missing` in the run.
+  cloned.mattes = cloneMatteArtifacts(sourceRoot, PROJECTS_ROOT, matteReferences(raw));
   // Baseline: a fresh project's timeline (`newProject` in apps/web-editor: `tracks: []`), no
   // history, everything else — assets, folders, fps, resolution, aiMemory — as it is.
   const baseline =

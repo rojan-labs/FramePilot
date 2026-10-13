@@ -145,6 +145,11 @@ The header of the script lists every substitution. In short:
    engine's `resolve_within` resolves symlinks with realpath, so a symlink that points out
    of the sandbox is refused as path traversal. Clones cost no disk space and are
    independent of the source files. Nothing is ever written under the source projects root.
+   Background-removal mattes are cloned too: every `artifact.key` of a `matte` mask anywhere in
+   the project (clips, effect layers, presets, history) brings its `mattes/<key>/` folder, its
+   `matte-tiers/<key>/` monitor tier and its `mattes/.results/<key>.json` record (the engine
+   refuses a matte with no record once `.results` exists), so a follow-up run does not hit
+   `matte_missing` and pay for the cut-out again.
 4. **Sidecar.** The harness starts its own `uv run framepilot serve`, spawned the way
    `sidecar/spawn.ts` does it in dev.
 5. **Capability packs.** The real `CapabilityPackDesktopService` runs over a store in
