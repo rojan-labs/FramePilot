@@ -319,6 +319,18 @@ function textColourArgs<
 const MAX_TEXT_OUTLINE_WIDTH = 8;
 
 /**
+ * What the text tools' `shadow` arg accepts, as the refusal says it. A union miss is reported
+ * by Zod as a bare `Invalid input` whatever the shape was (run `v2-run-15`: sixteen refusals,
+ * none saying what to send), so the union carries its contract as its message. Fixed bounds
+ * only — the text is a repeated-failure guard key.
+ */
+const SHADOW_ARG_CONTRACT =
+  `expected {color, blur, offsetX, offsetY} — color as #rrggbb or #rrggbbaa, blur ` +
+  `0–${String(MAX_CAPTION_EM_VALUE)} em, offsetX and offsetY each ` +
+  `-${String(MAX_CAPTION_SHADOW_OFFSET)}–${String(MAX_CAPTION_SHADOW_OFFSET)} em, no other ` +
+  `keys — or "none" to drop the shadow`;
+
+/**
  * The caption-typography args `add_text_layer` and `set_text_style` take, one per field of a
  * text overlay's `params.typography` (`TextOverlayTypographySchema`), each overriding only that
  * field of the style's typography (#135). Bounds are the schema's where it has them
@@ -338,21 +350,24 @@ const TYPOGRAPHY_ARGS = {
   outlineColor: z.string().min(1).optional(),
   outlineWidth: numeric(z.number().min(0).max(MAX_TEXT_OUTLINE_WIDTH)).optional(),
   shadow: z
-    .union([
-      z
-        .object({
-          color: z.string().min(1),
-          blur: numeric(z.number().min(0).max(MAX_CAPTION_EM_VALUE)),
-          offsetX: numeric(
-            z.number().min(-MAX_CAPTION_SHADOW_OFFSET).max(MAX_CAPTION_SHADOW_OFFSET),
-          ),
-          offsetY: numeric(
-            z.number().min(-MAX_CAPTION_SHADOW_OFFSET).max(MAX_CAPTION_SHADOW_OFFSET),
-          ),
-        })
-        .strict(),
-      z.literal('none'),
-    ])
+    .union(
+      [
+        z
+          .object({
+            color: z.string().min(1),
+            blur: numeric(z.number().min(0).max(MAX_CAPTION_EM_VALUE)),
+            offsetX: numeric(
+              z.number().min(-MAX_CAPTION_SHADOW_OFFSET).max(MAX_CAPTION_SHADOW_OFFSET),
+            ),
+            offsetY: numeric(
+              z.number().min(-MAX_CAPTION_SHADOW_OFFSET).max(MAX_CAPTION_SHADOW_OFFSET),
+            ),
+          })
+          .strict(),
+        z.literal('none'),
+      ],
+      { error: SHADOW_ARG_CONTRACT },
+    )
     .optional(),
 };
 

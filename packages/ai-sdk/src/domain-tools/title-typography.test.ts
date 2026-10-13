@@ -17,6 +17,7 @@ import {
 import type { Project } from '@framepilot/timeline-schema';
 import { assembleEdit } from '../assemble.js';
 import { getTool } from '../tool-registry.js';
+import { operationsForCall } from '../tool-dispatch.js';
 import { makeProject } from '../__fixtures__/project.js';
 import {
   DEFAULT_TEXT_BOX_WIDTH_PERCENT,
@@ -353,6 +354,76 @@ describe('typography args override one field of the typography (#135)', () => {
     ]) {
       expect(() => tool.parse!({ ...base, ...bad }), JSON.stringify(bad)).toThrow();
     }
+  });
+
+  describe('a refused shadow says what shape it takes', () => {
+    // Run `v2-run-15`: `set_text_style` refused sixteen times on `shadow: Invalid input`,
+    // the same two words for every wrong shape, so the model could not tell what to fix.
+    const restyle = (shadow: unknown): string => {
+      let project = vertical();
+      project = run('add_text_layer', project, {
+        trackId: 'titles',
+        text: 'THEY',
+        start: 0,
+        end: 3,
+      });
+      try {
+        operationsForCall(
+          {
+            id: 'c1',
+            name: 'set_text_style',
+            arguments: { clipId: titleClipId(project), fontFamily: 'Playfair Display', shadow },
+          },
+          { project },
+        );
+      } catch (cause) {
+        return (cause as Error).message;
+      }
+      return 'applied';
+    };
+    const CONTRACT =
+      'shadow: expected {color, blur, offsetX, offsetY} — color as #rrggbb or #rrggbbaa, ' +
+      'blur 0–3 em, offsetX and offsetY each -0.5–0.5 em, no other keys — or "none"';
+
+    it('names the bound an out-of-range offset broke', () => {
+      const reason = restyle({ color: '#000000b3', blur: 0.4, offsetX: 0.9, offsetY: 0 });
+      expect(reason).toContain(CONTRACT);
+      expect(reason).toContain('offsetX: Too big: expected number to be <=0.5');
+    });
+
+    it('names the keys a partial shadow left out', () => {
+      const reason = restyle({ color: '#000000b3' });
+      expect(reason).toContain(CONTRACT);
+      expect(reason).toMatch(/blur: .*offsetX: .*offsetY: /);
+    });
+
+    it('names a key the shadow does not take', () => {
+      const reason = restyle({ color: '#000', blur: 0.4, offsetX: 0, offsetY: 0, spread: 1 });
+      expect(reason).toContain(CONTRACT);
+      expect(reason).toContain('Unrecognized key: "spread"');
+    });
+
+    it('quotes a word sent for the shadow, and null', () => {
+      expect(restyle('soft')).toContain(`${CONTRACT} to drop the shadow — received "soft".`);
+      expect(restyle(null)).toContain(`${CONTRACT} to drop the shadow — received null.`);
+    });
+
+    it('says when the shadow arrived as a string of its own JSON', () => {
+      const reason = restyle(
+        JSON.stringify({ color: '#000000b3', blur: 0.4, offsetX: 0, offsetY: 0.05 }),
+      );
+      expect(reason).toContain(CONTRACT);
+      expect(reason).toContain('received a string holding JSON; send the object itself');
+    });
+
+    it('is the same sentence for the same wrong value, so the repeat guard keys on it', () => {
+      expect(restyle({ color: '#000' })).toBe(restyle({ color: '#000' }));
+    });
+
+    it('still takes "none" and a shadow inside the bounds', () => {
+      expect(restyle('none')).toBe('applied');
+      expect(restyle({ color: '#000000b3', blur: 0.4, offsetX: 0, offsetY: 0.05 })).toBe('applied');
+    });
   });
 
   it('fits the words with the tracking that was asked for', () => {

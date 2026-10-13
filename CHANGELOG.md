@@ -196,6 +196,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The assistant is told what it got wrong when a text shadow is refused.** A text restyle
+  with a mis-shaped shadow was turned down with a bare "Invalid input", whatever the mistake
+  (an extra or missing setting, an offset out of range, a word like "soft", or the shadow
+  written as text instead of settings), so one run retried the same restyle sixteen times
+  before it stumbled on a shape that worked. The refusal now spells out the shadow it takes
+  (colour, blur 0–3 em, offsets within half an em, or "none") and points at the part that
+  was wrong. Any other either/or setting a tool refuses now says what arrived as well.
 - **The assistant can darken, brighten or desaturate part of a shot that already has a look.**
   Asking for, say, a darkened bottom edge on a graded clip used to be refused ("only one grade
   per clip is rendered"), which stopped being true once every grade on a clip was drawn. The
