@@ -252,3 +252,11 @@ after `loudnorm` (a -14 LUFS export measured -13.6 with its true-peak headroom s
 preset's true-peak target (-1.5 dBFS = 0.841395), otherwise 0.95. It is a sample-peak limiter:
 the AAC encode can still overshoot the ceiling in true peak (about 0.3 dB on programme material,
 0.7 dB on pink noise, the same with no limiter at all).
+
+Same pass, related: the re-encode must carry the preset's audio bitrate (`-b:a 256k` for the
+1080p preset). `apply_master_audio` used to pass only `-c:a aac`, so every mastered export shipped
+ffmpeg's 128 kbps default (the un-mastered render had 277 kbps), and at 128 kbps the encoder
+overshot the ceiling by 1.1 dB on a brick-walled spot (-1.50 dBFS out of the chain, -0.43 dBFS
+in the file; -1.54 dBFS at 256 kbps, -0.54 at 192 kbps). Reproduce: render with
+`--loudness social --limiter`, then `ffprobe -select_streams a:0 -show_entries stream=bit_rate`
+and `ffmpeg -i out.mp4 -af astats=measure_overall=Peak_level -f null -`.

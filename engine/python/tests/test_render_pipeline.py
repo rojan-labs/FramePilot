@@ -278,12 +278,32 @@ def test_master_audio_pass_threads_eq_and_compression(tmp_path: Path, monkeypatc
     assert output.read_bytes() == b"filtered"
 
 
+def test_master_audio_pass_keeps_the_preset_audio_codec_and_bitrate(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The re-encode carries the preset's bitrate: without it ffmpeg's 128 kbps default replaced
+    a 256 kbps preset, and at 128 kbps the AAC encoder overshot the limiter ceiling by 1.1 dB."""
+    seen: dict[str, Any] = {}
+
+    def fake_apply(src: Path, dst: Path, filter_str: str, **kwargs: Any) -> None:
+        seen.update(kwargs)
+        dst.write_bytes(b"filtered")
+
+    monkeypatch.setattr("framepilot_engine.render.pipeline.apply_master_audio", fake_apply)
+    output = tmp_path / "out.mp4"
+    output.write_bytes(b"original")
+    # The 1080p export preset's 256 kbps, as a derived target carries it.
+    preset = REELS.model_copy(update={"audio_bitrate_kbps": 256})
+    _apply_master_audio_pass(output, preset, RenderOptions(loudness="social", limiter=True))
+    assert seen == {"audio_codec": "aac", "audio_bitrate_kbps": 256}
+
+
 def test_master_audio_pass_failure_leaves_no_partial_temp(tmp_path: Path, monkeypatch: Any) -> None:
     """goal.md F: cleanup of temporary artifacts on failure, not only on success."""
     output = tmp_path / "out.mp4"
     output.write_bytes(b"render")
 
-    def failing_apply(src: Path, dst: Path, _filter: str, *, audio_codec: str) -> None:
+    def failing_apply(src: Path, dst: Path, _filter: str, **kwargs: Any) -> None:
         dst.write_bytes(b"half-written")
         raise RuntimeError("ffmpeg exploded")
 

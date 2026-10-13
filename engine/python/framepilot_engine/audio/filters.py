@@ -82,8 +82,10 @@ def _build_limiter_filter(*, loudness_set: bool) -> str:
     # delivered loudness ~0.4 LU over target (-13.6 LUFS for a -14 preset). WHY
     # `latency=true`: without it the limiter's 5 ms lookahead delays the audio against the
     # picture. With a loudness preset the ceiling is that preset's true-peak target, so the
-    # limiter guards the headroom loudnorm set instead of a looser one of its own; it is a
-    # sample-peak limiter, so a lossy encode can still overshoot it slightly.
+    # limiter guards the headroom loudnorm set instead of a looser one of its own. It is a
+    # sample-peak limiter: the lossy encode after it overshoots by a few tenths of a dB at the
+    # preset's bitrate, and by over 1 dB when the re-encode drops to ffmpeg's 128 kbps default
+    # (which is why `apply_master_audio` re-applies the preset's bitrate).
     ceiling = 10.0 ** (_TRUE_PEAK_DB / 20.0) if loudness_set else _LIMITER_CEILING
     return f"alimiter=limit={ceiling:.6g}:level=false:latency=true"
 
@@ -265,9 +267,18 @@ def apply_master_audio(
     ffmpeg: str | None = None,
     run: Callable[[Sequence[str]], None] = _default_runner,
     audio_codec: str = "aac",
+    audio_bitrate_kbps: int | None = None,
 ) -> None:
-    """Run a single ffmpeg pass applying ``filter_str`` to ``src``'s audio → ``dst``."""
+    """Run a single ffmpeg pass applying ``filter_str`` to ``src``'s audio → ``dst``.
+
+    :param audio_bitrate_kbps: The export preset's audio bitrate, re-applied to the re-encode.
+        WHY: without it ffmpeg's AAC encoder falls back to its 128 kbps default, so a 256 kbps
+        preset shipped 128 kbps audio after the pass, and at that rate the encoder overshot the
+        limiter's ceiling by 1.1 dB on a brick-walled mix (-1.5 dBFS in, -0.4 dBFS delivered);
+        at the preset's 256 kbps the same mix came back at -1.54 dBFS.
+    """
     binary = ffmpeg or find_ffmpeg()
+    bitrate = [] if audio_bitrate_kbps is None else ["-b:a", f"{audio_bitrate_kbps}k"]
     run(
         [
             binary,
@@ -280,6 +291,7 @@ def apply_master_audio(
             "copy",
             "-c:a",
             audio_codec,
+            *bitrate,
             safe_operand(str(dst)),
         ]
     )

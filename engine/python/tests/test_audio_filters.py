@@ -183,3 +183,23 @@ def test_apply_master_audio_invokes_ffmpeg_with_filter() -> None:
     assert args[-1] == "/out.mp4"
     # Video is stream-copied; only audio is re-encoded.
     assert "copy" in args
+    # No bitrate was given, so none is set (ffmpeg's encoder default applies).
+    assert "-b:a" not in args
+
+
+def test_apply_master_audio_reapplies_the_preset_bitrate() -> None:
+    # WHY: the pass re-encodes the audio, and without the preset's bitrate ffmpeg's AAC
+    # encoder fell back to 128 kbps, where it overshot the limiter ceiling by 1.1 dB.
+    calls: list[Sequence[str]] = []
+    apply_master_audio(
+        Path("/in.mp4"),
+        Path("/out.mp4"),
+        "alimiter=limit=0.841395:level=false:latency=true",
+        ffmpeg="ffmpeg",
+        run=calls.append,
+        audio_bitrate_kbps=256,
+    )
+    args = list(calls[0])
+    assert args[args.index("-b:a") + 1] == "256k"
+    # The bitrate follows the codec it applies to and precedes the output path.
+    assert args.index("-c:a") < args.index("-b:a") < len(args) - 1

@@ -225,6 +225,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   timing gap behind, so the finished file came back a tenth of a second longer than the timeline,
   at 96 kHz, and the export threw it away. The pass now restores the export's own sample rate and
   timing before the limiter, so a 37.5 s timeline exports at 37.5 s.
+- **A mastered export keeps its preset's audio quality, and the limiter ceiling holds in the
+  file.** Any export with a loudness preset, limiter, EQ, compression or de-noise re-encodes its
+  audio in a second pass, and that pass dropped the preset's audio bitrate: a 1080p export (256
+  kbps) shipped 128 kbps audio, and at that rate the encoder let peaks through 1.1 dB above the
+  limiter's ceiling. The pass now encodes at the preset's bitrate, and the ceiling is met in the
+  delivered file.
 - **The limiter no longer pushes a loudness preset louder than it asked for.** Turning on the
   limiter alongside a loudness preset raised the finished audio back up (a -14 LUFS export
   measured -13.6) and ate the headroom the preset leaves below full scale. The limiter now only

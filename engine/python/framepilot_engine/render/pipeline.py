@@ -473,7 +473,13 @@ def _apply_master_audio_pass(output: Path, preset: ExportPreset, opts: RenderOpt
     workdir = Path(tempfile.mkdtemp(dir=output.parent, prefix=f".{output.name}.master-"))
     try:
         tmp = workdir / output.name
-        apply_master_audio(output, tmp, filter_str, audio_codec=preset.audio_codec)
+        apply_master_audio(
+            output,
+            tmp,
+            filter_str,
+            audio_codec=preset.audio_codec,
+            audio_bitrate_kbps=preset.audio_bitrate_kbps,
+        )
         tmp.replace(output)
     finally:
         # ffmpeg writes `tmp` progressively, so a failed pass leaves a half-written file
