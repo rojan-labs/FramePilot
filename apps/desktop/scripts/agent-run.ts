@@ -26,11 +26,21 @@
  *  4. The sidecar is this script's own `uv run framepilot serve` on `--port` (default 8812) with
  *     `FRAMEPILOT_PROJECTS_ROOT=<out>/projects`, spawned exactly as `sidecar/spawn.ts` does in dev
  *     (own process group, parent pid, the repo `.env` merged under the process env).
- *  5. Capability packs: `CapabilityPackDesktopService` runs over an EMPTY store under
- *     `<out>/state/capability-packs/`, so tracking/masking/detect_subjects answer exactly what the
- *     desktop answers when no pack is installed (a real "unavailable"/install-proposal result,
- *     never a faked success), and no visual pack handles are sent (the app sends the installed
- *     visual-embed/visual-describe handles). The local-whisper runtime env is therefore empty too.
+ *  5. Capability packs: `CapabilityPackDesktopService` runs over `<out>/state/capability-packs/`
+ *     with its runtime cache at `<out>/state/capability-pack-cache/`, in one of two modes:
+ *     - default: an EMPTY store, so tracking/masking/detect_subjects answer exactly what the
+ *       desktop answers when no pack is installed (a real "unavailable"/install-proposal result,
+ *       never a faked success). No visual pack handles, no local-Whisper runtime env.
+ *     - `--packs-from <store>`: an APFS clone of an installed store (the app's
+ *       `<userData>/capability-packs`), never the live one — the service writes `lastUsedAt` and
+ *       leases into its store's `index.json`, and the running app owns that file. Install paths
+ *       are relative to the store root and dev-registered venv links are kept verbatim, so the
+ *       clone runs the same workers. Then, as main.ts does: the matte default is Fast when Smart
+ *       Mask ≥ 1.1.0 is present, the visual-embed/visual-describe handles are sent with each
+ *       visual request under a pack lease (`withVisualPackLease`), and the pack runtime env is
+ *       merged over the sidecar's env. The runtime cache is NOT cloned: it holds only derived
+ *       caches a pack rebuilds when absent. Handles are resolved once, since nothing installs
+ *       or removes a pack during a run (main.ts refreshes them only on install/removal).
  *  6. The renderer is replaced by what it sends and what it does with the reply:
  *     `projectSnapshotForAiRun` (no live editor state), `captureEditorInteractionContext` at
  *     playhead 0 with no selection, `userMemory` = the SDK's empty scope (the app's localStorage
@@ -63,21 +73,13 @@
  */
 import { execFileSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import {
-  appendFileSync,
-  constants as fsConstants,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { cloneFile, clonePackStore, cloneTree, resolvePackStoreSource } from './harness-clone.js';
 import { startHarnessSidecar, stopHarnessSidecar } from './harness-sidecar.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -117,6 +119,7 @@ const { values: args } = parseArgs({
     'max-swap-growth-gb': { type: 'string', default: '1.5' },
     'min-free-percent': { type: 'string', default: '10' },
     'skip-memory-check': { type: 'boolean', default: false },
+    'packs-from': { type: 'string' },
   },
 });
 
@@ -145,6 +148,18 @@ const ENGINE_BASE_URL = `http://127.0.0.1:${String(PORT)}`;
 
 const PROJECTS_ROOT = path.join(OUT, 'projects');
 const STATE_DIR = path.join(OUT, 'state');
+/** `<userData>/capability-packs` and its sibling runtime cache, as main.ts names them. */
+const PACK_STORE_ROOT = path.join(STATE_DIR, 'capability-packs');
+const PACK_CACHE_ROOT = path.join(STATE_DIR, 'capability-pack-cache');
+/** `app.getVersion()` in dev: the desktop package's version. */
+const DESKTOP_VERSION = (
+  JSON.parse(readFileSync(path.join(REPO_ROOT, 'apps/desktop/package.json'), 'utf8')) as { version: string }
+).version;
+/** `--packs-from`: the installed store to clone (substitution 5), checked before anything runs. */
+const PACKS_FROM =
+  args['packs-from'] === undefined || args['packs-from'] === ''
+    ? undefined
+    : resolvePackStoreSource(args['packs-from'], OUT);
 const EVENTS_PATH = path.join(OUT, 'events.jsonl');
 const HARNESS_LOG = path.join(OUT, 'harness.log');
 
@@ -243,28 +258,6 @@ function startWatchdog(onTrip: (reason: string) => void): NodeJS.Timeout {
 // Scratch projects root: baseline project + cloned media/brain. Never writes to the source.
 // ---------------------------------------------------------------------------------------------
 
-/** Copy-on-write clone (APFS `clonefile`), falling back to a byte copy on another volume. */
-function cloneFile(from: string, to: string): void {
-  mkdirSync(path.dirname(to), { recursive: true });
-  if (existsSync(to)) return;
-  copyFileSync(from, to, fsConstants.COPYFILE_FICLONE);
-}
-
-function cloneTree(from: string, to: string): number {
-  if (!existsSync(from)) return 0;
-  let files = 0;
-  for (const entry of readdirSync(from, { withFileTypes: true })) {
-    const source = path.join(from, entry.name);
-    const target = path.join(to, entry.name);
-    if (entry.isDirectory()) files += cloneTree(source, target);
-    else if (entry.isFile()) {
-      cloneFile(source, target);
-      files += 1;
-    }
-  }
-  return files;
-}
-
 interface RawAsset {
   readonly path?: string;
   readonly media?: { readonly proxyPath?: string; readonly thumbnailPaths?: readonly string[] };
@@ -327,14 +320,46 @@ function prepareProjectsRoot(): string {
 // Sidecar: `sidecar/spawn.ts`'s dev branch, on our own port and root.
 // ---------------------------------------------------------------------------------------------
 
-async function startSidecar(): Promise<ChildProcess> {
+async function startSidecar(env: Readonly<Record<string, string>>): Promise<ChildProcess> {
   return startHarnessSidecar({
     repoRoot: REPO_ROOT,
     port: PORT,
     projectsRoot: PROJECTS_ROOT,
     logPath: path.join(OUT, 'sidecar.log'),
+    env,
     onHealthy: (info) => say('sidecar healthy', info),
   });
+}
+
+/**
+ * Substitution 5's store: empty by default; with `--packs-from`, an APFS clone of the installed
+ * store (never the live one — the running app owns its `index.json`, and the service writes
+ * `lastUsedAt` and leases into whichever store it runs over).
+ *
+ * @returns The pack runtime environment main.ts merges over the sidecar's env (`{}` unless a
+ *   local-Whisper pack is installed).
+ */
+async function preparePackStore(): Promise<Readonly<Record<string, string>>> {
+  if (PACKS_FROM === undefined) return {};
+  const files = clonePackStore(PACKS_FROM, PACK_STORE_ROOT);
+  // The runtime cache (`capability-pack-cache/`) is NOT cloned: it only holds derived caches a
+  // pack rebuilds when they are absent (`tracking.ts` `workerEnvironment`, `visual-packs.ts`),
+  // and the services create its folders on demand.
+  const { CapabilityPackDesktopService } = await import('../electron/capability-packs/service.js');
+  const environment = await new CapabilityPackDesktopService({
+    rootPath: PACK_STORE_ROOT,
+    trustedRootKeys: [],
+    appVersion: DESKTOP_VERSION,
+    runtimeCacheRoot: PACK_CACHE_ROOT,
+    onProgress: () => undefined,
+  }).runtimeEnvironment();
+  say('capability pack store cloned', {
+    from: PACKS_FROM,
+    to: PACK_STORE_ROOT,
+    files,
+    runtimeEnvironment: Object.keys(environment),
+  });
+  return environment;
 }
 
 function stopSidecar(child: ChildProcess | undefined): void {
@@ -371,7 +396,7 @@ async function main(): Promise<void> {
   });
 
   const scratchProjectPath = prepareProjectsRoot();
-  sidecar = await startSidecar();
+  sidecar = await startSidecar(await preparePackStore());
   await runTurn(scratchProjectPath);
 }
 
@@ -429,6 +454,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   const { CapabilityPackDesktopService } = await import('../electron/capability-packs/service.js');
   const { autoEnrolmentTiers } = await import('../electron/capability-packs/visual-packs.js');
   const { loadCapabilityPackRootKeys } = await import('../electron/capability-packs/config.js');
+  const { withVisualPackLease } = await import('../electron/capability-packs/visual-pack-lease.js');
   const { CapabilityPackJobScheduler, FileJobJournal } = await import(
     '../electron/capability-packs/job-scheduler.js'
   );
@@ -477,7 +503,8 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   const activePointer = { path: scratchProjectPath, projectId: project0.id, updatedAt: Date.now() };
   const activeProject = { current: async () => activePointer };
 
-  // ---- capability packs: the desktop service over an EMPTY store (substitution 5) -----------
+  // ---- capability packs: the desktop service over <out>/state/capability-packs, empty or a
+  // clone of `--packs-from` (substitution 5) ---------------------------------------------------
   const matteMediaInspector = new DesktopMatteMediaInspector({
     ffprobe: resolveMatteFfprobe({
       env: process.env,
@@ -489,20 +516,15 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     sidecarBaseUrl: ENGINE_BASE_URL,
     fetch: fetchFn,
   });
-  const desktopVersion = (
-    JSON.parse(readFileSync(path.join(REPO_ROOT, 'apps/desktop/package.json'), 'utf8')) as {
-      version: string;
-    }
-  ).version;
   const capabilityPackService = Promise.resolve(
     new CapabilityPackDesktopService({
-      rootPath: path.join(STATE_DIR, 'capability-packs'),
+      rootPath: PACK_STORE_ROOT,
       ...(process.env.FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL === undefined
         ? {}
         : { catalogUrl: process.env.FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL }),
       trustedRootKeys: await loadCapabilityPackRootKeys(process.env.FRAMEPILOT_CAPABILITY_PACK_ROOT_KEYS_PATH),
-      appVersion: desktopVersion,
-      runtimeCacheRoot: path.join(STATE_DIR, 'capability-pack-cache'),
+      appVersion: DESKTOP_VERSION,
+      runtimeCacheRoot: PACK_CACHE_ROOT,
       matteMediaInspector,
       matteObserver: noop,
       onStoreChanged: noop,
@@ -515,8 +537,40 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     onChange: noop,
   });
 
-  // ---- visual credentials (main.ts `visualIndexCredentials`, no pack handles) -------------
-  const visualIndexCredentials = () => visualIndexCredentialsFor(aiConfig);
+  // ---- local perception packs (main.ts `refreshVisualPackHandles` + `visualLeaseFetch`) ----
+  // Resolved once: nothing installs or removes a pack during a headless run, which is the only
+  // thing main.ts refreshes them for. An empty store resolves to no handles and the lease fetch
+  // is then a pass-through.
+  type VisualPackHandles = import('../electron/capability-packs/visual-packs.js').VisualPackHandles;
+  type VisualPackIdentities = import('../electron/capability-packs/visual-pack-lease.js').VisualPackIdentities;
+  let visualPackHandles: VisualPackHandles = {};
+  let visualPackIdentities: VisualPackIdentities = {};
+  try {
+    const service = await capabilityPackService;
+    [visualPackHandles, visualPackIdentities] = await Promise.all([
+      service.visualPackHandles(PACK_CACHE_ROOT),
+      service.visualPackIdentities(),
+    ]);
+  } catch (error) {
+    say('visual pack handles unavailable', { error: String(error) });
+  }
+  const installedPacks = await (await capabilityPackService).storage().catch(() => undefined);
+  say('capability packs', {
+    store: PACKS_FROM === undefined ? 'empty' : `clone of ${PACKS_FROM}`,
+    installed:
+      installedPacks?.items.map((item) => `${item.identity.id}@${item.identity.version}:${item.state}/${item.health}`) ?? [],
+    matteQuality: await (await capabilityPackService).matte().defaultQuality(),
+    visualEmbed: visualPackHandles.visualEmbedPack !== undefined,
+    visualDescribe: visualPackHandles.visualDescribePack !== undefined,
+  });
+  const visualLeaseFetch: typeof fetch = withVisualPackLease(
+    fetchFn,
+    () => visualPackIdentities,
+    async (identity) => (await capabilityPackService).acquireVisualPackLease(identity),
+  );
+
+  // ---- visual credentials (main.ts `visualIndexCredentials`) -------------------------------
+  const visualIndexCredentials = () => visualIndexCredentialsFor(aiConfig, visualPackHandles);
 
   // ---- transcription (main.ts `hostTranscribe`) --------------------------------------------
   const HOSTED_ASR_CHUNK_SECONDS = 30;
@@ -773,21 +827,21 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     };
   };
 
-  // ---- enrolment + shot ledger (main.ts, pack handles = none) ------------------------------
+  // ---- enrolment + shot ledger (main.ts) ---------------------------------------------------
   const enrolmentShutdown = new AbortController();
   const shotLedgerClient = new ai.LedgerClient({ baseUrl: ENGINE_BASE_URL, fetchFn });
   const assetEnroller = createAssetEnroller({
     signal: enrolmentShutdown.signal,
     enrol: async ({ projectId, assetIds, signal }) => {
       const result = await ai.runVisualIndexLoop({
-        client: new ai.VisualIndexClient({ baseUrl: ENGINE_BASE_URL, fetchFn }),
+        client: new ai.VisualIndexClient({ baseUrl: ENGINE_BASE_URL, fetchFn: visualLeaseFetch }),
         request: {
           projectId,
           assetIds: [...assetIds],
           tiers: autoEnrolmentTiers({
             hostedLabelsConfigured:
               aiConfig.resolveEmbeddingsKeys() !== undefined || aiConfig.resolveTwelveLabsKey() !== undefined,
-            handles: {},
+            handles: visualPackHandles,
           }),
           ...visualIndexCredentials(),
         },
@@ -819,7 +873,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   // ---- the tool executor (main.ts `toolExecutor`) ------------------------------------------
   const sidecarToolExecutor = ai.createSidecarExecutor({
     baseUrl: ENGINE_BASE_URL,
-    fetchFn,
+    fetchFn: visualLeaseFetch,
     visualIndexCredentials,
     hostTranscribe,
     hostMusicSearch,
@@ -961,7 +1015,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   };
 
   // ---- the hub (main.ts `new AiStreamHub(getOrchestrator, {...})`) -------------------------
-  const desktopVisualIndex = new ai.VisualIndexClient({ baseUrl: ENGINE_BASE_URL, fetchFn });
+  const desktopVisualIndex = new ai.VisualIndexClient({ baseUrl: ENGINE_BASE_URL, fetchFn: visualLeaseFetch });
   const loadReferenceStill = ai.createReferenceStillLoader({ baseUrl: ENGINE_BASE_URL, fetchFn });
   const aiStreamHub = new AiStreamHub(getOrchestrator, {
     eventChannel: 'framepilot:ai:stream-event',

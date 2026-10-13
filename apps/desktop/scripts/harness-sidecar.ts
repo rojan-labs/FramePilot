@@ -18,6 +18,11 @@ export interface HarnessSidecarOptions {
   /** `FRAMEPILOT_PROJECTS_ROOT`: the only tree the engine may read or write. */
   readonly projectsRoot: string;
   readonly logPath: string;
+  /**
+   * Merged last, as main.ts merges `capabilityPackRuntimeEnvironment` over the sidecar's env:
+   * the installed local-Whisper pack's verified CLI and model paths.
+   */
+  readonly env?: Readonly<Record<string, string>>;
   readonly onHealthy?: (info: { readonly pid: number | undefined; readonly url: string }) => void;
 }
 
@@ -59,6 +64,7 @@ export async function startHarnessSidecar(options: HarnessSidecarOptions): Promi
         ...(process.env.FRAMEPILOT_PARENT_PID
           ? {}
           : { FRAMEPILOT_PARENT_PID: String(process.pid) }),
+        ...options.env,
       },
       stdio: ['ignore', logFd, logFd],
       detached: true,

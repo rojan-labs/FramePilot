@@ -157,6 +157,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **The home screen lists every project in your FramePilot Projects folder,** not only the last
   ten you opened. Recently opened projects come first, then the rest by when they last changed,
   10 at a time with a **Load more** button. Projects you copied into the folder show up too.
+- **Dev tooling: the headless agent-run harness can use the installed Capability Packs.**
+  `agent-run.ts --packs-from <store>` APFS-clones the app's pack store into the run's own
+  state, so masking, background removal (the Fast engine), subject detection and the local
+  visual packs answer as they do in the desktop app, without touching the running app's store.
+  Without the flag the run still sees an empty store.
 
 ### Changed
 
