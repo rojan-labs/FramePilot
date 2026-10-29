@@ -33,11 +33,15 @@ Supported values:
 
 ```text
 anthropic | nvidia | openrouter | groq | google | ollama | deepseek |
-openai-compatible | mock
+openai-compatible | claude-agent-sdk | openai-codex | mock
 ```
 
 `mock` is deterministic, offline, and intended for automated tests and UI development. Read
 [`ai-providers.md`](ai-providers.md) for capability and provider-specific behavior.
+
+The `claude-agent-sdk` and `openai-codex` providers are desktop-only login options. The
+Codex model can be overridden with `FRAMEPILOT_OPENAI_CODEX_MODEL`; sign in through Settings
+→ AI because OAuth credentials are held by the Electron main process.
 
 ### Anthropic
 

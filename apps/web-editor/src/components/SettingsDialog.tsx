@@ -271,7 +271,7 @@ const BASE_URL_PLACEHOLDER: Partial<Record<AiProviderName, string>> = {
  * invites the user to hunt for a credential that does not exist for this provider, and a
  * key typed into it would be stored and never sent anywhere.
  */
-const LOGIN_PROVIDERS: readonly AiProviderName[] = ['claude-agent-sdk'];
+const LOGIN_PROVIDERS: readonly AiProviderName[] = ['claude-agent-sdk', 'openai-codex'];
 
 /**
  * Model ids a Claude Code login can serve, offered as suggestions on that provider's
@@ -303,7 +303,14 @@ function providerStatus(
   // Neither "Key saved" nor "No key" is true of a provider that signs in elsewhere.
   // Whether the login is actually valid is not knowable from here without reading the OS
   // keychain, so this states the arrangement rather than claiming a verdict.
-  if (signsInSeparately) return { text: 'Uses your Claude Code login', ready };
+  if (signsInSeparately) {
+    return {
+      text: info?.name === 'openai-codex'
+        ? ready ? 'ChatGPT connected' : 'Sign in to ChatGPT'
+        : 'Uses your Claude Code login',
+      ready,
+    };
+  }
   // What is missing differs by provider, and "No key" would be actively misleading on
   // one that needs no key — it would send the user looking for a credential when the
   // server URL is the empty field.
@@ -396,6 +403,73 @@ function ClaudeLoginModelField({
   );
 }
 
+function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element {
+  const { chatGptLoginStart, chatGptLoginCancel, chatGptLogout } = useAiConfig();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const connect = async (): Promise<void> => {
+    setPending(true);
+    setError(null);
+    try {
+      await chatGptLoginStart();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      if (/cancel|denied/i.test(message)) setError('ChatGPT sign-in was canceled.');
+      else setError(message);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const disconnect = async (): Promise<void> => {
+    setError(null);
+    try {
+      await chatGptLogout();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const cancel = async (): Promise<void> => {
+    await chatGptLoginCancel();
+  };
+
+  return (
+    <div className="setting-row setting-row--stack">
+      <span className="setting-field-label">ChatGPT account</span>
+      <div className="setting-key-row">
+        {ready ? (
+          <>
+            <span className="setting-hint">Connected for Codex model access</span>
+            <Button variant="secondary" type="button" disabled={pending} onClick={() => void connect()}>
+              Reconnect
+            </Button>
+            <Button variant="ghost" type="button" disabled={pending} onClick={() => void disconnect()}>
+              Disconnect
+            </Button>
+          </>
+        ) : (
+          <Button variant="secondary" type="button" disabled={pending} onClick={() => void connect()}>
+            Continue with ChatGPT
+          </Button>
+        )}
+        {pending ? (
+          <Button variant="ghost" type="button" onClick={() => void cancel()}>
+            Cancel
+          </Button>
+        ) : null}
+      </div>
+      <span className="setting-hint" role="note">
+        Sign in opens in your browser. Codex requests use your ChatGPT plan access and its limits;
+        FramePilot stores the login in encrypted desktop storage. Available models depend on your
+        account.
+      </span>
+      {error ? <span className="setting-hint" role="alert">{error}</span> : null}
+    </div>
+  );
+}
+
 function ProviderKeyField({
   name,
 }: {
@@ -449,7 +523,9 @@ function ProviderKeyField({
           />
         </div>
       ) : null}
-      {signsInSeparately ? (
+      {name === 'openai-codex' ? (
+        <ChatGptLoginField ready={info?.ready === true} />
+      ) : signsInSeparately ? (
         // Where the API-key field would be. A key box here would invite a hunt for a
         // credential that does not exist for this provider, and anything typed into it
         // would be stored and never sent. What replaces it has to do the field's job:
@@ -510,7 +586,7 @@ function ProviderKeyField({
         <label className="setting-field-label" htmlFor={`ai-model-${name}`}>
           Model
         </label>
-        {signsInSeparately ? (
+        {name === 'claude-agent-sdk' ? (
           <ClaudeLoginModelField
             name={name}
             model={info?.model ?? ''}
@@ -523,9 +599,16 @@ function ProviderKeyField({
             className="setting-text-input"
             spellCheck={false}
             value={info?.model ?? ''}
+            placeholder={name === 'openai-codex' ? 'gpt-5.3-codex' : undefined}
             onChange={(event) => setModel(name, event.target.value)}
           />
         )}
+        {name === 'openai-codex' ? (
+          <span className="setting-hint" role="note">
+            Choose a Codex model available to your ChatGPT account. Codex uses text context in this
+            provider; frame-based visual edits need a vision-enabled provider.
+          </span>
+        ) : null}
         {unknownModelHint ? <span className="setting-hint">{unknownModelHint}</span> : null}
         {autoRoutingHint ? (
           <span className="setting-hint" role="note">

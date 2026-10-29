@@ -75,6 +75,12 @@ export interface AiConfigContextValue {
    * provider. Clearing reverts to the provider's built-in default.
    */
   readonly setAsrModel: (model: string | null) => void;
+  /** Begin the desktop-only ChatGPT authorization flow in the system browser. */
+  readonly chatGptLoginStart: () => Promise<void>;
+  /** Cancel the in-progress desktop-only ChatGPT authorization flow. */
+  readonly chatGptLoginCancel: () => Promise<void>;
+  /** Remove desktop-encrypted ChatGPT credentials. */
+  readonly chatGptLogout: () => Promise<void>;
 }
 
 /**
@@ -116,6 +122,26 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
     }
   }, []);
 
+  const chatGptLoginStart = useCallback(async (): Promise<void> => {
+    const bridge = getBridge();
+    if (!bridge?.chatGptLoginStart) {
+      throw new Error('Sign in with ChatGPT is available in the FramePilot desktop app.');
+    }
+    setConfig(await bridge.chatGptLoginStart());
+  }, []);
+
+  const chatGptLoginCancel = useCallback(async (): Promise<void> => {
+    await getBridge()?.chatGptLoginCancel?.();
+  }, []);
+
+  const chatGptLogout = useCallback(async (): Promise<void> => {
+    const bridge = getBridge();
+    if (!bridge?.chatGptLogout) {
+      throw new Error('ChatGPT credentials can only be managed in the FramePilot desktop app.');
+    }
+    setConfig(await bridge.chatGptLogout());
+  }, []);
+
   // Keep the agent's ASR provider in lockstep with the renderer's Speech-to-text
   // choice. WHY: the provider selection historically lived only in renderer settings
   // (which only the manual Transcribe button read); the AI agent's `transcribe` reads
@@ -144,8 +170,11 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
       setAsrProvider: (asrProvider) => applyUpdate({ asrProvider }),
       setAsrModel: (model) => applyUpdate({ asrModel: model }),
       setPexelsApiKey: (key) => applyUpdate({ pexelsApiKey: key }),
+      chatGptLoginStart,
+      chatGptLoginCancel,
+      chatGptLogout,
     }),
-    [config, applyUpdate],
+    [config, applyUpdate, chatGptLoginStart, chatGptLoginCancel, chatGptLogout],
   );
 
   return <AiConfigContext.Provider value={value}>{children}</AiConfigContext.Provider>;
@@ -186,6 +215,13 @@ export function useAiConfig(): AiConfigContextValue {
       // desktop shell this is a no-op rather than a localStorage write that
       // would look like it worked.
       setPexelsApiKey: () => undefined,
+      chatGptLoginStart: async () => {
+        throw new Error('Sign in with ChatGPT is available in the FramePilot desktop app.');
+      },
+      chatGptLoginCancel: async () => undefined,
+      chatGptLogout: async () => {
+        throw new Error('ChatGPT credentials can only be managed in the FramePilot desktop app.');
+      },
     }),
     [standalone],
   );

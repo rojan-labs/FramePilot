@@ -83,6 +83,7 @@ describe('provider factory', () => {
     vi.stubEnv('GOOGLE_MODEL', 'gemini-1.5-pro');
     vi.stubEnv('DEEPSEEK_API_KEY', 'sk-ds');
     vi.stubEnv('DEEPSEEK_MODEL', 'deepseek-reasoner');
+    vi.stubEnv('FRAMEPILOT_OPENAI_CODEX_MODEL', 'gpt-5.2-codex');
     expect(resolveProviderConfig('anthropic')).toMatchObject({ apiKey: 'sk-a', model: 'claude-x' });
     expect(resolveProviderConfig('nvidia')).toMatchObject({ apiKey: 'nv', baseUrl: 'http://nim' });
     expect(resolveProviderConfig('openrouter')).toMatchObject({
@@ -105,6 +106,10 @@ describe('provider factory', () => {
       apiKey: 'sk-ds',
       model: 'deepseek-reasoner',
     });
+    expect(resolveProviderConfig('openai-codex')).toMatchObject({
+      name: 'openai-codex',
+      model: 'gpt-5.2-codex',
+    });
     expect(resolveProviderConfig('mock')).toEqual({ name: 'mock' });
     expect(createProvider('anthropic').name).toBe('anthropic');
     expect(createProvider('nvidia').name).toBe('nvidia');
@@ -113,6 +118,7 @@ describe('provider factory', () => {
     expect(createProvider('groq').name).toBe('groq');
     expect(createProvider('google').name).toBe('google');
     expect(createProvider('deepseek').name).toBe('deepseek');
+    expect(createProvider('openai-codex').name).toBe('openai-codex');
   });
 
   it('honours FRAMEPILOT_AI_PROVIDER', () => {

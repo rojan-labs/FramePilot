@@ -314,7 +314,7 @@ export function UsageAndSpend({
               // Framed as what the plan saved, not as more spend. This is the line that
               // makes the subscription provider's value legible instead of invisible.
               <p className="usage-note usage-note--good">
-                {`Another ${money(totals.subscriptionUsd)} of usage was covered by your Claude plan, so it never reached a bill.`}
+                {`Another ${money(totals.subscriptionUsd)} of usage was covered by your Claude or ChatGPT plan, so it never reached a separate API bill.`}
               </p>
             ) : null}
 

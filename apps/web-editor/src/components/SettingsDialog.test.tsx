@@ -233,6 +233,44 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('textbox', { name: 'Custom model id' })).toBeTruthy();
   });
 
+  it('connects Codex through the desktop ChatGPT login and never shows an API-key field', async () => {
+    const connected = {
+      activeProvider: 'openai-codex' as const,
+      providers: [
+        {
+          name: 'openai-codex' as const,
+          label: 'Codex (your ChatGPT login)',
+          model: 'gpt-5.3-codex',
+          ready: true,
+        },
+      ],
+    };
+    window.framepilot = {
+      aiConfigGet: vi.fn(async () => ({ ...connected, providers: connected.providers.map((p) => ({ ...p, ready: false })) })),
+      chatGptLoginStart: vi.fn(async () => connected),
+      chatGptLoginCancel: vi.fn(async () => undefined),
+      chatGptLogout: vi.fn(async () => ({ ...connected, providers: connected.providers.map((p) => ({ ...p, ready: false })) })),
+    } as unknown as FramePilotBridge;
+
+    render(
+      <SettingsProvider>
+        <AiConfigProvider>
+          <SettingsDialog open onClose={() => {}} />
+        </AiConfigProvider>
+      </SettingsProvider>,
+    );
+    fireEvent.click(screen.getByText('AI'));
+    await screen.findByRole('button', { name: 'Codex (your ChatGPT login) settings' });
+    await waitFor(() => expect(document.getElementById('ai-model-openai-codex')).toBeTruthy());
+    expect(document.getElementById('ai-key-openai-codex')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue with ChatGPT' })).toBeTruthy();
+    expect(screen.getByText(/opens in your browser/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with ChatGPT' }));
+    await screen.findByRole('button', { name: 'Disconnect' });
+    expect(window.framepilot?.chatGptLoginStart).toHaveBeenCalledTimes(1);
+  });
+
   it('expands a collapsed provider row to reveal its fields (accordion)', () => {
     open();
     fireEvent.click(screen.getByText('AI'));

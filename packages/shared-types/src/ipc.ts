@@ -567,6 +567,7 @@ export type AiProviderName =
   | 'mock'
   | 'anthropic'
   | 'claude-agent-sdk'
+  | 'openai-codex'
   | 'nvidia'
   | 'openrouter'
   | 'vercel-gateway'
@@ -2642,6 +2643,12 @@ export interface FramePilotBridge {
    * return the new config. Keys flow renderer→main only; the file stays in main.
    */
   aiConfigSet(update: AiConfigUpdate): Promise<AiConfig>;
+  /** Open ChatGPT authorization in the system browser; tokens remain in desktop main. */
+  chatGptLoginStart?(): Promise<AiConfig>;
+  /** Cancel the pending system-browser ChatGPT authorization attempt. */
+  chatGptLoginCancel?(): Promise<void>;
+  /** Remove encrypted ChatGPT credentials and return the updated safe config. */
+  chatGptLogout?(): Promise<AiConfig>;
   /** Index through desktop so caption-provider credentials never enter the renderer. */
   visualIndex?(request: VisualIndexRequest): Promise<VisualIndexResult | undefined>;
   /**

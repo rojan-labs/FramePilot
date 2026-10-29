@@ -2,3 +2,6 @@
 # agent's skills, tool descriptions) and tests compare them byte for byte; a Windows checkout's
 # CRLF stopped the release build at the skill generator.
 * text=auto eol=lf
+
+# Keep this TypeScript source's NUL separators reviewable as text.
+packages/ai-sdk/src/kernel/cost/usage-ledger.ts diff

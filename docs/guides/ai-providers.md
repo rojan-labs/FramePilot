@@ -8,9 +8,10 @@ Every hosted provider is served by a LangChain chat model (ADR 0105). FramePilot
 clients were removed on 2026-08-07 after measurement showed the LangChain path faster on
 every latency figure and the only one reporting prompt-cache counts. There is no switch
 between implementations, and `FRAMEPILOT_AI_PROVIDER_IMPL` is no longer read — delete it if
-you have it set. Two exceptions stay client-free by design: `mock`, so the offline path
-works with no network at all, and `claude-agent-sdk`, which reaches Claude through a
-spawned `claude` process (your existing Claude Code login) instead of HTTPS (ADR 0171).
+you have it set. Three providers use dedicated paths: `mock`, so the offline path works with
+no network at all; `claude-agent-sdk`, which reaches Claude through a spawned `claude` process
+(your existing Claude Code login) (ADR 0171); and `openai-codex`, which uses ChatGPT OAuth and
+the Responses API (ADR 0203).
 
 Provider selection changes model transport and capability. It does not change editing
 authority. Every provider remains behind the same tool registry, input schemas, patch
@@ -21,6 +22,7 @@ validation, host authorization, usage events, cancellation, and completion rules
 ```text
 anthropic
 claude-agent-sdk
+openai-codex
 nvidia
 openrouter
 vercel-gateway
@@ -38,6 +40,7 @@ mock
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `anthropic`         | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, optional `ANTHROPIC_BASE_URL`                                                                       | Anthropic Messages API                 |
 | `claude-agent-sdk`  | `FRAMEPILOT_CLAUDE_AGENT_SDK_MODEL` (full id only); no key — uses the `claude` login                                                                       | Spawned `claude` process (desktop only)|
+| `openai-codex`      | Optional `FRAMEPILOT_OPENAI_CODEX_MODEL`; no key — use **Continue with ChatGPT** in desktop Settings | OpenAI Responses API (desktop only)     |
 | `nvidia`            | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, optional `NVIDIA_BASE_URL`                                                                                | OpenAI-compatible chat API             |
 | `openrouter`        | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, optional `OPENROUTER_BASE_URL`                                                                    | OpenAI-compatible chat API             |
 | `vercel-gateway`    | `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`, optional `AI_GATEWAY_BASE_URL`                                                                    | OpenAI-compatible chat API             |
@@ -156,6 +159,37 @@ tools, a newly loaded domain) abandons it and spawns cold. A process nobody take
 within 60 s is abandoned, and a call with no tools (the classifier, a chat reply)
 never pre-spawns. `FRAMEPILOT_AGENT_SDK_PREWARM=0` turns it off. Measured
 against SDK 0.3.268: first stream event 2.2 s cold, 1.3 s warm.
+
+## Codex models via your ChatGPT login
+
+```bash
+FRAMEPILOT_AI_PROVIDER=openai-codex
+FRAMEPILOT_OPENAI_CODEX_MODEL=gpt-5.3-codex
+```
+
+On desktop, open **Settings → AI → Codex (your ChatGPT login)** and choose **Continue with
+ChatGPT**. FramePilot opens the system browser, completes OpenAI's documented Sign in with
+ChatGPT loopback OAuth flow, and stores the credentials in Electron's encrypted local storage.
+No OpenAI API key is needed. The first authorization registers FramePilot as a client; later
+sign-ins reuse the issued client ID. Only one ChatGPT account is stored at a time. Disconnect
+removes the encrypted login while preserving this installation's stable host identifier.
+
+The provider sends text and registered function schemas to `POST /v1/responses` with streaming
+enabled and `store: false`. Model function calls return to FramePilot's existing orchestrator,
+which validates each call and invokes the registered tool. Codex's own agent loop, shell, local
+file access and private CLI credential store are not used. This follows OpenAI's [Sign in with
+ChatGPT authorization flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
+and [models and inference contract](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
+
+The account must have ChatGPT plan access to the direct Responses API flow and the selected model.
+Availability and limits come from the account. FramePilot shows token usage but does not estimate
+an API-key dollar charge for this plan-usage provider. The current adapter sends text only: image
+frames, hosted MCP and Responses parameters outside the documented plan-usage subset are not
+available through this provider. Use a vision-capable provider for edits that depend on seeing a
+shot. ChatGPT plan-usage limit errors stop without automatic retries; temporary usage-check
+failures use the app's bounded retry behavior.
+
+This provider is desktop only. It does not appear in the browser build or localStorage config.
 
 
 ## NVIDIA

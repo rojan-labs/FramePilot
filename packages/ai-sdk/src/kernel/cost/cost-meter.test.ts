@@ -159,6 +159,10 @@ describe('runPricingFor — what a run may honestly be charged for', () => {
     expect(runPricingFor({ name: 'claude-agent-sdk', modelId: 'claude-opus-5' })).toBeUndefined();
   });
 
+  it('leaves Codex plan-usage calls unpriced as OpenAI API dollars', () => {
+    expect(runPricingFor({ name: 'openai-codex', modelId: 'gpt-5.3-codex' })).toBeUndefined();
+  });
+
   it('refuses to guess a tier for a Claude model whose class it cannot read', () => {
     expect(runPricingFor({ name: 'anthropic', modelId: 'claude-experimental-x' })).toBeUndefined();
     expect(runPricingFor({ name: 'anthropic' })).toBeUndefined();

@@ -119,6 +119,8 @@ const PROVIDER_DEFAULTS: Readonly<Record<ProviderName, ModelCapabilities>> = Obj
     maxOutputTokens: 64_000,
     source: 'provider_default',
   },
+  // Codex models share the 400K context / 128K output limits in the model catalog.
+  'openai-codex': { contextWindow: 400_000, maxOutputTokens: 128_000, source: 'provider_default' },
   nvidia: { contextWindow: 128_000, maxOutputTokens: 4_096, source: 'provider_default' },
   openrouter: { contextWindow: 128_000, maxOutputTokens: 8_192, source: 'provider_default' },
   // An aggregator like OpenRouter: the id names the real vendor, so a known slug resolves
@@ -332,6 +334,9 @@ export function supportsVision(
       VISION_MODEL_PREFIXES.some((prefix) => id.startsWith(prefix))
     );
   }
+  // The current adapter deliberately sends text only; defer vision until its request
+  // mapping is covered by this provider's end-to-end media workflow.
+  if (provider === 'openai-codex') return false;
   if (!id) return false;
   return VISION_MODEL_PREFIXES.some((prefix) => id.startsWith(prefix));
 }
