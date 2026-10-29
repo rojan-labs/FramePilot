@@ -23,7 +23,7 @@ function sseResponse(events: readonly unknown[]): Awaited<ReturnType<FetchLike>>
 }
 
 function config(fetchFn: FetchLike, getAccessToken: () => Promise<string> = async () => 'access-test'): ProviderConfig {
-  return { name: 'openai-codex', model: 'gpt-5.3-codex', fetchFn, getAccessToken };
+  return { name: 'openai-codex', model: 'gpt-6-luna', fetchFn, getAccessToken };
 }
 
 describe('OpenAiCodexProvider', () => {
@@ -88,7 +88,7 @@ describe('OpenAiCodexProvider', () => {
     expect(url).toBe(OPENAI_CODEX_RESPONSES_URL);
     expect(init.headers.authorization).toBe('Bearer access-test');
     const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
-    expect(body).toMatchObject({ model: 'gpt-5.3-codex', stream: true, store: false });
+    expect(body).toMatchObject({ model: 'gpt-6-luna', stream: true, store: false });
     expect(body).not.toHaveProperty('temperature');
     expect(body).not.toHaveProperty('max_output_tokens');
     expect(body['instructions']).toBe('Only use registered tools.');
@@ -105,6 +105,44 @@ describe('OpenAiCodexProvider', () => {
         strict: false,
       },
     ]);
+  });
+
+  it('sends the selected reasoning effort and lets a fixed provider setting override the request', async () => {
+    const fetchFn = vi.fn<FetchLike>(async () =>
+      sseResponse([
+        { type: 'response.output_text.delta', delta: 'ok' },
+        { type: 'response.completed', response: { output: [] } },
+      ]),
+    );
+    const provider = new OpenAiCodexProvider({
+      ...config(fetchFn),
+      reasoningEffort: 'high',
+    });
+
+    await provider.complete({
+      messages: [{ role: 'user', content: 'Make the edit.' }],
+      reasoningEffort: 'low',
+    });
+
+    const [, init] = fetchFn.mock.calls[0]!;
+    const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
+    expect(body['reasoning']).toEqual({ effort: 'high' });
+  });
+
+  it('omits reasoning when Automatic leaves effort selection to the request pipeline', async () => {
+    const fetchFn = vi.fn<FetchLike>(async () =>
+      sseResponse([
+        { type: 'response.output_text.delta', delta: 'ok' },
+        { type: 'response.completed', response: { output: [] } },
+      ]),
+    );
+    await new OpenAiCodexProvider(config(fetchFn)).complete({
+      messages: [{ role: 'user', content: 'Make the edit.' }],
+    });
+
+    const [, init] = fetchFn.mock.calls[0]!;
+    const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
+    expect(body).not.toHaveProperty('reasoning');
   });
 
   it('marks incomplete responses and drops invalid function arguments', async () => {

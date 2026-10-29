@@ -577,6 +577,18 @@ export type AiProviderName =
   | 'deepseek'
   | 'openai-compatible';
 
+/** Per-call reasoning levels accepted by both desktop login providers. */
+export type AiReasoningEffort = 'low' | 'medium' | 'high';
+
+/** A model returned by a signed-in provider's account-specific catalog. */
+export interface AiModelOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** Login providers whose model catalogs are loaded by the desktop main process. */
+export type AiLoginProviderName = 'claude-agent-sdk' | 'openai-codex';
+
 /**
  * A provider the user can select in the sidebar model picker (Phase 11 clarity
  * pass). `ready` is whether the provider is usable now (its API key is configured);
@@ -588,6 +600,8 @@ export interface AiProviderInfo {
   readonly label: string;
   /** The model id that will be used, e.g. "claude-opus-4-8". */
   readonly model: string;
+  /** Optional login-provider override; absent keeps provider/orchestrator defaults. */
+  readonly reasoningEffort?: AiReasoningEffort;
   /** True when the provider can run now (mock is always ready; others need a key). */
   readonly ready: boolean;
   /**
@@ -683,6 +697,8 @@ export interface AiConfigUpdate {
   readonly keys?: Partial<Record<AiProviderName, string | null>>;
   /** Per-provider model id override. */
   readonly models?: Partial<Record<AiProviderName, string>>;
+  /** Login-provider reasoning override; `null` restores automatic behavior. */
+  readonly reasoningEfforts?: Partial<Record<AiLoginProviderName, AiReasoningEffort | null>>;
   /**
    * Per-provider OpenAI-compatible base URL (Ollama, NVIDIA): a string saves it, `null`
    * clears it (revert to the provider default). Non-secret, so it round-trips to the UI.
@@ -2643,6 +2659,8 @@ export interface FramePilotBridge {
    * return the new config. Keys flow renderer→main only; the file stays in main.
    */
   aiConfigSet(update: AiConfigUpdate): Promise<AiConfig>;
+  /** Load the selectable account-specific models for a desktop login provider. */
+  aiModelCatalog?(provider: AiLoginProviderName): Promise<readonly AiModelOption[]>;
   /** Open ChatGPT authorization in the system browser; tokens remain in desktop main. */
   chatGptLoginStart?(): Promise<AiConfig>;
   /** Cancel the pending system-browser ChatGPT authorization attempt. */

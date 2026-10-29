@@ -36,7 +36,7 @@ export const ANTHROPIC_DEFAULT_MODEL = 'claude-opus-4-8';
 export const CLAUDE_AGENT_SDK_DEFAULT_MODEL = 'claude-sonnet-5';
 
 /** OpenAI Codex-family model used by the desktop ChatGPT-login provider. */
-export const OPENAI_CODEX_DEFAULT_MODEL = 'gpt-5.3-codex';
+export const OPENAI_CODEX_DEFAULT_MODEL = 'gpt-6-luna';
 
 /** Groq — OpenAI-compatible endpoint and default model. */
 export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';

@@ -21,6 +21,11 @@ not require an API key. The published flow specifies PKCE, `state`, `nonce`, a l
 ID-token verification, and a protected local credential record. It also requires streaming and
 `store: false`, and documents a narrower request-parameter surface than API-key use.
 
+Settings previously exposed hardcoded Claude model suggestions and a free-text Codex model id.
+Both login providers need an account-backed model selector so the choices reflect the active
+login. Users also need a per-provider reasoning control without losing FramePilot's automatic
+per-stage reasoning when they do not set one.
+
 ## Decision
 
 1. Add `openai-codex` as a desktop-only provider. Settings says **Continue with ChatGPT** and uses
@@ -44,6 +49,12 @@ ID-token verification, and a protected local credential record. It also requires
 5. Leave browser support and vision out of this slice. Do not use the Codex app-server, Codex CLI
    credentials, shell, local file tools, hosted MCP, or undocumented plan endpoints. Usage is
    categorized as ChatGPT plan usage, not as a metered OpenAI API-key bill.
+6. Load models for the two login providers in desktop main. ChatGPT uses the documented
+   `GET /v1/models` catalog, filtered to visible entries and mapped from model ids/display names;
+   Claude uses the installed Agent SDK's `supportedModels()` without sending an inference prompt.
+   Keep both credential paths in main. Add an optional Low/Medium/High reasoning setting for each
+   provider; Automatic leaves the existing request/stage choice in control, and an explicit
+   setting takes precedence. Default the Codex login model to `gpt-6-luna`.
 
 ## Consequences
 
@@ -51,7 +62,8 @@ ID-token verification, and a protected local credential record. It also requires
 - OpenAI controls account eligibility, model availability, quotas and rate limits. A saved login
   is not a guarantee that every account can call every model.
 - The provider sends text only; visual editing still requires a provider with a supported image
-  path. Model selection is an account-available model ID, with `gpt-5.3-codex` as the default.
+  path. Model selection is account-backed, with `gpt-6-luna` as the default; account availability
+  still determines whether that default can be called.
 - The provider intentionally omits `temperature`, `max_output_tokens` and other fields excluded
   by OpenAI's documented plan-usage limitations. It does not estimate API list-price dollars.
 - A successful account sign-in and live tool call must be confirmed with an eligible account
@@ -63,3 +75,5 @@ ID-token verification, and a protected local credential record. It also requires
 - [OpenAI: Registration and sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 - [OpenAI: Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
 - [OpenAI: Preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+- [OpenAI: GPT-6 Luna model](https://developers.openai.com/api/docs/models/gpt-6-luna)
+- [Anthropic: Effort levels](https://platform.claude.com/docs/en/build-with-claude/effort)

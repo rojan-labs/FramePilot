@@ -21,6 +21,7 @@ import {
   warmProcessKey,
   buildToolServer,
   classifyAgentSdkError,
+  listClaudeAgentSdkModels,
   renderMessages,
   stripToolPrefix,
   usageFromModelUsage,
@@ -983,6 +984,16 @@ describe('reasoning effort', () => {
     expect(calls[0]?.options['effort']).toBe('low');
   });
 
+  it('uses the saved reasoning choice ahead of the orchestrator effort', async () => {
+    const { module, calls } = fakeSdk(textFrames);
+    const p = new ConcreteClaudeAgentSdkProvider(
+      { name: 'claude-agent-sdk', reasoningEffort: 'high' },
+      async () => Promise.resolve(module),
+    );
+    await p.complete({ messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'low' });
+    expect(calls[0]?.options['effort']).toBe('high');
+  });
+
   it("sends medium, not the SDK's high, when the request names none", async () => {
     const { module, calls } = fakeSdk(textFrames);
     const p = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
@@ -991,5 +1002,36 @@ describe('reasoning effort', () => {
     await p.complete({ messages: [{ role: 'user', content: 'route this' }] });
     expect(calls[0]?.options['effort']).toBe(CLAUDE_AGENT_SDK_DEFAULT_EFFORT);
     expect(CLAUDE_AGENT_SDK_DEFAULT_EFFORT).toBe('medium');
+  });
+});
+
+describe('Claude Agent SDK model catalog', () => {
+  it('maps the signed-in SDK catalog to selectable ids and closes the idle query', async () => {
+    const query = {
+      supportedModels: vi.fn(async () => [
+        { value: 'sonnet', resolvedModel: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
+        { value: 'opus', resolvedModel: 'claude-opus-5', displayName: 'Claude Opus 5' },
+        { value: 'opus-alias', resolvedModel: 'claude-opus-5', displayName: 'Claude Opus 5' },
+      ]),
+      close: vi.fn(),
+      async *[Symbol.asyncIterator]() {},
+    };
+    const sdk = { query: vi.fn(() => query) } as unknown as AgentSdkModule;
+
+    await expect(listClaudeAgentSdkModels(async () => sdk)).resolves.toEqual([
+      { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+      { id: 'claude-opus-5', label: 'Claude Opus 5' },
+    ]);
+    expect(sdk.query).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          tools: [],
+          settingSources: [],
+          permissionMode: 'default',
+          systemPrompt: { type: 'custom', prompt: '' },
+        }),
+      }),
+    );
+    expect(query.close).toHaveBeenCalledOnce();
   });
 });

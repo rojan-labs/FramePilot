@@ -15,7 +15,10 @@ import type { ReactNode } from 'react';
 import type {
   AiConfig,
   AiConfigUpdate,
+  AiLoginProviderName,
+  AiModelOption,
   AiProviderName,
+  AiReasoningEffort,
   AsrProviderName,
 } from '@framepilot/shared-types';
 import { DEFAULT_ASR_PROVIDER } from '@framepilot/ai-sdk';
@@ -36,6 +39,11 @@ export interface AiConfigContextValue {
   readonly setKey: (name: AiProviderName, key: string | null) => void;
   /** Set a provider's model id (empty string restores the default). */
   readonly setModel: (name: AiProviderName, model: string) => void;
+  /** Set a fixed login-provider reasoning level or clear it to preserve automatic behavior. */
+  readonly setReasoningEffort: (
+    name: AiLoginProviderName,
+    effort: AiReasoningEffort | null,
+  ) => void;
   /** Set a provider's OpenAI-compatible base URL (empty/`null` reverts to default). */
   readonly setBaseUrl: (name: AiProviderName, baseUrl: string | null) => void;
   /**
@@ -81,6 +89,8 @@ export interface AiConfigContextValue {
   readonly chatGptLoginCancel: () => Promise<void>;
   /** Remove desktop-encrypted ChatGPT credentials. */
   readonly chatGptLogout: () => Promise<void>;
+  /** Read a login provider's account-backed model list in the desktop main process. */
+  readonly aiModelCatalog: (name: AiLoginProviderName) => Promise<readonly AiModelOption[]>;
 }
 
 /**
@@ -142,6 +152,17 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
     setConfig(await bridge.chatGptLogout());
   }, []);
 
+  const aiModelCatalog = useCallback(
+    async (name: AiLoginProviderName): Promise<readonly AiModelOption[]> => {
+      const bridge = getBridge();
+      if (!bridge?.aiModelCatalog) {
+        throw new Error('Provider model lists are available in the FramePilot desktop app.');
+      }
+      return bridge.aiModelCatalog(name);
+    },
+    [],
+  );
+
   // Keep the agent's ASR provider in lockstep with the renderer's Speech-to-text
   // choice. WHY: the provider selection historically lived only in renderer settings
   // (which only the manual Transcribe button read); the AI agent's `transcribe` reads
@@ -162,6 +183,7 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
       setActiveProvider: (name) => applyUpdate({ activeProvider: name }),
       setKey: (name, key) => applyUpdate({ keys: { [name]: key } }),
       setModel: (name, model) => applyUpdate({ models: { [name]: model } }),
+      setReasoningEffort: (name, effort) => applyUpdate({ reasoningEfforts: { [name]: effort } }),
       setBaseUrl: (name, baseUrl) => applyUpdate({ baseUrls: { [name]: baseUrl } }),
       setNvidiaEmbeddings: (keys) => applyUpdate({ nvidiaEmbeddings: keys }),
       setTwelveLabs: (key) => applyUpdate({ twelveLabs: key }),
@@ -173,8 +195,9 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
       chatGptLoginStart,
       chatGptLoginCancel,
       chatGptLogout,
+      aiModelCatalog,
     }),
-    [config, applyUpdate, chatGptLoginStart, chatGptLoginCancel, chatGptLogout],
+    [config, applyUpdate, chatGptLoginStart, chatGptLoginCancel, chatGptLogout, aiModelCatalog],
   );
 
   return <AiConfigContext.Provider value={value}>{children}</AiConfigContext.Provider>;
@@ -197,6 +220,10 @@ export function useAiConfig(): AiConfigContextValue {
         setStandalone(browserToAiConfig(applyBrowserUpdate({ keys: { [name]: key } }))),
       setModel: (name, model) =>
         setStandalone(browserToAiConfig(applyBrowserUpdate({ models: { [name]: model } }))),
+      setReasoningEffort: (name, effort) =>
+        setStandalone(
+          browserToAiConfig(applyBrowserUpdate({ reasoningEfforts: { [name]: effort } })),
+        ),
       setBaseUrl: (name, baseUrl) =>
         setStandalone(browserToAiConfig(applyBrowserUpdate({ baseUrls: { [name]: baseUrl } }))),
       setNvidiaEmbeddings: (keys) =>
@@ -221,6 +248,9 @@ export function useAiConfig(): AiConfigContextValue {
       chatGptLoginCancel: async () => undefined,
       chatGptLogout: async () => {
         throw new Error('ChatGPT credentials can only be managed in the FramePilot desktop app.');
+      },
+      aiModelCatalog: async () => {
+        throw new Error('Provider model lists are available in the FramePilot desktop app.');
       },
     }),
     [standalone],

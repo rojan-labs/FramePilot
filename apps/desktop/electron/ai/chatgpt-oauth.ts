@@ -25,6 +25,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import { createLogger } from '@framepilot/shared-types';
+import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '@framepilot/ai-sdk';
 
 const AUTHORIZATION_ENDPOINT = 'https://auth.openai.com/api/accounts/authorize';
@@ -32,6 +33,7 @@ const TOKEN_ENDPOINT = 'https://auth.openai.com/api/accounts/oauth/token';
 const OIDC_DISCOVERY_URL = 'https://auth.openai.com/.well-known/openid-configuration';
 const ISSUER = 'https://auth.openai.com';
 const RESOURCE = 'https://api.openai.com/v1';
+const MODELS_ENDPOINT = `${RESOURCE}/models`;
 const DYNAMIC_CLIENT_ID = 'dynamic_agent_client';
 const CALLBACK_PATH = '/auth/callback';
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -194,6 +196,74 @@ export class ChatGptOAuthService {
   /** Presence only: opening Settings does not decrypt credentials or prompt the OS. */
   public hasCredentials(): boolean {
     return this.options.safeStorage.isEncryptionAvailable() && existsSync(this.options.credentialPath);
+  }
+
+  /** Fetch the current ChatGPT account's displayable Codex models in the trusted host. */
+  public async listModels(): Promise<readonly AiModelOption[]> {
+    const accessToken = await this.accessToken();
+    log.action('ChatGPT model catalog requested');
+
+    let response: Response;
+    try {
+      response = await this.fetchFn(MODELS_ENDPOINT, {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          accept: 'application/json',
+          'cache-control': 'no-store',
+        },
+      });
+    } catch {
+      throw new ProviderError(
+        'Could not reach ChatGPT to load models. Check your connection and try again.',
+        'network',
+      );
+    }
+    if (!response.ok) {
+      const kind = response.status === 401 || response.status === 403 ? 'auth' : 'server';
+      log.warn('ChatGPT model catalog request failed', { status: response.status });
+      throw new ProviderError(
+        kind === 'auth'
+          ? 'ChatGPT could not list models for this login. Reconnect your account and try again.'
+          : 'ChatGPT could not load models right now. Try again in a moment.',
+        kind,
+      );
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(await response.text()) as unknown;
+    } catch {
+      throw new ProviderError(
+        'ChatGPT returned an invalid model list. Try refreshing it.',
+        'bad_request',
+      );
+    }
+    if (!isObject(payload) || !Array.isArray(payload['models'])) {
+      throw new ProviderError(
+        'ChatGPT returned an invalid model list. Try refreshing it.',
+        'bad_request',
+      );
+    }
+
+    const seen = new Set<string>();
+    const options: AiModelOption[] = [];
+    for (const row of payload['models']) {
+      if (!isObject(row) || row['visibility'] !== 'list') continue;
+      const id = typeof row['slug'] === 'string' ? row['slug'].trim() : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const label = typeof row['display_name'] === 'string' ? row['display_name'].trim() : '';
+      options.push({ id, label: label || id });
+    }
+    if (options.length === 0) {
+      throw new ProviderError(
+        'This ChatGPT account did not return any selectable models.',
+        'bad_request',
+      );
+    }
+    log.action('ChatGPT model catalog loaded', { modelCount: options.length });
+    return options;
   }
 
   /** Start the system-browser authorization flow and resolve only after credentials validate. */

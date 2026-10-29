@@ -124,6 +124,8 @@ export interface ProviderConfig {
   readonly name: ProviderName;
   readonly apiKey?: string;
   readonly model?: string;
+  /** Optional fixed provider setting; when present it overrides per-stage effort. */
+  readonly reasoningEffort?: ReasoningEffort;
   /** OpenAI-compatible base URL (used by NVIDIA NIM). */
   readonly baseUrl?: string;
   /** Runtime-only token callback for desktop providers authenticated by an account login. */

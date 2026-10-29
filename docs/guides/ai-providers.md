@@ -147,6 +147,14 @@ meter sizes the window by matching the id against the model catalog, and an alia
 nothing. It is deliberately absent from the browser's provider list, so it cannot be
 mistaken for an `anthropic` variant with a different credential.
 
+In desktop **Settings → AI**, choose **Load models** to read the models supported by your
+current Claude Code login. The list comes from the installed Claude Agent SDK; it does not
+run an inference request. Choose **Refresh models** after changing your Claude login. A saved
+model stays usable if it is absent from the returned list, and **Custom model id…** accepts a
+new full id. The **Reasoning** menu offers **Automatic**, **Low**, **Medium**, and **High**.
+Automatic preserves FramePilot's per-stage choice; a fixed level applies to every request sent
+through this provider.
+
 ### The warm process
 
 Every call spawns a fresh `claude` process, and that spawn is about 0.9 s of the
@@ -164,7 +172,7 @@ against SDK 0.3.268: first stream event 2.2 s cold, 1.3 s warm.
 
 ```bash
 FRAMEPILOT_AI_PROVIDER=openai-codex
-FRAMEPILOT_OPENAI_CODEX_MODEL=gpt-5.3-codex
+FRAMEPILOT_OPENAI_CODEX_MODEL=gpt-6-luna
 ```
 
 On desktop, open **Settings → AI → Codex (your ChatGPT login)** and choose **Continue with
@@ -180,6 +188,18 @@ which validates each call and invokes the registered tool. Codex's own agent loo
 file access and private CLI credential store are not used. This follows OpenAI's [Sign in with
 ChatGPT authorization flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 and [models and inference contract](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
+
+After sign-in, Settings loads the models returned for that ChatGPT account from OpenAI's
+`GET /v1/models` endpoint. Only entries marked as visible are offered, with their display
+names shown in the selector; the request stays in desktop main and the access token never
+crosses renderer IPC. **Refresh models** reloads the account list. The default model is
+`gpt-6-luna`; if it is not in an account's list, the saved id remains available and a full
+model id can also be entered manually.
+
+The **Reasoning** menu offers **Automatic**, **Low**, **Medium**, and **High**. Automatic lets
+FramePilot's per-stage choice reach the model. A fixed level overrides that choice for every
+request made through this provider. The same Settings controls are available for the Claude
+Code login provider.
 
 The account must have ChatGPT plan access to the direct Responses API flow and the selected model.
 Availability and limits come from the account. FramePilot shows token usage but does not estimate

@@ -54,6 +54,7 @@ export const IpcChannels = {
   aiProviders: 'framepilot:ai:providers',
   aiConfigGet: 'framepilot:ai:config-get',
   aiConfigSet: 'framepilot:ai:config-set',
+  aiModelCatalog: 'framepilot:ai:model-catalog',
   chatGptLoginStart: 'framepilot:ai:chatgpt-login-start',
   chatGptLoginCancel: 'framepilot:ai:chatgpt-login-cancel',
   chatGptLogout: 'framepilot:ai:chatgpt-logout',
@@ -108,6 +109,9 @@ export const IpcChannels = {
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels];
 
 export type {
+  AiLoginProviderName,
+  AiModelOption,
+  AiReasoningEffort,
   MusicTrackWire,
   MusicErrorCodeWire,
   MusicSearchResult,

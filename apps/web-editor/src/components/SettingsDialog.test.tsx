@@ -204,6 +204,21 @@ describe('SettingsDialog', () => {
           },
         ],
       })),
+      aiConfigSet: vi.fn(async () => ({
+        activeProvider: 'claude-agent-sdk' as const,
+        providers: [
+          {
+            name: 'claude-agent-sdk' as const,
+            label: 'Claude (your Claude Code login)',
+            model: 'claude-opus-5',
+            ready: true,
+          },
+        ],
+      })),
+      aiModelCatalog: vi.fn(async () => [
+        { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+        { id: 'claude-opus-5', label: 'Claude Opus 5' },
+      ]),
     } as unknown as FramePilotBridge;
 
     // The shared `open()` helper renders without AiConfigProvider, so it never reads the
@@ -223,14 +238,36 @@ describe('SettingsDialog', () => {
     expect(document.getElementById('ai-key-claude-agent-sdk')).toBeNull();
     expect(screen.getByText('How this signs in')).toBeTruthy();
     expect(screen.getAllByText('claude login').length).toBeGreaterThan(0);
+    // Models come from the authenticated Claude Code catalog, not a bundled list.
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }));
+    await waitFor(() => {
+      expect(window.framepilot?.aiModelCatalog).toHaveBeenCalledWith('claude-agent-sdk');
+    });
+
     // The model is picked from the app's Select, not a native datalist.
     const picker = document.getElementById('ai-model-claude-agent-sdk') as HTMLElement;
     expect(picker.getAttribute('role')).toBe('combobox');
     fireEvent.click(picker);
-    expect(screen.getByRole('option', { name: 'claude-opus-5-5' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Claude Sonnet 5' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: 'Claude Sonnet 5' }));
+    await waitFor(() => {
+      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
+        models: { 'claude-agent-sdk': 'claude-sonnet-5' },
+      });
+    });
+
     // A custom id is still possible, so a model newer than this build stays usable.
+    fireEvent.click(picker);
     fireEvent.click(screen.getByRole('option', { name: 'Custom model id…' }));
     expect(screen.getByRole('textbox', { name: 'Custom model id' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Reasoning' }));
+    fireEvent.click(screen.getByRole('option', { name: 'High' }));
+    await waitFor(() => {
+      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
+        reasoningEfforts: { 'claude-agent-sdk': 'high' },
+      });
+    });
   });
 
   it('connects Codex through the desktop ChatGPT login and never shows an API-key field', async () => {
@@ -240,13 +277,18 @@ describe('SettingsDialog', () => {
         {
           name: 'openai-codex' as const,
           label: 'Codex (your ChatGPT login)',
-          model: 'gpt-5.3-codex',
+          model: 'gpt-6-luna',
           ready: true,
         },
       ],
     };
     window.framepilot = {
       aiConfigGet: vi.fn(async () => ({ ...connected, providers: connected.providers.map((p) => ({ ...p, ready: false })) })),
+      aiConfigSet: vi.fn(async () => connected),
+      aiModelCatalog: vi.fn(async () => [
+        { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+        { id: 'gpt-6-codex', label: 'GPT-6 Codex' },
+      ]),
       chatGptLoginStart: vi.fn(async () => connected),
       chatGptLoginCancel: vi.fn(async () => undefined),
       chatGptLogout: vi.fn(async () => ({ ...connected, providers: connected.providers.map((p) => ({ ...p, ready: false })) })),
@@ -269,6 +311,27 @@ describe('SettingsDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue with ChatGPT' }));
     await screen.findByRole('button', { name: 'Disconnect' });
     expect(window.framepilot?.chatGptLoginStart).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(window.framepilot?.aiModelCatalog).toHaveBeenCalledWith('openai-codex');
+    });
+    const modelPicker = screen.getByRole('combobox', { name: 'Model' });
+    fireEvent.click(modelPicker);
+    expect(screen.getByRole('option', { name: 'GPT-6 Luna' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'GPT-6 Codex' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: 'GPT-6 Codex' }));
+    await waitFor(() => {
+      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
+        models: { 'openai-codex': 'gpt-6-codex' },
+      });
+    });
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Reasoning' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Medium' }));
+    await waitFor(() => {
+      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
+        reasoningEfforts: { 'openai-codex': 'medium' },
+      });
+    });
   });
 
   it('expands a collapsed provider row to reveal its fields (accordion)', () => {

@@ -24,6 +24,7 @@ import {
   type FetchLike,
 } from '@framepilot/ai-sdk';
 import { createLogger } from '@framepilot/shared-types';
+import type { AiLoginProviderName, AiReasoningEffort } from '@framepilot/shared-types';
 import type {
   AiConfig,
   AiConfigUpdate,
@@ -41,6 +42,16 @@ interface ProviderEntry {
   apiKey?: string;
   model?: string;
   baseUrl?: string;
+  reasoningEffort?: AiReasoningEffort;
+}
+
+const LOGIN_REASONING_PROVIDERS: readonly AiLoginProviderName[] = [
+  'claude-agent-sdk',
+  'openai-codex',
+];
+
+function isReasoningEffort(value: unknown): value is AiReasoningEffort {
+  return value === 'low' || value === 'medium' || value === 'high';
 }
 
 /** Runtime-only ChatGPT auth seam. Credentials remain owned by the encrypted host service. */
@@ -117,7 +128,7 @@ const PROVIDER_NAMES: ReadonlySet<string> = new Set<AiProviderName>([...REAL_PRO
 const PROVIDER_META: Record<AiProviderName, { label: string; defaultModel: string }> = {
   anthropic: { label: 'Claude (Anthropic)', defaultModel: 'claude-opus-4-8' },
   'claude-agent-sdk': { label: 'Claude (your Claude Code login)', defaultModel: 'claude-sonnet-5' },
-  'openai-codex': { label: 'Codex (your ChatGPT login)', defaultModel: 'gpt-5.3-codex' },
+  'openai-codex': { label: 'Codex (your ChatGPT login)', defaultModel: 'gpt-6-luna' },
   nvidia: { label: 'NVIDIA NIM', defaultModel: 'meta/llama-3.1-70b-instruct' },
   openrouter: { label: 'OpenRouter', defaultModel: 'openai/gpt-4o-mini' },
   'vercel-gateway': { label: 'Vercel AI Gateway', defaultModel: 'anthropic/claude-sonnet-4.6' },
@@ -154,6 +165,8 @@ function readEntry(value: unknown): ProviderEntry {
   if (typeof record['apiKey'] === 'string') entry.apiKey = record['apiKey'];
   if (typeof record['model'] === 'string') entry.model = record['model'];
   if (typeof record['baseUrl'] === 'string') entry.baseUrl = record['baseUrl'];
+  if (isReasoningEffort(record['reasoningEffort']))
+    entry.reasoningEffort = record['reasoningEffort'];
   return entry;
 }
 
@@ -216,6 +229,7 @@ function cloneEntry(entry: ProviderEntry): ProviderEntry {
     ...(entry.apiKey === undefined ? {} : { apiKey: entry.apiKey }),
     ...(entry.model === undefined ? {} : { model: entry.model }),
     ...(entry.baseUrl === undefined ? {} : { baseUrl: entry.baseUrl }),
+    ...(entry.reasoningEffort === undefined ? {} : { reasoningEffort: entry.reasoningEffort }),
   };
 }
 
@@ -246,7 +260,10 @@ function cloneStored(config: StoredConfig): StoredConfig {
 }
 
 function isTextOnlyUpdate(update: AiConfigUpdate): boolean {
-  const hasText = update.models !== undefined || update.baseUrls !== undefined;
+  const hasText =
+    update.models !== undefined ||
+    update.baseUrls !== undefined ||
+    update.reasoningEfforts !== undefined;
   return (
     hasText &&
     update.activeProvider === undefined &&
@@ -338,6 +355,7 @@ export class AiConfigStore {
       ...(name !== 'openai-codex' && entry.apiKey !== undefined ? { apiKey: entry.apiKey } : {}),
       ...(entry.model !== undefined ? { model: entry.model } : {}),
       ...(entry.baseUrl !== undefined ? { baseUrl: entry.baseUrl } : {}),
+      ...(entry.reasoningEffort !== undefined ? { reasoningEffort: entry.reasoningEffort } : {}),
       ...(auth
         ? {
             getAccessToken: () => auth.accessToken(),
@@ -433,6 +451,10 @@ export class AiConfigStore {
         name,
         label: PROVIDER_META[name].label,
         model: resolved.model ?? PROVIDER_META[name].defaultModel,
+        ...(LOGIN_REASONING_PROVIDERS.includes(name as AiLoginProviderName) &&
+        resolved.reasoningEffort !== undefined
+          ? { reasoningEffort: resolved.reasoningEffort }
+          : {}),
         ready: URL_REQUIRED_PROVIDERS.has(name)
           ? Boolean(resolved.baseUrl)
           : name === 'mock'
@@ -472,6 +494,9 @@ export class AiConfigStore {
       activeProvider: update.activeProvider,
       keysChanged: update.keys ? Object.keys(update.keys) : undefined,
       modelsChanged: update.models ? Object.keys(update.models) : undefined,
+      reasoningEffortsChanged: update.reasoningEfforts
+        ? Object.keys(update.reasoningEfforts)
+        : undefined,
       baseUrlsChanged: update.baseUrls ? Object.keys(update.baseUrls) : undefined,
       nvidiaEmbeddingsChanged: update.nvidiaEmbeddings !== undefined,
       twelveLabsChanged: update.twelveLabs !== undefined,
@@ -505,6 +530,12 @@ export class AiConfigStore {
         if (model.trim() === '') delete entry.model;
         else entry.model = model.trim();
       }
+    }
+
+    for (const provider of LOGIN_REASONING_PROVIDERS) {
+      const effort = update.reasoningEfforts?.[provider];
+      if (effort === null) delete config[provider].reasoningEffort;
+      else if (isReasoningEffort(effort)) config[provider].reasoningEffort = effort;
     }
 
     if (update.nvidiaEmbeddings === null) delete config.nvidiaEmbeddings;

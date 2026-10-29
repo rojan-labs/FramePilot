@@ -82,6 +82,7 @@ import {
   isAsrProviderName,
   runVisualIndexLoop,
   runSessionWarmup,
+  listClaudeAgentSdkModels,
   VisualIndexClient,
   JsonValueSchema,
   toJsonValue,
@@ -121,6 +122,7 @@ import {
   type AiConfigUpdate,
   type AiEditResult,
   type AiProviderInfo,
+  type AiModelOption,
   type AiProviderName,
   type AiRequest,
   type AiTextResult,
@@ -3108,6 +3110,14 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.aiConfigGet, (): AiConfig => aiConfig.toAiConfig());
   ipcMain.handle(IpcChannels.aiConfigSet, (_event, update: unknown): AiConfig =>
     aiConfig.applyUpdate((update ?? {}) as AiConfigUpdate),
+  );
+  ipcMain.handle(
+    IpcChannels.aiModelCatalog,
+    async (_event, provider: unknown): Promise<readonly AiModelOption[]> => {
+      if (provider === 'openai-codex') return chatGptOAuth.listModels();
+      if (provider === 'claude-agent-sdk') return listClaudeAgentSdkModels();
+      throw new TypeError('Model catalogs are available only for desktop login providers.');
+    },
   );
   ipcMain.handle(IpcChannels.chatGptLoginStart, async (): Promise<AiConfig> => {
     await chatGptOAuth.login();

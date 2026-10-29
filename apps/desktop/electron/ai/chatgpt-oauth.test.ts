@@ -8,6 +8,7 @@ import { ChatGptOAuthService, type ChatGptOAuthOptions } from './chatgpt-oauth.j
 const AUTH_TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token';
 const DISCOVERY_URL = 'https://auth.openai.com/.well-known/openid-configuration';
 const JWKS_URL = 'https://auth.openai.com/.well-known/jwks.json';
+const MODELS_URL = 'https://api.openai.com/v1/models';
 const CLIENT_ID = 'oaiapp_framepilot_test';
 const SCOPE = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 
@@ -59,6 +60,9 @@ function testStorage() {
 
 function createHarness(args: {
   readonly wrongNonce?: boolean;
+  readonly accessTokenExpiresInSeconds?: number;
+  readonly modelCatalogPayload?: unknown;
+  readonly modelCatalogStatus?: number;
   readonly authorize?: (url: string, service: ChatGptOAuthService) => Promise<void>;
 } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'fp-chatgpt-oauth-'));
@@ -80,7 +84,7 @@ function createHarness(args: {
           access_token: 'access-one',
           refresh_token: 'refresh-one',
           id_token: signedIdToken(args.wrongNonce ? 'incorrect-nonce' : expectedNonce),
-          expires_in: 1,
+          expires_in: args.accessTokenExpiresInSeconds ?? 1,
           scope: SCOPE,
         });
       }
@@ -99,6 +103,9 @@ function createHarness(args: {
     }
     if (url === JWKS_URL) {
       return response({ keys: [{ ...publicJwk, kid: 'test-key', alg: 'RS256', use: 'sig' }] });
+    }
+    if (url === MODELS_URL) {
+      return response(args.modelCatalogPayload ?? { models: [] }, args.modelCatalogStatus ?? 200);
     }
     throw new Error(`Unexpected OAuth request: ${url}`);
   });
@@ -150,6 +157,50 @@ function createHarness(args: {
 }
 
 describe('ChatGptOAuthService', () => {
+  it('loads only visible ChatGPT account models and maps their labels without exposing the token', async () => {
+    const harness = createHarness({
+      accessTokenExpiresInSeconds: 3_600,
+      modelCatalogPayload: {
+        models: [
+          { slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' },
+          { slug: 'gpt-6-codex', display_name: 'GPT-6 Codex', visibility: 'list' },
+          { slug: 'gpt-internal', display_name: 'Internal', visibility: 'hide' },
+          { slug: 'gpt-6-luna', display_name: 'Duplicate', visibility: 'list' },
+          { display_name: 'Missing id', visibility: 'list' },
+        ],
+      },
+    });
+    await harness.service.login();
+
+    const models = await harness.service.listModels();
+
+    expect(models).toEqual([
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+      { id: 'gpt-6-codex', label: 'GPT-6 Codex' },
+    ]);
+    const catalogCall = harness.fetchFn.mock.calls.find(([url]) => String(url) === MODELS_URL);
+    expect(catalogCall).toBeDefined();
+    expect(catalogCall?.[1]?.headers).toMatchObject({
+      authorization: 'Bearer access-one',
+      accept: 'application/json',
+      'cache-control': 'no-store',
+    });
+    expect(JSON.stringify(models)).not.toContain('access-one');
+  });
+
+  it('reports an account access error when the ChatGPT catalog rejects the login', async () => {
+    const harness = createHarness({
+      accessTokenExpiresInSeconds: 3_600,
+      modelCatalogStatus: 403,
+    });
+    await harness.service.login();
+
+    await expect(harness.service.listModels()).rejects.toMatchObject({
+      kind: 'auth',
+      message: expect.stringMatching(/could not list models/i),
+    });
+  });
+
   it('validates the browser callback, encrypts credentials, and refreshes once for concurrent calls', async () => {
     const harness = createHarness({
       authorize: async (url) => {

@@ -19,6 +19,12 @@ current provider interface, tool registry, orchestrator, IPC and settings surfac
 agent loop/CLI auth reuse, browser support, vision, and unverified packaged-app claims. Evidence:
 focused OAuth and provider tests, settings/config coverage, renderer boundary checks, and an
 end-to-end signed-in tool-call check when an eligible ChatGPT account is available.
+Follow-up implementation: load account-specific model lists for ChatGPT/Codex and Claude Code
+login into Settings, persist optional per-login-provider reasoning (Automatic preserves
+FramePilot's per-stage choice), and default Codex to `gpt-6-luna`. OpenAI's `/v1/models` and the
+installed Claude Agent SDK's `supportedModels()` are queried in desktop main, keeping tokens and
+CLI credentials there. Focused catalog, IPC, Settings, reasoning mapping, and default-model tests
+pass. Keep the login item in progress until an eligible ChatGPT account completes a live tool call.
 
 **Strategy (non-negotiable order):** Build the reliable **timeline + patch engine first**,
 then deterministic **render + validation**, then the **AI layer** on top, then
@@ -5316,7 +5322,11 @@ workspace typecheck/lint clean, dist rebuilt.
         app-server/CLI integration. Verify OAuth state/PKCE/token refresh and typed errors,
         streaming/text/tool-call mapping, Settings sign-in state, cancellation, and the
         renderer boundary. Keep `[~]` until a real eligible ChatGPT sign-in and tool call
-        are confirmed.
+        are confirmed. The follow-up Settings slice is implemented: account-scoped model
+        selectors for ChatGPT and Claude Code login, optional per-provider Reasoning
+        (Automatic/Low/Medium/High), and `gpt-6-luna` as Codex's default. Catalog requests stay
+        in desktop main; Claude's list comes from the installed Agent SDK's `supportedModels()`.
+        Focused provider, catalog, config, Settings and typecheck/lint verification passes.
   - [ ] **Ship `claude-agent-sdk` in the packaged desktop app.** Works in dev; the signed
         build does not yet. The SDK ships a per-platform `claude` binary that cannot be
         spawned from inside `app.asar`, so it needs `extraResources` + a `signIgnore` entry + staged signing (the treatment `scripts/sign-engine.mjs` gives the Python engine).

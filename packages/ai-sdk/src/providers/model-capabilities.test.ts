@@ -49,6 +49,14 @@ describe('capabilitiesFor', () => {
     expect(capabilitiesFor('openrouter', 'zhipuai/glm-5v-turbo')).toEqual(expected);
   });
 
+  it('uses the documented GPT-6 Luna capacity for the default ChatGPT-login model', () => {
+    expect(capabilitiesFor('openai-codex', 'gpt-6-luna')).toEqual({
+      contextWindow: 1_048_576,
+      maxOutputTokens: 128_000,
+      source: 'known_model',
+    });
+  });
+
   it('resolves a suffixed id to its base model by longest prefix', () => {
     expect(capabilitiesFor('anthropic', 'claude-opus-4-8-20260101')).toMatchObject({
       contextWindow: 1_000_000,

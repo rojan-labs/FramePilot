@@ -20,8 +20,11 @@ import { Button, SegmentedControl, Switch } from '@framepilot/ui';
 import type { Patch } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import type {
+  AiLoginProviderName,
+  AiModelOption,
   AiProviderInfo,
   AiProviderName,
+  AiReasoningEffort,
   CapabilityPackInstallProposalWire,
   CapabilityPackProgressWire,
 } from '@framepilot/shared-types';
@@ -273,23 +276,6 @@ const BASE_URL_PLACEHOLDER: Partial<Record<AiProviderName, string>> = {
  */
 const LOGIN_PROVIDERS: readonly AiProviderName[] = ['claude-agent-sdk', 'openai-codex'];
 
-/**
- * Model ids a Claude Code login can serve, offered as suggestions on that provider's
- * model field.
- *
- * Full ids only — the SDK also accepts short aliases (`opus`, `sonnet`), but those match
- * nothing in the capability catalogue, which leaves the context meter reading "assumed"
- * on every turn and stops the run budget being sized. Suggesting them would be suggesting
- * the broken option.
- */
-const CLAUDE_LOGIN_MODELS: readonly string[] = [
-  'claude-opus-5-5',
-  'claude-opus-5',
-  'claude-sonnet-5',
-  'claude-opus-4-8',
-  'claude-haiku-4-5',
-];
-
 function providerStatus(
   info: AiProviderInfo | undefined,
   keyOptional: boolean,
@@ -341,28 +327,85 @@ const AUTO_ROUTING_PROVIDERS: readonly AiProviderName[] = ['openrouter', 'vercel
 
 /** Sentinel option that reveals the free-text field; never stored as a model id. */
 const CUSTOM_MODEL_OPTION = '__custom__';
+const AUTO_REASONING_OPTION = 'auto';
+type ReasoningChoice = AiReasoningEffort | typeof AUTO_REASONING_OPTION;
+
+const REASONING_OPTIONS: readonly { readonly value: ReasoningChoice; readonly label: string }[] = [
+  { value: AUTO_REASONING_OPTION, label: 'Automatic' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
 
 /**
- * Model picker for the Claude Code login provider: the app's {@link Select} over the
- * known ids, plus a "Custom model id" option that reveals a text field. The field must
- * still accept free text so a model released after this build stays usable — the
- * custom path is that escape hatch, and an unlisted saved id opens straight into it.
+ * Account-backed login model picker. Discovery stays explicit for Claude because starting
+ * its CLI can trigger the OS keychain's first-use prompt.
  */
-function ClaudeLoginModelField({
+function LoginModelField({
   name,
   model,
+  ready,
   onChange,
 }: {
-  readonly name: string;
+  readonly name: AiLoginProviderName;
   readonly model: string;
+  readonly ready: boolean;
   readonly onChange: (model: string) => void;
 }): JSX.Element {
-  const isListed = CLAUDE_LOGIN_MODELS.includes(model);
-  const [customOpen, setCustomOpen] = useState(model !== '' && !isListed);
-  const showCustom = customOpen || (model !== '' && !isListed);
+  const { aiModelCatalog } = useAiConfig();
+  const [models, setModels] = useState<readonly AiModelOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [customOpen, setCustomOpen] = useState(false);
+  const requestGeneration = useRef(0);
+  const codexAutoLoadStarted = useRef(false);
 
+  const refreshModels = useCallback(async (): Promise<void> => {
+    const generation = ++requestGeneration.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const catalog = await aiModelCatalog(name);
+      if (generation === requestGeneration.current) setModels(catalog);
+    } catch (cause) {
+      if (generation === requestGeneration.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load models. Try again.');
+      }
+    } finally {
+      if (generation === requestGeneration.current) setLoading(false);
+    }
+  }, [aiModelCatalog, name]);
+
+  useEffect(() => {
+    if (name !== 'openai-codex') {
+      requestGeneration.current += 1;
+      codexAutoLoadStarted.current = false;
+      setModels([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    if (!ready) {
+      requestGeneration.current += 1;
+      codexAutoLoadStarted.current = false;
+      setModels([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    if (!codexAutoLoadStarted.current) {
+      codexAutoLoadStarted.current = true;
+      void refreshModels();
+    }
+  }, [name, ready, refreshModels]);
+
+  const currentModelIsListed = models.some(({ id }) => id === model);
+  const showCustom = customOpen || (models.length > 0 && model !== '' && !currentModelIsListed);
   const options = [
-    ...CLAUDE_LOGIN_MODELS.map((id) => ({ value: id, label: id })),
+    ...models.map(({ id, label }) => ({ value: id, label })),
+    ...(model !== '' && !currentModelIsListed
+      ? [{ value: model, label: models.length > 0 ? `${model} (saved model)` : model }]
+      : []),
     { value: CUSTOM_MODEL_OPTION, label: 'Custom model id…' },
   ];
 
@@ -371,9 +414,10 @@ function ClaudeLoginModelField({
       <Select
         id={`ai-model-${name}`}
         label="Model"
-        placeholder="claude-sonnet-5"
+        placeholder={models.length === 0 ? 'Load models to choose' : 'Select a model'}
         value={showCustom ? CUSTOM_MODEL_OPTION : model}
         options={options}
+        disabled={!ready || loading}
         onChange={(value) => {
           if (value === CUSTOM_MODEL_OPTION) {
             setCustomOpen(true);
@@ -395,11 +439,52 @@ function ClaudeLoginModelField({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : null}
-      <span className="setting-hint">
-        Use a full model id, not a short alias like <code>opus</code>: the context meter sizes the
-        window by matching the id, and an alias matches nothing.
+      <div className="setting-key-row">
+        <Button
+          variant="secondary"
+          type="button"
+          disabled={!ready || loading}
+          onClick={() => void refreshModels()}
+        >
+          {loading ? 'Loading models…' : models.length > 0 ? 'Refresh models' : 'Load models'}
+        </Button>
+        {models.length > 0 && model && !currentModelIsListed ? (
+          <span className="setting-hint">
+            The saved model is not in this account’s latest list.
+          </span>
+        ) : null}
+      </div>
+      <span className="setting-hint" role={error ? 'alert' : undefined}>
+        {error ??
+          'Models come from your signed-in account. Use a full model id if you enter one manually.'}
       </span>
     </>
+  );
+}
+
+function LoginReasoningField({
+  name,
+  value,
+  onChange,
+}: {
+  readonly name: AiLoginProviderName;
+  readonly value: AiReasoningEffort | undefined;
+  readonly onChange: (effort: AiReasoningEffort | null) => void;
+}): JSX.Element {
+  return (
+    <div className="setting-row setting-row--stack">
+      <Select
+        id={`ai-reasoning-${name}`}
+        label="Reasoning"
+        value={value ?? AUTO_REASONING_OPTION}
+        options={REASONING_OPTIONS}
+        onChange={(effort) => onChange(effort === AUTO_REASONING_OPTION ? null : effort)}
+      />
+      <span className="setting-hint">
+        Automatic follows FramePilot’s current defaults. Choose a level to use it for every request
+        from this provider.
+      </span>
+    </div>
   );
 }
 
@@ -475,7 +560,7 @@ function ProviderKeyField({
 }: {
   readonly name: Exclude<AiProviderName, 'mock'>;
 }): JSX.Element {
-  const { config, setKey, setModel, setBaseUrl } = useAiConfig();
+  const { config, setKey, setModel, setReasoningEffort, setBaseUrl } = useAiConfig();
   const info = config.providers.find((provider) => provider.name === name);
   const [keyDraft, setKeyDraft] = useState('');
   const showBaseUrl = BASE_URL_PROVIDERS.includes(name);
@@ -586,10 +671,11 @@ function ProviderKeyField({
         <label className="setting-field-label" htmlFor={`ai-model-${name}`}>
           Model
         </label>
-        {name === 'claude-agent-sdk' ? (
-          <ClaudeLoginModelField
+        {name === 'claude-agent-sdk' || name === 'openai-codex' ? (
+          <LoginModelField
             name={name}
             model={info?.model ?? ''}
+            ready={info?.ready === true}
             onChange={(model) => setModel(name, model)}
           />
         ) : (
@@ -599,7 +685,6 @@ function ProviderKeyField({
             className="setting-text-input"
             spellCheck={false}
             value={info?.model ?? ''}
-            placeholder={name === 'openai-codex' ? 'gpt-5.3-codex' : undefined}
             onChange={(event) => setModel(name, event.target.value)}
           />
         )}
@@ -616,6 +701,13 @@ function ProviderKeyField({
           </span>
         ) : null}
       </div>
+      {name === 'claude-agent-sdk' || name === 'openai-codex' ? (
+        <LoginReasoningField
+          name={name}
+          value={info?.reasoningEffort}
+          onChange={(effort) => setReasoningEffort(name, effort)}
+        />
+      ) : null}
     </>
   );
 }

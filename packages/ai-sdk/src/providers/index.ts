@@ -360,6 +360,12 @@ export function createProviderFromConfig(config: ProviderConfig): AiProvider {
   return instantiateProvider(config);
 }
 
+/** Load Claude Code's account-backed model catalog without exposing the CLI to browsers. */
+export async function listClaudeAgentSdkModels() {
+  const { listClaudeAgentSdkModels: listModels } = await import('./claude-agent-sdk.js');
+  return listModels();
+}
+
 /**
  * Env var prefix for each {@link ModelTier}'s provider/model override.
  *

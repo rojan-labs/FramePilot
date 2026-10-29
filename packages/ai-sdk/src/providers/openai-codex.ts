@@ -76,6 +76,7 @@ function completionBody(
     input,
     ...(instructions ? { instructions } : {}),
     ...(tools ? { tools } : {}),
+    ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {}),
     // The ChatGPT plan-usage contract requires both values. Responses are not stored by
     // the API, and stream events keep long agent turns cancellable and responsive.
     store: false,
@@ -349,7 +350,15 @@ export class OpenAiCodexProvider implements AiProvider {
       );
     }
     const accessToken = await this.config.getAccessToken();
-    const body = completionBody(request, this.modelId);
+    const body = completionBody(
+      {
+        ...request,
+        ...(this.config.reasoningEffort !== undefined
+          ? { reasoningEffort: this.config.reasoningEffort }
+          : {}),
+      },
+      this.modelId,
+    );
     log.action('Responses request started', { model: this.modelId, toolCount: request.tools?.length ?? 0 });
 
     let response: Awaited<ReturnType<FetchLike>>;

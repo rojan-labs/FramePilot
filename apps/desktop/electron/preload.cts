@@ -3,6 +3,8 @@ import electron = require('electron');
 import type {
   AiEditResult,
   AiProviderInfo,
+  AiLoginProviderName,
+  AiModelOption,
   AiConfig,
   AiConfigUpdate,
   VisualIndexRequest,
@@ -155,6 +157,7 @@ const Channels = {
   aiProviders: 'framepilot:ai:providers',
   aiConfigGet: 'framepilot:ai:config-get',
   aiConfigSet: 'framepilot:ai:config-set',
+  aiModelCatalog: 'framepilot:ai:model-catalog',
   chatGptLoginStart: 'framepilot:ai:chatgpt-login-start',
   chatGptLoginCancel: 'framepilot:ai:chatgpt-login-cancel',
   chatGptLogout: 'framepilot:ai:chatgpt-logout',
@@ -472,6 +475,8 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
   aiConfigGet: () => ipcRenderer.invoke(Channels.aiConfigGet) as Promise<AiConfig>,
   aiConfigSet: (update: AiConfigUpdate) =>
     ipcRenderer.invoke(Channels.aiConfigSet, update) as Promise<AiConfig>,
+  aiModelCatalog: (provider: AiLoginProviderName) =>
+    ipcRenderer.invoke(Channels.aiModelCatalog, provider) as Promise<readonly AiModelOption[]>,
   chatGptLoginStart: () =>
     ipcRenderer.invoke(Channels.chatGptLoginStart) as Promise<AiConfig>,
   chatGptLoginCancel: () => ipcRenderer.invoke(Channels.chatGptLoginCancel) as Promise<void>,

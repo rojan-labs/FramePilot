@@ -48,7 +48,7 @@ describe('AiConfigStore', () => {
 
     expect(store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex')).toMatchObject({
       label: 'Codex (your ChatGPT login)',
-      model: 'gpt-5.3-codex',
+      model: 'gpt-6-luna',
       ready: true,
     });
     const resolved = store.resolveConfig('openai-codex');
@@ -56,10 +56,25 @@ describe('AiConfigStore', () => {
     expect(resolved.getAccessToken).toBeDefined();
     await expect(resolved.getAccessToken?.()).resolves.toBe('access-token');
 
-    store.applyUpdate({ models: { 'openai-codex': 'gpt-5.2-codex' } });
+    store.applyUpdate({
+      models: { 'openai-codex': 'gpt-5.2-codex' },
+      reasoningEfforts: { 'openai-codex': 'high', 'claude-agent-sdk': 'low' },
+    });
     store.flush();
+    expect(
+      store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex'),
+    ).toMatchObject({ model: 'gpt-5.2-codex', reasoningEffort: 'high' });
+    expect(
+      store.toAiConfig().providers.find((provider) => provider.name === 'claude-agent-sdk'),
+    ).toMatchObject({ reasoningEffort: 'low' });
+    expect(store.resolveConfig('openai-codex').reasoningEffort).toBe('high');
+    expect(store.resolveConfig('claude-agent-sdk').reasoningEffort).toBe('low');
     expect(readFileSync(file, 'utf8')).not.toContain('legacy-secret');
     expect(JSON.stringify(store.toAiConfig())).not.toContain('access-token');
+
+    const restored = new AiConfigStore(file, auth);
+    expect(restored.resolveConfig('openai-codex').reasoningEffort).toBe('high');
+    expect(restored.resolveConfig('claude-agent-sdk').reasoningEffort).toBe('low');
   });
 
   it('does not report Codex ready before ChatGPT credentials exist', () => {

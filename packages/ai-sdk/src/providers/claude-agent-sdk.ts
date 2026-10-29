@@ -100,6 +100,7 @@
  * @see docs/adr/0171-the-login-you-already-have.md
  */
 import { createLogger } from '@framepilot/shared-types';
+import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
 import type { Usage } from '../reliability/types.js';
 import { CLAUDE_AGENT_SDK_DEFAULT_MODEL } from './provider-defaults.js';
@@ -646,7 +647,8 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
   ): AsyncIterable<ProviderChunk> {
     const { systemPrompt, content } = renderMessages(request.messages);
     const tools = request.tools ?? [];
-    const effort = request.reasoningEffort ?? CLAUDE_AGENT_SDK_DEFAULT_EFFORT;
+    const effort =
+      this.config.reasoningEffort ?? request.reasoningEffort ?? CLAUDE_AGENT_SDK_DEFAULT_EFFORT;
     const key = warmProcessKey(this.modelId, systemPrompt, tools, effort);
     // Everything fixed at spawn, built afresh per process: the MCP server instance is bound
     // to the process it is handed to, so a warm spawn gets its own.
@@ -832,7 +834,111 @@ export interface AgentSdkModule {
   query(params: {
     prompt: string | AsyncIterable<AgentSdkUserMessage>;
     options: Record<string, unknown>;
-  }): AsyncIterable<AgentSdkMessage>;
+  }): AgentSdkQuery;
+}
+
+/** The SDK query surface used to read its authenticated model catalog. */
+export interface AgentSdkQuery extends AsyncIterable<AgentSdkMessage> {
+  supportedModels?(): Promise<readonly AgentSdkModelInfo[]>;
+  close?(): void;
+}
+
+/** Stable subset of the Agent SDK model record used by Settings. */
+export interface AgentSdkModelInfo {
+  readonly value: string;
+  readonly resolvedModel?: string;
+  readonly displayName: string;
+}
+
+const MODEL_CATALOG_TIMEOUT_MS = 15_000;
+
+function waitForModelCatalogOnly(): AsyncIterable<AgentSdkUserMessage> {
+  // Query initializes the signed-in CLI and reports supportedModels before it receives a
+  // prompt. Keep the input pending so model discovery cannot run an inference request.
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => new Promise<IteratorResult<AgentSdkUserMessage>>(() => undefined),
+    }),
+  };
+}
+
+/** Read Claude Code's account-backed model list without running a model turn. */
+export async function listClaudeAgentSdkModels(
+  loadAgentSdk: () => Promise<AgentSdkModule> = defaultAgentSdkLoader,
+): Promise<readonly AiModelOption[]> {
+  log.action('Claude model catalog requested');
+  let sdk: AgentSdkModule;
+  try {
+    sdk = await loadAgentSdk();
+  } catch {
+    log.warn('Claude Agent SDK could not be loaded for model discovery');
+    throw new ProviderError(
+      'Could not open Claude Code model discovery. Check that Claude Code is installed and signed in.',
+      'network',
+    );
+  }
+  const controller = new AbortController();
+  const query = sdk.query({
+    prompt: waitForModelCatalogOnly(),
+    options: {
+      ...SANDBOX_OPTIONS,
+      abortController: controller,
+      systemPrompt: { type: 'custom', prompt: '' },
+    },
+  });
+  if (typeof query.supportedModels !== 'function') {
+    controller.abort();
+    query.close?.();
+    log.warn('Claude Agent SDK does not expose model discovery');
+    throw new ProviderError(
+      'The installed Claude Agent SDK cannot list available models. Update Claude Code and try again.',
+      'bad_request',
+    );
+  }
+
+  let rejectTimeout: (error: Error) => void = () => undefined;
+  const timeoutResult = new Promise<never>((_resolve, reject) => {
+    rejectTimeout = reject;
+  });
+  const timeout = setTimeout(() => {
+    controller.abort();
+    rejectTimeout(new Error('Claude model discovery timed out.'));
+  }, MODEL_CATALOG_TIMEOUT_MS);
+  timeout.unref?.();
+  try {
+    const catalog = await Promise.race([query.supportedModels(), timeoutResult]);
+    const seen = new Set<string>();
+    const options: AiModelOption[] = [];
+    for (const model of catalog) {
+      const id = model.resolvedModel?.trim() || model.value.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ id, label: model.displayName.trim() || id });
+    }
+    if (options.length === 0) {
+      throw new ProviderError('Claude Code did not return any available models.', 'bad_request');
+    }
+    log.action('Claude model catalog loaded', { modelCount: options.length });
+    return options;
+  } catch (error) {
+    if (error instanceof ProviderError) throw error;
+    if (controller.signal.aborted) {
+      log.warn('Claude model catalog request timed out');
+      throw new ProviderError(
+        'Claude model discovery timed out. Check your Claude Code login and try again.',
+        'network',
+      );
+    }
+    log.warn('Claude model catalog request failed');
+    throw new ProviderError(
+      'Could not load models from Claude Code. Run `claude login` and try again.',
+      'network',
+    );
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
+    query.close?.();
+  }
 }
 
 /** The one user message a warm process is fed (the SDK's `SDKUserMessage`). */
