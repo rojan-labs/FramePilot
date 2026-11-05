@@ -86,8 +86,8 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > ships unsigned: run the Release workflow on the tag with **`unsigned: true`**.
 > Before the first one:
 >
-> - [ ] Create the public `RELEASE_REPO` (default `rojan-labs/framepilot-releases`)
->       with at least one commit (a README).
+> - [x] Create the public `RELEASE_REPO` (default `rojan-labs/framepilot-releases`)
+>       with at least one commit (a README). Created 2026-11-05.
 > - [ ] Add the secret `RELEASE_REPO_TOKEN`: a fine-grained token with
 >       **Contents: read and write** on that repo only.
 > - [ ] Optional: set the variable `RELEASE_REPO` if the repo has another name, and
