@@ -8,6 +8,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **FramePilot tells you when a new version is out.** When it starts, the desktop app checks
+  for a newer release and offers to open its download page. Before, it checked silently and
+  never said anything. Releases are published to a public GitHub releases page, with install
+  notes for the one-time macOS and Windows first-launch prompt and SHA-256 checksums for every
+  installer. (ADR 0204)
 - **Use Codex models with your ChatGPT login.** On desktop, choose **Continue with ChatGPT** in
   Settings → AI to connect the account that has access to Codex models. FramePilot stores the
   login encrypted on the device, loads that account's available models into the selector, and

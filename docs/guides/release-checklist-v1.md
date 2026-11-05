@@ -82,6 +82,32 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > secrets**. These are external accounts/credentials, not code — without them,
 > builds are unsigned and a v1.0.0 release must not ship.
 
+> **Unsigned release path (ADR 0204).** Until those certificates exist, a release
+> ships unsigned: run the Release workflow on the tag with **`unsigned: true`**.
+> Before the first one:
+>
+> - [ ] Create the public `RELEASE_REPO` (default `rojan-labs/framepilot-releases`)
+>       with at least one commit (a README).
+> - [ ] Add the secret `RELEASE_REPO_TOKEN`: a fine-grained token with
+>       **Contents: read and write** on that repo only.
+> - [ ] Optional: set the variable `RELEASE_REPO` if the repo has another name, and
+>       change `RELEASES_REPO` in `apps/website/src/lib/site.ts` and `publish.url`
+>       in `apps/desktop/electron-builder.yml` to match.
+> - [ ] Set the variable `CAPABILITY_PACK_ROOT_KEYS` to the **public** key JSON from
+>       `framepilot-pack generate-root-key` (keep the private key offline), or
+>       accept that the release can install no Capability Packs.
+>
+> Each unsigned release:
+>
+> - [ ] Download the DMG **through a browser** on an Apple Silicon Mac that did not
+>       build it, follow the release notes' Open Anyway steps, and confirm the app
+>       and its engine start. A local build skips the quarantine check.
+> - [ ] Same on Windows (SmartScreen → Run anyway) and Linux (AppImage).
+> - [ ] Publish the draft. Publishing is what moves installed apps' update
+>       prompt onto it; `releases/latest` ignores drafts and pre-releases.
+> - [ ] On a previous install, relaunch and confirm the "FramePilot X is
+>       available" prompt opens the new release page.
+
 - [ ] Apple Developer ID + Windows signing certs are present as CI secrets
       (`MAC_CERT_P12`/`MAC_CERT_PASSWORD`/`CSC_NAME` + `APPLE_ID`/
       `APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID`; `WIN_CSC_LINK`/

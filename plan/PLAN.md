@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-10-29
+**Last updated:** 2026-11-05
 
 **Status snapshot (2026-10-29, Codex login provider):** In progress, added at the maintainer's
 request. User outcome: desktop users can use Codex-family models with their ChatGPT login and
@@ -6039,6 +6039,17 @@ getting them wrong would have meant redoing the shaders and the AI tools.
   (`hello-world.fp.json`, `product-demo-short.fp.json`) + `examples/README.md`,
   indexed in `docs/README.md`. Docs/CHANGELOG only — no code/schema change.
   ```
+- [~] Unsigned GitHub release path (ADR 0204, 2026-11-05, maintainer: no Apple Developer ID;
+      ship from a public releases repo). User outcome: a stranger can download, install and
+      launch FramePilot from GitHub and hear about the next version. Gap: tagged runs refused to
+      build unsigned; the feed host did not exist; the update check only logged (and reported an
+      update whenever the feed answered); website download links pointed at the private repo.
+      Slice: `unsigned` workflow input (ad-hoc macOS signature, verified seal), draft release in
+      RELEASE_REPO with checksums and install notes, version from the tag, notify-and-link
+      update prompt, website links + first-launch note. Deferred: in-place updates (need
+      signing), third-party notices file, per-arch macOS feed. Evidence still owed: one
+      `unsigned` tagged run, and the DMG launched on a clean Apple Silicon Mac after a browser
+      download.
 - [~] v1.0.0 release checklist (`.agents/skills/.../release-readiness`)
   ```
   — Checklist authored (2026-06-26): `docs/guides/release-checklist-v1.md` — a
