@@ -8,6 +8,13 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'https://framepilot
 export const GITHUB_REPO = 'rojan-labs/FramePilot';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 
+/**
+ * The public repository desktop releases are published to. The source repository is private,
+ * so its releases page would 404 for visitors. Keep in step with the release workflow's
+ * RELEASE_REPO and the feed in apps/desktop/electron-builder.yml (ADR 0204).
+ */
+export const RELEASES_REPO = 'rojan-labs/framepilot-releases';
+
 export const site = {
   name: 'FramePilot',
   tagline: 'Your timeline, with an agent.',
@@ -24,7 +31,7 @@ export const site = {
   githubRepo: GITHUB_REPO,
   discord: 'https://discord.gg/framepilot',
   x: 'https://x.com/framepilot',
-  releasesUrl: `${GITHUB_URL}/releases/latest`,
+  releasesUrl: `https://github.com/${RELEASES_REPO}/releases/latest`,
 } as const;
 
 export const NAV_LINKS = [

@@ -28,6 +28,17 @@ export default function DownloadPage() {
           <DownloadOptions />
         </div>
 
+        <div className="mt-8 max-w-[640px] space-y-2 text-[12.5px] leading-relaxed text-fg-muted">
+          <h2 className="text-[13px] font-medium text-fg">First launch</h2>
+          <p>
+            FramePilot is not code-signed yet, so your system asks you to confirm it once. On macOS,
+            open it, then choose <span className="text-fg">Open Anyway</span> in System Settings
+            &rarr; Privacy &amp; Security. On Windows, choose{' '}
+            <span className="text-fg">More info &rarr; Run anyway</span>. Each release page has the
+            full steps and checksums.
+          </p>
+        </div>
+
         <Ruler variant="axis" className="mt-10" />
         <div className="flex flex-col gap-4 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-2.5">
