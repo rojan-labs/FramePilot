@@ -6046,7 +6046,8 @@ getting them wrong would have meant redoing the shaders and the AI tools.
       update whenever the feed answered); website download links pointed at the private repo.
       Slice: `unsigned` workflow input (ad-hoc macOS signature, verified seal), draft release in
       RELEASE_REPO with checksums and install notes, version from the tag, notify-and-link
-      update prompt, website links + first-launch note. Deferred: in-place updates (need
+      update prompt, website links + first-launch note, license product id baked into packaged
+      builds (env and dev bypass ignored when packaged). Deferred: in-place updates (need
       signing), third-party notices file, per-arch macOS feed. Evidence still owed: one
       `unsigned` tagged run, and the DMG launched on a clean Apple Silicon Mac after a browser
       download.

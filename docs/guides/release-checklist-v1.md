@@ -95,7 +95,13 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 >       in `apps/desktop/electron-builder.yml` to match.
 > - [ ] Set the variable `CAPABILITY_PACK_ROOT_KEYS` to the **public** key JSON from
 >       `framepilot-pack generate-root-key` (keep the private key offline), or
->       accept that the release can install no Capability Packs.
+>       accept that the release can install no Capability Packs. (Pack artifacts
+>       also need an Apple Team ID and an Authenticode digest, so an unsigned
+>       release installs none either way: see `docs/runbooks/distribution.md` §7.)
+> - [ ] Set the variable `FRAMEPILOT_DODO_PRODUCT_ID` (and
+>       `FRAMEPILOT_DODO_ENVIRONMENT` if not `live`). A packaged app reads it from
+>       the build, not the user's environment; without it the release runs with no
+>       license check, and the workflow warns.
 >
 > Each unsigned release:
 >

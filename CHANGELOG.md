@@ -209,6 +209,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Installed copies check your license.** A downloaded FramePilot looked for its license settings
+  in your computer's environment, found none, and ran without asking for a key. It now carries
+  them in the app itself, and a development-only switch that skipped the check no longer works
+  in an installed copy. (ADR 0204)
+
 - **The assistant is told what it got wrong when a text shadow is refused.** A text restyle
   with a mis-shaped shadow was turned down with a bare "Invalid input", whatever the mistake
   (an extra or missing setting, an offset out of range, a word like "soft", or the shadow

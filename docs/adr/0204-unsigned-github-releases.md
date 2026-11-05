@@ -40,6 +40,13 @@ an update into a Developer-ID-signed app.
 4. **The tag is the version.** The workflow passes the tag as `extraMetadata.version`; the
    package manifests stay `0.0.0`.
 
+5. **Licensing is baked into the build.** The packaged app read its Dodo product id from the
+   user's environment, so every install ran with the paywall off, and honoured
+   `FRAMEPILOT_LICENSE_DEV_BYPASS`, so anyone could turn it off. A packaged build now reads the
+   id from its own `package.json` (`extraMetadata.framepilotLicense`, from the repository
+   variable `FRAMEPILOT_DODO_PRODUCT_ID`) and ignores both variables. Dev builds still use the
+   environment.
+
 ## Consequences
 
 - Users confirm the first launch once (macOS: Privacy & Security → Open Anyway; Windows:
