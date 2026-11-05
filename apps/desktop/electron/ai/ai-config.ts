@@ -21,8 +21,10 @@ import {
   resolveTierProviderConfigs,
   type ModelTier,
   type ProviderConfig,
+  type FetchLike,
 } from '@framepilot/ai-sdk';
 import { createLogger } from '@framepilot/shared-types';
+import type { AiLoginProviderName, AiReasoningEffort } from '@framepilot/shared-types';
 import type {
   AiConfig,
   AiConfigUpdate,
@@ -40,12 +42,30 @@ interface ProviderEntry {
   apiKey?: string;
   model?: string;
   baseUrl?: string;
+  reasoningEffort?: AiReasoningEffort;
+}
+
+const LOGIN_REASONING_PROVIDERS: readonly AiLoginProviderName[] = [
+  'claude-agent-sdk',
+  'openai-codex',
+];
+
+function isReasoningEffort(value: unknown): value is AiReasoningEffort {
+  return value === 'low' || value === 'medium' || value === 'high';
+}
+
+/** Runtime-only ChatGPT auth seam. Credentials remain owned by the encrypted host service. */
+export interface OpenAiCodexAuthPort {
+  hasCredentials(): boolean;
+  accessToken(): Promise<string>;
+  readonly fetchFn?: FetchLike;
 }
 
 interface StoredConfig {
   activeProvider: AiProviderName;
   anthropic: ProviderEntry;
   'claude-agent-sdk': ProviderEntry;
+  'openai-codex': ProviderEntry;
   nvidia: ProviderEntry;
   openrouter: ProviderEntry;
   'vercel-gateway': ProviderEntry;
@@ -71,6 +91,7 @@ interface StoredConfig {
 const REAL_PROVIDERS: readonly Exclude<AiProviderName, 'mock'>[] = [
   'anthropic',
   'claude-agent-sdk',
+  'openai-codex',
   'nvidia',
   'openrouter',
   'vercel-gateway',
@@ -94,6 +115,10 @@ const KEYLESS_PROVIDERS: ReadonlySet<AiProviderName> = new Set<AiProviderName>([
   'claude-agent-sdk',
 ]);
 
+const LOGIN_PROVIDERS: ReadonlySet<AiProviderName> = new Set<AiProviderName>([
+  'openai-codex',
+]);
+
 const URL_REQUIRED_PROVIDERS: ReadonlySet<AiProviderName> = new Set<AiProviderName>([
   'openai-compatible',
 ]);
@@ -103,6 +128,7 @@ const PROVIDER_NAMES: ReadonlySet<string> = new Set<AiProviderName>([...REAL_PRO
 const PROVIDER_META: Record<AiProviderName, { label: string; defaultModel: string }> = {
   anthropic: { label: 'Claude (Anthropic)', defaultModel: 'claude-opus-4-8' },
   'claude-agent-sdk': { label: 'Claude (your Claude Code login)', defaultModel: 'claude-sonnet-5' },
+  'openai-codex': { label: 'Codex (your ChatGPT login)', defaultModel: 'gpt-6-luna' },
   nvidia: { label: 'NVIDIA NIM', defaultModel: 'meta/llama-3.1-70b-instruct' },
   openrouter: { label: 'OpenRouter', defaultModel: 'openai/gpt-4o-mini' },
   'vercel-gateway': { label: 'Vercel AI Gateway', defaultModel: 'anthropic/claude-sonnet-4.6' },
@@ -118,6 +144,7 @@ const emptyStored = (): StoredConfig => ({
   activeProvider: 'nvidia',
   anthropic: {},
   'claude-agent-sdk': {},
+  'openai-codex': {},
   nvidia: {},
   openrouter: {},
   'vercel-gateway': {},
@@ -138,6 +165,15 @@ function readEntry(value: unknown): ProviderEntry {
   if (typeof record['apiKey'] === 'string') entry.apiKey = record['apiKey'];
   if (typeof record['model'] === 'string') entry.model = record['model'];
   if (typeof record['baseUrl'] === 'string') entry.baseUrl = record['baseUrl'];
+  if (isReasoningEffort(record['reasoningEffort']))
+    entry.reasoningEffort = record['reasoningEffort'];
+  return entry;
+}
+
+function readCodexEntry(value: unknown): ProviderEntry {
+  const entry = readEntry(value);
+  // OAuth access is exclusively managed by ChatGptOAuthService, never plaintext config.
+  delete entry.apiKey;
   return entry;
 }
 
@@ -151,6 +187,7 @@ function parseStored(raw: string): StoredConfig {
         : 'nvidia',
     anthropic: readEntry(parsed['anthropic']),
     'claude-agent-sdk': readEntry(parsed['claude-agent-sdk']),
+    'openai-codex': readCodexEntry(parsed['openai-codex']),
     nvidia: readEntry(parsed['nvidia']),
     openrouter: readEntry(parsed['openrouter']),
     'vercel-gateway': readEntry(parsed['vercel-gateway']),
@@ -192,6 +229,7 @@ function cloneEntry(entry: ProviderEntry): ProviderEntry {
     ...(entry.apiKey === undefined ? {} : { apiKey: entry.apiKey }),
     ...(entry.model === undefined ? {} : { model: entry.model }),
     ...(entry.baseUrl === undefined ? {} : { baseUrl: entry.baseUrl }),
+    ...(entry.reasoningEffort === undefined ? {} : { reasoningEffort: entry.reasoningEffort }),
   };
 }
 
@@ -200,6 +238,7 @@ function cloneStored(config: StoredConfig): StoredConfig {
     activeProvider: config.activeProvider,
     anthropic: cloneEntry(config.anthropic),
     'claude-agent-sdk': cloneEntry(config['claude-agent-sdk']),
+    'openai-codex': cloneEntry(config['openai-codex']),
     nvidia: cloneEntry(config.nvidia),
     openrouter: cloneEntry(config.openrouter),
     'vercel-gateway': cloneEntry(config['vercel-gateway']),
@@ -221,7 +260,10 @@ function cloneStored(config: StoredConfig): StoredConfig {
 }
 
 function isTextOnlyUpdate(update: AiConfigUpdate): boolean {
-  const hasText = update.models !== undefined || update.baseUrls !== undefined;
+  const hasText =
+    update.models !== undefined ||
+    update.baseUrls !== undefined ||
+    update.reasoningEfforts !== undefined;
   return (
     hasText &&
     update.activeProvider === undefined &&
@@ -247,7 +289,10 @@ export class AiConfigStore {
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
   private exitFlushRegistered = false;
 
-  public constructor(private readonly filePath: string) {}
+  public constructor(
+    private readonly filePath: string,
+    private readonly openAiCodexAuth?: OpenAiCodexAuthPort,
+  ) {}
 
   private current(): StoredConfig {
     if (this.cached !== null) return this.cached;
@@ -304,11 +349,19 @@ export class AiConfigStore {
     const base = resolveProviderConfig(name);
     if (name === 'mock') return base;
     const entry = stored[name];
+    const auth = name === 'openai-codex' ? this.openAiCodexAuth : undefined;
     return {
       ...base,
-      ...(entry.apiKey !== undefined ? { apiKey: entry.apiKey } : {}),
+      ...(name !== 'openai-codex' && entry.apiKey !== undefined ? { apiKey: entry.apiKey } : {}),
       ...(entry.model !== undefined ? { model: entry.model } : {}),
       ...(entry.baseUrl !== undefined ? { baseUrl: entry.baseUrl } : {}),
+      ...(entry.reasoningEffort !== undefined ? { reasoningEffort: entry.reasoningEffort } : {}),
+      ...(auth
+        ? {
+            getAccessToken: () => auth.accessToken(),
+            ...(auth.fetchFn ? { fetchFn: auth.fetchFn } : {}),
+          }
+        : {}),
     };
   }
 
@@ -329,7 +382,19 @@ export class AiConfigStore {
    * @returns One resolved config per overridden tier.
    */
   public resolveTierConfigs(name: AiProviderName): Partial<Record<ModelTier, ProviderConfig>> {
-    return resolveTierProviderConfigs(name);
+    const configs = resolveTierProviderConfigs(name);
+    if (!this.openAiCodexAuth) return configs;
+    const withRuntimeAuth: Partial<Record<ModelTier, ProviderConfig>> = {};
+    for (const [tier, config] of Object.entries(configs) as [ModelTier, ProviderConfig][]) {
+      withRuntimeAuth[tier] = config.name === 'openai-codex'
+        ? {
+            ...config,
+            getAccessToken: () => this.openAiCodexAuth!.accessToken(),
+            ...(this.openAiCodexAuth.fetchFn ? { fetchFn: this.openAiCodexAuth.fetchFn } : {}),
+          }
+        : config;
+    }
+    return withRuntimeAuth;
   }
 
   public resolveEmbeddingsKeys(): string | undefined {
@@ -386,11 +451,19 @@ export class AiConfigStore {
         name,
         label: PROVIDER_META[name].label,
         model: resolved.model ?? PROVIDER_META[name].defaultModel,
+        ...(LOGIN_REASONING_PROVIDERS.includes(name as AiLoginProviderName) &&
+        resolved.reasoningEffort !== undefined
+          ? { reasoningEffort: resolved.reasoningEffort }
+          : {}),
         ready: URL_REQUIRED_PROVIDERS.has(name)
           ? Boolean(resolved.baseUrl)
-          : name === 'mock' || KEYLESS_PROVIDERS.has(name)
+          : name === 'mock'
             ? true
-            : Boolean(resolved.apiKey),
+            : LOGIN_PROVIDERS.has(name)
+              ? (this.openAiCodexAuth?.hasCredentials() ?? false)
+              : KEYLESS_PROVIDERS.has(name)
+                ? true
+                : Boolean(resolved.apiKey),
         ...(resolved.baseUrl !== undefined ? { baseUrl: resolved.baseUrl } : {}),
       };
     });
@@ -421,6 +494,9 @@ export class AiConfigStore {
       activeProvider: update.activeProvider,
       keysChanged: update.keys ? Object.keys(update.keys) : undefined,
       modelsChanged: update.models ? Object.keys(update.models) : undefined,
+      reasoningEffortsChanged: update.reasoningEfforts
+        ? Object.keys(update.reasoningEfforts)
+        : undefined,
       baseUrlsChanged: update.baseUrls ? Object.keys(update.baseUrls) : undefined,
       nvidiaEmbeddingsChanged: update.nvidiaEmbeddings !== undefined,
       twelveLabsChanged: update.twelveLabs !== undefined,
@@ -438,7 +514,7 @@ export class AiConfigStore {
     if (update.activeProvider) config.activeProvider = update.activeProvider;
     for (const provider of REAL_PROVIDERS) {
       const entry = config[provider];
-      const key = update.keys?.[provider];
+      const key = provider === 'openai-codex' ? undefined : update.keys?.[provider];
       if (key === null) delete entry.apiKey;
       else if (typeof key === 'string' && key.trim() !== '') entry.apiKey = key.trim();
 
@@ -454,6 +530,12 @@ export class AiConfigStore {
         if (model.trim() === '') delete entry.model;
         else entry.model = model.trim();
       }
+    }
+
+    for (const provider of LOGIN_REASONING_PROVIDERS) {
+      const effort = update.reasoningEfforts?.[provider];
+      if (effort === null) delete config[provider].reasoningEffort;
+      else if (isReasoningEffort(effort)) config[provider].reasoningEffort = effort;
     }
 
     if (update.nvidiaEmbeddings === null) delete config.nvidiaEmbeddings;

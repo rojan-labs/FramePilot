@@ -3,6 +3,8 @@ import electron = require('electron');
 import type {
   AiEditResult,
   AiProviderInfo,
+  AiLoginProviderName,
+  AiModelOption,
   AiConfig,
   AiConfigUpdate,
   VisualIndexRequest,
@@ -155,6 +157,10 @@ const Channels = {
   aiProviders: 'framepilot:ai:providers',
   aiConfigGet: 'framepilot:ai:config-get',
   aiConfigSet: 'framepilot:ai:config-set',
+  aiModelCatalog: 'framepilot:ai:model-catalog',
+  chatGptLoginStart: 'framepilot:ai:chatgpt-login-start',
+  chatGptLoginCancel: 'framepilot:ai:chatgpt-login-cancel',
+  chatGptLogout: 'framepilot:ai:chatgpt-logout',
   visualIndex: 'framepilot:visual-index',
   projectChanged: 'framepilot:project:changed',
   conversationsList: 'framepilot:conversations:list',
@@ -469,6 +475,12 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
   aiConfigGet: () => ipcRenderer.invoke(Channels.aiConfigGet) as Promise<AiConfig>,
   aiConfigSet: (update: AiConfigUpdate) =>
     ipcRenderer.invoke(Channels.aiConfigSet, update) as Promise<AiConfig>,
+  aiModelCatalog: (provider: AiLoginProviderName) =>
+    ipcRenderer.invoke(Channels.aiModelCatalog, provider) as Promise<readonly AiModelOption[]>,
+  chatGptLoginStart: () =>
+    ipcRenderer.invoke(Channels.chatGptLoginStart) as Promise<AiConfig>,
+  chatGptLoginCancel: () => ipcRenderer.invoke(Channels.chatGptLoginCancel) as Promise<void>,
+  chatGptLogout: () => ipcRenderer.invoke(Channels.chatGptLogout) as Promise<AiConfig>,
   visualIndex: (request: VisualIndexRequest) =>
     ipcRenderer.invoke(Channels.visualIndex, request) as Promise<VisualIndexResult | undefined>,
   onProjectChanged: (listener: (event: ProjectChangedEvent) => void) => {

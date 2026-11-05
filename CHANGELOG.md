@@ -8,6 +8,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Use Codex models with your ChatGPT login.** On desktop, choose **Continue with ChatGPT** in
+  Settings → AI to connect the account that has access to Codex models. FramePilot stores the
+  login encrypted on the device, loads that account's available models into the selector, and
+  returns model tool requests to its existing validation flow. The default is **GPT-6 Luna**;
+  you can refresh the list and choose **Automatic**, **Low**, **Medium**, or **High** reasoning.
+  Claude Code login gets the same account-backed model and reasoning controls. No OpenAI API key
+  is needed; model access and usage limits come from your ChatGPT account.
+  (ADR 0203)
 - **The assistant chooses type, motion and looks for the piece instead of by habit.** Every
   bundled font now says what it is like and what it suits (and which fonts pair with it), and
   every text style says what it is for, so when the assistant browses the text styles it can

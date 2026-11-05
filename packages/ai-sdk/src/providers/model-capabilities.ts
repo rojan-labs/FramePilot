@@ -16,9 +16,9 @@
  * The bulk of the table is generated from the vendored models.dev catalog
  * (`model-capabilities/models.json` → {@link MODEL_CATALOG}), so a new frontier model is
  * a catalog refresh rather than a hand-edit, and ~275 models are covered instead of the
- * two dozen anyone remembered to type out. {@link LOCAL_MODEL_CAPABILITIES} adds only the
- * ids the catalog does not carry — Ollama's short local names and a couple of hosted
- * aliases — and never shadows a catalog entry.
+ * two dozen anyone remembered to type out. {@link SUPPLEMENTAL_MODEL_CAPABILITIES} adds
+ * only the ids the catalog does not carry — local names, hosted aliases, and recent
+ * first-party ids — and never shadows a catalog entry.
  *
  * ## The four rules
  *
@@ -82,23 +82,23 @@ const CONSERVATIVE_FALLBACK: ModelCapabilities = {
 /**
  * Models the generated catalog does not list, keyed the same way (unqualified, lowercase).
  *
- * These are the ids a host actually configures for locally served or aliased deployments:
- * Ollama's short tags (`llama3.2`, `qwen2.5-coder`), Groq's `-versatile` suffix, and the
- * NVIDIA NIM Llama 3.1 build. Windows follow each server's documented default. The
- * catalog wins on any id both know, so this table can only add coverage, never contradict.
+ * These are ids the vendored catalog does not cover: local server aliases and newer
+ * first-party models whose public specs are ahead of the catalog snapshot. The catalog
+ * wins on any id both know, so this table can only add coverage, never contradict.
  */
-const LOCAL_MODEL_CAPABILITIES: Readonly<Record<string, Limits>> = Object.freeze({
+const SUPPLEMENTAL_MODEL_CAPABILITIES: Readonly<Record<string, Limits>> = Object.freeze({
   'llama3.1': { contextWindow: 131_072, maxOutputTokens: 4_096 },
   'llama3.2': { contextWindow: 131_072, maxOutputTokens: 4_096 },
   'llama-3.1-70b-instruct': { contextWindow: 128_000, maxOutputTokens: 4_096 },
   'llama-3.3-70b-versatile': { contextWindow: 131_072, maxOutputTokens: 32_768 },
   'qwen2.5-coder': { contextWindow: 32_768, maxOutputTokens: 8_192 },
   'mistral-large': { contextWindow: 131_072, maxOutputTokens: 8_192 },
+  'gpt-6-luna': { contextWindow: 1_048_576, maxOutputTokens: 128_000 },
 });
 
-/** Catalog first, local additions only where the catalog is silent (rule 2 above). */
+/** Catalog first, supplemental entries only where the catalog is silent (rule 2 above). */
 const KNOWN_MODELS: Readonly<Record<string, Limits>> = Object.freeze({
-  ...LOCAL_MODEL_CAPABILITIES,
+  ...SUPPLEMENTAL_MODEL_CAPABILITIES,
   ...MODEL_CATALOG,
 });
 
@@ -119,6 +119,8 @@ const PROVIDER_DEFAULTS: Readonly<Record<ProviderName, ModelCapabilities>> = Obj
     maxOutputTokens: 64_000,
     source: 'provider_default',
   },
+  // Unknown Codex models use a conservative floor; known models resolve from their records.
+  'openai-codex': { contextWindow: 400_000, maxOutputTokens: 128_000, source: 'provider_default' },
   nvidia: { contextWindow: 128_000, maxOutputTokens: 4_096, source: 'provider_default' },
   openrouter: { contextWindow: 128_000, maxOutputTokens: 8_192, source: 'provider_default' },
   // An aggregator like OpenRouter: the id names the real vendor, so a known slug resolves
@@ -332,6 +334,9 @@ export function supportsVision(
       VISION_MODEL_PREFIXES.some((prefix) => id.startsWith(prefix))
     );
   }
+  // The current adapter deliberately sends text only; defer vision until its request
+  // mapping is covered by this provider's end-to-end media workflow.
+  if (provider === 'openai-codex') return false;
   if (!id) return false;
   return VISION_MODEL_PREFIXES.some((prefix) => id.startsWith(prefix));
 }

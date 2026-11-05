@@ -30,6 +30,10 @@ export const PROVIDER_NAMES = [
   // taxonomy and readiness question ("are you signed in?" rather than "is a key saved?").
   // See `claude-agent-sdk.ts` and ADR 0171.
   'claude-agent-sdk',
+  // OpenAI Codex-family models using the user's Sign in with ChatGPT credentials. This is
+  // a desktop-only direct Responses API adapter; credentials and fetch are injected by the
+  // trusted host and never come from renderer/browser storage.
+  'openai-codex',
   'nvidia',
   'openrouter',
   'vercel-gateway',
@@ -120,8 +124,14 @@ export interface ProviderConfig {
   readonly name: ProviderName;
   readonly apiKey?: string;
   readonly model?: string;
+  /** Optional fixed provider setting; when present it overrides per-stage effort. */
+  readonly reasoningEffort?: ReasoningEffort;
   /** OpenAI-compatible base URL (used by NVIDIA NIM). */
   readonly baseUrl?: string;
+  /** Runtime-only token callback for desktop providers authenticated by an account login. */
+  readonly getAccessToken?: () => Promise<string>;
+  /** Injectable transport for desktop hosts and deterministic tests. */
+  readonly fetchFn?: FetchLike;
 }
 
 /** JSON-Schema shape advertised to the model for a single callable tool. */

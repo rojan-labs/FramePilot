@@ -8,6 +8,24 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
+**Last updated:** 2026-10-29
+
+**Status snapshot (2026-10-29, Codex login provider):** In progress, added at the maintainer's
+request. User outcome: desktop users can use Codex-family models with their ChatGPT login and
+without an OpenAI API key. Gap: OpenAI's current provider requires an API key. Minimum slice:
+desktop Settings sign-in, encrypted local OAuth credentials with refresh, direct Responses API
+transport returning FramePilot tool calls for existing validation and execution. Reuse the
+current provider interface, tool registry, orchestrator, IPC and settings surface. Defer Codex's
+agent loop/CLI auth reuse, browser support, vision, and unverified packaged-app claims. Evidence:
+focused OAuth and provider tests, settings/config coverage, renderer boundary checks, and an
+end-to-end signed-in tool-call check when an eligible ChatGPT account is available.
+Follow-up implementation: load account-specific model lists for ChatGPT/Codex and Claude Code
+login into Settings, persist optional per-login-provider reasoning (Automatic preserves
+FramePilot's per-stage choice), and default Codex to `gpt-6-luna`. OpenAI's `/v1/models` and the
+installed Claude Agent SDK's `supportedModels()` are queried in desktop main, keeping tokens and
+CLI credentials there. Focused catalog, IPC, Settings, reasoning mapping, and default-model tests
+pass. Keep the login item in progress until an eligible ChatGPT account completes a live tool call.
+
 **Strategy (non-negotiable order):** Build the reliable **timeline + patch engine first**,
 then deterministic **render + validation**, then the **AI layer** on top, then
 **professional compositing**, then **full agent mode**. The AI layer is only
@@ -5295,6 +5313,20 @@ workspace typecheck/lint clean, dist rebuilt.
         invariant 5 holds. Desktop-only (spawns a subprocess) and deliberately unlisted in
         the browser roster. Known gaps, all documented in the ADR: no `temperature`,
         `maxTokens`, `cacheBoundary` or image support; cost reported in tokens, not dollars.
+  - [~] **Codex-family models via ChatGPT login** (`openai-codex`, no API key): add a
+        desktop-only Sign in with ChatGPT flow and a direct Responses API adapter. The
+        adapter must return function calls to FramePilot's existing orchestrator; it must
+        not use Codex app-server's independent agent loop or reuse Codex CLI's private
+        credential store. Reuse the provider contract, tool registry, Settings/IPC, and
+        OS-protected local credential storage. Defer browser support, vision, and Codex
+        app-server/CLI integration. Verify OAuth state/PKCE/token refresh and typed errors,
+        streaming/text/tool-call mapping, Settings sign-in state, cancellation, and the
+        renderer boundary. Keep `[~]` until a real eligible ChatGPT sign-in and tool call
+        are confirmed. The follow-up Settings slice is implemented: account-scoped model
+        selectors for ChatGPT and Claude Code login, optional per-provider Reasoning
+        (Automatic/Low/Medium/High), and `gpt-6-luna` as Codex's default. Catalog requests stay
+        in desktop main; Claude's list comes from the installed Agent SDK's `supportedModels()`.
+        Focused provider, catalog, config, Settings and typecheck/lint verification passes.
   - [ ] **Ship `claude-agent-sdk` in the packaged desktop app.** Works in dev; the signed
         build does not yet. The SDK ships a per-platform `claude` binary that cannot be
         spawned from inside `app.asar`, so it needs `extraResources` + a `signIgnore` entry + staged signing (the treatment `scripts/sign-engine.mjs` gives the Python engine).

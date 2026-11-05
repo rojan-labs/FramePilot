@@ -34,6 +34,57 @@ describe('AiConfigStore', () => {
     expect(config.providers.find((p) => p.name === 'nvidia')?.ready).toBe(false);
   });
 
+  it('keeps Codex login readiness and token access separate from plaintext API-key config', async () => {
+    writeFileSync(
+      file,
+      JSON.stringify({ activeProvider: 'openai-codex', 'openai-codex': { apiKey: 'legacy-secret' } }),
+      'utf8',
+    );
+    const auth = {
+      hasCredentials: () => true,
+      accessToken: async () => 'access-token',
+    };
+    const store = new AiConfigStore(file, auth);
+
+    expect(store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex')).toMatchObject({
+      label: 'Codex (your ChatGPT login)',
+      model: 'gpt-6-luna',
+      ready: true,
+    });
+    const resolved = store.resolveConfig('openai-codex');
+    expect(resolved.apiKey).toBeUndefined();
+    expect(resolved.getAccessToken).toBeDefined();
+    await expect(resolved.getAccessToken?.()).resolves.toBe('access-token');
+
+    store.applyUpdate({
+      models: { 'openai-codex': 'gpt-5.2-codex' },
+      reasoningEfforts: { 'openai-codex': 'high', 'claude-agent-sdk': 'low' },
+    });
+    store.flush();
+    expect(
+      store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex'),
+    ).toMatchObject({ model: 'gpt-5.2-codex', reasoningEffort: 'high' });
+    expect(
+      store.toAiConfig().providers.find((provider) => provider.name === 'claude-agent-sdk'),
+    ).toMatchObject({ reasoningEffort: 'low' });
+    expect(store.resolveConfig('openai-codex').reasoningEffort).toBe('high');
+    expect(store.resolveConfig('claude-agent-sdk').reasoningEffort).toBe('low');
+    expect(readFileSync(file, 'utf8')).not.toContain('legacy-secret');
+    expect(JSON.stringify(store.toAiConfig())).not.toContain('access-token');
+
+    const restored = new AiConfigStore(file, auth);
+    expect(restored.resolveConfig('openai-codex').reasoningEffort).toBe('high');
+    expect(restored.resolveConfig('claude-agent-sdk').reasoningEffort).toBe('low');
+  });
+
+  it('does not report Codex ready before ChatGPT credentials exist', () => {
+    const store = new AiConfigStore(file, {
+      hasCredentials: () => false,
+      accessToken: async () => 'unused',
+    });
+    expect(store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex')?.ready).toBe(false);
+  });
+
   it('saves a key + model and reports the provider ready without leaking the key', () => {
     const store = new AiConfigStore(file);
     const config = store.applyUpdate({

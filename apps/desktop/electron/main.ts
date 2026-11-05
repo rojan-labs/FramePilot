@@ -82,6 +82,7 @@ import {
   isAsrProviderName,
   runVisualIndexLoop,
   runSessionWarmup,
+  listClaudeAgentSdkModels,
   VisualIndexClient,
   JsonValueSchema,
   toJsonValue,
@@ -102,6 +103,7 @@ import {
   type AiProvider,
   type ModelTier,
   type ProviderConfig,
+  type FetchLike,
   loadStickerCatalog,
 } from '@framepilot/ai-sdk';
 import { createAutomaticTrackingExecutor } from './ai/automatic-tracking-executor.js';
@@ -120,6 +122,7 @@ import {
   type AiConfigUpdate,
   type AiEditResult,
   type AiProviderInfo,
+  type AiModelOption,
   type AiProviderName,
   type AiRequest,
   type AiTextResult,
@@ -229,6 +232,7 @@ import {
 } from './capability-packs/matte-media-inspector.js';
 import type { CapabilityPackWorkerProgress } from '@framepilot/capability-packs';
 import { AiConfigStore } from './ai/ai-config.js';
+import { ChatGptOAuthService } from './ai/chatgpt-oauth.js';
 import { LicenseStore, type LicenseCrypto } from './license/license-store.js';
 import { LicenseService } from './license/license-service.js';
 import { RecoveryStore, type RecoveryIO } from './projects/recovery.js';
@@ -2274,14 +2278,27 @@ function registerIpcHandlers(): void {
     },
   );
 
-  // AI handlers run in the main process using the shared `electronFetch` above.
+  // AI handlers run in the main process. Direct transports use `electronFetch` for the
+  // system proxy and enterprise root certificates; LangChain adapters manage their own HTTP.
   // The provider is chosen per call: an explicit UI selection (validated) wins, else
-  // the configured `FRAMEPILOT_AI_PROVIDER` default. A provider whose key is missing
+  // the configured `FRAMEPILOT_AI_PROVIDER` default. A provider missing its key or login
   // still constructs (the provider throws at call time with an actionable message).
   // API keys + the active provider/model come from Settings → AI, persisted to a
-  // plaintext `ai-config.json` in the app data dir (env vars remain a fallback). The
-  // key stays here — the renderer sets it write-only and never reads it back.
-  const aiConfig = new AiConfigStore(path.join(app.getPath('userData'), 'ai-config.json'));
+  // plaintext `ai-config.json` in the app data dir (env vars remain a fallback). Login
+  // credentials stay in their separate safeStorage file; the renderer sees readiness only.
+  const userData = app.getPath('userData');
+  const chatGptOAuth = new ChatGptOAuthService({
+    credentialPath: path.join(userData, 'chatgpt-codex.credentials'),
+    hostIdPath: path.join(userData, 'chatgpt-codex.host-id'),
+    safeStorage,
+    fetchFn: electronFetch,
+    openExternal: (url) => shell.openExternal(url),
+  });
+  const aiConfig = new AiConfigStore(path.join(userData, 'ai-config.json'), {
+    hasCredentials: () => chatGptOAuth.hasCredentials(),
+    accessToken: () => chatGptOAuth.accessToken(),
+    fetchFn: electronFetch as FetchLike,
+  });
   // Analysis/action tools (analyze_silence, detect_scenes, detect_beats) execute
   // against the local render sidecar — truthful host execution, never fabricated
   // (plan AGENT-NATIVE-UX T3). Shared across providers; the sidecar is per-app.
@@ -3094,6 +3111,23 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.aiConfigSet, (_event, update: unknown): AiConfig =>
     aiConfig.applyUpdate((update ?? {}) as AiConfigUpdate),
   );
+  ipcMain.handle(
+    IpcChannels.aiModelCatalog,
+    async (_event, provider: unknown): Promise<readonly AiModelOption[]> => {
+      if (provider === 'openai-codex') return chatGptOAuth.listModels();
+      if (provider === 'claude-agent-sdk') return listClaudeAgentSdkModels();
+      throw new TypeError('Model catalogs are available only for desktop login providers.');
+    },
+  );
+  ipcMain.handle(IpcChannels.chatGptLoginStart, async (): Promise<AiConfig> => {
+    await chatGptOAuth.login();
+    return aiConfig.toAiConfig();
+  });
+  ipcMain.handle(IpcChannels.chatGptLoginCancel, (): void => chatGptOAuth.cancelLogin());
+  ipcMain.handle(IpcChannels.chatGptLogout, (): AiConfig => {
+    chatGptOAuth.logout();
+    return aiConfig.toAiConfig();
+  });
   const desktopVisualIndex = new VisualIndexClient({
     baseUrl: engineBaseUrl,
     // Same lease-holding wrap as the agent path (R4.3): a manually triggered index run is

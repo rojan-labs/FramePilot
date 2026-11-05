@@ -4,13 +4,14 @@
  * Resolves the active provider from FRAMEPILOT_AI_PROVIDER (default `mock`) and
  * provider-specific env vars. See plan/PLAN.md Phase 4.1.
  *
- * **Every hosted provider is served by LangChain** (ADR 0105). The hand-written `fetch`
+ * **API-key hosted providers are served by LangChain** (ADR 0105). The hand-written `fetch`
  * adapters this SDK shipped with were deleted on 2026-08-07, after the M0.1 capture showed
  * the LangChain path faster on every latency measure and the only one reporting
  * prompt-cache counts at all.
  *
- * `mock` is the sole exception and stays native by design: the offline path must not need
- * a network client, and it is what the browser falls back to when no key is saved.
+ * Three providers use purpose-built adapters: `mock` keeps the offline path free of
+ * network clients; `claude-agent-sdk` returns deferred tool calls from a constrained CLI
+ * session; and `openai-codex` uses the documented ChatGPT plan-use Responses transport.
  */
 import {
   ANTHROPIC_DEFAULT_MODEL,
@@ -20,6 +21,7 @@ import {
   GROQ_DEFAULT_MODEL,
   NVIDIA_DEFAULT_MODEL,
   OLLAMA_DEFAULT_MODEL,
+  OPENAI_CODEX_DEFAULT_MODEL,
   OPENAI_COMPATIBLE_DEFAULT_MODEL,
   OPENROUTER_DEFAULT_MODEL,
   VERCEL_GATEWAY_DEFAULT_MODEL,
@@ -141,6 +143,9 @@ export function resolveProviderConfig(name: ProviderName): ProviderConfig {
     // environment would silently bill an API account the user did not choose.
     case 'claude-agent-sdk':
       return buildConfig(name, { model: 'FRAMEPILOT_CLAUDE_AGENT_SDK_MODEL' });
+    // Credentials are provided by the desktop host from protected local storage.
+    case 'openai-codex':
+      return buildConfig(name, { model: 'FRAMEPILOT_OPENAI_CODEX_MODEL' });
     case 'nvidia':
       return buildConfig(name, {
         apiKey: 'NVIDIA_API_KEY',
@@ -303,10 +308,8 @@ async function loadLangChainAdapter(config: ProviderConfig): Promise<AiProvider>
 /**
  * Instantiate a provider from a fully-resolved {@link ProviderConfig}.
  *
- * Every hosted provider goes through {@link LazyLoadedProvider}, which defers loading
- * the chat SDK until the first call. That laziness is load-bearing in the browser: the
- * adapters are one dynamic `import()` per provider, so selecting DeepSeek does not also
- * download Groq, Google, Ollama and OpenAI.
+ * Network adapters are lazy so unused provider SDKs stay out of a consumer's module graph.
+ * The ChatGPT-login transport is also lazy and is only configured by the desktop host.
  */
 function instantiateProvider(config: ProviderConfig): AiProvider {
   if (config.name === 'mock') return new MockProvider();
@@ -317,6 +320,12 @@ function instantiateProvider(config: ProviderConfig): AiProvider {
     return new LazyLoadedProvider(config, CLAUDE_AGENT_SDK_DEFAULT_MODEL, async (resolved) => {
       const { ConcreteClaudeAgentSdkProvider } = await import('./claude-agent-sdk.js');
       return new ConcreteClaudeAgentSdkProvider(resolved);
+    });
+  }
+  if (config.name === 'openai-codex') {
+    return new LazyLoadedProvider(config, OPENAI_CODEX_DEFAULT_MODEL, async (resolved) => {
+      const { OpenAiCodexProvider } = await import('./openai-codex.js');
+      return new OpenAiCodexProvider(resolved);
     });
   }
   const defaultModel = LANGCHAIN_DEFAULT_MODELS[config.name];
@@ -349,6 +358,12 @@ export function createProvider(name?: ProviderName): AiProvider {
  */
 export function createProviderFromConfig(config: ProviderConfig): AiProvider {
   return instantiateProvider(config);
+}
+
+/** Load Claude Code's account-backed model catalog without exposing the CLI to browsers. */
+export async function listClaudeAgentSdkModels() {
+  const { listClaudeAgentSdkModels: listModels } = await import('./claude-agent-sdk.js');
+  return listModels();
 }
 
 /**
