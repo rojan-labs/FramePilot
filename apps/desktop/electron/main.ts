@@ -3994,7 +3994,16 @@ function createWindow(): BrowserWindow {
   if (app.isPackaged) {
     void window.loadFile(path.join(dirname, '../renderer/index.html'));
   } else {
-    void window.loadURL(DEV_SERVER_URL);
+    // Vite serves pre-bundled deps as `immutable`, and Electron's HTTP cache persists them
+    // across dev runs. After Vite re-optimizes, a cached dep still imports a chunk that no
+    // longer exists, the module graph fails, and the window stays black. Only the HTTP
+    // cache is cleared; localStorage/IndexedDB are untouched.
+    void window.webContents.session
+      .clearCache()
+      .catch((error: unknown) => {
+        aiLog.warn('dev http cache clear failed', { error: errorMessage(error) });
+      })
+      .then(() => window.loadURL(DEV_SERVER_URL));
   }
 
   // The watcher pushes live external changes to this window; clear the reference
