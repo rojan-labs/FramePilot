@@ -23,6 +23,8 @@
 #                              It needs at least one commit (a README) for the tag to land on.
 #   secrets.RELEASE_REPO_TOKEN fine-grained token with Contents: read & write on RELEASE_REPO;
 #                              only needed when RELEASE_REPO is not this repository.
+#   vars.FRAMEPILOT_DODO_PRODUCT_ID / FRAMEPILOT_DODO_ENVIRONMENT  baked into the app; without
+#                              the id the release runs with no license check.
 #   vars.CAPABILITY_PACK_ROOT_KEYS  the PUBLIC root-key JSON from `framepilot-pack
 #                              generate-root-key`; without it the app installs no packs.
 name: Release
@@ -155,6 +157,14 @@ jobs:
             # built version to the tag.
             builder_args+=(--config.extraMetadata.version="${GITHUB_REF_NAME#v}")
           fi
+          # The paywall. A packaged app reads its Dodo product id from its own package.json and
+          # never from the user's environment (license-config.ts); no id means no enforcement.
+          if [ -n "${DODO_PRODUCT_ID:-}" ]; then
+            builder_args+=(--config.extraMetadata.framepilotLicense.productId="$DODO_PRODUCT_ID")
+            builder_args+=(--config.extraMetadata.framepilotLicense.environment="${DODO_ENVIRONMENT:-live}")
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::warning::FRAMEPILOT_DODO_PRODUCT_ID is not set: this release runs without a license check."
+          fi
           if [ "$UNSIGNED" = "true" ]; then
             unset CSC_NAME CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             if [ "$RUNNER_OS" = "macOS" ]; then
@@ -193,6 +203,9 @@ jobs:
           pnpm --filter @framepilot/desktop dist:prepare
           (cd apps/desktop && pnpm exec electron-builder "${builder_args[@]}")
         env:
+          # Public product id (Dodo's license endpoints authenticate with the customer's key).
+          DODO_PRODUCT_ID: ${{ vars.FRAMEPILOT_DODO_PRODUCT_ID }}
+          DODO_ENVIRONMENT: ${{ vars.FRAMEPILOT_DODO_ENVIRONMENT }}
           # macOS deep-sign + electron-builder identity (unsigned when unset).
           CSC_NAME: ${{ secrets.CSC_NAME }}
           # macOS notarization (skipped by electron-builder when unset).
