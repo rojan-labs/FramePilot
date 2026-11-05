@@ -305,6 +305,11 @@ import { createStockHost } from './ai/stock-host.js';
 import { LocalTelemetry, telemetryEnabledFromEnv } from './telemetry/telemetry.js';
 import { resolveUpdateChannel } from './updater/channel.js';
 import { createAutoUpdaterProvider, type AutoUpdaterLike } from './updater/auto-updater.js';
+import {
+  notifyUpdateAvailable,
+  readFeedUrl,
+  releasePageFromFeedUrl,
+} from './updater/update-notice.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEV_SERVER_URL = 'http://localhost:5173';
@@ -4126,8 +4131,9 @@ function setupTelemetry(): void {
 
 /**
  * In packaged builds, check the update feed (configured in electron-builder.yml)
- * via electron-updater. Dynamically imported so the dependency is only loaded in
- * the packaged app, never in dev/tests. Failures are logged, never fatal.
+ * via electron-updater, and when a newer version exists offer the user its release
+ * page. Dynamically imported so the dependency is only loaded in the packaged app,
+ * never in dev/tests. Failures are logged, never fatal.
  */
 async function checkForUpdates(): Promise<void> {
   if (!app.isPackaged) return;
@@ -4141,9 +4147,30 @@ async function checkForUpdates(): Promise<void> {
       updateAvailable: result.updateAvailable,
       version: result.updateAvailable ? result.version : undefined,
     });
+    if (result.updateAvailable && result.version !== null) {
+      await offerUpdateDownload(result.version);
+    }
   } catch (error) {
     aiLog.error('update check failed', { error: errorMessage(error) });
   }
+}
+
+/** Prompt for `version` and open its release page, read from the packaged feed config. */
+async function offerUpdateDownload(version: string): Promise<void> {
+  const feedConfigPath = path.join(process.resourcesPath, 'app-update.yml');
+  const feedUrl = readFeedUrl(readFileSync(feedConfigPath, 'utf-8'));
+  const releasePage = feedUrl === null ? null : releasePageFromFeedUrl(feedUrl);
+  if (releasePage === null) {
+    aiLog.warn('update available but the feed is not a GitHub release page', { feedUrl });
+    return;
+  }
+  const parent = BrowserWindow.getAllWindows()[0];
+  const opened = await notifyUpdateAvailable(version, releasePage, {
+    showMessageBox: (options) =>
+      parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options),
+    openExternal: (url) => shell.openExternal(url),
+  });
+  aiLog.action('update prompt answered', { version, opened });
 }
 
 void app.whenReady().then(async () => {
