@@ -1,15 +1,14 @@
 # electron-builder configuration for FramePilot desktop packaging + code signing
 # (plan/PLAN.md Phase 8 — "Signed desktop builds (macOS/Windows/Linux), auto-update").
 #
-# Signing/notarization REQUIRE external secrets that are NOT in the repo. Supply
-# them as CI secrets / local env (see docs/guides/release-checklist-v1.md):
+# Releases currently ship UNSIGNED from GitHub (ADR 0204): the release workflow's `unsigned`
+# input ad-hoc signs the macOS app and skips notarization. Signing stays wired for when the
+# certificates exist; supply them as CI secrets / local env (docs/guides/release-checklist-v1.md):
 #   macOS:   CSC_LINK (base64 .p12 Developer ID cert), CSC_KEY_PASSWORD,
 #            APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID  (for notarytool)
 #   Windows: CSC_LINK (.pfx) + CSC_KEY_PASSWORD, or an Azure Trusted Signing config
-#   Updates: GH_TOKEN (or the chosen provider's token) to publish the update feed
 #
-# Without these, `pnpm --filter @framepilot/desktop dist` still produces UNSIGNED
-# artifacts for local testing; CI release builds set the secrets and sign.
+# Without these, `pnpm --filter @framepilot/desktop dist` produces UNSIGNED artifacts.
 #
 # Local macOS DMG builds: dmg-builder shells out to `which python`; if your
 # machine has only `python3`, run with PYTHON_PATH="$(which python3)".
@@ -57,11 +56,15 @@ extraResources:
   # install no packs at all.
   - 'build/capability-pack-root-keys.json'
 
-# Auto-update feed. electron-updater reads this provider to find new versions.
-# `generic` points at a static host; switch to `github` to publish GitHub Releases.
+# Update feed (ADR 0204). electron-updater reads `<channel>-mac.yml` / `<channel>.yml` /
+# `<channel>-linux.yml` from this URL. GitHub serves `releases/latest/download/<file>` from the
+# newest PUBLISHED release (drafts and pre-releases never match), so publishing a release is what
+# moves every installed app onto it. The release workflow overrides the repository with the
+# RELEASE_REPO variable; this default is what a local `dist` bakes in. The app never installs
+# from the feed: builds are unsigned, so it opens the release page instead (update-notice.ts).
 publish:
   provider: generic
-  url: https://updates.framepilot.ai/desktop
+  url: https://github.com/rojan-labs/framepilot-releases/releases/latest/download
   channel: stable
 
 mac:

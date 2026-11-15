@@ -305,6 +305,12 @@ import { createStockHost } from './ai/stock-host.js';
 import { LocalTelemetry, telemetryEnabledFromEnv } from './telemetry/telemetry.js';
 import { resolveUpdateChannel } from './updater/channel.js';
 import { createAutoUpdaterProvider, type AutoUpdaterLike } from './updater/auto-updater.js';
+import { resolveLicenseConfig, type PackagedLicenseMetadata } from './license/license-config.js';
+import {
+  notifyUpdateAvailable,
+  readFeedUrl,
+  releasePageFromFeedUrl,
+} from './updater/update-notice.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEV_SERVER_URL = 'http://localhost:5173';
@@ -752,9 +758,16 @@ function registerIpcHandlers(): void {
   // builds run freely — see LicenseService). Dodo's activate/validate/deactivate
   // endpoints are public and authenticate with the license key itself, so no
   // merchant secret ships in the app.
-  const licenseProductId = process.env.FRAMEPILOT_DODO_PRODUCT_ID ?? undefined;
-  const licenseEnvironment =
-    process.env.FRAMEPILOT_DODO_ENVIRONMENT === 'test' ? ('test' as const) : ('live' as const);
+  // Packaged builds read these from their own package.json, not the user's environment
+  // (license-config.ts).
+  const licenseConfig = resolveLicenseConfig({
+    isPackaged: app.isPackaged,
+    env: process.env,
+    packaged: app.isPackaged ? readPackagedLicenseMetadata() : undefined,
+  });
+  if (app.isPackaged && licenseConfig.productId === undefined) {
+    aiLog.warn('licensing is not enforced: this build carries no Dodo product id');
+  }
   // OS-keychain-backed encryption for license.json (anti-crack). `safeStorage`
   // uses Keychain (macOS) / DPAPI (Windows) / libsecret (Linux); where no keyring
   // is available it reports unavailable and the store degrades to plaintext
@@ -772,13 +785,13 @@ function registerIpcHandlers(): void {
       undefined,
       licenseCrypto,
     ),
-    productId: licenseProductId,
-    environment: licenseEnvironment,
+    productId: licenseConfig.productId,
+    environment: licenseConfig.environment,
     // Recognisable in the customer's Dodo activation list when they need to free
     // a slot ("which machine is this?").
     deviceName: `FramePilot — ${hostname()}`,
     fetchFn: electronFetch,
-    devBypass: process.env.FRAMEPILOT_LICENSE_DEV_BYPASS === '1',
+    devBypass: licenseConfig.devBypass,
   });
   // Defense-in-depth guard for heavy/abusable handlers: even though the renderer
   // gate blocks the UI when unlicensed, a tampered renderer must not reach these.
@@ -4124,10 +4137,24 @@ function setupTelemetry(): void {
   telemetry.recordEvent('app_started');
 }
 
+/** The `framepilotLicense` block the release workflow writes into the packaged package.json. */
+function readPackagedLicenseMetadata(): PackagedLicenseMetadata | undefined {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf-8'),
+    ) as { framepilotLicense?: PackagedLicenseMetadata };
+    return manifest.framepilotLicense;
+  } catch (error) {
+    aiLog.error('could not read the packaged license settings', { error: errorMessage(error) });
+    return undefined;
+  }
+}
+
 /**
  * In packaged builds, check the update feed (configured in electron-builder.yml)
- * via electron-updater. Dynamically imported so the dependency is only loaded in
- * the packaged app, never in dev/tests. Failures are logged, never fatal.
+ * via electron-updater, and when a newer version exists offer the user its release
+ * page. Dynamically imported so the dependency is only loaded in the packaged app,
+ * never in dev/tests. Failures are logged, never fatal.
  */
 async function checkForUpdates(): Promise<void> {
   if (!app.isPackaged) return;
@@ -4141,9 +4168,30 @@ async function checkForUpdates(): Promise<void> {
       updateAvailable: result.updateAvailable,
       version: result.updateAvailable ? result.version : undefined,
     });
+    if (result.updateAvailable && result.version !== null) {
+      await offerUpdateDownload(result.version);
+    }
   } catch (error) {
     aiLog.error('update check failed', { error: errorMessage(error) });
   }
+}
+
+/** Prompt for `version` and open its release page, read from the packaged feed config. */
+async function offerUpdateDownload(version: string): Promise<void> {
+  const feedConfigPath = path.join(process.resourcesPath, 'app-update.yml');
+  const feedUrl = readFeedUrl(readFileSync(feedConfigPath, 'utf-8'));
+  const releasePage = feedUrl === null ? null : releasePageFromFeedUrl(feedUrl);
+  if (releasePage === null) {
+    aiLog.warn('update available but the feed is not a GitHub release page', { feedUrl });
+    return;
+  }
+  const parent = BrowserWindow.getAllWindows()[0];
+  const opened = await notifyUpdateAvailable(version, releasePage, {
+    showMessageBox: (options) =>
+      parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options),
+    openExternal: (url) => shell.openExternal(url),
+  });
+  aiLog.action('update prompt answered', { version, opened });
 }
 
 void app.whenReady().then(async () => {

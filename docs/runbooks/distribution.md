@@ -24,30 +24,22 @@ artifact told it.
 Neither can disable an app that is already working. That is deliberate: a
 catalog outage must never turn into an editor outage.
 
-**The repository is private, so GitHub Releases cannot be the client feed** — a
-shipped app cannot carry a token to read private release assets. The draft
-GitHub Release is for humans reviewing a build; the static host is what clients
-actually poll.
+**The source repository is private, so the client feed is a separate public releases
+repository** (ADR 0204): `RELEASE_REPO`, default `rojan-labs/framepilot-releases`. The app reads
+`https://github.com/<RELEASE_REPO>/releases/latest/download/stable*.yml`, which GitHub resolves to
+the newest **published** release; drafts and pre-releases are invisible to it. The app does not
+install updates (builds are unsigned); it offers to open the release page.
 
 ---
 
-## 2. Feed host setup (once)
+## 2. Feed setup (once)
 
-Any S3-compatible bucket behind an HTTPS hostname works — Cloudflare R2, AWS S3
-+ CloudFront, DigitalOcean Spaces, Backblaze B2.
-
-1. Create the bucket and make it **publicly readable** (objects only; never list).
-2. Point `updates.framepilot.ai` at it via CDN. This hostname is baked into
-   `apps/desktop/electron-builder.yml` and shipped inside every installer, so
-   **changing it later strands every client already installed.** Decide once.
-3. Serve `/desktop/` as the key prefix, matching `DIST_PREFIX`.
-4. Set the repository secrets listed at the top of `.github/workflows/release.yml`:
-   `DIST_BUCKET`, `DIST_ENDPOINT`, `DIST_PREFIX`, `AWS_ACCESS_KEY_ID`,
-   `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`.
-
-Cache headers are set by the publish step and matter: installers are immutable
-for a year, the feed (`stable*.yml`, the channel `electron-builder.yml` publishes) for 60 seconds. A long-cached feed is how "we shipped
-the fix" becomes "nobody got the fix for a day".
+1. Create the public `RELEASE_REPO` with one commit (a README) for tags to land on.
+2. Add the secret `RELEASE_REPO_TOKEN`: a fine-grained token with Contents read and write on that
+   repository only. Set the variable `RELEASE_REPO` if it has another name.
+3. The feed URL is baked into every installer. The release workflow derives it from
+   `RELEASE_REPO`; renaming the repository later strands every installed client unless GitHub's
+   rename redirect still covers it. Decide once.
 
 ### Verifying before you publish
 
@@ -126,9 +118,8 @@ update.
 2. CI runs the installer-payload check and the feed check on each target.
 3. Artifacts land on a **draft** GitHub Release for human review.
 4. Smoke-test per [`../guides/release-checklist-v1.md`](../guides/release-checklist-v1.md).
-5. The publish step uploads installers first and the feed (`stable*.yml`) last, so the feed
-   never points at a file that is still uploading. Do not reorder this.
-6. Publish the GitHub Release for the humans.
+5. Publish the draft. That is the moment installed apps see the new version: the feed URL
+   resolves against the latest published release only.
 
 ---
 
@@ -171,7 +162,7 @@ matter:
 | Symptom | Likely cause | Action |
 | --- | --- | --- |
 | Clients report update failures | Feed names a file that failed to upload | Re-run publish; `pnpm release:check-feed` locally against the release dir |
-| "Update available" loops | the feed (`stable*.yml`) cached too long, or version mismatch | Check CDN cache headers on the feed object only |
+| "Update available" on every launch | the published feed's version is not the tag's | `pnpm release:check-feed --version` against the release dir |
 | Packs stop installing, app fine | Catalog expired, or delegated key expired | Publish a fresh root-signed catalog |
 | `catalog_invalid` / `signature_invalid` | Catalog signed by an untrusted key | Confirm the build's packaged root keys match the signing key |
 | A pack must be pulled | Bad weights, licence issue, security | `rollback` to the last good digests; installed copies keep working |
@@ -190,9 +181,12 @@ These are **not** yet satisfied and block a production release:
 - **Code signing.** macOS pack artifacts require an Apple Team Identifier and
   Windows artifacts an Authenticode certificate digest — both are required
   fields in `CapabilityPackArtifactSchema`. Without them **no pack can be
-  published or installed at all**, and on macOS an unsigned app is blocked by
-  Gatekeeper and cannot auto-update.
-- **A feed hostname and bucket**, per §2.
+  published or installed at all**. The app itself ships unsigned for now
+  (ADR 0204): users clear Gatekeeper/SmartScreen once, and updates are a manual
+  reinstall from the release page.
+- **A public releases repository**, per §2.
 - **A root key**, per §3.
-- **A Dodo Payments product id** (`FRAMEPILOT_DODO_PRODUCT_ID`), or the app runs
-  unlicensed (`license-service.ts` treats an unconfigured product as unlocked).
+- **A Dodo Payments product id**, the repository variable
+  `FRAMEPILOT_DODO_PRODUCT_ID` the release workflow bakes into the app, or the
+  app runs unlicensed (`license-service.ts` treats an unconfigured product as
+  unlocked). A packaged app never reads it from the user's environment.

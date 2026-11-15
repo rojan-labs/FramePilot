@@ -6,8 +6,8 @@
  * configured**. In an unconfigured/dev build (no `FRAMEPILOT_DODO_PRODUCT_ID`)
  * or with `FRAMEPILOT_LICENSE_DEV_BYPASS=1`, the gate reports valid so the app
  * runs — this keeps dev + the existing test suite working and never bricks a
- * build that simply hasn't wired payments yet. Packaged production builds set
- * the id. (Dodo's license endpoints don't need the product id themselves; it is
+ * build that simply hasn't wired payments yet. Packaged builds take the id from
+ * their own package.json and never honour the bypass (license-config.ts). (Dodo's license endpoints don't need the product id themselves; it is
  * the one setting that says "this build is a paid build", and the website uses
  * the same id for checkout.)
  *
