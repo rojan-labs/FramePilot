@@ -1,8 +1,9 @@
 name: CI
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 # Public pull requests must receive the smallest possible GITHUB_TOKEN. Jobs in
@@ -132,7 +133,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-latest]
+        os: [macos-15, windows-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -182,7 +183,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-latest]
+        os: [macos-15, windows-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -341,7 +342,11 @@ jobs:
   # CI is the ONLY place the full oracle runs (a local run exhausted a workstation's memory).
   preview-parity-oracle:
     name: Preview/export parity oracle (PX4)
-    runs-on: ubuntu-latest
+    # Pinned: the baseline (tests/e2e/fixtures/preview-parity-baseline.json) was measured on
+    # ubuntu-24.04 with its apt ffmpeg 6.1. ubuntu-latest became 26.04 (ffmpeg 8.0), and the
+    # engine's bt601-limited colour patches then sit 11-29/255 off canvas2d. Re-measure the
+    # baseline on the new image before moving this job.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     # Independent of node-quality on purpose: the oracle's evidence (the baseline) must not
     # wait on an unrelated unit-test failure elsewhere on the branch.
@@ -542,7 +547,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-latest]
+        os: [macos-15, windows-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -581,7 +586,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, from: macOS }
-          - { os: macos-14, from: Windows }
+          - { os: macos-15, from: Windows }
     steps:
       - uses: actions/checkout@v7
         with:

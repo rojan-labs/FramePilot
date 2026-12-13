@@ -23,9 +23,15 @@
 # run in the `cv`-extra tier below with no weight or runtime binary ever fetched.
 name: Capability Pack — Visual Describe
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
+  pull_request:
+    paths:
+      - 'workers/visual-describe/**'
+      - '.github/workflows/capability-pack-visual-describe.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'workers/visual-describe/**'
   workflow_dispatch:
 
 permissions:
@@ -105,7 +111,7 @@ jobs:
     name: Standalone payload proof (darwin-arm64)
     if: github.event_name == 'workflow_dispatch'
     needs: protocol-and-policy
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:

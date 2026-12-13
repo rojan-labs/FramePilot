@@ -1,7 +1,7 @@
 {
   "id": "proj_layered",
   "name": "Layered picture",
-  "version": 25,
+  "version": 26,
   "fps": 30,
   "resolution": {
     "width": 1080,

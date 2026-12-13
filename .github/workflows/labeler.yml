@@ -1,13 +1,8 @@
 name: PR Labeler
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: 'Pull request number to label'
-        required: true
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -22,4 +17,3 @@ jobs:
         with:
           configuration-path: .github/labeler.yml
           sync-labels: true
-          pr-number: ${{ inputs.pr }}

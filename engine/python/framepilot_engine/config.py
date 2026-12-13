@@ -89,6 +89,7 @@ class AIProvider(StrEnum):
 
     ANTHROPIC = "anthropic"
     CLAUDE_AGENT_SDK = "claude-agent-sdk"
+    OPENAI_CODEX = "openai-codex"
     NVIDIA = "nvidia"
     OPENROUTER = "openrouter"
     VERCEL_GATEWAY = "vercel-gateway"
