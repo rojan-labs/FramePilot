@@ -57,7 +57,7 @@ jobs:
       matrix:
         include:
           - name: macOS arm64
-            os: macos-14
+            os: macos-15
           - name: macOS x64
             # GitHub retired the macos-13 image; a job on it queues forever. macos-15-intel is the
             # Intel image, and the frozen engine is native, so x64 needs an x64 machine.

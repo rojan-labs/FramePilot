@@ -108,7 +108,7 @@ jobs:
   build-darwin-arm64:
     name: ${{ matrix.pack }} (darwin-arm64)
     needs: plan
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon
     timeout-minutes: 120
     strategy:
       fail-fast: false

@@ -111,7 +111,7 @@ jobs:
     name: Standalone payload proof (darwin-arm64)
     if: github.event_name == 'workflow_dispatch'
     needs: protocol-and-policy
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
