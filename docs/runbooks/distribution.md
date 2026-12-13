@@ -24,8 +24,9 @@ artifact told it.
 Neither can disable an app that is already working. That is deliberate: a
 catalog outage must never turn into an editor outage.
 
-**The source repository is private, so the client feed is a separate public releases
-repository** (ADR 0204): `RELEASE_REPO`, default `rojan-labs/framepilot-releases`. The app reads
+**The feed is this repository's own releases page** (ADR 0205, amending ADR 0204): the source
+repository is public, so a client reads it anonymously and there is no second repository to keep
+in step. `RELEASE_REPO` defaults to the repository the workflow runs in. The app reads
 `https://github.com/<RELEASE_REPO>/releases/latest/download/stable*.yml`, which GitHub resolves to
 the newest **published** release; drafts and pre-releases are invisible to it. The app does not
 install updates (builds are unsigned); it offers to open the release page.
@@ -34,12 +35,18 @@ install updates (builds are unsigned); it offers to open the release page.
 
 ## 2. Feed setup (once)
 
-1. Create the public `RELEASE_REPO` with one commit (a README) for tags to land on.
-2. Add the secret `RELEASE_REPO_TOKEN`: a fine-grained token with Contents read and write on that
-   repository only. Set the variable `RELEASE_REPO` if it has another name.
-3. The feed URL is baked into every installer. The release workflow derives it from
+1. Nothing to create: releases are published to this repository, and the workflow's own token
+   has the `contents: write` it needs. Only a fork publishing somewhere else sets the variable
+   `RELEASE_REPO` and the secret `RELEASE_REPO_TOKEN` (a fine-grained token with Contents read
+   and write on that repository alone).
+2. The feed URL is baked into every installer. The release workflow derives it from
    `RELEASE_REPO`; renaming the repository later strands every installed client unless GitHub's
    rename redirect still covers it. Decide once.
+3. A tagged run **resolves** its signing mode (ADR 0205): with certificates it builds signed and
+   verifies the signature, without them it builds unsigned, attaches
+   `.github/release-notes-unsigned.md` and warns in the log. A tag push therefore always
+   produces a draft release; what it does not do is tell you the release was meant to be signed,
+   so the signing items in the release checklist are the gate on that.
 
 ### Verifying before you publish
 
@@ -54,6 +61,11 @@ carrying a Capability Pack payload (ONNX weights, OpenCV, a pack worker) — the
 ADR 0114 line, checked mechanically because a leak is otherwise silent.
 
 Both run in CI on every build, including manual ones.
+
+The installer also carries `THIRD-PARTY-NOTICES.md` (ADR 0205), generated from the shipped
+dependency closure plus `scripts/third-party-bundled.json`. `pnpm notices:check` runs in CI and
+fails when a shipped dependency changed without the file being regenerated — most of the licenses
+involved permit redistribution only together with their notice, and a missing one is silent.
 
 The installer also carries the **packaged sticker set** (plan/elements EL6b, ADR 0191):
 `desktop:dist` runs `build:elements`, which encodes the 1,344 stickers the renderer does not ship

@@ -5,6 +5,8 @@ export const IpcChannels = {
   licenseActivate: 'framepilot:license:activate',
   licenseDeactivate: 'framepilot:license:deactivate',
   sidecarStatus: 'framepilot:sidecar:status',
+  telemetryPreference: 'framepilot:telemetry:preference',
+  setTelemetryPreference: 'framepilot:telemetry:set-preference',
   projectOpen: 'framepilot:project:open',
   projectSnapshot: 'framepilot:project:snapshot',
   projectOpenDialog: 'framepilot:project:open-dialog',
@@ -110,6 +112,7 @@ export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels];
 
 export type {
   AiLoginProviderName,
+  TelemetryPreferenceWire,
   AiModelOption,
   AiReasoningEffort,
   MusicTrackWire,

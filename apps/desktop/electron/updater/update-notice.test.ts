@@ -10,13 +10,13 @@ describe('readFeedUrl', () => {
   it('reads the url electron-builder writes into app-update.yml', () => {
     const yml = [
       'provider: generic',
-      'url: https://github.com/rojan-labs/framepilot-releases/releases/latest/download',
+      'url: https://github.com/rojan-labs/framepilot/releases/latest/download',
       'channel: stable',
       'updaterCacheDirName: framepilot-desktop-updater',
       '',
     ].join('\n');
     expect(readFeedUrl(yml)).toBe(
-      'https://github.com/rojan-labs/framepilot-releases/releases/latest/download',
+      'https://github.com/rojan-labs/framepilot/releases/latest/download',
     );
   });
 

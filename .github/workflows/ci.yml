@@ -303,6 +303,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm license:scan
+      # The installer must carry attribution for what it redistributes, and a stale notices file
+      # is invisible: the build succeeds and the omission only surfaces when someone asks. This
+      # fails when a shipped dependency changed without `pnpm notices:generate` being re-run.
+      - name: Third-party notices are current
+        run: pnpm notices:check
 
   # ── E2E smoke tests (functional flows; PRD §16.1) ────────────────────────
   e2e:

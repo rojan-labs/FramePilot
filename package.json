@@ -64,6 +64,8 @@
     "px5:pts-probe": "cd engine/python && uv run python -m tests.px5_pts_probe",
     "px5:export-ratio": "cd engine/python && uv run python -m tests.px5_export_ratio",
     "license:scan": "node scripts/license-scan.mjs",
+    "notices:generate": "node scripts/generate-third-party-notices.mjs",
+    "notices:check": "node scripts/generate-third-party-notices.mjs --check",
     "release:check-feed": "node scripts/verify-update-feed.mjs",
     "release:check-installer": "node scripts/check-installer-budget.mjs",
     "trial:setup": "npm --prefix trial run setup",

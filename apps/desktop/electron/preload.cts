@@ -67,6 +67,7 @@ import type {
   ProjectListResult,
   RevealResult,
   SidecarStatus,
+  TelemetryPreferenceWire,
   CapabilityPackStorageSnapshotWire,
   CapabilityPackProposalResultWire,
   CapabilityPackInstallStartResultWire,
@@ -127,6 +128,8 @@ const Channels = {
   licenseActivate: 'framepilot:license:activate',
   licenseDeactivate: 'framepilot:license:deactivate',
   sidecarStatus: 'framepilot:sidecar:status',
+  telemetryPreference: 'framepilot:telemetry:preference',
+  setTelemetryPreference: 'framepilot:telemetry:set-preference',
   projectOpen: 'framepilot:project:open',
   projectSnapshot: 'framepilot:project:snapshot',
   projectOpenDialog: 'framepilot:project:open-dialog',
@@ -232,6 +235,13 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(Channels.licenseActivate, req) as Promise<LicenseStatus>,
   licenseDeactivate: () => ipcRenderer.invoke(Channels.licenseDeactivate) as Promise<LicenseStatus>,
   sidecarStatus: () => ipcRenderer.invoke(Channels.sidecarStatus) as Promise<SidecarStatus>,
+  telemetryPreference: () =>
+    ipcRenderer.invoke(Channels.telemetryPreference) as Promise<TelemetryPreferenceWire>,
+  setTelemetryPreference: (enabled: boolean) =>
+    ipcRenderer.invoke(
+      Channels.setTelemetryPreference,
+      enabled,
+    ) as Promise<TelemetryPreferenceWire>,
   capabilityPackStorage: () =>
     ipcRenderer.invoke(
       Channels.capabilityPackStorage,

@@ -1,0 +1,111 @@
+# Marketing website (apps/website) — build check on a pull request, deploy from main.
+#
+# WHY this exists: the site is a static Next.js export (`output: 'export'` → apps/website/out)
+# and nothing published it. The download page is where a user is told to get the app, so a site
+# that is never deployed makes a release invisible, and a site with no build job means a broken
+# export is only discovered by hand.
+#
+# WHAT A HUMAN STILL HAS TO DO ONCE (this workflow cannot do it):
+#   1. Settings → Pages → Build and deployment → Source: GitHub Actions.
+#   2. Set the repository variables below. `next build` inlines only the NEXT_PUBLIC_* values
+#      present in its environment, and Turborepo prunes anything not declared in turbo.json's
+#      globalEnv — so a missing variable does not fail the build, it ships a site whose checkout
+#      buttons are disabled with a visible "checkout unavailable" message:
+#        NEXT_PUBLIC_SITE_URL                 canonical origin (metadata, sitemap, OG, returns)
+#        NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY  Dodo product id, monthly plan
+#        NEXT_PUBLIC_DODO_PRODUCT_ID_ANNUAL   Dodo product id, annual plan
+#        NEXT_PUBLIC_DODO_ENVIRONMENT         live (default) or test
+#        NEXT_PUBLIC_DEMO_YOUTUBE_ID          demo-section video id
+#        WEBSITE_CUSTOM_DOMAIN                e.g. framepilot.app — omit to serve from github.io
+#   3. Optional secret DODO_PAYMENTS_API_KEY: the build-time live price fetch. Without it the
+#      build logs a warning and uses the typed fallback prices in src/lib/pricing.ts.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/website/**'
+      - '.github/workflows/website.yml'
+      - 'pnpm-lock.yaml'
+  pull_request:
+    paths:
+      - 'apps/website/**'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+# Pages needs `pages: write` to publish and `id-token: write` to prove the artifact is this
+# workflow's. Everything else stays read-only.
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PNPM_VERSION: '9.12.0'
+  NODE_VERSION: '22.15.0'
+
+jobs:
+  build:
+    name: Build the static export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm website:build
+        env:
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY: ${{ vars.NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY }}
+          NEXT_PUBLIC_DODO_PRODUCT_ID_ANNUAL: ${{ vars.NEXT_PUBLIC_DODO_PRODUCT_ID_ANNUAL }}
+          NEXT_PUBLIC_DODO_ENVIRONMENT: ${{ vars.NEXT_PUBLIC_DODO_ENVIRONMENT }}
+          NEXT_PUBLIC_DEMO_YOUTUBE_ID: ${{ vars.NEXT_PUBLIC_DEMO_YOUTUBE_ID }}
+          DODO_PAYMENTS_API_KEY: ${{ secrets.DODO_PAYMENTS_API_KEY }}
+          DODO_PAYMENTS_ENVIRONMENT: ${{ vars.NEXT_PUBLIC_DODO_ENVIRONMENT }}
+
+      # A custom domain has to be in the artifact: a Pages deployment from Actions replaces the
+      # published tree wholesale, so a CNAME that only exists in repository settings is dropped
+      # on the first deploy and the domain stops resolving.
+      - name: Write CNAME for the custom domain
+        if: vars.WEBSITE_CUSTOM_DOMAIN != ''
+        run: printf '%s\n' "${{ vars.WEBSITE_CUSTOM_DOMAIN }}" > apps/website/out/CNAME
+
+      # Pages serves files literally, so `/docs/getting-started` must exist as a file. Next's
+      # export writes `getting-started.html`; .nojekyll also keeps Jekyll from eating paths that
+      # begin with an underscore (_next/).
+      - name: Disable Jekyll processing
+        run: touch apps/website/out/.nojekyll
+
+      - name: Upload the Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/website/out
+
+  deploy:
+    name: Deploy to GitHub Pages
+    # Only from main: a pull request builds to prove the export works and stops there.
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

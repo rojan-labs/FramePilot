@@ -40,7 +40,13 @@ pnpm --filter @framepilot/website test       # unit tests (pricing/seo/blog)
 ```
 
 The static export in `apps/website/out/` can be hosted anywhere (Vercel static,
-GitHub Pages, S3/CloudFront).
+GitHub Pages, S3/CloudFront). The repository ships one deployment path:
+`.github/workflows/website.yml` builds the export on every pull request that touches
+`apps/website/**` and deploys `main` to **GitHub Pages**. Two things are set by hand once —
+Settings → Pages → Source: _GitHub Actions_, and the `NEXT_PUBLIC_*` repository variables the
+workflow passes to `next build` (plus `WEBSITE_CUSTOM_DOMAIN` for a custom domain, which the
+workflow writes into the artifact as a `CNAME`; a Pages deploy replaces the published tree, so a
+domain configured only in settings is dropped on the first deploy).
 
 ## Environment variables
 
@@ -110,6 +116,11 @@ builds the on-page (scroll-spy) table of contents.
 The desktop uses only Dodo's **public** activate/validate/deactivate endpoints —
 they authenticate with the license key itself — so no merchant credential ships in
 the app.
+
+The **downloads** the pricing page sends people to are this repository's own releases (ADR 0205):
+`RELEASES_REPO` in `apps/website/src/lib/site.ts` is the source repository, and it must stay in
+step with the release workflow's `RELEASE_REPO` and `publish.url` in
+`apps/desktop/electron-builder.yml`.
 
 ## How the license gate works
 

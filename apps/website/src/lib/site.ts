@@ -9,11 +9,12 @@ export const GITHUB_REPO = 'rojan-labs/FramePilot';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 
 /**
- * The public repository desktop releases are published to. The source repository is private,
- * so its releases page would 404 for visitors. Keep in step with the release workflow's
- * RELEASE_REPO and the feed in apps/desktop/electron-builder.yml (ADR 0204).
+ * The repository desktop releases are published to. It is the source repository itself: that
+ * repository is public, so its releases page is reachable and there is no second repository to
+ * keep in step (ADR 0205 retired the releases-only one). Keep in step with the release workflow's
+ * RELEASE_REPO and the feed in apps/desktop/electron-builder.yml.
  */
-export const RELEASES_REPO = 'rojan-labs/framepilot-releases';
+export const RELEASES_REPO = GITHUB_REPO;
 
 export const site = {
   name: 'FramePilot',

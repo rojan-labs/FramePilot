@@ -1347,6 +1347,18 @@ export interface CapabilityPackStorageSnapshotWire {
   readonly items: readonly CapabilityPackStorageItemWire[];
 }
 
+/**
+ * The local crash/event log's state, for Settings → Privacy.
+ *
+ * `logPath` is shown so the user can find, read or delete the file themselves — the records
+ * never leave their machine, and a privacy control that cannot say where the data is asks for
+ * trust it has not earned.
+ */
+export interface TelemetryPreferenceWire {
+  readonly enabled: boolean;
+  readonly logPath: string;
+}
+
 /** Facts main verified from the signed catalog and the renderer must show before approval. */
 export interface CapabilityPackInstallProposalWire {
   readonly proposalId: string;
@@ -2430,6 +2442,10 @@ export interface FramePilotBridge {
   /** Remove the local license (deactivate); returns the new status. */
   licenseDeactivate(): Promise<LicenseStatus>;
   sidecarStatus(): Promise<SidecarStatus>;
+  /** Read whether the local telemetry log is on, and where it is written. */
+  telemetryPreference?(): Promise<TelemetryPreferenceWire>;
+  /** Turn the local telemetry log on or off; returns the state now in force. */
+  setTelemetryPreference?(enabled: boolean): Promise<TelemetryPreferenceWire>;
   /** Read installed/quarantined pack state from the main-process storage authority. */
   capabilityPackStorage?(): Promise<CapabilityPackStorageSnapshotWire>;
   /** Choose an empty folder in a native dialog and transactionally move pack storage. */

@@ -170,6 +170,7 @@ import {
   type RevealResult,
   type VisualIndexRequest,
   type VisualIndexResult,
+  type TelemetryPreferenceWire,
   type CapabilityPackActionResultWire,
   type CapabilityPackEvictionPlanResultWire,
   type CapabilityPackInstallStartResultWire,
@@ -201,7 +202,11 @@ import {
   type VisualPackIdentities,
 } from './capability-packs/visual-packs.js';
 import { withVisualPackLease } from './capability-packs/visual-pack-lease.js';
-import { loadCapabilityPackRootKeys } from './capability-packs/config.js';
+import {
+  loadCapabilityPackRootKeys,
+  resolveCapabilityPackCatalogUrl,
+  type PackagedCapabilityPackMetadata,
+} from './capability-packs/config.js';
 import { FileCapabilityPackLocation } from './capability-packs/location.js';
 import { MaskTrackIntentSchema } from '@framepilot/capability-packs';
 import { buildTrackingWorkerRequest } from './capability-packs/tracking-request.js';
@@ -234,6 +239,7 @@ import type { CapabilityPackWorkerProgress } from '@framepilot/capability-packs'
 import { AiConfigStore } from './ai/ai-config.js';
 import { ChatGptOAuthService } from './ai/chatgpt-oauth.js';
 import { LicenseStore, type LicenseCrypto } from './license/license-store.js';
+import type { SecretCrypto } from './secret-crypto.js';
 import { LicenseService } from './license/license-service.js';
 import { RecoveryStore, type RecoveryIO } from './projects/recovery.js';
 import { ActiveProjectStore, type ActiveProjectIO } from './projects/active-project.js';
@@ -302,7 +308,8 @@ import {
   stockEnrolmentTargetFor,
 } from './ai/asset-enrolment.js';
 import { createStockHost } from './ai/stock-host.js';
-import { LocalTelemetry, telemetryEnabledFromEnv } from './telemetry/telemetry.js';
+import { LocalTelemetry } from './telemetry/telemetry.js';
+import { TelemetryPreferenceStore } from './telemetry/telemetry-preference.js';
 import { resolveUpdateChannel } from './updater/channel.js';
 import { createAutoUpdaterProvider, type AutoUpdaterLike } from './updater/auto-updater.js';
 import { resolveLicenseConfig, type PackagedLicenseMetadata } from './license/license-config.js';
@@ -691,6 +698,22 @@ async function ensureProjectsDir(): Promise<string> {
 }
 
 /** Register the closed set of IPC handlers the renderer may invoke. */
+/**
+ * OS-keychain-backed encryption for every secret this process stores on disk — the license
+ * record (anti-crack) and the AI provider credentials. `safeStorage` uses Keychain (macOS) /
+ * DPAPI (Windows) / libsecret (Linux); where no keyring is available it reports unavailable and
+ * each store degrades to plaintext rather than bricking. Ciphertext is base64 for JSON-safe
+ * on-disk storage.
+ *
+ * Built once at module scope, with lazy methods: `isEncryptionAvailable()` is only meaningful
+ * after the app is ready, and nothing calls into this object before then.
+ */
+const osSecretCrypto: SecretCrypto = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
+  decrypt: (token) => safeStorage.decryptString(Buffer.from(token, 'base64')),
+};
+
 function registerIpcHandlers(): void {
   // electron.net.fetch is the Electron-idiomatic HTTP client (honours proxy +
   // certificates); the global `fetch` in the main process can silently fail.
@@ -768,15 +791,7 @@ function registerIpcHandlers(): void {
   if (app.isPackaged && licenseConfig.productId === undefined) {
     aiLog.warn('licensing is not enforced: this build carries no Dodo product id');
   }
-  // OS-keychain-backed encryption for license.json (anti-crack). `safeStorage`
-  // uses Keychain (macOS) / DPAPI (Windows) / libsecret (Linux); where no keyring
-  // is available it reports unavailable and the store degrades to plaintext
-  // rather than bricking. Ciphertext is base64 for JSON-safe on-disk storage.
-  const licenseCrypto: LicenseCrypto = {
-    available: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
-    decrypt: (token) => safeStorage.decryptString(Buffer.from(token, 'base64')),
-  };
+  const licenseCrypto: LicenseCrypto = osSecretCrypto;
   const licenseService = new LicenseService({
     store: new LicenseStore(
       path.join(app.getPath('userData'), 'license.json'),
@@ -810,6 +825,15 @@ function registerIpcHandlers(): void {
     path.join(app.getPath('userData'), 'capability-pack-location.json'),
     path.join(app.getPath('userData'), 'capability-packs'),
   );
+  const capabilityPackCatalogUrl = resolveCapabilityPackCatalogUrl({
+    packaged: app.isPackaged
+      ? readPackagedMetadata<PackagedCapabilityPackMetadata>('framepilotCapabilityPacks')
+      : undefined,
+    env: process.env,
+  });
+  if (app.isPackaged && capabilityPackCatalogUrl === undefined) {
+    aiLog.warn('no Capability Pack catalog is configured: this build can install no packs');
+  }
   const capabilityPackRootKeys = loadCapabilityPackRootKeys(capabilityPackRootKeyPath).catch(
     (error: unknown) => {
       aiLog.error('capability pack root keys unavailable', { error: errorMessage(error) });
@@ -879,9 +903,7 @@ function registerIpcHandlers(): void {
   ): Promise<CapabilityPackDesktopService> =>
     new CapabilityPackDesktopService({
       rootPath,
-      ...(process.env.FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL === undefined
-        ? {}
-        : { catalogUrl: process.env.FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL }),
+      ...(capabilityPackCatalogUrl === undefined ? {} : { catalogUrl: capabilityPackCatalogUrl }),
       trustedRootKeys: await capabilityPackRootKeys,
       appVersion: app.getVersion(),
       runtimeCacheRoot: path.join(app.getPath('userData'), 'capability-pack-cache'),
@@ -1081,6 +1103,26 @@ function registerIpcHandlers(): void {
     licenseService.deactivate(),
   );
   ipcMain.handle(IpcChannels.sidecarStatus, () => sidecar.status);
+  ipcMain.handle(
+    IpcChannels.telemetryPreference,
+    (): TelemetryPreferenceWire => telemetryState(),
+  );
+  ipcMain.handle(
+    IpcChannels.setTelemetryPreference,
+    (_event, enabled: unknown): TelemetryPreferenceWire => {
+      // The renderer sends a checkbox, so anything but a boolean is a bug upstream, not a
+      // request: fall back to off rather than storing a truthy string as "on".
+      const next = enabled === true;
+      telemetryPreference?.setEnabled(next);
+      appTelemetry?.setEnabled(next);
+      // Recorded on the way out, so the log itself shows when recording began. Turning it OFF
+      // writes nothing: `LocalTelemetry` is already closed by the line above, which is the
+      // behaviour the setting promises.
+      appTelemetry?.recordEvent('telemetry_enabled');
+      aiLog.action('telemetry preference changed', { enabled: next });
+      return telemetryState();
+    },
+  );
   ipcMain.handle(
     IpcChannels.capabilityPackStorage,
     async (): Promise<CapabilityPackStorageSnapshotWire> =>
@@ -2307,11 +2349,15 @@ function registerIpcHandlers(): void {
     fetchFn: electronFetch,
     openExternal: (url) => shell.openExternal(url),
   });
-  const aiConfig = new AiConfigStore(path.join(userData, 'ai-config.json'), {
-    hasCredentials: () => chatGptOAuth.hasCredentials(),
-    accessToken: () => chatGptOAuth.accessToken(),
-    fetchFn: electronFetch as FetchLike,
-  });
+  const aiConfig = new AiConfigStore(
+    path.join(userData, 'ai-config.json'),
+    {
+      hasCredentials: () => chatGptOAuth.hasCredentials(),
+      accessToken: () => chatGptOAuth.accessToken(),
+      fetchFn: electronFetch as FetchLike,
+    },
+    osSecretCrypto,
+  );
   // Analysis/action tools (analyze_silence, detect_scenes, detect_beats) execute
   // against the local render sidecar — truthful host execution, never fabricated
   // (plan AGENT-NATIVE-UX T3). Shared across providers; the sidecar is per-app.
@@ -4114,21 +4160,37 @@ function hardenRendererSession(): void {
  */
 let appTelemetry: LocalTelemetry | null = null;
 
+/** The user's stored choice, owned by {@link setupTelemetry} and read by its IPC handlers. */
+let telemetryPreference: TelemetryPreferenceStore | null = null;
+
+/** Where the local records are appended; shown to the user in Settings → Privacy. */
+let telemetryLogPath = '';
+
 /**
- * Wire opt-in, local-first crash telemetry (plan Phase 8). Disabled unless
- * `FRAMEPILOT_TELEMETRY=1`; when enabled, crash records are appended as JSON
- * lines to `telemetry.log` under the app's userData dir. No network, ever.
+ * Wire opt-in, local-first crash telemetry (plan Phase 8). Off unless the user turned it on in
+ * Settings → Privacy (or set `FRAMEPILOT_TELEMETRY=1` before ever choosing); when on, crash
+ * records are appended as JSON lines to `telemetry.log` under the app's userData dir. No
+ * network, ever.
+ *
+ * The process-level handlers are registered WHATEVER the switch says, and `LocalTelemetry`
+ * decides per call whether to write. Registering them conditionally meant that turning
+ * recording on only took effect at the next launch — the one moment a user enabling a crash log
+ * is least likely to wait for, since they are usually enabling it to catch a crash they just
+ * saw.
  */
 function setupTelemetry(): void {
-  const enabled = telemetryEnabledFromEnv(process.env);
-  const logPath = path.join(app.getPath('userData'), 'telemetry.log');
+  const preference = new TelemetryPreferenceStore(
+    path.join(app.getPath('userData'), 'telemetry-preference.json'),
+    process.env,
+  );
+  telemetryLogPath = path.join(app.getPath('userData'), 'telemetry.log');
   const telemetry = new LocalTelemetry({
-    enabled,
+    enabled: preference.enabled(),
     now: () => Date.now(),
-    sink: (line) => appendFileSync(logPath, `${line}\n`),
+    sink: (line) => appendFileSync(telemetryLogPath, `${line}\n`),
   });
   appTelemetry = telemetry;
-  if (!enabled) return;
+  telemetryPreference = preference;
   process.on('uncaughtException', (error) => telemetry.recordCrash(error));
   process.on('unhandledRejection', (reason) => telemetry.recordCrash(reason));
   app.on('render-process-gone', (_event, _wc, details) =>
@@ -4137,17 +4199,35 @@ function setupTelemetry(): void {
   telemetry.recordEvent('app_started');
 }
 
-/** The `framepilotLicense` block the release workflow writes into the packaged package.json. */
-function readPackagedLicenseMetadata(): PackagedLicenseMetadata | undefined {
+/** The telemetry state the renderer may see: the switch and the file, never a record. */
+function telemetryState(): TelemetryPreferenceWire {
+  return { enabled: appTelemetry?.isEnabled() ?? false, logPath: telemetryLogPath };
+}
+
+/**
+ * One block of the packaged `package.json`, where the release workflow bakes the settings a
+ * double-clicked app cannot get from an environment it never inherits (`extraMetadata.*`).
+ *
+ * @param block - The top-level key, e.g. `framepilotLicense`.
+ * @returns The block, or undefined in a dev build and on any read/parse failure.
+ */
+function readPackagedMetadata<T>(block: string): T | undefined {
   try {
-    const manifest = JSON.parse(
-      readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf-8'),
-    ) as { framepilotLicense?: PackagedLicenseMetadata };
-    return manifest.framepilotLicense;
+    const raw = readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf-8');
+    const manifest = JSON.parse(raw) as Record<string, T | undefined>;
+    return manifest[block];
   } catch (error) {
-    aiLog.error('could not read the packaged license settings', { error: errorMessage(error) });
+    aiLog.error('could not read the packaged build settings', {
+      block,
+      error: errorMessage(error),
+    });
     return undefined;
   }
+}
+
+/** The `framepilotLicense` block the release workflow writes into the packaged package.json. */
+function readPackagedLicenseMetadata(): PackagedLicenseMetadata | undefined {
+  return readPackagedMetadata<PackagedLicenseMetadata>('framepilotLicense');
 }
 
 /**
@@ -4205,6 +4285,8 @@ void app.whenReady().then(async () => {
     // say what the AI layer is doing was the one line guaranteed to be wrong.
     aiProvider: new AiConfigStore(
       path.join(app.getPath('userData'), 'ai-config.json'),
+      undefined,
+      osSecretCrypto,
     ).activeProvider(),
   });
 

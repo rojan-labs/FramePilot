@@ -27,6 +27,7 @@ import type {
   AiReasoningEffort,
   CapabilityPackInstallProposalWire,
   CapabilityPackProgressWire,
+  TelemetryPreferenceWire,
 } from '@framepilot/shared-types';
 import {
   capabilitiesFor,
@@ -86,6 +87,7 @@ import {
   Monitor,
   Play,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -104,6 +106,7 @@ export type SettingsSection =
   | 'usage'
   | 'storage'
   | 'memory'
+  | 'privacy'
   | 'shortcuts';
 
 /**
@@ -183,6 +186,13 @@ const SECTIONS: readonly SectionMeta[] = [
     group: 'Intelligence',
     icon: HardDrive,
     description: 'On-demand models and workers',
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy',
+    group: 'Reference',
+    icon: ShieldCheck,
+    description: 'What this app records, and where',
   },
   {
     id: 'shortcuts',
@@ -2076,6 +2086,90 @@ function ProjectMemoryView({ project }: { readonly project: Project }): JSX.Elem
   );
 }
 
+/** Message for a diagnostics switch that would not read or write. */
+function telemetryError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Privacy — the local diagnostics log, and nothing else.
+ *
+ * WHY this section exists: the crash/event log has always been opt-in and local-first, but the
+ * only way to turn it on was `FRAMEPILOT_TELEMETRY=1`, an environment variable a packaged app
+ * never sees (double-clicking an icon does not inherit a shell). So the privacy feature had a
+ * switch nobody could reach, and a crash on a user's machine left nothing behind to look at.
+ *
+ * The copy states the two facts that matter and makes no promise the code does not keep: the
+ * records stay on this machine, and here is the file they are in.
+ */
+function PrivacySettings(): JSX.Element {
+  const bridge = getBridge();
+  const [telemetry, setTelemetry] = useState<TelemetryPreferenceWire | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!bridge?.telemetryPreference) return;
+    void bridge
+      .telemetryPreference()
+      .then(setTelemetry)
+      .catch((readError: unknown) => setError(telemetryError(readError)));
+  }, [bridge]);
+
+  const toggle = (enabled: boolean): void => {
+    if (!bridge?.setTelemetryPreference) return;
+    // Optimistic: the switch answers the click, and a failure puts the real state back.
+    setTelemetry((current) => (current ? { ...current, enabled } : current));
+    void bridge
+      .setTelemetryPreference(enabled)
+      .then((next) => {
+        setTelemetry(next);
+        setError(null);
+      })
+      .catch((writeError: unknown) => {
+        setError(telemetryError(writeError));
+        void bridge.telemetryPreference?.().then(setTelemetry);
+      });
+  };
+
+  if (!bridge?.telemetryPreference) {
+    return (
+      <SettingGroup
+        title="Diagnostics"
+        description="The desktop app records crashes to a file on this machine, when you ask it to."
+      >
+        <p className="setting-hint">
+          The browser build keeps no diagnostics log. Open FramePilot on your desktop to turn one
+          on.
+        </p>
+      </SettingGroup>
+    );
+  }
+
+  return (
+    <SettingGroup
+      title="Diagnostics"
+      description="A local record of crashes, to look at when something goes wrong."
+    >
+      <Toggle
+        label="Keep a local diagnostics log"
+        hint="Off by default. Crashes and a few app events are appended to a file on this machine. FramePilot never uploads it — there is no network path out of this log at all. Turning it off stops the recording; the file stays until you delete it."
+        checked={telemetry?.enabled ?? false}
+        onChange={toggle}
+      />
+      {telemetry?.logPath ? (
+        <p className="setting-hint" data-testid="telemetry-log-path">
+          Saved to <code>{telemetry.logPath}</code>
+        </p>
+      ) : null}
+      {error ? (
+        <div className="settings-callout" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </SettingGroup>
+  );
+}
+
 function MemorySettings({
   project,
   onApplyPatch,
@@ -2537,6 +2631,7 @@ function SettingsDialogContent({
                   {...(onApplyPatch ? { onApplyPatch } : {})}
                 />
               ) : null}
+              {section === 'privacy' ? <PrivacySettings /> : null}
               {section === 'shortcuts' ? <ShortcutList /> : null}
             </div>
           </div>

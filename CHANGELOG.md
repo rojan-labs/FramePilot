@@ -8,6 +8,25 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **A Privacy section in Settings, with a switch for the local diagnostics log.** FramePilot can
+  keep a record of crashes to look at when something goes wrong. It stays **off** until you turn
+  it on, it is a file on your own machine, and FramePilot never uploads it — the section names
+  the file so you can read or delete it. Previously this could only be switched on with an
+  environment variable, which an installed app never sees, so in practice it could not be turned
+  on at all. Turning it on now takes effect immediately rather than at the next launch.
+  (ADR 0205)
+- **Your AI provider keys are encrypted on disk.** Keys you paste into Settings → AI are now
+  stored the way your license already was: encrypted and tied to your operating-system account,
+  through Keychain, DPAPI or the system keyring. Keys saved before this update are re-encrypted
+  the first time FramePilot reads them — nothing to re-paste. (ADR 0205)
+- **Downloads and update notices come from the FramePilot repository itself.** The repository is
+  public, so releases and the update feed live there rather than in a second releases-only
+  repository. The README now has install instructions for people who just want to use the app.
+  (ADR 0205)
+- **The installer carries its third-party notices.** Every build ships
+  `THIRD-PARTY-NOTICES.md`, the attribution for the software FramePilot redistributes — the
+  Electron runtime, the npm packages inside it, the frozen Python engine, and the bundled ffmpeg
+  and ffprobe — as those licenses require. (ADR 0205)
 - **FramePilot tells you when a new version is out.** When it starts, the desktop app checks
   for a newer release and offers to open its download page. Before, it checked silently and
   never said anything. Releases are published to a public GitHub releases page, with install
@@ -208,6 +227,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Fixed
+
+- **An installed copy can install add-ons.** FramePilot looked for the add-on catalogue in your
+  computer's environment, which a downloaded app never has, so optional extras could not be
+  installed at all. A release now carries the catalogue address in the app itself. (ADR 0205)
 
 - **Installed copies check your license.** A downloaded FramePilot looked for its license settings
   in your computer's environment, found none, and ran without asking for a key. It now carries

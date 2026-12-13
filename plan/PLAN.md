@@ -8,7 +8,22 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-11-05
+**Last updated:** 2026-12-13
+
+**Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
+stranger downloads FramePilot from this repository's releases page, installs it, and configures it
+inside the app. Done in this slice (ADR 0205): a `v*` tag push resolves signed/unsigned from the
+credentials present instead of failing; the feed and publishing point at `rojan-labs/framepilot`
+and the separate releases repository is retired; Settings → Privacy owns the local telemetry log;
+provider API keys are `safeStorage`-encrypted with a first-read migration off plaintext; the
+Capability Pack catalog URL is baked through `extraMetadata`; `THIRD-PARTY-NOTICES.md` is
+generated, shipped in the installer and gated in CI; the website has a build-and-deploy workflow;
+the README has install instructions for users. Still owed, and all of it outside the code:
+repository variables (`FRAMEPILOT_DODO_PRODUCT_ID`, `CAPABILITY_PACK_ROOT_KEYS`,
+`CAPABILITY_PACK_CATALOG_URL`, the website's `NEXT_PUBLIC_*`), GitHub Pages switched to the
+Actions source, signing certificates, one tagged run, and a clean-machine install test per
+platform. Deferred: in-place updates and notarization (need certificates), per-arch macOS feed,
+licence texts for the engine's Python dependencies.
 
 **Status snapshot (2026-10-29, Codex login provider):** In progress, added at the maintainer's
 request. User outcome: desktop users can use Codex-family models with their ChatGPT login and
@@ -6051,6 +6066,26 @@ getting them wrong would have meant redoing the shaders and the AI tools.
       signing), third-party notices file, per-arch macOS feed. Evidence still owed: one
       `unsigned` tagged run, and the DMG launched on a clean Apple Silicon Mac after a browser
       download.
+- [~] Downloadable-release closure (2026-12-13; the source repository is public, so releases move
+      to `rojan-labs/framepilot` itself). User outcome: a stranger downloads FramePilot from the
+      repository's own releases page, installs it, and the settings it needs are in the app rather
+      than in environment variables the packaged app never sees. Gap (from the 2026-12-13
+      distribution review): a `v*` tag push still failed when signing secrets were absent, so the
+      only way to ship was a manual dispatch; the feed pointed at a second repository that now has
+      no reason to exist; local telemetry had no control but an undocumented environment variable;
+      provider API keys sat in plaintext `ai-config.json` while the license and the ChatGPT token
+      were `safeStorage`-encrypted; the Capability Pack catalog URL was read from the environment
+      only, so a packaged app could install no pack even with root keys baked in; and the installer
+      carried no third-party license notices while redistributing ffmpeg, ffprobe and a frozen
+      CPython. Slice: tag pushes resolve signed/unsigned from the secrets that exist, feed and
+      publishing point at this repository, a Privacy settings section owns the local telemetry
+      log, provider keys are encrypted at rest with a legacy-plaintext migration, the catalog URL
+      is baked through `extraMetadata` like the license product id, a generated
+      `THIRD-PARTY-NOTICES.md` ships in the installer, and the website has a deploy workflow.
+      Deferred: in-place updates and notarization (still need certificates), per-arch macOS feed,
+      full licence TEXTS for the engine's Python dependencies (versions and a PyPI pointer ship
+      today). Evidence still owed: one tagged run, and the DMG launched on a clean Apple Silicon
+      Mac after a browser download.
 - [~] v1.0.0 release checklist (`.agents/skills/.../release-readiness`)
   ```
   — Checklist authored (2026-06-26): `docs/guides/release-checklist-v1.md` — a
