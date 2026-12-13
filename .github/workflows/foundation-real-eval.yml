@@ -5,8 +5,6 @@ name: Foundation real-provider eval
 # Tier B-D distribution (docs/quality/FRAMEPILOT-95-FOUNDATION-BASELINE.md). Manual
 # workflow_dispatch only — this drives real, billed Google Gemini calls and must not run on
 # every push/PR.
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
   workflow_dispatch:
     inputs:

@@ -12,9 +12,15 @@
 #   4. license/SBOM drift check — the shipped record must match what resolves
 name: Capability Pack — Subject Intelligence
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
+  pull_request:
+    paths:
+      - 'workers/subject-intelligence/**'
+      - '.github/workflows/capability-pack-subject-intelligence.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'workers/subject-intelligence/**'
   workflow_dispatch:
 
 permissions:

@@ -11,9 +11,16 @@
 # The accuracy harness (eval/run_eval.py) runs in smart-mask-eval.yml, dispatch only (BR7.4).
 name: Capability Pack — Smart Mask
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
+  pull_request:
+    paths:
+      - 'workers/smart-mask/**'
+      - 'scripts/dev-register-smart-mask.sh'
+      - '.github/workflows/capability-pack-smart-mask.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'workers/smart-mask/**'
   workflow_dispatch:
 
 permissions:

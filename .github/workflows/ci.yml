@@ -1,8 +1,9 @@
 name: CI
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 # Public pull requests must receive the smallest possible GITHUB_TOKEN. Jobs in
