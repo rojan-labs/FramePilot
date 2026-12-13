@@ -342,7 +342,11 @@ jobs:
   # CI is the ONLY place the full oracle runs (a local run exhausted a workstation's memory).
   preview-parity-oracle:
     name: Preview/export parity oracle (PX4)
-    runs-on: ubuntu-latest
+    # Pinned: the baseline (tests/e2e/fixtures/preview-parity-baseline.json) was measured on
+    # ubuntu-24.04 with its apt ffmpeg 6.1. ubuntu-latest became 26.04 (ffmpeg 8.0), and the
+    # engine's bt601-limited colour patches then sit 11-29/255 off canvas2d. Re-measure the
+    # baseline on the new image before moving this job.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     # Independent of node-quality on purpose: the oracle's evidence (the baseline) must not
     # wait on an unrelated unit-test failure elsewhere on the branch.
