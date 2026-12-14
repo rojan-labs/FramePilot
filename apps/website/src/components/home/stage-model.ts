@@ -19,8 +19,12 @@ export type PromptId = 'cut' | 'captions' | 'short' | 'undo';
 export interface StagePrompt {
   id: PromptId;
   text: string;
-  /** What the agent reports doing, in order. */
+  /** The plan the agent shows while it works, one step per line. */
+  plan: string[];
+  /** What it reports having done, in the app's own words. */
   ops: string[];
+  /** The run footer's summary of the change. */
+  change: string;
   /** The grease-pencil remark once it lands. */
   note: string;
 }
@@ -29,25 +33,33 @@ export const PROMPTS: StagePrompt[] = [
   {
     id: 'cut',
     text: 'cut the dead air',
-    ops: ['ripple delete 0:04.2 to 0:06.0', 'ripple delete 0:11.0 to 0:13.4', 'ripple delete 0:18.5 to 0:20.4'],
+    plan: ['Finding silence on A1', 'Deleting 3 ranges on V1'],
+    ops: ['Deleted range V1 · 4.2s to 6.0s', 'Deleted range V1 · 11.0s to 13.4s', 'Deleted range V1 · 18.5s to 20.4s'],
+    change: 'Deleted ranges',
     note: '6.1s of nothing. gone.',
   },
   {
     id: 'captions',
     text: 'add captions',
-    ops: ['transcribe audio', 'add 9 caption cues'],
+    plan: ['Transcribing A1', 'Adding captions to C1'],
+    ops: ['Transcribed A1 · 41 words', 'Added 9 captions to C1'],
+    change: 'Added captions',
     note: 'word-timed. still editable.',
   },
   {
     id: 'short',
     text: 'make it a vertical short',
-    ops: ['keep the strongest 10s', 'reframe to 9:16'],
+    plan: ['Finding the strongest 10s', 'Reframing to 9:16'],
+    ops: ['Kept the strongest 10s', 'Changed the frame to 9:16'],
+    change: 'Reframed',
     note: 'ready to post.',
   },
   {
     id: 'undo',
     text: 'undo all of that',
-    ops: ['revert 3 runs'],
+    plan: ['Reverting 3 runs'],
+    ops: ['Reverted 3 runs'],
+    change: 'Undid runs',
     note: 'one undo. all back.',
   },
 ];

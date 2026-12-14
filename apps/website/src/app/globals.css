@@ -575,3 +575,122 @@ button:active > .keycap {
   -webkit-mask-size: 40px 26px;
   mask-size: 40px 26px;
 }
+
+/*
+ * The hero's editor is a replica of the real FramePilot editor, so it wears the
+ * app's own tokens (apps/web-editor styles.css + timeline-skin.css, measured from
+ * the running app) and the app's system font, not the site's. It follows the
+ * site theme the way the app follows the OS.
+ */
+.fp-app {
+  --a-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --a-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --a-canvas: #f1f1ef;
+  --a-top: #ffffff;
+  --a-work: #f7f7f5;
+  --a-rail: #ffffff;
+  --a-activity: #fafaf8;
+  --a-surface: #ffffff;
+  --a-seg-active: #ffffff;
+  --a-seg-shadow: 0 1px 2px rgba(17, 17, 15, 0.043);
+  --a-hover: rgba(17, 17, 15, 0.075);
+  --a-dock: #fbfbfa;
+  --a-toolbar: #ffffff;
+  --a-heads: #f3f3f1;
+  --a-lane: #ffffff;
+  --a-lane-alt: #f7f7f5;
+  --a-lane-grid: rgba(17, 17, 15, 0.03);
+  --a-ai: #f7f7f5;
+  --a-notice: #ffffff;
+  --a-frame: #101012;
+  --a-t1: rgba(17, 17, 15, 0.94);
+  --a-t2: rgba(17, 17, 15, 0.66);
+  --a-t3: rgba(17, 17, 15, 0.49);
+  --a-line: rgba(17, 17, 15, 0.094);
+  --a-line-soft: rgba(17, 17, 15, 0.055);
+  --a-line-tl: rgba(17, 17, 15, 0.07);
+  --a-tl-text: #606169;
+  --a-tl-icon: #47484f;
+  --a-tl-icon-dim: #7b7c84;
+  --a-tool: #1f7ae0;
+  --a-accent: #171715;
+  --a-accent-ink: #ffffff;
+  --a-time: #171715;
+  --a-badge: rgba(17, 17, 15, 0.075);
+  --a-badge-ink: #171715;
+  --a-ai-tab: #ef6427;
+  --a-saved: #1a7f37;
+  --a-ok: #1a7f37;
+  --a-playhead: #1d1d20;
+  --a-select: #17171a;
+  --a-clip-ink: rgba(17, 20, 24, 0.92);
+  --a-clip-ink-dim: rgba(17, 20, 24, 0.7);
+  --a-video: #d3ebef;
+  --a-video-edge: #2e8a99;
+  --a-video-bar: #c3e1e6;
+  --a-audio: #dbe4f6;
+  --a-audio-edge: #4a6fb3;
+  --a-audio-bar: #cad7f0;
+  --a-wave: rgba(63, 105, 192, 0.95);
+  --a-caption: #e6d0b9;
+  --a-caption-edge: #8a5a30;
+  --a-caption-bar: #d4b597;
+  --a-window-shadow: 0 0 0 1px rgba(17, 17, 15, 0.12), 0 40px 80px -30px rgba(40, 30, 20, 0.45),
+    0 12px 24px -12px rgba(40, 30, 20, 0.25);
+  font-family: var(--a-font);
+  color: var(--a-t1);
+}
+
+[data-theme='dark'] .fp-app {
+  --a-canvas: #0a0a0b;
+  --a-top: #1c1c20;
+  --a-work: #131316;
+  --a-rail: #1c1c20;
+  --a-activity: #0a0a0b;
+  --a-surface: #1c1c20;
+  --a-seg-active: #212126;
+  --a-seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --a-hover: rgba(255, 255, 255, 0.08);
+  --a-dock: #141418;
+  --a-toolbar: #0f0f12;
+  --a-heads: #1a1a20;
+  --a-lane: #17171c;
+  --a-lane-alt: #15151a;
+  --a-lane-grid: rgba(255, 255, 255, 0.024);
+  --a-ai: #131316;
+  --a-notice: #212126;
+  --a-frame: #000000;
+  --a-t1: rgba(255, 255, 255, 0.9);
+  --a-t2: rgba(255, 255, 255, 0.64);
+  --a-t3: rgba(255, 255, 255, 0.45);
+  --a-line: rgba(255, 255, 255, 0.09);
+  --a-line-soft: rgba(255, 255, 255, 0.055);
+  --a-line-tl: rgba(255, 255, 255, 0.06);
+  --a-tl-text: #9a9ba4;
+  --a-tl-icon: #b7b8bf;
+  --a-tl-icon-dim: #6c6d77;
+  --a-tool: #3aa0ff;
+  --a-accent: #3b82f6;
+  --a-accent-ink: #ffffff;
+  --a-time: #3b82f6;
+  --a-badge: rgba(59, 130, 246, 0.14);
+  --a-badge-ink: #3b82f6;
+  --a-saved: #3fb950;
+  --a-ok: #3fb950;
+  --a-playhead: #e8e8ec;
+  --a-select: #ffffff;
+  --a-clip-ink: rgba(255, 255, 255, 0.92);
+  --a-clip-ink-dim: rgba(255, 255, 255, 0.62);
+  --a-video: #103a43;
+  --a-video-edge: #1c5a66;
+  --a-video-bar: #0b272e;
+  --a-audio: #233e6e;
+  --a-audio-edge: #3a5a96;
+  --a-audio-bar: #182a4b;
+  --a-wave: rgba(111, 154, 230, 0.95);
+  --a-caption: #5a3820;
+  --a-caption-edge: #8f6038;
+  --a-caption-bar: #3d2615;
+  --a-window-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 50px 90px -30px rgba(0, 0, 0, 0.9),
+    0 14px 28px -12px rgba(0, 0, 0, 0.6);
+}

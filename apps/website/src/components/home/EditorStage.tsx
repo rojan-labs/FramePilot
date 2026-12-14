@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   animate,
   AnimatePresence,
@@ -11,6 +11,60 @@ import {
   useReducedMotion,
   useSpring,
 } from 'framer-motion';
+import {
+  ArrowLeftRight,
+  AudioLines,
+  Bookmark,
+  Captions,
+  Check,
+  ChevronDown,
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  CloudUpload,
+  Contrast,
+  Copy,
+  Diamond,
+  Download,
+  Ellipsis,
+  Eye,
+  Film,
+  Folder,
+  FolderPlus,
+  Grid3x3,
+  Headphones,
+  History,
+  Keyboard,
+  ListX,
+  LockOpen,
+  Magnet,
+  Map as MapIcon,
+  Maximize2,
+  MousePointer2,
+  Paperclip,
+  Play,
+  Plus,
+  Redo2,
+  Repeat,
+  Scan,
+  Scissors,
+  Search,
+  Send,
+  Settings,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Type,
+  Undo2,
+  Volume2,
+  WandSparkles,
+  ZoomIn,
+  ZoomOut,
+  type LucideIcon,
+} from 'lucide-react';
 import { Arrow, Note } from '@/components/hand/Marks';
 import { Footage } from './Footage';
 import {
@@ -30,26 +84,35 @@ import {
 } from './stage-model';
 
 /*
- * The hero is the product doing its job. A recording sits on the timeline, a
- * sentence is typed into the bar, and the clips move. The whole editor is a
- * stack of real layers in 3D space (the monitor, the clips and the ask bar each
- * float above the window), so tilting it with the pointer shows the depth.
+ * The hero is the product doing its job, drawn as the real FramePilot editor:
+ * the same panels, icons, sizes and colours as apps/web-editor, measured from
+ * the running app at 1440 x 900. A sentence is typed into the agent composer,
+ * the plan runs, and the clips on the timeline actually move.
  *
- * Everything is laid out in a fixed design box and scaled to the column.
+ * The window is laid out at the app's own pixel size and scaled to the column.
  */
 
-const DESIGN_W = 1120;
-const DESIGN_H = 572;
-const WINDOW_Y = 66;
-const WINDOW_H = 490;
-/** Where the timeline starts inside the window. */
-const TIMELINE_Y = 252;
+const APP_W = 1440;
+const APP_H = 900;
+/** Room under the window for the margin note. */
+const DESIGN_H = 968;
 
-/** Timeline scale and origin, in design pixels. */
-const PX_PER_SECOND = 31;
-const TRACK_X = 56;
+/* App geometry, in app pixels (from the running editor). */
+const TOPBAR_H = 44;
+const LEFT_RAIL_W = 288;
+const RIGHT_RAIL_X = 1080;
+const MAIN_W = 1078;
+const BODY_H = 594;
+const DOCK_Y = TOPBAR_H + BODY_H + 2;
+const TOOLBAR_H = 42;
+const HEADS_W = 200;
+const RULER_H = 28;
+const TRACK_H = 42;
+const LANE_X = HEADS_W;
 
-const WAVE_STEP = 4;
+/** Timeline zoom: the 24 s recording fills most of the lane. */
+const PX_PER_SECOND = 34;
+const WAVE_STEP = 3;
 
 type Phase = 'typing' | 'working' | 'done';
 
@@ -57,7 +120,8 @@ interface Run {
   prompt: StagePrompt;
   phase: Phase;
   typed: number;
-  ops: number;
+  /** Plan steps finished so far. */
+  steps: number;
 }
 
 const SPRING = { type: 'spring', stiffness: 210, damping: 26, mass: 0.9 } as const;
@@ -82,7 +146,7 @@ function useFitScale(designWidth: number, minScale: number) {
 
 export function EditorStage() {
   const reduce = useReducedMotion();
-  const { ref: fitRef, scale } = useFitScale(DESIGN_W, 0.56);
+  const { ref: fitRef, scale } = useFitScale(APP_W, 0.4);
   const inView = useInView(fitRef, { amount: 0.25 });
 
   const [state, setState] = useState<StageState>(EMPTY_STAGE);
@@ -91,7 +155,7 @@ export function EditorStage() {
   const [history, setHistory] = useState<PromptId[]>([]);
 
   const begin = useCallback((prompt: StagePrompt) => {
-    setRun({ prompt, phase: 'typing', typed: 0, ops: 0 });
+    setRun({ prompt, phase: 'typing', typed: 0, steps: 0 });
   }, []);
 
   /** A visitor picked a prompt: stop the tour and run theirs from a clean take. */
@@ -104,7 +168,7 @@ export function EditorStage() {
     if (reduce) {
       setState((current) => applyPrompt(prompt.id === 'undo' ? current : EMPTY_STAGE, prompt.id));
       setHistory(prompt.id === 'undo' ? [] : [prompt.id]);
-      setRun({ prompt, phase: 'done', typed: prompt.text.length, ops: prompt.ops.length });
+      setRun({ prompt, phase: 'done', typed: prompt.text.length, steps: prompt.plan.length });
       return;
     }
     begin(prompt);
@@ -115,17 +179,18 @@ export function EditorStage() {
     if (!reduce) return;
     setAuto(false);
     setState({ cut: true, captions: true, short: false });
-    setHistory(['cut', 'captions']);
+    setHistory(['cut']);
+    setRun({ prompt: PROMPTS[1], phase: 'done', typed: PROMPTS[1].text.length, steps: PROMPTS[1].plan.length });
   }, [reduce]);
 
   // The tour starts the first time the stage is on screen.
   useEffect(() => {
     if (reduce || !auto || !inView || run) return;
-    const timer = window.setTimeout(() => begin(PROMPTS[0]), 900);
+    const timer = window.setTimeout(() => begin(PROMPTS[0]), 1100);
     return () => window.clearTimeout(timer);
   }, [reduce, auto, inView, run, begin]);
 
-  // One clock for the whole run: type, work through the operations, land.
+  // One clock for the whole run: type, work through the plan, land.
   useEffect(() => {
     if (!run || reduce) return;
     let timer = 0;
@@ -136,17 +201,17 @@ export function EditorStage() {
     if (run.phase === 'typing') {
       if (run.typed < run.prompt.text.length) {
         // Uneven gaps, so it reads as typing and not as a progress bar.
-        later(run.typed === 0 ? 260 : 38 + ((run.typed * 7) % 4) * 16, () =>
+        later(run.typed === 0 ? 300 : 40 + ((run.typed * 7) % 4) * 18, () =>
           setRun((current) => current && { ...current, typed: current.typed + 1 }),
         );
       } else {
-        later(460, () => setRun((current) => current && { ...current, phase: 'working' }));
+        later(480, () => setRun((current) => current && { ...current, phase: 'working' }));
       }
     } else if (run.phase === 'working') {
-      if (run.ops < run.prompt.ops.length) {
-        later(340, () => setRun((current) => current && { ...current, ops: current.ops + 1 }));
+      if (run.steps < run.prompt.plan.length) {
+        later(620, () => setRun((current) => current && { ...current, steps: current.steps + 1 }));
       } else {
-        later(360, () => {
+        later(300, () => {
           const id = run.prompt.id;
           setState((current) => applyPrompt(current, id));
           setHistory((current) => (id === 'undo' ? [] : [...current, id]));
@@ -154,7 +219,7 @@ export function EditorStage() {
         });
       }
     } else if (auto && inView) {
-      later(2900, () => {
+      later(3200, () => {
         const index = PROMPTS.findIndex((prompt) => prompt.id === run.prompt.id);
         begin(PROMPTS[(index + 1) % PROMPTS.length]);
       });
@@ -163,22 +228,19 @@ export function EditorStage() {
     return () => window.clearTimeout(timer);
   }, [run, auto, inView, reduce, begin]);
 
-  /* Pointer tilt. The stage leans a few degrees toward wherever you are. */
+  /* Pointer tilt. The window leans a few degrees toward wherever you are. */
   const tiltX = useSpring(0, { stiffness: 90, damping: 18 });
   const tiltY = useSpring(0, { stiffness: 90, damping: 18 });
   useEffect(() => {
     if (reduce) return;
     const onMove = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
-      tiltY.set((event.clientX / window.innerWidth - 0.5) * 9);
-      tiltX.set((event.clientY / window.innerHeight - 0.5) * -6);
+      tiltY.set((event.clientX / window.innerWidth - 0.5) * 7);
+      tiltX.set((event.clientY / window.innerHeight - 0.5) * -5);
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     return () => window.removeEventListener('pointermove', onMove);
   }, [reduce, tiltX, tiltY]);
-
-  const working = run?.phase === 'working' ? run.prompt.id : null;
-  const typedText = run && run.phase !== 'done' ? run.prompt.text.slice(0, run.typed) : '';
 
   return (
     <div>
@@ -190,53 +252,54 @@ export function EditorStage() {
             transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
             className="absolute left-1/2 top-0"
             style={{
-              width: DESIGN_W,
+              width: APP_W,
               height: DESIGN_H,
-              marginLeft: -DESIGN_W / 2,
+              marginLeft: -APP_W / 2,
               scale,
               transformOrigin: '50% 0%',
-              perspective: 2600,
+              perspective: 3200,
             }}
           >
             <motion.div
               className="absolute inset-0"
-              style={{
-                transformStyle: 'preserve-3d',
-                rotateX: tiltX,
-                rotateY: tiltY,
-                transformOrigin: '50% 55%',
-              }}
+              style={{ transformStyle: 'preserve-3d', rotateX: tiltX, rotateY: tiltY, transformOrigin: '50% 50%' }}
             >
               <div
                 className="absolute inset-0"
-                style={{ transformStyle: 'preserve-3d', transform: 'rotateX(13deg) rotateY(-9deg) rotateZ(1.2deg)' }}
+                style={{ transformStyle: 'preserve-3d', transform: 'rotateX(9deg) rotateY(-6deg) rotateZ(0.8deg)' }}
               >
-                <Editor state={state} working={working} run={run} history={history} live={inView && !reduce} />
-                <AskBar text={typedText} busy={run?.phase === 'working'} idle={!run || run.phase === 'done'} />
+                <AppWindow state={state} run={run} history={history} live={inView && !reduce} />
 
-                {/* Margin notes live in the same space as the editor, so they tilt with it. */}
+                {/* Margin notes live in the window's space, so they tilt with it. */}
                 <div
+                  aria-hidden
                   className="absolute max-sm:hidden"
-                  style={{ left: 86, top: 6, transform: 'translateZ(120px)' }}
+                  style={{ left: 1000, top: APP_H + 14, transform: 'translateZ(40px)' }}
                 >
-                  <Note className="text-[30px]" rotate={-5}>
+                  <Arrow
+                    eager
+                    delay={1.2}
+                    className="absolute left-[318px] top-[-34px] h-[44px] w-[52px]"
+                    style={{ transform: 'rotate(-70deg)' }}
+                  />
+                  <Note className="text-[40px]" rotate={-3}>
                     ask in plain words
                   </Note>
-                  <Arrow eager delay={1.1} className="absolute left-[178px] top-[14px] h-[40px] w-[54px]" style={{ transform: 'rotate(-38deg)' }} />
                 </div>
 
                 <AnimatePresence mode="wait">
                   {run?.phase === 'done' && (
                     <motion.div
                       key={run.prompt.id}
+                      aria-hidden
                       className="absolute"
-                      style={{ left: 846, top: WINDOW_Y + 258, width: 262, transformStyle: 'preserve-3d' }}
-                      initial={{ opacity: 0, scale: 0.9, z: 90 }}
-                      animate={{ opacity: 1, scale: 1, z: 90 }}
+                      style={{ left: 380, top: DOCK_Y + 202, transform: 'translateZ(40px)' }}
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, transition: { duration: 0.15 } }}
                       transition={{ duration: 0.25, delay: 0.35 }}
                     >
-                      <Note className="text-[32px] !whitespace-normal leading-[1.05]" rotate={-4}>
+                      <Note className="text-[44px]" rotate={-2}>
                         {run.prompt.note}
                       </Note>
                     </motion.div>
@@ -276,85 +339,34 @@ export function EditorStage() {
 }
 
 /* ------------------------------------------------------------------ */
-/* The ask bar: floats highest, because it is the point.               */
+/* The window                                                          */
 /* ------------------------------------------------------------------ */
 
-function AskBar({ text, busy, idle }: { text: string; busy: boolean; idle: boolean }) {
-  return (
-    <div
-      className="absolute flex items-center gap-3.5 rounded-[18px] border border-white/15 bg-[#1b1b1f]/95 pl-4 pr-3.5"
-      style={{
-        left: 286,
-        top: 30,
-        width: 548,
-        height: 68,
-        transform: 'translateZ(130px)',
-        boxShadow:
-          'inset 0 1px 0 rgba(255,255,255,0.1), 0 2px 4px rgba(0,0,0,0.3), 0 30px 50px -12px rgba(0,0,0,0.65), 0 0 0 1px rgba(0,0,0,0.4)',
-      }}
-    >
-      <img src="/logo.png" alt="" aria-hidden width={32} height={32} className="rounded-[8px]" />
-      <p className="min-w-0 flex-1 truncate text-[23px] tracking-[-0.02em] text-white">
-        {text ? (
-          <>
-            {text}
-            <span className={`ml-0.5 inline-block h-[24px] w-[2px] translate-y-[4px] bg-[#ff7d2b] ${busy ? '' : 'caret'}`} />
-          </>
-        ) : (
-          <span className="text-white/35">
-            {idle && <span className="caret mr-1 inline-block h-[24px] w-[2px] translate-y-[4px] bg-[#ff7d2b]" />}
-            Ask for an edit
-          </span>
-        )}
-      </p>
-      <span className="grid h-[30px] min-w-[30px] place-items-center rounded-[8px] border border-white/12 bg-white/[0.06] px-2 font-mono text-[13px] text-white/60">
-        {busy ? <Spinner size={13} /> : '↵'}
-      </span>
-    </div>
-  );
-}
-
-function Spinner({ size = 11 }: { size?: number }) {
-  return (
-    <motion.span
-      aria-hidden
-      className="block rounded-full border-[1.5px] border-white/20 border-t-[#ff7d2b]"
-      style={{ width: size, height: size }}
-      animate={{ rotate: 360 }}
-      transition={{ duration: 0.7, ease: 'linear', repeat: Infinity }}
-    />
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* The editor window                                                    */
-/* ------------------------------------------------------------------ */
-
-function Editor({
+function AppWindow({
   state,
-  working,
   run,
   history,
   live,
 }: {
   state: StageState;
-  working: PromptId | null;
   run: Run | null;
   history: PromptId[];
   live: boolean;
 }) {
-  const pieces = useMemo(() => placePieces(state), [state]);
-  const cues = useMemo(() => placeCues(state), [state]);
+  const working = run?.phase === 'working' ? run.prompt.id : null;
   const total = totalSeconds(state);
 
-  /* The playhead runs the length of the edit, on a loop. */
+  /* The playhead runs the length of the edit, on a loop. One clock drives the
+     timeline playhead, the monitor scrubber, the timecode and the live caption. */
   const seconds = useMotionValue(0);
-  const playheadX = useMotionValue(0);
-  const timecodeRef = useRef<HTMLSpanElement>(null);
   const [cueId, setCueId] = useState<string | null>(null);
+  const timecodeRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (!live) return;
+    if (!live) {
+      seconds.set(0);
+      return;
+    }
     const controls = animate(seconds, [0, total], {
       duration: total * 0.55,
       ease: 'linear',
@@ -365,161 +377,291 @@ function Editor({
   }, [live, total, seconds]);
 
   useMotionValueEvent(seconds, 'change', (value) => {
-    playheadX.set(value * PX_PER_SECOND);
     if (timecodeRef.current) timecodeRef.current.textContent = timecode(value);
     const cue = cueAt(state, value);
     setCueId((current) => (current === (cue?.id ?? null) ? current : (cue?.id ?? null)));
   });
 
-  const liveCue = cues.find((cue) => cue.id === cueId && cue.visible) ?? null;
-  const shownCue = liveCue ?? (state.captions && !live ? cues.find((cue) => cue.visible) ?? null : null);
-
   return (
-    <div
-      className="absolute left-0 font-sans"
-      style={{ top: WINDOW_Y, width: DESIGN_W, height: WINDOW_H, transformStyle: 'preserve-3d' }}
-    >
-      {/* What the window casts onto the bench. */}
+    <div className="absolute left-0 top-0" style={{ width: APP_W, height: APP_H, transformStyle: 'preserve-3d' }}>
+      {/* What the window casts onto the page. */}
       <div
         aria-hidden
         className="absolute rounded-[40px]"
-        style={{
-          inset: '30px 10px -30px 10px',
-          transform: 'translateZ(-90px)',
-          background: 'rgba(0,0,0,0.5)',
-          filter: 'blur(44px)',
-        }}
+        style={{ inset: '40px 20px -36px 20px', transform: 'translateZ(-80px)', background: 'rgba(0,0,0,0.45)', filter: 'blur(50px)' }}
       />
-      {/* The slab's thickness. */}
       <div
-        aria-hidden
-        className="absolute inset-0 rounded-[16px] bg-[#000]"
-        style={{ transform: 'translateZ(-12px)' }}
-      />
-
-      <div
-        className="absolute inset-0 overflow-hidden rounded-[16px] bg-[#0a0a0b]"
-        style={{ boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.1), inset 0 1px 0 rgba(255,255,255,0.16)' }}
+        className="fp-app absolute inset-0 overflow-hidden rounded-[12px] bg-[var(--a-canvas)] text-left"
+        style={{ boxShadow: 'var(--a-window-shadow)' }}
       >
-        {/* Title bar */}
-        <div className="absolute inset-x-0 top-0 flex h-[36px] items-center border-b border-white/[0.07] bg-[#131316] px-3.5">
-          <span className="flex gap-[7px]">
-            <i className="size-[11px] rounded-full bg-[#ff5f57]" />
-            <i className="size-[11px] rounded-full bg-[#febc2e]" />
-            <i className="size-[11px] rounded-full bg-[#28c840]" />
-          </span>
-          <span className="ml-4 text-[11.5px] text-white/45">launch-update.fp</span>
-          <span className="ml-auto rounded-[6px] bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-white/80">
-            Export
-          </span>
-        </div>
+        <TopBar short={state.short} />
+        <LeftRail />
+        <Monitor state={state} working={working} cueId={cueId} seconds={seconds} total={total} timecodeRef={timecodeRef} />
+        <TimelineDock state={state} working={working} seconds={seconds} hint={run?.phase !== 'done'} />
+        <RightRail run={run} history={history} />
+      </div>
+    </div>
+  );
+}
 
-        {/* Media rail */}
-        <div className="absolute left-0 top-[36px] h-[216px] w-[168px] border-r border-white/[0.07] bg-[#0f0f11] p-3">
-          <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-white/35">Media</p>
-          {[
-            ['interview.mov', '0:24', '#3a5170'],
-            ['screen-rec.mp4', '1:12', '#2d585f'],
-            ['room-tone.wav', '0:30', '#315740'],
-          ].map(([name, length, tint], index) => (
-            <div
-              key={name}
-              className={`mt-2 flex items-center gap-2 rounded-[7px] p-1.5 ${index === 0 ? 'bg-white/[0.07]' : ''}`}
-            >
-              <span className="h-[30px] w-[44px] shrink-0 rounded-[4px]" style={{ background: `linear-gradient(135deg, ${tint}, #16161a)` }} />
-              <span className="min-w-0">
-                <span className="block truncate text-[10.5px] text-white/80">{name}</span>
-                <span className="block font-mono text-[9.5px] text-white/35">{length}</span>
-              </span>
-            </div>
-          ))}
-        </div>
+/* ------------------------------------------------------------------ */
+/* Small parts shared by every panel                                    */
+/* ------------------------------------------------------------------ */
 
-        {/* Monitor well */}
-        <div className="absolute left-[168px] top-[36px] h-[216px] w-[670px] bg-[#060607]" />
+function Icon({ icon: Glyph, size = 16, color, className = '' }: { icon: LucideIcon; size?: number; color?: string; className?: string }) {
+  return <Glyph aria-hidden size={size} strokeWidth={2} className={`shrink-0 ${className}`} style={{ color }} />;
+}
 
-        {/* Agent panel */}
-        <AgentPanel run={run} history={history} />
+/** A 28 px square icon button, like `.icon-btn`. */
+function IconButton({ icon, size = 18, color = 'var(--a-t2)', box = 28 }: { icon: LucideIcon; size?: number; color?: string; box?: number }) {
+  return (
+    <span className="grid shrink-0 place-items-center rounded-[6px]" style={{ width: box, height: box }}>
+      <Icon icon={icon} size={size} color={color} />
+    </span>
+  );
+}
 
-        {/* Timeline */}
-        <div
-          className="absolute left-0 h-[238px] w-[838px] border-t border-white/[0.09] bg-[#0f0f11]"
-          style={{ top: TIMELINE_Y }}
+function Segmented({
+  items,
+  active,
+  height,
+  itemWidth,
+  fontSize,
+  radius = 4,
+}: {
+  items: string[];
+  active: number;
+  height: number;
+  itemWidth?: number;
+  fontSize: number;
+  radius?: number;
+}) {
+  return (
+    <span
+      className="flex items-center border border-[var(--a-line)] bg-[var(--a-surface)] p-[2px]"
+      style={{ height, borderRadius: radius }}
+    >
+      {items.map((item, index) => (
+        <span
+          key={item}
+          className="grid h-full place-items-center px-2"
+          style={{
+            width: itemWidth,
+            fontSize,
+            borderRadius: radius - 1,
+            color: index === active ? 'var(--a-t1)' : 'var(--a-t2)',
+            background: index === active ? 'var(--a-seg-active)' : undefined,
+            boxShadow: index === active ? 'var(--a-seg-shadow)' : undefined,
+          }}
         >
-          <div className="flex h-[30px] items-center gap-3 border-b border-white/[0.06] px-3.5">
-            <span ref={timecodeRef} className="font-mono text-[11.5px] tabular-nums text-white/85">
-              {timecode(0)}
-            </span>
-            <span className="font-mono text-[10.5px] text-white/30">/ {timecode(total)}</span>
-            <span className="ml-auto flex gap-1.5">
-              {['Select', 'Razor', 'Snap'].map((tool, index) => (
-                <span
-                  key={tool}
-                  className={`rounded-[5px] px-2 py-[3px] text-[10px] ${index === 0 ? 'bg-white/[0.1] text-white/85' : 'text-white/40'}`}
-                >
-                  {tool}
-                </span>
-              ))}
-            </span>
-          </div>
+          {item}
+        </span>
+      ))}
+    </span>
+  );
+}
 
-          {/* Ruler */}
-          <div className="absolute left-0 top-[30px] h-[20px] w-full border-b border-white/[0.05]">
-            {Array.from({ length: SOURCE_SECONDS / 2 + 1 }, (_, index) => index * 2).map((second) => (
-              <span
-                key={second}
-                className="absolute top-0 h-full border-l border-white/[0.14] pl-1 font-mono text-[8.5px] leading-[20px] text-white/30"
-                style={{ left: TRACK_X + second * PX_PER_SECOND }}
-              >
-                {second}s
-              </span>
-            ))}
-          </div>
+function SelectBox({ label, width, height = 24, fontSize = 11 }: { label: string; width: number; height?: number; fontSize?: number }) {
+  return (
+    <span
+      className="flex items-center justify-between rounded-[6px] border border-[var(--a-line)] bg-[var(--a-surface)] pl-[9px] pr-[7px]"
+      style={{ width, height }}
+    >
+      <span style={{ fontSize }} className="text-[var(--a-t1)]">
+        {label}
+      </span>
+      <Icon icon={ChevronDown} color="var(--a-t3)" />
+    </span>
+  );
+}
 
-          {/* Track headers */}
-          {[
-            ['CC', 60, 26],
-            ['V1', 94, 58],
-            ['A1', 160, 50],
-          ].map(([label, top, height]) => (
-            <span
-              key={label}
-              className="absolute left-0 grid w-[48px] place-items-center font-mono text-[9.5px] text-white/35"
-              style={{ top: top as number, height: height as number }}
-            >
-              {label}
-            </span>
-          ))}
-          {[60, 94, 160].map((top, index) => (
-            <span
-              key={top}
-              className="absolute right-0 rounded-l-[4px] bg-white/[0.022]"
-              style={{ left: TRACK_X, top, height: [26, 58, 50][index] }}
-            />
-          ))}
-        </div>
+function Divider({ height = 22 }: { height?: number }) {
+  return <span className="mx-[5px] w-px shrink-0 bg-[var(--a-line)]" style={{ height }} />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Top bar                                                              */
+/* ------------------------------------------------------------------ */
+
+function TopBar({ short }: { short: boolean }) {
+  return (
+    <div
+      className="absolute inset-x-0 top-0 flex items-center border-b border-[var(--a-line)] bg-[var(--a-top)]"
+      style={{ height: TOPBAR_H }}
+    >
+      <span className="flex items-center pl-[14px]" style={{ width: 269 }}>
+        <span className="grid size-[30px] place-items-center rounded-[6px]">
+          <img src="/logo.png" alt="" width={23} height={23} className="rounded-[4px]" />
+        </span>
+        <span className="ml-[8px] text-[13px] font-semibold tracking-[-0.01em]">FramePilot</span>
+        <span className="ml-[12px] text-[12.6px] font-medium">Launch update</span>
+        <span className="ml-[12px] size-[6px] rounded-full bg-[var(--a-saved)]" />
+      </span>
+
+      <span className="flex h-full items-center border-l border-[var(--a-line)] pl-[9px]" style={{ width: 750 }}>
+        <Segmented items={['Source', 'Program']} active={1} height={28} fontSize={11.5} />
+        <span className="ml-auto flex items-center gap-[4px] pr-[10px]">
+          <SelectBox label={short ? '9:16' : '16:9'} width={65} />
+          <IconButton icon={Grid3x3} size={16} box={24} />
+          <IconButton icon={Scan} size={16} box={24} />
+          <SelectBox label="Fit" width={58} />
+          <IconButton icon={Maximize2} size={16} box={24} />
+        </span>
+      </span>
+
+      <span className="ml-[11px] flex items-center gap-[3px]">
+        <IconButton icon={MapIcon} />
+        <IconButton icon={Captions} />
+        <IconButton icon={History} />
+        <IconButton icon={Keyboard} />
+        <IconButton icon={Settings} />
+        <span className="ml-[14px] flex h-[28px] items-center rounded-[6px] border border-[var(--a-line)] bg-[var(--a-surface)] px-[12px] text-[11.9px] font-medium">
+          Send feedback
+        </span>
+        <span className="ml-[2px] flex h-[28px] items-center gap-[4px] rounded-[6px] bg-[var(--a-accent)] px-[12px] text-[11.2px] font-medium text-[var(--a-accent-ink)] shadow-[0_1px_1px_rgba(0,0,0,0.08)]">
+          <Icon icon={Download} color="var(--a-accent-ink)" />
+          Export
+        </span>
+        <IconButton icon={Contrast} />
+      </span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Left rail: activity bar + Assets                                     */
+/* ------------------------------------------------------------------ */
+
+function LeftRail() {
+  const tabs: LucideIcon[] = [Folder, Sparkles, ArrowLeftRight, Type, Captions];
+  return (
+    <div
+      className="absolute left-0 flex border-r border-[var(--a-line-soft)] bg-[var(--a-rail)]"
+      style={{ top: TOPBAR_H, width: LEFT_RAIL_W, height: BODY_H }}
+    >
+      <div className="flex w-[40px] shrink-0 flex-col items-center gap-[2px] border-r border-[var(--a-line-soft)] bg-[var(--a-activity)] pt-[4px]">
+        {tabs.map((glyph, index) => (
+          <span
+            key={index}
+            className="grid size-[32px] place-items-center rounded-[6px]"
+            style={
+              index === 0
+                ? { background: 'var(--a-hover)', boxShadow: 'inset 0 0 0 1px var(--a-line-soft)' }
+                : undefined
+            }
+          >
+            <Icon icon={glyph} color={index === 0 ? 'var(--a-t1)' : 'var(--a-t3)'} />
+          </span>
+        ))}
+        <span className="mt-auto mb-[4px] grid size-[32px] place-items-center">
+          <Icon icon={ChevronLeft} color="var(--a-t3)" />
+        </span>
       </div>
 
-      {/* ---- Layers that float above the glass ---- */}
+      <div className="flex-1 px-[12px] pt-[12px]">
+        <p className="text-[14px] font-semibold leading-[17px]">
+          Assets <span className="font-normal text-[var(--a-t3)]">· 2</span>
+        </p>
+        <div className="mt-[8px] flex items-center gap-[4px]">
+          <Segmented items={['S', 'M', 'L']} active={2} height={22} itemWidth={47} fontSize={10} radius={3} />
+          <IconButton icon={FolderPlus} />
+          <span className="grid h-[28px] w-[42px] place-items-center rounded-[4px] border border-[var(--a-line)] bg-[var(--a-surface)]">
+            <Icon icon={CloudUpload} color="var(--a-t1)" />
+          </span>
+        </div>
+        <div className="mt-[8px] flex h-[26px] items-center gap-[8px] rounded-[4px] border border-[var(--a-line)] bg-[var(--a-surface)] px-[8px]">
+          <Icon icon={Search} color="var(--a-t3)" />
+          <span className="text-[12.5px] text-[var(--a-t3)]">Search media &amp; transcript…</span>
+        </div>
+        <div className="mt-[8px]">
+          <Segmented items={['All', 'Vid…', 'Au…', 'Ima…']} active={0} height={22} itemWidth={42} fontSize={10} radius={3} />
+        </div>
+        <div className="mt-[8px]">
+          <SelectBox label="Recent" width={223} height={26} fontSize={11.5} />
+        </div>
 
-      {/* Monitor */}
-      <div
-        className="absolute flex justify-center"
-        style={{ left: 168, top: 54, width: 670, height: 180, transform: 'translateZ(46px)', transformStyle: 'preserve-3d' }}
-      >
+        <BinCard name="interview.mov" length="0:24" className="mt-[8px]">
+          <Footage />
+        </BinCard>
+        <BinCard name="room-tone.wav" length="0:30" className="mt-[6px]">
+          <span className="grid size-full place-items-center bg-[var(--a-frame)]">
+            <Icon icon={AudioLines} size={18} color="rgba(255,255,255,0.45)" />
+          </span>
+        </BinCard>
+      </div>
+    </div>
+  );
+}
+
+function BinCard({ name, length, className = '', children }: { name: string; length: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={className}>
+      <div className="relative h-[124px] overflow-hidden rounded-[6px] border border-[var(--a-line)] bg-[var(--a-frame)]">
+        {children}
+        <span className="absolute left-[6px] top-[6px] size-[6px] rounded-full bg-[var(--a-tool)]" />
+        <span className="absolute bottom-[6px] right-[6px] rounded-[3px] bg-black/70 px-[5px] py-[1px] text-[10.5px] text-white/90">
+          {length}
+        </span>
+      </div>
+      <p className="mt-[6px] text-[11.5px] text-[var(--a-t1)]">{name}</p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Monitor + transport                                                  */
+/* ------------------------------------------------------------------ */
+
+/** The program frame: landscape at first, 9:16 once it becomes a short. */
+const FRAME_WIDE = { width: 776, height: 437 };
+const FRAME_TALL = { width: 304, height: 540 };
+
+function Monitor({
+  state,
+  working,
+  cueId,
+  seconds,
+  total,
+  timecodeRef,
+}: {
+  state: StageState;
+  working: PromptId | null;
+  cueId: string | null;
+  seconds: ReturnType<typeof useMotionValue<number>>;
+  total: number;
+  timecodeRef: React.RefObject<HTMLSpanElement>;
+}) {
+  const cues = useMemo(() => placeCues(state), [state]);
+  const liveCue = cues.find((cue) => cue.id === cueId && cue.visible) ?? null;
+  const shownCue = liveCue ?? (state.captions ? (cues.find((cue) => cue.visible) ?? null) : null);
+  const frame = state.short ? FRAME_TALL : FRAME_WIDE;
+  const scrubX = useMotionValue(0);
+  useMotionValueEvent(seconds, 'change', (value) => scrubX.set(total ? (value / total) * 772 : 0));
+
+  return (
+    <div
+      className="absolute bg-[var(--a-canvas)]"
+      style={{ left: LEFT_RAIL_W + 2, top: TOPBAR_H, width: MAIN_W - LEFT_RAIL_W - 2, height: BODY_H }}
+    >
+      <div className="absolute inset-x-0 top-0 grid place-items-center rounded-[8px] bg-[var(--a-work)]" style={{ height: 548 }}>
         <motion.div
-          className="relative h-full overflow-hidden rounded-[8px] bg-black"
-          animate={{ width: state.short ? 101 : 320 }}
+          className="relative overflow-hidden rounded-[7px] bg-[var(--a-frame)]"
+          style={{ boxShadow: '0 0 0 1px var(--a-line)' }}
+          initial={false}
+          animate={frame}
           transition={SPRING}
-          style={{ boxShadow: '0 0 0 1px rgba(255,255,255,0.14), 0 26px 40px -10px rgba(0,0,0,0.85)' }}
         >
           <Footage />
           <AnimatePresence>
             {shownCue && (
               <motion.span
                 key={shownCue.id}
-                className="absolute inset-x-0 bottom-[13px] text-center font-display font-bold tracking-[-0.02em] text-white"
-                style={{ fontSize: state.short ? 12 : 17, textShadow: '0 1px 0 #000, 0 2px 10px rgba(0,0,0,0.8)' }}
+                className="absolute inset-x-0 text-center font-bold tracking-[-0.01em] text-white"
+                style={{
+                  bottom: state.short ? 120 : 34,
+                  fontSize: state.short ? 24 : 30,
+                  textShadow: '0 1px 0 #000, 0 2px 12px rgba(0,0,0,0.85)',
+                }}
                 initial={{ opacity: 0, y: 6, scale: 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, transition: { duration: 0.08 } }}
@@ -532,7 +674,8 @@ function Editor({
           {working === 'short' && (
             <motion.span
               aria-hidden
-              className="absolute inset-y-0 left-1/2 w-[101px] -translate-x-1/2 border-x-2 border-dashed border-[#ff7d2b]"
+              className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-x-2 border-[var(--a-tool)]"
+              style={{ width: (FRAME_WIDE.height * 9) / 16 }}
               initial={{ opacity: 0 }}
               animate={{ opacity: [0, 1, 0.5, 1] }}
               transition={{ duration: 0.9 }}
@@ -541,139 +684,367 @@ function Editor({
         </motion.div>
       </div>
 
-      {/* Clips */}
+      {/* Transport */}
       <div
-        className="absolute"
-        style={{ left: TRACK_X, top: TIMELINE_Y, width: 782, height: 238, transformStyle: 'preserve-3d' }}
+        className="absolute inset-x-0 border-t border-[var(--a-line-soft)] bg-[var(--a-surface)]"
+        style={{ top: 548, height: 46 }}
       >
-        {/* Captions */}
-        <div className="absolute inset-x-0" style={{ top: 60, height: 26, transform: 'translateZ(30px)' }}>
-          {cues.map((cue, index) => (
-            <motion.span
-              key={cue.id}
-              className="absolute inset-y-[2px] overflow-hidden rounded-[4px] border border-[#b08f60]/70 bg-[#5d4d38] px-1.5 text-[9.5px] leading-[20px] text-white/90"
-              initial={false}
-              animate={{
-                left: cue.at * PX_PER_SECOND,
-                width: cue.length * PX_PER_SECOND - 2,
-                opacity: cue.visible ? 1 : 0,
-                scale: cue.visible ? 1 : 0.6,
-                y: cue.visible ? 0 : -8,
-              }}
-              transition={{ ...SPRING, opacity: { duration: 0.2, delay: cue.visible ? index * 0.05 : 0 }, scale: { ...SPRING, delay: cue.visible ? index * 0.05 : 0 } }}
-              style={{ boxShadow: '0 6px 10px -4px rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}
-            >
-              {cue.text}
-            </motion.span>
+        <div className="absolute left-[8px] right-[8px] top-[9px] h-[3px] rounded-full bg-[var(--a-line)]">
+          <motion.span
+            className="absolute -top-[3px] size-[9px] -translate-x-1/2 rounded-full bg-[#ef6427]"
+            style={{ x: scrubX }}
+          />
+        </div>
+        <span className="absolute left-[8px] top-[22px] flex gap-[8px] font-[family-name:var(--a-mono)] text-[12px] tabular-nums">
+          <span ref={timecodeRef} className="text-[var(--a-time)]">
+            {timecode(0)}
+          </span>
+          <span className="text-[var(--a-t3)]">/</span>
+          <span className="text-[var(--a-t3)]">{timecode(total)}</span>
+        </span>
+        <span className="absolute left-[295px] top-[20px] flex gap-[5px]">
+          {[SkipBack, ChevronFirst, ChevronLeft, Play, ChevronRight, ChevronLast, SkipForward].map((glyph, index) => (
+            <IconButton key={index} icon={glyph} size={glyph === Play ? 18 : 16} box={24} />
           ))}
-          {working === 'captions' && <Sweep />}
+        </span>
+        <span className="absolute right-[10px] top-[20px] flex items-center gap-[4px]">
+          <IconButton icon={Repeat} size={16} box={24} />
+          <IconButton icon={Volume2} size={16} box={24} />
+          <span className="relative ml-[4px] h-[4px] w-[56px] rounded-full bg-[var(--a-accent)]">
+            <span className="absolute -right-[2px] -top-[4px] size-[12px] rounded-full bg-[var(--a-accent)]" />
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Timeline                                                             */
+/* ------------------------------------------------------------------ */
+
+const TRACKS = [
+  { id: 'V1', glyph: Film, lane: 'var(--a-lane)' },
+  { id: 'A1', glyph: AudioLines, lane: 'var(--a-lane-alt)' },
+  { id: 'C1', glyph: Captions, lane: 'var(--a-lane)' },
+] as const;
+
+/** `7` → `0:07`, as the app's ruler writes it. */
+function rulerLabel(second: number): string {
+  return `${Math.floor(second / 60)}:${String(second % 60).padStart(2, '0')}`;
+}
+
+function clipTime(seconds: number): string {
+  return rulerLabel(Math.round(seconds));
+}
+
+function TimelineDock({
+  state,
+  working,
+  seconds,
+  hint,
+}: {
+  state: StageState;
+  working: PromptId | null;
+  seconds: ReturnType<typeof useMotionValue<number>>;
+  hint: boolean;
+}) {
+  const pieces = useMemo(() => placePieces(state), [state]);
+  const cues = useMemo(() => placeCues(state), [state]);
+  const playheadX = useMotionValue(0);
+  useMotionValueEvent(seconds, 'change', (value) => playheadX.set(value * PX_PER_SECOND));
+  const cutLook = state.cut || state.short;
+
+  return (
+    <div
+      className="absolute left-0 border-t border-[var(--a-line)] bg-[var(--a-dock)]"
+      style={{ top: DOCK_Y, width: MAIN_W, height: APP_H - DOCK_Y }}
+    >
+      {/* Toolbar */}
+      <div
+        className="flex items-center border-b border-[var(--a-line-tl)] bg-[var(--a-toolbar)] pl-[12px] pr-[12px]"
+        style={{ height: TOOLBAR_H }}
+      >
+        <IconButton icon={MousePointer2} size={15} color="var(--a-tool)" />
+        <IconButton icon={Scissors} size={15} color="var(--a-tl-icon)" />
+        <Divider />
+        {[Scissors, Diamond, Trash2, ListX, Copy].map((glyph, index) => (
+          <IconButton key={index} icon={glyph} size={15} color="var(--a-tl-icon-dim)" />
+        ))}
+        <Divider />
+        <IconButton icon={Bookmark} size={15} color="var(--a-tl-icon)" />
+        <Divider />
+        <span className="flex h-[28px] items-center rounded-[6px] border border-[var(--a-line)] p-[2px] text-[10.4px]">
+          <span className="grid h-full place-items-center rounded-[4px] bg-[var(--a-hover)] px-[8px] text-[var(--a-t1)]">Overwrite</span>
+          <span className="grid h-full place-items-center px-[8px] text-[var(--a-tl-text)]">Insert</span>
+        </span>
+        <IconButton icon={Repeat} size={15} color="var(--a-tl-icon)" />
+
+        <span className="ml-auto flex items-center">
+          <Divider />
+          <IconButton icon={Undo2} size={15} color="var(--a-tl-icon-dim)" />
+          <IconButton icon={Redo2} size={15} color="var(--a-tl-icon-dim)" />
+          <Divider />
+          <IconButton icon={Magnet} size={15} color="var(--a-tool)" />
+          <IconButton icon={Maximize2} size={15} color="var(--a-tl-icon)" />
+          <IconButton icon={ZoomOut} size={15} color="var(--a-tl-icon)" />
+          <span className="relative mx-[6px] h-[3px] w-[120px] rounded-full bg-[var(--a-line)]">
+            <span className="absolute -top-[5px] left-[16px] size-[13px] rounded-full border border-[var(--a-line)] bg-[var(--a-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.25)]" />
+          </span>
+          <IconButton icon={ZoomIn} size={15} color="var(--a-tl-icon)" />
+        </span>
+      </div>
+
+      {/* Track heads */}
+      <div className="absolute left-0 border-r border-[var(--a-line-tl)] bg-[var(--a-heads)]" style={{ top: TOOLBAR_H, width: HEADS_W, height: RULER_H + TRACK_H * 3 }}>
+        <div className="flex items-center border-b border-[var(--a-line-tl)] pl-[12px] text-[11px] text-[var(--a-tl-text)]" style={{ height: RULER_H }}>
+          <Icon icon={Plus} color="var(--a-tl-text)" />
+          <span className="ml-[6px]">Add track</span>
+          <Icon icon={ChevronDown} color="var(--a-t3)" className="ml-[4px]" />
+        </div>
+        {TRACKS.map((track) => (
+          <div
+            key={track.id}
+            className="flex items-center border-b border-[var(--a-line-tl)] pl-[6px]"
+            style={{ height: TRACK_H }}
+          >
+            <span className="grid size-[24px] place-items-center">
+              <Icon icon={ChevronDown} size={12} color="var(--a-tl-icon-dim)" />
+            </span>
+            <span className="ml-[3px] grid size-[18px] place-items-center">
+              <Icon icon={track.glyph} size={15} color="var(--a-tl-icon)" />
+            </span>
+            <span className="ml-[2px] w-[18px] text-[11px] font-medium tabular-nums text-[var(--a-tl-text)]">{track.id}</span>
+            <span className="ml-auto flex pr-[6px]">
+              {[Eye, Volume2, LockOpen, Headphones, Ellipsis].map((glyph, index) => (
+                <span key={index} className="grid size-[24px] place-items-center">
+                  <Icon icon={glyph} size={15} color="var(--a-tl-icon-dim)" />
+                </span>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Ruler + lanes */}
+      <div className="absolute overflow-hidden" style={{ left: LANE_X, top: TOOLBAR_H, right: 0, height: RULER_H + TRACK_H * 3 }}>
+        <div className="relative border-b border-[var(--a-line-tl)]" style={{ height: RULER_H }}>
+          {Array.from({ length: SOURCE_SECONDS / 2 + 2 }, (_, index) => index * 2).map((second) => (
+            <span key={second} className="absolute top-0 h-full" style={{ left: second * PX_PER_SECOND }}>
+              <span className="absolute bottom-0 left-0 h-[10px] w-px bg-[var(--a-tl-text)] opacity-60" />
+              <span className="absolute left-[4px] top-[4px] text-[10.5px] tabular-nums text-[var(--a-tl-text)]">
+                {rulerLabel(second)}
+              </span>
+              {[1, 2, 3, 4].map((minor) => (
+                <span
+                  key={minor}
+                  className="absolute bottom-0 h-[5px] w-px bg-[var(--a-tl-text)] opacity-40"
+                  style={{ left: (minor * 2 * PX_PER_SECOND) / 5 }}
+                />
+              ))}
+            </span>
+          ))}
         </div>
 
-        {/* Picture and its sound move as one, the way linked clips do. */}
+        {TRACKS.map((track) => (
+          <div
+            key={track.id}
+            className="border-b border-[var(--a-line-tl)]"
+            style={{
+              height: TRACK_H,
+              background: `repeating-linear-gradient(to right, var(--a-lane-grid) 0 1px, transparent 1px ${PX_PER_SECOND * 2}px), ${track.lane}`,
+            }}
+          />
+        ))}
+
+        {/* Clips: picture and its sound move as one, the way linked clips do. */}
         {pieces.map((piece, index) => {
           const fullWidth = (piece.end - piece.start) * PX_PER_SECOND;
           const flagged =
             (working === 'cut' && !piece.speech) || (working === 'short' && !piece.inShort && piece.visible);
           const isFirst = index === 0;
           const isLast = index === pieces.length - 1;
-          const cutLook = state.cut || state.short;
-          const radius = cutLook
-            ? '5px'
-            : `${isFirst ? 5 : 0}px ${isLast ? 5 : 0}px ${isLast ? 5 : 0}px ${isFirst ? 5 : 0}px`;
+          const showName = cutLook || isFirst;
+          const showTime = cutLook || isLast;
+          const radius = cutLook ? '5px' : `${isFirst ? 5 : 0}px ${isLast ? 5 : 0}px ${isLast ? 5 : 0}px ${isFirst ? 5 : 0}px`;
+          const seam = cutLook || isFirst;
 
           return (
             <motion.div
               key={piece.id}
               className="absolute"
-              style={{ top: 94, height: 116, transform: 'translateZ(18px)' }}
+              style={{ top: RULER_H + 1, height: TRACK_H * 2 - 4 }}
               initial={false}
               animate={{
                 left: piece.at * PX_PER_SECOND,
-                width: Math.max(0, piece.length * PX_PER_SECOND - (cutLook && piece.visible ? 2 : 0)),
+                width: Math.max(0, piece.length * PX_PER_SECOND - (cutLook && piece.visible ? 1 : 0)),
                 opacity: piece.visible ? 1 : 0,
               }}
               transition={{ ...SPRING, opacity: { duration: 0.22 } }}
             >
-              {/* V1 */}
-              <div
-                className="absolute inset-x-0 top-0 h-[58px] overflow-hidden bg-[#2c3f55]"
-                style={{
-                  borderRadius: radius,
-                  boxShadow: 'inset 0 0 0 1px #47617f, 0 10px 14px -6px rgba(0,0,0,0.7)',
-                }}
+              <ClipBody
+                top={0}
+                fill="var(--a-video)"
+                edge="var(--a-video-edge)"
+                bar="var(--a-video-bar)"
+                radius={radius}
+                seam={seam}
+                flagged={flagged}
+                name={showName ? 'interview.mov' : ''}
+                time={showTime ? clipTime(cutLook ? piece.length : SOURCE_SECONDS) : ''}
               >
-                <div className="h-full" style={{ width: fullWidth }}>
-                  <div className="h-[15px] truncate bg-[#3a5170] px-1.5 text-[9px] leading-[15px] text-white/90">
-                    {piece.speech ? 'interview.mov' : ''}
-                  </div>
-                  <div
-                    className="h-[43px] opacity-80"
-                    style={{
-                      background:
-                        'repeating-linear-gradient(90deg, rgba(10,14,20,0.55) 0 2px, transparent 2px 47px), radial-gradient(circle at 24px 22px, #ecba92 0 6px, transparent 7px), radial-gradient(ellipse at 24px 48px, #e5670a 0 15px, transparent 16px), linear-gradient(180deg, #3b4856, #1c232c)',
-                      backgroundSize: 'auto, 47px 43px, 47px 43px, auto',
-                    }}
-                  />
-                </div>
-                {flagged && <Flag />}
-              </div>
-
-              {/* A1 */}
-              <div
-                className="absolute inset-x-0 top-[66px] h-[50px] overflow-hidden bg-[#26432f]"
-                style={{
-                  borderRadius: radius,
-                  boxShadow: 'inset 0 0 0 1px #3f6650, 0 10px 14px -6px rgba(0,0,0,0.7)',
-                }}
+                <Filmstrip width={fullWidth} />
+              </ClipBody>
+              <ClipBody
+                top={TRACK_H}
+                fill="var(--a-audio)"
+                edge="var(--a-audio-edge)"
+                bar="var(--a-audio-bar)"
+                radius={radius}
+                seam={seam}
+                flagged={flagged}
+                name={showName ? 'interview.mov' : ''}
+                time={showTime ? clipTime(cutLook ? piece.length : SOURCE_SECONDS) : ''}
               >
                 <Wave seed={index + 1} width={fullWidth} speech={piece.speech} />
-                {flagged && <Flag />}
-              </div>
+              </ClipBody>
             </motion.div>
           );
         })}
 
+        {/* Captions */}
+        {cues.map((cue, index) => (
+          <motion.div
+            key={cue.id}
+            className="absolute overflow-hidden rounded-[5px] border"
+            style={{
+              top: RULER_H + TRACK_H * 2 + 1,
+              height: TRACK_H - 5,
+              background: 'var(--a-caption)',
+              borderColor: 'var(--a-caption-edge)',
+            }}
+            initial={false}
+            animate={{
+              left: cue.at * PX_PER_SECOND,
+              width: cue.length * PX_PER_SECOND - 2,
+              opacity: cue.visible ? 1 : 0,
+              y: cue.visible ? 0 : -6,
+            }}
+            transition={{ ...SPRING, opacity: { duration: 0.2, delay: cue.visible ? index * 0.05 : 0 } }}
+          >
+            <div className="h-[16px] truncate bg-[var(--a-caption-bar)] px-[6px] text-[10px] font-medium leading-[16px] text-[var(--a-clip-ink)]">
+              {cue.text}
+            </div>
+          </motion.div>
+        ))}
+        {working === 'captions' && <Sweep />}
+
         {/* Playhead */}
-        <motion.div
-          aria-hidden
-          className="absolute top-[34px] w-px bg-[#ff7d2b]"
-          style={{ x: playheadX, height: 186, transform: 'translateZ(44px)', boxShadow: '0 0 10px rgba(255,125,43,0.7)' }}
-        >
-          <span className="absolute -left-[5.5px] -top-px h-[12px] w-[12px] rounded-[3px_3px_6px_6px] bg-[#ff7d2b]" />
+        <motion.div aria-hidden className="absolute top-0 w-px bg-[var(--a-playhead)]" style={{ x: playheadX, height: RULER_H + TRACK_H * 3 }}>
+          <svg viewBox="0 0 12 14" className="absolute -left-[5.5px] top-[4px] h-[14px] w-[12px]" style={{ color: 'var(--a-playhead)' }}>
+            <path d="M1 1h10v8l-5 4-5-4z" fill="currentColor" />
+          </svg>
         </motion.div>
       </div>
+
+      {/* The app's drop hint; the margin note takes its place once a run lands. */}
+      <span
+        className="absolute inset-x-0 text-center text-[11px] text-[var(--a-tl-text)] transition-opacity duration-200"
+        style={{ top: TOOLBAR_H + RULER_H + TRACK_H * 3 + 24, opacity: hint ? 1 : 0 }}
+      >
+        Drop media here to place it
+      </span>
     </div>
   );
 }
 
-/** Orange hatching over whatever the agent is about to remove. */
-function Flag() {
+function ClipBody({
+  top,
+  fill,
+  edge,
+  bar,
+  radius,
+  seam,
+  flagged,
+  name,
+  time,
+  children,
+}: {
+  top: number;
+  fill: string;
+  edge: string;
+  bar: string;
+  radius: string;
+  seam: boolean;
+  flagged: boolean;
+  name: string;
+  time: string;
+  children: ReactNode;
+}) {
   return (
-    <motion.span
-      aria-hidden
-      className="absolute inset-0"
+    <div
+      className="absolute inset-x-0 overflow-hidden"
       style={{
-        background:
-          'repeating-linear-gradient(-45deg, rgba(255,125,43,0.85) 0 5px, rgba(255,125,43,0.3) 5px 10px)',
-        boxShadow: 'inset 0 0 0 1.5px #ff7d2b',
-        borderRadius: 'inherit',
+        top,
+        height: TRACK_H - 5,
+        background: fill,
+        borderRadius: radius,
+        border: `1px solid ${edge}`,
+        borderLeftWidth: seam ? 1 : 0,
       }}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: [0, 1, 0.7, 1] }}
-      transition={{ duration: 0.7 }}
+    >
+      <div className="absolute inset-x-0 top-[16px] bottom-0 overflow-hidden">{children}</div>
+      <div className="absolute inset-x-0 top-0 flex h-[16px] items-center gap-[4px] pl-[6px] pr-[3px]" style={{ background: bar }}>
+        <span className="truncate text-[10px] font-medium leading-[16px] text-[var(--a-clip-ink)]">{name}</span>
+        {time && (
+          <span className="ml-auto flex shrink-0 items-center gap-[4px] font-[family-name:var(--a-mono)] text-[9.5px] text-[var(--a-clip-ink-dim)]">
+            {time}
+            <Icon icon={Ellipsis} size={13} color="var(--a-clip-ink-dim)" />
+          </span>
+        )}
+      </div>
+      {flagged && (
+        <motion.span
+          aria-hidden
+          className="absolute inset-0"
+          style={{ borderRadius: 'inherit', boxShadow: 'inset 0 0 0 1.5px var(--a-select)', background: 'rgba(239,100,39,0.28)' }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: [0, 1, 0.6, 1] }}
+          transition={{ duration: 0.7 }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Thumbnails of the shot, the way the app's filmstrip tiles a clip. */
+function Filmstrip({ width }: { width: number }) {
+  return (
+    <div
+      className="h-full"
+      style={{
+        width,
+        background:
+          'repeating-linear-gradient(90deg, rgba(0,0,0,0.35) 0 1px, transparent 1px 36px), radial-gradient(circle at 18px 10px, #d9a77f 0 4px, transparent 4.5px), radial-gradient(ellipse at 18px 24px, #e5670a 0 9px, transparent 9.5px), radial-gradient(circle at 6px 6px, rgba(255,184,110,0.55) 0 3px, transparent 6px), linear-gradient(180deg, #34404c, #151a20)',
+        backgroundSize: 'auto, 36px 21px, 36px 21px, 36px 21px, auto',
+      }}
     />
   );
 }
 
-/** A light passing over the track while the agent listens to it. */
+/** A light passing over the caption track while the agent transcribes. */
 function Sweep() {
   return (
     <motion.span
       aria-hidden
-      className="absolute inset-y-0 w-[120px]"
-      style={{ background: 'linear-gradient(90deg, transparent, rgba(255,125,43,0.5), transparent)' }}
-      initial={{ left: -120 }}
-      animate={{ left: 760 }}
+      className="absolute w-[140px]"
+      style={{
+        top: RULER_H + TRACK_H * 2,
+        height: TRACK_H,
+        background: 'linear-gradient(90deg, transparent, rgba(239,100,39,0.45), transparent)',
+      }}
+      initial={{ left: -140 }}
+      animate={{ left: SOURCE_SECONDS * PX_PER_SECOND }}
       transition={{ duration: 1.1, ease: 'easeInOut' }}
     />
   );
@@ -681,20 +1052,13 @@ function Sweep() {
 
 function Wave({ seed, width, speech }: { seed: number; width: number; speech: boolean }) {
   const bars = useMemo(() => waveform(seed, Math.max(1, Math.floor(width / WAVE_STEP)), speech), [seed, width, speech]);
+  const height = TRACK_H - 5 - 16 - 2;
   return (
-    <svg width={width} height="50" viewBox={`0 0 ${width} 50`} aria-hidden className="block">
-      {bars.map((height, index) => {
-        const tall = height * 38;
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden className="block">
+      {bars.map((value, index) => {
+        const tall = Math.max(1, value * (height - 3));
         return (
-          <rect
-            key={index}
-            x={index * WAVE_STEP + 1}
-            y={25 - tall / 2}
-            width="2"
-            height={tall}
-            rx="1"
-            fill="rgba(150,209,173,0.7)"
-          />
+          <rect key={index} x={index * WAVE_STEP + 0.5} y={(height - tall) / 2} width="1.6" height={tall} rx="0.8" fill="var(--a-wave)" />
         );
       })}
     </svg>
@@ -702,96 +1066,288 @@ function Wave({ seed, width, speech }: { seed: number; width: number; speech: bo
 }
 
 /* ------------------------------------------------------------------ */
-/* Agent panel                                                          */
+/* Right rail: the agent                                                */
 /* ------------------------------------------------------------------ */
 
-function AgentPanel({ run, history }: { run: Run | null; history: PromptId[] }) {
-  const past = history.filter((id) => !(run && run.phase === 'done' && run.prompt.id === id));
-  const showRun = run && (run.phase !== 'typing' || run.typed === run.prompt.text.length);
+const EMPTY_PROMPTS = [
+  'Remove the silent gaps',
+  'Add captions from the transcript',
+  'Punch in on the intro',
+  'Find the strongest moment for a hook',
+];
+
+function RightRail({ run, history }: { run: Run | null; history: PromptId[] }) {
+  const active = run && run.phase !== 'typing' ? run : null;
+  const past = history
+    .filter((id) => !(active && active.phase === 'done' && active.prompt.id === id))
+    .map((id) => PROMPTS.find((prompt) => prompt.id === id))
+    .filter((prompt): prompt is StagePrompt => Boolean(prompt));
+  const empty = !active && past.length === 0;
+  const typing = run?.phase === 'typing' ? run.prompt.text.slice(0, run.typed) : '';
+  const busy = run?.phase === 'working';
 
   return (
-    <div className="absolute left-[838px] top-[36px] flex h-[454px] w-[282px] flex-col border-l border-white/[0.09] bg-[#131316]">
-      <div className="flex h-[38px] shrink-0 items-center gap-2 border-b border-white/[0.07] px-3.5">
-        <span className="size-[7px] rounded-full bg-[#ff7d2b]" />
-        <span className="text-[12px] font-medium text-white/85">Agent</span>
-        <span className="ml-auto font-mono text-[9.5px] text-white/30">edits this timeline</span>
+    <div
+      className="absolute flex flex-col border-l border-[var(--a-line-soft)] bg-[var(--a-rail)]"
+      style={{ left: RIGHT_RAIL_X, top: TOPBAR_H, width: APP_W - RIGHT_RAIL_X, height: APP_H - TOPBAR_H }}
+    >
+      {/* Tabs */}
+      <div className="flex h-[49px] shrink-0 items-stretch border-b border-[var(--a-line)] pl-[11px]">
+        <span className="flex w-[156px] items-center justify-center gap-[6px] border-b-2 border-[var(--a-ai-tab)] text-[12px] font-medium text-[var(--a-ai-tab)]">
+          <Icon icon={WandSparkles} color="var(--a-ai-tab)" />
+          AI
+        </span>
+        <span className="flex w-[156px] items-center justify-center gap-[6px] text-[12px] font-medium text-[var(--a-t3)]">
+          <Icon icon={SlidersHorizontal} color="var(--a-t3)" />
+          Inspector
+        </span>
+        <span className="ml-auto grid w-[28px] place-items-center">
+          <Icon icon={ChevronRight} color="var(--a-t2)" />
+        </span>
       </div>
 
-      <div className="flex flex-1 flex-col gap-2.5 overflow-hidden p-3.5">
-        {past.map((id) => {
-          const prompt = PROMPTS.find((candidate) => candidate.id === id);
-          if (!prompt) return null;
-          return (
-            <div key={id} className="flex items-center gap-2 text-[11px] text-white/40">
-              <Check dim />
-              <span className="truncate">{prompt.text}</span>
-              <span className="ml-auto font-mono text-[9.5px]">{prompt.ops.length} ops</span>
+      <div className="flex min-h-0 flex-1 flex-col bg-[var(--a-ai)]">
+        {/* Agent header */}
+        <div className="flex h-[39px] shrink-0 items-center border-b border-[var(--a-line-soft)] px-[10px]">
+          <span className="flex h-[30px] items-center gap-[6px] rounded-[8px] bg-[var(--a-surface)] pl-[8px] pr-[6px] shadow-[0_0_0_1px_var(--a-line-soft)]">
+            <Icon icon={Sparkles} color="var(--a-t2)" />
+            <span className="text-[12.5px] font-semibold">Agent</span>
+            <Icon icon={ChevronDown} color="var(--a-t3)" />
+          </span>
+          <span className="ml-[12px] text-[12px] text-[var(--a-t2)]">Plan first</span>
+          <span className="relative ml-[6px] h-[18px] w-[32px] rounded-full bg-[var(--a-accent)]">
+            <span className="absolute right-[2px] top-[2px] size-[14px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.3)]" />
+          </span>
+          <span className="ml-auto grid size-[28px] place-items-center">
+            <ContextRing busy={busy} />
+          </span>
+          <span className="grid w-[24px] place-items-center">
+            <Icon icon={Ellipsis} color="var(--a-t3)" />
+          </span>
+        </div>
+
+        {/* Plan dock, while a run works */}
+        <AnimatePresence>
+          {active && active.phase === 'working' && <PlanDock run={active} />}
+        </AnimatePresence>
+
+        {/* The thread, anchored to the composer the way chat is */}
+        <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-[10px] pb-[6px]">
+          {empty ? (
+            <EmptyState />
+          ) : (
+            <div className="flex flex-col gap-[10px]">
+              {past.map((prompt) => (
+                <div key={prompt.id} className="flex flex-col gap-[8px] opacity-80">
+                  <UserBubble text={prompt.text} />
+                  <p className="px-[2px] text-[13px] leading-[1.6]">
+                    <strong className="font-semibold">Applied {plural(prompt.ops.length, 'edit')}</strong>. {prompt.ops[0]}
+                    {prompt.ops.length > 1 ? `, and ${prompt.ops.length - 1} more.` : '.'}
+                  </p>
+                </div>
+              ))}
+              {active && <ActiveRun run={active} />}
             </div>
-          );
-        })}
+          )}
+        </div>
 
-        {showRun && run && (
-          <motion.div
-            key={run.prompt.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-            className="rounded-[10px] border border-white/[0.09] bg-[#1c1c20] p-3"
-          >
-            <p className="text-[12.5px] font-medium text-white/90">{run.prompt.text}</p>
-            <ul className="mt-2.5 space-y-1.5">
-              {run.prompt.ops.map((op, index) => {
-                const reached = run.phase === 'done' || index < run.ops;
-                const active = run.phase === 'working' && index === run.ops;
-                if (!reached && !active) return null;
-                return (
-                  <motion.li
-                    key={op}
-                    initial={{ opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="flex items-center gap-2 font-mono text-[10px] text-white/60"
-                  >
-                    {reached ? <Check /> : <Spinner />}
-                    <span className="truncate">{op}</span>
-                  </motion.li>
-                );
-              })}
-            </ul>
-            {run.phase === 'done' && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.15 }}
-                className="mt-3 flex items-center justify-between border-t border-white/[0.07] pt-2.5"
+        {/* Composer */}
+        <div className="mx-[10px] mb-[10px] shrink-0 rounded-[14px] border border-[var(--a-line-soft)] bg-[var(--a-surface)] p-[6px] shadow-[0_0_0_1px_var(--a-line-soft),0_8px_24px_-12px_rgba(0,0,0,0.12)]">
+          <div className="flex flex-wrap gap-[5px] px-[1px] pb-[5px]">
+            {['Current Timeline', 'Project: Launch update', 'Transcript', 'Open Assets (2)', 'Playhead 0:00'].map((chip) => (
+              <span
+                key={chip}
+                className="h-[25px] rounded-[7px] bg-[var(--a-seg-active)] px-[7px] font-[family-name:var(--a-mono)] text-[10.5px] leading-[25px] text-[var(--a-t2)] shadow-[0_0_0_1px_var(--a-line-soft)]"
               >
-                <span className="text-[10.5px] text-[#5cc98a]">Applied</span>
-                <span className="rounded-[6px] border border-white/15 px-2 py-[3px] text-[10.5px] text-white/75">
-                  Undo run
-                </span>
-              </motion.div>
-            )}
-          </motion.div>
-        )}
-
-        {!run && past.length === 0 && (
-          <p className="pt-1 text-[11.5px] text-white/25">No edits yet.</p>
-        )}
+                {chip}
+              </span>
+            ))}
+          </div>
+          <div
+            className="flex h-[47px] items-center gap-[4px] rounded-[9px] border bg-[var(--a-surface)] px-[8px] transition-[border-color,box-shadow] duration-200"
+            style={{
+              borderColor: typing ? '#ef6427' : 'var(--a-line)',
+              boxShadow: typing ? '0 0 0 3px rgba(239,100,39,0.18)' : '0 1px 2px rgba(17,17,15,0.035)',
+            }}
+          >
+            <span className="grid size-[28px] place-items-center">
+              <Icon icon={Paperclip} color="var(--a-t3)" />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[13px]">
+              {typing ? (
+                <>
+                  <span className="text-[var(--a-t1)]">{typing}</span>
+                  <span className="caret ml-px inline-block h-[15px] w-[1.5px] translate-y-[3px] bg-[var(--a-t1)]" />
+                </>
+              ) : (
+                <span className="text-[var(--a-t3)]">Message FramePilot…</span>
+              )}
+            </span>
+            <span
+              className="grid size-[28px] place-items-center rounded-[8px] transition-colors duration-200"
+              style={{ background: typing ? 'var(--a-accent)' : 'var(--a-line)' }}
+            >
+              <Icon icon={Send} color={typing ? 'var(--a-accent-ink)' : 'var(--a-t3)'} />
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-function Check({ dim = false }: { dim?: boolean }) {
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function EmptyState() {
   return (
-    <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden className="shrink-0">
-      <path
-        d="M2.2 6.4 4.8 9 9.8 3.4"
+    <div className="mb-[150px] flex flex-col items-center px-[20px] text-center">
+      <span className="grid size-[40px] place-items-center rounded-[8px] bg-[var(--a-badge)]">
+        <Icon icon={Sparkles} size={18} color="var(--a-badge-ink)" />
+      </span>
+      <p className="mt-[11px] text-[11.5px] font-semibold text-[var(--a-t3)]">Edit your video with AI</p>
+      <p className="mt-[7px] max-w-[250px] text-[11.5px] leading-[1.55] text-[var(--a-t3)]">
+        Describe a change. FramePilot makes it on your timeline, and one undo takes it back.
+      </p>
+      <div className="mt-[18px] flex w-[288px] flex-col gap-[7px]">
+        {EMPTY_PROMPTS.map((prompt) => (
+          <span
+            key={prompt}
+            className="flex h-[38px] items-center rounded-[6px] border border-[var(--a-line)] bg-[var(--a-ai)] px-[11px] text-[13px] text-[var(--a-t2)]"
+          >
+            {prompt}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function UserBubble({ text }: { text: string }) {
+  const sentence = text.charAt(0).toUpperCase() + text.slice(1);
+  return (
+    <div className="rounded-[8px] border border-[var(--a-line-soft)] bg-[var(--a-surface)] px-[12px] py-[8px] text-[13px] leading-[1.5]">
+      {sentence}
+    </div>
+  );
+}
+
+function ContextRing({ busy }: { busy: boolean }) {
+  return (
+    <motion.svg
+      viewBox="0 0 20 20"
+      className="size-[20px]"
+      animate={busy ? { rotate: 360 } : { rotate: 0 }}
+      transition={busy ? { duration: 0.9, ease: 'linear', repeat: Infinity } : { duration: 0 }}
+    >
+      <circle cx="10" cy="10" r="8" fill="none" stroke="var(--a-line)" strokeWidth="2" />
+      <circle
+        cx="10"
+        cy="10"
+        r="8"
         fill="none"
-        stroke={dim ? 'rgba(255,255,255,0.35)' : '#5cc98a'}
-        strokeWidth="1.7"
+        stroke={busy ? 'var(--a-tool)' : 'var(--a-t3)'}
+        strokeWidth="2"
+        strokeDasharray={busy ? '14 50' : '6 50'}
         strokeLinecap="round"
-        strokeLinejoin="round"
+        transform="rotate(-90 10 10)"
       />
-    </svg>
+    </motion.svg>
+  );
+}
+
+function PlanDock({ run }: { run: Run }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -6, transition: { duration: 0.15 } }}
+      transition={{ duration: 0.22 }}
+      className="mx-[10px] mt-[8px] shrink-0 rounded-[14px] bg-[var(--a-surface)] px-[12px] pb-[8px] pt-[8px] shadow-[0_0_0_1px_var(--a-line-soft),0_8px_20px_-12px_rgba(0,0,0,0.3)]"
+    >
+      <div className="flex h-[24px] items-center">
+        <span className="text-[12.5px] font-semibold">Plan</span>
+        <span className="ml-auto mr-[8px] font-[family-name:var(--a-mono)] text-[10.5px] tabular-nums text-[var(--a-t3)]">
+          {run.steps} / {run.prompt.plan.length}
+        </span>
+        <Icon icon={ChevronDown} color="var(--a-t3)" />
+      </div>
+      <ul className="mt-[2px]">
+        {run.prompt.plan.map((step, index) => {
+          const done = index < run.steps;
+          const current = index === run.steps;
+          return (
+            <li key={step} className="flex h-[30px] items-center gap-[8px] rounded-[7px] px-[6px]">
+              <span className="grid w-[16px] place-items-center">
+                {done ? (
+                  <Icon icon={Check} size={14} color="var(--a-ok)" />
+                ) : current ? (
+                  <motion.span
+                    className="block size-[11px] rounded-full border-[1.5px] border-[var(--a-line)] border-t-[var(--a-tool)]"
+                    animate={{ rotate: 360 }}
+                    transition={{ duration: 0.7, ease: 'linear', repeat: Infinity }}
+                  />
+                ) : (
+                  <span className="h-[1.5px] w-[10px] bg-[var(--a-t3)]" />
+                )}
+              </span>
+              <span className={`text-[12px] ${current ? 'text-[var(--a-t1)]' : 'text-[var(--a-t3)]'}`}>{step}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </motion.div>
+  );
+}
+
+function ActiveRun({ run }: { run: Run }) {
+  const done = run.phase === 'done';
+  return (
+    <motion.div
+      key={run.prompt.id}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
+      className="flex flex-col gap-[10px]"
+    >
+      <UserBubble text={run.prompt.text} />
+      {!done && (
+        <p className="flex items-center gap-[8px] px-[2px] text-[13px] text-[var(--a-t3)]">
+          <motion.span
+            className="block size-[11px] rounded-full border-[1.5px] border-[var(--a-line)] border-t-[var(--a-tool)]"
+            animate={{ rotate: 360 }}
+            transition={{ duration: 0.7, ease: 'linear', repeat: Infinity }}
+          />
+          Working on it…
+        </p>
+      )}
+      {done && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+          <p className="px-[2px] text-[13px] leading-[1.6]">
+            <strong className="font-semibold">Applied {plural(run.prompt.ops.length, 'edit')}</strong> in 1 step. On your
+            timeline now; each one can be undone.
+          </p>
+          <ul className="mt-[8px] list-disc space-y-[4px] pl-[22px] text-[13px] leading-[1.5]">
+            {run.prompt.ops.map((op) => (
+              <li key={op}>{op}</li>
+            ))}
+          </ul>
+          <div className="mt-[12px] border-t border-[var(--a-line-soft)] pt-[8px]">
+            <div className="flex items-center justify-between px-[2px]">
+              <span className="font-[family-name:var(--a-mono)] text-[10.5px] text-[var(--a-t3)]">
+                Made {plural(run.prompt.ops.length, 'edit')}
+              </span>
+              <span className="text-[12px] text-[var(--a-t3)]">Brewed for 2s</span>
+              <span className="font-[family-name:var(--a-mono)] text-[10.5px] text-[var(--a-t3)]">{run.prompt.change}</span>
+            </div>
+            <div className="mt-[6px] flex justify-end gap-[8px]">
+              <span className="rounded-[8px] px-[10px] py-[5px] text-[13px] text-[var(--a-t2)]">Show on timeline</span>
+              <span className="rounded-[8px] px-[10px] py-[5px] text-[13px] text-[var(--a-t2)]">Undo run</span>
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </motion.div>
   );
 }
