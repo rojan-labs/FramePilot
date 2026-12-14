@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-14
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -6086,6 +6086,21 @@ getting them wrong would have meant redoing the shaders and the AI tools.
       full licence TEXTS for the engine's Python dependencies (versions and a PyPI pointer ship
       today). Evidence still owed: one tagged run, and the DMG launched on a clean Apple Silicon
       Mac after a browser download.
+- [x] Repository root cleanup and the single by-hand setup list (2026-12-14). User outcome: a
+      stranger opening the repository sees nine files they recognise instead of twenty, and a
+      maintainer has one page naming every value they must supply to ship. Gap: twelve working
+      documents sat in the root — two agent mission prompts, four finished-session records, the
+      PRD, the design system, and three testing/baseline logs — with nothing saying which were
+      current; and the variables, secrets, certificates and dashboard steps needed to ship were
+      spread across four workflow headers, two guides and a runbook, with no list of them
+      anywhere. Slice: the twelve moved under `docs/` (`prompts/`, `history/`, `guides/`,
+      `quality/`) keeping their filenames so the ~180 source-comment citations such as
+      `TRACKING.md §W1` still name the right file; `docs/README.md` gained Prompts and History
+      sections; and `docs/runbooks/shipping-setup.md` lists every variable and secret by name,
+      tab, value and what its absence breaks. Checked: no empty or stub documents exist (the six
+      empty files are `.gitkeep`/`__init__.py` sentinels and stay); nothing in code, CI or any
+      config reads a moved path; every relative Markdown link in the repository resolves.
+      Deferred: renaming the moved files to kebab-case, which would invalidate those citations.
 - [~] v1.0.0 release checklist (`.agents/skills/.../release-readiness`)
   ```
   — Checklist authored (2026-06-26): `docs/guides/release-checklist-v1.md` — a
@@ -9005,7 +9020,7 @@ duration`), so every photo imported as video and the timeline chased derived
     typecheck/lint clean.
 - [x] **Orange brand identity — real logo, everywhere (complete 2026-07-12,
       ADR 0054).** Replaced the placeholder violet→blue mark with the actual
-      FramePilot logo (`ui_revamp/logo/framepilot logo-clean.png`, used as-is per
+      FramePilot logo (`docs/prompts/ui-revamp/logo/framepilot logo-clean.png`, used as-is per
       explicit direction — only squared to a canvas for favicon/icon generators,
       no other edits) and moved the accent from indigo `#6d5cf6` to `#e5670a`
       (sampled from the mark) in **both** independent token systems

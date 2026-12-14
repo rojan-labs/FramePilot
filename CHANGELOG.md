@@ -15,6 +15,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   environment variable, which an installed app never sees, so in practice it could not be turned
   on at all. Turning it on now takes effect immediately rather than at the next launch.
   (ADR 0205)
+- **One page listing everything a maintainer must set up to ship.**
+  `docs/runbooks/shipping-setup.md` names every repository variable and secret, which tab it
+  goes in, what value it takes, whether it is required, and what breaks without it — plus the
+  signing certificates, the GitHub Pages setting, the Dodo products, the Capability Pack root
+  key ceremony, and the per-platform clean-machine checks. It replaces hunting through four
+  workflow headers and three guides.
 - **Your AI provider keys are encrypted on disk.** Keys you paste into Settings → AI are now
   stored the way your license already was: encrypted and tied to your operating-system account,
   through Keychain, DPAPI or the system keyring. Keys saved before this update are re-encrypted
@@ -197,6 +203,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- **The repository root holds only the files people expect there.** Twelve working documents —
+  two agent mission prompts, four finished-session records, the PRD, the design system, and
+  three testing and baseline logs — moved under `docs/`, into `prompts/`, `history/`, `guides/`
+  and `quality/`. Their filenames did not change, so the roughly 180 source comments that cite
+  them (`TRACKING.md §W1` and the like) still name the right file, and `docs/README.md` now
+  indexes both new sections. Nothing in code, CI, or configuration read any of these paths.
 - **A clearer Jobs tab.** The tab now shows how many jobs are running or waiting, so a long
   background removal stays in sight while you work in AI or Inspector, and a screen reader hears
   when one finishes or fails. Live jobs are listed above finished ones, each with a coloured

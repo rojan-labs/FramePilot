@@ -10,6 +10,9 @@ mistake here is not a bad release — it is a bad release that cannot be fixed b
 shipping a better one, because the client is stuck on whatever the broken
 artifact told it.
 
+The variables, secrets, and keys this runbook assumes are set are listed once, with their
+destinations, in [`shipping-setup.md`](./shipping-setup.md).
+
 ---
 
 ## 1. The two channels, and why they are separate

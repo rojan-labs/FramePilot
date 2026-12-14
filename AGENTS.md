@@ -25,7 +25,7 @@ diffs/receipts, undo, and deterministic state. A configured auto-apply policy ma
 commit a validated AI patch immediately; expensive perceptual review must not be
 misrepresented as the authority that makes a typed patch safe to apply.
 
-Read `PRD.md` for the full product spec and `plan/PLAN.md` for the live build plan.
+Read `docs/PRD.md` for the full product spec and `plan/PLAN.md` for the live build plan.
 
 ### The six invariants (never violate these)
 

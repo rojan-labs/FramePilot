@@ -14,6 +14,11 @@ checked** (or a box is explicitly deferred to Phase 9 with a linked plan item).
 > that a shipped edit/render is correct, reversible, and signed, not "probably
 > fine."
 
+> **Where the values come from.** Every variable, secret, certificate, and dashboard step
+> this checklist asks for is listed once, with its exact name and destination, in
+> [`../runbooks/shipping-setup.md`](../runbooks/shipping-setup.md). Set them there, tick
+> them here.
+
 ---
 
 ## 1. Quality gates — all CI green on the release commit

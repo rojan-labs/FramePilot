@@ -142,8 +142,18 @@ engine/python/      FastAPI, CLI, render engine, analysis, project brain, and va
 tests/e2e/          Playwright end-to-end coverage
 .agents/            Canonical coding-agent rules, skills, commands, and subagents
 docs/               Architecture, contracts, guides, ADRs, runbooks, and status
+  PRD.md            Long-term product intent
+  DESIGN_SYSTEM.md  The editor's presentation language and tokens
+  prompts/          Briefs handed to a coding agent as a whole task
+  history/          Records of finished work, kept as written
 plan/PLAN.md        Living implementation plan and detailed completion record
 ```
+
+The repository root holds only the files a reader or a tool expects to find there:
+`README.md`, `LICENSE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
+`SECURITY.md`, `THIRD-PARTY-NOTICES.md`, and the two agent-instruction files `AGENTS.md`
+and `CLAUDE.md`. Everything else lives under `docs/`; see
+[`docs/README.md`](./docs/README.md) for the map.
 
 ## Install FramePilot
 
@@ -283,12 +293,13 @@ Start with [`docs/README.md`](./docs/README.md), which maps each document to its
 - Current implementation status: [`docs/reports/STATUS.md`](./docs/reports/STATUS.md)
 - Living execution record: [`plan/PLAN.md`](./plan/PLAN.md)
 - User-facing change history: [`CHANGELOG.md`](./CHANGELOG.md)
-- Product intent: [`PRD.md`](./PRD.md)
+- Product intent: [`docs/PRD.md`](./docs/PRD.md)
 - Architecture: [`docs/architecture/`](./docs/architecture)
 - Developer guides: [`docs/guides/`](./docs/guides)
 - API and contracts: [`docs/api/`](./docs/api)
 - Architecture decisions: [`docs/adr/`](./docs/adr)
 - Operations and releases: [`docs/runbooks/`](./docs/runbooks)
+- Everything a maintainer must set up by hand to ship: [`docs/runbooks/shipping-setup.md`](./docs/runbooks/shipping-setup.md)
 - Contribution workflow: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - Security policy: [`SECURITY.md`](./SECURITY.md)
 

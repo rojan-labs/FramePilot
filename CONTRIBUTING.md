@@ -159,7 +159,7 @@ Use [`docs/README.md`](./docs/README.md) to choose the correct document:
 - `docs/reports/STATUS.md` describes the current implementation and boundaries.
 - `plan/PLAN.md` records detailed progress and remaining work.
 - `CHANGELOG.md` records user-visible changes.
-- `PRD.md` records long-term product intent.
+- `docs/PRD.md` records long-term product intent.
 - `docs/architecture` explains current structural behavior.
 - `docs/api` documents contracts.
 - `docs/adr` preserves durable decisions and supersession history.
