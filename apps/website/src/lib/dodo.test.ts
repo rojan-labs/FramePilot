@@ -35,6 +35,23 @@ describe('checkoutUrl', () => {
     vi.resetModules();
   });
 
+  // An unset repository variable reaches the build as '', not undefined. Before the fallback
+  // handled that, the redirect came out relative ('/thank-you/') and Dodo had nowhere to send a
+  // paying customer back to.
+  it('still builds an absolute redirect when the site URL is set but empty', async () => {
+    const { checkoutUrl } = await loadWithEnv({
+      NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY: 'pdt_month',
+      NEXT_PUBLIC_DODO_PRODUCT_ID_ANNUAL: 'pdt_year',
+      NEXT_PUBLIC_DODO_ENVIRONMENT: undefined,
+      NEXT_PUBLIC_SITE_URL: '',
+    });
+
+    const redirect = new URL(checkoutUrl({ billingCycle: 'monthly' })).searchParams.get(
+      'redirect_url',
+    );
+    expect(redirect).toBe('https://framepilot.app/thank-you/');
+  });
+
   it('builds a live hosted-checkout link for each cadence, with the thank-you redirect', async () => {
     const { checkoutUrl } = await loadWithEnv({
       NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY: 'pdt_month',

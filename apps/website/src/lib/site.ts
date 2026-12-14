@@ -3,7 +3,15 @@
  * file must stay aligned with the repository README and current shipped state.
  */
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'https://framepilot.app').replace(/\/$/, '');
+/**
+ * The canonical origin. `??` is deliberately not used: a GitHub Actions `env:` entry fed from an
+ * unset repository variable, and a bare `NEXT_PUBLIC_SITE_URL=` line in `.env`, both arrive as the
+ * empty string rather than `undefined`, and an empty origin makes `new URL()` throw while Next
+ * collects page metadata — which failed the whole static export rather than falling back.
+ */
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.app'
+).replace(/\/$/, '');
 
 export const GITHUB_REPO = 'rojan-labs/FramePilot';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;

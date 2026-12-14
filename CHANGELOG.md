@@ -240,6 +240,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **The website builds and deploys when a configuration variable has not been set yet.** An
+  unset repository variable reaches the build as an empty value rather than a missing one, which
+  defeated the fallback for the site's own address: the static export failed outright, and the
+  post-payment return link would have come out relative, sending a paying customer nowhere. An
+  empty or blank value now falls back exactly as an absent one does.
+
 - **An installed copy can install add-ons.** FramePilot looked for the add-on catalogue in your
   computer's environment, which a downloaded app never has, so optional extras could not be
   installed at all. A release now carries the catalogue address in the app itself. (ADR 0205)
