@@ -9,8 +9,13 @@ import type {
   CapabilityPackRelease,
   CapabilityPackReleaseCore,
 } from '../contracts.js';
-import { releaseDigest, verifySignedCatalog } from './catalog-verifier.js';
 import {
+  releaseDigest,
+  verifyCatalogAgainstRoots,
+  verifySignedCatalog,
+} from './catalog-verifier.js';
+import {
+  issueCatalogDelegation,
   preparePackArtifact,
   prepareReleaseForPublication,
   publicationPlan,
@@ -257,5 +262,88 @@ describe('signed publication and rollback', () => {
     const releaseWithMutableUrl = { ...mutable, releaseDigest: releaseDigest(mutable) };
     const envelope = signCatalog(catalog([releaseWithMutableUrl]), signer);
     expect(() => publicationPlan(envelope)).toThrow('must include its immutable digest');
+  });
+});
+
+describe('free signing path (ADR 0206)', () => {
+  it('pins the entrypoint digest from the staged bytes when there is no OS signature', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'framepilot-pack-digest-'));
+    const payload = path.join(root, 'payload');
+    const archive = path.join(root, 'worker.zip');
+    await mkdir(path.join(payload, 'bin'), { recursive: true });
+    await writeFile(path.join(payload, 'bin', 'worker'), 'worker bytes', { mode: 0o755 });
+    await writeFile(path.join(payload, 'NOTICE.txt'), 'MIT', { mode: 0o644 });
+    await writeFile(archive, 'archive bytes');
+    const archiveDigest = createHash('sha256').update('archive bytes').digest('hex');
+
+    const prepared = await preparePackArtifact({
+      packId: 'framepilot.tracking-lite',
+      version: '1.0.0',
+      payloadRoot: payload,
+      archivePath: archive,
+      url: `https://github.com/rojan-labs/FramePilot/releases/download/pack-tracking-lite-v1.0.0/framepilot.tracking-lite-1.0.0-darwin-arm64-${archiveDigest}.zip`,
+      os: 'darwin',
+      arch: 'arm64',
+      format: 'zip',
+      entrypoint: 'bin/worker',
+      executableTrust: { kind: 'catalog_digest' },
+      licenses: ['MIT'],
+      allowedLicenses: ['MIT'],
+    });
+
+    expect(prepared.artifact.executableTrust).toEqual({
+      kind: 'catalog_digest',
+      entrypointSha256: createHash('sha256').update('worker bytes').digest('hex'),
+    });
+  });
+
+  const delegate = generateKeyPairSync('ed25519');
+  const delegateSigner = {
+    keyId: 'framepilot.catalog-ci.2026',
+    privateKeyPem: delegate.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+  };
+  const delegation = () =>
+    issueCatalogDelegation(
+      {
+        keyId: delegateSigner.keyId,
+        publicKeyPem: delegate.publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+        validFrom: '2026-08-01T00:00:00.000Z',
+        validUntil: '2027-08-01T00:00:00.000Z',
+      },
+      signer,
+    );
+
+  it('signs with a delegated key whose certificate verifies against the roots alone', () => {
+    const envelope = signCatalog(catalog(), delegateSigner, delegation());
+
+    expect(envelope.delegation?.key.keyId).toBe(delegateSigner.keyId);
+    expect(
+      verifyCatalogAgainstRoots(envelope, trustedKeys, new Date('2026-08-14T00:00:00Z')).signature
+        .keyId,
+    ).toBe(delegateSigner.keyId);
+  });
+
+  it('refuses to attach a certificate to a key it does not describe', () => {
+    const stranger = generateKeyPairSync('ed25519');
+    expect(() =>
+      signCatalog(
+        catalog(),
+        {
+          keyId: delegateSigner.keyId,
+          privateKeyPem: stranger.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
+        },
+        delegation(),
+      ),
+    ).toThrow(/does not match/);
+    expect(() =>
+      signCatalog(catalog(), { ...delegateSigner, keyId: 'framepilot.other' }, delegation()),
+    ).toThrow(/Delegation authorizes/);
+  });
+
+  it('refuses a delegate-signed catalog without its certificate', () => {
+    const envelope = signCatalog(catalog(), delegateSigner);
+    expect(() =>
+      verifyCatalogAgainstRoots(envelope, trustedKeys, new Date('2026-08-14T00:00:00Z')),
+    ).toThrow(/carries no delegation/);
   });
 });

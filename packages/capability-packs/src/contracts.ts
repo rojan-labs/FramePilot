@@ -37,6 +37,17 @@ const ExecutableTrustSchema = z.discriminatedUnion('kind', [
     kind: z.literal('windows_authenticode'),
     certificateSha256: Sha256Schema,
   }),
+  /**
+   * No operating-system code signature (ADR 0206). The executable is trusted because the
+   * Ed25519-signed catalog pins the archive digest AND the installed entrypoint's own
+   * digest, which the host re-hashes after extraction. This is the free path for a
+   * maintainer without an Apple Developer ID or an Authenticode certificate; the install
+   * proposal tells the user the pack is not OS-signed.
+   */
+  z.object({
+    kind: z.literal('catalog_digest'),
+    entrypointSha256: Sha256Schema,
+  }),
 ]);
 
 export const CapabilityPackPlatformSchema = z.object({
@@ -47,8 +58,16 @@ export const CapabilityPackPlatformSchema = z.object({
 export const CapabilityPackArtifactSchema = CapabilityPackPlatformSchema.extend({
   url: HttpsUrlSchema,
   sha256: Sha256Schema,
-  sizeBytes: z.number().int().positive().max(20 * 1024 * 1024 * 1024),
-  unpackedSizeBytes: z.number().int().positive().max(40 * 1024 * 1024 * 1024),
+  sizeBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(20 * 1024 * 1024 * 1024),
+  unpackedSizeBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(40 * 1024 * 1024 * 1024),
   format: z.enum(['raw', 'zip']),
   entrypoint: RelativePackPathSchema,
   maxFileCount: z.number().int().positive().max(100_000),
@@ -108,18 +127,27 @@ export const CapabilityPackArtifactSchema = CapabilityPackPlatformSchema.extend(
       message: 'a raw artifact must contain exactly its one entrypoint file',
     });
   }
-  if (artifact.os === 'darwin' && artifact.executableTrust.kind !== 'macos_codesign') {
+  if (
+    artifact.os === 'darwin' &&
+    artifact.executableTrust.kind !== 'macos_codesign' &&
+    artifact.executableTrust.kind !== 'catalog_digest'
+  ) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['executableTrust'],
-      message: 'a macOS artifact requires a macOS code-signing identity',
+      message: 'a macOS artifact requires a macOS code-signing identity or a catalog digest',
     });
   }
-  if (artifact.os === 'win32' && artifact.executableTrust.kind !== 'windows_authenticode') {
+  if (
+    artifact.os === 'win32' &&
+    artifact.executableTrust.kind !== 'windows_authenticode' &&
+    artifact.executableTrust.kind !== 'catalog_digest'
+  ) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['executableTrust'],
-      message: 'a Windows artifact requires an Authenticode certificate identity',
+      message:
+        'a Windows artifact requires an Authenticode certificate identity or a catalog digest',
     });
   }
 });
@@ -131,60 +159,62 @@ export const CapabilityPackLicenseSchema = z.object({
   redistribution: z.enum(['allowed', 'restricted', 'forbidden']),
 });
 
-export const CapabilityPackReleaseCoreSchema = z.object({
-  id: IdentifierSchema,
-  version: SemanticVersionSchema,
-  displayName: z.string().min(1).max(160),
-  description: z.string().min(1).max(2_000),
-  channel: z.enum(['stable', 'beta', 'nightly']),
-  capabilities: z.array(IdentifierSchema).min(1).max(128),
-  licenses: z.array(CapabilityPackLicenseSchema).min(1).max(32),
-  privacy: z.object({
-    execution: z.enum(['local', 'cloud', 'hybrid']),
-    mediaLeavesDevice: z.boolean(),
-    disclosure: z.string().min(1).max(2_000),
-  }),
-  compatibility: z.object({
-    minAppVersion: SemanticVersionSchema,
-    maxAppVersionExclusive: SemanticVersionSchema.optional(),
-    workerProtocolVersion: z.literal(CAPABILITY_PACK_WORKER_PROTOCOL_VERSION),
-  }),
-  artifacts: z.array(CapabilityPackArtifactSchema).min(1).max(16),
-  dependencies: z
-    .array(
-      z.object({
-        id: IdentifierSchema,
-        version: SemanticVersionSchema,
-        releaseDigest: Sha256Schema,
-      }),
-    )
-    .max(32)
-    .default([]),
-  conflicts: z.array(IdentifierSchema).max(32).default([]),
-}).superRefine((release, context) => {
-  if (new Set(release.capabilities).size !== release.capabilities.length) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['capabilities'],
-      message: 'release capabilities contain duplicates',
-    });
-  }
-  const platformKeys = release.artifacts.map((artifact) => `${artifact.os}/${artifact.arch}`);
-  if (new Set(platformKeys).size !== platformKeys.length) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['artifacts'],
-      message: 'a release may publish only one artifact per platform and architecture',
-    });
-  }
-  if (release.conflicts.includes(release.id)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['conflicts'],
-      message: 'a release cannot conflict with itself',
-    });
-  }
-});
+export const CapabilityPackReleaseCoreSchema = z
+  .object({
+    id: IdentifierSchema,
+    version: SemanticVersionSchema,
+    displayName: z.string().min(1).max(160),
+    description: z.string().min(1).max(2_000),
+    channel: z.enum(['stable', 'beta', 'nightly']),
+    capabilities: z.array(IdentifierSchema).min(1).max(128),
+    licenses: z.array(CapabilityPackLicenseSchema).min(1).max(32),
+    privacy: z.object({
+      execution: z.enum(['local', 'cloud', 'hybrid']),
+      mediaLeavesDevice: z.boolean(),
+      disclosure: z.string().min(1).max(2_000),
+    }),
+    compatibility: z.object({
+      minAppVersion: SemanticVersionSchema,
+      maxAppVersionExclusive: SemanticVersionSchema.optional(),
+      workerProtocolVersion: z.literal(CAPABILITY_PACK_WORKER_PROTOCOL_VERSION),
+    }),
+    artifacts: z.array(CapabilityPackArtifactSchema).min(1).max(16),
+    dependencies: z
+      .array(
+        z.object({
+          id: IdentifierSchema,
+          version: SemanticVersionSchema,
+          releaseDigest: Sha256Schema,
+        }),
+      )
+      .max(32)
+      .default([]),
+    conflicts: z.array(IdentifierSchema).max(32).default([]),
+  })
+  .superRefine((release, context) => {
+    if (new Set(release.capabilities).size !== release.capabilities.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['capabilities'],
+        message: 'release capabilities contain duplicates',
+      });
+    }
+    const platformKeys = release.artifacts.map((artifact) => `${artifact.os}/${artifact.arch}`);
+    if (new Set(platformKeys).size !== platformKeys.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['artifacts'],
+        message: 'a release may publish only one artifact per platform and architecture',
+      });
+    }
+    if (release.conflicts.includes(release.id)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['conflicts'],
+        message: 'a release cannot conflict with itself',
+      });
+    }
+  });
 
 export const CapabilityPackReleaseSchema = CapabilityPackReleaseCoreSchema.and(
   z.object({ releaseDigest: Sha256Schema }),
@@ -197,54 +227,86 @@ export const DelegatedCatalogKeySchema = z.object({
   validUntil: z.string().datetime(),
 });
 
-export const CapabilityPackCatalogSchema = z.object({
-  schemaVersion: z.literal(CAPABILITY_PACK_CATALOG_VERSION),
-  generatedAt: z.string().datetime(),
-  expiresAt: z.string().datetime(),
-  releases: z.array(CapabilityPackReleaseSchema).max(10_000),
-  delegatedKeys: z.array(DelegatedCatalogKeySchema).max(16).default([]),
-}).superRefine((catalog, context) => {
-  if (Date.parse(catalog.expiresAt) <= Date.parse(catalog.generatedAt)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['expiresAt'],
-      message: 'catalog must expire after it was generated',
-    });
-  }
-  const identities = catalog.releases.map((release) => `${release.id}@${release.version}`);
-  if (new Set(identities).size !== identities.length) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['releases'],
-      message: 'catalog contains a duplicate pack release identity',
-    });
-  }
-  const delegatedIds = catalog.delegatedKeys.map((key) => key.keyId);
-  if (new Set(delegatedIds).size !== delegatedIds.length) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['delegatedKeys'],
-      message: 'catalog contains duplicate delegated key ids',
-    });
-  }
-  catalog.delegatedKeys.forEach((key, index) => {
-    if (Date.parse(key.validUntil) <= Date.parse(key.validFrom)) {
+export const CapabilityPackCatalogSchema = z
+  .object({
+    schemaVersion: z.literal(CAPABILITY_PACK_CATALOG_VERSION),
+    generatedAt: z.string().datetime(),
+    expiresAt: z.string().datetime(),
+    releases: z.array(CapabilityPackReleaseSchema).max(10_000),
+    delegatedKeys: z.array(DelegatedCatalogKeySchema).max(16).default([]),
+  })
+  .superRefine((catalog, context) => {
+    if (Date.parse(catalog.expiresAt) <= Date.parse(catalog.generatedAt)) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['delegatedKeys', index, 'validUntil'],
+        path: ['expiresAt'],
+        message: 'catalog must expire after it was generated',
+      });
+    }
+    const identities = catalog.releases.map((release) => `${release.id}@${release.version}`);
+    if (new Set(identities).size !== identities.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['releases'],
+        message: 'catalog contains a duplicate pack release identity',
+      });
+    }
+    const delegatedIds = catalog.delegatedKeys.map((key) => key.keyId);
+    if (new Set(delegatedIds).size !== delegatedIds.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['delegatedKeys'],
+        message: 'catalog contains duplicate delegated key ids',
+      });
+    }
+    catalog.delegatedKeys.forEach((key, index) => {
+      if (Date.parse(key.validUntil) <= Date.parse(key.validFrom)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['delegatedKeys', index, 'validUntil'],
+          message: 'delegated key must expire after it becomes valid',
+        });
+      }
+    });
+  });
+
+const Ed25519SignatureSchema = z.object({
+  algorithm: z.literal('ed25519'),
+  keyId: IdentifierSchema,
+  value: z.string().base64().max(256),
+});
+
+/** Domain separator so a delegation signature can never be replayed as a catalog signature. */
+export const CAPABILITY_PACK_DELEGATION_PURPOSE =
+  'framepilot.capability-pack.catalog-delegation.v1' as const;
+
+/**
+ * A root-signed statement "this key may sign catalogs between validFrom and validUntil"
+ * (ADR 0206). It travels inside every delegate-signed catalog, so a fresh install that has
+ * never seen a root-signed catalog can still verify one signed by CI's delegated key. The
+ * root signs `canonicalJson({ purpose, key })`; the root's private half stays offline.
+ */
+export const CapabilityPackCatalogDelegationSchema = z
+  .object({
+    purpose: z.literal(CAPABILITY_PACK_DELEGATION_PURPOSE),
+    key: DelegatedCatalogKeySchema,
+    signature: Ed25519SignatureSchema,
+  })
+  .superRefine((delegation, context) => {
+    if (Date.parse(delegation.key.validUntil) <= Date.parse(delegation.key.validFrom)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['key', 'validUntil'],
         message: 'delegated key must expire after it becomes valid',
       });
     }
   });
-});
 
 export const SignedCapabilityPackCatalogSchema = z.object({
   catalog: CapabilityPackCatalogSchema,
-  signature: z.object({
-    algorithm: z.literal('ed25519'),
-    keyId: IdentifierSchema,
-    value: z.string().base64().max(256),
-  }),
+  signature: Ed25519SignatureSchema,
+  /** Present when `signature.keyId` is a delegated key rather than an embedded root. */
+  delegation: CapabilityPackCatalogDelegationSchema.optional(),
 });
 
 export const CapabilityPackWorkerHandshakeSchema = z.object({
@@ -289,5 +351,7 @@ export type CapabilityPackReleaseCore = z.infer<typeof CapabilityPackReleaseCore
 export type CapabilityPackRelease = z.infer<typeof CapabilityPackReleaseSchema>;
 export type CapabilityPackCatalog = z.infer<typeof CapabilityPackCatalogSchema>;
 export type SignedCapabilityPackCatalog = z.infer<typeof SignedCapabilityPackCatalogSchema>;
+export type CapabilityPackCatalogDelegation = z.infer<typeof CapabilityPackCatalogDelegationSchema>;
+export type CapabilityPackExecutableTrust = z.infer<typeof ExecutableTrustSchema>;
 export type CapabilityPackWorkerHandshake = z.infer<typeof CapabilityPackWorkerHandshakeSchema>;
 export type CapabilityPackErrorCode = z.infer<typeof CapabilityPackErrorCodeSchema>;

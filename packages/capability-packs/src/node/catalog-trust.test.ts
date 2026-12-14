@@ -4,11 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalJson } from '../canonical.js';
-import type {
-  CapabilityPackCatalog,
-  CapabilityPackReleaseCore,
-} from '../contracts.js';
-import { releaseDigest } from './catalog-verifier.js';
+import type { CapabilityPackCatalog, CapabilityPackReleaseCore } from '../contracts.js';
+import { delegationSigningPayload, releaseDigest } from './catalog-verifier.js';
 import { FileCapabilityPackCatalogTrust } from './catalog-trust.js';
 
 const roots: string[] = [];
@@ -104,7 +101,11 @@ describe('FileCapabilityPackCatalogTrust', () => {
     const root = await createRoot();
     const trust = new FileCapabilityPackCatalogTrust(root, trustedRoots);
     await trust.verifyAndAdvance(
-      envelope(catalog('2026-08-10T00:00:00.000Z', [onlineDelegation]), offlineKeyId, offline.privateKey),
+      envelope(
+        catalog('2026-08-10T00:00:00.000Z', [onlineDelegation]),
+        offlineKeyId,
+        offline.privateKey,
+      ),
       new Date('2026-08-13T00:00:00Z'),
     );
 
@@ -120,7 +121,11 @@ describe('FileCapabilityPackCatalogTrust', () => {
     const root = await createRoot();
     const trust = new FileCapabilityPackCatalogTrust(root, trustedRoots);
     await trust.verifyAndAdvance(
-      envelope(catalog('2026-08-10T00:00:00.000Z', [onlineDelegation]), offlineKeyId, offline.privateKey),
+      envelope(
+        catalog('2026-08-10T00:00:00.000Z', [onlineDelegation]),
+        offlineKeyId,
+        offline.privateKey,
+      ),
       new Date('2026-08-13T00:00:00Z'),
     );
     const childDelegation = {
@@ -132,7 +137,11 @@ describe('FileCapabilityPackCatalogTrust', () => {
 
     await expect(
       trust.verifyAndAdvance(
-        envelope(catalog('2026-08-11T00:00:00.000Z', [childDelegation]), onlineKeyId, online.privateKey),
+        envelope(
+          catalog('2026-08-11T00:00:00.000Z', [childDelegation]),
+          onlineKeyId,
+          online.privateKey,
+        ),
         new Date('2026-08-13T00:00:00Z'),
       ),
     ).rejects.toMatchObject({ code: 'signature_invalid' });
@@ -142,7 +151,11 @@ describe('FileCapabilityPackCatalogTrust', () => {
     const root = await createRoot();
     const trust = new FileCapabilityPackCatalogTrust(root, trustedRoots);
     await trust.verifyAndAdvance(
-      envelope(catalog('2026-08-10T00:00:00.000Z', [onlineDelegation]), offlineKeyId, offline.privateKey),
+      envelope(
+        catalog('2026-08-10T00:00:00.000Z', [onlineDelegation]),
+        offlineKeyId,
+        offline.privateKey,
+      ),
       new Date('2026-08-13T00:00:00Z'),
     );
     await expect(
@@ -183,7 +196,10 @@ describe('FileCapabilityPackCatalogTrust', () => {
     const { releaseDigest: _ignored, ...conflictingCore } = conflicting.releases[0]!;
     conflicting.releases[0]!.releaseDigest = releaseDigest(conflictingCore);
     await expect(
-      trust.verifyAndAdvance(envelope(conflicting, offlineKeyId, offline.privateKey), new Date('2026-08-13T00:00:00Z')),
+      trust.verifyAndAdvance(
+        envelope(conflicting, offlineKeyId, offline.privateKey),
+        new Date('2026-08-13T00:00:00Z'),
+      ),
     ).rejects.toMatchObject({ code: 'catalog_invalid' });
   });
 
@@ -198,8 +214,145 @@ describe('FileCapabilityPackCatalogTrust', () => {
         new Date('2026-08-13T00:00:00Z'),
       ),
     ).rejects.toMatchObject({ code: 'catalog_invalid' });
-    expect((await readdir(root)).some((name) => name.startsWith('catalog-trust.json.corrupt-'))).toBe(
-      true,
-    );
+    expect(
+      (await readdir(root)).some((name) => name.startsWith('catalog-trust.json.corrupt-')),
+    ).toBe(true);
+  });
+
+  describe('delegation certificates carried in the envelope (ADR 0206)', () => {
+    const certificate = (
+      key = onlineDelegation,
+      signerKeyId = offlineKeyId,
+      signerKey: KeyObject = offline.privateKey,
+    ) => ({
+      purpose: 'framepilot.capability-pack.catalog-delegation.v1' as const,
+      key,
+      signature: {
+        algorithm: 'ed25519' as const,
+        keyId: signerKeyId,
+        value: sign(null, delegationSigningPayload(key), signerKey).toString('base64'),
+      },
+    });
+    const now = new Date('2026-08-13T00:00:00Z');
+
+    it('lets a fresh install trust a delegate-signed catalog on first sight', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      const verified = await trust.verifyAndAdvance(
+        {
+          ...envelope(catalog('2026-08-11T00:00:00.000Z'), onlineKeyId, online.privateKey),
+          delegation: certificate(),
+        },
+        now,
+      );
+      expect(verified.signature.keyId).toBe(onlineKeyId);
+    });
+
+    it('refuses a certificate that a delegate signed for itself', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), onlineKeyId, online.privateKey),
+            delegation: certificate(onlineDelegation, onlineKeyId, online.privateKey),
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ code: 'signature_invalid' });
+    });
+
+    it('refuses a certificate whose root signature does not match its key', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      const forged = {
+        ...certificate(),
+        key: { ...onlineDelegation, publicKeyPem: publicPem(child.publicKey) },
+      };
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), onlineKeyId, child.privateKey),
+            delegation: forged,
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ code: 'signature_invalid' });
+    });
+
+    it('refuses an expired certificate', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), onlineKeyId, online.privateKey),
+            delegation: certificate(),
+          },
+          new Date('2026-10-02T00:00:00Z'),
+        ),
+      ).rejects.toMatchObject({ code: 'signature_invalid' });
+    });
+
+    it('refuses a certificate for a different key than the one that signed', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      const other = {
+        ...onlineDelegation,
+        keyId: childKeyId,
+        publicKeyPem: publicPem(child.publicKey),
+      };
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), onlineKeyId, online.privateKey),
+            delegation: certificate(other),
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ code: 'signature_invalid' });
+    });
+
+    it('refuses a root-signed catalog that also carries a certificate', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), offlineKeyId, offline.privateKey),
+            delegation: certificate(),
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ code: 'catalog_invalid' });
+    });
+
+    it('refuses a certificate that names a root key id', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      const shadow = { ...onlineDelegation, keyId: offlineKeyId };
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), offlineKeyId, online.privateKey),
+            delegation: certificate(shadow),
+          },
+          now,
+        ),
+      ).rejects.toBeDefined();
+    });
+
+    it('still refuses an older catalog after a delegated one was accepted', async () => {
+      const trust = new FileCapabilityPackCatalogTrust(await createRoot(), trustedRoots);
+      await trust.verifyAndAdvance(
+        {
+          ...envelope(catalog('2026-08-12T00:00:00.000Z'), onlineKeyId, online.privateKey),
+          delegation: certificate(),
+        },
+        now,
+      );
+      await expect(
+        trust.verifyAndAdvance(
+          {
+            ...envelope(catalog('2026-08-11T00:00:00.000Z'), onlineKeyId, online.privateKey),
+            delegation: certificate(),
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ code: 'catalog_invalid' });
+    });
   });
 });

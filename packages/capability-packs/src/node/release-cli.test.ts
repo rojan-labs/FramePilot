@@ -1,4 +1,4 @@
-import { readFile, mkdtemp, stat } from 'node:fs/promises';
+import { readFile, mkdtemp, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -229,5 +229,98 @@ describe('generate-root-key', () => {
     }[];
 
     expect(() => verifySignedCatalog(signedByB, trustedA)).toThrow();
+  });
+});
+
+describe('free catalog signing with a delegated CI key (ADR 0206)', () => {
+  it('generates a CI key, delegates it from the root, signs and verifies end to end', async () => {
+    const root = await workspace();
+    const at = (name: string) => path.join(root, name);
+    const run = async (args: string[]) => {
+      const console_ = io();
+      const code = await runReleaseCli(args, console_.handlers);
+      expect(code, console_.err.join('\n')).toBe(0);
+      return console_;
+    };
+
+    await run(['generate-root-key', 'framepilot.root.2026', at('root.pem'), at('roots.json')]);
+    const keyRun = await run([
+      'generate-signing-key',
+      'framepilot.catalog-ci.2026',
+      at('ci.pem'),
+      at('ci.pub.pem'),
+    ]);
+    expect(keyRun.out.join('\n')).not.toContain('PRIVATE KEY');
+    expect((await stat(at('ci.pem'))).mode & 0o077).toBe(0);
+
+    await run([
+      'delegate',
+      at('root.pem'),
+      'framepilot.root.2026',
+      'framepilot.catalog-ci.2026',
+      at('ci.pub.pem'),
+      '365',
+      at('delegation.json'),
+    ]);
+    const delegationText = await readFile(at('delegation.json'), 'utf8');
+    expect(delegationText).not.toContain('PRIVATE KEY');
+
+    await writeFile(at('catalog.json'), JSON.stringify(catalog()));
+    await run([
+      'sign-catalog',
+      at('catalog.json'),
+      at('ci.pem'),
+      'framepilot.catalog-ci.2026',
+      at('signed.json'),
+      at('delegation.json'),
+    ]);
+    const verified = await run(['verify-catalog', at('signed.json'), at('roots.json')]);
+    expect(verified.out.join('\n')).toContain('framepilot.catalog-ci.2026');
+  });
+
+  it('refuses a catalog that was signed by a key nobody delegated', async () => {
+    const root = await workspace();
+    const at = (name: string) => path.join(root, name);
+    await runReleaseCli(
+      ['generate-root-key', 'framepilot.root.2026', at('root.pem'), at('roots.json')],
+      io().handlers,
+    );
+    await runReleaseCli(
+      ['generate-signing-key', 'framepilot.rogue', at('rogue.pem'), at('rogue.pub.pem')],
+      io().handlers,
+    );
+    await writeFile(at('catalog.json'), JSON.stringify(catalog()));
+    await runReleaseCli(
+      ['sign-catalog', at('catalog.json'), at('rogue.pem'), 'framepilot.rogue', at('signed.json')],
+      io().handlers,
+    );
+    const console_ = io();
+
+    const code = await runReleaseCli(
+      ['verify-catalog', at('signed.json'), at('roots.json')],
+      console_.handlers,
+    );
+
+    expect(code).toBe(1);
+    expect(console_.err.join('\n')).toMatch(/not a root/);
+  });
+
+  it('rejects an unbounded delegation length', async () => {
+    const root = await workspace();
+    const console_ = io();
+    const code = await runReleaseCli(
+      [
+        'delegate',
+        path.join(root, 'r.pem'),
+        'framepilot.root',
+        'framepilot.ci',
+        path.join(root, 'p.pem'),
+        '9999',
+        path.join(root, 'd.json'),
+      ],
+      console_.handlers,
+    );
+    expect(code).toBe(1);
+    expect(console_.err.join('\n')).toMatch(/1 to 400 days/);
   });
 });

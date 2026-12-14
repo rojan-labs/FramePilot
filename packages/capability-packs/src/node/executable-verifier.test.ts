@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CapabilityPackArtifact } from '../contracts.js';
 import {
@@ -23,7 +27,8 @@ const macArtifact: CapabilityPackArtifact = {
 
 describe('verifyCapabilityPackExecutable', () => {
   it('requires codesign identity and Gatekeeper approval for macOS', async () => {
-    const runner = vi.fn<BoundedCommandRunner>()
+    const runner = vi
+      .fn<BoundedCommandRunner>()
       .mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' })
       .mockResolvedValueOnce({
         exitCode: 0,
@@ -43,7 +48,8 @@ describe('verifyCapabilityPackExecutable', () => {
   });
 
   it('rejects a valid macOS signature from the wrong signed Team ID', async () => {
-    const runner = vi.fn<BoundedCommandRunner>()
+    const runner = vi
+      .fn<BoundedCommandRunner>()
       .mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' })
       .mockResolvedValueOnce({
         exitCode: 0,
@@ -102,25 +108,94 @@ describe('runBoundedCommand', () => {
     expect(result).toEqual({ exitCode: 0, stdout: 'ok', stderr: '' });
   });
 
-  it.skipIf(process.platform === 'win32')('kills what the checked executable started when it exits (BR4.12)', async () => {
-    const script = [
-      "const { spawn } = require('node:child_process');",
-      "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
-      'child.unref();',
-      'process.stdout.write(String(child.pid));',
-    ].join('\n');
-    const result = await runBoundedCommand({ executable: process.execPath, args: ['-e', script] });
-    const pid = Number(result.stdout);
-    expect(pid).toBeGreaterThan(0);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(() => process.kill(pid, 0)).toThrow();
-  });
+  it.skipIf(process.platform === 'win32')(
+    'kills what the checked executable started when it exits (BR4.12)',
+    async () => {
+      const script = [
+        "const { spawn } = require('node:child_process');",
+        "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+        'child.unref();',
+        'process.stdout.write(String(child.pid));',
+      ].join('\n');
+      const result = await runBoundedCommand({
+        executable: process.execPath,
+        args: ['-e', script],
+      });
+      const pid = Number(result.stdout);
+      expect(pid).toBeGreaterThan(0);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(() => process.kill(pid, 0)).toThrow();
+    },
+  );
 
   it('rejects an already cancelled command before spawning', async () => {
     const controller = new AbortController();
     controller.abort();
     await expect(
-      runBoundedCommand({ executable: process.execPath, args: ['--version'], signal: controller.signal }),
+      runBoundedCommand({
+        executable: process.execPath,
+        args: ['--version'],
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: 'download_cancelled' });
+  });
+});
+
+describe('verifyCapabilityPackExecutable with a catalog-pinned digest (ADR 0206)', () => {
+  async function entrypointWith(bytes: string): Promise<string> {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'framepilot-digest-trust-'));
+    const file = path.join(root, 'worker');
+    await writeFile(file, bytes, { mode: 0o755 });
+    return file;
+  }
+  const digestArtifact = (sha: string): CapabilityPackArtifact => ({
+    ...macArtifact,
+    executableTrust: { kind: 'catalog_digest', entrypointSha256: sha },
+  });
+
+  it('accepts an entrypoint whose bytes match the signed pin without running any OS tool', async () => {
+    const file = await entrypointWith('worker bytes');
+    const sha = createHash('sha256').update('worker bytes').digest('hex');
+    const runner = vi.fn<BoundedCommandRunner>();
+
+    await expect(
+      verifyCapabilityPackExecutable(file, digestArtifact(sha), runner),
+    ).resolves.toBeUndefined();
+    expect(runner).not.toHaveBeenCalled();
+  });
+
+  it('refuses an entrypoint that was swapped after the catalog was signed', async () => {
+    const file = await entrypointWith('tampered bytes');
+    const sha = createHash('sha256').update('worker bytes').digest('hex');
+
+    await expect(verifyCapabilityPackExecutable(file, digestArtifact(sha))).rejects.toMatchObject({
+      code: 'executable_untrusted',
+    });
+  });
+
+  it('refuses a link, so the digest cannot describe a different file than the one that runs', async () => {
+    const target = await entrypointWith('worker bytes');
+    const link = path.join(path.dirname(target), 'linked-worker');
+    await symlink(target, link);
+    const sha = createHash('sha256').update('worker bytes').digest('hex');
+
+    await expect(verifyCapabilityPackExecutable(link, digestArtifact(sha))).rejects.toMatchObject({
+      code: 'executable_untrusted',
+    });
+  });
+
+  it('stops when the install is cancelled', async () => {
+    const file = await entrypointWith('worker bytes');
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      verifyCapabilityPackExecutable(
+        file,
+        digestArtifact('a'.repeat(64)),
+        undefined,
+        controller.signal,
+      ),
     ).rejects.toMatchObject({ code: 'download_cancelled' });
   });
 });

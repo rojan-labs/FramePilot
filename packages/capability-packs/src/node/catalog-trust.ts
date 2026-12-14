@@ -6,6 +6,7 @@ import { canonicalJson } from '../canonical.js';
 import { DelegatedCatalogKeySchema, type SignedCapabilityPackCatalog } from '../contracts.js';
 import {
   CapabilityPackCatalogError,
+  verifyCatalogDelegation,
   verifySignedCatalog,
   type TrustedCatalogKey,
 } from './catalog-verifier.js';
@@ -40,9 +41,28 @@ export class FileCapabilityPackCatalogTrust {
     const rootSigner = this.embeddedRootKeys.some((key) => key.keyId === candidate.keyId);
     const activeDelegates = state.delegatedKeys
       .filter(
-        (key) => Date.parse(key.validFrom) <= now.getTime() && now.getTime() < Date.parse(key.validUntil),
+        (key) =>
+          Date.parse(key.validFrom) <= now.getTime() && now.getTime() < Date.parse(key.validUntil),
       )
       .map((key) => ({ keyId: key.keyId, publicKeyPem: key.publicKeyPem }));
+    if (candidate.delegation !== undefined) {
+      // A delegate-signed catalog may carry its own root-signed delegation certificate, so a
+      // fresh install that has never seen a root-signed catalog can still trust it (ADR 0206).
+      if (rootSigner) {
+        throw new CapabilityPackCatalogError(
+          'catalog_invalid',
+          'A root-signed catalog must not carry a delegation certificate.',
+        );
+      }
+      const delegated = verifyCatalogDelegation(candidate.delegation, this.embeddedRootKeys, now);
+      if (delegated.keyId !== candidate.keyId) {
+        throw new CapabilityPackCatalogError(
+          'signature_invalid',
+          `Catalog is signed by ${candidate.keyId} but its delegation authorizes ${delegated.keyId}.`,
+        );
+      }
+      activeDelegates.splice(0, activeDelegates.length, delegated);
+    }
     const verified = verifySignedCatalog(
       input,
       rootSigner ? this.embeddedRootKeys : activeDelegates,
@@ -100,7 +120,7 @@ export class FileCapabilityPackCatalogTrust {
   }
 }
 
-function envelopeIdentity(input: unknown): { keyId: string } {
+function envelopeIdentity(input: unknown): { keyId: string; delegation?: unknown } {
   if (
     typeof input !== 'object' ||
     input === null ||
@@ -110,20 +130,24 @@ function envelopeIdentity(input: unknown): { keyId: string } {
     !('keyId' in input.signature) ||
     typeof input.signature.keyId !== 'string'
   ) {
-    throw new CapabilityPackCatalogError('catalog_invalid', 'Catalog envelope has no signature key.');
+    throw new CapabilityPackCatalogError(
+      'catalog_invalid',
+      'Catalog envelope has no signature key.',
+    );
   }
-  return { keyId: input.signature.keyId };
+  return {
+    keyId: input.signature.keyId,
+    ...('delegation' in input && input.delegation !== undefined
+      ? { delegation: input.delegation }
+      : {}),
+  };
 }
 
 function catalogDigest(envelope: SignedCapabilityPackCatalog): string {
   return createHash('sha256').update(canonicalJson(envelope.catalog)).digest('hex');
 }
 
-function assertNotRollback(
-  state: CatalogTrustState,
-  generatedAt: string,
-  digest: string,
-): void {
+function assertNotRollback(state: CatalogTrustState, generatedAt: string, digest: string): void {
   if (state.lastGeneratedAt === undefined) return;
   const order = Date.parse(generatedAt) - Date.parse(state.lastGeneratedAt);
   if (order < 0 || (order === 0 && state.lastCatalogDigest !== digest)) {
