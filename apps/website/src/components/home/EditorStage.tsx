@@ -141,27 +141,31 @@ interface Run {
 
 const SPRING = { type: 'spring', stiffness: 210, damping: 26, mass: 0.9 } as const;
 
-/** Measures the column and reports the scale that fits the design box into it. */
-function useFitScale(designWidth: number, minScale: number) {
+/**
+ * Measures the column and reports the scale that fits the design box into it.
+ * No floor: on a phone the whole window shrinks to the column rather than
+ * overflowing it and getting clipped at the screen edge.
+ */
+function useFitScale(designWidth: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const measure = () => setScale(Math.max(minScale, node.clientWidth / designWidth));
+    const measure = () => setScale(node.clientWidth / designWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [designWidth, minScale]);
+  }, [designWidth]);
 
   return { ref, scale };
 }
 
 export function EditorStage() {
   const reduce = useReducedMotion();
-  const { ref: fitRef, scale } = useFitScale(APP_W, 0.4);
+  const { ref: fitRef, scale } = useFitScale(APP_W);
   const inView = useInView(fitRef, { amount: 0.25 });
 
   const [state, setState] = useState<StageState>(EMPTY_STAGE);
