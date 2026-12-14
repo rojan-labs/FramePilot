@@ -32,7 +32,9 @@
 #   vars.CAPABILITY_PACK_ROOT_KEYS  the PUBLIC root-key JSON from `framepilot-pack
 #                              generate-root-key`; without it the app installs no packs.
 #   vars.CAPABILITY_PACK_CATALOG_URL  public read URL of the signed pack catalog, baked into the
-#                              build; without it the app has nowhere to look for a pack.
+#                              build. Optional: unset, it defaults to the catalog that
+#                              capability-pack-release.yml publishes on this repository's
+#                              `capability-packs-catalog` release (ADR 0206).
 name: Release
 
 # A pushed v* tag builds a release signed with whatever credentials are configured, and an
@@ -178,11 +180,10 @@ jobs:
           # Where the app looks for the signed Capability Pack catalog. Baked for the same reason
           # as the product id above: a packaged app has none of the user's environment, so a
           # release built without this installs no pack even with root keys aboard.
-          if [ -n "${PACK_CATALOG_URL:-}" ]; then
-            builder_args+=(--config.extraMetadata.framepilotCapabilityPacks.catalogUrl="$PACK_CATALOG_URL")
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "::warning::CAPABILITY_PACK_CATALOG_URL is not set: this release can install no Capability Packs."
-          fi
+          # Unset, it is the free GitHub Releases home capability-pack-release.yml publishes to
+          # (ADR 0206): a fixed asset name on a fixed tag of THIS repository.
+          PACK_CATALOG_URL="${PACK_CATALOG_URL:-https://github.com/${GITHUB_REPOSITORY}/releases/download/capability-packs-catalog/catalog.json}"
+          builder_args+=(--config.extraMetadata.framepilotCapabilityPacks.catalogUrl="$PACK_CATALOG_URL")
           # Linux installers are not signed at all, so they have no mode to resolve.
           sign_mode=unsupported
           if [ "$RUNNER_OS" = "macOS" ] || [ "$RUNNER_OS" = "Windows" ]; then
