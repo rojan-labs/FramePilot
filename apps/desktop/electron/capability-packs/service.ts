@@ -29,6 +29,8 @@ import {
 } from '@framepilot/capability-packs/node';
 import type {
   CapabilityPackActionResultWire,
+  CapabilityPackCatalogEntryWire,
+  CapabilityPackCatalogResultWire,
   CapabilityPackEvictionApprovalWire,
   CapabilityPackEvictionPlanResultWire,
   CapabilityPackEvictionPlanWire,
@@ -81,7 +83,9 @@ interface CachedEvictionPlan {
 }
 
 interface InstallerAuthority {
-  install(request: Parameters<CapabilityPackInstaller['install']>[0]): ReturnType<CapabilityPackInstaller['install']>;
+  install(
+    request: Parameters<CapabilityPackInstaller['install']>[0],
+  ): ReturnType<CapabilityPackInstaller['install']>;
 }
 
 export interface CapabilityPackDesktopServiceOptions {
@@ -119,7 +123,8 @@ export class CapabilityPackDesktopService {
   private readonly installer: InstallerAuthority;
   private readonly now: () => Date;
   private readonly onProgress: (progress: CapabilityPackProgressWire) => void;
-  private readonly onInstalled: ((identity: CapabilityPackIdentityWire) => Promise<void>) | undefined;
+  private readonly onInstalled:
+    ((identity: CapabilityPackIdentityWire) => Promise<void>) | undefined;
   private readonly runtimeCacheRoot: string | undefined;
   private readonly store: FileCapabilityPackStore;
   private readonly storageManager: CapabilityPackStorageManager;
@@ -159,7 +164,10 @@ export class CapabilityPackDesktopService {
   }
 
   async storage(): Promise<CapabilityPackStorageSnapshotWire> {
-    const [summary, records] = await Promise.all([this.storageManager.summary(), this.store.list()]);
+    const [summary, records] = await Promise.all([
+      this.storageManager.summary(),
+      this.store.list(),
+    ]);
     return {
       rootPath: this.rootPath,
       totalBytes: summary.totalBytes,
@@ -204,10 +212,11 @@ export class CapabilityPackDesktopService {
   /** Main-verified environment consumed by the bundled Python sidecar. */
   async runtimeEnvironment(): Promise<Readonly<Record<string, string>>> {
     const candidates = (await this.store.list())
-      .filter((record) =>
-        record.identity.id === LOCAL_WHISPER_PACK_ID &&
-        record.state === 'installed' &&
-        record.health.status === 'healthy'
+      .filter(
+        (record) =>
+          record.identity.id === LOCAL_WHISPER_PACK_ID &&
+          record.state === 'installed' &&
+          record.health.status === 'healthy',
       )
       .sort((left, right) => compareSemver(right.identity.version, left.identity.version));
     const record = candidates[0];
@@ -263,7 +272,9 @@ export class CapabilityPackDesktopService {
    * (`visual-pack-lease.ts`), because the desktop cannot wrap an engine-internal
    * subprocess loop directly.
    */
-  async acquireVisualPackLease(identity: CapabilityPackInstallIdentity): Promise<CapabilityPackLease> {
+  async acquireVisualPackLease(
+    identity: CapabilityPackInstallIdentity,
+  ): Promise<CapabilityPackLease> {
     return this.store.acquireLease(identity);
   }
 
@@ -277,7 +288,8 @@ export class CapabilityPackDesktopService {
     onProgress?: (progress: CapabilityPackRelocationProgress) => void,
   ): Promise<PreparedCapabilityPackRelocation> {
     if (this.relocating) throw new Error('Capability Pack storage is already moving.');
-    if (this.installs.size > 0) throw new Error('Wait for Capability Pack installs to finish before moving storage.');
+    if (this.installs.size > 0)
+      throw new Error('Wait for Capability Pack installs to finish before moving storage.');
     this.relocating = true;
     try {
       const prepared = await prepareCapabilityPackRelocation({
@@ -374,12 +386,19 @@ export class CapabilityPackDesktopService {
 
   async propose(capabilityIdInput: unknown): Promise<CapabilityPackProposalResultWire> {
     try {
-      if (this.relocating) return failure('relocation_in_progress', 'Wait for Capability Pack storage to finish moving.');
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
       const capabilityId = boundedIdentifier(capabilityIdInput, 'capability id');
       const catalog = await this.loadCatalog();
       const release = selectRelease(catalog.catalog.releases, capabilityId, this.appVersion);
       if (release === undefined) {
-        return failure('platform_unsupported', `No compatible signed pack provides ${capabilityId}.`);
+        return failure(
+          'platform_unsupported',
+          `No compatible signed pack provides ${capabilityId}.`,
+        );
       }
       if (release.dependencies.length > 0) {
         return failure('dependency_missing', 'This pack has unresolved pack dependencies.');
@@ -395,29 +414,133 @@ export class CapabilityPackDesktopService {
     }
   }
 
+  /**
+   * Every add-on the signed catalog offers this platform and app version, with what is
+   * installed already. Read-only: nothing is proposed or downloaded until the user picks one.
+   */
+  async listCatalog(): Promise<CapabilityPackCatalogResultWire> {
+    try {
+      const [catalog, records] = await Promise.all([this.loadCatalog(), this.store.list()]);
+      const packIds = [...new Set(catalog.catalog.releases.map((release) => release.id))].sort();
+      const entries: CapabilityPackCatalogEntryWire[] = [];
+      for (const packId of packIds) {
+        const release = selectPackRelease(
+          catalog.catalog.releases,
+          packId,
+          this.appVersion,
+          this.platform,
+        );
+        if (release === undefined) continue;
+        const artifact = artifactForPlatform(release, this.platform);
+        if (artifact === undefined) continue;
+        const installed = records
+          .filter((record) => record.identity.id === packId)
+          .sort((left, right) => compareSemver(right.identity.version, left.identity.version))
+          .map((record) => ({
+            identity: record.identity,
+            identityKey: capabilityPackIdentityKey(record.identity),
+            state: record.state,
+            installedBytes: record.installedBytes,
+            removable: record.pinnedProjectIds.length === 0 && record.activeLeaseCount === 0,
+            pinnedProjectCount: record.pinnedProjectIds.length,
+          }));
+        const current = installed.filter((item) => item.state === 'installed');
+        const hasLatest = current.some(
+          (item) =>
+            item.identity.releaseDigest === release.releaseDigest &&
+            item.identity.artifactDigest === artifact.sha256,
+        );
+        entries.push({
+          id: release.id,
+          displayName: release.displayName,
+          description: release.description,
+          version: release.version,
+          channel: release.channel,
+          capabilities: release.capabilities,
+          downloadBytes: artifact.sizeBytes,
+          installedBytes: artifact.unpackedSizeBytes,
+          privacy: release.privacy,
+          codeSigned: artifact.executableTrust.kind !== 'catalog_digest',
+          status: hasLatest ? 'installed' : current.length > 0 ? 'update_available' : 'available',
+          installed,
+        });
+      }
+      return { ok: true, entries, catalogGeneratedAt: catalog.catalog.generatedAt };
+    } catch (error) {
+      return failure(errorCode(error), errorMessage(error));
+    }
+  }
+
+  /** Propose installing, or updating to, the newest compatible release of one pack. */
+  async proposePack(packIdInput: unknown): Promise<CapabilityPackProposalResultWire> {
+    try {
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
+      const packId = boundedIdentifier(packIdInput, 'pack id');
+      const catalog = await this.loadCatalog();
+      const release = selectPackRelease(
+        catalog.catalog.releases,
+        packId,
+        this.appVersion,
+        this.platform,
+      );
+      if (release === undefined) {
+        return failure(
+          'platform_unsupported',
+          `The signed catalog has no release of ${packId} for this computer.`,
+        );
+      }
+      if (release.dependencies.length > 0) {
+        return failure('dependency_missing', 'This pack has unresolved pack dependencies.');
+      }
+      return this.cacheProposal(
+        release,
+        createHash('sha256').update(canonicalJson(catalog.catalog)).digest('hex'),
+        catalog.catalog.expiresAt,
+        `pack/${packId}`,
+      );
+    } catch (error) {
+      return failure(errorCode(error), errorMessage(error));
+    }
+  }
+
   async proposeProjectDependency(
     projectIdInput: unknown,
     pinInput: unknown,
   ): Promise<CapabilityPackProposalResultWire> {
     try {
-      if (this.relocating) return failure('relocation_in_progress', 'Wait for Capability Pack storage to finish moving.');
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
       const projectId = boundedIdentifier(projectIdInput, 'project id');
       const pin = CapabilityPackProjectPinSchema.parse(pinInput);
       const catalog = await this.loadCatalog();
-      const release = catalog.catalog.releases.find((candidate) =>
-        candidate.id === pin.id &&
-        candidate.version === pin.version &&
-        candidate.releaseDigest === pin.releaseDigest
+      const release = catalog.catalog.releases.find(
+        (candidate) =>
+          candidate.id === pin.id &&
+          candidate.version === pin.version &&
+          candidate.releaseDigest === pin.releaseDigest,
       );
       if (release === undefined) {
-        return failure('dependency_missing', `Pinned release ${pin.id} ${pin.version} is not in the signed catalog.`);
+        return failure(
+          'dependency_missing',
+          `Pinned release ${pin.id} ${pin.version} is not in the signed catalog.`,
+        );
       }
       if (
         compareSemver(this.appVersion, release.compatibility.minAppVersion) < 0 ||
         (release.compatibility.maxAppVersionExclusive !== undefined &&
           compareSemver(this.appVersion, release.compatibility.maxAppVersionExclusive) >= 0)
       ) {
-        return failure('platform_unsupported', 'The pinned release is incompatible with this FramePilot version.');
+        return failure(
+          'platform_unsupported',
+          'The pinned release is incompatible with this FramePilot version.',
+        );
       }
       if (!pin.capabilities.every((capability) => release.capabilities.includes(capability))) {
         return failure('catalog_invalid', 'Pinned capabilities do not match the signed release.');
@@ -444,59 +567,64 @@ export class CapabilityPackDesktopService {
     proposalScope: string,
     projectId?: string,
   ): CapabilityPackProposalResultWire {
-      const artifact = artifactForPlatform(release, this.platform);
-      if (artifact === undefined) {
-        return failure(
-          'platform_unsupported',
-          `No ${this.platform.os}/${this.platform.arch} artifact is published.`,
-        );
-      }
-      const identity = CapabilityPackInstallIdentitySchema.parse({
-        id: release.id,
-        version: release.version,
-        releaseDigest: release.releaseDigest,
-        artifactDigest: artifact.sha256,
-        os: artifact.os,
-        arch: artifact.arch,
-      });
-      const proposalId = createHash('sha256')
-        .update(`${catalogDigest}/${proposalScope}/${capabilityPackIdentityKey(identity)}`)
-        .digest('hex');
-      const proposal: CapabilityPackInstallProposalWire = {
-        proposalId,
-        identity,
-        capabilities: release.capabilities,
-        displayName: release.displayName,
-        description: release.description,
-        downloadBytes: artifact.sizeBytes,
-        installedBytes: artifact.unpackedSizeBytes,
-        licenses: release.licenses.map((license) => ({
-          spdx: license.spdx,
-          name: license.name,
-          noticeUrl: license.noticeUrl,
-        })),
-        privacy: release.privacy,
-      };
-      this.proposals.set(proposalId, {
-        proposal,
-        release,
-        catalogDigest,
-        expiresAt: Math.min(
-          this.now().getTime() + PROPOSAL_TTL_MS,
-          Date.parse(catalogExpiresAt),
-        ),
-        ...(projectId === undefined ? {} : { projectId }),
-      });
-      return { ok: true, proposal };
+    const artifact = artifactForPlatform(release, this.platform);
+    if (artifact === undefined) {
+      return failure(
+        'platform_unsupported',
+        `No ${this.platform.os}/${this.platform.arch} artifact is published.`,
+      );
+    }
+    const identity = CapabilityPackInstallIdentitySchema.parse({
+      id: release.id,
+      version: release.version,
+      releaseDigest: release.releaseDigest,
+      artifactDigest: artifact.sha256,
+      os: artifact.os,
+      arch: artifact.arch,
+    });
+    const proposalId = createHash('sha256')
+      .update(`${catalogDigest}/${proposalScope}/${capabilityPackIdentityKey(identity)}`)
+      .digest('hex');
+    const proposal: CapabilityPackInstallProposalWire = {
+      proposalId,
+      identity,
+      capabilities: release.capabilities,
+      displayName: release.displayName,
+      description: release.description,
+      downloadBytes: artifact.sizeBytes,
+      installedBytes: artifact.unpackedSizeBytes,
+      licenses: release.licenses.map((license) => ({
+        spdx: license.spdx,
+        name: license.name,
+        noticeUrl: license.noticeUrl,
+      })),
+      privacy: release.privacy,
+      codeSigned: artifact.executableTrust.kind !== 'catalog_digest',
+    };
+    this.proposals.set(proposalId, {
+      proposal,
+      release,
+      catalogDigest,
+      expiresAt: Math.min(this.now().getTime() + PROPOSAL_TTL_MS, Date.parse(catalogExpiresAt)),
+      ...(projectId === undefined ? {} : { projectId }),
+    });
+    return { ok: true, proposal };
   }
 
   startInstall(approvalInput: unknown): CapabilityPackInstallStartResultWire {
     try {
-      if (this.relocating) return failure('relocation_in_progress', 'Wait for Capability Pack storage to finish moving.');
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
       const approval = validateWireApproval(approvalInput);
       const cached = this.proposals.get(approval.proposalId);
       if (cached === undefined || cached.expiresAt <= this.now().getTime()) {
-        return failure('approval_required', 'Install proposal is missing or expired; review it again.');
+        return failure(
+          'approval_required',
+          'Install proposal is missing or expired; review it again.',
+        );
       }
       const proposal = cached.proposal;
       if (
@@ -508,17 +636,22 @@ export class CapabilityPackDesktopService {
           proposal.licenses.map((license) => license.spdx),
         )
       ) {
-        return failure('approval_required', 'Approval no longer matches the displayed signed proposal.');
+        return failure(
+          'approval_required',
+          'Approval no longer matches the displayed signed proposal.',
+        );
       }
       const artifact = artifactForPlatform(cached.release, this.platform);
-      if (artifact === undefined) return failure('platform_unsupported', 'Platform artifact disappeared.');
-      const parsedApproval: CapabilityPackInstallApproval = CapabilityPackInstallApprovalSchema.parse({
-        identity: approval.identity,
-        approvedSizeBytes: approval.approvedSizeBytes,
-        approvedLicenseSpdx: approval.approvedLicenseSpdx,
-        approvedMediaEgress: approval.approvedMediaEgress,
-        approvedAt: approval.approvedAt,
-      });
+      if (artifact === undefined)
+        return failure('platform_unsupported', 'Platform artifact disappeared.');
+      const parsedApproval: CapabilityPackInstallApproval =
+        CapabilityPackInstallApprovalSchema.parse({
+          identity: approval.identity,
+          approvedSizeBytes: approval.approvedSizeBytes,
+          approvedLicenseSpdx: approval.approvedLicenseSpdx,
+          approvedMediaEgress: approval.approvedMediaEgress,
+          approvedAt: approval.approvedAt,
+        });
       const operationId = randomUUID();
       const controller = new AbortController();
       this.installs.set(operationId, controller);
@@ -592,33 +725,66 @@ export class CapabilityPackDesktopService {
 
   async planEviction(requestedBytesInput: unknown): Promise<CapabilityPackEvictionPlanResultWire> {
     try {
-      if (this.relocating) return failure('relocation_in_progress', 'Wait for Capability Pack storage to finish moving.');
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
       if (!Number.isSafeInteger(requestedBytesInput) || (requestedBytesInput as number) <= 0) {
-        return failure('catalog_invalid', 'Requested cleanup bytes must be a positive safe integer.');
+        return failure(
+          'catalog_invalid',
+          'Requested cleanup bytes must be a positive safe integer.',
+        );
       }
       const plan = await this.storageManager.planEviction(requestedBytesInput as number);
-      const planId = randomUUID();
-      const wire: CapabilityPackEvictionPlanWire = {
-        planId,
-        requestedBytes: plan.requestedBytes,
-        reclaimableBytes: plan.reclaimableBytes,
-        sufficient: plan.sufficient,
-        candidates: plan.candidates,
-      };
-      this.evictionPlans.set(planId, {
-        plan,
-        wire,
-        expiresAt: this.now().getTime() + PLAN_TTL_MS,
-      });
-      return { ok: true, plan: wire };
+      return { ok: true, plan: this.cacheEvictionPlan(plan) };
     } catch (error) {
       return failure(errorCode(error), errorMessage(error));
     }
   }
 
+  /** Plan removing one picked pack; it is approved and run through `executeEviction`. */
+  async planPackRemoval(identityKeyInput: unknown): Promise<CapabilityPackEvictionPlanResultWire> {
+    try {
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
+      if (
+        typeof identityKeyInput !== 'string' ||
+        identityKeyInput.length === 0 ||
+        identityKeyInput.length > 512
+      ) {
+        return failure('catalog_invalid', 'Pack to remove is invalid.');
+      }
+      const plan = await this.storageManager.planRemoval([identityKeyInput]);
+      return { ok: true, plan: this.cacheEvictionPlan(plan) };
+    } catch (error) {
+      return failure('removal_blocked', errorMessage(error));
+    }
+  }
+
+  private cacheEvictionPlan(plan: CapabilityPackEvictionPlan): CapabilityPackEvictionPlanWire {
+    const planId = randomUUID();
+    const wire: CapabilityPackEvictionPlanWire = {
+      planId,
+      requestedBytes: plan.requestedBytes,
+      reclaimableBytes: plan.reclaimableBytes,
+      sufficient: plan.sufficient,
+      candidates: plan.candidates,
+    };
+    this.evictionPlans.set(planId, { plan, wire, expiresAt: this.now().getTime() + PLAN_TTL_MS });
+    return wire;
+  }
+
   async executeEviction(approvalInput: unknown): Promise<CapabilityPackActionResultWire> {
     try {
-      if (this.relocating) return failure('relocation_in_progress', 'Wait for Capability Pack storage to finish moving.');
+      if (this.relocating)
+        return failure(
+          'relocation_in_progress',
+          'Wait for Capability Pack storage to finish moving.',
+        );
       const approval = validateEvictionApproval(approvalInput);
       const cached = this.evictionPlans.get(approval.planId);
       if (cached === undefined || cached.expiresAt <= this.now().getTime()) {
@@ -653,14 +819,21 @@ export class CapabilityPackDesktopService {
     }
     const url = new URL(this.catalogUrl);
     if (url.protocol !== 'https:') throw new Error('Capability Pack catalog URL must use HTTPS.');
-    const response = await this.fetchImpl(url, { redirect: 'error' });
+    // GitHub release downloads answer with a redirect to their storage host (ADR 0206), so
+    // redirects are followed — but only to HTTPS. Trust never rested on the transport: the
+    // envelope must verify against the embedded roots whatever host served it.
+    const response = await this.fetchImpl(url, { redirect: 'follow' });
+    if (response.url !== '' && new URL(response.url).protocol !== 'https:') {
+      throw new Error('Capability Pack catalog redirected away from HTTPS.');
+    }
     if (!response.ok) throw new Error(`Capability Pack catalog returned HTTP ${response.status}.`);
     const declaredLength = Number(response.headers.get('content-length'));
     if (Number.isFinite(declaredLength) && declaredLength > CATALOG_MAX_BYTES) {
       throw new Error('Capability Pack catalog exceeds its size limit.');
     }
     const body = new Uint8Array(await response.arrayBuffer());
-    if (body.byteLength > CATALOG_MAX_BYTES) throw new Error('Capability Pack catalog exceeds its size limit.');
+    if (body.byteLength > CATALOG_MAX_BYTES)
+      throw new Error('Capability Pack catalog exceeds its size limit.');
     let input: unknown;
     try {
       input = JSON.parse(new TextDecoder().decode(body));
@@ -686,13 +859,42 @@ function selectRelease(
     )
     .sort((left, right) => {
       const channelOrder = { stable: 0, beta: 1, nightly: 2 } as const;
-      return channelOrder[left.channel] - channelOrder[right.channel] || compareSemver(right.version, left.version);
+      return (
+        channelOrder[left.channel] - channelOrder[right.channel] ||
+        compareSemver(right.version, left.version)
+      );
     })[0];
 }
 
+/** The release of one pack an install or update gets: stable first, then newest. */
+function selectPackRelease(
+  releases: readonly CapabilityPackRelease[],
+  packId: string,
+  appVersion: string,
+  platform: { readonly os: 'darwin' | 'win32'; readonly arch: 'arm64' | 'x64' },
+): CapabilityPackRelease | undefined {
+  const channelOrder = { stable: 0, beta: 1, nightly: 2 } as const;
+  return releases
+    .filter(
+      (release) =>
+        release.id === packId &&
+        artifactForPlatform(release, platform) !== undefined &&
+        compareSemver(appVersion, release.compatibility.minAppVersion) >= 0 &&
+        (release.compatibility.maxAppVersionExclusive === undefined ||
+          compareSemver(appVersion, release.compatibility.maxAppVersionExclusive) < 0),
+    )
+    .sort(
+      (left, right) =>
+        channelOrder[left.channel] - channelOrder[right.channel] ||
+        compareSemver(right.version, left.version),
+    )[0];
+}
+
 function hostPlatform(): { os: 'darwin' | 'win32'; arch: 'arm64' | 'x64' } {
-  if ((process.platform !== 'darwin' && process.platform !== 'win32') ||
-      (process.arch !== 'arm64' && process.arch !== 'x64')) {
+  if (
+    (process.platform !== 'darwin' && process.platform !== 'win32') ||
+    (process.arch !== 'arm64' && process.arch !== 'x64')
+  ) {
     throw new Error(`Capability Packs do not support ${process.platform}/${process.arch}.`);
   }
   return { os: process.platform, arch: process.arch };
@@ -703,8 +905,10 @@ function validateWireApproval(input: unknown): CapabilityPackInstallApprovalWire
   const candidate = input as Partial<CapabilityPackInstallApprovalWire>;
   const identity = CapabilityPackInstallIdentitySchema.parse(candidate.identity);
   if (
-    typeof candidate.proposalId !== 'string' || !/^[0-9a-f]{64}$/u.test(candidate.proposalId) ||
-    !Number.isSafeInteger(candidate.approvedSizeBytes) || (candidate.approvedSizeBytes ?? 0) <= 0 ||
+    typeof candidate.proposalId !== 'string' ||
+    !/^[0-9a-f]{64}$/u.test(candidate.proposalId) ||
+    !Number.isSafeInteger(candidate.approvedSizeBytes) ||
+    (candidate.approvedSizeBytes ?? 0) <= 0 ||
     !Array.isArray(candidate.approvedLicenseSpdx) ||
     typeof candidate.approvedMediaEgress !== 'boolean' ||
     typeof candidate.approvedAt !== 'string'
@@ -725,7 +929,10 @@ function validateEvictionApproval(input: unknown): CapabilityPackEvictionApprova
   ) {
     throw new Error('Cleanup approval fields are invalid.');
   }
-  return { planId: candidate.planId, approvedIdentityKeys: candidate.approvedIdentityKeys as string[] };
+  return {
+    planId: candidate.planId,
+    approvedIdentityKeys: candidate.approvedIdentityKeys as string[],
+  };
 }
 
 function boundedIdentifier(input: unknown, label: string): string {
@@ -741,12 +948,16 @@ function boundedIdentifier(input: unknown, label: string): string {
 }
 
 function sameStrings(left: readonly string[], right: readonly string[]): boolean {
-  return new Set(left).size === left.length &&
-    JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
+  return (
+    new Set(left).size === left.length &&
+    JSON.stringify([...left].sort()) === JSON.stringify([...right].sort())
+  );
 }
 
 function identityKeyWire(identity: CapabilityPackIdentityWire): string {
-  return [identity.id, identity.version, identity.os, identity.arch, identity.artifactDigest].join('/');
+  return [identity.id, identity.version, identity.os, identity.arch, identity.artifactDigest].join(
+    '/',
+  );
 }
 
 function failure(code: string, error: string): { ok: false; code: string; error: string } {
@@ -754,7 +965,12 @@ function failure(code: string, error: string): { ok: false; code: string; error:
 }
 
 function errorCode(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+  ) {
     return error.code;
   }
   return 'catalog_invalid';

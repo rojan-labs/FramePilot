@@ -175,6 +175,7 @@ import {
   type CapabilityPackEvictionPlanResultWire,
   type CapabilityPackInstallStartResultWire,
   type CapabilityPackProposalResultWire,
+  type CapabilityPackCatalogResultWire,
   type CapabilityPackStorageSnapshotWire,
   type CapabilityPackRelocationResultWire,
   type CapabilityPackProjectResolutionWire,
@@ -278,7 +279,10 @@ import { resolveMediaWithin, resolveWithin } from '@framepilot/shared-types/safe
 import { exportViaSidecar } from './render/export-client.js';
 import { ExportHub } from './render/export-hub.js';
 import { saveExportAs } from './render/export-save.js';
-import { importAssetViaSidecar, inspectMediaDurationViaSidecar } from './media/asset-media-client.js';
+import {
+  importAssetViaSidecar,
+  inspectMediaDurationViaSidecar,
+} from './media/asset-media-client.js';
 import { previewTextRasterViaSidecar } from './render/preview-text-client.js';
 import { cacheDerivedMedia, sidecarDerive } from './media/derived-media-cache.js';
 import { MusicService } from './media/music-service.js';
@@ -1103,10 +1107,7 @@ function registerIpcHandlers(): void {
     licenseService.deactivate(),
   );
   ipcMain.handle(IpcChannels.sidecarStatus, () => sidecar.status);
-  ipcMain.handle(
-    IpcChannels.telemetryPreference,
-    (): TelemetryPreferenceWire => telemetryState(),
-  );
+  ipcMain.handle(IpcChannels.telemetryPreference, (): TelemetryPreferenceWire => telemetryState());
   ipcMain.handle(
     IpcChannels.setTelemetryPreference,
     (_event, enabled: unknown): TelemetryPreferenceWire => {
@@ -1184,6 +1185,20 @@ function registerIpcHandlers(): void {
     },
   );
   ipcMain.handle(
+    IpcChannels.capabilityPackCatalog,
+    async (): Promise<CapabilityPackCatalogResultWire> => {
+      requireLicense();
+      return await (await capabilityPackService).listCatalog();
+    },
+  );
+  ipcMain.handle(
+    IpcChannels.capabilityPackProposePack,
+    async (_event, packId: unknown): Promise<CapabilityPackProposalResultWire> => {
+      requireLicense();
+      return await (await capabilityPackService).proposePack(packId);
+    },
+  );
+  ipcMain.handle(
     IpcChannels.capabilityPackProposeProjectDependency,
     async (
       _event,
@@ -1244,7 +1259,12 @@ function registerIpcHandlers(): void {
       // list and the revision is never the authority for what gets tracked.
       const project = await readProjectFile(active.path);
       const revision = project.timeline.revision ?? 0;
-      const built = buildTrackingWorkerRequest(project, revision, intent, path.dirname(active.path));
+      const built = buildTrackingWorkerRequest(
+        project,
+        revision,
+        intent,
+        path.dirname(active.path),
+      );
       if (built.status === 'rejected') {
         return { ok: false, code: built.code, error: built.detail, retryable: false };
       }
@@ -1497,7 +1517,9 @@ function registerIpcHandlers(): void {
   void packJobScheduler.loadDormant();
   const resumeJobsForProject = (openedPath: string): void => {
     void capabilityPackService
-      .then(() => resumeMatteJobs({ ...matteIpcDependencies, scheduler: packJobScheduler }, openedPath))
+      .then(() =>
+        resumeMatteJobs({ ...matteIpcDependencies, scheduler: packJobScheduler }, openedPath),
+      )
       .catch((error: unknown) =>
         // Error name only: restore reads project files, and their messages carry paths (BR4.12 L1).
         aiLog.error('pack job restore failed', {
@@ -1545,6 +1567,13 @@ function registerIpcHandlers(): void {
     async (_event, requestedBytes: unknown): Promise<CapabilityPackEvictionPlanResultWire> => {
       requireLicense();
       return await (await capabilityPackService).planEviction(requestedBytes);
+    },
+  );
+  ipcMain.handle(
+    IpcChannels.capabilityPackPlanRemoval,
+    async (_event, identityKey: unknown): Promise<CapabilityPackEvictionPlanResultWire> => {
+      requireLicense();
+      return await (await capabilityPackService).planPackRemoval(identityKey);
     },
   );
   ipcMain.handle(
@@ -4081,7 +4110,13 @@ protocol.registerSchemesAsPrivileged([
   {
     scheme: FP_MEDIA_SCHEME,
     // corsEnabled: the WebCodecs monitor fetch()es media cross-origin from the renderer.
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
   },
 ]);
 

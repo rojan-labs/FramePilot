@@ -70,6 +70,7 @@ import type {
   TelemetryPreferenceWire,
   CapabilityPackStorageSnapshotWire,
   CapabilityPackProposalResultWire,
+  CapabilityPackCatalogResultWire,
   CapabilityPackInstallStartResultWire,
   CapabilityPackInstallApprovalWire,
   CapabilityPackActionResultWire,
@@ -185,6 +186,9 @@ const Channels = {
   capabilityPackRelocate: 'framepilot:capability-pack:relocate',
   capabilityPackRelocationProgress: 'framepilot:capability-pack:relocation-progress',
   capabilityPackPropose: 'framepilot:capability-pack:propose',
+  capabilityPackCatalog: 'framepilot:capability-pack:catalog',
+  capabilityPackProposePack: 'framepilot:capability-pack:propose-pack',
+  capabilityPackPlanRemoval: 'framepilot:capability-pack:plan-removal',
   capabilityPackProposeProjectDependency: 'framepilot:capability-pack:propose-project-dependency',
   capabilityPackProjectStatus: 'framepilot:capability-pack:project-status',
   capabilityPackInstall: 'framepilot:capability-pack:install',
@@ -255,6 +259,13 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
       Channels.capabilityPackPropose,
       capabilityId,
     ) as Promise<CapabilityPackProposalResultWire>,
+  capabilityPackCatalog: () =>
+    ipcRenderer.invoke(Channels.capabilityPackCatalog) as Promise<CapabilityPackCatalogResultWire>,
+  capabilityPackProposePack: (packId: string) =>
+    ipcRenderer.invoke(
+      Channels.capabilityPackProposePack,
+      packId,
+    ) as Promise<CapabilityPackProposalResultWire>,
   capabilityPackProposeProjectDependency: (projectId: string, packId: string) =>
     ipcRenderer.invoke(
       Channels.capabilityPackProposeProjectDependency,
@@ -277,6 +288,11 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(
       Channels.capabilityPackPlanEviction,
       requestedBytes,
+    ) as Promise<CapabilityPackEvictionPlanResultWire>,
+  capabilityPackPlanRemoval: (identityKey: string) =>
+    ipcRenderer.invoke(
+      Channels.capabilityPackPlanRemoval,
+      identityKey,
     ) as Promise<CapabilityPackEvictionPlanResultWire>,
   capabilityPackExecuteEviction: (approval: CapabilityPackEvictionApprovalWire) =>
     ipcRenderer.invoke(
@@ -487,8 +503,7 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(Channels.aiConfigSet, update) as Promise<AiConfig>,
   aiModelCatalog: (provider: AiLoginProviderName) =>
     ipcRenderer.invoke(Channels.aiModelCatalog, provider) as Promise<readonly AiModelOption[]>,
-  chatGptLoginStart: () =>
-    ipcRenderer.invoke(Channels.chatGptLoginStart) as Promise<AiConfig>,
+  chatGptLoginStart: () => ipcRenderer.invoke(Channels.chatGptLoginStart) as Promise<AiConfig>,
   chatGptLoginCancel: () => ipcRenderer.invoke(Channels.chatGptLoginCancel) as Promise<void>,
   chatGptLogout: () => ipcRenderer.invoke(Channels.chatGptLogout) as Promise<AiConfig>,
   visualIndex: (request: VisualIndexRequest) =>
