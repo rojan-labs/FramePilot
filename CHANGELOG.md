@@ -18,7 +18,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **One page listing everything a maintainer must set up to ship.**
   `docs/runbooks/shipping-setup.md` names every repository variable and secret, which tab it
   goes in, what value it takes, whether it is required, and what breaks without it — plus the
-  signing certificates, the GitHub Pages setting, the Dodo products, the Capability Pack root
+  signing certificates, the Dodo products and where the website's own settings live, the
+  Capability Pack root
   key ceremony, and the per-platform clean-machine checks. It replaces hunting through four
   workflow headers and three guides.
 - **Your AI provider keys are encrypted on disk.** Keys you paste into Settings → AI are now

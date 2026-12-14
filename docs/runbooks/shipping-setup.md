@@ -18,8 +18,8 @@ writes them.
 
 ## 1. GitHub repository variables and secrets
 
-Both live at **Settings → Secrets and variables → Actions** in `rojan-labs/FramePilot`.
-The two tabs there are different: **Variables** are visible to anyone who can read the
+These live at **Settings → Secrets and variables → Actions** in `rojan-labs/FramePilot` —
+all but §1.2, which is set in Vercel instead. The two tabs on that GitHub page are different: **Variables** are visible to anyone who can read the
 repository's logs, **Secrets** are write-only and masked. Put a value in the tab this table
 names. A product id or a public key is not a secret, and storing it as one only makes it
 harder to see what a build was configured with.
@@ -46,20 +46,27 @@ Releases are published to this repository by the workflow's own `GITHUB_TOKEN`, 
 `RELEASE_REPO` defaults to `rojan-labs/FramePilot` and the token is read only when a fork
 overrides `RELEASE_REPO` to publish somewhere else (ADR 0205). Leave both unset.
 
-### 1.2 Website — `website.yml`
+### 1.2 Website — Vercel, not this repository
 
-| Name                                  | Tab       | Value                                                        | Required                  | Missing means                                                                                                                                          |
-| ------------------------------------- | --------- | ------------------------------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `NEXT_PUBLIC_SITE_URL`                | Variables | The site's canonical origin, e.g. `https://framepilot.app`   | Yes, on a custom domain   | Falls back to `https://framepilot.app`, so on any other domain the canonical URLs, `rss.xml`, and the checkout return link all point at the wrong host |
-| `NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY` | Variables | Dodo product id for the monthly subscription                 | For checkout              | The monthly buy button has nowhere to go                                                                                                               |
-| `NEXT_PUBLIC_DODO_PRODUCT_ID_ANNUAL`  | Variables | Dodo product id for the annual subscription                  | For checkout              | As above, for annual                                                                                                                                   |
-| `NEXT_PUBLIC_DODO_ENVIRONMENT`        | Variables | `live`, or `test` to use Dodo's test checkout host           | No                        | Live checkout                                                                                                                                          |
-| `NEXT_PUBLIC_DEMO_YOUTUBE_ID`         | Variables | Video id for the landing-page demo                           | No                        | The demo slot renders without a video                                                                                                                  |
-| `WEBSITE_CUSTOM_DOMAIN`               | Variables | Bare domain for the Pages `CNAME`, e.g. `framepilot.app`     | Only with a custom domain | Pages serves on `rojan-labs.github.io`                                                                                                                 |
-| `DODO_PAYMENTS_API_KEY`               | Secrets   | Dodo API key, **build-time only**, used to fetch live prices | No                        | Prices fall back to the committed `pricing.generated.ts`                                                                                               |
+The website is built and deployed by **Vercel**, through Vercel's own Git integration. Its
+settings therefore live in the Vercel project, **not** in GitHub repository variables, and
+nothing in this table goes on the GitHub settings page.
 
-The API key is read during `prebuild` on the runner and never reaches the browser. Do not
+Set these as environment variables in the Vercel project (Settings → Environment Variables):
+
+| Name                                  | Value                                                        | Required              | Missing means                                                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_SITE_URL`                | The site's canonical origin, e.g. `https://framepilot.app`   | On any domain you own | Falls back to `https://framepilot.app`, so on any other domain the canonical URLs, `rss.xml`, and the checkout return link all point at the wrong host |
+| `NEXT_PUBLIC_DODO_PRODUCT_ID_MONTHLY` | Dodo product id for the monthly subscription                 | For checkout          | The monthly buy button has nowhere to go                                                                                                               |
+| `NEXT_PUBLIC_DODO_PRODUCT_ID_ANNUAL`  | Dodo product id for the annual subscription                  | For checkout          | As above, for annual                                                                                                                                   |
+| `NEXT_PUBLIC_DODO_ENVIRONMENT`        | `live`, or `test` to use Dodo's test checkout host           | No                    | Live checkout                                                                                                                                          |
+| `NEXT_PUBLIC_DEMO_YOUTUBE_ID`         | Video id for the landing-page demo                           | No                    | The demo slot renders without a video                                                                                                                  |
+| `DODO_PAYMENTS_API_KEY`               | Dodo API key, **build-time only**, used to fetch live prices | No                    | Prices fall back to the committed `pricing.generated.ts`                                                                                               |
+
+The API key is read during `prebuild` on the build machine and never reaches the browser. Do not
 put it in a `NEXT_PUBLIC_*` variable, which would publish it in the static bundle.
+
+A custom domain is a Vercel setting too (Project → Domains), not a `CNAME` file in the export.
 
 ### 1.3 Capability Pack publishing — `capability-pack-release.yml`
 
@@ -87,14 +94,15 @@ Without them those runs skip; nothing else is affected.
 
 ---
 
-## 2. GitHub Pages
+## 2. Website hosting
 
-**Settings → Pages → Build and deployment → Source: GitHub Actions.**
+Nothing to do in this repository. Vercel builds and deploys the site from its own Git
+integration; the variables are in §1.2 and a custom domain is a Vercel project setting.
 
-Do this before the website workflow's first run on `main`. The deploy step fails without it,
-and the failure message does not say which setting is wrong. With a custom domain, point the
-DNS at GitHub Pages and set `WEBSITE_CUSTOM_DOMAIN` (§1.2) rather than committing a `CNAME`
-file — the workflow writes it.
+**Do not turn on GitHub Pages for the website.** A project Pages site is served under
+`/<repo>/`, and this export hardcodes root-absolute paths, so every stylesheet, font and image
+404s there unless Next is also built with a matching `basePath` and `assetPrefix`. Two hosts
+publishing one site also means one of them is always stale.
 
 ---
 

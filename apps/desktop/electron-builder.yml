@@ -68,13 +68,13 @@ extraResources:
 # never match), so publishing a release is what moves every installed app onto it.
 #
 # This is the source repository's OWN releases page: it is public, so a client can read the feed
-# anonymously and there is no second repository to keep in step (ADR 0205 retires
-# `rojan-labs/framepilot-releases`). The release workflow still honours a RELEASE_REPO variable
-# for anyone building a fork; this default is what a local `dist` bakes in. The app never installs
-# from the feed: builds are unsigned, so it opens the release page instead (update-notice.ts).
+# anonymously and there is no second repository to keep in step (ADR 0205). The release workflow
+# still honours a RELEASE_REPO variable for anyone building a fork; this default is what a local
+# `dist` bakes in. The app never installs from the feed: builds are unsigned, so it opens the
+# release page instead (update-notice.ts).
 publish:
   provider: generic
-  url: https://github.com/rojan-labs/framepilot/releases/latest/download
+  url: https://github.com/rojan-labs/FramePilot/releases/latest/download
   channel: stable
 
 mac:

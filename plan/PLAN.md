@@ -17,11 +17,13 @@ credentials present instead of failing; the feed and publishing point at `rojan-
 and the separate releases repository is retired; Settings → Privacy owns the local telemetry log;
 provider API keys are `safeStorage`-encrypted with a first-read migration off plaintext; the
 Capability Pack catalog URL is baked through `extraMetadata`; `THIRD-PARTY-NOTICES.md` is
-generated, shipped in the installer and gated in CI; the website has a build-and-deploy workflow;
-the README has install instructions for users. Still owed, and all of it outside the code:
-repository variables (`FRAMEPILOT_DODO_PRODUCT_ID`, `CAPABILITY_PACK_ROOT_KEYS`,
-`CAPABILITY_PACK_CATALOG_URL`, the website's `NEXT_PUBLIC_*`), GitHub Pages switched to the
-Actions source, signing certificates, one tagged run, and a clean-machine install test per
+generated, shipped in the installer and gated in CI; and the README has install instructions for
+users. The website stays on Vercel: a GitHub Pages workflow was added here and then removed,
+because a project Pages site serves under `/<repo>/` and this export hardcodes root-absolute
+paths, so every stylesheet, font and image 404s without a matching `basePath`. Still owed, and all
+of it outside the code: repository variables (`FRAMEPILOT_DODO_PRODUCT_ID`,
+`CAPABILITY_PACK_ROOT_KEYS`, `CAPABILITY_PACK_CATALOG_URL`) and the website's `NEXT_PUBLIC_*` in
+Vercel, signing certificates, one tagged run, and a clean-machine install test per
 platform. Deferred: in-place updates and notarization (need certificates), per-arch macOS feed,
 licence texts for the engine's Python dependencies.
 
@@ -6081,7 +6083,9 @@ getting them wrong would have meant redoing the shaders and the AI tools.
       publishing point at this repository, a Privacy settings section owns the local telemetry
       log, provider keys are encrypted at rest with a legacy-plaintext migration, the catalog URL
       is baked through `extraMetadata` like the license product id, a generated
-      `THIRD-PARTY-NOTICES.md` ships in the installer, and the website has a deploy workflow.
+      `THIRD-PARTY-NOTICES.md` ships in the installer. A website deploy workflow was added and
+      then removed: the site stays on Vercel, because a project Pages URL breaks this export's
+      root-absolute asset paths.
       Deferred: in-place updates and notarization (still need certificates), per-arch macOS feed,
       full licence TEXTS for the engine's Python dependencies (versions and a PyPI pointer ship
       today). Evidence still owed: one tagged run, and the DMG launched on a clean Apple Silicon

@@ -1,6 +1,9 @@
 # ADR 0204 — First releases ship unsigned from a public GitHub releases repo
 
-- **Status:** Accepted
+- **Status:** Accepted; points 1 and 2 amended by
+  [ADR 0205](./0205-releases-ship-from-this-repository.md) on 2026-12-13, which made the source
+  repository public and retired the separate releases repository. The decision below is kept as
+  it was written.
 - **Date:** 2026-11-05
 - **Amends:** the v1 release checklist's "signed and notarized, or do not ship" gate
   (`docs/guides/release-checklist-v1.md` §4).

@@ -22,9 +22,8 @@
 #
 # Where releases go (this repository is public, so installed apps read its feed anonymously):
 #   vars.RELEASE_REPO          owner/name the draft release is created in and the app's update
-#                              feed points at; defaults to THIS repository (ADR 0205 retired the
-#                              separate rojan-labs/framepilot-releases). Set it only to publish a
-#                              fork's builds somewhere else.
+#                              feed points at; defaults to THIS repository (ADR 0205). Set it only
+#                              to publish a fork's builds somewhere else.
 #   secrets.RELEASE_REPO_TOKEN fine-grained token with Contents: read & write on RELEASE_REPO;
 #                              needed ONLY when RELEASE_REPO is not this repository — publishing
 #                              here uses the workflow's own token.

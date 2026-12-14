@@ -92,8 +92,7 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > from the credentials present and only forces the issue with the `unsigned: true` dispatch
 > input. Before the first one:
 >
-> - [x] A public repository for the feed. Releases publish to **this** repository (ADR 0205);
->       the separate `rojan-labs/framepilot-releases` was retired on 2026-12-13.
+> - [x] A public repository for the feed. Releases publish to **this** repository (ADR 0205).
 > - [x] A token to publish with: the workflow's own `GITHUB_TOKEN`. `RELEASE_REPO_TOKEN` is
 >       needed only by a fork that sets `RELEASE_REPO` to somewhere else.
 > - [ ] Set the variable `CAPABILITY_PACK_ROOT_KEYS` to the **public** key JSON from

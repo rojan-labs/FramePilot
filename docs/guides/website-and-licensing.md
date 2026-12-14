@@ -39,14 +39,17 @@ pnpm --filter @framepilot/website generate:og  # regenerate OG image + icons/fav
 pnpm --filter @framepilot/website test       # unit tests (pricing/seo/blog)
 ```
 
-The static export in `apps/website/out/` can be hosted anywhere (Vercel static,
-GitHub Pages, S3/CloudFront). The repository ships one deployment path:
-`.github/workflows/website.yml` builds the export on every pull request that touches
-`apps/website/**` and deploys `main` to **GitHub Pages**. Two things are set by hand once —
-Settings → Pages → Source: _GitHub Actions_, and the `NEXT_PUBLIC_*` repository variables the
-workflow passes to `next build` (plus `WEBSITE_CUSTOM_DOMAIN` for a custom domain, which the
-workflow writes into the artifact as a `CNAME`; a Pages deploy replaces the published tree, so a
-domain configured only in settings is dropped on the first deploy).
+The static export in `apps/website/out/` can be hosted anywhere (Vercel static, S3/CloudFront,
+GitHub Pages). **Vercel builds and deploys it**, connected to this repository through Vercel's own
+Git integration rather than a workflow in this repository, so its settings and `NEXT_PUBLIC_*`
+environment variables live in the Vercel project, not in GitHub repository variables.
+
+> **Why there is no GitHub Pages workflow.** There was one briefly. A project Pages site is served
+> under `/<repo>/`, and this export hardcodes root-absolute paths (`/_next/...`, `/logo.png`), so
+> every stylesheet, font and image 404s there unless Next is also built with a matching `basePath`
+> and `assetPrefix`. Vercel serves at the root and needs none of that, and two hosts publishing one
+> site means one of them is always stale. If Pages is ever wanted, set `basePath` and `assetPrefix`
+> from an environment variable so the Vercel and local builds still come out at the root.
 
 ## Environment variables
 
