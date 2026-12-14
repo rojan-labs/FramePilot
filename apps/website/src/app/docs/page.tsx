@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
 import { pageMetadata } from '@/lib/seo';
 import { getDocNav } from '@/lib/docs';
 import { site } from '@/lib/site';
 import { PageHeader } from '@/components/PageHeader';
-import { Ruler } from '@/components/timeline/Ruler';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Docs',
@@ -20,63 +18,40 @@ export default function DocsHome() {
 
   return (
     <div className="pb-10">
-      <PageHeader
-        tc="DOC 00:00"
-        eyebrow="Documentation"
-        size="md"
-        title="Learn FramePilot."
-        description="Installation, timeline concepts, agent workflows, MCP, licensing, and the validated render path."
-      >
+      <PageHeader eyebrow="Docs" size="md" title="Learn FramePilot.">
         {first && (
-          <Link
-            href={`/docs/${first.slug}`}
-            className="mt-6 inline-flex items-center gap-2 text-[12.5px] font-semibold text-fg underline decoration-accent underline-offset-4"
-          >
-            Start with {first.title}
-            <ArrowRight size={13} aria-hidden />
+          <Link href={`/docs/${first.slug}`} className="link-mark mt-6 inline-block text-[14px] font-medium">
+            Start with {first.title} →
           </Link>
         )}
       </PageHeader>
 
-      <div className="mt-10 space-y-10">
-        {nav.map((group, groupIndex) => (
+      <div className="mt-12 space-y-12">
+        {nav.map((group) => (
           <section key={group.category}>
-            <p className="tc flex items-center gap-2.5 text-fg-muted">
-              <span className="tabular">{`V${groupIndex + 1}`}</span>
-              {group.category}
-            </p>
-            <div className="mt-3">
+            <h2 className="label">{group.category}</h2>
+            <ul className="mt-3 border-b border-line">
               {group.items.map((item) => (
-                <div key={item.slug}>
-                  <Ruler />
+                <li key={item.slug} className="border-t border-line">
                   <Link
                     href={`/docs/${item.slug}`}
-                    className="group grid gap-1.5 py-4 sm:grid-cols-[200px_minmax(0,1fr)_auto] sm:items-center sm:gap-6"
+                    className="group flex flex-col gap-1 py-4 sm:flex-row sm:items-baseline sm:gap-8"
                   >
-                    <h2 className="text-[13.5px] font-medium text-fg transition-colors group-hover:text-accent">
+                    <span className="shrink-0 text-[15px] font-medium text-fg transition-transform duration-300 ease-[var(--ease-snap)] group-hover:translate-x-1 sm:w-[230px]">
                       {item.title}
-                    </h2>
-                    <p className="text-[12.5px] leading-5 text-fg-tertiary">{item.description}</p>
-                    <ArrowRight
-                      size={13}
-                      className="text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
-                      aria-hidden
-                    />
+                    </span>
+                    <span className="text-[13.5px] leading-6 text-fg-tertiary">{item.description}</span>
                   </Link>
-                </div>
+                </li>
               ))}
-              <Ruler />
-            </div>
+            </ul>
           </section>
         ))}
       </div>
 
-      <p className="mt-12 border-t border-line pt-4 text-[12.5px] text-fg-tertiary">
-        Can&rsquo;t find something?{' '}
-        <a
-          href={`mailto:${site.email}`}
-          className="font-medium text-fg underline decoration-accent underline-offset-4"
-        >
+      <p className="mt-12 text-[13.5px] text-fg-tertiary">
+        Stuck?{' '}
+        <a href={`mailto:${site.email}`} className="link-mark">
           {site.email}
         </a>
       </p>

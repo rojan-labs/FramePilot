@@ -5,26 +5,27 @@ type Variant = 'primary' | 'secondary' | 'ghost';
 type Size = 'sm' | 'md' | 'lg';
 
 /**
- * Controls are the one place the site is allowed to be a rounded surface, and
- * orange is the action colour — a primary button is the same signal as the
- * playhead.
+ * Buttons are keys: an ink cap with a lit top edge that travels a pixel when
+ * pressed. Orange is the grease pencil, so no button is filled with it.
  */
 const base =
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium ' +
-  'transition-[background,color,border-color,opacity,transform] duration-150 ' +
-  'active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-3 ' +
-  'disabled:pointer-events-none disabled:opacity-45 select-none';
+  'group/btn relative inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium ' +
+  'transition-[background,color,border-color,box-shadow,transform] duration-150 ease-[var(--ease-snap)] ' +
+  'active:translate-y-px disabled:pointer-events-none disabled:opacity-45 select-none';
 
 const variants: Record<Variant, string> = {
-  primary: 'rounded-md bg-accent text-accent-ink hover:bg-accent-hover',
-  secondary: 'rounded-md border border-line-strong bg-transparent text-fg hover:border-fg hover:bg-panel/60',
-  ghost: 'rounded-md text-fg-secondary hover:text-fg',
+  primary:
+    'bg-fg text-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_0_rgba(0,0,0,0.5),0_6px_14px_-6px_rgba(23,20,15,0.5)] ' +
+    'hover:-translate-y-px hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_0_rgba(0,0,0,0.5),0_12px_22px_-8px_rgba(23,20,15,0.55)]',
+  secondary:
+    'border border-line-strong bg-transparent text-fg hover:border-fg hover:bg-panel/60',
+  ghost: 'text-fg-secondary hover:text-fg',
 };
 
 const sizes: Record<Size, string> = {
-  sm: 'h-9 px-3.5 text-[13px]',
-  md: 'h-10 px-4 text-[13.5px]',
-  lg: 'h-11 px-5 text-[14px]',
+  sm: 'h-9 rounded-[9px] px-3.5 text-[13px]',
+  md: 'h-10 rounded-[10px] px-4 text-[13.5px]',
+  lg: 'h-12 rounded-[12px] px-5.5 text-[15px]',
 };
 
 interface CommonProps {
@@ -59,9 +60,23 @@ export function Button(props: ButtonAsButton | ButtonAsLink) {
       );
     }
 
-    return <Link href={href} className={cls} onClick={onClick}>{children}</Link>;
+    return (
+      <Link href={href} className={cls} onClick={onClick}>
+        {children}
+      </Link>
+    );
   }
 
-  const { variant: _variant, size: _size, className: _className, children: _children, ...rest } = props as ButtonAsButton;
-  return <button className={cls} {...rest}>{children}</button>;
+  const {
+    variant: _variant,
+    size: _size,
+    className: _className,
+    children: _children,
+    ...rest
+  } = props as ButtonAsButton;
+  return (
+    <button className={cls} {...rest}>
+      {children}
+    </button>
+  );
 }

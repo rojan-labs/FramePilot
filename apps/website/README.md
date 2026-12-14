@@ -2,7 +2,7 @@
 
 The FramePilot marketing site. A statically exported Next.js App Router application for the landing page, pricing and Dodo Payments checkout, markdown blog, downloads, docs, changelog, and legal pages.
 
-The site is built on one idea: **it behaves like a timeline**. Editing vocabulary — cut, ripple, in and out points, playhead, bin, tracks, timecode — is the visual and copy metaphor, so the marketing shell argues for the product by being made of the same material. See **ADR 0172** for the direction and the intro, **ADR 0054** for the orange brand, **ADR 0036** for the original architecture, and **[docs/guides/website-and-licensing.md](../../docs/guides/website-and-licensing.md)** for setup, environment variables, and the license flow.
+The site is built on one idea: **it is an editor's bench**. Type is set in ink, the things on the bench (the editor window, a receipt, a ticket, a strip of film, a wire bin) are objects with weight, and orange is a grease pencil that marks, circles and underlines. See **ADR 0054** for the orange brand, **ADR 0036** for the original architecture, and **[docs/guides/website-and-licensing.md](../../docs/guides/website-and-licensing.md)** for setup, environment variables, and the license flow.
 
 ## Commands
 
@@ -34,55 +34,31 @@ public/           Generated OG assets, icons, manifest, and public brand assets
 
 ### The material
 
-- **Paper, ink, one orange.** Warm paper canvas, warm-black ink, and the `#f26522` family as the single action and state colour. A primary button is the same signal as a playhead. Tokens live in one place, the `@theme` block in `src/app/globals.css`.
-- **Bricolage Grotesque for display, Geist for text, Geist Mono for timecode.** Mono is reserved for labels that behave like timecode, track slots, and small metadata — never for body copy.
-- **Rulers, not borders.** Horizontal divisions are pieces of a timeline ruler: a hairline with tick marks (`.ruler`), punctuated by in and out point wedges. Reach for `Ruler`, `InPoint`, `OutPoint`, `Timecode`, and `Eyebrow` in `src/components/timeline/Ruler.tsx` before writing a `border-b`.
-- **Section eyebrows are timecode.** `▸ 00:02 · THE PRODUCT`, running in order down the landing page. The footer is the out point; the 404 is the bin.
-- **Lanes and clips carry meaning.** When several things share importance, put them on tracks as clips whose position, length, and colour say something true about them — never in a wall of cards.
+- **Tokens live in `src/app/globals.css`.** Both themes share the token names; `data-theme` on `<html>` is stamped by the boot script in `src/lib/theme.ts` before first paint. Never hard-code a page colour.
+- **Orange is the grease pencil.** It draws marks (`src/components/hand/Marks.tsx`: `Underline`, `Circle`, `Arrow`, `Cross`, `Strike`, `Tick`), writes margin notes (`Note`), and is the playhead. It is never a fill for a button or a panel. Buttons are ink.
+- **Handwriting is decoration.** `Note` is always `aria-hidden`; the set type carries the meaning. Use it sparingly, a few words at a time.
+- **Paper stays paper.** The ticket and the receipt use `.on-paper`, which re-scopes the light tokens so they stay light in the dark theme.
+- **Few words.** A heading, one sentence, an object that shows it. If a section needs a paragraph, the object is wrong.
+- **No long dashes** in copy or content.
 
 ### What not to do
 
-- No gradients as decoration, no glassmorphism, no card walls, no rounded containers around whole sections, no generic centred SaaS hero.
-- Rounded surfaces are for real controls and the application window only.
-- Do not add a border because an element needs visual interest. Structure, controls, tables, code, and editor chrome earn borders; marketing sections separate with whitespace or a ruler.
-- No large orange fills or orange used decoratively.
+- No card grids, no icon-plus-three-lines feature rows, no gradient blobs, no glass panels.
+- Do not add a border for visual interest. Lists, tables, code and editor chrome earn hairlines; sections separate with space.
+- Do not describe a capability the app does not ship. Claims must match the repository README.
+
+### The interactive pieces
+
+- **Hero editor** (`src/components/home/EditorStage.tsx`). A fixed 1120px design box scaled to its column and tilted in real 3D. What each prompt does to the timeline is a pure model in `stage-model.ts` with unit tests; the component only draws it.
+- **The bin** (`src/components/home/BinScene.tsx`). A real rigid-body simulation (matter-js, loaded on demand). Layout and the launch velocity are pure functions in `bin-geometry.ts` with unit tests. The simulation runs only near the viewport.
+- **The receipt** (`src/components/home/Receipt.tsx`). The undo keys work from the page and from the keyboard while the receipt is on screen.
+- **Competitor tiles** (`src/components/home/ToolTiles.tsx`) are stand-ins. No real third-party logo is shipped.
 
 ### Motion
 
-- **Sections enter like clips snapping to a track**: a short horizontal translate plus a clip-path wipe, via `ClipReveal` / `ClipTrack` / `ClipRow` in `src/components/motion/`. `whileInView` with `once: true`.
-- Do not animate ordinary marketing copy for decoration. Motion is for structure and product state.
-- Every animated component honours `useReducedMotion` by rendering the final state with the same DOM shape, so there is no hydration difference.
-- framer-motion serialises its `initial` styles into the export, so anything revealed on scroll carries `data-clip-reveal` and the root layout's `<noscript>` rule forces it visible without JavaScript.
-- Scroll-driven motion follows user progress, uses `requestAnimationFrame` or equivalent, avoids per-frame React state, and has a real reduced-motion fallback.
+- Everything honours `prefers-reduced-motion`: the hero shows a finished edit, the bin is settled before first paint, marks are drawn without animation.
+- Reveals carry `data-reveal`, which a `<noscript>` rule forces open.
 
-### The landing intro
-
-- The intro is a full-viewport splash: the other editors revolve around the FramePilot logo and are flung one by one into the bin in the corner, then the logo flies into the navbar. The bin keeps them visible for the whole visit. Its **states** are a pure reducer in `src/lib/intro-machine.ts` with unit tests; its **timers, listeners, and measurement** are in `src/components/intro/`. Change the choreography's clock in `INTRO_TIMING`, not in scattered literals.
-- The navbar always reserves a fixed box for the logo mark and mounts the `layoutId` target only once the intro settles: never zero logos, never two, never a layout shift.
-- The stage renders only on the client. The hero's headline and download CTA are the page's real first paint and stay usable throughout.
-- Competitor tiles are drawn stand-ins — a coloured tile, two-letter shorthand, and the tool's printed name. The repository has no licence to ship those marks (ADR 0172).
-- The intro plays once per session, skips on any scroll, key, pointer press, or resize, and settles immediately under reduced motion. Every `sessionStorage` access is wrapped: unavailable storage means the intro replays, never that the page fails.
-
-### Content and structure
-
-- **The landing-page scroll demo owns the primary product story.** Do not repeat the same prompt → operations → timeline demo in later sections.
-- The product is the visual proof. Marketing editor mockups must mirror the current FramePilot desktop UI structure, density, terminology, timeline behaviour, and agent states closely enough that a user recognises the real application.
-- The desktop editor geometry is important: tool rail at far left, assets/program workspace in the middle, AI/Inspector rail spanning the right side, and the timeline below the assets/program workspace rather than underneath the AI rail.
-- Interactive product demos must communicate real state progression: footage/project ready → user request → agent activity/plan → timeline mutation → completed, inspectable result.
-- Product claims must match the current README, architecture, and shipped behaviour, and must come from `src/content/*.ts`, `src/lib/site.ts`, the FAQ, `content/docs/*.mdx`, or the repository README. Copy may be rewritten freely in voice and structure, never in facts. No invented metrics, testimonials, or customer logos.
-- Pricing remains driven by the typed pricing layer and the Dodo Payments integration. Do not hardcode a second pricing source of truth.
-- Reading routes such as blog, docs, changelog, and legal should prioritise typography, rails, dividers, and navigation over marketing decoration.
-- Every route should feel like the same product without reusing the homepage composition mechanically.
-- Keep layouts useful from mobile widths through large desktop displays. Product mockups must reflow intentionally rather than reserve width for hidden panels.
-- All interactive controls require keyboard access, visible focus, intentional hover/active/disabled states, and reduced-motion support.
-- **Delete what you replace.** No parallel old and new components.
-- Before merging a visual change, review the landing page plus pricing, download, blog index/article, docs index/article, changelog, legal pages, mobile navigation, footer, and 404 route for regressions and inconsistent legacy styling.
-
-### Route furniture
-
-- Every route outside the landing page opens on `PageHeader`: an in-point wedge, the route's timecode, and its name. Do not hand-roll a page header.
-- `pageMetadata` returns an **absolute** title. The root layout carries a `%s · FramePilot` template, so a non-absolute title ending in the brand name gets it appended twice.
-- The Open Graph card is generated by `scripts/generate-og.ts` and must stay on the same material as the pages: paper, ink, one orange, in point, ruler. Regenerate and commit `public/og.png` whenever the brand or that direction changes.
 
 ## Adding a blog post
 
@@ -115,3 +91,13 @@ pnpm --filter @framepilot/website build
 ```
 
 Use the repository-level verification and CI gates when the change is part of a pull request.
+
+## Footage
+
+`public/hero/` holds the real footage on the home page: Pexels clips
+[6878209](https://www.pexels.com/video/a-man-sitting-and-talking-with-a-microphone-6878209/)
+(camera A) and [6878208](https://www.pexels.com/video/a-man-talking-in-microphone-6878208/)
+(camera B) by cottonbro studio, used under the [Pexels license](https://www.pexels.com/license/)
+(free for commercial use, no attribution required). They are re-encoded for the web: a
+12 s muted 720p loop for the hero monitor, bin posters, a one-frame-per-second filmstrip
+sprite of camera A's first 24 s, and eight stills for the film strip.

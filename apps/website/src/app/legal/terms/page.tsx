@@ -13,14 +13,13 @@ export default function TermsPage() {
   return (
     <article className="container-x max-w-[820px] py-14 sm:py-20">
       <PageHeader
-        tc="LGL 00:02"
         eyebrow="Legal"
         size="md"
         title="Terms of Service"
-        meta={<span className="tc tabular text-fg-muted">Updated {new Date().getFullYear()}</span>}
+        meta={`Updated ${new Date().getFullYear()}`}
       />
 
-      <div className="prose-fp mt-9">
+      <div className="prose-fp mt-10 border-t border-line pt-8">
         <p>These terms govern your use of FramePilot (the &ldquo;Software&rdquo;) and this website. By purchasing, downloading, or using FramePilot, you agree to them.</p>
 
         <h2>License</h2>
