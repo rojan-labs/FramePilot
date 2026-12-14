@@ -1,0 +1,150 @@
+# Capability Pack catalog refresh (ADR 0206).
+#
+# A signed catalog expires (30 days by default) so a stolen or stale copy cannot be replayed
+# forever. This re-signs the LIVE catalog with a new generation time and expiry, keeping every
+# release exactly as it is, and publishes it on the same `capability-packs-catalog` release.
+# Without it, installs stop offering add-ons a month after the last pack release.
+#
+# GitHub turns scheduled workflows off in a repository with no activity for 60 days. If that
+# happens, run this by hand from the Actions tab (and re-enable the schedule there).
+#
+# Reads the same settings as capability-pack-release.yml: the secret
+# CAPABILITY_PACK_CATALOG_SIGNING_KEY, the committed delegation file, and the variable
+# CAPABILITY_PACK_ROOT_KEYS. It skips with a notice when the key is not set up yet.
+name: Capability Pack — Catalog refresh
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      expires_in_days:
+        description: 'New catalog lifetime in days'
+        required: false
+        default: '30'
+
+permissions:
+  contents: read
+
+concurrency:
+  # The release workflow's catalog job takes the same lane, so the two never read and
+  # rewrite the live catalog at the same moment.
+  group: capability-pack-catalog
+  cancel-in-progress: false
+
+env:
+  PNPM_VERSION: '9.12.0'
+  NODE_VERSION: '22.15.0'
+  PACK_CLI: packages/capability-packs/dist/node/release-cli.js
+
+jobs:
+  resign:
+    name: Re-sign the live catalog
+    runs-on: ubuntu-latest
+    outputs:
+      publishable: ${{ steps.sign.outputs.publishable }}
+    env:
+      CATALOG_SIGNING_KEY: ${{ secrets.CAPABILITY_PACK_CATALOG_SIGNING_KEY }}
+      ROOT_KEYS: ${{ vars.CAPABILITY_PACK_ROOT_KEYS }}
+      CATALOG_URL: ${{ vars.CAPABILITY_PACK_CATALOG_URL }}
+      DELEGATION_FILE: packages/capability-packs/trust/catalog-delegation.json
+    steps:
+      - name: Is pack signing set up?
+        id: ready
+        shell: bash
+        run: |
+          if [[ -z "$CATALOG_SIGNING_KEY" || -z "$ROOT_KEYS" ]]; then
+            echo "::notice title=Nothing to refresh::CAPABILITY_PACK_CATALOG_SIGNING_KEY or CAPABILITY_PACK_ROOT_KEYS is not set."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        if: steps.ready.outputs.go == 'true'
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Build the framepilot-pack release CLI
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter '@framepilot/capability-packs...' run build
+      - name: Fetch the live catalog
+        id: fetch
+        if: steps.ready.outputs.go == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="${CATALOG_URL:-https://github.com/$GITHUB_REPOSITORY/releases/download/capability-packs-catalog/catalog.json}"
+          if curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o live.json "$url"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No catalog yet::Nothing published at $url, so there is nothing to refresh."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Re-sign with a new expiry and verify as a fresh install would
+        id: sign
+        if: steps.fetch.outputs.found == 'true'
+        shell: bash
+        env:
+          EXPIRES_IN_DAYS: ${{ inputs.expires_in_days || '30' }}
+        run: |
+          set -euo pipefail
+          [[ -f "$DELEGATION_FILE" ]] || { echo "::error::Commit $DELEGATION_FILE first (docs/runbooks/distribution.md §3)."; exit 1; }
+          key_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).key.keyId)' "$DELEGATION_FILE")"
+          echo '{"releases":[]}' > no-new-releases.json
+          python3 scripts/capability_pack_catalog_merge.py --current live.json \
+            --incoming no-new-releases.json \
+            --generated-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --expires-in-days "$EXPIRES_IN_DAYS" \
+            --out refreshed-catalog.json
+          umask 077
+          key="$RUNNER_TEMP/catalog-signing-key.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$CATALOG_SIGNING_KEY" > "$key"
+          node "$PACK_CLI" sign-catalog refreshed-catalog.json "$key" "$key_id" \
+            refreshed-signed-catalog.json "$DELEGATION_FILE"
+          rm -f "$key"
+          printf '%s' "$ROOT_KEYS" > root-keys.json
+          node "$PACK_CLI" verify-catalog refreshed-signed-catalog.json root-keys.json
+          echo "publishable=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.sign.outputs.publishable == 'true'
+        with:
+          name: capability-pack-catalog-refreshed
+          path: refreshed-signed-catalog.json
+          if-no-files-found: error
+
+  publish:
+    name: Publish the refreshed catalog
+    needs: resign
+    if: needs.resign.outputs.publishable == 'true'
+    runs-on: ubuntu-latest
+    # The only job that can write, and it runs no project code.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: capability-pack-catalog-refreshed
+      - name: Upload over the live catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=capability-packs-catalog
+          gh release view "$tag" >/dev/null
+          digest="$(sha256sum refreshed-signed-catalog.json | cut -d' ' -f1)"
+          cp refreshed-signed-catalog.json "catalog-$digest.json"
+          cp refreshed-signed-catalog.json catalog.json
+          gh release upload "$tag" "catalog-$digest.json" --clobber
+          gh release upload "$tag" catalog.json --clobber

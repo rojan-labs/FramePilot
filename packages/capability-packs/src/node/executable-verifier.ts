@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { killWorkerGroup, workerGroupSpawnOptions } from './process-group.js';
 import type { CapabilityPackArtifact } from '../contracts.js';
 
@@ -42,13 +45,29 @@ export class CapabilityPackExecutableError extends Error {
   }
 }
 
-/** Verify the OS signature and exact signer identity carried by the signed artifact record. */
+/**
+ * Verify the executable trust carried by the signed artifact record.
+ *
+ * `macos_codesign` / `windows_authenticode` check the OS signature and the exact signer
+ * identity. `catalog_digest` (ADR 0206) re-hashes the installed entrypoint and compares it with
+ * the digest the Ed25519-signed catalog pins: no OS signature exists to check, so the catalog is
+ * the whole trust chain, and this is the step that proves the file about to run is the file the
+ * catalog named rather than something the extractor or the disk produced.
+ */
 export async function verifyCapabilityPackExecutable(
   entrypointPath: string,
   artifact: CapabilityPackArtifact,
   runCommand: BoundedCommandRunner = runBoundedCommand,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (artifact.executableTrust.kind === 'catalog_digest') {
+    await verifyCatalogPinnedEntrypoint(
+      entrypointPath,
+      artifact.executableTrust.entrypointSha256,
+      signal,
+    );
+    return;
+  }
   if (artifact.os === 'darwin') {
     if (artifact.executableTrust.kind !== 'macos_codesign') {
       throw untrusted('Signed artifact does not contain a macOS trust identity.');
@@ -67,7 +86,9 @@ export async function verifyCapabilityPackExecutable(
       ...(signal === undefined ? {} : { signal }),
     });
     assertSuccess(details, 'macOS signer inspection failed');
-    const teamIdentifier = /^TeamIdentifier=(.+)$/mu.exec(`${details.stdout}\n${details.stderr}`)?.[1];
+    const teamIdentifier = /^TeamIdentifier=(.+)$/mu.exec(
+      `${details.stdout}\n${details.stderr}`,
+    )?.[1];
     if (teamIdentifier !== artifact.executableTrust.teamIdentifier) {
       throw untrusted(
         `macOS Team ID ${teamIdentifier ?? '<missing>'} does not match the signed catalog.`,
@@ -105,6 +126,58 @@ export async function verifyCapabilityPackExecutable(
   }
 }
 
+async function verifyCatalogPinnedEntrypoint(
+  entrypointPath: string,
+  expectedSha256: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted === true) {
+    throw new CapabilityPackExecutableError(
+      'download_cancelled',
+      'Executable verification cancelled.',
+    );
+  }
+  let details: Awaited<ReturnType<typeof lstat>>;
+  try {
+    details = await lstat(entrypointPath);
+  } catch (error) {
+    throw untrusted(`Pack entrypoint could not be read: ${errorText(error)}`);
+  }
+  // A link would let the digest describe one file while the OS runs another.
+  if (!details.isFile()) throw untrusted('Pack entrypoint is not a regular file.');
+  const hash = createHash('sha256');
+  try {
+    for await (const chunk of createReadStream(
+      entrypointPath,
+      signal === undefined ? {} : { signal },
+    )) {
+      hash.update(chunk as Buffer);
+    }
+  } catch (error) {
+    if (isAborted(signal)) {
+      throw new CapabilityPackExecutableError(
+        'download_cancelled',
+        'Executable verification cancelled.',
+      );
+    }
+    throw untrusted(`Pack entrypoint could not be hashed: ${errorText(error)}`);
+  }
+  const actual = hash.digest('hex');
+  if (actual !== expectedSha256) {
+    throw untrusted(
+      `Pack entrypoint hashes to ${actual}, not the ${expectedSha256} the signed catalog pins.`,
+    );
+  }
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted ?? false;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // Preserve only OS process-launch essentials so a wholesale-replaced `env` still lets the
 // OS locate the executable (e.g. spawning bare `powershell.exe` needs PATH, or spawn fails
 // ENOENT and every verification looks like a distrust failure rather than a launch failure).
@@ -123,7 +196,10 @@ export async function runBoundedCommand(
   request: BoundedCommandRequest,
 ): Promise<BoundedCommandResult> {
   if (request.signal?.aborted === true) {
-    throw new CapabilityPackExecutableError('download_cancelled', 'Executable verification cancelled.');
+    throw new CapabilityPackExecutableError(
+      'download_cancelled',
+      'Executable verification cancelled.',
+    );
   }
   return await new Promise<BoundedCommandResult>((resolve, reject) => {
     const child = spawn(request.executable, [...request.args], {
@@ -153,7 +229,12 @@ export async function runBoundedCommand(
       request.signal?.removeEventListener('abort', abort);
       if (error !== undefined) reject(error);
       else if (request.signal?.aborted === true) {
-        reject(new CapabilityPackExecutableError('download_cancelled', 'Executable verification cancelled.'));
+        reject(
+          new CapabilityPackExecutableError(
+            'download_cancelled',
+            'Executable verification cancelled.',
+          ),
+        );
       } else if (result !== undefined) resolve(result);
     };
     const append = (current: Buffer[], currentBytes: number, chunk: Buffer): number => {

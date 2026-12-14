@@ -8,6 +8,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Add-ons you can install from Settings.** Settings → Storage now lists the add-ons (Capability
+  Packs) available for your computer, with their size and privacy facts, and lets you install,
+  update or remove each one. You always see a review before anything downloads, and an add-on a
+  project still uses can't be removed by accident. (ADR 0206)
+- **Add-ons can be published for free.** A pack no longer needs a paid Apple or Windows
+  certificate: the signed catalog pins the exact program the app may run, and packs and the
+  catalog are hosted on this repository's GitHub Releases instead of a paid bucket. The catalog
+  signing key used by CI is vouched for by an offline root key that never leaves the
+  maintainer's hands, with new `generate-signing-key`, `delegate` and `verify-catalog` commands
+  to set that up. (ADR 0206)
 - **A Privacy section in Settings, with a switch for the local diagnostics log.** FramePilot can
   keep a record of crashes to look at when something goes wrong. It stays **off** until you turn
   it on, it is a file on your own machine, and FramePilot never uploads it — the section names

@@ -57,17 +57,20 @@ class MemoryStore implements CapabilityPackStorageAuthority {
 
   async requestRemoval(packIdentity: CapabilityPackInstallIdentity): Promise<string> {
     const target = this.records.find(
-      (candidate) => capabilityPackIdentityKey(candidate.identity) === capabilityPackIdentityKey(packIdentity),
+      (candidate) =>
+        capabilityPackIdentityKey(candidate.identity) === capabilityPackIdentityKey(packIdentity),
     );
     if (target === undefined) throw new Error('missing');
-    if (target.pinnedProjectIds.length > 0 || target.activeLeaseCount > 0) throw new Error('blocked');
+    if (target.pinnedProjectIds.length > 0 || target.activeLeaseCount > 0)
+      throw new Error('blocked');
     target.state = 'pending_removal';
     return `/pack-root/${target.installRelativePath}`;
   }
 
   async completeRemoval(packIdentity: CapabilityPackInstallIdentity): Promise<void> {
     this.records = this.records.filter(
-      (candidate) => capabilityPackIdentityKey(candidate.identity) !== capabilityPackIdentityKey(packIdentity),
+      (candidate) =>
+        capabilityPackIdentityKey(candidate.identity) !== capabilityPackIdentityKey(packIdentity),
     );
   }
 }
@@ -105,7 +108,10 @@ describe('CapabilityPackStorageManager', () => {
       pinnedProjectIds: ['documentary'],
       activeLeaseCount: 2,
     });
-    const manager = new CapabilityPackStorageManager(new MemoryStore([target]), async () => undefined);
+    const manager = new CapabilityPackStorageManager(
+      new MemoryStore([target]),
+      async () => undefined,
+    );
 
     expect(await manager.impact(target.identity)).toEqual({
       identity: target.identity,
@@ -125,7 +131,9 @@ describe('CapabilityPackStorageManager', () => {
       record('framepilot.leased', 'f', { installedBytes: 1_000, activeLeaseCount: 1 }),
     ]);
 
-    const plan = await new CapabilityPackStorageManager(store, async () => undefined).planEviction(120);
+    const plan = await new CapabilityPackStorageManager(store, async () => undefined).planEviction(
+      120,
+    );
 
     expect(plan.sufficient).toBe(true);
     expect(plan.reclaimableBytes).toBe(150);
@@ -148,7 +156,9 @@ describe('CapabilityPackStorageManager', () => {
     ).rejects.toThrow('does not exactly match');
     expect(store.records).toHaveLength(2);
 
-    const approved = plan.candidates.map((candidate) => capabilityPackIdentityKey(candidate.identity));
+    const approved = plan.candidates.map((candidate) =>
+      capabilityPackIdentityKey(candidate.identity),
+    );
     expect(await manager.executeEviction(plan, approved)).toBe(200);
     expect(store.records).toEqual([]);
     expect(removeDirectory).toHaveBeenCalledTimes(2);
@@ -164,5 +174,43 @@ describe('CapabilityPackStorageManager', () => {
       sufficient: false,
     });
     expect(store.records).toHaveLength(1);
+  });
+
+  describe('planRemoval (one add-on at a time)', () => {
+    it('removes exactly the picked pack and leaves the rest', async () => {
+      const keep = record('framepilot.keep', 'b');
+      const drop = record('framepilot.drop', 'c', { installedBytes: 70 });
+      const store = new MemoryStore([keep, drop]);
+      const manager = new CapabilityPackStorageManager(store, async () => undefined);
+
+      const plan = await manager.planRemoval([capabilityPackIdentityKey(drop.identity)]);
+      expect(plan).toMatchObject({ reclaimableBytes: 70, sufficient: true });
+      await manager.executeEviction(plan, [capabilityPackIdentityKey(drop.identity)]);
+
+      expect(store.records.map((item) => item.identity.id)).toEqual(['framepilot.keep']);
+    });
+
+    it('refuses a pack a project depends on or that is running', async () => {
+      const pinned = record('framepilot.pinned', 'b', { pinnedProjectIds: ['project-1'] });
+      const busy = record('framepilot.busy', 'c', { activeLeaseCount: 1 });
+      const manager = new CapabilityPackStorageManager(
+        new MemoryStore([pinned, busy]),
+        async () => undefined,
+      );
+
+      await expect(
+        manager.planRemoval([capabilityPackIdentityKey(pinned.identity)]),
+      ).rejects.toThrow(/used by 1 project/);
+      await expect(manager.planRemoval([capabilityPackIdentityKey(busy.identity)])).rejects.toThrow(
+        /running/,
+      );
+    });
+
+    it('refuses a pack that is not installed', async () => {
+      const manager = new CapabilityPackStorageManager(new MemoryStore([]), async () => undefined);
+      await expect(
+        manager.planRemoval([capabilityPackIdentityKey(identity('framepilot.none', 'd'))]),
+      ).rejects.toThrow(/not installed/);
+    });
   });
 });

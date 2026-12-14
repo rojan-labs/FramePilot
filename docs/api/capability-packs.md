@@ -155,9 +155,12 @@ facts that can be reviewed and published:
 ```text
 pnpm --filter @framepilot/capability-packs release:pack -- prepare-artifact input.json artifact.json
 pnpm --filter @framepilot/capability-packs release:pack -- prepare-release release-core.json release.json
-pnpm --filter @framepilot/capability-packs release:pack -- sign-catalog catalog.json release-key.pem key-id signed.json
+pnpm --filter @framepilot/capability-packs release:pack -- generate-signing-key key-id private.pem public.pem
+pnpm --filter @framepilot/capability-packs release:pack -- delegate root.pem root-key-id key-id public.pem 365 delegation.json
+pnpm --filter @framepilot/capability-packs release:pack -- sign-catalog catalog.json release-key.pem key-id signed.json [delegation.json]
+pnpm --filter @framepilot/capability-packs release:pack -- verify-catalog signed.json root-keys.json
 pnpm --filter @framepilot/capability-packs release:pack -- publication-plan signed.json plan.json
-pnpm --filter @framepilot/capability-packs release:pack -- rollback signed.json rollback.json release-key.pem key-id rolled-back.json
+pnpm --filter @framepilot/capability-packs release:pack -- rollback signed.json rollback.json release-key.pem key-id rolled-back.json [delegation.json]
 ```
 
 `prepare-artifact` inventories regular files only, rejects links and unapproved license identifiers,
@@ -172,27 +175,36 @@ the installer, including platform executable-trust identity and raw/ZIP constrai
 release digest; the later signing step recomputes that digest independently.
 
 `sign-catalog` reads an Ed25519 private key from a file, never a command argument, and refuses to
-sign any release whose canonical digest is false. `publication-plan` hashes the exact signed
-envelope and requires every artifact URL to contain its SHA-256, producing only immutable CDN object
-keys. Publication uploads artifacts and the digest-addressed catalog before atomically changing a
-small `latest` pointer outside this package.
+sign any release whose canonical digest is false. Given a delegation certificate (ADR 0206) it
+checks that the certificate names this key, with this public half, and embeds it in the envelope,
+so a client holding only the root public key can verify a catalog CI signed. `delegate` is the
+root's one routine job: it signs that certificate for at most 400 days. `verify-catalog` runs the
+same check a fresh install runs and is the last step before anything is published.
+
+A release may pin its program instead of relying on an OS signature: `executableTrust` of kind
+`catalog_digest` carries the entrypoint's sha256, which `prepare-artifact` takes from the staged
+file inventory. The installer streams the extracted entrypoint and refuses a mismatch with
+`executable_untrusted` before the health check runs it. `publication-plan` hashes the exact signed
+envelope and requires every artifact URL to contain its SHA-256, so a published name never points
+at different bytes. Publication uploads artifacts and the digest-addressed catalog copy before
+replacing the live `catalog.json` (see "Hosting on GitHub Releases" below).
 
 Rollback never overwrites an artifact or old catalog. The operator supplies exact release digests;
 the command removes them from a strictly newer catalog generation and signs a new immutable
 envelope. Installed pinned releases remain on disk under the normal revocation policy. The command
 writes outputs through a sibling temporary file and atomic rename, and reports no private-key
-material. Platform worker builds, OS signing/notarization, CDN credentials, and the `latest` pointer
-remain release-infrastructure responsibilities and are not implied by this host-neutral tool.
+material. Platform worker builds, OS signing/notarization and hosting remain release-infrastructure
+responsibilities and are not implied by this host-neutral tool.
 
 ## Release pipeline (build → sign → record)
 
 What runs where:
 
-| Where                                                       | Trigger                                             | What it proves or produces                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capability-pack-<pack>.yml` (all four packs)               | PR / push touching the worker                       | Unit suite, ruff, mypy with no ML stack and no weights; weights are not committed; the base engine does not import the worker. **All four packs** now also run an SBOM/license drift check (`tools/generate_sbom.py --check`) on every PR — the `cv` extra (onnxruntime/tokenizers/OpenCV, tens of MiB) is installed, but no pinned weight is ever downloaded for it, because the check is a metadata comparison against `pack/models.lock.toml`, not a hash of the installed weight file. Tracking Lite and Subject Intelligence additionally run their decoded-media proof on every PR (their weights are small enough to fetch there too). |
-| `capability-pack-visual-embed.yml` / `-visual-describe.yml` | `workflow_dispatch` only                            | Weight tier: fetch and verify every pin (cached by `actions/cache`, keyed on `pack/models.lock.toml`'s digest, so an unchanged pin never re-downloads), Visual Embed's decoded-media proof, Visual Describe's standalone payload build. Dispatch-only because ~1.5–2.5 GiB of weights per run is an infrastructure-cost decision. |
-| `capability-pack-release.yml`                               | tag `capability-pack/<pack>/v<version>` or dispatch | Per pack, per platform: darwin-arm64 on `macos-14` (`build-capability-pack.sh`), win32-x64 on `windows-latest` (`build-capability-pack.ps1`) — each `--stage payload` → codesign/signtool → `--stage finalize` → (notarize, darwin only) → `prepare-artifact`. A `release-record` job then combines whichever platforms actually built into ONE cross-platform release record per pack (`release-core` → `prepare-release`). Finally one `catalog` job: unsigned `catalog.json` → `sign-catalog` → `publication-plan` → merge into the live catalog → upload to the CDN → move `latest`. |
+| Where                                                       | Trigger                                             | What it proves or produces                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capability-pack-<pack>.yml` (all four packs)               | PR / push touching the worker                       | Unit suite, ruff, mypy with no ML stack and no weights; weights are not committed; the base engine does not import the worker. **All four packs** now also run an SBOM/license drift check (`tools/generate_sbom.py --check`) on every PR — the `cv` extra (onnxruntime/tokenizers/OpenCV, tens of MiB) is installed, but no pinned weight is ever downloaded for it, because the check is a metadata comparison against `pack/models.lock.toml`, not a hash of the installed weight file. Tracking Lite and Subject Intelligence additionally run their decoded-media proof on every PR (their weights are small enough to fetch there too).                                                         |
+| `capability-pack-visual-embed.yml` / `-visual-describe.yml` | `workflow_dispatch` only                            | Weight tier: fetch and verify every pin (cached by `actions/cache`, keyed on `pack/models.lock.toml`'s digest, so an unchanged pin never re-downloads), Visual Embed's decoded-media proof, Visual Describe's standalone payload build. Dispatch-only because ~1.5–2.5 GiB of weights per run is an infrastructure-cost decision.                                                                                                                                                                                                                                                                                                                                                                     |
+| `capability-pack-release.yml`                               | tag `capability-pack/<pack>/v<version>` or dispatch | Per pack, per platform: darwin-arm64 on `macos-14` (`build-capability-pack.sh`), win32-x64 on `windows-latest` (`build-capability-pack.ps1`) — each `--stage payload` → codesign/signtool → `--stage finalize` → (notarize, darwin only) → `prepare-artifact`. A `release-record` job then combines whichever platforms actually built into ONE cross-platform release record per pack (`release-core` → `prepare-release`). Then one `catalog` job: unsigned `catalog.json` → merge into the live catalog → `sign-catalog` with the committed delegation certificate → `publication-plan` → `verify-catalog` against the root. Finally a `publish` job uploads to this repository's GitHub Releases. |
 
 `scripts/build-capability-pack.sh` (darwin) and `scripts/build-capability-pack.ps1` (win32) each
 build a payload that is standalone by proof. Darwin vendors the interpreter **and the standard
@@ -222,26 +234,27 @@ Each ships only the files `pack/models.lock.toml` pins. The archive is a ZIP, th
 format the installer accepts. `scripts/capability_pack_release.py` assembles the
 `prepare-artifact`, `prepare-release` and catalog inputs from the manifest, models lock, SBOM and
 build receipt, deriving the entrypoint's in-archive path (`bin/` on darwin, `Scripts/` on win32) and
-executable-trust kind (`macos_codesign` with a Team ID, `windows_authenticode` with a certificate
-SHA-256 thumbprint) from the artifact's own `os`. It refuses a pack without an SBOM record rather
+executable-trust kind from the artifact's own `os` and `--trust`: `os-signature` gives
+`macos_codesign` with a Team ID or `windows_authenticode` with a certificate SHA-256 thumbprint,
+and `catalog-digest` gives the free digest pin. `--layout flat` names each zip
+`<packId>-<version>-<os>-<arch>-<sha256>.zip` for a GitHub release, and the script refuses a zip of
+2 GiB or more, which GitHub would not accept. It refuses a pack without an SBOM record rather
 than hand-typing a license set — which is why **every** pack now needs one (see below).
 
-Which secret enables which step. Every credentialed step is skipped with a visible workflow
-warning when its secret is absent, and nothing is recorded as signed, merged, or uploaded that was
-not:
+Which setting enables which step. Every credentialed step is skipped with a visible workflow
+warning when its setting is absent, and nothing is recorded as signed or published that was not.
+Exact places to set them: `docs/runbooks/shipping-setup.md` §1.3 and §5.
 
-| Step                                                           | Requires                                                                                                                                                    |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| macOS Developer ID codesign of every Mach-O file + the entrypoint | `MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `CSC_NAME`                                                                                                             |
-| macOS notarization (`notarytool submit --wait`)                  | a signed payload plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`                                                                            |
-| Real `executableTrust.teamIdentifier` in the darwin record        | `APPLE_TEAM_ID` (otherwise `UNSIGNED00`, and that platform can never enter a signed catalog)                                                                |
-| Windows Authenticode signing (`signtool sign`)                    | `WIN_CSC_LINK` (base64 `.pfx`), `WIN_CSC_KEY_PASSWORD` — **wired but unproven, see the checklist below**                                                    |
-| Real `executableTrust.certificateSha256` in the win32 record      | a successful `signtool` sign (otherwise `UNSIGNED00`)                                                                                                       |
-| `sign-catalog` + `publication-plan`                               | `CAPABILITY_PACK_CATALOG_SIGNING_KEY` (PEM secret), variable `CAPABILITY_PACK_CATALOG_KEY_ID`, and **every** platform of every release in the run signed to its own bar (darwin: codesigned **and** notarized; win32: codesigned) |
-| Publishable artifact URLs                                        | variable `CAPABILITY_PACK_ARTIFACT_BASE_URL` (otherwise `https://capability-packs.invalid/unpublished`)                                                     |
-| `minAppVersion` on tag runs                                       | variable `CAPABILITY_PACK_MIN_APP_VERSION` (dispatch asks for it)                                                                                           |
-| Merging into the live catalog                                    | variable `CAPABILITY_PACK_CATALOG_URL` (otherwise the merge treats "nothing published yet" and starts from an empty catalog — safe, but only really correct on the very first release) |
-| Uploading artifacts + the catalog to the CDN, and moving `latest` | `CAPABILITY_PACK_CDN_ACCESS_KEY_ID`, `CAPABILITY_PACK_CDN_SECRET_ACCESS_KEY`, variable `CAPABILITY_PACK_CDN_BUCKET` (S3-compatible: AWS S3, Cloudflare R2, Backblaze B2, MinIO, … all work); `CAPABILITY_PACK_CDN_ENDPOINT` for a non-AWS endpoint; `CAPABILITY_PACK_CATALOG_LATEST_KEY` to move the live pointer (otherwise the digest-addressed catalog is uploaded but `latest` stays where it was) |
+| Step                                                            | Requires                                                                                                                                                                     |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A macOS payload that runs at all                                | Nothing: without a certificate it is ad-hoc signed and recorded as `catalog_digest`                                                                                          |
+| macOS Developer ID codesign + notarization (optional)           | `MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `CSC_NAME`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`; recorded as `macos_codesign` only when signed **and** notarized |
+| Windows Authenticode (optional, unproven)                       | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`; otherwise `catalog_digest`                                                                                                           |
+| Signing the catalog                                             | secret `CAPABILITY_PACK_CATALOG_SIGNING_KEY` plus the committed `packages/capability-packs/trust/catalog-delegation.json` (which supplies the key id)                        |
+| Verifying it before publishing                                  | variable `CAPABILITY_PACK_ROOT_KEYS`                                                                                                                                         |
+| `minAppVersion` on tag runs                                     | variable `CAPABILITY_PACK_MIN_APP_VERSION`, optional (defaults to `0.0.0`)                                                                                                   |
+| Merging with and publishing to a catalog not on this repository | variable `CAPABILITY_PACK_CATALOG_URL`, optional                                                                                                                             |
+| Uploading packs and the catalog                                 | Nothing: the workflow's own `GITHUB_TOKEN` with `contents: write`                                                                                                            |
 
 ### SBOMs — all four packs now generate one
 
@@ -291,33 +304,40 @@ machine available, and has never executed.** Concretely still open:
 - The first real `windows-latest` run is the actual proof. Until then, treat every claim in
   `build-capability-pack.ps1`'s header comment as "should," not "does."
 
-### CDN publish and catalog merge — automated, gated, unit-tested
+### Hosting on GitHub Releases (ADR 0206)
 
-The `catalog` job now does everything the release pipeline used to leave to a person, each gated on
-its own secret (table above):
+No bucket and no CDN. The `publish` job (only after `verify-catalog` passed) does three things:
 
-1. **Merge**, via `scripts/capability_pack_catalog_merge.py` — a small, dependency-free module with
-   its own pytest suite (`capability_pack_catalog_merge_test.py`, 10 cases): fetch whatever is
-   currently live at `CAPABILITY_PACK_CATALOG_URL` (a missing or unreachable URL reads as "nothing
-   published yet," not an error), replace this run's exact `(packId, version)` entries, and leave
-   every other pack/version in the live catalog untouched. Covered explicitly: adding a genuinely
-   new pack version, replacing the very same version (e.g. a re-signed digest), and preserving
-   every entry the run did not touch — plus deterministic ordering regardless of input order, and
-   accepting either a bare catalog or a `{catalog, signature}` envelope as "current."
-2. **Re-sign** the merged catalog with the same `CAPABILITY_PACK_CATALOG_SIGNING_KEY`, and re-run
-   `publication-plan` on the merged result (the per-run `catalog.json`'s own digest is not what gets
-   published — the merged one is).
-3. **Upload**: match each `publication-plan.json` artifact to a downloaded build by its own SHA-256
-   (never by filename or path, so two platforms of the same pack can never be confused), `aws s3 cp`
-   it to its immutable object key; upload the merged signed catalog to its own digest-addressed key;
-   and, only when `CAPABILITY_PACK_CATALOG_LATEST_KEY` is configured, overwrite that one stable
-   object — this is what "moving `latest`" means in practice, a plain overwrite of a well-known
-   object, not a separate pointer-file indirection.
+1. **Pack files**: each pack version gets a _prerelease_ tagged `pack-<pack>-v<version>`, created
+   on first use, and its platform zips are uploaded under the names `--layout flat` gave them. An
+   asset with that name is never overwritten; the name carries its SHA-256.
+2. **History copy**: the merged signed catalog is uploaded as `catalog-<digest>.json` to the
+   prerelease `capability-packs-catalog`.
+3. **Live catalog**: only then is `catalog.json` on that same release replaced. The app reads
+   `https://github.com/<repo>/releases/download/capability-packs-catalog/catalog.json`, follows
+   GitHub's redirect to its download host, and refuses a redirect to anything that is not https.
 
-None of steps 1–3 has run against a real CDN in this session — no credentials exist to run them
-with — so the first real run with `CAPABILITY_PACK_CDN_*` configured is still the proof that the
-S3-compatible API calls, the object-key layout `publication-plan` produces, and whatever CDN/bucket
-policy fronts it all agree with each other.
+Prereleases never become the repository's "latest" release, so none of this can displace the
+desktop update feed. Before replacing `catalog.json` the job checks that every artifact the merged
+catalog names still exists, so a catalog can never point at a missing file.
+
+The merge (`scripts/capability_pack_catalog_merge.py`, with its own pytest suite) fetches the live
+catalog (a missing one reads as "nothing published yet"), replaces this run's exact
+`(packId, version)` entries and keeps every other entry.
+
+`capability-pack-catalog-refresh.yml` re-signs the live catalog every Monday, because a catalog
+expires 30 days after it is signed. GitHub turns scheduled workflows off after 60 days without
+repository activity; if that happens, run it by hand.
+
+### Add-ons in Settings
+
+Settings → Storage shows **Available add-ons**: every pack the verified catalog offers this
+platform and app version (stable before beta, then newest), with its size, privacy and whether its
+program is code-signed. The desktop host exposes three calls for it: `capabilityPackCatalog()`
+lists entries with their installed copies, `capabilityPackProposePack(packId)` builds the same
+signed install proposal a feature would, and `capabilityPackPlanRemoval(identityKey)` plans the
+removal of exactly one copy, refusing one a project pins or one that is running. Install and
+removal then go through the existing approval calls unchanged.
 
 ### Size caps — decided 2026-09-14: raised
 
@@ -350,45 +370,21 @@ Vendored interpreter licenses: the release tool adds `PSF-2.0` for the vendored 
 natives python-build-standalone links into it (OpenSSL, libffi, SQLite, xz, zlib, bzip2, mpdecimal,
 ncurses) are not yet enumerated by any SBOM.
 
-### What is left — a credential and a first signed run, nothing else
+### What is left — keys and a first run
 
-Everything above this line is code, wired and (Windows and CDN publish aside) verified locally.
-What remains is provisioning real credentials and watching the first real signed run confirm what
-only a signed, notarized, Gatekeeper-checked artifact can confirm:
-
-- [ ] **Apple Developer ID application certificate** — `MAC_CERT_P12` (base64-encoded `.p12`),
-      `MAC_CERT_PASSWORD`, `CSC_NAME` (the certificate's common name, e.g.
-      `Developer ID Application: Your Name (TEAMID1234)`).
-- [ ] **Apple notarization credentials** — `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` (an
-      app-specific password for that Apple ID, not the account password), `APPLE_TEAM_ID` (the
-      10-character Team ID).
-- [ ] **Authenticode code-signing certificate** — `WIN_CSC_LINK` (base64-encoded `.pfx`),
-      `WIN_CSC_KEY_PASSWORD`. Needs a first `windows-latest` run to prove `build-capability-pack.ps1`
-      and the `signtool` step actually work (see "Windows — wired, not yet proven" above); a
-      win32-x64 SBOM must also exist first (see "SBOMs" above).
-- [ ] **Capability-pack catalog signing key** — an Ed25519 private key as
-      `CAPABILITY_PACK_CATALOG_SIGNING_KEY` (PEM), plus the repository variables
-      `CAPABILITY_PACK_CATALOG_KEY_ID` and `CAPABILITY_PACK_MIN_APP_VERSION`. The
-      application's embedded root public key(s) must delegate to this key before any installed app
-      will trust a catalog it signs (see "Catalog trust and key rotation" above).
-- [ ] **CDN credentials and layout** — `CAPABILITY_PACK_CDN_ACCESS_KEY_ID`,
-      `CAPABILITY_PACK_CDN_SECRET_ACCESS_KEY`, and the repository variables
-      `CAPABILITY_PACK_CDN_BUCKET`, `CAPABILITY_PACK_CDN_ENDPOINT` (omit for AWS S3 itself),
-      `CAPABILITY_PACK_ARTIFACT_BASE_URL` (the public read URL artifacts resolve under),
-      `CAPABILITY_PACK_CATALOG_URL` (the public read URL the live catalog resolves at — must match
-      what a packaged app's `FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL` is configured to fetch), and
-      `CAPABILITY_PACK_CATALOG_LATEST_KEY` (the object key `CAPABILITY_PACK_CATALOG_URL` serves).
-- [ ] **A first real signed run**, after all of the above exist: tag or dispatch
-      `capability-pack-release.yml` for one pack (Tracking Lite is the smallest and cheapest) and
-      confirm, on a real Mac: `codesign --verify --strict` and `spctl --assess` both pass on the
-      installed entrypoint, notarization succeeds (`notarytool submit --wait` exits 0 and the ticket
-      staples), and the installed pack's worker handshakes through the real (not ad-hoc) signature.
-      Confirm on a real Windows machine, once the Windows leg is proven: the signed `.exe` launches
-      without a SmartScreen/Defender block strong enough to fail the install, and the worker
-      handshakes there too. Whether the interpreter's extension modules need hardened-runtime
-      entitlements on macOS (`--options runtime` is already passed; whether that alone suffices for
-      every bundled `.so`/`.dylib` is unproven without a real Developer ID run) is part of this
-      first-run confirmation, not a separate task.
+- [ ] **Keys** — the root, the CI key and the delegation certificate, made once offline:
+      `docs/runbooks/shipping-setup.md` §5. Then set the variable `CAPABILITY_PACK_ROOT_KEYS` and
+      the secret `CAPABILITY_PACK_CATALOG_SIGNING_KEY`, and commit the certificate.
+- [ ] **A first real run** for one pack (Tracking Lite is the smallest): push
+      `capability-pack/tracking-lite/v<version>` or dispatch the workflow, then install it from
+      Settings → Storage in an app built after `CAPABILITY_PACK_ROOT_KEYS` was set, on a Mac
+      that has never built FramePilot.
+- [ ] **Visual Describe's size**: about 2.7 GiB unpacked, so its zip is likely over GitHub's 2 GiB
+      asset limit. The release script fails before publishing; the pack needs splitting or another
+      host.
+- [ ] **Windows**: a win32 SBOM and a first `windows-latest` run (see above).
+- [ ] **Optional paid signing**: the Apple and Windows certificates replace the digest pin with an OS
+      signature when they exist; nothing else changes.
 
 ## Logical release pin
 
@@ -603,12 +599,12 @@ every check that needs pixels fails closed.
 **Monitor tier (PX5.9, ADR 0181).** After an artifact commits (and on a cache hit) the host calls
 `POST /mattes/monitor-tier` in the background:
 
-| Field | Meaning |
-| --- | --- |
-| `project_dir` | The project folder (inside the projects root). |
-| `artifact` | What the mask pins: `key` (64 hex), `files` (1-8 `{name, sha256}`, names from the artifact contract), `width`, `height` (1-16384). |
-| `proxy_path` | The asset's proxy as stored: the picture the monitor decodes, which sizes the tier. |
-| `rotation` | `0`/`90`/`180`/`270`: the monitor turns the decoded picture by it, so 90/270 swap the size. |
+| Field         | Meaning                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `project_dir` | The project folder (inside the projects root).                                                                                     |
+| `artifact`    | What the mask pins: `key` (64 hex), `files` (1-8 `{name, sha256}`, names from the artifact contract), `width`, `height` (1-16384). |
+| `proxy_path`  | The asset's proxy as stored: the picture the monitor decodes, which sizes the tier.                                                |
+| `rotation`    | `0`/`90`/`180`/`270`: the monitor turns the decoded picture by it, so 90/270 swap the size.                                        |
 
 It answers `{status: "written" | "current", width, height, frame_count, alpha}` and writes
 `<project>/.framepilot-derived/matte-tiers/<key>/` (`tier.json`, `planes.mkv`, `alpha.mkv`) through
@@ -646,21 +642,21 @@ recorded at commit; a differing, undecodable or unsampled source is STALE `matte
 
 **IPC (named channels only; payloads zod-parsed).**
 
-| Channel | Kind | Purpose |
-| --- | --- | --- |
-| `capabilityPackStatus` | invoke | `ready` / `missing` (proposal) / `unhealthy` (reason) / `unsupported_platform` / `catalog_unconfigured` / `invalid`, with `hardware` for packs with a published minimum |
-| `capabilityPackInstalled` | push | `{ kind: 'installed' \| 'removed', identity }` after the health check and any project pin, or after removal |
-| `capabilityPackMatte` | invoke | run one job; `MatteRunResultWire` |
-| `capabilityPackCancelMatte` | send | cancel by request id |
-| `capabilityPackMatteProgress` | push | `{ requestId, phase, completed, total, round?, etaSeconds? }` |
-| `matteSaveCorrection` | invoke | store a brush fix or locked frame (8-bit gray PNG at the artifact's size, inside its coverage) |
-| `matteStorage` | invoke | per-project storage summary |
-| `matteCleanUnused` | invoke | remove exactly the confirmed unused keys |
-| `projectChooseRelinkFile` | invoke | main's native dialog picks the file to relink one asset to (regular files only) |
-| `matteRecheckMedia` | invoke | re-check mattes on relinked assets → STALE `matte_media_changed` |
-| `capabilityPackJobs` / `capabilityPackJobsChanged` | invoke / push | the job queue for the jobs panel |
-| `capabilityPackJobAction` | invoke | pause, resume or cancel one job |
-| `capabilityPackExportDiagnostics` | invoke | write the opt-in diagnostic bundle to a file the editor picks |
+| Channel                                            | Kind          | Purpose                                                                                                                                                                 |
+| -------------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capabilityPackStatus`                             | invoke        | `ready` / `missing` (proposal) / `unhealthy` (reason) / `unsupported_platform` / `catalog_unconfigured` / `invalid`, with `hardware` for packs with a published minimum |
+| `capabilityPackInstalled`                          | push          | `{ kind: 'installed' \| 'removed', identity }` after the health check and any project pin, or after removal                                                             |
+| `capabilityPackMatte`                              | invoke        | run one job; `MatteRunResultWire`                                                                                                                                       |
+| `capabilityPackCancelMatte`                        | send          | cancel by request id                                                                                                                                                    |
+| `capabilityPackMatteProgress`                      | push          | `{ requestId, phase, completed, total, round?, etaSeconds? }`                                                                                                           |
+| `matteSaveCorrection`                              | invoke        | store a brush fix or locked frame (8-bit gray PNG at the artifact's size, inside its coverage)                                                                          |
+| `matteStorage`                                     | invoke        | per-project storage summary                                                                                                                                             |
+| `matteCleanUnused`                                 | invoke        | remove exactly the confirmed unused keys                                                                                                                                |
+| `projectChooseRelinkFile`                          | invoke        | main's native dialog picks the file to relink one asset to (regular files only)                                                                                         |
+| `matteRecheckMedia`                                | invoke        | re-check mattes on relinked assets → STALE `matte_media_changed`                                                                                                        |
+| `capabilityPackJobs` / `capabilityPackJobsChanged` | invoke / push | the job queue for the jobs panel                                                                                                                                        |
+| `capabilityPackJobAction`                          | invoke        | pause, resume or cancel one job                                                                                                                                         |
+| `capabilityPackExportDiagnostics`                  | invoke        | write the opt-in diagnostic bundle to a file the editor picks                                                                                                           |
 
 Smart Mask's published hardware minimum (Apple Silicon or Windows x64, 16 GB) is provisional until
 the maintainer decides the floor from BR0-FINDINGS.
@@ -743,10 +739,11 @@ per step (static memory-attention shapes).
 
 **Limits.** `FRAMEPILOT_SMART_MASK_MEMORY_CEILING_MIB` (default 8192) is enforced on the process's
 physical footprint once a second, chooses the matting tile (768² 3.8 GB, 1024² 6.9 GB, 2048²
+
 > 12 GB; `FRAMEPILOT_SMART_MASK_MATTING_TILE` overrides) and bounds the embedding cache. A window
-past 600 s + 90 s per frame, or a breach of the ceiling, fails the job `internal_error`.
-`FRAMEPILOT_CAPABILITY_PACK_CACHE`, when the host passes it, stores prepared models keyed by model
-digest + EP + OS version + onnxruntime version + machine.
+> past 600 s + 90 s per frame, or a breach of the ceiling, fails the job `internal_error`.
+> `FRAMEPILOT_CAPABILITY_PACK_CACHE`, when the host passes it, stores prepared models keyed by model
+> digest + EP + OS version + onnxruntime version + machine.
 
 **Execution providers** are enabled only by parity evidence (`models.py` `PARITY_TABLE`, from
 BR0.2): SAM and BiRefNet run on the CPU EP; CoreML is disabled for both on the measured hardware;

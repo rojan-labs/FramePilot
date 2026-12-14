@@ -94,6 +94,7 @@ import {
   type LucideIcon,
 } from './icons.js';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
+import { CapabilityPackCatalogSettings } from './CapabilityPackCatalogSettings.js';
 import { CapabilityPackStorageSettings } from './CapabilityPackStorageSettings.js';
 import { UsageAndSpend } from './UsageAndSpend.js';
 import { getBridge } from '../editor/bridge.js';
@@ -185,7 +186,7 @@ const SECTIONS: readonly SectionMeta[] = [
     label: 'Storage',
     group: 'Intelligence',
     icon: HardDrive,
-    description: 'On-demand models and workers',
+    description: 'Add-ons, on-demand models and workers',
   },
   {
     id: 'privacy',
@@ -301,9 +302,12 @@ function providerStatus(
   // keychain, so this states the arrangement rather than claiming a verdict.
   if (signsInSeparately) {
     return {
-      text: info?.name === 'openai-codex'
-        ? ready ? 'ChatGPT connected' : 'Sign in to ChatGPT'
-        : 'Uses your Claude Code login',
+      text:
+        info?.name === 'openai-codex'
+          ? ready
+            ? 'ChatGPT connected'
+            : 'Sign in to ChatGPT'
+          : 'Uses your Claude Code login',
       ready,
     };
   }
@@ -537,15 +541,30 @@ function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element 
         {ready ? (
           <>
             <span className="setting-hint">Connected for Codex model access</span>
-            <Button variant="secondary" type="button" disabled={pending} onClick={() => void connect()}>
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={pending}
+              onClick={() => void connect()}
+            >
               Reconnect
             </Button>
-            <Button variant="ghost" type="button" disabled={pending} onClick={() => void disconnect()}>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={pending}
+              onClick={() => void disconnect()}
+            >
               Disconnect
             </Button>
           </>
         ) : (
-          <Button variant="secondary" type="button" disabled={pending} onClick={() => void connect()}>
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={pending}
+            onClick={() => void connect()}
+          >
             Continue with ChatGPT
           </Button>
         )}
@@ -560,7 +579,11 @@ function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element 
         FramePilot stores the login in encrypted desktop storage. Available models depend on your
         account.
       </span>
-      {error ? <span className="setting-hint" role="alert">{error}</span> : null}
+      {error ? (
+        <span className="setting-hint" role="alert">
+          {error}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -2194,8 +2217,8 @@ function MemorySettings({
               <div className="setting-text">
                 <span className="setting-label">Reset AI memory</span>
                 <span className="setting-hint">
-                  Forget the preferences and the accepted/rejected edits above. Your
-                  cross-project profile below is kept.
+                  Forget the preferences and the accepted/rejected edits above. Your cross-project
+                  profile below is kept.
                 </span>
               </div>
               <ConfirmButton
@@ -2624,7 +2647,12 @@ function SettingsDialogContent({
                   onOpenAiSettings={() => setSection('ai')}
                 />
               ) : null}
-              {section === 'storage' ? <CapabilityPackStorageSettings /> : null}
+              {section === 'storage' ? (
+                <>
+                  <CapabilityPackCatalogSettings />
+                  <CapabilityPackStorageSettings />
+                </>
+              ) : null}
               {section === 'memory' ? (
                 <MemorySettings
                   {...(project ? { project } : {})}
