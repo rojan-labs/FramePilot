@@ -1,13 +1,11 @@
 /**
- * Stand-in tiles for the editors the intro throws away.
+ * Stand-in tiles for the editors that get thrown in the bin.
  *
  * The repository has no licence to ship Adobe, Blackmagic, Apple, or ByteDance
  * artwork, so no real mark is copied (ADR 0172). Each tool is drawn as the kind
- * of tile a visitor already associates with it — Adobe's two-letter squares,
- * Resolve's coloured orbit, Final Cut's clapper, CapCut's bracket cut, iMovie's
- * star — in that tool's colours, large enough to be read from the corner bin.
- * Naming a competitor is fair; copying its logo is not. If permission ever
- * arrives, only the glyphs in this file change.
+ * of tile a visitor already associates with it, in that tool's colours. Naming
+ * a competitor is fair; copying its logo is not. If permission ever arrives,
+ * only the glyphs in this file change.
  */
 
 export interface ToolTile {
@@ -23,8 +21,6 @@ export interface ToolTile {
   glyph: 'letters' | 'orbit' | 'clapper' | 'bracket' | 'star';
   /** For the `letters` glyph: two letters in the shorthand editors already use. */
   initials?: string;
-  /** True for FramePilot, which is the survivor and uses the real logo. */
-  survivor?: boolean;
 }
 
 export const COMPETITOR_TOOLS: ToolTile[] = [
@@ -36,18 +32,7 @@ export const COMPETITOR_TOOLS: ToolTile[] = [
   { id: 'imovie', name: 'iMovie', short: 'iMovie', glyph: 'star', ground: '#5b3fd6', ink: '#ffffff' },
 ];
 
-export const FRAMEPILOT_TILE: ToolTile = {
-  id: 'framepilot',
-  name: 'FramePilot',
-  short: 'FramePilot',
-  glyph: 'letters',
-  initials: 'Fp',
-  ground: '#17140f',
-  ink: '#f26522',
-  survivor: true,
-};
-
-/** The names of everything the intro retires, in the order it is thrown out. */
+/** The names of everything that gets binned, in the order it is thrown. */
 export const RETIRED_NAMES = COMPETITOR_TOOLS.map((tool) => tool.name);
 
 function Glyph({ tile }: { tile: ToolTile }) {
@@ -107,18 +92,6 @@ function Glyph({ tile }: { tile: ToolTile }) {
 }
 
 export function ToolGlyph({ tile, size = 46 }: { tile: ToolTile; size?: number | string }) {
-  if (tile.survivor) {
-    return (
-      <img
-        src="/logo.png"
-        alt=""
-        aria-hidden
-        className="block rounded-[22%]"
-        style={{ width: size, height: size }}
-      />
-    );
-  }
-
   return (
     <svg
       viewBox="0 0 48 48"

@@ -1,89 +1,179 @@
 @import 'tailwindcss';
 
 /*
- * FramePilot marketing design system — "Ripple delete" (ADR 0172).
+ * FramePilot marketing design system: "the cutting bench".
  *
- * The site is a timeline printed on paper: warm paper canvas, ink text, one
- * orange for action and state, hairline rulers with tick marks instead of
- * decorative borders, and mono timecode for labels.
+ * The page is an editor's bench. Type is set in ink, and the things on the bench
+ * (the editor window, a receipt, a ticket, a strip of film, a wire bin) are
+ * objects with weight and shadow. Orange is a grease pencil: it marks, circles
+ * and underlines, and it is the playhead. It is never a fill for chrome.
+ *
+ * Both themes share the token names. `data-theme` on <html> is stamped by the
+ * boot script in layout.tsx before first paint.
  */
 @theme {
-  /* Paper. `canvas` is the page ground; `app` is the alternating band. */
   --color-canvas: #fbfaf7;
-  --color-app: #f5f2ec;
-  --color-panel: #efebe2;
-  --color-surface: #f5f2ec;
+  --color-app: #f4f1ea;
+  --color-panel: #ebe7dd;
+  --color-surface: #f4f1ea;
   --color-elevated: #ffffff;
-  /* Ink. Warm-black so it sits on paper rather than on a screen. */
   --color-fg: #17140f;
   --color-fg-secondary: #5c574c;
-  --color-fg-tertiary: #8a8375;
-  --color-fg-muted: #a9a294;
+  --color-fg-tertiary: #827b6d;
+  --color-fg-muted: #a39c8e;
   --color-line-subtle: rgba(23, 20, 15, 0.06);
   --color-line: rgba(23, 20, 15, 0.12);
-  --color-line-strong: rgba(23, 20, 15, 0.22);
-  /* The single action/state colour (ADR 0054). */
-  --color-accent: #f26522;
-  --color-accent-hover: #d9541a;
-  --color-accent-soft: #fdece2;
+  --color-line-strong: rgba(23, 20, 15, 0.24);
+  /* The grease pencil (ADR 0054 orange). */
+  --color-accent: #e5670a;
+  --color-accent-hover: #c95704;
+  --color-accent-soft: #fdeadb;
   --color-accent-ink: #ffffff;
+  /* Paper objects stay paper in both themes: a receipt does not go dark. */
+  --color-paper: #fffdf8;
+  --color-paper-ink: #1d1a14;
+  --color-paper-dim: #7d776a;
   --color-success: #237b4b;
   --color-warning: #956418;
   --color-danger: #b63e32;
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: var(--font-bricolage), var(--font-geist-sans), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-hand: var(--font-hand-face), 'Bradley Hand', 'Segoe Print', cursive;
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 14px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-snap: cubic-bezier(0.16, 1, 0.3, 1);
-  --text-h1: clamp(3.1rem, 7.2vw, 7.1rem);
-  --text-h1--line-height: 0.88;
-  --text-h1--letter-spacing: -0.055em;
-  --text-h2: clamp(2.2rem, 4.4vw, 4.2rem);
-  --text-h2--line-height: 0.95;
-  --text-h2--letter-spacing: -0.042em;
 }
 
 :root {
   color-scheme: light;
-  --focus-ring: rgba(242, 101, 34, 0.7);
-  --nav-h: 60px;
+  --focus-ring: rgba(229, 103, 10, 0.75);
+  --nav-h: 64px;
   --announce-h: 0px;
-  --container: 1240px;
-  /* Ruler geometry, shared by every rule on the site. */
-  --tick-gap: 13px;
-  --tick-major: 65px;
+  --container: 1180px;
+  --grain-opacity: 0.5;
+  /* A thing resting on the bench. */
+  --shadow-object:
+    0 1px 0 rgba(23, 20, 15, 0.04), 0 2px 5px rgba(23, 20, 15, 0.06),
+    0 14px 28px -10px rgba(23, 20, 15, 0.16), 0 40px 70px -30px rgba(23, 20, 15, 0.26);
+  --shadow-lifted:
+    0 2px 6px rgba(23, 20, 15, 0.07), 0 22px 40px -14px rgba(23, 20, 15, 0.2),
+    0 60px 110px -40px rgba(23, 20, 15, 0.34);
+  --key-top: #ffffff;
+  --key-side: #d9d4c8;
+  --key-base: #b9b3a5;
+  --bin-wire: #17140f;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-canvas: #121110;
+  --color-app: #181715;
+  --color-panel: #201f1c;
+  --color-surface: #1a1917;
+  --color-elevated: #242320;
+  --color-fg: #f3efe6;
+  --color-fg-secondary: #b5afa1;
+  --color-fg-tertiary: #8b8576;
+  --color-fg-muted: #676154;
+  --color-line-subtle: rgba(243, 239, 230, 0.06);
+  --color-line: rgba(243, 239, 230, 0.12);
+  --color-line-strong: rgba(243, 239, 230, 0.26);
+  --color-accent: #ff7d2b;
+  --color-accent-hover: #ff9750;
+  --color-accent-soft: #33200f;
+  --color-accent-ink: #1a0d04;
+  --color-success: #5cc98a;
+  --color-warning: #e0b055;
+  --color-danger: #f0776b;
+  --focus-ring: rgba(255, 125, 43, 0.8);
+  --grain-opacity: 0.32;
+  --shadow-object:
+    0 0 0 1px rgba(255, 255, 255, 0.05), 0 2px 5px rgba(0, 0, 0, 0.4),
+    0 14px 28px -10px rgba(0, 0, 0, 0.6), 0 40px 70px -30px rgba(0, 0, 0, 0.8);
+  --shadow-lifted:
+    0 0 0 1px rgba(255, 255, 255, 0.06), 0 22px 40px -14px rgba(0, 0, 0, 0.7),
+    0 60px 110px -40px rgba(0, 0, 0, 0.9);
+  --key-top: #33312c;
+  --key-side: #1f1e1b;
+  --key-base: #0b0a09;
+  --bin-wire: #f3efe6;
 }
 
 @layer base {
-  * { border-color: var(--color-line); }
+  * {
+    border-color: var(--color-line);
+  }
   html {
     scroll-behavior: smooth;
     scroll-padding-top: calc(var(--nav-h) + 20px);
     scrollbar-gutter: stable;
+    background: var(--color-canvas);
   }
   body {
     min-width: 320px;
     min-height: 100vh;
-    overflow-x: hidden;
+    overflow-x: clip;
     background: var(--color-canvas);
     color: var(--color-fg);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    transition:
+      background-color 320ms var(--ease-out-quart),
+      color 320ms var(--ease-out-quart);
   }
-  ::selection { background: rgba(242, 101, 34, 0.2); }
-  :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-  h1, h2 { font-family: var(--font-display); font-weight: 610; color: var(--color-fg); text-wrap: balance; }
-  h3, h4 { color: var(--color-fg); text-wrap: balance; }
-  p { text-wrap: pretty; }
-  [hidden] { display: none !important; }
+  /* Paper tooth. One fixed layer, never repainted on scroll. */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.08 0 0 0 0 0.06 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  [data-theme='dark'] body::after {
+    mix-blend-mode: screen;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 0.97 0 0 0 0 0.9 0 0 0 0.07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 26%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 640;
+    color: var(--color-fg);
+    text-wrap: balance;
+  }
+  h3,
+  h4 {
+    color: var(--color-fg);
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  [hidden] {
+    display: none !important;
+  }
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    *, *::before, *::after {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
       animation-duration: 0.001ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.001ms !important;
@@ -92,114 +182,112 @@
   }
 }
 
-/*
- * First paint: the inline head script sets `data-intro="pending"` only on the
- * landing route, only when the session has not seen the intro and reduced
- * motion is off. Without JavaScript the attribute never appears, so the navbar
- * logo is simply visible. The provider removes it on `settled`.
- */
-html[data-intro='pending'] .nav-logo-mark { visibility: hidden; }
-
-/*
- * The splash ground before React exists. While the boot script's attribute is
- * set, a full-viewport paper cover sits over the page so the first paint is
- * already the splash and nothing flashes underneath it. The provider removes the
- * attribute the moment the client mounts and the React splash takes over.
- */
-html[data-intro='pending'] body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: var(--color-canvas);
-}
-
 @layer components {
   .container-x {
     width: 100%;
     max-width: var(--container);
     margin-inline: auto;
-    padding-inline: clamp(20px, 4vw, 48px);
+    padding-inline: clamp(20px, 4vw, 40px);
   }
 
-  /* Mono timecode label — the site's only "badge". */
-  .tc {
+  /* Display sizes. One scale for the whole site. */
+  .display-xl {
+    font-family: var(--font-display);
+    font-weight: 680;
+    font-size: clamp(3.4rem, 10.4vw, 9.6rem);
+    line-height: 0.86;
+    letter-spacing: -0.062em;
+    font-variation-settings: 'opsz' 96;
+  }
+  .display-lg {
+    font-family: var(--font-display);
+    font-weight: 660;
+    font-size: clamp(2.5rem, 6vw, 5.2rem);
+    line-height: 0.92;
+    letter-spacing: -0.052em;
+    font-variation-settings: 'opsz' 96;
+  }
+  .display-md {
+    font-family: var(--font-display);
+    font-weight: 640;
+    font-size: clamp(1.9rem, 3.6vw, 3rem);
+    line-height: 0.98;
+    letter-spacing: -0.042em;
+  }
+  .lede {
+    font-size: clamp(1.02rem, 1.5vw, 1.2rem);
+    line-height: 1.5;
+    color: var(--color-fg-secondary);
+  }
+
+  /* The grease pencil: handwriting in the accent colour. */
+  .hand {
+    font-family: var(--font-hand);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    color: var(--color-accent);
+  }
+
+  /* Small set-in-metal label. */
+  .label {
     font-family: var(--font-mono);
-    font-size: 9.5px;
-    font-weight: 600;
-    letter-spacing: 0.13em;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.09em;
     text-transform: uppercase;
     font-variant-numeric: tabular-nums;
     color: var(--color-fg-tertiary);
   }
 
-  /*
-   * The ruler, in three weights. Ticks are a measurement axis, not a border, so
-   * the plain hairline is the default and ticks have to be asked for:
-   *
-   *   plain  a hairline. Row dividers, chrome, fine print, prose rules.
-   *   mark   hairline plus major ticks only. Section beats.
-   *   axis   the full comb. Only above something positioned along it.
-   *
-   * See the docblock in src/components/timeline/Ruler.tsx for when each applies.
-   */
-  .ruler {
-    position: relative;
-    height: 0;
-    border-top: 1px solid var(--color-line);
-    background-repeat: no-repeat, no-repeat;
-    background-position: 0 0, 0 0;
-  }
-  .ruler-mark {
-    height: 6px;
-    background-image:
-      repeating-linear-gradient(to right, var(--color-line-strong) 0 1px, transparent 1px var(--tick-major));
-    background-size: 100% 5px;
-  }
-  .ruler-axis {
-    height: 9px;
-    background-image:
-      repeating-linear-gradient(to right, var(--color-line-strong) 0 1px, transparent 1px var(--tick-major)),
-      repeating-linear-gradient(to right, var(--color-line) 0 1px, transparent 1px var(--tick-gap));
-    background-size: 100% 8px, 100% 4px;
-  }
-  .ruler-flip {
-    border-top: 0;
-    border-bottom: 1px solid var(--color-line);
-    background-position: 0 100%, 0 100%;
-  }
-  .ruler-ink { border-color: rgba(255, 255, 255, 0.16); }
-  .ruler-ink.ruler-mark {
-    background-image:
-      repeating-linear-gradient(to right, rgba(255, 255, 255, 0.3) 0 1px, transparent 1px var(--tick-major));
-  }
-  .ruler-ink.ruler-axis {
-    background-image:
-      repeating-linear-gradient(to right, rgba(255, 255, 255, 0.3) 0 1px, transparent 1px var(--tick-major)),
-      repeating-linear-gradient(to right, rgba(255, 255, 255, 0.14) 0 1px, transparent 1px var(--tick-gap));
+  .tabular {
+    font-variant-numeric: tabular-nums;
   }
 
-  .tabular { font-variant-numeric: tabular-nums; }
+  .link-mark {
+    color: var(--color-fg);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+    transition: text-decoration-thickness 120ms;
+  }
+  .link-mark:hover {
+    text-decoration-thickness: 2.5px;
+  }
 
-  /* Track lane: the surface a clip bar sits on. */
-  .lane {
-    position: relative;
-    border-radius: 2px;
-    background: var(--color-line-subtle);
+  /* Rubber stamp. */
+  .stamp {
+    display: inline-block;
+    border: 3px solid currentColor;
+    border-radius: 8px;
+    padding: 4px 12px 3px;
+    font-family: var(--font-display);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1;
+    filter: url(#wax);
+    mix-blend-mode: multiply;
+  }
+  [data-theme='dark'] .stamp {
+    mix-blend-mode: normal;
   }
 
   .prose-fp {
     color: var(--color-fg-secondary);
     font-size: 16px;
-    line-height: 1.82;
+    line-height: 1.8;
   }
-  .prose-fp > * + * { margin-top: 1.2em; }
+  .prose-fp > * + * {
+    margin-top: 1.2em;
+  }
   .prose-fp h2 {
-    margin-top: 2.6em;
-    margin-bottom: 0.65em;
+    margin-top: 2.4em;
+    margin-bottom: 0.6em;
     font-family: var(--font-display);
-    font-size: clamp(1.7rem, 3vw, 2.25rem);
-    font-weight: 610;
+    font-size: clamp(1.6rem, 2.8vw, 2.1rem);
+    font-weight: 640;
     line-height: 1.05;
     letter-spacing: -0.035em;
     color: var(--color-fg);
@@ -208,37 +296,282 @@ html[data-intro='pending'] body::before {
   .prose-fp h3 {
     margin-top: 2em;
     margin-bottom: 0.5em;
-    font-size: 1.15rem;
+    font-size: 1.12rem;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--color-fg);
     scroll-margin-top: 7rem;
   }
-  .prose-fp p, .prose-fp li { color: var(--color-fg-secondary); }
-  .prose-fp strong { color: var(--color-fg); font-weight: 620; }
-  .prose-fp a { color: var(--color-fg); text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 4px; }
+  .prose-fp p,
+  .prose-fp li {
+    color: var(--color-fg-secondary);
+  }
+  .prose-fp strong {
+    color: var(--color-fg);
+    font-weight: 620;
+  }
+  .prose-fp a {
+    color: var(--color-fg);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-underline-offset: 4px;
+  }
   /* rehype-autolink wraps every heading in an anchor; a heading is not a link. */
-  .prose-fp h2 a, .prose-fp h3 a { color: inherit; text-decoration: none; }
-  .prose-fp ul, .prose-fp ol { padding-left: 1.4em; }
-  .prose-fp ul { list-style: disc; }
-  .prose-fp ol { list-style: decimal; }
-  .prose-fp li::marker { color: var(--color-accent); }
-  .prose-fp blockquote { border-left: 2px solid var(--color-accent); padding-left: 1.1em; color: var(--color-fg-secondary); }
-  .prose-fp code { border-radius: 3px; background: var(--color-panel); padding: 0.12em 0.36em; font-family: var(--font-mono); font-size: 0.875em; color: var(--color-fg); }
-  .prose-fp pre { overflow-x: auto; border-radius: 6px; background: #17140f; padding: 1.1rem 1.2rem; color: #f2efe8; font-size: 13.5px; line-height: 1.65; }
-  .prose-fp pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
-  .prose-fp img { border-radius: 6px; }
-  .prose-fp hr { margin-block: 2.3em; height: 0; border: 0; border-top: 1px solid var(--color-line); }
-  .prose-fp table { display: block; width: 100%; margin-block: 1.5em; overflow-x: auto; border-collapse: collapse; font-size: 14px; }
-  .prose-fp th, .prose-fp td { border-bottom: 1px solid var(--color-line); padding: 0.65em 0.75em; text-align: left; }
-  .prose-fp thead th { font-weight: 620; color: var(--color-fg); }
-  .prose-fp [data-rehype-pretty-code-figure] pre { padding-inline: 0; }
-  .prose-fp [data-line] { padding-inline: 1.2rem; }
-  .prose-fp [data-highlighted-line] { background: rgba(242, 101, 34, 0.1); }
+  .prose-fp h2 a,
+  .prose-fp h3 a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .prose-fp ul,
+  .prose-fp ol {
+    padding-left: 1.4em;
+  }
+  .prose-fp ul {
+    list-style: disc;
+  }
+  .prose-fp ol {
+    list-style: decimal;
+  }
+  .prose-fp li::marker {
+    color: var(--color-accent);
+  }
+  .prose-fp blockquote {
+    border-left: 2px solid var(--color-accent);
+    padding-left: 1.1em;
+  }
+  .prose-fp code {
+    border-radius: 4px;
+    background: var(--color-panel);
+    padding: 0.12em 0.36em;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    color: var(--color-fg);
+  }
+  .prose-fp pre {
+    overflow-x: auto;
+    border-radius: 10px;
+    background: #17140f;
+    padding: 1.1rem 1.2rem;
+    color: #f2efe8;
+    font-size: 13.5px;
+    line-height: 1.65;
+    box-shadow: var(--shadow-object);
+  }
+  .prose-fp pre code {
+    background: none;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+  .prose-fp img {
+    border-radius: 8px;
+  }
+  .prose-fp hr {
+    margin-block: 2.3em;
+    height: 0;
+    border: 0;
+    border-top: 1px solid var(--color-line);
+  }
+  .prose-fp table {
+    display: block;
+    width: 100%;
+    margin-block: 1.5em;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .prose-fp th,
+  .prose-fp td {
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.65em 0.75em;
+    text-align: left;
+  }
+  .prose-fp thead th {
+    font-weight: 620;
+    color: var(--color-fg);
+  }
+  .prose-fp [data-rehype-pretty-code-figure] pre {
+    padding-inline: 0;
+  }
+  .prose-fp [data-line] {
+    padding-inline: 1.2rem;
+  }
+  .prose-fp [data-highlighted-line] {
+    background: rgba(229, 103, 10, 0.14);
+  }
 }
 
-@keyframes fp-fade-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+/* The key travels when pressed. Shared by the undo keys. */
+.keycap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--key-top), color-mix(in srgb, var(--key-top) 86%, var(--key-side)));
+  color: var(--color-fg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 0 0 1px var(--color-line),
+    0 2px 0 var(--key-side),
+    0 5px 0 var(--key-side),
+    0 9px 0 var(--key-base),
+    0 10px 2px var(--key-base),
+    0 22px 26px -8px rgba(0, 0, 0, 0.35);
+  transform: translateY(0);
+  transition:
+    transform 90ms var(--ease-snap),
+    box-shadow 90ms var(--ease-snap);
+  user-select: none;
 }
-.animate-fade-up { animation: fp-fade-up 420ms var(--ease-out-quart) both; }
+[data-theme='dark'] .keycap {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 2px 0 var(--key-side),
+    0 5px 0 var(--key-side),
+    0 9px 0 var(--key-base),
+    0 10px 2px var(--key-base),
+    0 22px 26px -8px rgba(0, 0, 0, 0.8);
+}
+.keycap[data-down='true'],
+button:active > .keycap {
+  transform: translateY(7px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 0 0 1px var(--color-line),
+    0 1px 0 var(--key-side),
+    0 2px 0 var(--key-base),
+    0 3px 1px var(--key-base),
+    0 8px 10px -6px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes fp-caret {
+  50% {
+    opacity: 0;
+  }
+}
+.caret {
+  animation: fp-caret 1s steps(1) infinite;
+}
+
+@keyframes fp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rise {
+  animation: fp-rise 700ms var(--ease-snap) both;
+}
+
+/* Theme switch: the new theme spreads from the lamp; the old one just sits. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 1;
+}
+
+/*
+ * Paper objects (the ticket, the receipt) are physical: they stay light in the
+ * dark theme. Re-scoping the tokens means every utility inside just works.
+ */
+.on-paper {
+  --color-canvas: #fffdf8;
+  --color-app: #f4f1ea;
+  --color-panel: #ebe7dd;
+  --color-elevated: #ffffff;
+  --color-fg: #17140f;
+  --color-fg-secondary: #5c574c;
+  --color-fg-tertiary: #827b6d;
+  --color-fg-muted: #a39c8e;
+  --color-line-subtle: rgba(23, 20, 15, 0.06);
+  --color-line: rgba(23, 20, 15, 0.12);
+  --color-line-strong: rgba(23, 20, 15, 0.24);
+  --color-accent: #e5670a;
+  --color-accent-hover: #c95704;
+  --color-danger: #b63e32;
+  --focus-ring: rgba(229, 103, 10, 0.75);
+  color: var(--color-fg);
+  background-color: var(--color-paper);
+}
+
+/* The ticket: two bites out of the edge where the stub tears off. */
+.ticket {
+  --cut: 70%;
+  --bite: 11px;
+  -webkit-mask-image:
+    radial-gradient(circle var(--bite) at var(--cut) 0, #0000 98%, #000),
+    radial-gradient(circle var(--bite) at var(--cut) 100%, #0000 98%, #000);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle var(--bite) at var(--cut) 0, #0000 98%, #000),
+    radial-gradient(circle var(--bite) at var(--cut) 100%, #0000 98%, #000);
+  mask-composite: intersect;
+}
+/* Stacked on a phone, the stub tears off the bottom and the bites move to the sides. */
+@media (max-width: 767px) {
+  .ticket {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+.ticket-shadow {
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.12)) drop-shadow(0 18px 26px rgba(0, 0, 0, 0.2));
+}
+[data-theme='dark'] .ticket-shadow {
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)) drop-shadow(0 24px 36px rgba(0, 0, 0, 0.7));
+}
+
+/* Film leader: the hand sweeps once a second and the count steps with it. */
+@keyframes fp-sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fp-count {
+  0%,
+  33.32% {
+    content: '3';
+  }
+  33.33%,
+  66.65% {
+    content: '2';
+  }
+  66.66%,
+  100% {
+    content: '1';
+  }
+}
+.leader-sweep {
+  transform: rotate(0deg);
+  animation: fp-sweep 1.1s linear infinite;
+}
+.leader-count::after {
+  content: '3';
+  animation: fp-count 3.3s steps(1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .leader-sweep {
+    animation: none;
+    transform: rotate(135deg);
+  }
+  .leader-count::after {
+    animation: none;
+  }
+}
+
+/* Film perforations: rounded squares punched clean through the strip. */
+.film-holes {
+  --hole: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='26'%3E%3Cpath fill-rule='evenodd' d='M0 0h40v26H0z M13 6h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H13a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z'/%3E%3C/svg%3E");
+  -webkit-mask-image: var(--hole);
+  mask-image: var(--hole);
+  -webkit-mask-size: 40px 26px;
+  mask-size: 40px 26px;
+}

@@ -1,12 +1,11 @@
 'use client';
 
-import { KeyRound } from 'lucide-react';
 import { checkoutUrl } from '@/lib/dodo';
 import type { BillingCycle } from '@/lib/pricing-types';
 import { Button } from './Button';
 
 /**
- * Subscription CTA — a real link to Dodo Payments' hosted checkout for the given
+ * Subscription CTA: a real link to Dodo Payments' hosted checkout for the given
  * cadence.
  *
  * WHY a link and not a scripted overlay: the site is a static export, so the
@@ -41,11 +40,10 @@ export function BuyButton({
     return (
       <div className={className}>
         <Button size={size} variant={variant} className="w-full" disabled>
-          <KeyRound size={size === 'lg' ? 18 : 16} />
           {label}
         </Button>
-        <p className="mt-2 text-[13px] text-danger" role="alert">
-          Checkout is temporarily unavailable. Please email{' '}
+        <p className="mt-2 text-[12.5px] leading-5 text-danger" role="alert">
+          Checkout is down. Email{' '}
           <a className="underline" href="mailto:hello@framepilot.app?subject=FramePilot%20checkout">
             hello@framepilot.app
           </a>
@@ -58,8 +56,10 @@ export function BuyButton({
   return (
     <div className={className}>
       <Button size={size} variant={variant} className="w-full" href={href} external={false}>
-        <KeyRound size={size === 'lg' ? 18 : 16} />
         {label}
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-200 ease-[var(--ease-snap)] group-hover/btn:translate-x-0.5">
+          <path d="M3 8h10M9 4l4 4-4 4" />
+        </svg>
       </Button>
     </div>
   );

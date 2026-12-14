@@ -13,14 +13,13 @@ export default function PrivacyPage() {
   return (
     <article className="container-x max-w-[820px] py-14 sm:py-20">
       <PageHeader
-        tc="LGL 00:01"
         eyebrow="Legal"
         size="md"
         title="Privacy Policy"
-        meta={<span className="tc tabular text-fg-muted">Updated {new Date().getFullYear()}</span>}
+        meta={`Updated ${new Date().getFullYear()}`}
       />
 
-      <div className="prose-fp mt-9">
+      <div className="prose-fp mt-10 border-t border-line pt-8">
         <p>
           FramePilot is a local-first desktop application. Your creative work belongs to you and
           stays on your machine.
@@ -48,7 +47,7 @@ export default function PrivacyPage() {
           <a href="https://openverse.org" target="_blank" rel="noopener noreferrer">
             Openverse
           </a>
-          ) — no account, no identifier, and nothing from your project. Tracks you add are
+          ). No account, no identifier, and nothing from your project. Tracks you add are
           downloaded to your device and become ordinary project files, so the project keeps working
           offline. Your media is never sent anywhere as part of this.
         </p>
@@ -59,7 +58,7 @@ export default function PrivacyPage() {
           <a href="https://www.pexels.com" target="_blank" rel="noopener noreferrer">
             Pexels
           </a>
-          , using an API key you supply — nothing from your project, and no identifier we add. Files
+          , using an API key you supply. Nothing from your project is sent, and no identifier we add. Files
           you add are downloaded to your device and become ordinary project files, so the project
           keeps working offline. Your own media is never sent anywhere as part of this.
         </p>

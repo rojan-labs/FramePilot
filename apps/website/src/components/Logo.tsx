@@ -1,7 +1,6 @@
-/** The logo mark's fixed footprint. The navbar always reserves this box, even
- *  while the intro still owns the mark, so nothing shifts when it lands. */
-export const LOGO_MARK_SIZE = 26;
+export const LOGO_MARK_SIZE = 28;
 
+/** The real logo, used as supplied (ADR 0054). */
 export function LogoMark({ size = LOGO_MARK_SIZE, className = '' }: { size?: number; className?: string }) {
   return (
     <img
@@ -10,8 +9,8 @@ export function LogoMark({ size = LOGO_MARK_SIZE, className = '' }: { size?: num
       aria-hidden
       width={size}
       height={size}
-      className={`shrink-0 rounded-[6px] ${className}`}
-      style={{ width: size, height: size }}
+      className={`shrink-0 ${className}`}
+      style={{ width: size, height: size, borderRadius: size * 0.24 }}
     />
   );
 }
