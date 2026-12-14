@@ -7,3 +7,6 @@ next-env.d.ts
 
 # Vercel
 .vercel
+
+# The hero loop is real footage the page ships (see README, Footage).
+!public/hero/*.mp4
