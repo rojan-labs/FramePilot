@@ -1,84 +1,64 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Apple, ArrowDownToLine, Monitor, Terminal, type LucideIcon } from 'lucide-react';
 import { site } from '@/lib/site';
 import { detectCurrentPlatform, type DesktopPlatform } from '@/lib/platform';
-import { Ruler } from './timeline/Ruler';
+import { Circle, Note } from './hand/Marks';
 
 const PLATFORMS = [
-  { id: 'mac', name: 'macOS', icon: Apple, note: 'Apple Silicon & Intel', file: '.dmg', slot: 'M1' },
-  { id: 'windows', name: 'Windows', icon: Monitor, note: 'Windows 10 & 11 · x64', file: '.exe', slot: 'W1' },
-  { id: 'linux', name: 'Linux', icon: Terminal, note: 'AppImage · x64', file: '.AppImage', slot: 'L1' },
+  { id: 'mac', name: 'macOS', note: 'Apple Silicon and Intel', file: '.dmg' },
+  { id: 'windows', name: 'Windows', note: '10 and 11, x64', file: '.exe' },
+  { id: 'linux', name: 'Linux', note: 'AppImage, x64', file: '.AppImage' },
 ] as const;
 
 /**
- * Each platform is a clip on its own track. The visitor's own platform is the
- * one the playhead is parked on — and phones and tablets match nothing here,
- * because there is no build for them.
+ * Three builds, set as three lines of type. The visitor's own platform gets
+ * circled; phones and tablets match nothing, because there is no build for them.
  */
 export function DownloadOptions() {
   const [os, setOs] = useState<DesktopPlatform>('other');
   useEffect(() => setOs(detectCurrentPlatform()), []);
 
   return (
-    <div>
-      <Ruler variant="axis" />
-      <div className="mt-2.5 space-y-3">
-        {PLATFORMS.map((platform) => (
-          <PlatformTrack key={platform.id} {...platform} recommended={platform.id === os} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PlatformTrack({
-  name,
-  icon: Icon,
-  note,
-  file,
-  slot,
-  recommended,
-}: {
-  name: string;
-  icon: LucideIcon;
-  note: string;
-  file: string;
-  slot: string;
-  recommended: boolean;
-}) {
-  return (
-    <div className="lane p-1.5">
-      <a
-        href={site.releasesUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`group grid gap-3 rounded-[3px] px-4 py-4 transition-colors sm:grid-cols-[22px_190px_minmax(0,1fr)_auto] sm:items-center sm:gap-6 ${
-          recommended
-            ? 'bg-accent/10 ring-1 ring-inset ring-accent/35 hover:bg-accent/15'
-            : 'hover:bg-panel/70'
-        }`}
-      >
-        <Icon size={18} className="text-fg" aria-hidden />
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="tc text-fg-muted">{slot}</span>
-            <h2 className="text-[15px] font-medium text-fg">{name}</h2>
-            {recommended && <span className="tc text-accent">Your OS</span>}
-          </div>
-          <p className="mt-1 text-[11.5px] text-fg-tertiary">{note}</p>
-        </div>
-        <p className="text-[12px] text-fg-muted">Latest pre-release build</p>
-        <span className="inline-flex items-center gap-2 text-[12.5px] font-medium text-fg">
-          Download {file}
-          <ArrowDownToLine
-            size={14}
-            className="transition-transform group-hover:translate-y-0.5"
-            aria-hidden
-          />
-        </span>
-      </a>
-    </div>
+    <ul className="border-b border-line">
+      {PLATFORMS.map((platform) => {
+        const mine = platform.id === os;
+        return (
+          <li key={platform.id} className="border-t border-line">
+            <a
+              href={site.releasesUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-center justify-between gap-6 py-6 sm:py-8"
+            >
+              <span className="relative">
+                <span className="display-lg block transition-transform duration-300 ease-[var(--ease-snap)] group-hover:translate-x-2">
+                  {platform.name}
+                </span>
+                {mine && (
+                  <>
+                    <Circle eager delay={0.3} className="absolute -inset-x-[7%] -inset-y-[16%] h-[132%] w-[114%]" />
+                    <span className="absolute -top-5 left-full ml-3 hidden sm:block">
+                      <Note className="text-[24px]" rotate={-6}>
+                        that&rsquo;s you
+                      </Note>
+                    </span>
+                  </>
+                )}
+              </span>
+              <span className="flex shrink-0 items-center gap-5 text-right">
+                <span className="hidden text-[13px] text-fg-tertiary sm:block">{platform.note}</span>
+                <span className="flex items-center gap-2 font-mono text-[13px] text-fg">
+                  {platform.file}
+                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-200 ease-[var(--ease-snap)] group-hover:translate-y-1">
+                    <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" />
+                  </svg>
+                </span>
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

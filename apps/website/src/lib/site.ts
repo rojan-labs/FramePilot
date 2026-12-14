@@ -44,7 +44,7 @@ export const site = {
 } as const;
 
 export const NAV_LINKS = [
-  { label: 'Product', href: '/#features' },
+  { label: 'How it works', href: '/#how' },
   { label: 'Pricing', href: '/pricing' },
   { label: 'Docs', href: '/docs' },
   { label: 'Blog', href: '/blog' },
@@ -54,10 +54,9 @@ export const FOOTER_SECTIONS = [
   {
     title: 'Product',
     links: [
-      { label: 'Product', href: '/#features' },
+      { label: 'How it works', href: '/#how' },
       { label: 'Pricing', href: '/pricing' },
       { label: 'Download', href: '/download' },
-      { label: 'Changelog', href: '/changelog' },
     ],
   },
   {
@@ -66,7 +65,7 @@ export const FOOTER_SECTIONS = [
       { label: 'Blog', href: '/blog' },
       { label: 'Docs', href: '/docs' },
       { label: 'Get started', href: '/docs/getting-started' },
-      { label: 'Agent workflow', href: '/#editor-story' },
+      { label: 'Changelog', href: '/changelog' },
     ],
   },
   {
