@@ -91,3 +91,13 @@ pnpm --filter @framepilot/website build
 ```
 
 Use the repository-level verification and CI gates when the change is part of a pull request.
+
+## Footage
+
+`public/hero/` holds the real footage on the home page: Pexels clips
+[6878209](https://www.pexels.com/video/a-man-sitting-and-talking-with-a-microphone-6878209/)
+(camera A) and [6878208](https://www.pexels.com/video/a-man-talking-in-microphone-6878208/)
+(camera B) by cottonbro studio, used under the [Pexels license](https://www.pexels.com/license/)
+(free for commercial use, no attribution required). They are re-encoded for the web: a
+12 s muted 720p loop for the hero monitor, bin posters, a one-frame-per-second filmstrip
+sprite of camera A's first 24 s, and eight stills for the film strip.

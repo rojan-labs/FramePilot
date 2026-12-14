@@ -3,7 +3,6 @@
 import { useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { Cross, Note, Tick } from '@/components/hand/Marks';
-import { Footage } from './Footage';
 
 /*
  * Two promises with a strip of film running between them. The strip is the
@@ -47,7 +46,7 @@ function Strip() {
         <div className="flex gap-[10px] bg-accent px-[10px]">
           {CHECKS.map((check, index) => (
             <div key={index} className="relative h-[124px] w-[220px] overflow-hidden rounded-[5px] bg-[#17140f] sm:h-[146px] sm:w-[260px]">
-              <Footage />
+              <img src={`/hero/frame-${index}.jpg`} alt="" className="absolute inset-0 size-full object-cover" />
               <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/85 to-transparent px-3 pb-2 pt-7 font-mono text-[11px] text-white/90">
                 {check}
                 <Tick delay={0.25 + index * 0.12} className="size-[18px] !text-[#7be3a4]" />

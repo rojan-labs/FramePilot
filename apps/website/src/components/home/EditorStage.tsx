@@ -66,7 +66,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Arrow, Note } from '@/components/hand/Marks';
-import { Footage } from './Footage';
 import {
   applyPrompt,
   cueAt,
@@ -113,6 +112,22 @@ const LANE_X = HEADS_W;
 /** Timeline zoom: the 24 s recording fills most of the lane. */
 const PX_PER_SECOND = 34;
 const WAVE_STEP = 3;
+
+/*
+ * The footage is real: Pexels clips 6878209 (camera A) and 6878208 (camera B)
+ * by cottonbro studio, free to use under the Pexels license
+ * (https://www.pexels.com/license/). Re-encoded for the web into public/hero:
+ * a 12 s muted loop for the monitor, posters for the bin, and a one-frame-per-
+ * second sprite of the first 24 s that the timeline filmstrip tiles from.
+ */
+const FOOTAGE = {
+  loop: '/hero/interview.mp4',
+  poster: '/hero/interview.jpg',
+  cameraB: '/hero/interview-b.jpg',
+  strip: '/hero/interview-strip.jpg',
+  /** Frames in the strip, one per source second. */
+  stripFrames: 24,
+} as const;
 
 type Phase = 'typing' | 'working' | 'done';
 
@@ -396,7 +411,7 @@ function AppWindow({
       >
         <TopBar short={state.short} />
         <LeftRail />
-        <Monitor state={state} working={working} cueId={cueId} seconds={seconds} total={total} timecodeRef={timecodeRef} />
+        <Monitor live={live} state={state} working={working} cueId={cueId} seconds={seconds} total={total} timecodeRef={timecodeRef} />
         <TimelineDock state={state} working={working} seconds={seconds} hint={run?.phase !== 'done'} />
         <RightRail run={run} history={history} />
       </div>
@@ -581,12 +596,10 @@ function LeftRail() {
         </div>
 
         <BinCard name="interview.mov" length="0:24" className="mt-[8px]">
-          <Footage />
+          <img src={FOOTAGE.poster} alt="" className="absolute inset-0 size-full object-cover" />
         </BinCard>
-        <BinCard name="room-tone.wav" length="0:30" className="mt-[6px]">
-          <span className="grid size-full place-items-center bg-[var(--a-frame)]">
-            <Icon icon={AudioLines} size={18} color="rgba(255,255,255,0.45)" />
-          </span>
+        <BinCard name="interview-b.mov" length="0:30" className="mt-[6px]">
+          <img src={FOOTAGE.cameraB} alt="" className="absolute inset-0 size-full object-cover" />
         </BinCard>
       </div>
     </div>
@@ -612,11 +625,37 @@ function BinCard({ name, length, className = '', children }: { name: string; len
 /* Monitor + transport                                                  */
 /* ------------------------------------------------------------------ */
 
+/** The program monitor's picture. It plays only while the stage is on screen. */
+function FootageVideo({ live }: { live: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    if (live) void video.play().catch(() => {});
+    else video.pause();
+  }, [live]);
+  return (
+    <video
+      ref={ref}
+      src={FOOTAGE.loop}
+      poster={FOOTAGE.poster}
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      aria-hidden
+      className="absolute inset-0 size-full object-cover"
+      style={{ objectPosition: '47% 50%' }}
+    />
+  );
+}
+
 /** The program frame: landscape at first, 9:16 once it becomes a short. */
 const FRAME_WIDE = { width: 776, height: 437 };
 const FRAME_TALL = { width: 304, height: 540 };
 
 function Monitor({
+  live,
   state,
   working,
   cueId,
@@ -624,6 +663,7 @@ function Monitor({
   total,
   timecodeRef,
 }: {
+  live: boolean;
   state: StageState;
   working: PromptId | null;
   cueId: string | null;
@@ -651,7 +691,7 @@ function Monitor({
           animate={frame}
           transition={SPRING}
         >
-          <Footage />
+          <FootageVideo live={live} />
           <AnimatePresence>
             {shownCue && (
               <motion.span
@@ -893,7 +933,7 @@ function TimelineDock({
                 name={showName ? 'interview.mov' : ''}
                 time={showTime ? clipTime(cutLook ? piece.length : SOURCE_SECONDS) : ''}
               >
-                <Filmstrip width={fullWidth} />
+                <Filmstrip width={fullWidth} sourceStart={piece.start} />
               </ClipBody>
               <ClipBody
                 top={TRACK_H}
@@ -1017,16 +1057,17 @@ function ClipBody({
   );
 }
 
-/** Thumbnails of the shot, the way the app's filmstrip tiles a clip. */
-function Filmstrip({ width }: { width: number }) {
+/** Thumbnails of the shot, one per second of source, the way the app's filmstrip tiles a clip. */
+function Filmstrip({ width, sourceStart }: { width: number; sourceStart: number }) {
   return (
     <div
       className="h-full"
       style={{
         width,
-        background:
-          'repeating-linear-gradient(90deg, rgba(0,0,0,0.35) 0 1px, transparent 1px 36px), radial-gradient(circle at 18px 10px, #d9a77f 0 4px, transparent 4.5px), radial-gradient(ellipse at 18px 24px, #e5670a 0 9px, transparent 9.5px), radial-gradient(circle at 6px 6px, rgba(255,184,110,0.55) 0 3px, transparent 6px), linear-gradient(180deg, #34404c, #151a20)',
-        backgroundSize: 'auto, 36px 21px, 36px 21px, 36px 21px, auto',
+        backgroundImage: `url(${FOOTAGE.strip})`,
+        backgroundSize: `${FOOTAGE.stripFrames * PX_PER_SECOND}px 100%`,
+        backgroundPosition: `${-sourceStart * PX_PER_SECOND}px 0`,
+        backgroundRepeat: 'no-repeat',
       }}
     />
   );
