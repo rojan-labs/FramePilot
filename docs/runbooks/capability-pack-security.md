@@ -17,6 +17,7 @@ install consent are what keep hostile packs out.
 | Layer | Where | What it guarantees |
 | --- | --- | --- |
 | Signed catalog, release digest, executable trust | `packages/capability-packs/src/node` | Only an approved, signed release installs and runs |
+| Free executable trust (ADR 0206) | `executable-verifier.ts` (`catalog_digest`), `catalog-trust.ts` (delegation) | A pack with no Developer ID or Authenticode signature runs only if its entrypoint's sha256 equals the one the signed catalog pins (regular file, no link). The CI key that signs catalogs is trusted only through a root-signed, time-bounded delegation certificate; a delegate cannot delegate further or shadow a root, and the root private key never reaches CI. The review card tells the user the pack is not code-signed by Apple or Microsoft |
 | Scrubbed environment, network disabled by protocol | `worker-client.ts`, `worker-env.ts` | No provider keys or desktop env reach the worker |
 | Media and output handles | `worker-client.ts` (realpath containment), `matte-staging.ts` | The worker is pointed only at approved media and one host-created staging folder |
 | Process group | `process-group.ts`; worker runs and health checks | Timeout, abort, failure and completion kill the group (POSIX) or tree (Windows `taskkill /T`); a job is checked for survivors before verification |

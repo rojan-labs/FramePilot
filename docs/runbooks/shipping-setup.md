@@ -11,8 +11,20 @@ writes them.
 > with a `::warning::` in the job log, or _closed_ at runtime in a way the user can see. That
 > is deliberate — it is what lets a first release happen before the paid pieces exist — but it
 > means the job log, not a red X, is where you find out something was not set. Read the
-> warnings on a release run before publishing the draft. The one exception is
-> `CAPABILITY_PACK_MIN_APP_VERSION` (§1.3), which stops a tag-triggered pack release outright.
+> warnings on a release run before publishing the draft. The one exception is a
+> `CAPABILITY_PACK_MIN_APP_VERSION` (§1.3) that is set but is not semver, which stops a pack
+> release outright.
+
+### What a free first release needs
+
+**Nothing on this page.** Push a `v*` tag and the release workflow builds unsigned installers on
+a draft release; publish it by hand. Every row below adds one thing on top of that:
+
+| You want                                     | Set                                                                                                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Paid licences                                | `FRAMEPILOT_DODO_PRODUCT_ID` (§1.1) and the Dodo products (§4). Without it every copy runs unlocked.                                       |
+| No Gatekeeper or SmartScreen warning         | The signing certificates (§3) and their secrets (§1.1). They cost money; the app and its add-ons work without them.                        |
+| Add-ons (Capability Packs) users can install | The free pack setup in §5: one variable `CAPABILITY_PACK_ROOT_KEYS`, one secret `CAPABILITY_PACK_CATALOG_SIGNING_KEY`, one committed file. |
 
 ---
 
@@ -30,8 +42,8 @@ harder to see what a build was configured with.
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------- |
 | `FRAMEPILOT_DODO_PRODUCT_ID`  | Variables | The Dodo product id the desktop app validates license keys against (§4)                               | For a paid release         | The build runs with **no license check at all**: every copy behaves as activated |
 | `FRAMEPILOT_DODO_ENVIRONMENT` | Variables | `live`, or `test` while rehearsing                                                                    | No (defaults to `live`)    | Keys are verified against Dodo's live environment                                |
-| `CAPABILITY_PACK_ROOT_KEYS`   | Variables | The **public** root-key JSON printed by the ceremony in §5                                            | For add-ons                | The app installs no Capability Packs; every pack proposal fails closed           |
-| `CAPABILITY_PACK_CATALOG_URL` | Variables | Public read URL of the signed pack catalog                                                            | For add-ons                | The app has nowhere to look for a pack                                           |
+| `CAPABILITY_PACK_ROOT_KEYS`   | Variables | The **public** root-key JSON the ceremony in §5 writes                                                | For add-ons                | The app installs no Capability Packs; every pack proposal fails closed           |
+| `CAPABILITY_PACK_CATALOG_URL` | Variables | Public read URL of the signed pack catalog                                                            | No                         | Defaults to this repository's `capability-packs-catalog` release (§1.3)          |
 | `MAC_CERT_P12`                | Secrets   | Base64 of the Developer ID Application `.p12` (§3)                                                    | For a signed macOS build   | macOS builds unsigned; users must clear quarantine by hand                       |
 | `MAC_CERT_PASSWORD`           | Secrets   | The `.p12` export password                                                                            | With `MAC_CERT_P12`        | —                                                                                |
 | `CSC_NAME`                    | Secrets   | The identity name, e.g. `Developer ID Application: … (TEAMID)`; also drives the engine's deep-signing | With `MAC_CERT_P12`        | The Python engine inside the bundle is left unsigned                             |
@@ -70,20 +82,32 @@ A custom domain is a Vercel setting too (Project → Domains), not a `CNAME` fil
 
 ### 1.3 Capability Pack publishing — `capability-pack-release.yml`
 
-Only needed once add-ons ship. It reuses the signing secrets from §1.1 and adds:
+Only needed once add-ons ship. Everything is free: packs and the catalog are hosted on this
+repository's own GitHub Releases (ADR 0206), so there is no bucket, CDN or domain to set up.
 
-| Name                                    | Tab       | Value                                                                                    | Required                                                                                                                |
-| --------------------------------------- | --------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `CAPABILITY_PACK_CATALOG_SIGNING_KEY`   | Secrets   | The **delegated** signing key, not the root (§5)                                         | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CDN_ACCESS_KEY_ID`     | Secrets   | Object-storage access key id                                                             | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CDN_SECRET_ACCESS_KEY` | Secrets   | Object-storage secret                                                                    | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CDN_BUCKET`            | Variables | Bucket name                                                                              | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CDN_ENDPOINT`          | Variables | S3-compatible endpoint                                                                   | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CDN_REGION`            | Variables | Bucket region                                                                            | Yes                                                                                                                     |
-| `CAPABILITY_PACK_ARTIFACT_BASE_URL`     | Variables | Public read base URL for pack artifacts                                                  | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CATALOG_KEY_ID`        | Variables | Id of the delegated key signing this catalog                                             | Yes                                                                                                                     |
-| `CAPABILITY_PACK_CATALOG_LATEST_KEY`    | Variables | The stable object key the catalog URL resolves to; publishing overwrites this one object | No, but without it the digest-addressed catalog uploads and the live pointer is **not** moved, so nothing reaches users |
-| `CAPABILITY_PACK_MIN_APP_VERSION`       | Variables | Oldest app version allowed to install these packs, as semver                             | Yes — a tag-triggered run **errors out** if it is unset or not semver                                                   |
+| Name                                  | Tab       | Value                                                                          | Required                                                                      |
+| ------------------------------------- | --------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `CAPABILITY_PACK_ROOT_KEYS`           | Variables | The same **public** root-key JSON as §1.1 (one variable serves both workflows) | Yes; the catalog must verify against it before anything is published          |
+| `CAPABILITY_PACK_CATALOG_SIGNING_KEY` | Secrets   | The whole PEM file of the **delegated** CI key from §5, never the root         | Yes; without it the run builds packs but publishes nothing                    |
+| `CAPABILITY_PACK_MIN_APP_VERSION`     | Variables | Oldest app version allowed to install packs released by a tag push, as semver  | No; defaults to `0.0.0` (any version). A value that is not semver fails a run |
+| `CAPABILITY_PACK_CATALOG_URL`         | Variables | Only if the catalog lives somewhere other than this repository's releases      | No                                                                            |
+
+Plus one **committed** file, not a setting: `packages/capability-packs/trust/catalog-delegation.json`,
+the public certificate in which the offline root vouches for the CI key (§5). The workflow reads
+the CI key's id from it.
+
+The Apple and Windows signing secrets from §1.1 are used for packs too when they exist, and are
+**optional**: without them a macOS pack is ad-hoc signed and the signed catalog pins the sha256 of
+its program, which the app checks before running it. Windows pack builds are not proven yet.
+
+`capability-pack-catalog-refresh.yml` re-signs the live catalog every Monday with the same secret,
+because a catalog expires after 30 days. It needs nothing extra.
+
+**No longer read** (remove them if you set them): `CAPABILITY_PACK_CDN_ACCESS_KEY_ID`,
+`CAPABILITY_PACK_CDN_SECRET_ACCESS_KEY`, `CAPABILITY_PACK_CDN_BUCKET`,
+`CAPABILITY_PACK_CDN_ENDPOINT`, `CAPABILITY_PACK_CDN_REGION`, `CAPABILITY_PACK_ARTIFACT_BASE_URL`,
+`CAPABILITY_PACK_CATALOG_LATEST_KEY`. `CAPABILITY_PACK_CATALOG_KEY_ID` is read only in the legacy
+setup where the CI key is itself a root and no delegation file is committed.
 
 ### 1.4 Evaluation workflows (optional, never required to ship)
 
@@ -145,15 +169,51 @@ explains how the code behaves once the dashboard is set up.
 
 ---
 
-## 5. Capability Pack root key
+## 5. Capability Pack keys (free, about ten minutes, once a year)
 
-A one-time offline ceremony, documented step by step in
-[`distribution.md`](distribution.md) §3. In short: generate the root on a machine that is
-offline, keep the private half on removable media or an HSM, and never let it reach CI, this
-repository, or a shared password manager. The **public** half is what goes into the
-`CAPABILITY_PACK_ROOT_KEYS` variable (§1.1) and into the git-ignored
-`apps/desktop/build/capability-pack-root-keys.json` for local packaging. Day-to-day catalog
-signing uses a time-bounded delegated key, not the root.
+Two Ed25519 keys and one public file. The full ceremony, and why each rule exists, is in
+[`distribution.md`](distribution.md) §3. Run these from the repository root on your own computer,
+ideally with the network off for step 2; `fp-pack` is the pack command-line tool:
+
+```bash
+pnpm --filter @framepilot/capability-packs build
+alias fp-pack='node packages/capability-packs/dist/node/release-cli.js'
+```
+
+1. **Pick a safe place for the root.** A USB stick or an encrypted disk image you keep offline,
+   below `/Volumes/OFFLINE`. Never this repository, never CI, never a shared password manager.
+2. **Make the root key.** Writes the private half (mode 600, refuses to overwrite) and the public
+   JSON; nothing secret is printed.
+   ```bash
+   fp-pack generate-root-key framepilot.root.2026 \
+     /Volumes/OFFLINE/framepilot-root-2026.pem \
+     apps/desktop/build/capability-pack-root-keys.json
+   ```
+3. **Make the CI key.** Its private half becomes a GitHub secret; keep a copy next to the root.
+   ```bash
+   fp-pack generate-signing-key framepilot.ci.2026 \
+     /Volumes/OFFLINE/framepilot-ci-2026.pem /Volumes/OFFLINE/framepilot-ci-2026.pub.pem
+   ```
+4. **Let the root vouch for the CI key** for up to 400 days. This writes the public certificate.
+   ```bash
+   mkdir -p packages/capability-packs/trust
+   fp-pack delegate /Volumes/OFFLINE/framepilot-root-2026.pem framepilot.root.2026 \
+     framepilot.ci.2026 /Volumes/OFFLINE/framepilot-ci-2026.pub.pem 365 \
+     packages/capability-packs/trust/catalog-delegation.json
+   ```
+5. **Set and commit.**
+   - Variable `CAPABILITY_PACK_ROOT_KEYS`: the whole contents of
+     `apps/desktop/build/capability-pack-root-keys.json` (public; that file stays git-ignored).
+   - Secret `CAPABILITY_PACK_CATALOG_SIGNING_KEY`: the whole contents of
+     `/Volumes/OFFLINE/framepilot-ci-2026.pem`, including the `BEGIN` and `END` lines.
+   - Commit `packages/capability-packs/trust/catalog-delegation.json`. It is public by design.
+6. **Unplug the root.** It is needed again only to renew the certificate (step 4, before it
+   expires) or to replace a leaked CI key (steps 3 to 5 with a new id).
+
+Then release a pack: push a tag such as `capability-pack/tracking-lite/v1.0.0` (the version must
+match the pack's manifest), or run **Capability Pack — Release** from the Actions tab. An app built
+**after** `CAPABILITY_PACK_ROOT_KEYS` was set lists the pack under Settings → Storage → Available
+add-ons. A build made before has no root key and can install nothing.
 
 ---
 
@@ -163,6 +223,7 @@ signing uses a time-bounded delegated key, not the root.
 | --------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
 | `.env`                                              | Local development configuration                  | Copy `.env.example` and fill in what you need                  |
 | `apps/desktop/build/capability-pack-root-keys.json` | Public pack root keys for a local packaged build | Written by the ceremony in §5                                  |
+| Any `.pem` from §5                                  | The root and CI private keys                     | Kept offline; the CI one is also the secret in §1.3            |
 | `apps/desktop/build/THIRD-PARTY-NOTICES.md`         | Notices shipped inside the app                   | Generated by `pnpm --filter @framepilot/desktop build:notices` |
 | `PAYMENTS_SETUP.md`                                 | The real Dodo account walkthrough                | Maintainer's own notes                                         |
 

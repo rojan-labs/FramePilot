@@ -6105,6 +6105,22 @@ getting them wrong would have meant redoing the shaders and the AI tools.
       empty files are `.gitkeep`/`__init__.py` sentinels and stay); nothing in code, CI or any
       config reads a moved path; every relative Markdown link in the repository resolves.
       Deferred: renaming the moved files to kebab-case, which would invalidate those citations.
+- [~] Free Capability Pack distribution and the add-ons list (ADR 0206, 2026-12-14; maintainer:
+      "we need proper implementation for capability packs download", with no paid certificates,
+      domain or hosting). User outcome: a FramePilot user opens Settings → Storage, sees the
+      add-ons this computer can run, and installs, updates or removes one. Gap: a release record
+      required an Apple Team ID or Authenticode thumbprint, so no pack could ever be published
+      without certificates; publishing needed an S3 bucket and CDN; the root key would have had to
+      sign every catalog or sit in CI; and the app had no screen listing add-ons at all. Slice:
+      `catalog_digest` executable trust (entrypoint sha256 pinned in the signed catalog, checked
+      before the health check), ad-hoc macOS signing in the pack workflow, a root-signed
+      delegation certificate committed at `packages/capability-packs/trust/` and embedded in every
+      catalog, CLI `generate-signing-key` / `delegate` / `verify-catalog`, hosting on this
+      repository's GitHub prereleases with a weekly re-sign, `listCatalog` / `proposePack` /
+      `planPackRemoval` on the desktop host and an "Available add-ons" section in Settings.
+      Evidence still owed: the maintainer's offline key ceremony, one tagged pack run, and an
+      install from Settings on a clean Mac. Known limits: Visual Describe's zip is likely over
+      GitHub's 2 GiB asset limit; Windows pack builds are unproven and have no win32 SBOMs.
 - [~] v1.0.0 release checklist (`.agents/skills/.../release-readiness`)
   ```
   — Checklist authored (2026-06-26): `docs/guides/release-checklist-v1.md` — a
