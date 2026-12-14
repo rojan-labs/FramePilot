@@ -76,82 +76,92 @@ export function Nav() {
   }, [open]);
 
   return (
-    <header
-      className={`sticky top-0 z-50 transition-[background,box-shadow,backdrop-filter] duration-300 ${
-        scrolled || open
-          ? 'bg-canvas/80 shadow-[0_1px_0_var(--color-line)] backdrop-blur-xl backdrop-saturate-150'
-          : 'bg-transparent'
-      }`}
-    >
-      <div className="container-x flex h-[var(--nav-h)] items-center justify-between gap-6">
-        <Link
-          href="/"
-          aria-label={`${site.name} home`}
-          className="group flex items-center gap-2.5 text-fg"
-        >
-          <LogoMark className="transition-transform duration-300 ease-[var(--ease-snap)] group-hover:-rotate-6" />
-          <span className="font-display text-[18px] font-semibold tracking-[-0.035em]">
-            {site.name}
-          </span>
-        </Link>
-
-        <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
-          {NAV_LINKS.map((link) => {
-            const active = isActive(pathname, link.href);
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? 'page' : undefined}
-                className={`relative rounded-md px-3 py-2 text-[13.5px] transition-colors ${
-                  active ? 'text-fg' : 'text-fg-secondary hover:text-fg'
-                }`}
-              >
-                {link.label}
-                {active && (
-                  <Underline eager className="absolute inset-x-2.5 -bottom-0.5 h-[7px] w-[calc(100%-20px)]" />
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-1.5">
-          <ThemeToggle />
-          <Button href="/download" size="sm" className="hidden sm:inline-flex">
-            Download
-          </Button>
-          <button
-            ref={toggleRef}
-            type="button"
-            aria-expanded={open}
-            aria-controls={panelId}
-            aria-label={open ? 'Close menu' : 'Open menu'}
-            onClick={() => setOpen((value) => !value)}
-            className="grid size-9 place-items-center rounded-full text-fg transition-colors hover:bg-panel md:hidden"
+    <>
+      <header
+        className={`sticky top-0 z-50 transition-[background,box-shadow,backdrop-filter] duration-300 ${
+          scrolled || open
+            ? 'bg-canvas/80 shadow-[0_1px_0_var(--color-line)] backdrop-blur-xl backdrop-saturate-150'
+            : 'bg-transparent'
+        }`}
+      >
+        <div className="container-x flex h-[var(--nav-h)] items-center justify-between gap-6">
+          <Link
+            href="/"
+            aria-label={`${site.name} home`}
+            className="group flex items-center gap-2.5 text-fg"
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-              <path
-                d="M3 6.5h14"
-                style={{
-                  transformOrigin: '10px 6.5px',
-                  transform: open ? 'translateY(3.5px) rotate(45deg)' : 'none',
-                  transition: 'transform 260ms var(--ease-snap)',
-                }}
-              />
-              <path
-                d="M3 13.5h14"
-                style={{
-                  transformOrigin: '10px 13.5px',
-                  transform: open ? 'translateY(-3.5px) rotate(-45deg)' : 'none',
-                  transition: 'transform 260ms var(--ease-snap)',
-                }}
-              />
-            </svg>
-          </button>
-        </div>
-      </div>
+            <LogoMark className="transition-transform duration-300 ease-[var(--ease-snap)] group-hover:-rotate-6" />
+            <span className="font-display text-[18px] font-semibold tracking-[-0.035em]">
+              {site.name}
+            </span>
+          </Link>
 
+          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+            {NAV_LINKS.map((link) => {
+              const active = isActive(pathname, link.href);
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative rounded-md px-3 py-2 text-[13.5px] transition-colors ${
+                    active ? 'text-fg' : 'text-fg-secondary hover:text-fg'
+                  }`}
+                >
+                  {link.label}
+                  {active && (
+                    <Underline eager className="absolute inset-x-2.5 -bottom-0.5 h-[7px] w-[calc(100%-20px)]" />
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-1.5">
+            <ThemeToggle />
+            {/* Breakpoint on a wrapper: Button's own inline-flex would beat `hidden`. */}
+            <span className="hidden sm:contents">
+              <Button href="/download" size="sm">
+                Download
+              </Button>
+            </span>
+            <button
+              ref={toggleRef}
+              type="button"
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={open ? 'Close menu' : 'Open menu'}
+              onClick={() => setOpen((value) => !value)}
+              className="grid size-9 place-items-center rounded-full text-fg transition-colors hover:bg-panel md:hidden"
+            >
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                <path
+                  d="M3 6.5h14"
+                  style={{
+                    transformOrigin: '10px 6.5px',
+                    transform: open ? 'translateY(3.5px) rotate(45deg)' : 'none',
+                    transition: 'transform 260ms var(--ease-snap)',
+                  }}
+                />
+                <path
+                  d="M3 13.5h14"
+                  style={{
+                    transformOrigin: '10px 13.5px',
+                    transform: open ? 'translateY(-3.5px) rotate(-45deg)' : 'none',
+                    transition: 'transform 260ms var(--ease-snap)',
+                  }}
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/*
+       * The panel is a sibling of the header, not a child: the open header
+       * gets backdrop-filter, which makes it the containing block for fixed
+       * descendants and would pin the panel inside the 64px bar.
+       */}
       {open && (
         <div
           id={panelId}
@@ -179,6 +189,6 @@ export function Nav() {
           </nav>
         </div>
       )}
-    </header>
+    </>
   );
 }
