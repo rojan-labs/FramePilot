@@ -356,7 +356,7 @@ Each is distributed under the license published with that exact version on PyPI
 | packaging | 26.2 |
 | pathspec | 1.1.1 |
 | pefile | 2024.8.26 |
-| pillow | 12.3.0 |
+| pillow | 13.0.0 |
 | pluggy | 1.6.0 |
 | proglog | 0.1.12 |
 | protobuf | 7.35.1 |
