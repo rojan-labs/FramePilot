@@ -190,4 +190,4 @@ plan/docs:
 - Rules: **`.agents/rules/*.mdc`** (apply to Claude too as project conventions).
 - Claude adapters: **`.claude/agents`** and **`.claude/commands`** reference
   canonical `.agents` assets.
-- Spec: **`PRD.md`** · Plan: **`plan/PLAN.md`** · Docs: **`docs/`**.
+- Spec: **`docs/PRD.md`** · Plan: **`plan/PLAN.md`** · Docs: **`docs/`**.

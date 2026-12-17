@@ -39,8 +39,17 @@ pnpm --filter @framepilot/website generate:og  # regenerate OG image + icons/fav
 pnpm --filter @framepilot/website test       # unit tests (pricing/seo/blog)
 ```
 
-The static export in `apps/website/out/` can be hosted anywhere (Vercel static,
-GitHub Pages, S3/CloudFront).
+The static export in `apps/website/out/` can be hosted anywhere (Vercel static, S3/CloudFront,
+GitHub Pages). **Vercel builds and deploys it**, connected to this repository through Vercel's own
+Git integration rather than a workflow in this repository, so its settings and `NEXT_PUBLIC_*`
+environment variables live in the Vercel project, not in GitHub repository variables.
+
+> **Why there is no GitHub Pages workflow.** There was one briefly. A project Pages site is served
+> under `/<repo>/`, and this export hardcodes root-absolute paths (`/_next/...`, `/logo.png`), so
+> every stylesheet, font and image 404s there unless Next is also built with a matching `basePath`
+> and `assetPrefix`. Vercel serves at the root and needs none of that, and two hosts publishing one
+> site means one of them is always stale. If Pages is ever wanted, set `basePath` and `assetPrefix`
+> from an environment variable so the Vercel and local builds still come out at the root.
 
 ## Environment variables
 
@@ -110,6 +119,11 @@ builds the on-page (scroll-spy) table of contents.
 The desktop uses only Dodo's **public** activate/validate/deactivate endpoints —
 they authenticate with the license key itself — so no merchant credential ships in
 the app.
+
+The **downloads** the pricing page sends people to are this repository's own releases (ADR 0205):
+`RELEASES_REPO` in `apps/website/src/lib/site.ts` is the source repository, and it must stay in
+step with the release workflow's `RELEASE_REPO` and `publish.url` in
+`apps/desktop/electron-builder.yml`.
 
 ## How the license gate works
 

@@ -243,6 +243,28 @@ license key itself — so the desktop app carries no merchant credential.
 When product configuration is absent, development behavior should be explicit. A production
 build must not accidentally inherit a local bypass.
 
+## Diagnostics and updates
+
+| Variable                     | Exposure        | Purpose                                                                                     |
+| ---------------------------- | --------------- | ------------------------------------------------------------------------------------------- |
+| `FRAMEPILOT_TELEMETRY`       | Desktop runtime | Default for the local crash/event log on a machine that has never chosen. `1`/`true` records. |
+| `FRAMEPILOT_UPDATE_CHANNEL`  | Desktop runtime | Release channel the update check reads: `stable` (default) or `beta`.                        |
+
+The telemetry log is local-first and has no uploader: records are appended to `telemetry.log` in
+the app data dir and nothing in the codebase sends them anywhere. The user's own answer lives in
+**Settings → Privacy** (`telemetry-preference.json`) and **wins over this variable**, so a value
+left in a developer `.env` cannot re-enable a log someone turned off. An unrecognised update
+channel falls back to `stable` rather than wedging the app onto one that does not exist.
+
+## Capability Pack catalog
+
+`FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL` names the signed catalog a pack is resolved through. A
+**packaged** build prefers the URL baked into it by the release workflow
+(`extraMetadata.framepilotCapabilityPacks.catalogUrl`, from the repository variable
+`CAPABILITY_PACK_CATALOG_URL`) and falls back to this variable, which is how a dev build is
+pointed at a staging catalog. With neither, pack proposals fail closed. Trust comes from the
+Ed25519 root keys, never from the URL.
+
 ## Marketing website and checkout
 
 ### Browser-visible values

@@ -11,6 +11,9 @@ Standard library only: it runs on a release runner before any pack environment e
 
     capability_pack_release.py artifact-input --pack visual-embed --build-dir D \
         --base-url https://cdn.example --team-id ABCDE12345 --out input.json
+    capability_pack_release.py artifact-input --pack visual-embed --build-dir D \
+        --base-url https://github.com/OWNER/REPO/releases/download/pack-visual-embed-v2.0.0 \
+        --trust catalog-digest --layout flat --out input.json
     capability_pack_release.py release-core --pack visual-embed --artifact artifact.json \
         --min-app-version 1.0.0 --notice-url https://… --out release-core.json
     capability_pack_release.py catalog --release a.json --release b.json \
@@ -130,6 +133,15 @@ def pack_licenses(pack: str, os_name: str, arch: str) -> list[str]:
     return sorted(licenses)
 
 
+# GitHub refuses release assets of 2 GiB or more.
+GITHUB_ASSET_LIMIT_BYTES = 2 * 1024**3
+
+
+def flat_asset_name(pack_id: str, version: str, os_name: str, arch: str, sha256: str) -> str:
+    """The release-asset file name for one pack artifact (ADR 0206)."""
+    return f"{pack_id}-{version}-{os_name}-{arch}-{sha256}.zip"
+
+
 def artifact_input(args: argparse.Namespace) -> dict[str, Any]:
     manifest = _manifest(args.pack)
     build_dir = Path(args.build_dir)
@@ -145,17 +157,35 @@ def artifact_input(args: argparse.Namespace) -> dict[str, Any]:
     archive_sha = _sha256(archive)
     # `publication-plan` requires every artifact URL to contain its own sha256, so the
     # object key is immutable by construction.
-    url = (
-        f"{args.base_url.rstrip('/')}/{pack['id']}/{pack['version']}/"
-        f"{receipt['os']}-{receipt['arch']}/{archive_sha}.zip"
-    )
+    if args.layout == "flat":
+        # GitHub release assets have no folders (ADR 0206): the name carries pack,
+        # version, platform and digest so one release can hold every platform.
+        if archive.stat().st_size >= GITHUB_ASSET_LIMIT_BYTES:
+            raise ReleaseInputError(
+                f"{archive.name} is {archive.stat().st_size} bytes; GitHub release assets "
+                "must be under 2 GiB, so this pack cannot be hosted there as one file"
+            )
+        url = f"{args.base_url.rstrip('/')}/{flat_asset_name(pack['id'], pack['version'], receipt['os'], receipt['arch'], archive_sha)}"
+    else:
+        url = (
+            f"{args.base_url.rstrip('/')}/{pack['id']}/{pack['version']}/"
+            f"{receipt['os']}-{receipt['arch']}/{archive_sha}.zip"
+        )
+    if args.trust == "catalog-digest":
+        # No paid code-signing identity (ADR 0206): `prepare-artifact` derives the
+        # entrypoint digest from the staged payload and the signed catalog pins it.
+        trust: dict[str, Any] = {"kind": "catalog_digest"}
+    elif not args.team_id:
+        raise ReleaseInputError("--trust os-signature needs --team-id")
     if receipt["os"] == "darwin":
-        trust = {"kind": "macos_codesign", "teamIdentifier": args.team_id}
+        if args.trust == "os-signature":
+            trust = {"kind": "macos_codesign", "teamIdentifier": args.team_id}
         # scripts/build-capability-pack.sh lays the venv out at payload/bin/, uv's POSIX
         # convention.
         entrypoint_dir = "bin"
     else:
-        trust = {"kind": "windows_authenticode", "certificateSha256": args.team_id}
+        if args.trust == "os-signature":
+            trust = {"kind": "windows_authenticode", "certificateSha256": args.team_id}
         # scripts/build-capability-pack.ps1 lays the venv out at payload/Scripts/, uv's
         # own Windows convention — NOT `bin/`, which does not exist in that payload.
         entrypoint_dir = "Scripts"
@@ -250,9 +280,23 @@ def _parser() -> argparse.ArgumentParser:
     artifact.add_argument("--build-dir", required=True)
     artifact.add_argument("--base-url", required=True)
     artifact.add_argument(
+        "--trust",
+        choices=("os-signature", "catalog-digest"),
+        default="os-signature",
+        help="os-signature: Developer ID / Authenticode; catalog-digest: the signed "
+        "catalog pins the entrypoint's sha256 (the free path, ADR 0206)",
+    )
+    artifact.add_argument(
         "--team-id",
-        required=True,
-        help="Apple Team ID (darwin) or Authenticode signer certificate sha256 (win32)",
+        help="Apple Team ID (darwin) or Authenticode signer certificate sha256 (win32); "
+        "required with --trust os-signature",
+    )
+    artifact.add_argument(
+        "--layout",
+        choices=("path", "flat"),
+        default="path",
+        help="path: <base>/<id>/<version>/<os>-<arch>/<sha>.zip (CDN); "
+        "flat: <base>/<id>-<version>-<os>-<arch>-<sha>.zip (GitHub release assets)",
     )
     artifact.add_argument("--out", required=True)
 

@@ -100,7 +100,7 @@ step log), `PatchReviewPanel`/`TimelineDiffView` in `@framepilot/ui`.
 ## 6. Round 3 — panel-by-panel rebuilds (ADR 0029)
 
 The first pass was a deliberately conservative restyle. The owner's master prompt
-(`ui_revamp/framepilot-revamp-master-prompt.md`) then asked for the deeper,
+(`docs/prompts/ui-revamp/framepilot-revamp-master-prompt.md`) then asked for the deeper,
 owner-requested interaction rebuilds it had deferred. Round 3 delivered those
 panel by panel (committed per item; tracked in `PROGRESS.md`):
 

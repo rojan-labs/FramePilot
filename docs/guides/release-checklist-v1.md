@@ -14,6 +14,11 @@ checked** (or a box is explicitly deferred to Phase 9 with a linked plan item).
 > that a shipped edit/render is correct, reversible, and signed, not "probably
 > fine."
 
+> **Where the values come from.** Every variable, secret, certificate, and dashboard step
+> this checklist asks for is listed once, with its exact name and destination, in
+> [`../runbooks/shipping-setup.md`](../runbooks/shipping-setup.md). Set them there, tick
+> them here.
+
 ---
 
 ## 1. Quality gates — all CI green on the release commit
@@ -82,22 +87,22 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > secrets**. These are external accounts/credentials, not code — without them,
 > builds are unsigned and a v1.0.0 release must not ship.
 
-> **Unsigned release path (ADR 0204).** Until those certificates exist, a release
-> ships unsigned: run the Release workflow on the tag with **`unsigned: true`**.
-> Before the first one:
+> **Unsigned release path (ADR 0204, amended by ADR 0205).** Until those certificates exist, a
+> release ships unsigned, and a pushed `v*` tag produces one: the run resolves its signing mode
+> from the credentials present and only forces the issue with the `unsigned: true` dispatch
+> input. Before the first one:
 >
-> - [x] Create the public `RELEASE_REPO` (default `rojan-labs/framepilot-releases`)
->       with at least one commit (a README). Created 2026-11-05.
-> - [ ] Add the secret `RELEASE_REPO_TOKEN`: a fine-grained token with
->       **Contents: read and write** on that repo only.
-> - [ ] Optional: set the variable `RELEASE_REPO` if the repo has another name, and
->       change `RELEASES_REPO` in `apps/website/src/lib/site.ts` and `publish.url`
->       in `apps/desktop/electron-builder.yml` to match.
+> - [x] A public repository for the feed. Releases publish to **this** repository (ADR 0205).
+> - [x] A token to publish with: the workflow's own `GITHUB_TOKEN`. `RELEASE_REPO_TOKEN` is
+>       needed only by a fork that sets `RELEASE_REPO` to somewhere else.
 > - [ ] Set the variable `CAPABILITY_PACK_ROOT_KEYS` to the **public** key JSON from
 >       `framepilot-pack generate-root-key` (keep the private key offline), or
 >       accept that the release can install no Capability Packs. (Pack artifacts
 >       also need an Apple Team ID and an Authenticode digest, so an unsigned
 >       release installs none either way: see `docs/runbooks/distribution.md` §7.)
+> - [ ] Set the variable `CAPABILITY_PACK_CATALOG_URL` to the public read URL of the signed
+>       catalog. It is baked into the build (`extraMetadata.framepilotCapabilityPacks`): without
+>       it a packaged app has nowhere to look for a pack even with root keys aboard.
 > - [ ] Set the variable `FRAMEPILOT_DODO_PRODUCT_ID` (and
 >       `FRAMEPILOT_DODO_ENVIRONMENT` if not `live`). A packaged app reads it from
 >       the build, not the user's environment; without it the release runs with no
@@ -114,11 +119,18 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > - [ ] On a previous install, relaunch and confirm the "FramePilot X is
 >       available" prompt opens the new release page.
 
+- [ ] **The notices the installer ships are current**: `pnpm notices:check` passes (it runs in
+      CI's license-scan job too). Regenerate with `pnpm notices:generate` after any change to a
+      shipped dependency, and add an entry to `scripts/third-party-bundled.json` if the
+      packaging step started shipping another non-npm component.
 - [ ] Apple Developer ID + Windows signing certs are present as CI secrets
       (`MAC_CERT_P12`/`MAC_CERT_PASSWORD`/`CSC_NAME` + `APPLE_ID`/
       `APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID`; `WIN_CSC_LINK`/
       `WIN_CSC_KEY_PASSWORD` — see
       [`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
+- [ ] **The release was built in the mode you intended.** A tagged run no longer fails for want
+      of certificates (ADR 0205) — check each job's log for
+      `Building an UNSIGNED release` before publishing a release you meant to sign.
 - [ ] Tag `vX.Y.Z` pushed → the **Release workflow** builds installers for
       **macOS arm64/x64, Windows, Linux** (`pnpm desktop:dist` per native
       runner: workspace build → renderer staged → PyInstaller engine frozen

@@ -9,10 +9,7 @@ import {
   type CapabilityPackReleaseCore,
   type InstalledCapabilityPack,
 } from '@framepilot/capability-packs';
-import {
-  FileCapabilityPackStore,
-  releaseDigest,
-} from '@framepilot/capability-packs/node';
+import { FileCapabilityPackStore, releaseDigest } from '@framepilot/capability-packs/node';
 import { CapabilityPackDesktopService } from './service.js';
 
 const roots: string[] = [];
@@ -92,11 +89,12 @@ afterEach(async () => {
 
 function catalogFetch(input: unknown = signedCatalog()): typeof fetch {
   const body = JSON.stringify(input);
-  return vi.fn<typeof fetch>().mockImplementation(async () =>
-    new Response(body, {
-      status: 200,
-      headers: { 'content-length': String(body.length) },
-    }),
+  return vi.fn<typeof fetch>().mockImplementation(
+    async () =>
+      new Response(body, {
+        status: 200,
+        headers: { 'content-length': String(body.length) },
+      }),
   );
 }
 
@@ -149,7 +147,11 @@ describe('CapabilityPackDesktopService', () => {
     const installRelativePath = `packs/framepilot.local-whisper/1.0.0/darwin-arm64/${artifact.sha256}`;
     await mkdir(path.join(root, installRelativePath, 'bin'), { recursive: true });
     await mkdir(path.join(root, installRelativePath, 'models'), { recursive: true });
-    await writeFile(path.join(root, installRelativePath, 'bin/whisper-cli'), 'signed worker', 'utf8');
+    await writeFile(
+      path.join(root, installRelativePath, 'bin/whisper-cli'),
+      'signed worker',
+      'utf8',
+    );
     await store.recordInstalled({
       identity: {
         id: 'framepilot.local-whisper',
@@ -243,16 +245,21 @@ describe('CapabilityPackDesktopService', () => {
     });
     // Open panels refresh from this event, and only once the pin is durable.
     await vi.waitFor(() =>
-      expect(onStoreChanged).toHaveBeenCalledWith({ kind: 'installed', identity: installed.identity }),
+      expect(onStoreChanged).toHaveBeenCalledWith({
+        kind: 'installed',
+        identity: installed.identity,
+      }),
     );
 
-    expect(await subject.proposeProjectDependency('project-1', {
-      id: release.id,
-      version: '9.0.0',
-      releaseDigest: 'f'.repeat(64),
-      capabilities: ['tracking.face'],
-      requiredFor: 'analysis',
-    })).toMatchObject({ ok: false, code: 'dependency_missing' });
+    expect(
+      await subject.proposeProjectDependency('project-1', {
+        id: release.id,
+        version: '9.0.0',
+        releaseDigest: 'f'.repeat(64),
+        capabilities: ['tracking.face'],
+        requiredFor: 'analysis',
+      }),
+    ).toMatchObject({ ok: false, code: 'dependency_missing' });
   });
 
   it('returns only main-verified signed proposal facts for one capability id', async () => {
@@ -287,17 +294,28 @@ describe('CapabilityPackDesktopService', () => {
     tampered.catalog.releases[0]!.displayName = 'Tampered';
     const subject = service(root, { fetch: catalogFetch(tampered) });
 
-    expect(await subject.propose('tracking.face')).toMatchObject({ ok: false, code: 'signature_invalid' });
+    expect(await subject.propose('tracking.face')).toMatchObject({
+      ok: false,
+      code: 'signature_invalid',
+    });
     expect(await subject.propose('../tracking.face')).toMatchObject({ ok: false });
   });
 
   it('starts only an exact unexpired approval and keeps cancellation in main', async () => {
     const root = await createRoot();
-    let installRequest: Parameters<NonNullable<ConstructorParameters<typeof CapabilityPackDesktopService>[0]['installer']>['install']>[0] | undefined;
+    let installRequest:
+      | Parameters<
+          NonNullable<
+            ConstructorParameters<typeof CapabilityPackDesktopService>[0]['installer']
+          >['install']
+        >[0]
+      | undefined;
     const installer = {
       install: vi.fn(async (request) => {
         installRequest = request;
-        await new Promise<void>((resolve) => request.signal?.addEventListener('abort', () => resolve(), { once: true }));
+        await new Promise<void>((resolve) =>
+          request.signal?.addEventListener('abort', () => resolve(), { once: true }),
+        );
         throw Object.assign(new Error('cancelled'), { code: 'download_cancelled' });
       }),
     };
@@ -458,18 +476,145 @@ describe('CapabilityPackDesktopService', () => {
 
     await subject.relocateStorage(destination, async () => {
       expect(subject.startInstall({})).toMatchObject({ ok: false, code: 'relocation_in_progress' });
-      expect((await new FileCapabilityPackStore(destination).list())).toHaveLength(1);
+      expect(await new FileCapabilityPackStore(destination).list()).toHaveLength(1);
       committed = true;
     });
 
     expect(committed).toBe(true);
     expect(subject.storageRoot).toBe(source);
-    expect((await new FileCapabilityPackStore(source).list())).toHaveLength(1);
+    expect(await new FileCapabilityPackStore(source).list()).toHaveLength(1);
   });
 
   it('reports catalog setup as unavailable instead of trusting renderer data', async () => {
     const root = await createRoot();
     const subject = service(root, { catalogUrl: undefined, trustedRootKeys: [] });
     expect(await subject.propose('tracking.face')).toMatchObject({ ok: false });
+  });
+
+  describe('add-ons list (ADR 0206)', () => {
+    async function installedRecord(
+      root: string,
+      version = release.version,
+      digest = release.releaseDigest,
+    ) {
+      const store = new FileCapabilityPackStore(root);
+      const timestamp = now.toISOString();
+      const record: InstalledCapabilityPack = {
+        identity: {
+          id: release.id,
+          version,
+          releaseDigest: digest,
+          artifactDigest: artifact.sha256,
+          os: 'darwin',
+          arch: 'arm64',
+        },
+        state: 'installed',
+        installRelativePath: `packs/${release.id}/${version}/darwin-arm64/${artifact.sha256}`,
+        installedBytes: 250,
+        installedAt: timestamp,
+        lastUsedAt: timestamp,
+        pinnedProjectIds: [],
+        activeLeaseCount: 0,
+        health: { checkedAt: timestamp, workerProtocolVersion: 1, status: 'healthy' },
+        acquisition: {
+          catalogDigest: 'c'.repeat(64),
+          approvedAt: timestamp,
+          licenseSpdx: ['MIT'],
+          mediaEgressApproved: false,
+        },
+      };
+      await mkdir(path.join(root, record.installRelativePath), { recursive: true });
+      await store.recordInstalled(record);
+      return record;
+    }
+
+    it('lists what the signed catalog offers this computer as available', async () => {
+      const result = await service(await createRoot()).listCatalog();
+      expect(result).toMatchObject({
+        ok: true,
+        entries: [
+          {
+            id: release.id,
+            version: '1.2.0',
+            downloadBytes: 100,
+            codeSigned: true,
+            status: 'available',
+            installed: [],
+          },
+        ],
+      });
+    });
+
+    it('marks the newest release installed, and an older copy as needing an update', async () => {
+      const current = await createRoot();
+      await installedRecord(current);
+      expect(await service(current).listCatalog()).toMatchObject({
+        ok: true,
+        entries: [{ status: 'installed' }],
+      });
+
+      const older = await createRoot();
+      await installedRecord(older, '1.1.0', 'b'.repeat(64));
+      const listed = await service(older).listCatalog();
+      expect(listed).toMatchObject({ ok: true, entries: [{ status: 'update_available' }] });
+      if (!listed.ok) return;
+      expect(listed.entries[0]?.installed[0]?.identity.version).toBe('1.1.0');
+    });
+
+    it('proposes one pack by id and refuses an id the catalog does not carry', async () => {
+      const subject = service(await createRoot());
+      expect(await subject.proposePack(release.id)).toMatchObject({
+        ok: true,
+        proposal: { identity: { id: release.id, version: '1.2.0' }, codeSigned: true },
+      });
+      expect(await subject.proposePack('framepilot.unknown')).toMatchObject({
+        ok: false,
+        code: 'platform_unsupported',
+      });
+      expect(await subject.proposePack('../escape')).toMatchObject({ ok: false });
+    });
+
+    it('removes exactly the one pack the user picked', async () => {
+      const root = await createRoot();
+      const record = await installedRecord(root);
+      const subject = service(root);
+      const key = [release.id, release.version, 'darwin', 'arm64', artifact.sha256].join('/');
+
+      const plan = await subject.planPackRemoval(key);
+      expect(plan).toMatchObject({ ok: true, plan: { reclaimableBytes: 250 } });
+      if (!plan.ok) return;
+      expect(
+        await subject.executeEviction({ planId: plan.plan.planId, approvedIdentityKeys: [key] }),
+      ).toMatchObject({ ok: true, storage: { totalBytes: 0 } });
+      await expect(stat(path.join(root, record.installRelativePath))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      expect(await subject.planPackRemoval(key)).toMatchObject({
+        ok: false,
+        code: 'removal_blocked',
+      });
+    });
+
+    it('follows the GitHub redirect to the catalog but never to plain HTTP', async () => {
+      const body = JSON.stringify(signedCatalog());
+      const redirected = (url: string): typeof fetch =>
+        vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+          expect(init?.redirect).toBe('follow');
+          const response = new Response(body, { status: 200 });
+          Object.defineProperty(response, 'url', { value: url });
+          return response;
+        });
+
+      expect(
+        await service(await createRoot(), {
+          fetch: redirected('https://objects.githubusercontent.com/catalog.json'),
+        }).listCatalog(),
+      ).toMatchObject({ ok: true });
+      expect(
+        await service(await createRoot(), {
+          fetch: redirected('http://objects.example/catalog.json'),
+        }).listCatalog(),
+      ).toMatchObject({ ok: false });
+    });
   });
 });

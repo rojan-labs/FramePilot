@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadCapabilityPackRootKeys } from './config.js';
+import { loadCapabilityPackRootKeys, resolveCapabilityPackCatalogUrl } from './config.js';
 
 const roots: string[] = [];
 
@@ -39,5 +39,41 @@ describe('loadCapabilityPackRootKeys', () => {
     await expect(loadCapabilityPackRootKeys(file)).rejects.toThrow('duplicate');
     await writeFile(file, JSON.stringify([{ keyId: '../bad', publicKeyPem: 'a'.repeat(80) }]), 'utf8');
     await expect(loadCapabilityPackRootKeys(file)).rejects.toThrow('invalid');
+  });
+});
+
+describe('resolveCapabilityPackCatalogUrl', () => {
+  it('prefers the URL baked into the packaged build', () => {
+    expect(
+      resolveCapabilityPackCatalogUrl({
+        packaged: { catalogUrl: 'https://packs.example.com/catalog.json' },
+        env: { FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL: 'https://staging.example.com/catalog.json' },
+      }),
+    ).toBe('https://packs.example.com/catalog.json');
+  });
+
+  it('falls back to the environment, so a dev build and an unbaked release still work', () => {
+    expect(
+      resolveCapabilityPackCatalogUrl({
+        packaged: undefined,
+        env: { FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL: 'https://staging.example.com/catalog.json' },
+      }),
+    ).toBe('https://staging.example.com/catalog.json');
+  });
+
+  it('is undefined when nothing configures one, so proposals fail closed', () => {
+    expect(resolveCapabilityPackCatalogUrl({ packaged: {}, env: {} })).toBeUndefined();
+    expect(
+      resolveCapabilityPackCatalogUrl({
+        packaged: { catalogUrl: '   ' },
+        env: { FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL: '' },
+      }),
+    ).toBeUndefined();
+  });
+
+  it('ignores a baked value that is not a string', () => {
+    expect(
+      resolveCapabilityPackCatalogUrl({ packaged: { catalogUrl: 42 }, env: {} }),
+    ).toBeUndefined();
   });
 });

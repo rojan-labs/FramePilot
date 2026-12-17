@@ -1,6 +1,6 @@
 # PROGRESS.md — FramePilot UI/UX Revamp (master-prompt checklist)
 
-> Mirror of `ui_revamp/framepilot-revamp-master-prompt.md`. Each item is ticked
+> Mirror of `docs/prompts/ui-revamp/framepilot-revamp-master-prompt.md`. Each item is ticked
 > `[x]` **the moment it is done AND verified**, committed per item. `[~]` = in
 > progress. A trailing _(note)_ records deferrals/decisions, never a silent drop.
 >

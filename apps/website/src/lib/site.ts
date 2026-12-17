@@ -3,17 +3,26 @@
  * file must stay aligned with the repository README and current shipped state.
  */
 
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? 'https://framepilot.app').replace(/\/$/, '');
+/**
+ * The canonical origin. `??` is deliberately not used: a GitHub Actions `env:` entry fed from an
+ * unset repository variable, and a bare `NEXT_PUBLIC_SITE_URL=` line in `.env`, both arrive as the
+ * empty string rather than `undefined`, and an empty origin makes `new URL()` throw while Next
+ * collects page metadata — which failed the whole static export rather than falling back.
+ */
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.app'
+).replace(/\/$/, '');
 
 export const GITHUB_REPO = 'rojan-labs/FramePilot';
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 
 /**
- * The public repository desktop releases are published to. The source repository is private,
- * so its releases page would 404 for visitors. Keep in step with the release workflow's
- * RELEASE_REPO and the feed in apps/desktop/electron-builder.yml (ADR 0204).
+ * The repository desktop releases are published to. It is the source repository itself: that
+ * repository is public, so its releases page is reachable and there is no second repository to
+ * keep in step (ADR 0205 retired the releases-only one). Keep in step with the release workflow's
+ * RELEASE_REPO and the feed in apps/desktop/electron-builder.yml.
  */
-export const RELEASES_REPO = 'rojan-labs/framepilot-releases';
+export const RELEASES_REPO = GITHUB_REPO;
 
 export const site = {
   name: 'FramePilot',

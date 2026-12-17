@@ -3,3 +3,7 @@
 # `framepilot-pack generate-root-key`. Not committed: the trust anchor for a
 # build is a release input, not repository content.
 build/capability-pack-root-keys.json
+
+# The third-party notices copy that ships inside the installer, written from the committed
+# root THIRD-PARTY-NOTICES.md by `build:notices`. Generated per build, like the root keys above.
+build/THIRD-PARTY-NOTICES.md

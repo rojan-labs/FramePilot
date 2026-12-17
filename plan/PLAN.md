@@ -8,7 +8,24 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-11-05
+**Last updated:** 2026-12-14
+
+**Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
+stranger downloads FramePilot from this repository's releases page, installs it, and configures it
+inside the app. Done in this slice (ADR 0205): a `v*` tag push resolves signed/unsigned from the
+credentials present instead of failing; the feed and publishing point at `rojan-labs/framepilot`
+and the separate releases repository is retired; Settings → Privacy owns the local telemetry log;
+provider API keys are `safeStorage`-encrypted with a first-read migration off plaintext; the
+Capability Pack catalog URL is baked through `extraMetadata`; `THIRD-PARTY-NOTICES.md` is
+generated, shipped in the installer and gated in CI; and the README has install instructions for
+users. The website stays on Vercel: a GitHub Pages workflow was added here and then removed,
+because a project Pages site serves under `/<repo>/` and this export hardcodes root-absolute
+paths, so every stylesheet, font and image 404s without a matching `basePath`. Still owed, and all
+of it outside the code: repository variables (`FRAMEPILOT_DODO_PRODUCT_ID`,
+`CAPABILITY_PACK_ROOT_KEYS`, `CAPABILITY_PACK_CATALOG_URL`) and the website's `NEXT_PUBLIC_*` in
+Vercel, signing certificates, one tagged run, and a clean-machine install test per
+platform. Deferred: in-place updates and notarization (need certificates), per-arch macOS feed,
+licence texts for the engine's Python dependencies.
 
 **Status snapshot (2026-10-29, Codex login provider):** In progress, added at the maintainer's
 request. User outcome: desktop users can use Codex-family models with their ChatGPT login and
@@ -6051,6 +6068,59 @@ getting them wrong would have meant redoing the shaders and the AI tools.
       signing), third-party notices file, per-arch macOS feed. Evidence still owed: one
       `unsigned` tagged run, and the DMG launched on a clean Apple Silicon Mac after a browser
       download.
+- [~] Downloadable-release closure (2026-12-13; the source repository is public, so releases move
+      to `rojan-labs/framepilot` itself). User outcome: a stranger downloads FramePilot from the
+      repository's own releases page, installs it, and the settings it needs are in the app rather
+      than in environment variables the packaged app never sees. Gap (from the 2026-12-13
+      distribution review): a `v*` tag push still failed when signing secrets were absent, so the
+      only way to ship was a manual dispatch; the feed pointed at a second repository that now has
+      no reason to exist; local telemetry had no control but an undocumented environment variable;
+      provider API keys sat in plaintext `ai-config.json` while the license and the ChatGPT token
+      were `safeStorage`-encrypted; the Capability Pack catalog URL was read from the environment
+      only, so a packaged app could install no pack even with root keys baked in; and the installer
+      carried no third-party license notices while redistributing ffmpeg, ffprobe and a frozen
+      CPython. Slice: tag pushes resolve signed/unsigned from the secrets that exist, feed and
+      publishing point at this repository, a Privacy settings section owns the local telemetry
+      log, provider keys are encrypted at rest with a legacy-plaintext migration, the catalog URL
+      is baked through `extraMetadata` like the license product id, a generated
+      `THIRD-PARTY-NOTICES.md` ships in the installer. A website deploy workflow was added and
+      then removed: the site stays on Vercel, because a project Pages URL breaks this export's
+      root-absolute asset paths.
+      Deferred: in-place updates and notarization (still need certificates), per-arch macOS feed,
+      full licence TEXTS for the engine's Python dependencies (versions and a PyPI pointer ship
+      today). Evidence still owed: one tagged run, and the DMG launched on a clean Apple Silicon
+      Mac after a browser download.
+- [x] Repository root cleanup and the single by-hand setup list (2026-12-14). User outcome: a
+      stranger opening the repository sees nine files they recognise instead of twenty, and a
+      maintainer has one page naming every value they must supply to ship. Gap: twelve working
+      documents sat in the root — two agent mission prompts, four finished-session records, the
+      PRD, the design system, and three testing/baseline logs — with nothing saying which were
+      current; and the variables, secrets, certificates and dashboard steps needed to ship were
+      spread across four workflow headers, two guides and a runbook, with no list of them
+      anywhere. Slice: the twelve moved under `docs/` (`prompts/`, `history/`, `guides/`,
+      `quality/`) keeping their filenames so the ~180 source-comment citations such as
+      `TRACKING.md §W1` still name the right file; `docs/README.md` gained Prompts and History
+      sections; and `docs/runbooks/shipping-setup.md` lists every variable and secret by name,
+      tab, value and what its absence breaks. Checked: no empty or stub documents exist (the six
+      empty files are `.gitkeep`/`__init__.py` sentinels and stay); nothing in code, CI or any
+      config reads a moved path; every relative Markdown link in the repository resolves.
+      Deferred: renaming the moved files to kebab-case, which would invalidate those citations.
+- [~] Free Capability Pack distribution and the add-ons list (ADR 0206, 2026-12-14; maintainer:
+      "we need proper implementation for capability packs download", with no paid certificates,
+      domain or hosting). User outcome: a FramePilot user opens Settings → Storage, sees the
+      add-ons this computer can run, and installs, updates or removes one. Gap: a release record
+      required an Apple Team ID or Authenticode thumbprint, so no pack could ever be published
+      without certificates; publishing needed an S3 bucket and CDN; the root key would have had to
+      sign every catalog or sit in CI; and the app had no screen listing add-ons at all. Slice:
+      `catalog_digest` executable trust (entrypoint sha256 pinned in the signed catalog, checked
+      before the health check), ad-hoc macOS signing in the pack workflow, a root-signed
+      delegation certificate committed at `packages/capability-packs/trust/` and embedded in every
+      catalog, CLI `generate-signing-key` / `delegate` / `verify-catalog`, hosting on this
+      repository's GitHub prereleases with a weekly re-sign, `listCatalog` / `proposePack` /
+      `planPackRemoval` on the desktop host and an "Available add-ons" section in Settings.
+      Evidence still owed: the maintainer's offline key ceremony, one tagged pack run, and an
+      install from Settings on a clean Mac. Known limits: Visual Describe's zip is likely over
+      GitHub's 2 GiB asset limit; Windows pack builds are unproven and have no win32 SBOMs.
 - [~] v1.0.0 release checklist (`.agents/skills/.../release-readiness`)
   ```
   — Checklist authored (2026-06-26): `docs/guides/release-checklist-v1.md` — a
@@ -8970,7 +9040,7 @@ duration`), so every photo imported as video and the timeline chased derived
     typecheck/lint clean.
 - [x] **Orange brand identity — real logo, everywhere (complete 2026-07-12,
       ADR 0054).** Replaced the placeholder violet→blue mark with the actual
-      FramePilot logo (`ui_revamp/logo/framepilot logo-clean.png`, used as-is per
+      FramePilot logo (`docs/prompts/ui-revamp/logo/framepilot logo-clean.png`, used as-is per
       explicit direction — only squared to a canvas for favicon/icon generators,
       no other edits) and moved the accent from indigo `#6d5cf6` to `#e5670a`
       (sampled from the mark) in **both** independent token systems

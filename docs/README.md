@@ -15,10 +15,14 @@ source in the same pull request.
 | What is implemented now? | [`reports/STATUS.md`](reports/STATUS.md) and the current code |
 | What changed for users? | [`../CHANGELOG.md`](../CHANGELOG.md) |
 | What work is complete or pending? | [`../plan/PLAN.md`](../plan/PLAN.md) |
-| What is the long-term product intent? | [`../PRD.md`](../PRD.md) |
+| What is the long-term product intent? | [`PRD.md`](PRD.md) |
 | Why was a technical decision made? | [`adr/`](adr) |
 | What contracts must code follow? | [`api/`](api) and the source schemas |
 | How do I develop or operate the project? | [`guides/`](guides), [`runbooks/`](runbooks), and [`../CONTRIBUTING.md`](../CONTRIBUTING.md) |
+| What must I set up by hand before shipping? | [`runbooks/shipping-setup.md`](runbooks/shipping-setup.md) |
+| What does the editor UI look like, and why? | [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) |
+| What was asked of an agent on a past mission? | [`prompts/`](prompts) |
+| What did a finished work session find? | [`history/`](history) |
 
 The PRD is product intent, not a shipped-feature checklist. The plan is a detailed living
 execution record, not an onboarding guide. ADRs preserve decisions at the time they were
@@ -84,6 +88,7 @@ the prose must be corrected.
 
 - [`guides/onboarding.md`](guides/onboarding.md)
 - [`guides/getting-started.md`](guides/getting-started.md)
+- [`guides/LOCAL_SETUP.md`](guides/LOCAL_SETUP.md)
 - [`guides/configuration.md`](guides/configuration.md)
 - [`guides/settings.md`](guides/settings.md)
 - [`guides/ai-providers.md`](guides/ai-providers.md)
@@ -106,6 +111,8 @@ the prose must be corrected.
 
 - [`guides/adding-a-timeline-operation.md`](guides/adding-a-timeline-operation.md)
 - [`guides/writing-tests.md`](guides/writing-tests.md)
+- [`quality/MANUAL_TESTING.md`](quality/MANUAL_TESTING.md) — the manual capability checklist
+- [`quality/BASELINES.md`](quality/BASELINES.md) — the golden-eval baseline log
 - [`guides/mcp-server.md`](guides/mcp-server.md)
 - [`guides/performance-budgets.md`](guides/performance-budgets.md)
 - [`guides/ui-system.md`](guides/ui-system.md)
@@ -146,6 +153,7 @@ architecture. Add or supersede an ADR when the decision changes.
 | [`runbooks/security-hardening.md`](runbooks/security-hardening.md) | Sandbox, IPC, secrets, local services, and security review. |
 | [`runbooks/ci-cd.md`](runbooks/ci-cd.md) | CI gates, reports, and failure investigation. |
 | [`runbooks/release.md`](runbooks/release.md) | Packaging, signing, release artifacts, SemVer, and changelog workflow. |
+| [`runbooks/shipping-setup.md`](runbooks/shipping-setup.md) | Every variable, secret, certificate, and dashboard step a human must supply before a release can ship. |
 | [`runbooks/elements.md`](runbooks/elements.md) | Missing or soft stickers, element placement, and what the release checks guarantee. |
 
 ## Reports
@@ -154,6 +162,31 @@ architecture. Add or supersede an ADR when the decision changes.
 | --- | --- |
 | [`reports/STATUS.md`](reports/STATUS.md) | Current implementation, lifecycle, boundaries, and latest recorded verification. |
 | [`reports/README.md`](reports/README.md) | Human-written reports in `docs/reports` versus generated artifacts in `/reports`. |
+
+## Prompts
+
+Briefs handed to a coding agent as a whole task. They are instructions to an agent, not
+statements about what the product does, so read them as intent and check the code for the
+outcome. Source comments across the repository cite them by bare filename (`PROMPT.md §6`).
+
+| Document | Scope |
+| --- | --- |
+| [`prompts/PROMPT.md`](prompts/PROMPT.md) | The full-system mission: orchestration, context, editing quality, UX, performance. |
+| [`prompts/AI_PROMPT.md`](prompts/AI_PROMPT.md) | The autonomous run-to-completion brief for [`../plan/system-mission/`](../plan/system-mission), which is planned but not executed. |
+| [`prompts/design.md`](prompts/design.md) | The editor-surface design brief, in skill form. [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) remains the authority for tokens. |
+| [`prompts/ui-revamp/`](prompts/ui-revamp) | The UI revamp master prompt, teardown quality bar, sign-off, and the logo source files. |
+
+## History
+
+Records of finished work, kept as written. They are dated snapshots, not current-state
+documents: where one disagrees with the code, the code is right.
+
+| Document | Scope |
+| --- | --- |
+| [`history/TRACKING.md`](history/TRACKING.md) | The 1.0 readiness loop, including the per-call latency measurements that source comments cite as `TRACKING.md §W`. |
+| [`history/UI_AUDIT.md`](history/UI_AUDIT.md) | The presentation-layer audit that preceded the revamp. |
+| [`history/PROGRESS.md`](history/PROGRESS.md) | The revamp checklist, item by item. |
+| [`history/TESTING_PLAN.md`](history/TESTING_PLAN.md) | The manual test plan scoped to the visual-understanding pull request. |
 
 ## Documentation maintenance
 

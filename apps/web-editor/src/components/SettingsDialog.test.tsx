@@ -1641,3 +1641,45 @@ describe('Memory — this project', () => {
     expect((screen.getByRole('button', { name: 'Reset timeline' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+/**
+ * Settings → Privacy: the only control over the local diagnostics log, and the one place that
+ * says where it is written. Before this section the switch was an environment variable a
+ * packaged app never sees.
+ */
+describe('SettingsDialog privacy section', () => {
+  it('shows the diagnostics switch off, turns it on through the host, and names the file', async () => {
+    const setTelemetryPreference = vi.fn(async (enabled: boolean) => ({
+      enabled,
+      logPath: '/home/u/.config/FramePilot/telemetry.log',
+    }));
+    window.framepilot = {
+      telemetryPreference: vi.fn(async () => ({
+        enabled: false,
+        logPath: '/home/u/.config/FramePilot/telemetry.log',
+      })),
+      setTelemetryPreference,
+    } as unknown as FramePilotBridge;
+
+    open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Privacy' }));
+
+    const toggle = await screen.findByRole('switch', { name: 'Keep a local diagnostics log' });
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    expect(screen.getByTestId('telemetry-log-path').textContent).toContain(
+      '/home/u/.config/FramePilot/telemetry.log',
+    );
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(setTelemetryPreference).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('says the browser keeps no log instead of offering a switch that does nothing', async () => {
+    open();
+    fireEvent.click(screen.getByRole('tab', { name: 'Privacy' }));
+
+    expect(screen.queryByRole('switch', { name: 'Keep a local diagnostics log' })).toBeNull();
+    expect(await screen.findByText(/browser build keeps no diagnostics log/i)).toBeTruthy();
+  });
+});

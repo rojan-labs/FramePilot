@@ -2,10 +2,10 @@
 
 > Scope: everything on `plan/visual-understanding` that is not already on `main`.
 > 235 files, +66 321 / −1 462, ten phases (VU0–VU9), two new ADRs
-> ([0175](docs/adr/0175-perception-is-a-compiled-shot-ledger.md),
-> [0176](docs/adr/0176-local-perception-ships-as-packs.md)).
+> ([0175](../adr/0175-perception-is-a-compiled-shot-ledger.md),
+> [0176](../adr/0176-local-perception-ships-as-packs.md)).
 >
-> This is a **PR-scoped** companion to [`MANUAL_TESTING.md`](MANUAL_TESTING.md), not a
+> This is a **PR-scoped** companion to [`MANUAL_TESTING.md`](../quality/MANUAL_TESTING.md), not a
 > replacement. Where a section here says "then run §17", it means that file's §17.
 
 ---
@@ -1176,13 +1176,13 @@ gh api "repos/rojan-labs/FramePilot/code-scanning/alerts?pr=82&state=open&per_pa
 
 | Part | Read first |
 | --- | --- |
-| 2, 4 | [ADR 0175](docs/adr/0175-perception-is-a-compiled-shot-ledger.md) · `plan/visual-understanding/02-TIER0-SHOT-LEDGER.md` · `engine/python/framepilot_engine/analysis/shot_stats.py` (module docstring) |
+| 2, 4 | [ADR 0175](../adr/0175-perception-is-a-compiled-shot-ledger.md) · `plan/visual-understanding/02-TIER0-SHOT-LEDGER.md` · `engine/python/framepilot_engine/analysis/shot_stats.py` (module docstring) |
 | 5, 6 | `plan/visual-understanding/04-SOLVERS-COLOR-TRANSITIONS.md` · `packages/editor-core/src/color-solver.ts` |
 | 7 | `plan/visual-understanding/06-VERIFICATION-AND-EVAL.md` · `packages/ai-sdk/src/kernel/picture-verification.ts` (the four rules are in the docstring) |
 | 10 | `plan/visual-understanding/07-SCALE-AND-OPERATIONS.md` · `engine/python/framepilot_engine/brain/governor.py` |
-| 12 | [ADR 0176](docs/adr/0176-local-perception-ships-as-packs.md) · `plan/visual-understanding/05-LOCAL-PERCEPTION-PACKS.md` |
-| 16 | `plan/visual-understanding/08-REMOVE-DEFER-RISKS.md` · [`09-EVIDENCE.md`](plan/visual-understanding/09-EVIDENCE.md) — including what is explicitly **not** measured |
-| anything | [`docs/guides/media-intelligence.md`](docs/guides/media-intelligence.md) · `CHANGELOG.md` (the user-facing wording is the acceptance criteria) |
+| 12 | [ADR 0176](../adr/0176-local-perception-ships-as-packs.md) · `plan/visual-understanding/05-LOCAL-PERCEPTION-PACKS.md` |
+| 16 | `plan/visual-understanding/08-REMOVE-DEFER-RISKS.md` · [`09-EVIDENCE.md`](../../plan/visual-understanding/09-EVIDENCE.md) — including what is explicitly **not** measured |
+| anything | [`docs/guides/media-intelligence.md`](../guides/media-intelligence.md) · `CHANGELOG.md` (the user-facing wording is the acceptance criteria) |
 
 ---
 

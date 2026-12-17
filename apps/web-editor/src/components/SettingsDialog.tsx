@@ -27,6 +27,7 @@ import type {
   AiReasoningEffort,
   CapabilityPackInstallProposalWire,
   CapabilityPackProgressWire,
+  TelemetryPreferenceWire,
 } from '@framepilot/shared-types';
 import {
   capabilitiesFor,
@@ -86,12 +87,14 @@ import {
   Monitor,
   Play,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   X,
   type LucideIcon,
 } from './icons.js';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
+import { CapabilityPackCatalogSettings } from './CapabilityPackCatalogSettings.js';
 import { CapabilityPackStorageSettings } from './CapabilityPackStorageSettings.js';
 import { UsageAndSpend } from './UsageAndSpend.js';
 import { getBridge } from '../editor/bridge.js';
@@ -104,6 +107,7 @@ export type SettingsSection =
   | 'usage'
   | 'storage'
   | 'memory'
+  | 'privacy'
   | 'shortcuts';
 
 /**
@@ -182,7 +186,14 @@ const SECTIONS: readonly SectionMeta[] = [
     label: 'Storage',
     group: 'Intelligence',
     icon: HardDrive,
-    description: 'On-demand models and workers',
+    description: 'Add-ons, on-demand models and workers',
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy',
+    group: 'Reference',
+    icon: ShieldCheck,
+    description: 'What this app records, and where',
   },
   {
     id: 'shortcuts',
@@ -291,9 +302,12 @@ function providerStatus(
   // keychain, so this states the arrangement rather than claiming a verdict.
   if (signsInSeparately) {
     return {
-      text: info?.name === 'openai-codex'
-        ? ready ? 'ChatGPT connected' : 'Sign in to ChatGPT'
-        : 'Uses your Claude Code login',
+      text:
+        info?.name === 'openai-codex'
+          ? ready
+            ? 'ChatGPT connected'
+            : 'Sign in to ChatGPT'
+          : 'Uses your Claude Code login',
       ready,
     };
   }
@@ -527,15 +541,30 @@ function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element 
         {ready ? (
           <>
             <span className="setting-hint">Connected for Codex model access</span>
-            <Button variant="secondary" type="button" disabled={pending} onClick={() => void connect()}>
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={pending}
+              onClick={() => void connect()}
+            >
               Reconnect
             </Button>
-            <Button variant="ghost" type="button" disabled={pending} onClick={() => void disconnect()}>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={pending}
+              onClick={() => void disconnect()}
+            >
               Disconnect
             </Button>
           </>
         ) : (
-          <Button variant="secondary" type="button" disabled={pending} onClick={() => void connect()}>
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={pending}
+            onClick={() => void connect()}
+          >
             Continue with ChatGPT
           </Button>
         )}
@@ -550,7 +579,11 @@ function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element 
         FramePilot stores the login in encrypted desktop storage. Available models depend on your
         account.
       </span>
-      {error ? <span className="setting-hint" role="alert">{error}</span> : null}
+      {error ? (
+        <span className="setting-hint" role="alert">
+          {error}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -2076,6 +2109,90 @@ function ProjectMemoryView({ project }: { readonly project: Project }): JSX.Elem
   );
 }
 
+/** Message for a diagnostics switch that would not read or write. */
+function telemetryError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Privacy — the local diagnostics log, and nothing else.
+ *
+ * WHY this section exists: the crash/event log has always been opt-in and local-first, but the
+ * only way to turn it on was `FRAMEPILOT_TELEMETRY=1`, an environment variable a packaged app
+ * never sees (double-clicking an icon does not inherit a shell). So the privacy feature had a
+ * switch nobody could reach, and a crash on a user's machine left nothing behind to look at.
+ *
+ * The copy states the two facts that matter and makes no promise the code does not keep: the
+ * records stay on this machine, and here is the file they are in.
+ */
+function PrivacySettings(): JSX.Element {
+  const bridge = getBridge();
+  const [telemetry, setTelemetry] = useState<TelemetryPreferenceWire | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!bridge?.telemetryPreference) return;
+    void bridge
+      .telemetryPreference()
+      .then(setTelemetry)
+      .catch((readError: unknown) => setError(telemetryError(readError)));
+  }, [bridge]);
+
+  const toggle = (enabled: boolean): void => {
+    if (!bridge?.setTelemetryPreference) return;
+    // Optimistic: the switch answers the click, and a failure puts the real state back.
+    setTelemetry((current) => (current ? { ...current, enabled } : current));
+    void bridge
+      .setTelemetryPreference(enabled)
+      .then((next) => {
+        setTelemetry(next);
+        setError(null);
+      })
+      .catch((writeError: unknown) => {
+        setError(telemetryError(writeError));
+        void bridge.telemetryPreference?.().then(setTelemetry);
+      });
+  };
+
+  if (!bridge?.telemetryPreference) {
+    return (
+      <SettingGroup
+        title="Diagnostics"
+        description="The desktop app records crashes to a file on this machine, when you ask it to."
+      >
+        <p className="setting-hint">
+          The browser build keeps no diagnostics log. Open FramePilot on your desktop to turn one
+          on.
+        </p>
+      </SettingGroup>
+    );
+  }
+
+  return (
+    <SettingGroup
+      title="Diagnostics"
+      description="A local record of crashes, to look at when something goes wrong."
+    >
+      <Toggle
+        label="Keep a local diagnostics log"
+        hint="Off by default. Crashes and a few app events are appended to a file on this machine. FramePilot never uploads it — there is no network path out of this log at all. Turning it off stops the recording; the file stays until you delete it."
+        checked={telemetry?.enabled ?? false}
+        onChange={toggle}
+      />
+      {telemetry?.logPath ? (
+        <p className="setting-hint" data-testid="telemetry-log-path">
+          Saved to <code>{telemetry.logPath}</code>
+        </p>
+      ) : null}
+      {error ? (
+        <div className="settings-callout" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </SettingGroup>
+  );
+}
+
 function MemorySettings({
   project,
   onApplyPatch,
@@ -2100,8 +2217,8 @@ function MemorySettings({
               <div className="setting-text">
                 <span className="setting-label">Reset AI memory</span>
                 <span className="setting-hint">
-                  Forget the preferences and the accepted/rejected edits above. Your
-                  cross-project profile below is kept.
+                  Forget the preferences and the accepted/rejected edits above. Your cross-project
+                  profile below is kept.
                 </span>
               </div>
               <ConfirmButton
@@ -2530,13 +2647,19 @@ function SettingsDialogContent({
                   onOpenAiSettings={() => setSection('ai')}
                 />
               ) : null}
-              {section === 'storage' ? <CapabilityPackStorageSettings /> : null}
+              {section === 'storage' ? (
+                <>
+                  <CapabilityPackCatalogSettings />
+                  <CapabilityPackStorageSettings />
+                </>
+              ) : null}
               {section === 'memory' ? (
                 <MemorySettings
                   {...(project ? { project } : {})}
                   {...(onApplyPatch ? { onApplyPatch } : {})}
                 />
               ) : null}
+              {section === 'privacy' ? <PrivacySettings /> : null}
               {section === 'shortcuts' ? <ShortcutList /> : null}
             </div>
           </div>

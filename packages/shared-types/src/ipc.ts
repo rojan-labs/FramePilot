@@ -323,8 +323,7 @@ export type MediaPlacement = 'linked' | 'copied' | 'in-place';
 
 /** `path` is project-relative POSIX (`media/<projectId>/<file>`), stored in `asset.path`. */
 export type MediaLinkResult =
-  | { ok: true; path: string; placement: MediaPlacement }
-  | { ok: false; error: string };
+  { ok: true; path: string; placement: MediaPlacement } | { ok: false; error: string };
 
 /** Ask which of the open project's media files are reachable (ADR 0201). */
 export interface MediaStatusRequest {
@@ -343,8 +342,7 @@ export interface MediaStatusEntry {
 }
 
 export type MediaStatusResult =
-  | { ok: true; entries: MediaStatusEntry[] }
-  | { ok: false; error: string };
+  { ok: true; entries: MediaStatusEntry[] } | { ok: false; error: string };
 
 /** An offline clip the relink may reconnect. */
 export interface MediaRelinkCandidate {
@@ -369,8 +367,7 @@ export interface MediaRelinkRequest {
 }
 
 export type MediaRelinkResult =
-  | { ok: true; relinked: string[] }
-  | { ok: false; cancelled?: true; error: string };
+  { ok: true; relinked: string[] } | { ok: false; cancelled?: true; error: string };
 
 /** Speech-to-text engines selectable in Settings → AI → Speech-to-text. */
 export type AsrProviderName = 'whisper-cli' | 'twelvelabs' | 'groq' | 'nvidia';
@@ -969,7 +966,11 @@ export interface PreviewTextRasterRequest {
   /** The cue's own style override. */
   readonly clipStyle?: Readonly<Record<string, unknown>>;
   /** The cue's timed words, in timeline seconds. */
-  readonly words?: readonly { readonly word: string; readonly start: number; readonly end: number }[];
+  readonly words?: readonly {
+    readonly word: string;
+    readonly start: number;
+    readonly end: number;
+  }[];
   /** The cue's span on the timeline, in seconds. */
   readonly clipStart?: number;
   readonly clipEnd?: number;
@@ -1347,6 +1348,18 @@ export interface CapabilityPackStorageSnapshotWire {
   readonly items: readonly CapabilityPackStorageItemWire[];
 }
 
+/**
+ * The local crash/event log's state, for Settings → Privacy.
+ *
+ * `logPath` is shown so the user can find, read or delete the file themselves — the records
+ * never leave their machine, and a privacy control that cannot say where the data is asks for
+ * trust it has not earned.
+ */
+export interface TelemetryPreferenceWire {
+  readonly enabled: boolean;
+  readonly logPath: string;
+}
+
 /** Facts main verified from the signed catalog and the renderer must show before approval. */
 export interface CapabilityPackInstallProposalWire {
   readonly proposalId: string;
@@ -1366,7 +1379,45 @@ export interface CapabilityPackInstallProposalWire {
     readonly mediaLeavesDevice: boolean;
     readonly disclosure: string;
   };
+  /**
+   * False when the pack's program has no Developer ID / Authenticode signature and is
+   * trusted through the digest the signed catalog pins instead (ADR 0206).
+   */
+  readonly codeSigned?: boolean;
 }
+
+/** One add-on the signed catalog offers this platform, with what is already installed. */
+export interface CapabilityPackCatalogEntryWire {
+  readonly id: string;
+  readonly displayName: string;
+  readonly description: string;
+  /** The version an install or update would get now. */
+  readonly version: string;
+  readonly channel: 'stable' | 'beta' | 'nightly';
+  readonly capabilities: readonly string[];
+  readonly downloadBytes: number;
+  readonly installedBytes: number;
+  readonly privacy: CapabilityPackInstallProposalWire['privacy'];
+  readonly codeSigned: boolean;
+  readonly status: 'available' | 'installed' | 'update_available';
+  /** Installed copies of this pack, newest first; `identityKey` is what removal plans take. */
+  readonly installed: readonly {
+    readonly identity: CapabilityPackIdentityWire;
+    readonly identityKey: string;
+    readonly state: 'installed' | 'quarantined' | 'pending_removal';
+    readonly installedBytes: number;
+    readonly removable: boolean;
+    readonly pinnedProjectCount: number;
+  }[];
+}
+
+export type CapabilityPackCatalogResultWire =
+  | {
+      readonly ok: true;
+      readonly entries: readonly CapabilityPackCatalogEntryWire[];
+      readonly catalogGeneratedAt: string;
+    }
+  | { readonly ok: false; readonly code: string; readonly error: string };
 
 export interface CapabilityPackInstallApprovalWire {
   readonly proposalId: string;
@@ -2353,11 +2404,7 @@ export interface StockDownloadRequest {
 
 /** Why a sticker could not be put into the project; each has one user sentence (02 §8). */
 export type ElementErrorCodeWire =
-  | 'unknown_element'
-  | 'library_missing'
-  | 'integrity_failed'
-  | 'disk_full'
-  | 'io_failed';
+  'unknown_element' | 'library_missing' | 'integrity_failed' | 'disk_full' | 'io_failed';
 
 /**
  * `framepilot:elements:thumbnail` (plan/elements EL6b): tiles of packaged stickers, which live in
@@ -2430,12 +2477,20 @@ export interface FramePilotBridge {
   /** Remove the local license (deactivate); returns the new status. */
   licenseDeactivate(): Promise<LicenseStatus>;
   sidecarStatus(): Promise<SidecarStatus>;
+  /** Read whether the local telemetry log is on, and where it is written. */
+  telemetryPreference?(): Promise<TelemetryPreferenceWire>;
+  /** Turn the local telemetry log on or off; returns the state now in force. */
+  setTelemetryPreference?(enabled: boolean): Promise<TelemetryPreferenceWire>;
   /** Read installed/quarantined pack state from the main-process storage authority. */
   capabilityPackStorage?(): Promise<CapabilityPackStorageSnapshotWire>;
   /** Choose an empty folder in a native dialog and transactionally move pack storage. */
   capabilityPackRelocate?(): Promise<CapabilityPackRelocationResultWire>;
   /** Resolve one capability through the root-verified catalog; never accepts a renderer URL. */
   capabilityPackPropose?(capabilityId: string): Promise<CapabilityPackProposalResultWire>;
+  /** Every add-on the root-verified catalog offers this platform, with install/update state. */
+  capabilityPackCatalog?(): Promise<CapabilityPackCatalogResultWire>;
+  /** Propose installing (or updating to) the newest compatible release of one pack. */
+  capabilityPackProposePack?(packId: string): Promise<CapabilityPackProposalResultWire>;
   /** Resolve the active project's exact immutable dependency; main rereads the project authority. */
   capabilityPackProposeProjectDependency?(
     projectId: string,
@@ -2510,6 +2565,8 @@ export interface FramePilotBridge {
   capabilityPackPlanEviction?(
     requestedBytes: number,
   ): Promise<CapabilityPackEvictionPlanResultWire>;
+  /** Plan removing exactly one installed pack; approve it with `capabilityPackExecuteEviction`. */
+  capabilityPackPlanRemoval?(identityKey: string): Promise<CapabilityPackEvictionPlanResultWire>;
   /** Execute only an unexpired plan and exact identity list previously displayed. */
   capabilityPackExecuteEviction?(
     approval: CapabilityPackEvictionApprovalWire,

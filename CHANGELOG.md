@@ -8,6 +8,42 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **Add-ons you can install from Settings.** Settings → Storage now lists the add-ons (Capability
+  Packs) available for your computer, with their size and privacy facts, and lets you install,
+  update or remove each one. You always see a review before anything downloads, and an add-on a
+  project still uses can't be removed by accident. (ADR 0206)
+- **Add-ons can be published for free.** A pack no longer needs a paid Apple or Windows
+  certificate: the signed catalog pins the exact program the app may run, and packs and the
+  catalog are hosted on this repository's GitHub Releases instead of a paid bucket. The catalog
+  signing key used by CI is vouched for by an offline root key that never leaves the
+  maintainer's hands, with new `generate-signing-key`, `delegate` and `verify-catalog` commands
+  to set that up. (ADR 0206)
+- **A Privacy section in Settings, with a switch for the local diagnostics log.** FramePilot can
+  keep a record of crashes to look at when something goes wrong. It stays **off** until you turn
+  it on, it is a file on your own machine, and FramePilot never uploads it — the section names
+  the file so you can read or delete it. Previously this could only be switched on with an
+  environment variable, which an installed app never sees, so in practice it could not be turned
+  on at all. Turning it on now takes effect immediately rather than at the next launch.
+  (ADR 0205)
+- **One page listing everything a maintainer must set up to ship.**
+  `docs/runbooks/shipping-setup.md` names every repository variable and secret, which tab it
+  goes in, what value it takes, whether it is required, and what breaks without it — plus the
+  signing certificates, the Dodo products and where the website's own settings live, the
+  Capability Pack root
+  key ceremony, and the per-platform clean-machine checks. It replaces hunting through four
+  workflow headers and three guides.
+- **Your AI provider keys are encrypted on disk.** Keys you paste into Settings → AI are now
+  stored the way your license already was: encrypted and tied to your operating-system account,
+  through Keychain, DPAPI or the system keyring. Keys saved before this update are re-encrypted
+  the first time FramePilot reads them — nothing to re-paste. (ADR 0205)
+- **Downloads and update notices come from the FramePilot repository itself.** The repository is
+  public, so releases and the update feed live there rather than in a second releases-only
+  repository. The README now has install instructions for people who just want to use the app.
+  (ADR 0205)
+- **The installer carries its third-party notices.** Every build ships
+  `THIRD-PARTY-NOTICES.md`, the attribution for the software FramePilot redistributes — the
+  Electron runtime, the npm packages inside it, the frozen Python engine, and the bundled ffmpeg
+  and ffprobe — as those licenses require. (ADR 0205)
 - **FramePilot tells you when a new version is out.** When it starts, the desktop app checks
   for a newer release and offers to open its download page. Before, it checked silently and
   never said anything. Releases are published to a public GitHub releases page, with install
@@ -178,6 +214,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- **The repository root holds only the files people expect there.** Twelve working documents —
+  two agent mission prompts, four finished-session records, the PRD, the design system, and
+  three testing and baseline logs — moved under `docs/`, into `prompts/`, `history/`, `guides/`
+  and `quality/`. Their filenames did not change, so the roughly 180 source comments that cite
+  them (`TRACKING.md §W1` and the like) still name the right file, and `docs/README.md` now
+  indexes both new sections. Nothing in code, CI, or configuration read any of these paths.
 - **A clearer Jobs tab.** The tab now shows how many jobs are running or waiting, so a long
   background removal stays in sight while you work in AI or Inspector, and a screen reader hears
   when one finishes or fails. Live jobs are listed above finished ones, each with a coloured
@@ -208,6 +250,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 
 ### Fixed
+
+- **The website builds and deploys when a configuration variable has not been set yet.** An
+  unset repository variable reaches the build as an empty value rather than a missing one, which
+  defeated the fallback for the site's own address: the static export failed outright, and the
+  post-payment return link would have come out relative, sending a paying customer nowhere. An
+  empty or blank value now falls back exactly as an absent one does.
+
+- **An installed copy can install add-ons.** FramePilot looked for the add-on catalogue in your
+  computer's environment, which a downloaded app never has, so optional extras could not be
+  installed at all. A release now carries the catalogue address in the app itself. (ADR 0205)
 
 - **Installed copies check your license.** A downloaded FramePilot looked for its license settings
   in your computer's environment, found none, and ran without asking for a key. It now carries
