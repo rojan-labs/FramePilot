@@ -41,7 +41,7 @@ Reviewed 2026-09-17 against the installed wheels' own metadata.
 | `numpy` | 2.5.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
 | `onnxruntime` | 1.30.0 | MIT |
 | `opencv-contrib-python-headless` | 5.0.0.93 | Apache-2.0 |
-| `pillow` | 12.3.0 | MIT-CMU |
+| `pillow` | 13.0.0 | MIT-CMU |
 | `protobuf` | 7.36.1 | BSD-3-Clause |
 
 OpenCV's wheel redistributes FFmpeg (LGPL-2.1-or-later) and other natives listed in its own
