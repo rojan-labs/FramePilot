@@ -321,7 +321,7 @@ Each is distributed under the license published with that exact version on PyPI
 | anthropic | 0.109.2 |
 | anyio | 4.14.2 |
 | ast-serialize | 0.5.0 |
-| certifi | 2026.6.17 |
+| certifi | 2026.10.18 |
 | click | 8.4.1 |
 | colorama | 0.4.6 |
 | coverage | 7.14.1 |
@@ -357,7 +357,7 @@ Each is distributed under the license published with that exact version on PyPI
 | packaging | 26.2 |
 | pathspec | 1.1.1 |
 | pefile | 2024.8.26 |
-| pillow | 12.3.0 |
+| pillow | 13.0.0 |
 | pluggy | 1.6.0 |
 | proglog | 0.1.12 |
 | protobuf | 7.35.1 |
