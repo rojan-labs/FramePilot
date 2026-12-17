@@ -25,7 +25,7 @@ export default async function ChangelogPage() {
   return (
     <section className="pb-24 pt-12 sm:pb-28 sm:pt-16">
       <div className="container-x">
-        <PageHeader eyebrow="Changelog" title="What shipped." meta={`${rendered.length} releases`} />
+        <PageHeader eyebrow="Changelog" title="What shipped." meta={`${rendered.length} ${rendered.length === 1 ? 'release' : 'releases'}`} />
 
         {rendered.length === 0 ? (
           <p className="mt-12 text-[14px] text-fg-tertiary">No updates yet.</p>
