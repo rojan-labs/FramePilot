@@ -16,6 +16,7 @@ import {
   selectClip,
   selectHistory,
   selectMany,
+  setDerivedAssetMedia,
   setPlaying,
   setZoom,
   undoEdit,
@@ -317,5 +318,29 @@ describe('multi-selection (M2a)', () => {
     const next = applyUserPatch(selected, patch);
     expect(next.selectedIds).toEqual([]);
     expect(next.selection).toBeNull();
+  });
+});
+
+describe('setDerivedAssetMedia (ADR 0201)', () => {
+  const asset = { id: 'a1', path: 'media/p/A001.mov', kind: 'video' as const, durationSeconds: 10 };
+
+  it('attaches derived media to the asset without an undo step', () => {
+    const state = createEditorState(demoTimeline, { assets: [asset], folders: [] });
+
+    const next = setDerivedAssetMedia(state, 'a1', 'media/p/A001.mov', { proxyPath: 'p.mp4' });
+
+    expect(next.assets[0]!.media).toEqual({ proxyPath: 'p.mp4' });
+    expect(next.history).toBe(state.history);
+  });
+
+  it('drops a result whose file the asset no longer names, or an asset that is gone', () => {
+    const state = createEditorState(demoTimeline, { assets: [asset], folders: [] });
+
+    expect(setDerivedAssetMedia(state, 'a1', 'media/p/other.mov', { proxyPath: 'p.mp4' })).toBe(
+      state,
+    );
+    expect(setDerivedAssetMedia(state, 'gone', 'media/p/A001.mov', { proxyPath: 'p.mp4' })).toBe(
+      state,
+    );
   });
 });

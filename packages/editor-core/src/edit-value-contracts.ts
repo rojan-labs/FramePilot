@@ -1,4 +1,4 @@
-import type { Effect, Keyframe } from '@framepilot/timeline-schema';
+import type { Effect, Keyframe, Timeline } from '@framepilot/timeline-schema';
 import { CLIP_BLUR_EFFECT_TYPE, MAX_CLIP_BLUR_AMOUNT } from './clip-blur.js';
 
 /**
@@ -380,19 +380,27 @@ export function audioAutomationContractIssue(
   return undefined;
 }
 
-/** Validate the effect produced by `apply_color_grade`. */
+/**
+ * Validate the effect produced by `apply_color_grade`.
+ *
+ * A blur's amount may be 0: that is how a blur is turned off. Both renderers already read 0
+ * as no blur (`clip-blur.ts`, `render/clip_blur.py`), and the AI tool's input contract, its
+ * Python mirror and its description all offer it — this was the one layer that refused it.
+ * Harness run 16 blurred the only copy of a shot, followed the description ("amount 0 turns
+ * it off") to take it off, was refused here, and left the shot at 0.0001 instead.
+ */
 export function colorGradeContractIssues(effect: Effect): ContractIssue[] {
   if (effect.type === CLIP_BLUR_EFFECT_TYPE) {
     const amount = effect.params.amount;
     return typeof amount === 'number' &&
       Number.isFinite(amount) &&
-      amount > 0 &&
+      amount >= 0 &&
       amount <= MAX_CLIP_BLUR_AMOUNT
       ? []
       : [
           {
             field: 'params.amount',
-            message: `A blur needs an amount above 0 and at most ${String(MAX_CLIP_BLUR_AMOUNT)} (a fraction of the picture's smaller side).`,
+            message: `A blur needs an amount from 0 (off) to ${String(MAX_CLIP_BLUR_AMOUNT)} (a fraction of the picture's smaller side).`,
           },
         ];
   }
@@ -459,6 +467,39 @@ export function duckAmountContractIssue(duckAmountDb: number): ContractIssue | u
           `${String(contract.min)}..${String(contract.max)} dB.`,
       }
     : undefined;
+}
+
+/**
+ * Why a duck's trigger tracks are not legal, or `null` when they are (schema v26).
+ *
+ * Every id must name an existing, audio-capable track (anything but a caption or an effect
+ * lane) other than the ducked clip's own. The list must not be empty: omitting it is how a
+ * duck is removed, and an empty list that silently means the same thing is a second spelling.
+ * Duplicates are legal here and collapse when the operation applies. Mirrored in the engine's
+ * `_validated_duck_tracks` (`timeline/operations.py`) — keep the two in step.
+ *
+ * @param timeline - The timeline the duck is authored on.
+ * @param trackIds - The trigger tracks as authored.
+ * @param ownTrackId - The ducked clip's track, when known.
+ * @returns A sentence naming the offending id, or `null`.
+ */
+export function duckTriggerContractIssue(
+  timeline: Timeline,
+  trackIds: readonly string[],
+  ownTrackId: string | undefined,
+): string | null {
+  if (trackIds.length === 0) {
+    return 'duckUnderTrackIds needs at least one track; omit it to remove the duck.';
+  }
+  for (const trackId of new Set(trackIds)) {
+    const track = timeline.tracks.find((candidate) => candidate.id === trackId);
+    if (track === undefined) return `duckUnderTrackIds references missing track "${trackId}".`;
+    if (track.id === ownTrackId) return 'Audio cannot duck under its own track.';
+    if (track.type === 'caption' || track.type === 'effect') {
+      return `duckUnderTrackIds must reference audio-capable tracks; "${trackId}" is a ${track.type} track.`;
+    }
+  }
+  return null;
 }
 
 export function audioFadeCurveSupported(curve: string): boolean {

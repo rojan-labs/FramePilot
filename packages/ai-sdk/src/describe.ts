@@ -8,8 +8,10 @@
  * and deterministic. M5 layers richer cards on top of this same derivation.
  */
 import type { AnyOperation } from '@framepilot/editor-core';
+import { shapeDescriptor } from '@framepilot/timeline-schema';
+import { findEffect } from '@framepilot/timeline-schema/effect-catalog';
 import type { Reference } from './events.js';
-import type { ProjectNames } from './names.js';
+import { quotedWords, type ProjectNames } from './names.js';
 
 /** Friendly labels for the operation types the AI produces. */
 const ACTION_LABELS: Record<string, string> = {
@@ -45,7 +47,105 @@ const ACTION_LABELS: Record<string, string> = {
   set_transcript: 'Updated transcript',
   add_marker: 'Added marker',
   remove_marker: 'Removed marker',
+  // Every operation the engine applies has a past-tense label in editing words. The ones
+  // below fell through to `humanize`, which printed the operation's own name at the editor:
+  // "Add layer Video 3", "Add shape shape__layer_overlay_4_9733", "Set effect layer params".
+  add_shape: 'Added shape',
+  add_layer: 'Added track',
+  remove_layer: 'Removed track',
+  move_layer: 'Reordered track',
+  remove_effect_layer: 'Removed effect',
+  move_effect_layer: 'Moved effect',
+  trim_effect_layer: 'Retimed effect',
+  set_effect_layer_params: 'Adjusted effect',
+  set_effect_layer_enabled: 'Switched effect on or off',
+  restore_effect_layer: 'Restored effect',
+  add_effect_layer_mask: 'Masked effect',
+  set_track_caption_style: 'Styled captions',
+  set_caption_cue: 'Edited caption',
+  set_clip_speed_ramp: 'Ramped clip speed',
+  set_clip_media: 'Replaced media',
+  set_clip_source_range: 'Slipped clip',
+  reorder_clips: 'Reordered clips',
+  restore_clips: 'Restored clips',
+  restore_assets: 'Restored assets',
+  restore_folders: 'Restored folders',
+  remove_asset: 'Removed asset',
+  delete_folder: 'Deleted folder',
+  set_ai_memory: 'Saved a preference',
+  add_text_behind_subject: 'Put text behind the subject',
+  remove_mask: 'Removed mask',
+  update_mask: 'Adjusted mask',
+  set_mask_path: 'Reshaped mask',
+  set_mask_space: 'Adjusted mask',
+  set_mask_target: 'Retargeted mask',
+  insert_mask_vertex: 'Reshaped mask',
+  remove_mask_vertex: 'Reshaped mask',
+  add_mask_keyframe: 'Animated mask',
+  move_mask_keyframe: 'Animated mask',
+  remove_mask_keyframe: 'Animated mask',
+  apply_mask_tracking: 'Tracked mask',
+  clear_mask_tracking: 'Cleared mask tracking',
+  review_mask: 'Reviewed mask',
+  paste_masks: 'Pasted masks',
+  reorder_masks: 'Reordered masks',
+  restore_masks: 'Restored masks',
+  save_mask_preset: 'Saved mask preset',
+  remove_mask_preset: 'Removed mask preset',
+  restore_mask_presets: 'Restored mask presets',
+  use_track: 'Used track',
 };
+
+/**
+ * What a `set_effect_params` operation changed, read off the effect it names.
+ *
+ * A text overlay's words and look, and a shape's style, live in the clip's own `text` /
+ * `shape` effect, so restyling a title arrives here as "an effect was adjusted". Said that
+ * way the receipt read "Adjusted effect text__text1_464 (×2)" eleven times in run `09d97de5`.
+ * The effect id is minted as `<clip>__<kind>`, which is the one place the kind is stated.
+ */
+function effectParamsAction(record: Record<string, unknown>): string | undefined {
+  const effectId = record['effectId'];
+  if (typeof effectId !== 'string') return undefined;
+  if (effectId.endsWith('__text')) return 'Restyled text';
+  if (effectId.endsWith('__shape')) return 'Restyled shape';
+  return undefined;
+}
+
+/**
+ * The name of a clip an operation CREATES, from the operation's own content.
+ *
+ * The resolver is built from the project as it was before the patch, so it has never heard
+ * of a clip the operation is about to add and answers with the id. The operation knows what
+ * it is adding — the words, the shape, the footage — so it names it itself, exactly as
+ * `add_asset` already does for the file it brings in.
+ */
+function createdClipLabel(
+  op: AnyOperation,
+  record: Record<string, unknown>,
+  names?: ProjectNames,
+): string | undefined {
+  switch (op.type) {
+    case 'add_text_overlay': {
+      const text = record['text'];
+      return (typeof text === 'string' ? quotedWords(text) : undefined) ?? 'text overlay';
+    }
+    case 'add_shape': {
+      const shape = (record['params'] as { shape?: unknown } | undefined)?.shape;
+      return (typeof shape === 'string' ? shapeDescriptor(shape)?.name : undefined) ?? 'shape';
+    }
+    case 'add_caption_layer':
+      return 'caption';
+    case 'add_clip': {
+      const assetId = record['assetId'];
+      if (typeof assetId !== 'string') return undefined;
+      const label = names?.asset(assetId) ?? assetId;
+      return label === assetId ? undefined : label;
+    }
+    default:
+      return undefined;
+  }
+}
 
 /**
  * Summarize which track flags a `set_track_flags` op sets, e.g. "muted, locked", or
@@ -85,6 +185,7 @@ const TOOL_VERBS: Record<string, string> = {
   move_clip: 'Moving',
   add_clip: 'Adding a clip',
   add_text_layer: 'Adding a text layer to',
+  set_text_style: 'Restyling the text on',
   search_elements: 'Finding an element',
   add_sticker: 'Adding a sticker',
   add_shape: 'Adding a shape',
@@ -93,6 +194,8 @@ const TOOL_VERBS: Record<string, string> = {
   add_caption_layer: 'Adding captions',
   add_keyframes: 'Animating',
   punch_in: 'Punching in on',
+  reframe_pan: 'Reframing with a pan on',
+  reframe_to_subject: 'Reframing to follow the subject on',
   apply_color_grade: 'Color-grading',
   adjust_audio: 'Adjusting audio on',
   add_transition: 'Adding a transition to',
@@ -153,6 +256,59 @@ const TOOL_VERBS: Record<string, string> = {
   verify_transitions: 'Checking transitions',
   session_context: 'Recalling this project',
   auto_emphasize_captions: 'Emphasising key words in the captions',
+  update_plan: 'Updating the plan',
+  // Every registered tool has a verb. The ones below had none, so their rows fell back to
+  // the tool's own name with the underscores taken out — "Load tools", "Get clip",
+  // "Professional audio", "Create shape mask" — which is the tool name shown to the editor
+  // in the one place they always look (`describe-verbs.test.ts` keeps the table whole).
+  load_tools: 'Getting set up for',
+  read_edit_signals: 'Reading the pacing of the edit',
+  get_clips: 'Reading the clips on',
+  get_clip: 'Looking at',
+  delete_clip: 'Deleting',
+  delete_clips: 'Deleting clips',
+  reorder_clips: 'Reordering the clips on',
+  tighten_clips: 'Tightening the shots on',
+  add_track: 'Adding a track',
+  remove_track: 'Removing',
+  move_track: 'Reordering',
+  add_clips: 'Placing clips on',
+  set_clip_speed_ramp: 'Ramping the speed of',
+  add_stock: 'Adding stock footage',
+  add_music: 'Adding music',
+  remove_keyframes: 'Removing animation from',
+  measure_color: 'Measuring the colour of',
+  measure_subject: 'Measuring the subject on',
+  measure_loudness: 'Measuring loudness',
+  find_mask_targets: 'Finding what to mask on',
+  create_mask: 'Masking',
+  create_shape_mask: 'Adding a shape mask to',
+  remove_background: 'Removing the background of',
+  track_mask: 'Tracking the mask on',
+  refine_mask: 'Refining the mask on',
+  get_masks: 'Checking the masks on',
+  delete_mask: 'Removing a mask from',
+  follow_subject: 'Making a mask follow the subject on',
+  mask_with_layer: 'Masking with another layer on',
+  style_cutout_edge: 'Styling the cut-out edge on',
+  put_text_behind_subject: 'Putting text behind the subject on',
+  remove_filler_words: 'Cutting filler words',
+  remove_silences: 'Cutting the silences',
+  check_caption_legibility: 'Checking the captions are readable',
+  caption_the_edit: 'Captioning the edit',
+  move_effect: 'Moving an effect',
+  resize_effect: 'Retiming an effect',
+  adjust_effect: 'Adjusting an effect',
+  set_effect_enabled: 'Switching an effect on or off',
+  remove_effect: 'Removing an effect',
+  remember_preference: 'Remembering your preference',
+  professional_edit: 'Refining the cut',
+  professional_motion: 'Animating',
+  professional_color: 'Grading',
+  professional_audio: 'Mixing the audio',
+  professional_tracking_mask: 'Tracking the mask',
+  track_subject_automatically: 'Tracking the subject',
+  detect_subjects: 'Finding who and what is on screen',
 };
 
 /** The dangling tails `stripTrailingDangle` peels off, longest-first within a length. */
@@ -211,6 +367,8 @@ function stripTrailingDangle(text: string): string {
  */
 const SUBJECT_ARG_KEYS: Record<string, readonly string[]> = {
   load_skill: ['name'],
+  // The kinds of work being set up for — "Getting set up for captions, audio".
+  load_tools: ['domains'],
   // The moment being inspected is the subject — "Looking at the frame at 12.4s".
   get_frame: ['timeSeconds'],
   // Browsing tools: the filter IS the subject. Blank means "show me everything", which
@@ -506,14 +664,42 @@ function basename(path: unknown): string | undefined {
   return path.split('/').pop() || undefined;
 }
 
+/**
+ * `add_effect_layer` named by WHAT it adds and WHEN, e.g. "Added Golden Leak" · "43s–45s".
+ *
+ * The generic path read only the lane: five different effects rendered as one folded line,
+ * "Add effect layer Effect 1 (×5)", in run d8d2e445's receipt — which said nothing about
+ * which looks the run laid down or over what part of the programme. The effect and its range
+ * live on the nested `layer`, not on the op, so the generic `start`/`end` read never saw them.
+ */
+function describeEffectLayer(
+  record: Record<string, unknown>,
+  refs: readonly Reference[],
+): OperationDescriptor {
+  const layer = (record['layer'] ?? {}) as { effectId?: unknown; start?: unknown; end?: unknown };
+  const effectId = typeof layer.effectId === 'string' ? layer.effectId : undefined;
+  const name = effectId === undefined ? 'effect' : (findEffect(effectId)?.label ?? effectId);
+  const range =
+    typeof layer.start === 'number' && typeof layer.end === 'number'
+      ? `${round(layer.start)}s–${round(layer.end)}s`
+      : '';
+  return { action: `Added ${name}`, detail: range, refs: [...refs] };
+}
+
 export function describeOperation(op: AnyOperation, names?: ProjectNames): OperationDescriptor {
   const record = op as unknown as Record<string, unknown>;
-  const action = ACTION_LABELS[op.type] ?? humanize(op.type);
+  const action =
+    (op.type === 'set_effect_params' ? effectParamsAction(record) : undefined) ??
+    ACTION_LABELS[op.type] ??
+    humanize(op.type);
 
   const refs: Reference[] = [];
   const clipId = record['clipId'];
+  const created = createdClipLabel(op, record, names);
   if (typeof clipId === 'string') {
-    refs.push({ kind: 'clip', id: clipId, label: names?.clip(clipId) ?? clipId });
+    const known = names?.clip(clipId) ?? clipId;
+    // A clip this operation creates is not in the project the resolver was built from.
+    refs.push({ kind: 'clip', id: clipId, label: known === clipId ? (created ?? clipId) : known });
   }
   const trackId = record['trackId'];
   if (typeof trackId === 'string') {
@@ -528,13 +714,24 @@ export function describeOperation(op: AnyOperation, names?: ProjectNames): Opera
   }
   const assetId = record['assetId'];
   if (typeof assetId === 'string') {
-    refs.push({ kind: 'asset', id: assetId, label: names?.asset(assetId) ?? assetId });
+    const assetRef: Reference = {
+      kind: 'asset',
+      id: assetId,
+      label: names?.asset(assetId) ?? assetId,
+    };
+    // Placing footage is ABOUT the footage. With the track first, a placement that named no
+    // clip id read "Added clip Video 2 · 0s–2.2s" — eight shots in run `04f971d3`, none of
+    // them saying which shot.
+    if (op.type === 'add_clip' && typeof clipId !== 'string') refs.unshift(assetRef);
+    else refs.push(assetRef);
   }
   const nestedAsset = record['asset'];
   if (refs.length === 0 && typeof nestedAsset === 'object' && nestedAsset) {
     const id = (nestedAsset as { id?: unknown }).id;
     if (typeof id === 'string') refs.push({ kind: 'asset', id, label: names?.asset(id) ?? id });
   }
+
+  if (op.type === 'add_effect_layer') return describeEffectLayer(record, refs);
 
   const start = record['start'];
   const end = record['end'];

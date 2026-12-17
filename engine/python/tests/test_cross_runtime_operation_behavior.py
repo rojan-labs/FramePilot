@@ -118,6 +118,8 @@ def test_cross_runtime_operation_behavior_fixture() -> None:
                     "gainDb",
                     "fadeInSeconds",
                     "muted",
+                    "duckUnderTrackIds",
+                    "duckAmountDb",
                     "kind",
                     "durationSeconds",
                     "fromClipId",

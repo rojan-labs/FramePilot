@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 13193,
+      "usedTokens": 12914,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -207,7 +207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13193,
+          "estimatedInputTokensBeforeSend": 12914,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 858807,
+          "estimatedRemainingCapacity": 859086,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -245,7 +245,16 @@
       "turnId": "turn_parity",
       "type": "assistant_delta",
       "parentId": "turn_parity:assistant:seg-1",
-      "chunk": "The intro is already tight."
+      "chunk": "The intro is already "
+    },
+    {
+      "id": "turn_parity:delta:4",
+      "conversationId": "conv_parity",
+      "ts": 1000,
+      "turnId": "turn_parity",
+      "type": "assistant_delta",
+      "parentId": "turn_parity:assistant:seg-1",
+      "chunk": "tight."
     },
     {
       "id": "turn_parity:reasoning:1",
@@ -274,7 +283,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -316,7 +325,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -330,7 +339,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -351,7 +360,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -359,7 +368,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13193,
+          "estimatedInputTokensBeforeSend": 12914,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871900,
           "calculationSource": "provider_reported",
@@ -478,12 +487,12 @@
       }
     },
     {
-      "id": "turn_parity:notice:4",
+      "id": "turn_parity:status:5",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
-      "type": "warning",
-      "text": "This run ended without applying anything — it could not verify that it had done what you asked, so your timeline is unchanged. Retry, or ask for a smaller, more specific edit."
+      "type": "status",
+      "status": "verifying"
     },
     {
       "id": "turn_parity:run-state",
@@ -499,7 +508,7 @@
           "projectId": "proj_1",
           "attemptId": "turn_parity"
         },
-        "version": 4,
+        "version": 3,
         "objective": {
           "request": "is there anything to tighten?",
           "outcome": "is there anything to tighten?",
@@ -538,7 +547,7 @@
           ]
         },
         "execution": {
-          "authorized": false
+          "authorized": true
         },
         "evidence": [],
         "objectives": [
@@ -553,29 +562,17 @@
         "verifications": [
           {
             "id": "verify_1",
-            "criterion": "A validated edit landed and the run’s deterministic checks passed",
+            "criterion": "A validated edit landed on the timeline",
             "passed": false,
             "atRevision": 0,
             "detail": "No traceable project mutation for the committed plan."
           }
         ],
         "nextAction": null,
-        "blockedOn": {
-          "reason": "Verification found: No traceable project mutation for the committed plan.",
-          "missing": "VERIFICATION_INCONCLUSIVE",
-          "atStage": "interpret"
-        },
+        "blockedOn": null,
         "integrity": {
-          "status": "needs_review",
-          "diagnostics": [
-            {
-              "code": "VERIFICATION_INCONCLUSIVE",
-              "message": "Verification found: No traceable project mutation for the committed plan.",
-              "stage": "verify",
-              "blocking": true,
-              "atVersion": 3
-            }
-          ]
+          "status": "valid",
+          "diagnostics": []
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
@@ -589,7 +586,7 @@
       }
     },
     {
-      "id": "turn_parity:usage:5",
+      "id": "turn_parity:usage:6",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -602,14 +599,14 @@
       "cacheWriteTokens": 10
     },
     {
-      "id": "turn_parity:status:6",
+      "id": "turn_parity:status:7",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "status",
-      "status": "failed"
+      "status": "completed"
     }
   ],
   "operations": [],
-  "terminalStatus": "failed"
+  "terminalStatus": "completed"
 }

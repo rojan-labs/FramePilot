@@ -107,6 +107,8 @@ describe('cross-runtime operation behavior fixture', () => {
             'gainDb',
             'fadeInSeconds',
             'muted',
+            'duckUnderTrackIds',
+            'duckAmountDb',
             'kind',
             'durationSeconds',
             'fromClipId',

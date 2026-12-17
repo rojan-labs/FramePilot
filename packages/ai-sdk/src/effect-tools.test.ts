@@ -412,6 +412,43 @@ describe('apply_effect', () => {
     expect(a).toEqual(b);
   });
 
+  it('gives a second same-effect, same-start layer an unused id so the patch applies', () => {
+    // Observed in a real run: the id came from effect + start only, so a second
+    // edge-fall at 0s (a different range) collided with the first and editor-core
+    // refused it with an id error the model could not act on.
+    const first = run(
+      'apply_effect',
+      { effectId: 'edge-fall', startTime: 0, endTime: 35.5 },
+      baseProject(withEffectTrack()),
+    );
+    // The first layer keeps the plain, readable id.
+    expect(first[0]).toMatchObject({ type: 'add_effect_layer', layer: { id: 'fx_edge-fall_0' } });
+    let timeline: Timeline = { tracks: withEffectTrack() };
+    for (const o of first) timeline = applyOperation(timeline, o);
+
+    const args = { effectId: 'edge-fall', startTime: 0, endTime: 9, intensity: 0.6 };
+    const second = run('apply_effect', args, baseProject(timeline.tracks));
+    const op = second[0] as Extract<Operation, { type: 'add_effect_layer' }>;
+    expect(op.layer.id).toBe('fx_edge-fall_0_2');
+    // Still deterministic: same project + same args → same patch.
+    expect(run('apply_effect', args, baseProject(timeline.tracks))).toEqual(second);
+
+    for (const o of second) timeline = applyOperation(timeline, o);
+    const layers = effectLayersOf(
+      timeline.tracks.find((t) => t.id === 'fx_1') as Timeline['tracks'][number],
+    );
+    expect(layers.map((l) => [l.id, l.end])).toEqual([
+      ['fx_edge-fall_0', 35.5],
+      ['fx_edge-fall_0_2', 9],
+    ]);
+
+    // A third skips both taken ids.
+    const third = run('apply_effect', { ...args, endTime: 4 }, baseProject(timeline.tracks));
+    expect((third[0] as Extract<Operation, { type: 'add_effect_layer' }>).layer.id).toBe(
+      'fx_edge-fall_0_3',
+    );
+  });
+
   it('builds a schema-valid, appliable patch for EVERY catalog effect', () => {
     // The end-to-end guarantee behind "every effect is available to the AI".
     for (const effect of EFFECT_CATALOG) {

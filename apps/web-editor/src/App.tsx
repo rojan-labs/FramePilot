@@ -24,6 +24,7 @@ import {
 import type { Project } from '@framepilot/timeline-schema';
 import { clearProjectSessionCaches } from './editor/sessionCaches.js';
 import { ensureBaseTracks, newProject, uniqueProjectId } from './editor/project.js';
+import { projectFrameChanged } from './editor/orientation.js';
 import {
   getBridge,
   onProjectChanged,
@@ -114,6 +115,14 @@ export function App(): JSX.Element {
   const firstRun = useRef(true);
   const suppressAutosave = useRef(false);
   const suppressFullAutosaveOnce = useRef(false);
+  /**
+   * The next whole-document save skips the debounce: the change behind it is the project's
+   * frame, which a running agent reads from the host at its next step. Waiting 2s let an
+   * editor switch 9:16 → 16:9, answer the run's "is it done?" inside the window, and the run
+   * read 1080×1920 again; an agent commit landing in that window also replaced the unsaved
+   * switch with the host's copy.
+   */
+  const saveWithoutDebounce = useRef(false);
   /**
    * A whole-document save is owed: some change reached this component that no patch
    * carried to the host (an AI undo, an aiMemory write, a rename, a refused commit).
@@ -315,6 +324,7 @@ export function App(): JSX.Element {
   const handleEditorProjectChange = useCallback(
     (next: Project): void => {
       const previous = project;
+      if (previous && projectFrameChanged(previous, next)) saveWithoutDebounce.current = true;
       setProject(next);
       if (!previous || !isFilePath(path) || projectRevisionRef.current <= 0) return;
 
@@ -370,9 +380,11 @@ export function App(): JSX.Element {
     // A change the patch lane carried still reschedules an OLDER outstanding snapshot
     // rather than swallowing it; only a completed full save clears the debt.
     if (!fullSnapshotOwed.current) return;
+    const delay = saveWithoutDebounce.current ? 0 : AUTOSAVE_DEBOUNCE_MS;
+    saveWithoutDebounce.current = false;
     const timer = setTimeout(() => {
       void persistRef.current();
-    }, AUTOSAVE_DEBOUNCE_MS);
+    }, delay);
     autosaveTimer.current = timer;
     return () => clearTimeout(timer);
   }, [project]);

@@ -7,4 +7,8 @@
  * copies that could diverge). Re-exported here so existing importers
  * (`session.ts`, `index.ts`) are unchanged. See ADR 0025.
  */
-export { PathTraversalError, resolveWithin } from '@framepilot/shared-types/safety';
+export {
+  PathTraversalError,
+  resolveMediaWithin,
+  resolveWithin,
+} from '@framepilot/shared-types/safety';

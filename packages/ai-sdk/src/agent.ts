@@ -18,6 +18,8 @@ import type { EditResult } from './assemble.js';
 import type { CritiqueReport, RenderValidationInput } from './critic.js';
 import type { TargetPlatform } from './context-builder.js';
 import type { AnalysisCaps } from './kernel/cost/analysis-caps.js';
+import type { DeliverableLength } from './kernel/command-classifier.js';
+import type { ModelPlanItem, ModelPlanRecord } from './kernel/model-plan.js';
 
 /** One turn of the agent loop. */
 export interface AgentStep {
@@ -57,6 +59,27 @@ export interface AgentRun {
   readonly critique: CritiqueReport;
   /** Flat, human-readable log of every action taken. */
   readonly log: readonly string[];
+}
+
+/**
+ * What a run is being asked to do, read by the model that routed the message
+ * (`kernel/command-classifier.ts`) rather than by patterns over its text.
+ */
+export interface RequestReading {
+  /**
+   * The request the run works toward: the message itself, or — when it only asks to carry
+   * on ("load the tools and complete the task") — the earlier request that states the work.
+   */
+  readonly objectiveText: string;
+  /** The finished length that request states, with the words that state it. */
+  readonly deliverableLength?: DeliverableLength;
+  /**
+   * When the message CONTINUES an earlier request (the reader's grounded `continues`), the
+   * plan the last run on that request ended with, items as they were (AL5, #149). The run
+   * starts with it as its own plan: the briefing shows it, and the run keeps going while an
+   * item is open. Absent for a new request — a new request never inherits a plan.
+   */
+  readonly continuedPlan?: readonly ModelPlanItem[];
 }
 
 /** Options controlling an agent run. */
@@ -113,6 +136,14 @@ export interface AgentOptions {
   readonly requirePlanApproval?: boolean;
   /** Target output duration the Critic checks against (e.g. 45s). */
   readonly durationTargetSeconds?: number;
+  /**
+   * The request as `streamAuto`'s command reader understood it. Set by the orchestrator,
+   * never by a host: the run's objective, its acceptance criteria and the Critic's
+   * duration check all read from it, so they are one reading of one request. Absent on
+   * entry points that skip the reader (`streamAgent` called directly), which fall back to
+   * the message as typed and state no length criterion — see {@link RequestReading}.
+   */
+  readonly requestReading?: RequestReading;
   /** Target platform, threaded into the Critic's export-settings check. */
   readonly targetPlatform?: TargetPlatform;
   /** Results of an auto preview render's validation, fed to the Critic. */
@@ -130,7 +161,20 @@ export interface AgentOptions {
     readonly stepsCompleted: number;
     /** Canonical causal ledger captured with the checkpoint; required for safe mutation. */
     readonly working?: unknown;
+    /**
+     * The model's plan captured with the checkpoint (`CheckpointEvent.modelPlan`), so the
+     * resumed run carries on with its own list. Validated with `parseModelPlan`; anything
+     * it cannot read is dropped and the run plans again.
+     */
+    readonly modelPlan?: unknown;
   };
+  /**
+   * The plans earlier runs in this conversation ended with, one per request
+   * (`modelPlanRecordsFromEvents` over the conversation log). Read ONLY by `streamAuto`, and
+   * only when the reader says the message continues an earlier request: the record for that
+   * request becomes {@link RequestReading.continuedPlan}. Any other message ignores them.
+   */
+  readonly priorPlans?: readonly ModelPlanRecord[];
   /**
    * The PREVIOUS run's persisted causal ledger, for the same conversation and project
    * (context-management P5.1).

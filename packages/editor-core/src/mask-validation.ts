@@ -31,7 +31,12 @@ import {
   type MaskOperation,
 } from './mask-operations.js';
 import type { Operation } from './operations.js';
-import { syntheticClipKind } from './synthetic-assets.js';
+import {
+  PICTURE_LANE_TYPES,
+  clipRenderKind,
+  isDrawnClipKind,
+  syntheticClipKind,
+} from './synthetic-assets.js';
 import type { ValidationCode, ValidationIssue } from './validator.js';
 
 /**
@@ -51,7 +56,8 @@ export const RETIRED_MASK_EFFECT_TYPE = 'mask';
 export interface MaskValidationContext {
   /**
    * Measured media, by asset id. Absent ⇒ size rules are skipped (no evidence either way). Its
-   * `kind`, when given, says a clip shows a still, which takes no mask measured on video.
+   * `kind`, when given, says a clip shows a still: it takes no tracked mask, and its background
+   * removal is one frame that holds for the whole clip.
    */
   readonly assets?: ReadonlyMap<
     string,
@@ -365,6 +371,37 @@ function mediaIssues(
   return issues;
 }
 
+/** What a track matte refused for reading no picture is told to read instead. */
+const LAYER_SOURCE_REMEDY = `Point it at a clip or track on a ${[...PICTURE_LANE_TYPES].join(' or ')} track: a video, a still, a text overlay or a shape.`;
+
+/**
+ * Why a track matte's source draws no picture, or `null` when it draws one (AL31a).
+ *
+ * A picture is what the frame plan draws in a lane's place (`DRAWN_CLIP_KINDS`), so a whole
+ * track is a source when its lane type hosts drawn kinds (`video`, `overlay`), and one clip is
+ * a source when it sits on such a lane AND is itself drawn: a song or a caption cue parked on
+ * a picture lane still draws nothing there (a cue is burned by its own pass over the frame).
+ * The export refuses the same (`layer_mattes.assert_layer_sources`).
+ */
+function layerSourceDrawsNoPicture(
+  source: Extract<MaskLayer, { kind: 'layer' }>['source'],
+  clipsById: ReadonlyMap<string, Clip>,
+  trackOfClip: ReadonlyMap<string, Track>,
+  tracksById: ReadonlyMap<string, Track>,
+  context: MaskValidationContext,
+): string | null {
+  const lane =
+    source.kind === 'clip' ? trackOfClip.get(source.clipId) : tracksById.get(source.trackId);
+  if (lane !== undefined && !PICTURE_LANE_TYPES.has(lane.type)) {
+    return 'a track that holds no picture';
+  }
+  if (source.kind !== 'clip') return null;
+  const clip = clipsById.get(source.clipId);
+  if (clip === undefined) return null;
+  const kind = clipRenderKind(clip.assetId, context.assets?.get(clip.assetId)?.kind);
+  return isDrawnClipKind(kind) ? null : `clip '${clip.id}', which draws no picture of its own`;
+}
+
 /**
  * Layer masks read another clip's (or a whole track's) picture. A loop — A's matte is B and
  * B's matte is A — has no defined picture, so it is refused.
@@ -373,12 +410,17 @@ function layerCycleIssues(
   timeline: Timeline,
   startClipIds: readonly string[],
   index: number,
+  context: MaskValidationContext,
 ): Issue[] {
   const clipsById = new Map<string, Clip>();
   const tracksById = new Map<string, Track>();
+  const trackOfClip = new Map<string, Track>();
   for (const track of timeline.tracks) {
     tracksById.set(track.id, track);
-    for (const clip of track.clips) clipsById.set(clip.id, clip);
+    for (const clip of track.clips) {
+      clipsById.set(clip.id, clip);
+      trackOfClip.set(clip.id, track);
+    }
   }
   const issues: Issue[] = [];
   const reads = (clip: Clip): string[] =>
@@ -405,22 +447,23 @@ function layerCycleIssues(
           ),
         );
       }
-      const sourceTrack =
-        mask.source.kind === 'clip'
-          ? timeline.tracks.find((track) =>
-              track.clips.some(
-                (candidate) => candidate.id === (mask.source as { clipId: string }).clipId,
-              ),
-            )
-          : tracksById.get(mask.source.trackId);
-      if (exists && sourceTrack !== undefined && sourceTrack.type !== 'video') {
-        issues.push(
-          error(
-            'invalid_mask',
-            `Layer mask '${mask.id}' on clip '${start.id}' reads a track that holds no picture. Point it at a clip or track on a video track.`,
-            index,
-          ),
+      if (exists) {
+        const noPicture = layerSourceDrawsNoPicture(
+          mask.source,
+          clipsById,
+          trackOfClip,
+          tracksById,
+          context,
         );
+        if (noPicture !== null) {
+          issues.push(
+            error(
+              'invalid_mask',
+              `Layer mask '${mask.id}' on clip '${start.id}' reads ${noPicture}. ${LAYER_SOURCE_REMEDY}`,
+              index,
+            ),
+          );
+        }
       }
     }
     // Depth-first from the touched clip: reaching it again is a loop through it.
@@ -459,20 +502,21 @@ export const GEOMETRIC_MASK_KINDS: ReadonlySet<string> = new Set([
 
 /**
  * The masks a still or a title cannot take (plan/elements EL2b), refused when an edit makes one
- * with the sentence the export refuses it with: a background removal and a tracked mask are
- * measured on video, and a shape drawn on a title's own picture has nothing fixed to be
- * measured against (on the frame, it does).
+ * with the sentence the export refuses it with. A tracked mask follows motion, which a still
+ * does not have; a title has no picture of its own for a background removal to cut; and a
+ * shape drawn on a title's own picture has nothing fixed to be measured against (on the frame,
+ * it does). A still's background removal is one frame, made from the photo itself.
  */
 function graphicIssues(owner: Owner, context: MaskValidationContext, index: number): Issue[] {
   const clip = owner.clip;
   if (!clip) return [];
   const title = syntheticClipKind(clip.assetId) === 'text';
-  const still = !title && context.assets?.get(clip.assetId)?.kind === 'image';
+  const still = !title && isStillClip(clip, context);
   if (!title && !still) return [];
   const issues: Issue[] = [];
   for (const mask of owner.masks) {
     if (!mask.enabled) continue;
-    if (mask.kind === 'matte' || mask.tracking !== undefined) {
+    if ((title && mask.kind === 'matte') || mask.tracking !== undefined) {
       const what = mask.kind === 'matte' ? 'Background removal' : `Tracked mask '${mask.id}'`;
       const remedy = title
         ? 'Remove that mask.'
@@ -523,7 +567,7 @@ export function maskOperationIssues(
     issues.push(...mediaIssues(owner, op, authored, context, index));
     issues.push(...graphicIssues(owner, context, index));
   }
-  issues.push(...layerCycleIssues(after, clipIds, index));
+  issues.push(...layerCycleIssues(after, clipIds, index, context));
   return issues;
 }
 
@@ -547,12 +591,18 @@ export function retiredMaskEffectIssues(op: Operation, index: number): Issue[] {
   ];
 }
 
+/** Whether a clip shows a still image, as far as the context's assets say. */
+function isStillClip(clip: Clip, context: MaskValidationContext): boolean {
+  return context.assets?.get(clip.assetId)?.kind === 'image';
+}
+
 /**
  * Enabled mattes must cover the whole source range their clip plays (±½ frame).
  *
  * Run after any operation that can move a clip's source range (trim, slip, split, speed), on
  * the tracks it touched: a trim that extends past the matte's coverage would otherwise export
- * un-matted frames with no warning.
+ * un-matted frames with no warning. A still is exempt: its matte is the photo's one frame, so
+ * every moment of the clip is covered however it is trimmed or split.
  */
 export function matteCoverageIssues(
   tracks: readonly Track[],
@@ -564,6 +614,7 @@ export function matteCoverageIssues(
   const issues: Issue[] = [];
   for (const track of tracks) {
     for (const clip of track.clips) {
+      if (isStillClip(clip, context)) continue;
       for (const mask of masksOf(clip)) {
         if (mask.kind !== 'matte' || !mask.enabled) continue;
         const { sourceStart, sourceEnd } = mask.artifact.coverage;

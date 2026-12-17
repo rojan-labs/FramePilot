@@ -32,10 +32,8 @@ const job = (overrides: Partial<CapabilityPackJobWire> = {}): CapabilityPackJobW
 });
 
 interface FakeBridge {
-  capabilityPackJobs: () => Promise<readonly CapabilityPackJobWire[]>;
-  onCapabilityPackJobsChanged: (
-    listener: (jobs: readonly CapabilityPackJobWire[]) => void,
-  ) => () => void;
+  capabilityPackJobs: ReturnType<typeof vi.fn>;
+  onCapabilityPackJobsChanged: ReturnType<typeof vi.fn>;
   capabilityPackJobAction: ReturnType<typeof vi.fn>;
   push: (jobs: readonly CapabilityPackJobWire[]) => void;
 }
@@ -43,13 +41,13 @@ interface FakeBridge {
 function installBridge(initial: readonly CapabilityPackJobWire[]): FakeBridge {
   let listener: ((jobs: readonly CapabilityPackJobWire[]) => void) | undefined;
   const bridge: FakeBridge = {
-    capabilityPackJobs: async () => initial,
-    onCapabilityPackJobsChanged: (next) => {
+    capabilityPackJobs: vi.fn(async () => initial),
+    onCapabilityPackJobsChanged: vi.fn((next: (jobs: readonly CapabilityPackJobWire[]) => void) => {
       listener = next;
       return () => {
         listener = undefined;
       };
-    },
+    }),
     capabilityPackJobAction: vi.fn(async () => true),
     push: (jobs) => listener?.(jobs),
   };
@@ -107,7 +105,70 @@ describe('Editor Jobs tab (BR6.12)', () => {
     expect(document.activeElement).toBe(tab);
     // A native button activates on Enter/Space with a click event.
     fireEvent.click(tab);
-    expect(await screen.findByText('No background jobs.')).toBeTruthy();
+    expect(await screen.findByText('Nothing running')).toBeTruthy();
+  });
+
+  it('the empty Jobs tab opens the Inspector, where a job starts', async () => {
+    installBridge([]);
+    render(<Editor project={demoProject} />);
+    const tabs = screen.getByRole('tablist', { name: 'rail tabs' });
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Jobs' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Inspector' }));
+    expect(within(tabs).getByRole('tab', { name: 'Inspector' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+  });
+
+  it('counts live jobs on the tab from any tab, and keeps the tab named Jobs', async () => {
+    const bridge = installBridge([job(), job({ id: 'job-2', state: 'queued' })]);
+    render(<Editor project={demoProject} />);
+    const tabs = screen.getByRole('tablist', { name: 'rail tabs' });
+    // The rail opens on AI; the count is there without visiting Jobs.
+    const tab = within(tabs).getByRole('tab', { name: 'Jobs' });
+    expect(tab.getAttribute('aria-selected')).toBe('false');
+    expect(await within(tab).findByText('2')).toBeTruthy();
+    expect(tab.getAttribute('aria-describedby')).toBe('rail-tab-jobs-count');
+    expect(document.getElementById('rail-tab-jobs-count')?.textContent).toBe('2 active');
+    // A running job draws the count in the accent; waiting jobs alone do not.
+    expect(tab.querySelector('.rail-tab-count')?.getAttribute('data-highlighted')).toBe('true');
+    act(() => bridge.push([job({ state: 'queued' })]));
+    expect(tab.querySelector('.rail-tab-count')?.textContent).toBe('1');
+    expect(tab.querySelector('.rail-tab-count')?.getAttribute('data-highlighted')).toBeNull();
+    act(() => bridge.push([job({ state: 'completed' })]));
+    expect(tab.querySelector('.rail-tab-count')).toBeNull();
+    expect(tab.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('follows the host once, even with the Jobs tab open', async () => {
+    const bridge = installBridge([job()]);
+    render(<Editor project={demoProject} />);
+    fireEvent.click(
+      within(screen.getByRole('tablist', { name: 'rail tabs' })).getByRole('tab', { name: 'Jobs' }),
+    );
+    expect(await screen.findByRole('button', { name: 'Pause Remove background' })).toBeTruthy();
+    expect(bridge.onCapabilityPackJobsChanged).toHaveBeenCalledTimes(1);
+    expect(bridge.capabilityPackJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('says politely when a job finishes, from any tab, and not on progress', async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = installBridge([]);
+      render(<Editor project={demoProject} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const region = document.querySelector('[data-live="added"]')!;
+      act(() => bridge.push([job()]));
+      act(() => bridge.push([job({ progress: { phase: 'segment', completed: 4, total: 10 } })]));
+      act(() => vi.advanceTimersByTime(200));
+      expect(region.textContent).toBe('');
+      act(() => bridge.push([job({ state: 'completed' })]));
+      act(() => vi.advanceTimersByTime(200));
+      expect(region.textContent).toBe('Remove background finished');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('Show clip selects the clip, moves the playhead to it and opens the Inspector', async () => {

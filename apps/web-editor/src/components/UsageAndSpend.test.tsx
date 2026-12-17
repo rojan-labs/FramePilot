@@ -84,12 +84,13 @@ describe('the headline', () => {
     recordUsageRun(entry({ provider: 'anthropic', usd: 1 }), true);
     recordUsageRun(entry({ provider: 'anthropic', usd: 3 }), true);
     recordUsageRun(entry({ provider: 'claude-agent-sdk', usd: 9 }), true);
+    recordUsageRun(entry({ provider: 'openai-codex', usd: 2 }), true);
     renderPanel();
 
     const summary = within(screen.getByLabelText('Summary'));
-    // $4 spent, not $13: the plan's $9 is reported separately, below.
+    // $4 spent, not $15: plan usage is reported separately, below.
     expect(summary.getByText('$4.00')).toBeTruthy();
-    expect(summary.getByText(/\$9\.00 of usage was covered by your Claude plan/i)).toBeTruthy();
+    expect(summary.getByText(/\$11\.00 of usage was covered by your Claude or ChatGPT plan/i)).toBeTruthy();
   });
 
   it('names runs whose usage was never reported instead of counting them as zero', () => {

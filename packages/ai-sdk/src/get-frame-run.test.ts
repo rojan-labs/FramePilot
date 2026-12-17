@@ -225,7 +225,7 @@ describe('get_frame through a question run', () => {
     const provider = new ScriptedProvider([{ text: 'answer' }]);
     await drainChat(new Orchestrator(provider, { executor: notedFrameExecutor }));
     const contract = provider.requests[0]!.messages.at(-1)!.content;
-    expect(contract).toContain('You can SEE this footage');
+    expect(contract).toContain('You can see this footage');
     expect(contract).toContain('get_frame');
   });
 

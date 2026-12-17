@@ -7,7 +7,7 @@
 ## Context
 
 What problem are we solving? What forces are at play (technical, product, team,
-timeline)? Link relevant PRD sections (e.g. [`../../PRD.md`](../../PRD.md)) and plan items
+timeline)? Link relevant PRD sections (e.g. [`../PRD.md`](../PRD.md)) and plan items
 ([`../../plan/PLAN.md`](../../plan/PLAN.md)). State constraints and assumptions. Keep it
 factual — this is the "why" future readers will need.
 

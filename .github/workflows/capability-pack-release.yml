@@ -1,33 +1,44 @@
-# Capability Pack release pipeline: build → standalone proof → (sign) → archive →
-# (notarize) → prepare-artifact → release record → catalog → (sign catalog) → plan.
+# Capability Pack release pipeline: build → standalone proof → sign → archive →
+# (notarize) → prepare-artifact → release record → merge into the live catalog →
+# sign the catalog → verify it as a fresh install would → publish on GitHub Releases.
 #
-# Nothing here publishes. It produces reviewable, digest-addressed outputs; uploading
-# artifacts to the CDN and moving the `latest` catalog pointer stay a maintainer step
-# (docs/api/capability-packs.md, "Release pipeline").
+# FREE BY DEFAULT (ADR 0206). With no paid certificates a pack is still installable: the
+# macOS payload is ad-hoc signed (Apple Silicon refuses to run unsigned code at all), and
+# the release record pins the entrypoint's sha256 (`executableTrust: catalog_digest`)
+# inside the Ed25519-signed catalog, which the app checks before it ever runs the worker.
+# Developer ID / Authenticode, when configured, are used instead and change nothing else.
+#
+# Hosting is this repository's GitHub Releases, no CDN and no bucket:
+#   pack-<pack>-v<version>     one PRERELEASE per pack version, holding every platform's
+#                              zip as <packId>-<version>-<os>-<arch>-<sha256>.zip
+#   capability-packs-catalog   one PRERELEASE holding `catalog.json` (the live catalog the
+#                              app reads) plus `catalog-<digest>.json` history copies
+# Prereleases never become "latest", so they cannot hijack the app's own update feed
+# (releases/latest/download/stable*.yml). GitHub refuses assets of 2 GiB or more; a pack
+# that large fails at prepare-artifact with a message instead of publishing half a release.
 #
 # Triggers:
 #   tag       capability-pack/<pack>/v<version>   e.g. capability-pack/visual-embed/v1.0.0
 #             (the version must equal the pack's manifest version, or the run fails)
-#   dispatch  choose packs; nothing is built on pull requests — each run pulls up to
-#             ~2.4 GiB of pinned weights per pack, which is an infrastructure-cost decision.
+#   dispatch  choose packs, and whether to publish; nothing is built on pull requests —
+#             each run pulls up to ~2.4 GiB of pinned weights per pack.
 #
-# Credentialed steps run ONLY when their secrets exist and otherwise skip with a visible
-# warning. Nothing is ever recorded as signed that was not signed.
-#   macOS Developer ID codesign:  MAC_CERT_P12 (base64 .p12), MAC_CERT_PASSWORD, CSC_NAME
-#   macOS notarization:           APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
-#   catalog signing (Ed25519):    CAPABILITY_PACK_CATALOG_SIGNING_KEY (PEM), and the
-#                                 repository variable CAPABILITY_PACK_CATALOG_KEY_ID
-#   Windows Authenticode (base64 .pfx): WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD — WIRED BUT
-#                                 UNPROVEN: build-windows-x64 runs scripts/build-capability-
-#                                 pack.ps1, a from-scratch translation of the POSIX build
-#                                 script that has never executed on a real Windows runner
-#                                 (docs/api/capability-packs.md, "Release pipeline"). It has
-#                                 `continue-on-error: true` so a first real failure there
-#                                 does not block a darwin-only release; release-record then
-#                                 emits a darwin-only record with a visible warning.
-# Repository variables (non-secret):
-#   CAPABILITY_PACK_ARTIFACT_BASE_URL  https CDN base for artifact URLs
-#   CAPABILITY_PACK_MIN_APP_VERSION    minimum app version for tag-triggered runs
+# What it reads (docs/runbooks/shipping-setup.md §1.3 says where each one is set):
+#   secret CAPABILITY_PACK_CATALOG_SIGNING_KEY  PEM of the CI catalog key. Its public half is
+#          certified by packages/capability-packs/trust/catalog-delegation.json, which the
+#          offline root signed; that file supplies the key id and rides in every catalog.
+#   var    CAPABILITY_PACK_ROOT_KEYS     the PUBLIC root key JSON (also baked into the app);
+#          the signed catalog must verify against it before anything is published.
+#   var    CAPABILITY_PACK_MIN_APP_VERSION  optional; tag runs default to 0.0.0 (any app).
+#   var    CAPABILITY_PACK_CATALOG_URL   optional; defaults to the GitHub catalog above.
+#   var    CAPABILITY_PACK_CATALOG_KEY_ID  only for the legacy setup where the CI key is a
+#          ROOT key and there is no delegation file. Not recommended.
+#   Optional paid signing, unchanged: MAC_CERT_P12, MAC_CERT_PASSWORD, CSC_NAME, APPLE_ID,
+#   APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD.
+#
+# build-windows-x64 is WIRED BUT UNPROVEN: scripts/build-capability-pack.ps1 has never run on
+# a real Windows runner, and no pack has a win32 SBOM yet, so the job is
+# `continue-on-error: true` and a release record covers whichever platforms built.
 name: Capability Pack — Release
 
 on:
@@ -42,10 +53,15 @@ on:
       min_app_version:
         description: 'Minimum FramePilot app version the release record requires (semver)'
         required: true
+        default: '0.0.0'
       catalog_expires_in_days:
-        description: 'Catalog lifetime in days'
+        description: 'Catalog lifetime in days (capability-pack-catalog-refresh.yml re-signs it weekly)'
         required: false
         default: '30'
+      publish:
+        description: 'Publish the packs and the catalog on GitHub Releases (off = build and sign only)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -66,6 +82,7 @@ jobs:
     outputs:
       packs: ${{ steps.plan.outputs.packs }}
       min_app_version: ${{ steps.plan.outputs.min_app_version }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,6 +92,7 @@ jobs:
         env:
           INPUT_PACKS: ${{ inputs.packs }}
           INPUT_MIN_APP_VERSION: ${{ inputs.min_app_version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
           VAR_MIN_APP_VERSION: ${{ vars.CAPABILITY_PACK_MIN_APP_VERSION }}
         run: |
           set -euo pipefail
@@ -88,9 +106,12 @@ jobs:
               echo "::error::tag version $tag_version != $manifest manifest version $manifest_version"
               exit 1
             fi
-            min_app="${VAR_MIN_APP_VERSION:-}"
+            # 0.0.0 = any app version; the worker protocol version is checked separately.
+            min_app="${VAR_MIN_APP_VERSION:-0.0.0}"
+            publish=true
           else
             packs="$INPUT_PACKS"; min_app="$INPUT_MIN_APP_VERSION"
+            publish="$INPUT_PUBLISH"
           fi
           if ! [[ "$min_app" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::minimum app version '$min_app' is not semver (dispatch input or CAPABILITY_PACK_MIN_APP_VERSION)"
@@ -104,11 +125,12 @@ jobs:
           json+="]"
           echo "packs=$json" >> "$GITHUB_OUTPUT"
           echo "min_app_version=$min_app" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   build-darwin-arm64:
     name: ${{ matrix.pack }} (darwin-arm64)
     needs: plan
-    runs-on: macos-14 # Apple Silicon
+    runs-on: macos-15 # Apple Silicon
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -122,7 +144,6 @@ jobs:
       CSC_NAME: ${{ secrets.CSC_NAME }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      ARTIFACT_BASE_URL: ${{ vars.CAPABILITY_PACK_ARTIFACT_BASE_URL }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -143,9 +164,20 @@ jobs:
       - name: Build payload, assert standalone, verify pins, relocated health check
         run: bash scripts/build-capability-pack.sh "$PACK" "$OUT" --stage payload
 
-      - name: Signing credentials absent — the artifact stays UNSIGNED
+      - name: No Developer ID — ad-hoc sign every Mach-O (free path, ADR 0206)
         if: env.MAC_CERT_P12 == '' || env.CSC_NAME == ''
-        run: echo "::warning title=Unsigned pack::MAC_CERT_P12/CSC_NAME are not configured; $PACK is not code-signed and the host's executable-trust check will refuse it."
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Apple Silicon will not run code with no signature at all. An ad-hoc signature
+          # proves nothing about who built it; the catalog's pinned entrypoint digest does.
+          echo "::notice title=Ad-hoc signed::$PACK has no Developer ID signature; its entrypoint digest is pinned in the signed catalog instead."
+          payload="$OUT/$PACK/payload"
+          while IFS= read -r -d '' file; do
+            if file -b "$file" | grep -q 'Mach-O'; then
+              codesign --force --sign - "$file"
+            fi
+          done < <(find "$payload" -type f -print0)
       - name: Import the Developer ID certificate
         if: env.MAC_CERT_P12 != '' && env.CSC_NAME != ''
         uses: apple-actions/import-codesign-certs@v7
@@ -180,7 +212,7 @@ jobs:
 
       - name: Notarization credentials absent — skipping notarization
         if: steps.codesign.outputs.signed != 'true' || env.APPLE_ID == '' || env.APPLE_TEAM_ID == ''
-        run: echo "::warning title=Not notarized::$PACK was not notarized (needs a signed payload plus APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID). Gatekeeper will refuse it."
+        run: echo "::notice title=Not notarized::$PACK was not notarized, so its record uses the catalog-pinned digest (ADR 0206)."
       - name: Notarize the archive
         id: notarize
         if: steps.codesign.outputs.signed == 'true' && env.APPLE_ID != '' && env.APPLE_TEAM_ID != ''
@@ -195,29 +227,33 @@ jobs:
           echo "notarized=true" >> "$GITHUB_OUTPUT"
 
       - name: Record the true signing state
+        id: trust
         shell: bash
         env:
           SIGNED: ${{ steps.codesign.outputs.signed == 'true' }}
           NOTARIZED: ${{ steps.notarize.outputs.notarized == 'true' }}
         run: |
-          printf '{"pack":"%s","platform":"darwin-arm64","codesigned":%s,"notarized":%s}\n' \
-            "$PACK" "$SIGNED" "$NOTARIZED" > "$OUT/$PACK/signing-status.json"
+          # Developer ID trust only when the whole Gatekeeper bar is met; anything less ships
+          # under the catalog-pinned digest rather than as a record the host would refuse.
+          trust=catalog-digest
+          [[ "$SIGNED" == true && "$NOTARIZED" == true ]] && trust=os-signature
+          printf '{"pack":"%s","platform":"darwin-arm64","codesigned":%s,"notarized":%s,"trust":"%s"}\n' \
+            "$PACK" "$SIGNED" "$NOTARIZED" "$trust" > "$OUT/$PACK/signing-status.json"
           cat "$OUT/$PACK/signing-status.json"
+          echo "mode=$trust" >> "$GITHUB_OUTPUT"
 
       - name: prepare-artifact
         shell: bash
+        env:
+          TRUST_MODE: ${{ steps.trust.outputs.mode }}
         run: |
           set -euo pipefail
-          base="${ARTIFACT_BASE_URL:-}"
-          if [[ -z "$base" ]]; then
-            base="https://capability-packs.invalid/unpublished"
-            echo "::warning title=No artifact base URL::CAPABILITY_PACK_ARTIFACT_BASE_URL is unset; the record uses $base and cannot be published."
-          fi
-          # The schema requires a ten-character Team ID. Without a real one the record is
-          # unmistakably unsigned, and the catalog job refuses to sign it (signing-status).
-          team="${APPLE_TEAM_ID:-UNSIGNED00}"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' "workers/$PACK/pack/manifest.toml" | head -1)"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/pack-$PACK-v$version"
+          trust_args=(--trust "$TRUST_MODE")
+          [[ "$TRUST_MODE" == os-signature ]] && trust_args+=(--team-id "$APPLE_TEAM_ID")
           python3 scripts/capability_pack_release.py artifact-input --pack "$PACK" \
-            --build-dir "$OUT/$PACK" --base-url "$base" --team-id "$team" \
+            --build-dir "$OUT/$PACK" --base-url "$base" --layout flat "${trust_args[@]}" \
             --out "$OUT/$PACK/artifact-input.json"
           node "$PACK_CLI" prepare-artifact "$OUT/$PACK/artifact-input.json" "$OUT/$PACK/artifact.json"
           shasum -a 256 "$OUT/$PACK"/*.zip > "$OUT/$PACK/archive.sha256"
@@ -265,7 +301,6 @@ jobs:
       # Projected to job env because a step's `if:` cannot read `secrets` directly.
       WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
       WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-      ARTIFACT_BASE_URL: ${{ vars.CAPABILITY_PACK_ARTIFACT_BASE_URL }}
     # WRITTEN, NOT PROVEN (see scripts/build-capability-pack.ps1's header): this job has
     # never run on a real windows-latest runner. `continue-on-error` keeps a build failure
     # here from blocking darwin releases while that first real run is still owed; the
@@ -276,7 +311,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - uses: pnpm/action-setup@v6
@@ -295,9 +330,9 @@ jobs:
         shell: pwsh
         run: ./scripts/build-capability-pack.ps1 $env:PACK $env:OUT -Stage payload
 
-      - name: Signing credentials absent — the artifact stays UNSIGNED
+      - name: No Authenticode certificate — the catalog pins the entrypoint digest (ADR 0206)
         if: env.WIN_CSC_LINK == '' || env.WIN_CSC_KEY_PASSWORD == ''
-        run: echo "::warning title=Unsigned pack::WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD are not configured; $env:PACK is not Authenticode-signed and the host's executable-trust check will refuse it."
+        run: echo "::notice title=Not Authenticode-signed::$env:PACK is not Authenticode-signed; its entrypoint digest is pinned in the signed catalog instead."
         shell: pwsh
       - name: Code-sign the entrypoint and interpreter with signtool
         id: codesign
@@ -325,7 +360,10 @@ jobs:
           # pack's artifact record carries (release-cli's schema, same role the ten-character
           # Team ID plays for macOS) — read it back from the cert we just signed with, never
           # typed by hand.
-          $thumbprint = (Get-PfxCertificate -FilePath $pfxPath -Password (ConvertTo-SecureString -String $env:WIN_CSC_KEY_PASSWORD -AsPlainText -Force)).Thumbprint
+          # `.Thumbprint` is SHA-1 (40 hex); the record and the host compare the SHA-256 of
+          # the certificate's DER bytes, so hash RawData instead.
+          $cert = Get-PfxCertificate -FilePath $pfxPath -Password (ConvertTo-SecureString -String $env:WIN_CSC_KEY_PASSWORD -AsPlainText -Force)
+          $thumbprint = ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData($cert.RawData))).Replace('-', '').ToLowerInvariant()
           Remove-Item -Force $pfxPath
           echo "signed=true" >> $env:GITHUB_OUTPUT
           echo "WIN_CERT_THUMBPRINT=$thumbprint" >> $env:GITHUB_ENV
@@ -335,6 +373,7 @@ jobs:
         run: ./scripts/build-capability-pack.ps1 $env:PACK $env:OUT -Stage finalize
 
       - name: Record the true signing state
+        id: trust
         # Windows has no separate notarization step: Authenticode signing (optionally
         # timestamped, as above) is the whole trust story, unlike Gatekeeper's two-step
         # codesign + notarize. `notarized` stays null so a reader never mistakes an absent
@@ -343,25 +382,26 @@ jobs:
         env:
           SIGNED: ${{ steps.codesign.outputs.signed == 'true' }}
         run: |
-          $status = @{ pack = $env:PACK; platform = 'win32-x64'; codesigned = [bool]::Parse($env:SIGNED); notarized = $null }
+          $signed = [bool]::Parse($env:SIGNED)
+          $trust = if ($signed) { 'os-signature' } else { 'catalog-digest' }
+          $status = @{ pack = $env:PACK; platform = 'win32-x64'; codesigned = $signed; notarized = $null; trust = $trust }
           $status | ConvertTo-Json -Compress | Set-Content -Path (Join-Path $env:OUT "$env:PACK/signing-status.json")
           Get-Content (Join-Path $env:OUT "$env:PACK/signing-status.json")
+          echo "mode=$trust" >> $env:GITHUB_OUTPUT
 
       - name: prepare-artifact
         shell: bash
+        env:
+          TRUST_MODE: ${{ steps.trust.outputs.mode }}
         run: |
           set -euo pipefail
-          base="${ARTIFACT_BASE_URL:-}"
-          if [[ -z "$base" ]]; then
-            base="https://capability-packs.invalid/unpublished"
-            echo "::warning title=No artifact base URL::CAPABILITY_PACK_ARTIFACT_BASE_URL is unset; the record uses $base and cannot be published."
-          fi
-          # Authenticode identity is the signer certificate's SHA-256 thumbprint, not a
-          # Team ID; UNSIGNED00 means exactly what it does for the macOS record: this
-          # platform's artifact is unmistakably unsigned.
-          thumb="${WIN_CERT_THUMBPRINT:-UNSIGNED00}"
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' "workers/$PACK/pack/manifest.toml" | head -1)"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/pack-$PACK-v$version"
+          # Authenticode identity is the signer certificate's SHA-256, read back above.
+          trust_args=(--trust "$TRUST_MODE")
+          [[ "$TRUST_MODE" == os-signature ]] && trust_args+=(--team-id "$WIN_CERT_THUMBPRINT")
           python3 scripts/capability_pack_release.py artifact-input --pack "$PACK" \
-            --build-dir "$OUT/$PACK" --base-url "$base" --team-id "$thumb" \
+            --build-dir "$OUT/$PACK" --base-url "$base" --layout flat "${trust_args[@]}" \
             --out "$OUT/$PACK/artifact-input.json"
           node "$PACK_CLI" prepare-artifact "$OUT/$PACK/artifact-input.json" "$OUT/$PACK/artifact.json"
           # Git Bash on windows-latest ships coreutils' sha256sum, not the shasum(1) Perl
@@ -395,7 +435,9 @@ jobs:
   release-record:
     name: ${{ matrix.pack }} — release record (cross-platform)
     needs: [plan, build-darwin-arm64, build-windows-x64]
-    if: always() && needs.build-darwin-arm64.result == 'success'
+    # One pack's failed build (say, one too large for a GitHub asset) must not hold back
+    # the others: each pack below goes ahead only when its own darwin record exists.
+    if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -419,7 +461,9 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --filter '@framepilot/capability-packs...' run build
       - name: Download the darwin-arm64 platform record (required)
+        id: download-darwin
         uses: actions/download-artifact@v7
+        continue-on-error: true
         with:
           name: capability-pack-platform-${{ matrix.pack }}-darwin-arm64
           path: platforms/darwin-arm64
@@ -430,7 +474,11 @@ jobs:
         with:
           name: capability-pack-platform-${{ matrix.pack }}-win32-x64
           path: platforms/win32-x64
+      - name: No darwin-arm64 build for this pack — no record
+        if: steps.download-darwin.outcome != 'success'
+        run: echo "::warning title=No release record::${{ matrix.pack }} has no darwin-arm64 build this run, so it is left out of the catalog."
       - name: release-core + prepare-release, over whichever platforms actually built
+        if: steps.download-darwin.outcome == 'success'
         env:
           MIN_APP_VERSION: ${{ needs.plan.outputs.min_app_version }}
         run: |
@@ -458,6 +506,7 @@ jobs:
           ' "dist/capability-packs/${{ matrix.pack }}" "${statuses[@]}"
           cat "dist/capability-packs/${{ matrix.pack }}/signing-status.json"
       - name: Upload the record for the catalog job
+        if: steps.download-darwin.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: capability-pack-record-${{ matrix.pack }}
@@ -467,29 +516,23 @@ jobs:
           if-no-files-found: error
 
   catalog:
-    name: Catalog, signature, publication plan and CDN publish
+    name: Merge, sign and verify the catalog
     needs: [plan, release-record]
+    if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
+    concurrency:
+      group: capability-pack-catalog
+      cancel-in-progress: false
+    outputs:
+      publishable: ${{ steps.verify.outputs.publishable }}
     env:
       CATALOG_SIGNING_KEY: ${{ secrets.CAPABILITY_PACK_CATALOG_SIGNING_KEY }}
-      CATALOG_KEY_ID: ${{ vars.CAPABILITY_PACK_CATALOG_KEY_ID }}
-      # Where the CURRENT live catalog can be read from (a plain public GET, same URL the
-      # desktop app's FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL points at). Empty/unset reads
-      # as "nothing has ever been published" — the merge below treats that as an empty
-      # catalog rather than failing.
+      # Legacy only: a CI key that is itself a ROOT (no delegation file committed).
+      LEGACY_CATALOG_KEY_ID: ${{ vars.CAPABILITY_PACK_CATALOG_KEY_ID }}
+      ROOT_KEYS: ${{ vars.CAPABILITY_PACK_ROOT_KEYS }}
+      # The live catalog the app reads. Unset = the GitHub home this workflow publishes to.
       CATALOG_URL: ${{ vars.CAPABILITY_PACK_CATALOG_URL }}
-      # The stable object key the catalog URL resolves to — what "moving latest" means:
-      # overwriting this one object with the merged, newly-signed catalog. Distinct from
-      # the immutable, digest-addressed `catalogs/<digest>.json` objects publication-plan
-      # also produces, which are never overwritten once written.
-      CATALOG_LATEST_KEY: ${{ vars.CAPABILITY_PACK_CATALOG_LATEST_KEY }}
-      # CDN write credentials (S3-compatible: AWS S3, Cloudflare R2, Backblaze B2, MinIO, …
-      # all speak this API). Projected to job env so `if:` conditions can read them.
-      CDN_ACCESS_KEY_ID: ${{ secrets.CAPABILITY_PACK_CDN_ACCESS_KEY_ID }}
-      CDN_SECRET_ACCESS_KEY: ${{ secrets.CAPABILITY_PACK_CDN_SECRET_ACCESS_KEY }}
-      CDN_BUCKET: ${{ vars.CAPABILITY_PACK_CDN_BUCKET }}
-      CDN_ENDPOINT: ${{ vars.CAPABILITY_PACK_CDN_ENDPOINT }}
-      CDN_REGION: ${{ vars.CAPABILITY_PACK_CDN_REGION }}
+      DELEGATION_FILE: packages/capability-packs/trust/catalog-delegation.json
     steps:
       - uses: actions/checkout@v7
         with:
@@ -509,98 +552,81 @@ jobs:
         with:
           pattern: capability-pack-record-*
           path: records
-      - name: Assemble the unsigned catalog
+      - name: Assemble this run's releases
         shell: bash
         env:
           EXPIRES_IN_DAYS: ${{ inputs.catalog_expires_in_days || '30' }}
         run: |
           set -euo pipefail
           args=()
+          shopt -s nullglob
           for release in records/*/release.json; do args+=(--release "$release"); done
+          if (( ${#args[@]} == 0 )); then
+            echo "::error title=Nothing to catalog::No pack produced a release record this run."
+            exit 1
+          fi
           python3 scripts/capability_pack_release.py catalog "${args[@]}" \
             --generated-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --expires-in-days "$EXPIRES_IN_DAYS" --out catalog.json
-          # Every release in one catalog: a subset run does not carry the releases already
-          # live, so merging with the published catalog is a maintainer step.
-          echo "::notice title=Partial catalog::catalog.json contains only this run's releases."
-      - name: Decide whether the catalog may be signed
-        id: gate
+      - name: Check every platform met its trust bar
         shell: bash
         run: |
           set -euo pipefail
-          reasons=()
-          [[ -n "$CATALOG_SIGNING_KEY" ]] || reasons+=("CAPABILITY_PACK_CATALOG_SIGNING_KEY is not configured")
-          [[ -n "$CATALOG_KEY_ID" ]] || reasons+=("CAPABILITY_PACK_CATALOG_KEY_ID is not configured")
-          # Each record's signing-status.json is now an ARRAY, one entry per platform that
-          # pack actually built (release-record job). A pack is releasable only when EVERY
-          # one of its built platforms passed its own trust bar: darwin needs codesign AND
-          # notarization; win32 has no separate notarization step, so codesign alone is its
-          # bar (see the "Record the true signing state" step in build-windows-x64).
+          # Each built platform records the trust it ships under. catalog-digest needs no
+          # OS signature (ADR 0206); os-signature on darwin needs codesign AND notarization.
           for status in records/*/signing-status.json; do
-            if ! python3 -c '
+            python3 -c '
           import json, sys
-          entries = json.load(open(sys.argv[1]))
-          for entry in entries:
-              signed = entry.get("codesigned")
-              if entry["platform"] == "darwin-arm64":
-                  ok = signed and entry.get("notarized")
-              else:
-                  ok = signed
+          for entry in json.load(open(sys.argv[1])):
+              trust = entry.get("trust")
+              if trust == "catalog-digest":
+                  continue
+              ok = entry.get("codesigned") and (entry["platform"] != "darwin-arm64" or entry.get("notarized"))
               if not ok:
-                  sys.exit(1)
-          ' "$status"; then
-              reasons+=("$(dirname "$status" | xargs basename) has an unsigned platform artifact")
-            fi
+                  sys.exit("%s %s claims OS signing it does not have" % (entry["pack"], entry["platform"]))
+          ' "$status"
           done
-          if (( ${#reasons[@]} > 0 )); then
-            for reason in "${reasons[@]}"; do echo "::warning title=Catalog not signed::$reason"; done
-            echo "sign=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "sign=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: sign-catalog and publication-plan (this run's releases only)
-        if: steps.gate.outputs.sign == 'true'
+      - name: Decide which key signs
+        id: key
         shell: bash
         run: |
           set -euo pipefail
-          umask 077
-          key="$RUNNER_TEMP/catalog-signing-key.pem"
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$CATALOG_SIGNING_KEY" > "$key"
-          node "$PACK_CLI" sign-catalog catalog.json "$key" "$CATALOG_KEY_ID" signed-catalog.json
-          node "$PACK_CLI" publication-plan signed-catalog.json publication-plan.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: capability-pack-catalog
-          path: |
-            catalog.json
-            signed-catalog.json
-            publication-plan.json
-          if-no-files-found: warn
-
-      # Everything from here on PUBLISHES (uploads to the CDN, moves `latest`). Each half
-      # is gated on its own secret and skips with a visible log line, never a failure,
-      # when that secret is absent — the same contract every credentialed step in this
-      # workflow already follows.
-      - name: Fetch the currently-published catalog (best effort)
-        if: steps.gate.outputs.sign == 'true'
+          if [[ -z "$CATALOG_SIGNING_KEY" ]]; then
+            echo "::warning title=Catalog not signed::CAPABILITY_PACK_CATALOG_SIGNING_KEY is not set; packs were built but nothing can be published (docs/runbooks/shipping-setup.md §1.3)."
+            echo "sign=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [[ -f "$DELEGATION_FILE" ]]; then
+            key_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).key.keyId)' "$DELEGATION_FILE")"
+            echo "delegation=$DELEGATION_FILE" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$LEGACY_CATALOG_KEY_ID" ]]; then
+            key_id="$LEGACY_CATALOG_KEY_ID"
+            echo "::warning title=Root key in CI::No delegation file is committed, so the CI key signs as a root. Prefer a delegated key (docs/runbooks/distribution.md §3)."
+          else
+            echo "::error title=No key id::Commit $DELEGATION_FILE (framepilot-pack delegate) so CI knows which key it holds."
+            exit 1
+          fi
+          echo "key_id=$key_id" >> "$GITHUB_OUTPUT"
+          echo "sign=true" >> "$GITHUB_OUTPUT"
+      - name: Fetch the live catalog (absent on the first release)
+        if: steps.key.outputs.sign == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$CATALOG_URL" ]]; then
-            echo "::warning title=No live catalog URL::CAPABILITY_PACK_CATALOG_URL is unset; merging as if nothing has been published yet."
-            exit 0
-          fi
-          if curl -fsSL --retry 2 -o current-live-catalog.json "$CATALOG_URL"; then
-            echo "fetched the current live catalog from $CATALOG_URL"
+          url="${CATALOG_URL:-https://github.com/$GITHUB_REPOSITORY/releases/download/capability-packs-catalog/catalog.json}"
+          if curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o current-live-catalog.json "$url"; then
+            echo "Merging into the live catalog from $url"
           else
-            echo "::warning title=No live catalog yet::Nothing readable at $CATALOG_URL yet (first release?); merging as if nothing has been published."
+            rm -f current-live-catalog.json
+            echo "::notice title=No live catalog yet::Nothing at $url yet; this run's releases start the catalog."
           fi
-      - name: Merge this run's releases into the live catalog
-        if: steps.gate.outputs.sign == 'true'
+      - name: Merge, sign, and verify as a fresh install would
+        id: verify
+        if: steps.key.outputs.sign == 'true'
         shell: bash
         env:
           EXPIRES_IN_DAYS: ${{ inputs.catalog_expires_in_days || '30' }}
+          KEY_ID: ${{ steps.key.outputs.key_id }}
+          DELEGATION: ${{ steps.key.outputs.delegation }}
         run: |
           set -euo pipefail
           current_arg=()
@@ -613,80 +639,114 @@ jobs:
           key="$RUNNER_TEMP/catalog-signing-key.pem"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$CATALOG_SIGNING_KEY" > "$key"
-          node "$PACK_CLI" sign-catalog merged-catalog.json "$key" "$CATALOG_KEY_ID" merged-signed-catalog.json
+          delegation_arg=()
+          [[ -n "$DELEGATION" ]] && delegation_arg=("$DELEGATION")
+          node "$PACK_CLI" sign-catalog merged-catalog.json "$key" "$KEY_ID" \
+            merged-signed-catalog.json "${delegation_arg[@]}"
+          rm -f "$key"
           node "$PACK_CLI" publication-plan merged-signed-catalog.json merged-publication-plan.json
+          if [[ -z "$ROOT_KEYS" ]]; then
+            echo "::warning title=Not publishable::CAPABILITY_PACK_ROOT_KEYS is not set, so the signed catalog cannot be checked against what the app trusts. Nothing is published."
+            echo "publishable=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          printf '%s' "$ROOT_KEYS" > root-keys.json
+          # The same check the app makes on first launch: a catalog that fails here would be
+          # refused by every install, so it is never published.
+          node "$PACK_CLI" verify-catalog merged-signed-catalog.json root-keys.json
+          echo "publishable=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: capability-pack-catalog-merged
           path: |
+            catalog.json
             merged-catalog.json
             merged-signed-catalog.json
             merged-publication-plan.json
           if-no-files-found: warn
 
-      - name: CDN credentials absent — nothing is uploaded
-        if: steps.gate.outputs.sign == 'true' && (env.CDN_ACCESS_KEY_ID == '' || env.CDN_SECRET_ACCESS_KEY == '' || env.CDN_BUCKET == '')
-        run: echo "::warning title=Not published::CAPABILITY_PACK_CDN_ACCESS_KEY_ID/CAPABILITY_PACK_CDN_SECRET_ACCESS_KEY/CAPABILITY_PACK_CDN_BUCKET are not fully configured; the signed artifacts and catalog were built but not uploaded."
-      - name: Download every darwin-arm64 built artifact archive
-        if: steps.gate.outputs.sign == 'true' && env.CDN_ACCESS_KEY_ID != '' && env.CDN_SECRET_ACCESS_KEY != '' && env.CDN_BUCKET != ''
+  publish:
+    name: Publish on GitHub Releases
+    needs: [plan, catalog]
+    if: always() && needs.catalog.outputs.publishable == 'true' && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # The only job that can write, and it runs no project code: no checkout, no install.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: capability-pack-catalog-merged
+          path: catalog
+      - name: Download every darwin-arm64 archive
         uses: actions/download-artifact@v7
         with:
-          # Exact patterns, not a loose wildcard: `capability-pack-platform-*` and
-          # `capability-pack-record-*` (the slim per-platform/per-pack inputs to
-          # release-record) must NOT be swept in here — they carry no archive.sha256, so
-          # they would be harmless if matched, but an exact pattern says so instead of
-          # relying on that.
           pattern: capability-pack-*-darwin-arm64
           path: built
-      - name: Download every win32-x64 built artifact archive
-        if: steps.gate.outputs.sign == 'true' && env.CDN_ACCESS_KEY_ID != '' && env.CDN_SECRET_ACCESS_KEY != '' && env.CDN_BUCKET != ''
+      - name: Download every win32-x64 archive
         uses: actions/download-artifact@v7
-        continue-on-error: true # absent whenever build-windows-x64 did not produce one
+        continue-on-error: true # absent whenever build-windows-x64 produced none
         with:
           pattern: capability-pack-*-win32-x64
           path: built
-      - name: Configure CDN (S3-compatible) credentials
-        if: steps.gate.outputs.sign == 'true' && env.CDN_ACCESS_KEY_ID != '' && env.CDN_SECRET_ACCESS_KEY != '' && env.CDN_BUCKET != ''
-        uses: aws-actions/configure-aws-credentials@v5
-        with:
-          aws-access-key-id: ${{ env.CDN_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ env.CDN_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.CDN_REGION || 'auto' }}
-      - name: Upload artifacts, the digest-addressed catalog, and move `latest`
-        if: steps.gate.outputs.sign == 'true' && env.CDN_ACCESS_KEY_ID != '' && env.CDN_SECRET_ACCESS_KEY != '' && env.CDN_BUCKET != ''
+      - name: Upload pack archives to their pack releases
         shell: bash
         run: |
           set -euo pipefail
-          endpoint_args=()
-          [[ -n "$CDN_ENDPOINT" ]] && endpoint_args=(--endpoint-url "$CDN_ENDPOINT")
-          # Every archive this run built, keyed by its own sha256 — the same digest
-          # publication-plan requires inside each artifact's URL, so matching by digest
-          # (not by filename or path) is what makes "which local file goes at which
-          # object key" unambiguous even across two platforms of the same pack.
+          prefix="https://github.com/$GH_REPO/releases/download/"
+          # Local archives keyed by their own sha256 — the digest every catalog URL carries.
           declare -A by_digest
           while IFS= read -r -d '' sha_file; do
             read -r digest name < "$sha_file"
-            [[ -n "$digest" ]] || continue
-            by_digest["$digest"]="$(dirname "$sha_file")/$(basename "$name")"
+            [[ -n "$digest" ]] && by_digest["$digest"]="$(dirname "$sha_file")/$(basename "$name")"
           done < <(find built -name 'archive.sha256' -print0)
+          mkdir -p staging
           python3 -c '
           import json, sys
-          plan = json.load(open("merged-publication-plan.json"))
-          for artifact in plan["immutableArtifacts"]:
-              print(artifact["sha256"], artifact["objectKey"])
-          ' | while read -r digest object_key; do
+          for release in json.load(open(sys.argv[1]))["catalog"]["releases"]:
+              for artifact in release["artifacts"]:
+                  print(artifact["sha256"], artifact["url"], release["id"], release["version"])
+          ' catalog/merged-signed-catalog.json | while read -r digest url pack_id version; do
+            if [[ "$url" != "$prefix"* ]]; then
+              echo "::error::$url is not hosted on this repository's releases"; exit 1
+            fi
+            rest="${url#"$prefix"}"; tag="${rest%%/*}"; asset="${rest#*/}"
             local_path="${by_digest[$digest]:-}"
             if [[ -z "$local_path" ]]; then
-              echo "::warning title=Artifact not found locally::no downloaded archive matches digest $digest for $object_key; a prior run's release may be missing from this run's download."
+              # Published by an earlier run: it must still be there, or the catalog would
+              # point at a missing file.
+              if ! gh release view "$tag" --json assets -q '.assets[].name' | grep -qxF "$asset"; then
+                echo "::error::$tag has no $asset, and this run did not build it"; exit 1
+              fi
               continue
             fi
-            aws s3 cp "${endpoint_args[@]}" "$local_path" "s3://$CDN_BUCKET/$object_key" --only-show-errors
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              # A PRERELEASE never becomes "latest", so it cannot take over the app's update feed.
+              gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+                --title "Capability pack $pack_id $version" \
+                --notes "Add-on downloaded by FramePilot from inside the app. Not an app release; the app verifies these files against its signed catalog."
+            fi
+            cp "$local_path" "staging/$asset"
+            # The name carries the digest, so replacing an asset can only write the same bytes.
+            gh release upload "$tag" "staging/$asset" --clobber
+            echo "uploaded $asset to $tag"
           done
-          catalog_object_key="$(python3 -c 'import json; print(json.load(open("merged-publication-plan.json"))["catalogObjectKey"])')"
-          aws s3 cp "${endpoint_args[@]}" merged-signed-catalog.json "s3://$CDN_BUCKET/$catalog_object_key" --only-show-errors
-          if [[ -n "$CATALOG_LATEST_KEY" ]]; then
-            aws s3 cp "${endpoint_args[@]}" merged-signed-catalog.json "s3://$CDN_BUCKET/$CATALOG_LATEST_KEY" --only-show-errors
-            echo "moved latest -> $catalog_object_key (at $CATALOG_LATEST_KEY)"
-          else
-            echo "::warning title=latest not moved::CAPABILITY_PACK_CATALOG_LATEST_KEY is unset; the digest-addressed catalog was uploaded but the live pointer was not moved."
+      - name: Publish the catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=capability-packs-catalog
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+              --title "Capability pack catalog" \
+              --notes "The signed list of add-ons FramePilot can download. Updated by the release and refresh workflows; do not edit by hand."
           fi
+          digest="$(sha256sum catalog/merged-signed-catalog.json | cut -d' ' -f1)"
+          cp catalog/merged-signed-catalog.json "catalog-$digest.json"
+          cp catalog/merged-signed-catalog.json catalog.json
+          # History copy first, so the live pointer only ever names a catalog that is kept.
+          gh release upload "$tag" "catalog-$digest.json" --clobber
+          gh release upload "$tag" catalog.json --clobber
+          echo "::notice title=Catalog published::https://github.com/$GH_REPO/releases/download/$tag/catalog.json"

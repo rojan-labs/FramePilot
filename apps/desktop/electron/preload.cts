@@ -3,6 +3,8 @@ import electron = require('electron');
 import type {
   AiEditResult,
   AiProviderInfo,
+  AiLoginProviderName,
+  AiModelOption,
   AiConfig,
   AiConfigUpdate,
   VisualIndexRequest,
@@ -31,6 +33,12 @@ import type {
   StockQuotaSnapshot,
   ImportAssetRequest,
   ImportAssetResult,
+  MediaLinkRequest,
+  MediaLinkResult,
+  MediaRelinkRequest,
+  MediaRelinkResult,
+  MediaStatusRequest,
+  MediaStatusResult,
   TranscriptionRequest,
   TranscriptionResult,
   ConversationRecord,
@@ -55,10 +63,14 @@ import type {
   ProjectPatchCommitRequest,
   ProjectPatchCommitResult,
   RecentProject,
+  ProjectListRequest,
+  ProjectListResult,
   RevealResult,
   SidecarStatus,
+  TelemetryPreferenceWire,
   CapabilityPackStorageSnapshotWire,
   CapabilityPackProposalResultWire,
+  CapabilityPackCatalogResultWire,
   CapabilityPackInstallStartResultWire,
   CapabilityPackInstallApprovalWire,
   CapabilityPackActionResultWire,
@@ -107,7 +119,7 @@ import type {
 } from '@framepilot/shared-types';
 import type { IpcRendererEvent } from 'electron';
 
-const { contextBridge, ipcRenderer } = electron;
+const { contextBridge, ipcRenderer, webUtils } = electron;
 
 // Sandboxed CJS cannot import the ESM channel registry at runtime. The parity test pins this
 // literal exactly to ipc/contract.ts.
@@ -117,6 +129,8 @@ const Channels = {
   licenseActivate: 'framepilot:license:activate',
   licenseDeactivate: 'framepilot:license:deactivate',
   sidecarStatus: 'framepilot:sidecar:status',
+  telemetryPreference: 'framepilot:telemetry:preference',
+  setTelemetryPreference: 'framepilot:telemetry:set-preference',
   projectOpen: 'framepilot:project:open',
   projectSnapshot: 'framepilot:project:snapshot',
   projectOpenDialog: 'framepilot:project:open-dialog',
@@ -126,6 +140,7 @@ const Channels = {
   projectsDir: 'framepilot:project:dir',
   projectReveal: 'framepilot:project:reveal',
   projectRecent: 'framepilot:project:recent',
+  projectList: 'framepilot:project:list',
   renderExport: 'framepilot:render:export',
   renderExportStart: 'framepilot:render:export-start',
   renderExportCancel: 'framepilot:render:export-cancel',
@@ -134,6 +149,9 @@ const Channels = {
   mediaImport: 'framepilot:media:import',
   mediaImportChunk: 'framepilot:media:import-chunk',
   mediaImportAsset: 'framepilot:media:import-asset',
+  mediaLink: 'framepilot:media:link',
+  mediaStatus: 'framepilot:media:status',
+  mediaRelink: 'framepilot:media:relink',
   referencesAnalyze: 'framepilot:references:analyze',
   previewTextRaster: 'framepilot:preview:text-raster',
   transcribe: 'framepilot:ai:transcribe',
@@ -143,6 +161,10 @@ const Channels = {
   aiProviders: 'framepilot:ai:providers',
   aiConfigGet: 'framepilot:ai:config-get',
   aiConfigSet: 'framepilot:ai:config-set',
+  aiModelCatalog: 'framepilot:ai:model-catalog',
+  chatGptLoginStart: 'framepilot:ai:chatgpt-login-start',
+  chatGptLoginCancel: 'framepilot:ai:chatgpt-login-cancel',
+  chatGptLogout: 'framepilot:ai:chatgpt-logout',
   visualIndex: 'framepilot:visual-index',
   projectChanged: 'framepilot:project:changed',
   conversationsList: 'framepilot:conversations:list',
@@ -164,6 +186,9 @@ const Channels = {
   capabilityPackRelocate: 'framepilot:capability-pack:relocate',
   capabilityPackRelocationProgress: 'framepilot:capability-pack:relocation-progress',
   capabilityPackPropose: 'framepilot:capability-pack:propose',
+  capabilityPackCatalog: 'framepilot:capability-pack:catalog',
+  capabilityPackProposePack: 'framepilot:capability-pack:propose-pack',
+  capabilityPackPlanRemoval: 'framepilot:capability-pack:plan-removal',
   capabilityPackProposeProjectDependency: 'framepilot:capability-pack:propose-project-dependency',
   capabilityPackProjectStatus: 'framepilot:capability-pack:project-status',
   capabilityPackInstall: 'framepilot:capability-pack:install',
@@ -214,6 +239,13 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(Channels.licenseActivate, req) as Promise<LicenseStatus>,
   licenseDeactivate: () => ipcRenderer.invoke(Channels.licenseDeactivate) as Promise<LicenseStatus>,
   sidecarStatus: () => ipcRenderer.invoke(Channels.sidecarStatus) as Promise<SidecarStatus>,
+  telemetryPreference: () =>
+    ipcRenderer.invoke(Channels.telemetryPreference) as Promise<TelemetryPreferenceWire>,
+  setTelemetryPreference: (enabled: boolean) =>
+    ipcRenderer.invoke(
+      Channels.setTelemetryPreference,
+      enabled,
+    ) as Promise<TelemetryPreferenceWire>,
   capabilityPackStorage: () =>
     ipcRenderer.invoke(
       Channels.capabilityPackStorage,
@@ -226,6 +258,13 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(
       Channels.capabilityPackPropose,
       capabilityId,
+    ) as Promise<CapabilityPackProposalResultWire>,
+  capabilityPackCatalog: () =>
+    ipcRenderer.invoke(Channels.capabilityPackCatalog) as Promise<CapabilityPackCatalogResultWire>,
+  capabilityPackProposePack: (packId: string) =>
+    ipcRenderer.invoke(
+      Channels.capabilityPackProposePack,
+      packId,
     ) as Promise<CapabilityPackProposalResultWire>,
   capabilityPackProposeProjectDependency: (projectId: string, packId: string) =>
     ipcRenderer.invoke(
@@ -249,6 +288,11 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(
       Channels.capabilityPackPlanEviction,
       requestedBytes,
+    ) as Promise<CapabilityPackEvictionPlanResultWire>,
+  capabilityPackPlanRemoval: (identityKey: string) =>
+    ipcRenderer.invoke(
+      Channels.capabilityPackPlanRemoval,
+      identityKey,
     ) as Promise<CapabilityPackEvictionPlanResultWire>,
   capabilityPackExecuteEviction: (approval: CapabilityPackEvictionApprovalWire) =>
     ipcRenderer.invoke(
@@ -413,6 +457,8 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
   revealProject: (path: string) =>
     ipcRenderer.invoke(Channels.projectReveal, path) as Promise<RevealResult>,
   recentProjects: () => ipcRenderer.invoke(Channels.projectRecent) as Promise<RecentProject[]>,
+  listProjects: (request: ProjectListRequest) =>
+    ipcRenderer.invoke(Channels.projectList, request) as Promise<ProjectListResult>,
   exportVideo: (req: ExportRequest) =>
     ipcRenderer.invoke(Channels.renderExport, req) as Promise<ExportResult>,
   exportVideoStart: (req: ExportRequest) =>
@@ -433,6 +479,15 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
     ipcRenderer.invoke(Channels.mediaImportChunk, req) as Promise<MediaImportChunkResult>,
   importAsset: (req: ImportAssetRequest) =>
     ipcRenderer.invoke(Channels.mediaImportAsset, req) as Promise<ImportAssetResult>,
+  // The renderer cannot see a picked file's path since Electron 32 (`File.path` is gone);
+  // main re-validates whatever this returns before linking it (ADR 0201).
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
+  linkMedia: (req: MediaLinkRequest) =>
+    ipcRenderer.invoke(Channels.mediaLink, req) as Promise<MediaLinkResult>,
+  mediaStatus: (req: MediaStatusRequest) =>
+    ipcRenderer.invoke(Channels.mediaStatus, req) as Promise<MediaStatusResult>,
+  relinkMedia: (req: MediaRelinkRequest) =>
+    ipcRenderer.invoke(Channels.mediaRelink, req) as Promise<MediaRelinkResult>,
   previewTextRaster: (req: PreviewTextRasterRequest) =>
     ipcRenderer.invoke(Channels.previewTextRaster, req) as Promise<PreviewTextRasterResult>,
   analyzeReference: (req: AnalyzeReferenceRequest) =>
@@ -446,6 +501,11 @@ const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge 
   aiConfigGet: () => ipcRenderer.invoke(Channels.aiConfigGet) as Promise<AiConfig>,
   aiConfigSet: (update: AiConfigUpdate) =>
     ipcRenderer.invoke(Channels.aiConfigSet, update) as Promise<AiConfig>,
+  aiModelCatalog: (provider: AiLoginProviderName) =>
+    ipcRenderer.invoke(Channels.aiModelCatalog, provider) as Promise<readonly AiModelOption[]>,
+  chatGptLoginStart: () => ipcRenderer.invoke(Channels.chatGptLoginStart) as Promise<AiConfig>,
+  chatGptLoginCancel: () => ipcRenderer.invoke(Channels.chatGptLoginCancel) as Promise<void>,
+  chatGptLogout: () => ipcRenderer.invoke(Channels.chatGptLogout) as Promise<AiConfig>,
   visualIndex: (request: VisualIndexRequest) =>
     ipcRenderer.invoke(Channels.visualIndex, request) as Promise<VisualIndexResult | undefined>,
   onProjectChanged: (listener: (event: ProjectChangedEvent) => void) => {

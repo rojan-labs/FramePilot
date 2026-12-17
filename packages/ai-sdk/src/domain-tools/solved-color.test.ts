@@ -6,8 +6,14 @@
  * and everything that makes a result partial is said in words an editor would use.
  */
 import { describe, expect, it } from 'vitest';
-import { parseProject, type Project } from '@framepilot/timeline-schema';
-import { COLOR_GRADE_PARAMETER_CONTRACTS } from '@framepilot/editor-core';
+import { MaskLayerSchema, parseProject, type Project } from '@framepilot/timeline-schema';
+import {
+  COLOR_GRADE_PARAMETER_CONTRACTS,
+  applyOperation,
+  framePlanAt,
+  professionalColorEffectId,
+  type Operation,
+} from '@framepilot/editor-core';
 import type { ColorEvidenceEntry, ColorMeasurement } from '../color-evidence.js';
 import type { LedgerSnapshot, MeasuredFacts, ShotRecord } from '../ledger.js';
 import { operationsForCall } from '../tool-dispatch.js';
@@ -215,7 +221,8 @@ describe('match_color', () => {
       targetClipIds: ['shot_b'],
       referenceClipId: 'shot_a',
     });
-    expect(note).toContain('do not include any grade already on the clip');
+    expect(note).toContain('which see the shot ungraded');
+    expect(note).toContain('any other grade on the clip was allowed for');
   });
 
   it('prefers a fresh render measurement over the ledger when the run has one', () => {
@@ -233,6 +240,51 @@ describe('match_color', () => {
     expect(colorSolveNote('match_color', ctx, args)).not.toContain('imported footage');
   });
 
+  it('adds a second solve onto the grade the shot already carries, when it was measured as rendered', () => {
+    // A render reading includes the grade already on the clip, so the solve is what is
+    // still missing on top of it. Writing the solve alone threw the first correction away.
+    const measurements = [
+      measurement('shot_a', { luma: 0.5, red: 0.5, green: 0.5, blue: 0.5, saturation: 0.3 }),
+      measurement('shot_b', { luma: 0.25, red: 0.25, green: 0.25, blue: 0.25, saturation: 0.3 }),
+    ];
+    const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
+    const fresh = context({ measurements });
+    const alone = ops('match_color', args, fresh)[0] as {
+      effect: { id: string; params: Record<string, number> };
+    };
+    const base = project();
+    const graded: Project = {
+      ...base,
+      timeline: {
+        ...base.timeline,
+        tracks: base.timeline.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === 'shot_b'
+              ? {
+                  ...clip,
+                  effects: [
+                    {
+                      id: alone.effect.id,
+                      type: 'color_grade',
+                      params: { exposure: 0.4, tint: 0.1 },
+                      keyframes: [],
+                    },
+                  ],
+                }
+              : clip,
+          ),
+        })),
+      },
+    };
+    const composed = ops('match_color', args, { ...fresh, project: graded })[0] as {
+      effect: { params: Record<string, number> };
+    };
+    expect(composed.effect.params.exposure).toBeCloseTo((alone.effect.params.exposure ?? 0) + 0.4);
+    // An axis this solve did not move keeps the value it had.
+    expect(composed.effect.params.tint).toBeCloseTo(0.1 + (alone.effect.params.tint ?? 0));
+  });
+
   it('does nothing at all when the target already measures like the reference', () => {
     const ctx = context({ ledger: ledger({ a: measured(0.5), b: measured(0.5) }) });
     const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
@@ -240,6 +292,175 @@ describe('match_color', () => {
     expect(colorSolveNote('match_color', ctx, args)).toContain(
       'already measures the same as the reference',
     );
+  });
+});
+
+// --- a solve beside the clip's other grades ---------------------------------
+
+/** The fixture with `effects` on `shot_b`. */
+function withGradesOnB(
+  effects: readonly { id: string; params: Record<string, number> }[],
+): Project {
+  const base = project();
+  return {
+    ...base,
+    timeline: {
+      ...base.timeline,
+      tracks: base.timeline.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) =>
+          clip.id === 'shot_b'
+            ? {
+                ...clip,
+                effects: effects.map((effect) => ({
+                  id: effect.id,
+                  type: 'color_grade' as const,
+                  params: effect.params,
+                  keyframes: [],
+                })),
+              }
+            : clip,
+        ),
+      })),
+    },
+  };
+}
+
+interface GradeOp {
+  type: string;
+  clipId: string;
+  effect: { id: string; params: Record<string, number> };
+}
+
+describe('match_color beside a grade the clip already carries', () => {
+  // shot_b is brighter than the reference, so the ledger solve pulls exposure down — the
+  // shape of the Nike spot whose agent grade (−0.5…−0.7) plus a −2.0 solve exported black.
+  const ledgerCtx = (project?: Project): ToolContext => {
+    const ctx = context({ ledger: ledger({ a: measured(0.1), b: measured(0.4) }) });
+    return project === undefined ? ctx : { ...ctx, project };
+  };
+  const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
+  const solveAlone = (): Record<string, number> =>
+    (ops('match_color', args, ledgerCtx())[0] as GradeOp).effect.params;
+  const agentGrade = { exposure: -0.7, contrast: 0.2, highlights: -0.3, tint: 0.15 };
+
+  it('writes the whole-grade solve less what the other grade already draws', () => {
+    const alone = solveAlone();
+    expect(alone.exposure).toBeLessThan(-1);
+    const graded = withGradesOnB([{ id: 'grade_shot_b', params: agentGrade }]);
+    const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];
+    expect(op.effect.id).toBe(professionalColorEffectId('shot_b'));
+    // e.g. a −2.0 solve beside a −0.7 grade writes −1.3: the two together draw −2.0.
+    for (const [axis, value] of Object.entries(alone)) {
+      const other = (agentGrade as Record<string, number>)[axis] ?? 0;
+      expect(op.effect.params[axis]).toBeCloseTo(value - other, 6);
+    }
+    // An axis the solve did not move is left to the other grade, not cancelled.
+    expect(Object.keys(op.effect.params).sort()).toEqual(Object.keys(alone).sort());
+  });
+
+  it("sums every other grade — the Inspector's and the agent's — but not its own primary", () => {
+    const alone = solveAlone();
+    const graded = withGradesOnB([
+      { id: 'shot_b__grade', params: { exposure: -0.2 } },
+      { id: professionalColorEffectId('shot_b'), params: { exposure: 3, saturation: 1 } },
+      { id: 'grade_shot_b', params: { exposure: -0.5 } },
+    ]);
+    const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];
+    // The old primary is replaced, never subtracted.
+    expect(op.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 0.7, 6);
+  });
+
+  it('leaves a mask-limited grade out of the sum: it moves only part of the picture', () => {
+    const alone = solveAlone();
+    const graded = withGradesOnB([
+      { id: 'grade_shot_b', params: { exposure: -0.5 } },
+      { id: 'shot_b__grade_2', params: { exposure: -0.6 } },
+    ]);
+    const maskOn = (enabled: boolean): Project => ({
+      ...graded,
+      timeline: {
+        ...graded.timeline,
+        tracks: graded.timeline.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === 'shot_b'
+              ? {
+                  ...clip,
+                  masks: [
+                    MaskLayerSchema.parse({
+                      id: 'mask_1',
+                      kind: 'gradient',
+                      shape: 'linear',
+                      startX: 960,
+                      startY: 540,
+                      endX: 960,
+                      endY: 1080,
+                      enabled,
+                      target: { kind: 'effect', effectId: 'shot_b__grade_2' },
+                    }),
+                  ],
+                }
+              : clip,
+          ),
+        })),
+      },
+    });
+    const [limited] = ops('match_color', args, ledgerCtx(maskOn(true))) as [GradeOp];
+    // Only the whole-frame grade is allowed for; the masked darken stays a local move on top.
+    expect(limited.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 0.5, 6);
+    // A disabled mask limits nothing: that grade draws on the whole frame and is summed.
+    const [whole] = ops('match_color', args, ledgerCtx(maskOn(false))) as [GradeOp];
+    expect(whole.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 1.1, 6);
+  });
+
+  it('holds the written primary inside the renderer range', () => {
+    const graded = withGradesOnB([{ id: 'grade_shot_b', params: { exposure: 4.5 } }]);
+    const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];
+    expect(op.effect.params.exposure).toBe(COLOR_GRADE_PARAMETER_CONTRACTS.exposure.min);
+  });
+
+  it('writes the solve unchanged on a clip with no other grade', () => {
+    const graded = withGradesOnB([
+      { id: professionalColorEffectId('shot_b'), params: { exposure: 1.2 } },
+    ]);
+    const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];
+    expect(op.effect.params).toEqual(solveAlone());
+  });
+
+  it('draws grades that sum to the solve, in the frame plan the export follows', () => {
+    const alone = solveAlone();
+    const graded = withGradesOnB([{ id: 'grade_shot_b', params: agentGrade }]);
+    const [op] = ops('match_color', args, ledgerCtx(graded)) as [Operation];
+    const timeline = applyOperation(graded.timeline, op);
+    const plan = framePlanAt(timeline, graded.assets, 7, { width: 1920, height: 1080 });
+    const layer = plan.layers.find((candidate) => candidate.clipId === 'shot_b');
+    const drawn: Record<string, number> = {};
+    for (const effect of layer?.effects ?? []) {
+      if (effect.type !== 'color_grade') continue;
+      for (const [axis, value] of Object.entries(effect.params)) {
+        if (typeof value === 'number') drawn[axis] = (drawn[axis] ?? 0) + value;
+      }
+    }
+    expect(layer?.effects.filter((effect) => effect.type === 'color_grade')).toHaveLength(2);
+    for (const [axis, value] of Object.entries(alone)) {
+      expect(drawn[axis]).toBeCloseTo(value, 6);
+    }
+  });
+
+  it('adds a rendered solve to its own primary only — the render already includes the rest', () => {
+    const measurements = [
+      measurement('shot_a', { luma: 0.5, red: 0.5, green: 0.5, blue: 0.5, saturation: 0.3 }),
+      measurement('shot_b', { luma: 0.25, red: 0.25, green: 0.25, blue: 0.25, saturation: 0.3 }),
+    ];
+    const fresh = context({ measurements });
+    const alone = (ops('match_color', args, fresh)[0] as GradeOp).effect.params;
+    const graded = withGradesOnB([
+      { id: 'grade_shot_b', params: { exposure: -0.7 } },
+      { id: professionalColorEffectId('shot_b'), params: { exposure: 0.4 } },
+    ]);
+    const [op] = ops('match_color', args, { ...fresh, project: graded }) as [GradeOp];
+    expect(op.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 0.4, 6);
   });
 });
 

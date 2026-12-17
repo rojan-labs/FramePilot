@@ -2,9 +2,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { applyProjectPatch } from '@framepilot/editor-core';
 import {
   CreateMaskMeasurementSchema,
   MaskTargetsResultSchema,
+  ReframeToSubjectMeasurementSchema,
   TrackMaskMeasurementSchema,
   maskingOpsFromMeasurement,
   parseCandidateId,
@@ -29,6 +31,8 @@ afterEach(async () => {
 async function openProject(
   seconds = 2,
   masks: unknown[] = [],
+  /** A photo clip instead of the video shot, showing `sourceStart` onwards (a split's half). */
+  photo?: { readonly sourceStart: number },
 ): Promise<{ project: Project; projectPath: string }> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'fp-masking-exec-'));
   dirs.push(dir);
@@ -39,13 +43,20 @@ async function openProject(
     fps: FPS,
     resolution: { width: 1920, height: 1080 },
     assets: [
-      {
-        id: 'asset',
-        path: path.join(dir, 'shot.mp4'),
-        kind: 'video',
-        durationSeconds: 60,
-        media: { width: 1920, height: 1080, fps: FPS },
-      },
+      photo === undefined
+        ? {
+            id: 'asset',
+            path: path.join(dir, 'shot.mp4'),
+            kind: 'video',
+            durationSeconds: 60,
+            media: { width: 1920, height: 1080, fps: FPS },
+          }
+        : {
+            id: 'asset',
+            path: path.join(dir, 'photo.jpg'),
+            kind: 'image',
+            media: { width: 1920, height: 1080 },
+          },
     ],
     timeline: {
       revision: 9,
@@ -60,8 +71,8 @@ async function openProject(
               trackId: 'v1',
               start: 0,
               end: seconds,
-              sourceStart: 0,
-              sourceEnd: seconds,
+              sourceStart: photo?.sourceStart ?? 0,
+              sourceEnd: (photo?.sourceStart ?? 0) + seconds,
               effects: [],
               ...(masks.length === 0 ? {} : { masks }),
               keyframes: [],
@@ -552,6 +563,67 @@ describe('cut-outs', () => {
   });
 });
 
+describe('photo clips', () => {
+  /** The tracking authority, recording each request's capability and frame range. */
+  function recording(seen: { capability: string; first: number; last: number }[]) {
+    return async () => {
+      const inner = await tracking()();
+      return {
+        run: (async (request, context) => {
+          seen.push({
+            capability: request.capability,
+            first: request.media.firstFrame,
+            last: request.media.lastFrameExclusive,
+          });
+          return inner.run(request, context);
+        }) as Run,
+      } as unknown as CapabilityPackTrackingService;
+    };
+  }
+
+  it('cuts out a photo’s second half as its one frame, judged as one frame, not seconds of video', async () => {
+    // 5 s of a full-HD photo would be a long job as video; as a photo it is one frame.
+    const { project, projectPath } = await openProject(5, [], { sourceStart: 4 });
+    const seen: { intent: { sourceStart: number; sourceEnd: number } }[] = [];
+    const outcome = await executor(projectPath, { matte: matte(MATTE_DONE, seen) }).run(
+      { name: 'remove_background', arguments: { clipId: 'shot' } },
+      ctxOf(project),
+    );
+    expect(outcome.status, outcome.summary).toBe('completed');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.intent).toMatchObject({ sourceStart: 2, sourceEnd: 11 });
+  });
+
+  it('finds targets on a photo’s frame 0, wherever the clip sits in the source', async () => {
+    const { project, projectPath } = await openProject(2, [], { sourceStart: 4 });
+    const seen: { capability: string; first: number; last: number }[] = [];
+    const outcome = await executor(projectPath, { tracking: recording(seen) }).run(
+      { name: 'find_mask_targets', arguments: { clipId: 'shot', description: 'her face' } },
+      ctxOf(project),
+    );
+    expect(outcome.status, outcome.summary).toBe('completed');
+    expect(seen).toEqual([{ capability: 'subject.detect', first: 0, last: 1 }]);
+    const result = MaskTargetsResultSchema.parse(outcome.data);
+    expect(result.candidates[0]?.sourceTime).toBe(0);
+  });
+
+  it('still refuses to track a mask on a photo, without running a tracker', async () => {
+    const { project, projectPath } = await openProject(
+      2,
+      [{ kind: 'ellipse', id: 'm1', cx: 900, cy: 400, rx: 120, ry: 160 }],
+      { sourceStart: 0 },
+    );
+    const seen: { capability: string; first: number; last: number }[] = [];
+    const outcome = await executor(projectPath, { tracking: recording(seen) }).run(
+      { name: 'track_mask', arguments: { clipId: 'shot', maskId: 'm1' } },
+      ctxOf(project),
+    );
+    expect(outcome.status).toBe('failed');
+    expect(outcome.summary).toContain('wrong_asset_kind');
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('track_mask', () => {
   it('tracks an existing mask and returns flagged ranges and the residual', async () => {
     const { project, projectPath } = await openProject(2, [
@@ -580,6 +652,81 @@ describe('track_mask', () => {
       ctxOf(project),
     );
     expect(misrouted.summary).toContain('routing_error');
+  });
+});
+
+describe('reframe_to_subject (#137)', () => {
+  const args = { clipId: 'shot', maskId: 'm1' };
+  /** A vertical project over the landscape shot, so there is a window to move. */
+  async function vertical(masks: unknown[]) {
+    const opened = await openProject(2, masks);
+    return { ...opened, project: { ...opened.project, resolution: { width: 1080, height: 1920 } } };
+  }
+
+  it('reads the track track_mask wrote and returns samples the orchestrator turns into keyframes', async () => {
+    const { project, projectPath } = await vertical([
+      { kind: 'ellipse', id: 'm1', cx: 900, cy: 400, rx: 120, ry: 160 },
+    ]);
+    const tracked = await executor(projectPath).run(
+      { name: 'track_mask', arguments: args },
+      ctxOf(project),
+    );
+    const trackEdit = maskingOpsFromMeasurement('track_mask', args, tracked.data, { project });
+    const trackedProject = applyProjectPatch(project, {
+      patchId: 'track' as never,
+      createdBy: 'agent',
+      reason: 'Track mask',
+      operations: trackEdit.operations,
+    });
+
+    const outcome = await executor(projectPath).run(
+      { name: 'reframe_to_subject', arguments: args },
+      ctxOf(trackedProject),
+    );
+    expect(outcome.status).toBe('completed');
+    const measurement = ReframeToSubjectMeasurementSchema.parse(outcome.data);
+    // Two seconds at 24 fps on a six-per-second grid: one sample per four frames.
+    expect(measurement.samples.length).toBeGreaterThanOrEqual(12);
+    expect(measurement.samples.every((sample) => sample.confidence > 0.5)).toBe(true);
+    const edit = maskingOpsFromMeasurement('reframe_to_subject', args, outcome.data, {
+      project: trackedProject,
+    });
+    expect(edit.operations.map((op) => op.type)).toEqual(['add_keyframes']);
+    expect(edit.result?.data).toMatchObject({ kind: 'subject_reframe', axis: 'x' });
+  });
+
+  it('refuses an untracked mask without reading, and a track that is missing on disk', async () => {
+    const { project, projectPath } = await vertical([
+      { kind: 'ellipse', id: 'm1', cx: 900, cy: 400, rx: 120, ry: 160 },
+    ]);
+    const untracked = await executor(projectPath).run(
+      { name: 'reframe_to_subject', arguments: args },
+      ctxOf(project),
+    );
+    expect(untracked.status).toBe('failed');
+    expect(untracked.summary).toContain('track_mask');
+    const pinned = await vertical([
+      {
+        kind: 'ellipse',
+        id: 'm1',
+        cx: 900,
+        cy: 400,
+        rx: 120,
+        ry: 160,
+        tracking: {
+          artifact: { key: sha('d'), sha256: sha('e') },
+          method: 'position',
+          referenceSourceTime: 0,
+        },
+      },
+    ]);
+    const missing = await executor(pinned.projectPath).run(
+      { name: 'reframe_to_subject', arguments: args },
+      ctxOf(pinned.project),
+    );
+    expect(missing.status).toBe('failed');
+    expect(missing.summary).toContain('track_unreadable');
+    expect(missing.summary).toContain('track_mask');
   });
 });
 

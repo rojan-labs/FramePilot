@@ -1,322 +1,813 @@
 /*
- * Minimal launch screen. Everything is token-driven so the surface inherits the
- * same light/dark palette as the editor instead of introducing a second visual
- * language. No shadows, gradients, or decorative chrome.
+ * Home screen: a resume card for the last project, then a bin of projects grouped by when
+ * they were last worked on. Each project is a poster in a program monitor at its own frame
+ * shape. Token-driven, so it follows the editor's light and dark palettes; the one
+ * deliberate exception is the monitor, which stays dark in both themes the way a program
+ * monitor does, so its ink is fixed rather than themed.
+ *
+ * Mobile-first: base styles are the narrow layout; wider layouts are added with min-width
+ * queries.
  */
-.launch-screen {
+.home {
+  --home-monitor: #060607;
+  --home-monitor-edge: var(--border-default);
+  --home-frame-empty: #18181b;
+  --home-monitor-ink: rgb(255 255 255 / 0.5);
+  --home-card-radius: 10px;
+  --home-gutter: 16px;
+  --home-column: 1200px;
+  --home-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
   width: 100%;
   height: 100dvh;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--bg-app);
   color: var(--text-primary);
 }
 
-.launch-header {
-  height: 52px;
+/* ── Header: brand, then the global project actions ─────────────────────── */
+
+.home-header {
   flex: none;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--border-default);
+  gap: 12px;
+  /* Same column as the content below, so the wordmark sits over the content's left edge. */
+  padding-inline: max(
+    var(--home-gutter),
+    calc((100% - var(--home-column)) / 2 + var(--home-gutter))
+  );
+  border-bottom: 1px solid var(--border-subtle);
+  /* Reserve the same scrollbar gutter as the scrolling content, or the two columns drift
+     apart by the scrollbar's width wherever scrollbars take space. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
-.launch-brand {
+.home-brand {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
-.launch-logo {
-  width: 28px;
-  height: 28px;
+.home-logo {
   flex: none;
   display: block;
-  border-radius: var(--radius-sm);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
 }
 
-.launch-brand-name {
+.home-brand-name {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+.home-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Tooltip anchors wrap the buttons; letting them shrink spills the button past the row. */
+.home-header-actions > .tooltip-anchor {
   flex: none;
-  color: var(--text-primary);
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1;
 }
 
-.launch-brand-description {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
+.home-header-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border-default);
 }
 
-.launch-theme-toggle {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
+.home-action-label {
+  display: none;
+}
+
+.home-icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: var(--radius-md);
 }
 
-.launch-main {
-  width: min(760px, calc(100% - 48px));
+/* ── Scroll area + content column ───────────────────────────────────────── */
+
+.home-main {
   flex: 1;
   min-height: 0;
-  align-self: center;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  padding: clamp(48px, 8vh, 72px) 0 22px;
-}
-
-.launch-actions {
-  flex: none;
-  display: grid;
-  grid-template-columns: repeat(2, 142px);
-  justify-content: center;
-  gap: 24px;
-}
-
-.launch-action-card {
-  width: 142px;
-  height: 132px;
-  padding: 18px 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  text-align: center;
-  transition:
-    background var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
-}
-
-.launch-action-card--primary {
-  border-color: var(--accent);
-}
-
-.launch-action-card:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
-}
-
-.launch-action-card--primary:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.launch-action-card:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.launch-action-card:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.launch-action-icon {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  color: var(--text-secondary);
-}
-
-.launch-action-card--primary .launch-action-icon {
-  color: var(--accent);
-}
-
-.launch-action-title {
-  font-size: 0.88rem;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.launch-action-description {
-  color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
-  line-height: 1.25;
-}
-
-.launch-recents {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  margin-top: 34px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border-default);
-}
-
-.launch-recents h2 {
-  flex: none;
-  margin: 0 0 10px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-/*
- * The page never scrolls. Only this bounded project viewport does, which keeps
- * the brand/actions pinned and prevents a long recent list from growing the
- * Electron window or pushing actions off-screen.
- */
-.launch-recent-scroll {
-  flex: 1;
-  min-height: 0;
-  max-height: min(330px, 42vh);
-  overflow: hidden;
-  border-top: 1px solid var(--border-default);
-  border-bottom: 1px solid var(--border-default);
-}
-
-.launch-recent-list {
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
-.launch-recent-list li + li {
-  border-top: 1px solid var(--border-default);
-}
-
-.launch-recent-item {
+.home-content {
   width: 100%;
-  min-width: 0;
-  min-height: 54px;
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 0;
+  max-width: var(--home-column);
+  margin: 0 auto;
+  padding: 20px var(--home-gutter) calc(48px + env(safe-area-inset-bottom));
+}
+
+.home-kbd {
+  min-width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 4px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+}
+
+.home-kbd--on-accent {
+  margin-left: 6px;
+  border-color: color-mix(in srgb, var(--accent-text) 30%, transparent);
   background: transparent;
-  color: var(--text-primary);
-  text-align: left;
-  transition: background var(--dur-fast) var(--ease);
+  color: inherit;
+  opacity: 0.85;
 }
 
-.launch-recent-item:hover {
-  background: var(--bg-hover);
+/* ── Open failure ────────────────────────────────────────────────────────── */
+
+.home-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--danger-subtle);
+  font-size: var(--font-size-md);
+  line-height: var(--leading-tight);
 }
 
-.launch-recent-item:focus-visible {
+.home-alert-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ── Monitor + frame (shared by the resume card, tiles and the empty state) ── */
+
+.home-monitor {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--home-monitor);
+  box-shadow: inset 0 0 0 1px var(--home-monitor-edge);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+
+/* The bars of a boxed frame, filled with the poster itself, dimmed and out of focus. */
+.home-poster-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(16px) brightness(0.42) saturate(1.15);
+  transform: scale(1.2);
+  transition: filter var(--dur) var(--ease);
+}
+
+.home-frame {
   position: relative;
   z-index: 1;
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--home-frame-empty);
 }
 
-.launch-recent-icon {
-  color: var(--text-tertiary);
+/* A hairline where the frame meets the bars, so the true shape always reads. */
+.home-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  pointer-events: none;
 }
 
-.launch-recent-copy {
+.home-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter var(--dur) var(--ease);
+}
+
+.home-frame-size,
+.home-monitor-glyph {
+  color: var(--home-monitor-ink);
+}
+
+.home-frame-size {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* ── Continue: the resume card ───────────────────────────────────────────── */
+
+.home-resume {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 36px;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: calc(var(--home-card-radius) + 4px);
+  background: var(--bg-panel);
+  animation: home-rise 200ms var(--home-ease-out) both;
+}
+
+.home-resume-media {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.home-resume-body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 6px 6px;
 }
 
-.launch-recent-name,
-.launch-recent-path {
+.home-resume-eyebrow {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.home-resume-name {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 22px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.home-resume-facts {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.home-resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ── The bin ─────────────────────────────────────────────────────────────── */
+
+.home-bin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.home-bin-title {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.home-count {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
+  letter-spacing: 0;
+}
+
+.home-search {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.home-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.home-search-input {
+  width: 100%;
+  height: var(--control-h-md);
+  padding: 0 32px 0 31px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  /* 16px on narrow screens: anything smaller makes iOS zoom the page on focus. */
+  font: inherit;
+  font-size: 16px;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.home-search-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* Esc clears; the native clear glyph does not match either theme. */
+.home-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.home-search-input:hover {
+  border-color: var(--border-strong);
+}
+
+.home-search-input:focus-visible {
+  outline: none;
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.home-search-kbd {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+}
+
+.home-search:focus-within .home-search-kbd,
+.home-search-input:not(:placeholder-shown) ~ .home-search-kbd {
+  display: none;
+}
+
+.home-group + .home-group {
+  margin-top: 28px;
+}
+
+.home-group-title {
+  margin: 0 0 6px;
+  padding: 0 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.home-group-count {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
+/* Cards carry their own padding, so the grid gap stays small and the posters still breathe. */
+.home-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 4px;
+}
+
+.home-tile {
+  position: relative;
+  min-width: 0;
+  animation: home-rise 180ms var(--home-ease-out) both;
+  animation-delay: calc(var(--tile-i, 0) * 24ms);
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The whole tile is the target and lifts as one card: monitor, name and facts together. */
+.home-tile-open {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--home-card-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.home-tile-open:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+  background: var(--bg-surface);
+}
+
+.home-tile-open:active {
+  background: var(--bg-elevated);
+}
+
+@media (hover: hover) {
+  .home-tile-open:hover {
+    background: var(--bg-surface);
+  }
+
+  .home-tile-open:hover .home-monitor,
+  .home-resume-media:hover .home-monitor {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+
+  .home-tile-open:hover .home-poster,
+  .home-resume-media:hover .home-poster {
+    filter: brightness(1.06);
+  }
+
+  .home-tile-open:hover .home-poster-fill,
+  .home-resume-media:hover .home-poster-fill {
+    filter: blur(16px) brightness(0.52) saturate(1.2);
+  }
+
+  .home-tile-open:hover .home-tile-meta {
+    color: var(--text-secondary);
+  }
+}
+
+/* ── Tile text ───────────────────────────────────────────────────────────── */
+
+.home-tile-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 2px 2px;
+}
+
+.home-tile-name {
   display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
 }
 
-.launch-recent-name {
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  font-weight: 500;
-}
-
-.launch-recent-path,
-.launch-recent-date {
+.home-tile-meta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.home-tile-facts {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
 }
 
-.launch-recent-date {
-  padding-left: 12px;
+.home-tile-date {
+  flex: none;
+  margin-left: auto;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 
-.launch-empty {
-  height: 100%;
-  min-height: 86px;
-  margin: 0;
+/* ── Show in Finder: on the monitor's corner, revealed with the card ────── */
+
+/* Card padding (8) + an inset from the monitor's edge (6). */
+.home-tile-tools {
+  position: absolute;
+  z-index: 2;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.home-tile:hover .home-tile-tools,
+.home-tile:focus-within .home-tile-tools {
+  opacity: 1;
+}
+
+.home-tile-reveal {
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--radius-md);
+  background: rgb(0 0 0 / 0.6);
+  color: rgb(255 255 255 / 0.85);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.home-tile-reveal:hover {
+  background: rgb(0 0 0 / 0.82);
+}
+
+.home-tile-reveal:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ── Loading ─────────────────────────────────────────────────────────────── */
+
+.home-skeleton {
+  background: var(--bg-surface);
+  box-shadow: none;
+  animation: home-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.home-skeleton-screen .home-resume {
+  animation: none;
+}
+
+.home-skeleton-screen .home-grid {
+  margin-top: 52px;
+}
+
+.home-skeleton-line {
+  display: block;
+  height: 10px;
+  width: 70%;
+  margin-top: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.home-skeleton-line--short {
+  width: 40%;
+}
+
+.home-skeleton-line--title {
+  height: 20px;
+  width: 60%;
+}
+
+@keyframes home-skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* ── First run, no match, more ───────────────────────────────────────────── */
+
+.home-empty {
+  max-width: 600px;
+  margin: 24px auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+}
+
+.home-empty-monitor {
+  max-width: 100%;
+}
+
+/* Where the first project's frame will be: the shape, waiting for a picture. */
+.home-empty-frame {
+  width: 31.64%;
+  height: 100%;
+  background: var(--home-frame-empty);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+.home-empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.home-empty-title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+.home-empty-body {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--text-secondary);
+  font-size: var(--font-size-md);
+  line-height: var(--leading);
+  text-wrap: pretty;
+}
+
+.home-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.home-empty-actions .home-action-label {
+  display: inline;
+}
+
+.home-no-match {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-md);
+}
+
+.home-no-match p {
+  margin: 0;
+}
+
+.home-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.home-more-count {
   color: var(--text-tertiary);
   font-size: var(--font-size-sm);
 }
 
-@media (max-width: 640px) {
-  .launch-header {
-    padding: 0 16px;
+/* ── Wider screens ───────────────────────────────────────────────────────── */
+
+@media (min-width: 480px) {
+  .home-action-label {
+    display: inline;
+  }
+}
+
+@media (min-width: 640px) {
+  .home {
+    --home-gutter: 24px;
   }
 
-  .launch-brand-description {
-    display: none;
+  .home-content {
+    padding-top: 28px;
   }
 
-  .launch-main {
-    width: min(100% - 28px, 760px);
+  .home-search {
+    flex: 0 1 260px;
+  }
+
+  .home-search-input {
+    font-size: var(--font-size-md);
+  }
+
+  .home-grid {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 6px;
+  }
+
+  .home-empty {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 48px;
+    gap: 28px;
+  }
+
+  .home-empty-monitor {
+    flex: 0 0 240px;
+  }
+}
+
+/* Side by side once the poster can be big without crowding the words. */
+@media (min-width: 760px) {
+  .home-resume {
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 28px;
+    padding: 12px;
+  }
+
+  .home-resume-body {
+    padding: 0 12px 0 0;
+  }
+
+  .home-resume-name {
+    font-size: 26px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .home {
+    --home-gutter: 40px;
+  }
+
+  .home-content {
     padding-top: 36px;
   }
+}
 
-  .launch-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+/* ── Input and motion preferences ────────────────────────────────────────── */
+
+/* No hover on touch: the corner action is always there, and key hints mean nothing. */
+@media (hover: none) {
+  .home-tile-tools {
+    opacity: 1;
   }
 
-  .launch-action-card {
-    width: 100%;
-  }
-
-  .launch-recent-item {
-    grid-template-columns: 18px minmax(0, 1fr);
-  }
-
-  .launch-recent-date {
+  .home-kbd {
     display: none;
   }
 }
 
-@media (max-height: 640px) {
-  .launch-main {
-    padding-top: 28px;
+@media (pointer: coarse) {
+  .home-header-actions [data-variant],
+  .home-resume-actions [data-variant],
+  .home-empty-actions [data-variant],
+  .home-search-input {
+    min-height: 44px;
   }
 
-  .launch-action-card {
-    height: 112px;
+  .home-icon-button {
+    min-width: 44px;
   }
 
-  .launch-recents {
-    margin-top: 24px;
+  .home-tile-reveal {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-tile,
+  .home-resume,
+  .home-skeleton {
+    animation: none;
+  }
+
+  .home-monitor,
+  .home-tile-open,
+  .home-tile-tools,
+  .home-poster,
+  .home-poster-fill,
+  .home-search-input {
+    transition: none;
   }
 }

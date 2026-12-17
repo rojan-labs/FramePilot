@@ -8,7 +8,7 @@
  * with `apply_effect` sitting beside it.
  */
 import { z } from 'zod/v4';
-import type { EffectLayer, Project } from '@framepilot/timeline-schema';
+import { effectLayersOf, type EffectLayer, type Project } from '@framepilot/timeline-schema';
 import {
   EFFECT_CATALOG,
   EFFECT_CATEGORIES,
@@ -26,8 +26,14 @@ import {
   searchTransitions,
 } from '@framepilot/timeline-schema/transition-catalog';
 import { transitionParamsForKind } from '@framepilot/timeline-schema/transition-params';
-import { getCaptionFont } from '@framepilot/timeline-schema/caption-fonts';
 import {
+  CAPTION_FONT_CATALOG,
+  getCaptionFont,
+  type CaptionFontFamily,
+} from '@framepilot/timeline-schema/caption-fonts';
+import {
+  DEFAULT_TEXT_BOX_WIDTH_PERCENT,
+  PLAIN_TEXT_OVERLAY_TYPOGRAPHY,
   TEXT_OVERLAY_STYLE_CATALOG,
   TEXT_OVERLAY_STYLE_CATEGORIES,
   getTextOverlayStyle,
@@ -46,9 +52,21 @@ import { verifyTransitions } from '../verify.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
 import { ToolRefusalError } from '../tool-refusal.js';
+import { shapeColour } from './elements.js';
 import type { ToolContext } from '../tool-context.js';
-import { largestFittingSizePercent, overflowingWords, type TitleFont } from '../overlay-fit.js';
+import {
+  largestFittingSizePercent,
+  overflowingWords,
+  typedTitleOf,
+  type TitleFont,
+} from '../overlay-fit.js';
 import { describeTextOverlayLook } from '../text-overlay-style-facts.js';
+import {
+  MAX_CAPTION_EM_VALUE,
+  MAX_CAPTION_LETTER_SPACING,
+  MIN_CAPTION_LETTER_SPACING,
+  MAX_CAPTION_SHADOW_OFFSET,
+} from '../caption-style-facts.js';
 import {
   TRANSITION_REASONS,
   type CutawayTransitionDecision,
@@ -122,24 +140,47 @@ function centreKeepingBoxInFrame(xPercent: number, boxWidthPercent: number): num
   return Math.min(100 - half, Math.max(half, xPercent));
 }
 
+/** `params` with its `xPercent` moved just enough that a `boxWidthPercent` box stays in frame. */
+function withBoxInFrame(
+  params: Record<string, unknown>,
+  boxWidthPercent: number,
+): Record<string, unknown> {
+  if (typeof params.xPercent !== 'number') return params;
+  return { ...params, xPercent: centreKeepingBoxInFrame(params.xPercent, boxWidthPercent) };
+}
+
 /**
  * The params of a new text overlay with its words fitted to the frame (see the handler for
  * why it fits rather than refuses). Returns `params` with `fontSizePercent`,
  * `boxWidthPercent` and `xPercent` adjusted where the words would not fit; unchanged when the
  * size or the box is unknown, since a renderer default is not a value anyone chose.
+ *
+ * The words are measured as the renderer draws them: a `params.typography` that validates
+ * sends the title through the caption rasterizer, which tracks (`letterSpacing`), draws the
+ * italic file and wraps inside the chip padding — so the fit reads all of that (#135).
  */
 function fitTextOverlayParams(
   text: string,
   params: Readonly<Record<string, unknown>>,
-  typography: TextOverlayTypography | undefined,
   resolution: { readonly width: number; readonly height: number },
 ): Record<string, unknown> {
   const askedSize = params.fontSizePercent;
   const askedBox = params.boxWidthPercent;
-  if (typeof askedSize !== 'number' || typeof askedBox !== 'number') return { ...params };
+  if (typeof askedSize !== 'number' || typeof askedBox !== 'number') {
+    // Nothing is resized against a renderer default — but the renderer still DRAWS that
+    // default box centred on `xPercent`, so it must sit in frame all the same. Harness run 13
+    // put a left-aligned stamp at x 30 with no box width: the 80% default box spanned
+    // -10%…70%, and "CAMP · 7:40 A.M." lost its first letter off the frame.
+    const drawnBox = typeof askedBox === 'number' ? askedBox : DEFAULT_TEXT_BOX_WIDTH_PERCENT;
+    return withBoxInFrame({ ...params }, drawnBox);
+  }
   let sizePercent = askedSize;
   let boxWidthPercent = askedBox;
-  const drawn = textAsDrawn(text, typography);
+  const typed = typedTitleOf(params.typography, params.background);
+  const drawn = textAsDrawn(
+    text,
+    typed === undefined ? undefined : typographyOf(params.typography),
+  );
   const font: TitleFont | undefined =
     typeof params.fontFamily === 'string'
       ? {
@@ -147,12 +188,22 @@ function fitTextOverlayParams(
           ...(typeof params.fontWeight === 'number' ? { fontWeight: params.fontWeight } : {}),
         }
       : undefined;
-  const fitInput = { text: drawn, fontFamily: font?.fontFamily, fontWeight: font?.fontWeight };
+  const fitInput = {
+    text: drawn,
+    fontFamily: font?.fontFamily,
+    fontWeight: font?.fontWeight,
+    typography: params.typography,
+    background: params.background,
+  };
   const over = overflowingWords(
     { ...fitInput, fontSizePercent: sizePercent, boxWidthPercent },
     resolution,
   )[0];
-  if (over === undefined) return { ...params };
+  // Every word fits: nothing to resize — but the box must still sit inside the frame. A
+  // style's box is wide (a 76% lower third), `xPercent` is its CENTRE, and harness run 6
+  // put three such boxes at x 30–35: each spanned about -3%…73%, so its left-aligned words
+  // began off the frame and the safe-area check could only say so afterwards.
+  if (over === undefined) return withBoxInFrame({ ...params }, askedBox);
   if (over.requiredBoxWidthPercent <= MAX_BOX_WIDTH_PERCENT) {
     boxWidthPercent = over.requiredBoxWidthPercent;
   }
@@ -163,7 +214,7 @@ function fitTextOverlayParams(
     overflowingWords({ ...fitInput, fontSizePercent: sizePercent, boxWidthPercent }, resolution)
       .length > 0
   ) {
-    const fits = largestFittingSizePercent(drawn, boxWidthPercent, resolution, font);
+    const fits = largestFittingSizePercent(drawn, boxWidthPercent, resolution, font, typed);
     if (fits === undefined || fits <= 0) {
       // Not arithmetic this can solve — the text has no measurable width, or the frame has
       // none. That is still worth saying out loud.
@@ -192,7 +243,7 @@ function fitTextOverlayParams(
 function authoredTextParams(a: {
   readonly sizePercent?: number | undefined;
   readonly color?: string | undefined;
-  readonly background?: string | undefined;
+  readonly background?: string | null | undefined;
   readonly align?: 'left' | 'center' | 'right' | undefined;
   readonly boxWidthPercent?: number | undefined;
   readonly xPercent?: number | undefined;
@@ -214,12 +265,216 @@ function authoredTextParams(a: {
   return Object.fromEntries(Object.entries(named).filter(([, value]) => value !== undefined));
 }
 
-/** A style's catalog entry as the model reads it: id, name, group, and what it looks like. */
+/** What a text overlay's colour args accept, said once for every refusal. */
+const TEXT_COLOUR_FORMAT =
+  'is a colour as #rrggbb, or #rrggbbaa for a see-through one (rgba(28,16,10,0.82) is ' +
+  '#1c100ad1), or a name like white or black. CSS functions such as rgba() are not read.';
+
+/**
+ * The colour args of `add_text_layer`/`set_text_style` as the export draws them.
+ *
+ * The engine parses `#rrggbb[aa]` only and draws anything else opaque white
+ * (`render/captions.py#_hex_to_rgba`), which is why the style catalog keeps to hex
+ * (`caption-templates.ts`). The args took any string, so a model's `rgba(28,16,10,0.82)` plate
+ * exported as a white box over white letters: the coffee-ad run restyled one end card nine
+ * times, each time seeing "a pale box", and shipped it empty. Each colour goes through the
+ * shape tools' `shapeColour` (#rgb, #rrggbb[aa], a name; `none` for no background), and
+ * anything else is refused with the form it takes.
+ *
+ * @throws ToolRefusalError naming the arg when a colour is not one the export can draw.
+ */
+function textColourArgs<
+  T extends {
+    readonly color?: string | undefined;
+    readonly background?: string | undefined;
+    readonly outlineColor?: string | undefined;
+    readonly shadow?: { readonly color: string } | 'none' | undefined;
+  },
+>(a: T): T & { readonly background?: string | null | undefined } {
+  const colour = (name: string, value: string, allowNone: boolean): string | null => {
+    const parsed = shapeColour(value);
+    if (parsed === undefined || (parsed === null && !allowNone)) {
+      throw new ToolRefusalError(`${name} ${TEXT_COLOUR_FORMAT}`);
+    }
+    return parsed;
+  };
+  return {
+    ...a,
+    ...(a.color === undefined ? {} : { color: colour('color', a.color, false) }),
+    ...(a.background === undefined ? {} : { background: colour('background', a.background, true) }),
+    ...(a.outlineColor === undefined
+      ? {}
+      : { outlineColor: colour('outlineColor', a.outlineColor, false) }),
+    ...(a.shadow === undefined || a.shadow === 'none'
+      ? {}
+      : { shadow: { ...a.shadow, color: colour('shadow.color', a.shadow.color, false) } }),
+  };
+}
+
+/**
+ * The heaviest stroke a text overlay arg may ask for, in sixteenths of the font size. The
+ * catalog strokes at 1–2.5 and 3 already reads heavy; past half an em (8) the outline swallows
+ * the letters' counters, which no brief means.
+ */
+const MAX_TEXT_OUTLINE_WIDTH = 8;
+
+/**
+ * What the text tools' `shadow` arg accepts, as the refusal says it. A union miss is reported
+ * by Zod as a bare `Invalid input` whatever the shape was (run `v2-run-15`: sixteen refusals,
+ * none saying what to send), so the union carries its contract as its message. Fixed bounds
+ * only — the text is a repeated-failure guard key.
+ */
+const SHADOW_ARG_CONTRACT =
+  `expected {color, blur, offsetX, offsetY} — color as #rrggbb or #rrggbbaa, blur ` +
+  `0–${String(MAX_CAPTION_EM_VALUE)} em, offsetX and offsetY each ` +
+  `-${String(MAX_CAPTION_SHADOW_OFFSET)}–${String(MAX_CAPTION_SHADOW_OFFSET)} em, no other ` +
+  `keys — or "none" to drop the shadow`;
+
+/**
+ * The caption-typography args `add_text_layer` and `set_text_style` take, one per field of a
+ * text overlay's `params.typography` (`TextOverlayTypographySchema`), each overriding only that
+ * field of the style's typography (#135). Bounds are the schema's where it has them
+ * (`lineHeight` 0.7–3, `textOpacity` 0–1); tracking is 0 up, as it was when the export drew no
+ * negative tracking — both renderers draw it now (down to -0.2 em) and the catalog styles that
+ * tighten carry it, and opening this range moves the tool description; the shadow's
+ * em ranges are the caption tools'. The chip's shape is not here: it comes with a style.
+ */
+const TYPOGRAPHY_ARGS = {
+  letterSpacing: numeric(
+    z.number().min(MIN_CAPTION_LETTER_SPACING).max(MAX_CAPTION_LETTER_SPACING),
+  ).optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
+  lineHeight: numeric(z.number().min(0.7).max(3)).optional(),
+  textTransform: z.enum(['none', 'uppercase', 'lowercase']).optional(),
+  textOpacity: numeric(z.number().min(0).max(1)).optional(),
+  outlineColor: z.string().min(1).optional(),
+  outlineWidth: numeric(z.number().min(0).max(MAX_TEXT_OUTLINE_WIDTH)).optional(),
+  shadow: z
+    .union(
+      [
+        z
+          .object({
+            color: z.string().min(1),
+            blur: numeric(z.number().min(0).max(MAX_CAPTION_EM_VALUE)),
+            offsetX: numeric(
+              z.number().min(-MAX_CAPTION_SHADOW_OFFSET).max(MAX_CAPTION_SHADOW_OFFSET),
+            ),
+            offsetY: numeric(
+              z.number().min(-MAX_CAPTION_SHADOW_OFFSET).max(MAX_CAPTION_SHADOW_OFFSET),
+            ),
+          })
+          .strict(),
+        z.literal('none'),
+      ],
+      { error: SHADOW_ARG_CONTRACT },
+    )
+    .optional(),
+};
+
+/** The typography args as a handler receives them. */
+interface TypographyArgs {
+  readonly letterSpacing?: number | undefined;
+  readonly fontStyle?: 'normal' | 'italic' | undefined;
+  readonly lineHeight?: number | undefined;
+  readonly textTransform?: 'none' | 'uppercase' | 'lowercase' | undefined;
+  readonly textOpacity?: number | undefined;
+  readonly outlineColor?: string | undefined;
+  readonly outlineWidth?: number | undefined;
+  readonly shadow?:
+    | {
+        readonly color: string;
+        readonly blur: number;
+        readonly offsetX: number;
+        readonly offsetY: number;
+      }
+    | 'none'
+    | undefined;
+}
+
+/** The names of the typography args, for the "nothing to change" sentence. */
+const TYPOGRAPHY_ARG_NAMES = Object.keys(TYPOGRAPHY_ARGS);
+
+/** Whether any typography arg was passed. */
+function hasTypographyArgs(a: TypographyArgs): boolean {
+  return TYPOGRAPHY_ARG_NAMES.some((name) => a[name as keyof TypographyArgs] !== undefined);
+}
+
+/** The families that ship an italic file: the only ones either renderer draws italic. */
+const ITALIC_FAMILIES = CAPTION_FONT_CATALOG.filter((font) => font.italicFile !== undefined).map(
+  (font) => font.family,
+);
+
+/**
+ * `typography` with each typography arg written over its one field; `shadow: "none"` removes
+ * the shadow. An overlay with no typography yet starts from the plain overlay's look in caption
+ * terms (`PLAIN_TEXT_OVERLAY_TYPOGRAPHY`, as the Inspector seeds its first edit): writing one
+ * field must not also drop the black stroke a plain overlay is drawn with.
+ */
+function withTypographyArgs(
+  typography: TextOverlayTypography | undefined,
+  a: TypographyArgs,
+): TextOverlayTypography {
+  const { shadow, ...fields } = a;
+  const named = Object.fromEntries(
+    Object.entries(fields).filter(
+      ([key, value]) => value !== undefined && TYPOGRAPHY_ARG_NAMES.includes(key),
+    ),
+  );
+  const next: Record<string, unknown> = {
+    ...(typography ?? PLAIN_TEXT_OVERLAY_TYPOGRAPHY),
+    ...named,
+  };
+  if (shadow === 'none') delete next.shadow;
+  else if (shadow !== undefined) next.shadow = shadow;
+  return next as TextOverlayTypography;
+}
+
+/**
+ * Refuse an explicit italic in a family that ships none: neither renderer synthesises a slant,
+ * so the title would draw upright while the patch said italic.
+ */
+function assertItalicIsDrawn(a: TypographyArgs, family: unknown): void {
+  if (a.fontStyle !== 'italic') return;
+  // A typed overlay with no family is drawn in the editor's Inter (`_with_editor_defaults`).
+  const drawnIn = typeof family === 'string' ? family : 'Inter';
+  if (ITALIC_FAMILIES.includes(drawnIn)) return;
+  throw new ToolRefusalError(
+    `${drawnIn} ships no italic, so fontStyle "italic" would draw upright in the preview and ` +
+      `the export alike. Pass fontFamily as one that has an italic: ${ITALIC_FAMILIES.join(', ')}.`,
+  );
+}
+
+/**
+ * A style's look as a restyle applies it: everything but where the overlay sits and how wide
+ * it wraps. `applyTextOverlayStylePatch` (the Text panel) keeps those too — restyling should not
+ * move an overlay the author placed — so one style id is one look whichever host applied it.
+ */
+function restyleLookOf(style: TextOverlayStyle): Record<string, unknown> {
+  const {
+    xPercent: _x,
+    yPercent: _y,
+    boxWidthPercent: _box,
+    ...look
+  } = textOverlayLookParams(style.look, style.id);
+  return Object.fromEntries(Object.entries(look).filter(([, value]) => value !== undefined));
+}
+
+/** A stored `typography` param as the fit reads it; anything else is no typography. */
+function typographyOf(value: unknown): TextOverlayTypography | undefined {
+  return typeof value === 'object' && value !== null ? (value as TextOverlayTypography) : undefined;
+}
+
+/**
+ * A style's catalog entry as the model reads it: id, name, group, what it is for, and what it
+ * looks like. `useFor` is the half a brief is written in ("a documentary title", "playful");
+ * the look line is the half the frame shows (ADR 0202).
+ */
 function styleListing(style: TextOverlayStyle): Record<string, unknown> {
   return {
     styleId: style.id,
     label: style.label,
     category: style.category,
+    useFor: style.useFor,
     look: describeTextOverlayLook(style.look),
   };
 }
@@ -233,10 +488,73 @@ function matchTextOverlayStyles(
     (style) =>
       (category === undefined || style.category === category) &&
       (query === undefined ||
-        [style.id, style.label, style.category, describeTextOverlayLook(style.look)].some((value) =>
+        [
+          style.id,
+          style.label,
+          style.category,
+          style.useFor,
+          describeTextOverlayLook(style.look),
+        ].some((value) => value.toLocaleLowerCase().includes(query))),
+  );
+}
+
+/**
+ * The font groups `discover_text_overlay_styles` takes as `fonts`: every family, or one
+ * category, in catalog order. Read from the catalog so a new category is listable at once;
+ * the Python twin derives the same list from the font manifest.
+ */
+const FONT_LISTING_CHOICES = [
+  'all',
+  ...new Set(CAPTION_FONT_CATALOG.map((font) => font.category)),
+] as [string, ...string[]];
+
+/**
+ * A bundled family as the model chooses it: what it is and suits, what sets beside it, and
+ * the weights it ships. A name alone is what made every title the same face (ADR 0202).
+ */
+function fontListing(font: CaptionFontFamily): Record<string, unknown> {
+  return {
+    family: font.family,
+    category: font.category,
+    character: font.character,
+    pairsWith: font.pairsWith,
+    weights:
+      font.minWeight === font.maxWeight
+        ? String(font.minWeight)
+        : `${String(font.minWeight)}–${String(font.maxWeight)}`,
+  };
+}
+
+/** The families a `fonts` group and an optional query select, matched on every field shown. */
+function matchFonts(group: string, query: string | undefined): CaptionFontFamily[] {
+  return CAPTION_FONT_CATALOG.filter(
+    (font) =>
+      (group === 'all' || font.category === group) &&
+      (query === undefined ||
+        [font.family, font.category, font.character, ...font.pairsWith].some((value) =>
           value.toLocaleLowerCase().includes(query),
         )),
   );
+}
+
+/**
+ * The `fonts` half of a discovery result. A query that matches no face in the group answers
+ * with the whole group rather than nothing: the words a brief uses ("grungy") are not always
+ * the words a face is described in, and the group is still the shelf to choose from.
+ */
+function fontsResult(
+  group: string | undefined,
+  query: string | undefined,
+): Record<string, unknown> {
+  if (group === undefined) return { fontCount: CAPTION_FONT_CATALOG.length };
+  const strict = query === undefined ? [] : matchFonts(group, query);
+  const fonts = strict.length > 0 ? strict : matchFonts(group, undefined);
+  return {
+    ...(query !== undefined && strict.length === 0
+      ? { fontNote: `No typeface description matches "${query}"; all of "${group}" is below.` }
+      : {}),
+    fonts: fonts.map(fontListing),
+  };
 }
 
 /**
@@ -254,6 +572,22 @@ const effectTrackOf = (project: Project, preferred?: string): string | undefined
     if (named !== undefined) return named.id;
   }
   return project.timeline.tracks.find((t) => t.type === 'effect')?.id;
+};
+
+/**
+ * `base` when no effect layer in the project uses it, else the first free
+ * `base_<n>`. The base id comes from effect + start only, so a second request
+ * with the same pair (a different range, say) would collide and editor-core
+ * would refuse it with an id error the model cannot act on. Checked across every
+ * track because move/remove find a layer by id timeline-wide. Deterministic:
+ * the same project and arguments still yield the same patch.
+ */
+const nextEffectLayerId = (project: Project, base: string): string => {
+  const taken = new Set(project.timeline.tracks.flatMap((t) => effectLayersOf(t).map((l) => l.id)));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}_${String(n)}`)) n += 1;
+  return `${base}_${String(n)}`;
 };
 
 /** Overlay text long enough to bury a refusal is trimmed for the sentence, not for the check. */
@@ -291,6 +625,49 @@ function findOverlayWithSameText(
     }
   }
   return undefined;
+}
+
+/**
+ * The cuts whose transition the editor named, as `add_transition` operations — the catalog
+ * entry at its own default length unless a length was named too. An id the catalog does not
+ * hold is refused with the way to find a real one, rather than planted and rendered as
+ * nothing.
+ */
+function namedTransitions(
+  ctx: ToolContext,
+  cuts: readonly {
+    readonly fromClipId: string;
+    readonly toClipId: string;
+    readonly kind?: string | undefined;
+    readonly durationSeconds?: number | undefined;
+  }[],
+): Operation[] {
+  return cuts.flatMap((cut) => {
+    if (cut.kind === undefined) return [];
+    const entry = getTransition(cut.kind);
+    if (entry === undefined) {
+      throw new ToolRefusalError(
+        `add_transitions: "${cut.kind}" is not a transition in the catalog. Call ` +
+          'discover_transitions for real ids.',
+      );
+    }
+    const track = ctx.project.timeline.tracks.find((candidate) =>
+      candidate.clips.some((clip) => clip.id === cut.fromClipId),
+    );
+    if (track === undefined) {
+      throw new Error(`Clip not found: ${cut.fromClipId}. list_edit_boundaries names every cut.`);
+    }
+    return [
+      {
+        type: 'add_transition' as const,
+        trackId: track.id,
+        fromClipId: cut.fromClipId,
+        toClipId: cut.toClipId,
+        kind: entry.id,
+        durationSeconds: cut.durationSeconds ?? entry.defaultDuration,
+      },
+    ];
+  });
 }
 
 /** Arguments `add_transition` resolves a kind and a length from. */
@@ -455,13 +832,12 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_effects',
       description:
-        'Browse the effect catalog. Search by name, tag or use case ("vhs", ' +
-        '"teal orange", "censor"), or filter by category. Returns each effect’s ' +
-        'id, what it looks like, and its tunable parameters WITH their real ' +
-        'ranges and defaults. Call this before apply_effect or adjust_effect — ' +
-        'the ids and parameter names are not guessable, and out-of-range values ' +
-        'are rejected by the patch validator. Weighing several looks? Pass them ' +
-        'all as queries in one call.',
+        'Browse the effect catalog: search by name, tag or use ("vhs", "teal ' +
+        'orange", "censor") or filter by category. Returns each effect\'s id, what ' +
+        'it looks like, and its tunable parameters with their ranges and defaults. ' +
+        'Call it before apply_effect or adjust_effect — the ids and parameter names ' +
+        'cannot be guessed, and out-of-range values are rejected. To weigh several ' +
+        'looks, pass them all as queries in one call.',
       capabilities: ['inspect', 'effects'],
     },
     catalogBrowseArgs,
@@ -506,13 +882,12 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_transitions',
       description:
-        'Browse the transition catalog. Search by name, direction, feel or use ' +
-        'case ("left", "fast", "cinematic", "social media"), or filter by ' +
-        'category. Returns each transition’s id, what it does, its default ' +
-        'length, and the parameters it actually reads. Call this before ' +
-        'add_transition — the ids are not guessable, and a kind this build does ' +
-        'not know is refused outright rather than rendering as nothing. Weighing ' +
-        'several looks? Pass them all as queries in one call.',
+        'Browse the transition catalog: search by name, direction, feel or use ' +
+        '("left", "fast", "cinematic", "social media") or filter by category. ' +
+        "Returns each transition's id, what it does, its default length and the " +
+        'parameters it reads. Call it before add_transition names a kind — the ids ' +
+        'cannot be guessed, and an unknown kind is refused. To weigh several looks, ' +
+        'pass them all as queries in one call.',
       capabilities: ['inspect'],
     },
     catalogBrowseArgs,
@@ -559,12 +934,12 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'verify_transitions',
       description:
-        'Read back every transition actually present in timeline state and check each ' +
-        'sits at a real cut, references the correct adjacent clips, and has a duration ' +
-        'the boundary can carry. Also reports boundaries you may have intended to treat ' +
-        'but did not. Returns { ok, transitionCount, issues[] }. Every add_transition ' +
-        'result already carries this check as "verified: …", so call this only to ' +
-        're-check after other edits have moved the cuts.',
+        'Read back every transition on the timeline and check that each sits at a ' +
+        'real cut, names the two clips either side of it, and has a length the cut ' +
+        'can carry. Also reports cuts you may have meant to treat but did not. ' +
+        'Returns { ok, transitionCount, issues[] }. Every add_transition result ' +
+        'already carries this check as "verified: …", so call it only after other ' +
+        'edits have moved the cuts.',
     },
     noArgs,
     (_args, ctx) => verifyTransitions(ctx.project),
@@ -573,21 +948,31 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_text_overlay_styles',
       description:
-        'Browse the designed text overlay styles add_text_layer can apply by `style` — ' +
-        'headings, lower thirds, callouts, social, quotes, script and retro looks. Each ' +
-        'comes with one line saying what it puts on screen (typeface, colour, size, where ' +
-        'it sits, how it stands off the picture). Filter by category or search by name, ' +
-        'font or colour.',
+        'Browse the designed text overlay styles add_text_layer applies by `style` ' +
+        '— headings, lower thirds, callouts, social, quotes, script and retro looks ' +
+        '— each with what it is for and one line saying what it puts on screen ' +
+        '(typeface, colour, size, where it sits, how it stands off the picture). ' +
+        'Filter by category or search any of those words. `fonts` also lists the ' +
+        'bundled typefaces, each with its character, what it suits, what pairs with ' +
+        'it and its weights: "all" or one of sans, display, serif, mono, handwritten. ' +
+        'Pass `fonts` alone to read only the typefaces.',
       capabilities: ['inspect'],
     },
     z
       .object({
         query: filterString(),
         category: z.enum(TEXT_OVERLAY_STYLE_CATEGORY_IDS).optional(),
+        fonts: z.enum(FONT_LISTING_CHOICES).optional(),
       })
       .strict(),
     (a) => {
       const query = a.query?.toLocaleLowerCase();
+      const fonts = fontsResult(a.fonts, query);
+      // `fonts` alone is a question about typefaces; seventy-four styles beside the answer
+      // would bury it.
+      if (a.fonts !== undefined && a.query === undefined && a.category === undefined) {
+        return { fontGroup: a.fonts, ...fonts };
+      }
       const strict = matchTextOverlayStyles(query, a.category);
       // A name searched in the wrong category is still the style that was meant: drop the
       // category rather than answer "none" (the caption catalog learned this the hard way).
@@ -609,6 +994,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         ...(a.query === undefined ? {} : { query: a.query }),
         categories: TEXT_OVERLAY_STYLE_CATEGORY_IDS,
         styles: styles.map(styleListing),
+        ...(a.fonts === undefined ? {} : { fontGroup: a.fonts }),
+        ...fonts,
       };
     },
   ),
@@ -616,20 +1003,28 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_text_layer',
       description:
-        'Add a text overlay clip on a track over a timeline range (start/end seconds). ' +
-        'Simultaneous text elements are fine: clips on one track cannot overlap, so if ' +
-        'the track you name is already busy over that range the overlay is placed on ' +
-        'another free overlay track, or a new one, and the result reports where it ' +
-        'landed. Style it here. `style` applies a designed text overlay style whole — ' +
-        'typeface, size, colour, outline/shadow/chip and placement (ids and what each ' +
-        'looks like: discover_text_overlay_styles); any other styling arg you also pass ' +
-        'overrides just that field of the style. sizePercent is the glyph ' +
-        'height as a percentage of the frame (8 is a caption, 18+ is a headline that ' +
-        'dominates the frame), xPercent/yPercent place the box centre (50/50 is the ' +
-        'middle, y 15 is near the top), fontFamily (a bundled family) and fontWeight set ' +
-        'the typeface, and color/background/align/' +
-        'boxWidthPercent do what they say. Everything renders exactly as the preview ' +
-        'shows it. For motion, follow this with punch_in on the clip it creates.',
+        'Add a text overlay on a track over a timeline range (start/end seconds). ' +
+        'If the track is busy over that range the overlay goes on another free ' +
+        'overlay track, or a new one, and the result says where it landed. `style` ' +
+        'applies a designed text overlay style whole — typeface, size, colour, ' +
+        'outline, shadow or box, and placement (discover_text_overlay_styles shows ' +
+        'what each looks like); any other styling argument overrides just that ' +
+        'field. A lockup style sets each line of `text` in its own face (a small ' +
+        'kicker over a headline, a name over a role): write one line per part, ' +
+        'joined by \\n, in the order its look lists. sizePercent is the glyph height ' +
+        'as a percentage of the frame height (8 is caption-sized, 18 and up is a ' +
+        'headline that dominates the frame); xPercent/yPercent place the box centre ' +
+        '(50/50 is the middle, y 15 is near the top); fontFamily and fontWeight set ' +
+        'the typeface (discover_text_overlay_styles with `fonts` says what each ' +
+        'family is like and suits); color, background, align and boxWidthPercent do what they ' +
+        "say. Every colour is #rrggbb, or #rrggbbaa to see through. Typography: letterSpacing (tracking in em, -0.2–0.6; a brief's +250 " +
+        'tracking is 0.25, tight headline tracking is negative), lineHeight ' +
+        '(0.7–3), fontStyle italic (families that ship one), textTransform, ' +
+        'textOpacity (0–1, the letters only), outlineColor/outlineWidth (sixteenths ' +
+        'of the size; 0 = no outline) and shadow {color, blur, offsetX, offsetY} in ' +
+        'em, or "none". The export draws it exactly as the preview shows it. ' +
+        'Restyle it later with set_text_style; for motion, punch_in or ' +
+        'set_element_animation on the clip it creates.',
     },
     z
       .object({
@@ -649,9 +1044,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         style: z.enum(TEXT_OVERLAY_STYLE_IDS).optional(),
         fontFamily: bundledFontFamily.optional(),
         fontWeight: cssFontWeight.optional(),
+        ...TYPOGRAPHY_ARGS,
       })
       .strict(),
-    (a, ctx) => {
+    (args, ctx) => {
+      const a = textColourArgs(args);
       // Resolve the lane instead of trusting the one the model named.
       //
       // A track cannot hold overlapping clips, and the description below has always
@@ -692,8 +1089,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         throw new ToolRefusalError(
           `"${clampTitle(a.text)}" is already on screen from ${round2(a.start)}s to ` +
             `${round2(a.end)}s, on ${duplicate.trackId}. Adding it again would composite ` +
-            'the same words on top of themselves. Change that overlay with ' +
-            'set_effect_params, move it with move_clip, or write different text.',
+            'the same words on top of themselves. Restyle that overlay with ' +
+            'set_text_style, move it with move_clip, or write different text.',
         );
       }
       // A word that cannot fit its box runs out the sides of the frame in the preview and
@@ -728,12 +1125,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       };
       const weight = weightTheFamilyHas(requested.fontFamily, requested.fontWeight);
       if (weight !== undefined) requested.fontWeight = weight;
-      const params = fitTextOverlayParams(
-        a.text,
-        requested,
-        style?.look.typography,
-        ctx.project.resolution,
-      );
+      if (hasTypographyArgs(a)) {
+        assertItalicIsDrawn(a, requested.fontFamily);
+        requested.typography = withTypographyArgs(typographyOf(requested.typography), a);
+      }
+      const params = fitTextOverlayParams(a.text, requested, ctx.project.resolution);
       const placed = createLaneAllocator(ctx.project.timeline).allocate(a.trackId, a.start, a.end);
       const trackId = placed.trackId;
       const clipId = textOverlayClipId(trackId, a.start);
@@ -766,17 +1162,124 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
   ),
   mutateTool(
     {
+      // The restyle half of `add_text_layer`. Without it the only way to change a title the
+      // run had placed was to delete it and add it again: run `6cb12e30` tried
+      // `adjust_effect` on a title's own effect id, was refused "Effect layer not found",
+      // and told the editor it could not enlarge its titles.
+      name: 'set_text_style',
+      description:
+        'Restyle a text overlay already on the timeline: its words, a designed ' +
+        '`style` (applied as the Text panel applies it, keeping the overlay where ' +
+        'it sits), size, font, weight, colour, background, alignment, box width, ' +
+        'position or typography (letterSpacing, lineHeight, fontStyle, ' +
+        'textTransform, textOpacity, outline, shadow). Pass the clipId ' +
+        "add_text_layer created and only what changes, in add_text_layer's units; a " +
+        'styling argument overrides that field of the style, and the words are ' +
+        're-fitted to the box. Timing and track stay as they are (move_clip and ' +
+        'trim_clip change those).',
+    },
+    z
+      .object({
+        clipId: z.string().min(1),
+        text: z.string().min(1).optional(),
+        style: z.enum(TEXT_OVERLAY_STYLE_IDS).optional(),
+        sizePercent: numeric(z.number().positive().max(100)).optional(),
+        color: z.string().optional(),
+        background: z.string().optional(),
+        align: z.enum(['left', 'center', 'right']).optional(),
+        boxWidthPercent: numeric(z.number().positive().max(100)).optional(),
+        xPercent: numeric(z.number().min(0).max(100)).optional(),
+        yPercent: numeric(z.number().min(0).max(100)).optional(),
+        fontFamily: bundledFontFamily.optional(),
+        fontWeight: cssFontWeight.optional(),
+        ...TYPOGRAPHY_ARGS,
+      })
+      .strict(),
+    (args, ctx) => {
+      const a = textColourArgs(args);
+      const clip = ctx.project.timeline.tracks
+        .flatMap((track) => track.clips)
+        .find((candidate) => candidate.id === a.clipId);
+      if (clip === undefined) {
+        throw new Error(
+          `Clip not found: ${a.clipId}. Use the clipId add_text_layer returned, or get_clips ` +
+            'on the overlay track to read it.',
+        );
+      }
+      const effect = clip.effects.find((candidate) => candidate.type === 'text');
+      if (syntheticClipKind(clip.assetId) !== 'text' || effect === undefined) {
+        throw new ToolRefusalError(
+          `${a.clipId} is not a text overlay — set_text_style restyles overlays made with ` +
+            'add_text_layer. A shape is set_shape_style; captions are set_caption_style.',
+        );
+      }
+      // Fit the overlay as it WILL be — new words in the old box, a heavier face at the old
+      // size — not as it is, so a restyle cannot push a word out of the frame.
+      const style = a.style === undefined ? undefined : getTextOverlayStyle(a.style);
+      const merged: Record<string, unknown> = {
+        ...effect.params,
+        ...(style === undefined ? {} : restyleLookOf(style)),
+        ...authoredTextParams(a),
+        ...(a.text === undefined ? {} : { text: a.text }),
+      };
+      const weight = weightTheFamilyHas(merged.fontFamily, merged.fontWeight);
+      if (weight !== undefined) merged.fontWeight = weight;
+      if (hasTypographyArgs(a)) {
+        assertItalicIsDrawn(a, merged.fontFamily);
+        merged.typography = withTypographyArgs(typographyOf(merged.typography), a);
+      }
+      const fitted = fitTextOverlayParams(
+        typeof merged.text === 'string' ? merged.text : '',
+        merged,
+        ctx.project.resolution,
+      );
+      const params = Object.fromEntries(
+        Object.entries(fitted).filter(
+          ([key, value]) =>
+            value !== undefined && JSON.stringify(value) !== JSON.stringify(effect.params[key]),
+        ),
+      );
+      if (Object.keys(params).length === 0) {
+        // Harness run 14 sent six restyles whose colour and background each clip already had,
+        // and heard "name at least one of … color, background": told to name what it had just
+        // named. A call that named something is answered with what it named — names only, so
+        // the repeat guard keys on a stable sentence (never the values).
+        const named = [
+          ...(a.text === undefined ? [] : ['text']),
+          ...(a.style === undefined ? [] : ['style']),
+          // The arg names the model wrote, not the params they land in.
+          ...Object.keys(authoredTextParams(a)).map((key) =>
+            key === 'fontSizePercent' ? 'sizePercent' : key,
+          ),
+          ...TYPOGRAPHY_ARG_NAMES.filter((name) => a[name as keyof TypographyArgs] !== undefined),
+        ];
+        throw new ToolRefusalError(
+          named.length > 0
+            ? `${a.clipId} already has the ${named.join(', ')} you gave, so nothing changed — ` +
+                'it is done. Restyle it only with a value different from what it has.'
+            : `Nothing to change on ${a.clipId}: name at least one of text, style, sizePercent, ` +
+                'color, background, align, boxWidthPercent, xPercent, yPercent, fontFamily, ' +
+                `fontWeight or ${TYPOGRAPHY_ARG_NAMES.join(', ')}.`,
+          // The model is told which arguments matched; the editor is told what that means.
+          { editorReason: 'it already looks that way, so nothing changed' },
+        );
+      }
+      return [{ type: 'set_effect_params', clipId: clip.id, effectId: effect.id, params }];
+    },
+  ),
+  mutateTool(
+    {
       name: 'add_transition',
       description:
-        'Add a transition at the cut between two adjacent clips on the same track ' +
-        '(trackId plus fromClipId and toClipId, which must be neighbours). Say WHY with ' +
-        '`reason` — continuity, time_jump, location_change, energy, montage, soften, ' +
-        'reveal — and the kind and the length are chosen from what the two shots measure ' +
-        'and how fast the sequence is cutting. `continuity` is answered with a hard cut ' +
-        'and no transition, which is the right answer at most cuts. Give `kind` (a ' +
-        'catalog id from discover_transitions) and/or `durationSeconds` only when the ' +
-        'editor named one. A cut can carry at most half of its shorter clip; ask for ' +
-        'longer and it is shortened to fit rather than refused.',
+        'Add a transition at the cut between two neighbouring clips on one track ' +
+        '(trackId, fromClipId, toClipId). Say why with `reason` — continuity, ' +
+        'time_jump, location_change, energy, montage, soften, reveal — and the kind ' +
+        'and length are chosen from what the two shots measure and how fast the ' +
+        'sequence is cutting. `continuity` is answered with a hard cut and no ' +
+        'transition, which is the right answer at most cuts. Give `kind` (a catalog ' +
+        'id from discover_transitions) and/or `durationSeconds` only when the ' +
+        'editor named one. A cut can carry at most half of its shorter clip; ask ' +
+        'for longer and it is shortened to fit, not refused.',
     },
     z
       .object({
@@ -819,15 +1322,18 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_transitions',
       description:
-        'Decide what belongs at EVERY cut in one pass, instead of one call per cut. ' +
-        '`reason: "auto"` (the default) reads each cut: a jump cut is softened, a change ' +
-        'of setting gets a location transition, and every other cut is deliberately left ' +
-        'as a hard cut. Name one reason instead to apply it to every cut in scope, or ' +
-        'list `cuts` with a reason each. Optionally limit to one trackId. includeCutaways ' +
-        'also treats where b-roll laid over the A-roll enters and leaves (auto keeps those ' +
-        'hard; soften gives quick dissolves, energy punchier entrances). The result names ' +
-        'every cut it left hard and why — those are decisions, not omissions, so do not go ' +
-        'back and fill them in.',
+        'Decide what belongs at every cut in one pass, instead of one call per cut. ' +
+        '`reason: "auto"` (the default) reads each cut: a jump cut is softened, a ' +
+        'change of setting gets a location transition, and every other cut is ' +
+        'deliberately left as a hard cut. Name one reason instead to apply it to ' +
+        'every cut in scope, or list `cuts` with a reason each — or with `kind` (a ' +
+        'catalog id from discover_transitions, e.g. whip-pan-left, light-leak) ' +
+        'where the editor named the transition for that cut. trackId limits it to ' +
+        'one track. includeCutaways also treats where b-roll laid over the main ' +
+        'picture enters and leaves (auto keeps those hard; soften gives quick ' +
+        'dissolves, energy punchier entrances). The result names every cut it left ' +
+        'hard and why: those are decisions, not omissions, so do not go back and ' +
+        'fill them in.',
     },
     z
       .object({
@@ -840,6 +1346,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
                 fromClipId: z.string().trim().min(1),
                 toClipId: z.string().trim().min(1),
                 reason: z.enum(TRANSITION_REASONS).optional(),
+                // What the editor NAMED for this cut. Without it the batch could only pass
+                // reasons, so run `6cb12e30`'s "whip-pan into departure" and "light-leak
+                // dissolve into camp" became a policy zoom and a plain cross-dissolve.
+                kind: z.string().trim().min(1).optional(),
+                durationSeconds: numeric(z.number().positive()).optional(),
               })
               .strict(),
           )
@@ -849,10 +1360,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       })
       .strict(),
     (a, ctx) => [
+      ...namedTransitions(ctx, a.cuts ?? []),
       ...planTransitions(ctx, {
         ...(a.trackId === undefined ? {} : { trackId: a.trackId }),
         reason: a.reason ?? 'auto',
-        ...(a.cuts === undefined ? {} : { cuts: a.cuts }),
+        ...(a.cuts === undefined ? {} : { cuts: a.cuts.filter((cut) => cut.kind === undefined) }),
       })
         .filter(
           (
@@ -892,11 +1404,14 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'apply_effect',
       description:
-        'Apply a catalog effect as its own timeline LAYER over a time range. The ' +
-        'effect affects every visible clip beneath it for that range — it is not ' +
-        'attached to one clip. Use discover_effects first to get a real effectId ' +
-        'and its parameter ranges. Creates an effect track if the project has ' +
-        'none. Omit endTime to use the effect’s own default duration.',
+        'Apply a catalog effect as its own layer over a time range. It affects ' +
+        'every visible clip beneath it for that range; it is not attached to one ' +
+        'clip. Call discover_effects first for a real effectId and its parameter ' +
+        'ranges. An effect track is created if the project has none. Leave endTime ' +
+        "out to use the effect's own default duration. Finishing and texture layers " +
+        '(grain, print emulation, vignette) may run the whole programme; light, ' +
+        'glow, leak and flash accents belong on a moment, around their ' +
+        'defaultDuration.',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -929,7 +1444,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       }
 
       const layer: EffectLayer = {
-        id: id('fx', entry.id, a.startTime),
+        id: nextEffectLayerId(ctx.project, id('fx', entry.id, a.startTime)),
         effectId: entry.id,
         kind: entry.kind,
         start: a.startTime,
@@ -959,9 +1474,9 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'move_effect',
       description:
-        'Move an effect layer to a new start time, keeping its duration. Pass ' +
-        'toTrackId to move it onto a different effect lane (which changes the ' +
-        'order it combines in — lower lanes apply first).',
+        'Move an effect layer to a new start time, keeping its duration. toTrackId ' +
+        'moves it to another effect track, which changes the order effects combine ' +
+        'in (lower tracks apply first).',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -983,9 +1498,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
   mutateTool(
     {
       name: 'resize_effect',
-      description:
-        'Change an effect layer’s in/out points — trim, extend or shorten it. ' +
-        'Both times are absolute timeline seconds.',
+      description: "Change an effect layer's in and out points, in timeline seconds.",
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1001,10 +1514,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
     {
       name: 'adjust_effect',
       description:
-        'Retune an applied effect. `params` is a PARTIAL patch — send only the ' +
-        'values to change. `intensity` (0–1) is the master strength every effect ' +
-        'honours; pass null to reset it to full. Call discover_effects for the ' +
-        'valid parameter names and ranges of the effect’s kind.',
+        'Retune an effect layer placed with apply_effect (its layerId). `params` is ' +
+        'a partial patch: send only the values to change. `intensity` (0–1) is the ' +
+        'master strength every effect honours; null resets it to full. ' +
+        "discover_effects gives the parameter names and ranges for the effect's " +
+        'kind.',
       capabilities: ['edit', 'effects'],
     },
     z
@@ -1014,21 +1528,46 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         intensity: numeric(z.number().min(0).max(1)).nullable().optional(),
       })
       .strict(),
-    (a) => [
-      {
-        type: 'set_effect_layer_params',
-        layerId: a.layerId,
-        ...(a.params !== undefined ? { params: a.params } : {}),
-        ...(a.intensity !== undefined ? { intensity: a.intensity } : {}),
-      },
-    ],
+    (a, ctx) => {
+      const isLayer = ctx.project.timeline.tracks.some((track) =>
+        (track.effectLayers ?? []).some((layer) => layer.id === a.layerId),
+      );
+      if (!isLayer) {
+        // Resolve the id before emitting an op for it. This always emitted the effect-LAYER op,
+        // so a clip's own effect id — the `<clipId>__text` a title's patch carries — was
+        // refused as "Effect layer not found" with no way forward, and run `6cb12e30` told
+        // the editor its titles could not be enlarged.
+        const owner = ctx.project.timeline.tracks
+          .flatMap((track) => track.clips)
+          .find((clip) => clip.effects.some((effect) => effect.id === a.layerId));
+        if (owner !== undefined) {
+          const kind = owner.effects.find((effect) => effect.id === a.layerId)?.type;
+          throw new ToolRefusalError(
+            `${a.layerId} is ${kind === 'text' ? 'the text of' : `a ${String(kind)} effect on`} ` +
+              `clip ${owner.id}, not an effect layer — adjust_effect retunes layers placed ` +
+              'with apply_effect. ' +
+              (kind === 'text'
+                ? `Restyle the text overlay with set_text_style (clipId "${owner.id}").`
+                : 'Change it with the tool that made it, or read it with get_clip.'),
+          );
+        }
+      }
+      return [
+        {
+          type: 'set_effect_layer_params',
+          layerId: a.layerId,
+          ...(a.params !== undefined ? { params: a.params } : {}),
+          ...(a.intensity !== undefined ? { intensity: a.intensity } : {}),
+        },
+      ];
+    },
   ),
   mutateTool(
     {
       name: 'set_effect_enabled',
       description:
-        'Temporarily bypass an effect layer, or re-enable it. The layer stays on ' +
-        'the timeline either way — use remove_effect to delete it.',
+        'Bypass an effect layer, or turn it back on. The layer stays on the ' +
+        'timeline either way; remove_effect deletes it.',
       capabilities: ['edit', 'effects'],
     },
     z.object({ layerId: z.string(), enabled: z.boolean() }).strict(),

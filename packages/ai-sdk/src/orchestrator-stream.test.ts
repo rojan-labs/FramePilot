@@ -6,7 +6,13 @@
  * partial. 100% coverage of the streaming logic.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Orchestrator, agentCompletionReport, type StreamOptions } from './orchestrator.js';
+import {
+  Orchestrator,
+  agentCompletionReport,
+  changedProjectFrame,
+  describeProjectFrame,
+  type StreamOptions,
+} from './orchestrator.js';
 import { INHERITED_PREFIX, critique } from './critic.js';
 import { unusableHostPayload } from './reliability/refusal-notes.js';
 import { applyProjectPatch, invertProjectPatch, type AnyOperation } from '@framepilot/editor-core';
@@ -19,7 +25,11 @@ import { ProviderError } from './reliability/types.js';
 import type { TimerApi } from './reliability/timeout.js';
 import { MODEL_WAIT_HEARTBEAT_MS } from './reliability/wait-heartbeat.js';
 import { createAskUserGate, createPlanApprovalGate, createSteeringQueue } from './run-controls.js';
-import { DIMINISHING_RETURNS_TURNS, PLAN_APPROVAL_STEP_THRESHOLD } from './kernel/conductor.js';
+import {
+  DIMINISHING_RETURNS_TURNS,
+  PLAN_APPROVAL_STEP_THRESHOLD,
+  STALL_CONFIRM_TURNS,
+} from './kernel/conductor.js';
 
 /** A drafted-plan text with one more line than the approval gate's threshold. */
 const overThresholdPlanText = Array.from(
@@ -570,8 +580,13 @@ describe('streamChat tool use (E5.5) — the question route can look up and ask'
       { kind: 'answered', answer: 'Full-bleed vertical crop' },
     );
     expect(remembered).toHaveLength(1);
-    expect(remembered[0]!.title).toContain(question.question);
-    expect(remembered[0]!.body).toContain('Full-bleed vertical crop');
+    // The question is the assistant's words; only the answer is the editor's, and it settles
+    // that question — not the next request (desktop run 88c8b27d kept an old font answer over
+    // a brief that named the fonts, because the stored note said "follow this on later turns").
+    expect(remembered[0]!.title).toBe(`The assistant asked: ${question.question}`);
+    expect(remembered[0]!.body).toContain('The editor answered: Full-bleed vertical crop');
+    expect(remembered[0]!.body).toContain('a later request that asks for something else');
+    expect(remembered[0]!.body).not.toContain('Follow this on later turns');
   });
 
   it('records nothing when the editor dismisses the question', async () => {
@@ -1013,6 +1028,54 @@ describe('editVariations (H1.5/P13.1 — non-streaming batch entry point)', () =
   });
 });
 
+describe('streamAgent — an identical edit re-sent (run 001be135)', () => {
+  const deletedRanges = (events: AiEvent[]): string[] =>
+    events.flatMap((e) =>
+      e.type === 'timeline_action' && e.action === 'Deleted range' ? [e.detail ?? ''] : [],
+    );
+
+  it('does not run the same edit again while nothing has landed since', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'Trimming the first second.', toolCalls: [deleteRange('a', 0, 1)] },
+      { text: 'Trimming the first second.', toolCalls: [deleteRange('b', 0, 1)] },
+      { text: 'Done.' },
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    expect(deletedRanges(events)).toHaveLength(1);
+    expect(events.some((e) => e.type === 'tool_call' && e.id === 'b')).toBe(false);
+    // The editor hears what happened, without a promise about what comes next.
+    const notices = events.flatMap((e) => (e.type === 'notification' ? [e.text] : []));
+    expect(notices).toContain(
+      'Not run again: the same edits already landed earlier in this run, and nothing has changed since.',
+    );
+    expect(notices.join(' ')).not.toContain('moving on');
+    // The model is told why the call did not run.
+    const told = JSON.stringify(provider.requests.at(-1)?.messages ?? []);
+    expect(told).toContain('these exact calls already landed earlier in this run');
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+  });
+
+  it('runs the same call again once another edit has landed: it is a different edit now', async () => {
+    // Re-captioning after a recut is the real case: `caption_the_edit` with the same
+    // arguments must rebuild the cues for the new cut, not be skipped as "already landed".
+    const provider = new ScriptedProvider([
+      { text: 'Trimming the first second.', toolCalls: [deleteRange('a', 0, 1)] },
+      { text: 'Trimming the tail.', toolCalls: [deleteRange('b', 7, 8)] },
+      { text: 'Trimming the first second again.', toolCalls: [deleteRange('c', 0, 1)] },
+      { text: 'Done.' },
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    // The third call RAN against the timeline as it is now. (A lifted range leaves a gap,
+    // so this one really moves nothing, and the per-call outcome, measured off the project,
+    // says so; a recut under a caption track is where the same call rebuilds new cues.)
+    const ran = events.find((e) => e.type === 'tool_result' && e.toolCallId === 'c');
+    expect(ran).toMatchObject({ summary: expect.stringContaining('doing it again moved nothing') });
+    expect(
+      events.some((e) => e.type === 'notification' && e.text.startsWith('Not run again')),
+    ).toBe(false);
+  });
+});
+
 describe('streamAgent', () => {
   it('streams per-step reasoning/tool/action events and a terminal diff + completed', async () => {
     const events = await drain(new Orchestrator(new MockProvider()).streamAgent(input, opts()));
@@ -1049,9 +1112,9 @@ describe('streamAgent', () => {
         },
       }).streamAgent(input, opts()),
     );
-    // The model called no tools and no edit landed — ADR 0081 ends the run `failed`;
+    // The model called no tools and finished on its own, so the run completes (ADR 0199);
     // the observer wiring under test here fires regardless of the terminal verdict.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
     expect(seen).toContain('requested');
     expect(seen).toContain('settled');
   });
@@ -1066,9 +1129,9 @@ describe('streamAgent', () => {
         },
       }).streamAgent(input, opts()),
     );
-    // No edit landed — ADR 0081 ends the run `failed`; the recording under test here
-    // still captures every effect regardless of the terminal verdict.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // The model finished on its own, so the run completes (ADR 0199); the recording under
+    // test here still captures every effect regardless of the terminal verdict.
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
     expect(recording).toMatchObject({ effects: expect.any(Array) });
     expect((recording as { effects: unknown[] }).effects.length).toBeGreaterThan(0);
   });
@@ -1078,9 +1141,9 @@ describe('streamAgent', () => {
       new Orchestrator(new FakeProvider({ text: 'all done' })).streamAgent(input, opts()),
     );
     expect(events.find((e) => e.type === 'assistant_message')).toMatchObject({ text: 'all done' });
-    // The model's own summary is still shown, but no edit landed — ADR 0081 ends the
-    // run `failed`, not `completed`.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // No edit landed, but the model finished on its own and nothing was refused — its
+    // summary is the answer, so the run completes (ADR 0199, superseding ADR 0081 here).
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
   it('fails honestly when the model returns nothing at all (no text, no tool call)', async () => {
@@ -1162,6 +1225,8 @@ describe('streamAgent', () => {
       ],
     ]);
     const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    // Two calls: the edit, then the cut-off summary that ends the run. (The advisory fix turn
+    // that used to follow is gone — ADR 0199; the self-check only reports.)
     expect(provider.calls).toBe(2);
     expect(events.some((e) => e.type === 'warning' && /ran out of output room/.test(e.text))).toBe(
       false,
@@ -1257,8 +1322,8 @@ describe('streamAgent', () => {
         (e) => e.type === 'tool_call' && e.toolName === 'load_skill' && e.status === 'completed',
       ),
     ).toBe(true);
-    // `load_skill` is a read tool — no edit landed, so ADR 0081 ends the run `failed`.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // `load_skill` is a read tool; the model then finished on its own (ADR 0199).
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
   describe('ask_user — the model asks, the run waits (P12)', () => {
@@ -1313,9 +1378,9 @@ describe('streamAgent', () => {
       // …and the ANSWER reaches the model's next turn.
       const secondTurn = (provider.requests[1]?.messages ?? []).map((m) => m.content).join('\n');
       expect(secondTurn).toContain('Punch in on the centre');
-      // Neither turn made an edit (`ask_user` then a plain "done") — ADR 0081 ends the
-      // run `failed`, not `completed`.
-      expect(events.at(-1)).toMatchObject({ status: 'failed' });
+      // Neither turn made an edit (`ask_user` then a plain "done"); the model finished on
+      // its own, so the run completes (ADR 0199).
+      expect(events.at(-1)).toMatchObject({ status: 'completed' });
     });
 
     it('treats a dismissed question as a stop, never as an answer', async () => {
@@ -1361,8 +1426,9 @@ describe('streamAgent', () => {
         ),
       ).toBe(true);
       // The malformed `ask_user` call fails its own card and the run continues (that is
-      // the point of this test), but neither turn ever lands an edit — ADR 0081 ends the
-      // run `failed` overall, not `completed`.
+      // the point of this test). The model then ends without retrying: nothing changed and
+      // its last attempt failed, so the run reads failed, not answered (ADR 0199 §5).
+      expect(provider.requests).toHaveLength(2);
       expect(events.at(-1)).toMatchObject({ status: 'failed' });
     });
 
@@ -1941,9 +2007,39 @@ describe('streamAgent', () => {
     });
     expect(report).toMatch(/\*\*Applied 12 edits\*\* in 3 steps/);
     expect(report).toMatch(/…and 2 more/);
-    expect(report).toMatch(
-      /\*\*Skipped:\*\* 2 proposed changes did not validate \(overlaps a neighbour\)/,
+    expect(report).toContain(
+      '**Skipped:** 2 proposed changes did not go through:\n- overlaps a neighbour',
     );
+  });
+
+  // Desktop run `b1bfc5b9` (2026-10-04): the Skipped card quoted three refusals as the model
+  // was given them — a tool name, clip ids, two parameter names and an instruction to
+  // restyle "only with a value different from what it has". The card stays; what it says is
+  // what was attempted and why it did not happen, once, with how often.
+  it('says each skipped change once, in editing words, with how often (run b1bfc5b9)', () => {
+    const skipped = 'Restyling the text on “N”: it already looks that way, so nothing changed';
+    const report = agentCompletionReport({
+      ops: [{ type: 'delete_range', trackId: 'video_1' } as unknown as AnyOperation],
+      steps: 1,
+      rejectedOpCount: 5,
+      rejectionReasons: [skipped, skipped, 'Adding a transition: no cut at 4s', skipped],
+    });
+    expect(report).toContain(
+      '**Skipped:** 5 proposed changes did not go through:\n' +
+        `- ${skipped} (×3)\n` +
+        '- Adding a transition: no cut at 4s',
+    );
+    expect(report).not.toMatch(/Refused|set_text_style|text__|xPercent/);
+  });
+
+  it('keeps the Skipped card when a rejection carried no reason', () => {
+    const report = agentCompletionReport({
+      ops: [{ type: 'delete_range', trackId: 'video_1' } as unknown as AnyOperation],
+      steps: 1,
+      rejectedOpCount: 2,
+      rejectionReasons: [],
+    });
+    expect(report).toContain('**Skipped:** 2 proposed changes did not go through.');
   });
 
   // GAP-010. Stopping a run does not un-apply its edits. Run e30c1fe9 left 38 operations
@@ -1960,19 +2056,11 @@ describe('streamAgent', () => {
       rejectedOpCount: 0,
       rejectionReasons: [],
       cancelled: true,
-      deliverableFileRequested: true,
-      previewRequested: true,
-      preferenceRequested: true,
     });
     expect(report).toMatch(/before you stopped the run/);
     expect(report).toMatch(/can be undone/);
     // It must not claim the work is finished…
     expect(report).not.toMatch(/on your timeline now; each one can be undone/);
-    // …and the things the panel cannot do are still said, because they are still true.
-    expect(report).toMatch(/use the Export dialog/);
-    expect(report).toMatch(/asks to see a preview first/);
-    // The preference the brief asked to keep was never written (no set_ai_memory op).
-    expect(report).toMatch(/nothing was saved to project memory/);
   });
 
   it('collapses edits that read identically instead of repeating the line', () => {
@@ -2036,8 +2124,18 @@ describe('streamAgent', () => {
     const ops = [
       { type: 'delete_range', trackId: 'caption_1', start: 0, end: 5 },
       ...Array.from({ length: 12 }, (_, i) => [
-        { type: 'add_caption_layer', trackId: 'caption_1', start: i, end: i + 1, clipId: `cue_${String(i)}` },
-        { type: 'set_caption_cue', clipId: `cue_${String(i)}`, captionCue: { text: 'x', words: [] } },
+        {
+          type: 'add_caption_layer',
+          trackId: 'caption_1',
+          start: i,
+          end: i + 1,
+          clipId: `cue_${String(i)}`,
+        },
+        {
+          type: 'set_caption_cue',
+          clipId: `cue_${String(i)}`,
+          captionCue: { text: 'x', words: [] },
+        },
       ]).flat(),
       { type: 'set_caption_cue', clipId: 'cue_existing', captionCue: { text: 'y', words: [] } },
     ] as unknown as AnyOperation[];
@@ -2079,27 +2177,6 @@ describe('streamAgent', () => {
       captionTrackIds: new Set(['caption_1']),
     });
     expect(one).toMatch(/Restyled the captions on caption_1 · 1 caption edit$/m);
-  });
-
-  it('points at Export when the request asked for a file the panel cannot render', () => {
-    const report = agentCompletionReport({
-      ops: [{ type: 'delete_range', trackId: 'video_1' } as unknown as AnyOperation],
-      steps: 1,
-      rejectedOpCount: 0,
-      rejectionReasons: [],
-      deliverableFileRequested: true,
-    });
-    expect(report).toContain('cannot produce');
-    expect(report).toContain('Export dialog');
-    // Silent when nothing was asked for — no unsolicited advice on an ordinary edit.
-    expect(
-      agentCompletionReport({
-        ops: [{ type: 'delete_range', trackId: 'video_1' } as unknown as AnyOperation],
-        steps: 1,
-        rejectedOpCount: 0,
-        rejectionReasons: [],
-      }),
-    ).not.toContain('Export dialog');
   });
 
   it('says so when a montage was chosen with nothing read about the footage', () => {
@@ -2187,10 +2264,11 @@ describe('streamAgent', () => {
           { tool: 'professional_audio', reason: 'no audio track on the timeline' },
         ],
       });
+      // Named by what the editor asked for, never by the tool's own name.
       expect(report).toContain(
-        '- Caption the edit — never succeeded: add_caption_layer.end must be greater than start.',
+        '- Captioning the edit — never succeeded: add_caption_layer.end must be greater than start.',
       );
-      expect(report).toContain('- Professional audio — never succeeded: no audio track');
+      expect(report).toContain('- Mixing the audio — never succeeded: no audio track');
     });
 
     it('trims a reason written for the model down to one line', () => {
@@ -2234,10 +2312,11 @@ describe('streamAgent', () => {
         rejectedOpCount: 1,
         rejectionReasons: ['overlaps a neighbour'],
         neverSucceeded: [{ tool: 'professional_audio', reason: 'no audio track' }],
-        deliverableFileRequested: true,
+        contentEvidence: false,
+        ops: Array.from({ length: 4 }, () => ({ type: 'add_clip' }) as unknown as AnyOperation),
       });
       expect(report.indexOf('**Skipped:**')).toBeLessThan(report.indexOf('**Not done:**'));
-      expect(report.indexOf('**Not done:**')).toBeLessThan(report.indexOf('Export dialog'));
+      expect(report.indexOf('**Not done:**')).toBeLessThan(report.indexOf('Heads up'));
     });
 
     it('reaches the report from a real run: a tool that only ever failed is named', async () => {
@@ -2282,7 +2361,7 @@ describe('streamAgent', () => {
       rejectedOpCount: 1,
       rejectionReasons: ['overlaps a neighbour'],
     });
-    expect(report).toMatch(/\*\*Skipped:\*\* 1 proposed change did not validate/);
+    expect(report).toContain('**Skipped:** 1 proposed change did not go through:');
   });
 
   it('closes an applying run with a markdown completion report (U3)', async () => {
@@ -2319,23 +2398,19 @@ describe('streamAgent', () => {
     // edit. The model gets another turn; only when it repeats the same no-progress
     // call (spinning) does the loop stop.
     //
-    // Two steps. It was three while the Conductor's `stageAdvanced` was an object
-    // comparison that missed turn 1's real interpret → inspect advance: the run was
-    // credited with no progress, tripped the meaningful-progress guard on turn 2, and
-    // spent a deterministic recovery turn before giving up. Turn 1 genuinely advanced a
-    // stage, so no-progress does not start accruing there, and turn 2 — the identical
-    // call again — is caught by the exact-repeat guard instead. Same outcome (`failed`,
-    // no edit), one fewer wasted turn. The recovery push itself is unchanged and still
-    // fires for the run it exists for: one that keeps gathering without editing.
+    // Each repeat learns nothing, so the stall streak climbs and STALL_CONFIRM_TURNS of them
+    // end the run (ADR 0199 removed the exact-repeat stop that used to end it on turn two).
     const provider = new FakeProvider({
       text: 'try',
       toolCalls: [{ id: 'u', name: 'no_such_tool', arguments: {} }],
     });
     const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 5 }),
+      new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 8 }),
     );
-    expect(events.filter((e) => e.type === 'tool_call' && e.status === 'running')).toHaveLength(2);
-    // An unknown no-op tool never lands an edit — ADR 0081 ends the run `failed`.
+    expect(events.filter((e) => e.type === 'tool_call' && e.status === 'running')).toHaveLength(
+      STALL_CONFIRM_TURNS,
+    );
+    // Stopped by the stall streak with nothing landed: failed.
     expect(events.at(-1)).toMatchObject({ status: 'failed' });
     // …and an invented name is not a step of the brief left undone: the receipt does not
     // list "No such tool — never succeeded" (run `cc907070` invented `get_track_flags`).
@@ -2624,9 +2699,9 @@ describe('streamAgent robustness (parity with agent())', () => {
     expect(live?.type === 'plan' && live.steps[2]?.status).toBe('pending');
     const lastPlan = plans.at(-1);
     expect(lastPlan?.type === 'plan' && lastPlan.steps.map((s) => s.status)).toEqual([
-      'failed',
-      'failed',
-      'failed',
+      'stopped',
+      'stopped',
+      'stopped',
     ]);
     expect(lastPlan?.type === 'plan' && lastPlan.steps[2]?.detail).toBe(
       'The run ended before this step',
@@ -2654,9 +2729,10 @@ describe('streamAgent robustness (parity with agent())', () => {
         (event) => event.type === 'notification' && event.text.includes('unfinished work'),
       ),
     ).toBe(true);
-    const recoveryRequest = provider.requests[3]!;
-    expect(recoveryRequest.tools?.map((tool) => tool.name)).toContain('delete_range');
-    expect(recoveryRequest.tools?.map((tool) => tool.name)).not.toContain('get_timeline');
+    // The continuation names the next step and withholds nothing (ADR 0199).
+    const continuation = provider.requests[3]!;
+    expect(continuation.tools?.map((tool) => tool.name)).toContain('delete_range');
+    expect(continuation.tools?.map((tool) => tool.name)).toContain('get_timeline');
     const lastPlan = events.filter((event) => event.type === 'plan').at(-1);
     expect(
       lastPlan?.type === 'plan' && lastPlan.steps.every((step) => step.status === 'completed'),
@@ -2728,7 +2804,10 @@ describe('streamAgent robustness (parity with agent())', () => {
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), { maxOpsPerTurn: 0 }),
     );
-    expect(events.some((e) => e.type === 'warning' && e.text.includes('per-turn cap'))).toBe(true);
+    // The editor's wording of the cap: how many, and how many a step takes.
+    expect(
+      events.some((e) => e.type === 'warning' && /Too many changes were proposed/.test(e.text)),
+    ).toBe(true);
     // The rejected turn is not applied → it emits no diff (ADR 0056).
     expect(events.some((e) => e.type === 'diff')).toBe(false);
     // The turn DID attempt an edit and lost it wholesale — ADR 0081: completion requires
@@ -2811,30 +2890,25 @@ describe('streamAgent robustness (parity with agent())', () => {
     expect(events.some((e) => e.type === 'error')).toBe(false);
   });
 
-  it('a failed run that applied edits gets one error card and still gets its receipt', async () => {
+  it('a run that applied edits but misses a stated target completes, and says so (ADR 0199)', async () => {
     // A 1s duration target the edited fixture cannot meet: request-derived, never inherited.
+    // It used to fail the run under "Applied 1 change, but the run could not finish". The
+    // finding was in front of the model under WHERE YOU STAND; the end of the run reports it.
     const provider = new ScriptedProvider([
       { text: 'edit', toolCalls: [deleteRange('a', 0, 1)] },
       { text: 'done' },
     ]);
     const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), {
-        durationTargetSeconds: 1,
-        autoRepair: false,
-      }),
+      new Orchestrator(provider).streamAgent(input, opts(), { durationTargetSeconds: 1 }),
     );
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
-    const errors = events.filter((e) => e.type === 'error');
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({
-      message: expect.stringContaining('Applied 1 change, but the run could not finish'),
-      retryable: false,
-    });
-    expect(errors[0]).toMatchObject({ message: expect.stringContaining('undo reverts them') });
-    const receipt = events.filter((e) => e.type === 'assistant_message').at(-1);
-    expect(receipt).toMatchObject({
-      text: expect.stringContaining('but the run did not finish cleanly'),
-    });
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(0);
+    // The duration finding is reported as a self-check warning…
+    expect(
+      events.some((e) => e.type === 'warning' && /target/i.test(e.text) && /1s|1 s/.test(e.text)),
+    ).toBe(true);
+    // …and the second request had already shown it to the model.
+    expect(provider.requests[1]!.messages.at(-1)!.content).toContain('WHERE YOU STAND');
   });
 
   // goal.md Workstream D: a run is bounded by a wall-clock budget. It is NOT announced —
@@ -2938,16 +3012,13 @@ describe('streamAgent robustness (parity with agent())', () => {
       expect(timers.pending()).toBe(0);
     });
 
-    it('still verifies and repairs after the deadline — the stop must not kill the report', async () => {
+    it('still verifies after the deadline — the stop must not kill the report', async () => {
       // The trap: `toVerify` does not finish a run, it ISSUES a verify effect. A deadline
       // that aborted the run-wide signal would abort the verification it just triggered, and
       // the run would report nothing — the captured failure, reproduced by its own fix.
       const timers = handFiredTimers();
       const provider = new StallingProvider(
-        [
-          { text: 'edit', toolCalls: [deleteRange('a', 0, 3)] }, // turn 1 applies
-          { text: 'fix', toolCalls: [deleteRange('b', 8, 9)] }, // the repair pass, post-deadline
-        ],
+        [{ text: 'edit', toolCalls: [deleteRange('a', 0, 3)] }], // turn 1 applies
         1,
         () => timers.fire(),
       );
@@ -2955,16 +3026,21 @@ describe('streamAgent robustness (parity with agent())', () => {
         new Orchestrator(provider).streamAgent(
           input,
           opts(),
-          // An unmeetable duration target, so verification fails and the repair pass runs.
+          // An unmeetable duration target, so the self-check has a finding to report.
           { maxMinutes: 37, durationTargetSeconds: 1 },
           { timers: timers.api },
         ),
       );
-      // The repair pass ran (its own turn-scoped diff) — verification was not aborted.
-      expect(events.filter((e) => e.type === 'diff').length).toBeGreaterThanOrEqual(2);
+      expect(events.filter((e) => e.type === 'diff')).toHaveLength(1);
       expect(
         events.filter((e) => e.type === 'notification' && e.text.includes('37-minute limit')),
       ).toHaveLength(1);
+      // Verification ran and reported — it was not aborted by the clock that sent the run to it.
+      expect(
+        events.some(
+          (e) => e.type === 'notification' && e.text.startsWith('Deterministic self-check'),
+        ),
+      ).toBe(true);
       expect(events.filter((e) => e.type === 'assistant_message').at(-1)).toMatchObject({
         text: expect.stringContaining('Applied'),
       });
@@ -3170,12 +3246,11 @@ describe('streamAgent robustness (parity with agent())', () => {
     });
   });
 
-  it('runs one bounded repair pass that applies a fix, then re-checks (R3 C3)', async () => {
+  it('never runs a hidden repair pass — the self-check reports (ADR 0199)', async () => {
     const provider = new ScriptedProvider([
       { text: 'edit', toolCalls: [deleteRange('a', 0, 3)] }, // turn 1 applies
-      { text: 'done' }, // turn 2 declares done — the 1s target is unmet, so one recovery
-      { text: 'done' }, // turn 3 declares done again; the latch settles it to verify
-      { text: 'fix', toolCalls: [deleteRange('b', 8, 9)] }, // repair applies a new op
+      { text: 'done' }, // turn 2 ends the run, the 1s target unmet
+      { text: 'fix', toolCalls: [deleteRange('b', 8, 9)] }, // never asked for
     ]);
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), {
@@ -3183,44 +3258,15 @@ describe('streamAgent robustness (parity with agent())', () => {
         maxSteps: 4,
       }),
     );
-    // Six model calls: the edit, the two declarations, the repair pass — and, because the
-    // 1s target is still unmet after the repair, the P4.3 findings-scoped fix turn plus the
-    // repair pass of its re-verify (the script is exhausted, so both replay 'fix'). The
-    // middle declaration is the bounded unmet-request recovery turn.
-    expect(provider.requests).toHaveLength(6);
-    expect(events.some((e) => e.type === 'notification' && e.text.startsWith('Repair pass'))).toBe(
-      true,
-    );
-    // Both the loop edit and the repair edit surface as action cards.
-    expect(events.filter((e) => e.type === 'timeline_action').length).toBeGreaterThanOrEqual(2);
-    // ADR 0056: the loop turn AND the repair pass each emit their own turn-scoped diff.
-    const diffs = events.filter((e) => e.type === 'diff');
-    expect(diffs).toHaveLength(2);
-    for (const d of diffs) expect(d).toMatchObject({ scope: 'turn' });
-    const totalOps = diffs.reduce(
-      (n, d) => n + (d.type === 'diff' ? d.edit.patch.operations.length : 0),
-      0,
-    );
-    expect(totalOps).toBeGreaterThanOrEqual(2);
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
-  });
-
-  it('does not run a repair pass when the model cannot propose a fix', async () => {
-    const provider = new ScriptedProvider([
-      { text: 'edit', toolCalls: [deleteRange('a', 0, 3)] }, // turn 1 applies
-      { text: 'done' }, // turn 2 ends the loop
-      { text: 'cannot fix that' }, // repair pass proposes no tool → no repair
-    ]);
-    const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), {
-        durationTargetSeconds: 1,
-        maxSteps: 3,
-      }),
-    );
+    // Two model calls: the edit and the finished reply. No re-opened turn, no repair model
+    // call, no fix turn.
+    expect(provider.requests).toHaveLength(2);
     expect(events.some((e) => e.type === 'notification' && e.text.startsWith('Repair pass'))).toBe(
       false,
     );
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    const diffs = events.filter((e) => e.type === 'diff');
+    expect(diffs).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
   it('settles as cancelled (not failed) when Stop aborts the up-front plan call', async () => {
@@ -3267,13 +3313,12 @@ describe('streamAgent robustness (parity with agent())', () => {
   // Asserted as behaviour, not identity. The turn loop's signal is derived, so it is no
   // longer `controller.signal` by reference — what must stay true is that Stop still reaches
   // every call.
-  it('every complete() aborts on Stop; the repair pass runs on the editor signal alone', async () => {
+  it('every turn’s complete() is handed the run signal — Stop or the deadline', async () => {
     const controller = new AbortController();
     const signals: (AbortSignal | undefined)[] = [];
     const responses: AiResponse[] = [
       { text: 'edit', toolCalls: [deleteRange('a', 0, 3)] }, // turn 1 applies
-      { text: 'done' }, // turn 2 ends the loop
-      { text: 'fix', toolCalls: [deleteRange('b', 8, 9)] }, // repair pass
+      { text: 'done' }, // turn 2 ends the run
     ];
     let index = 0;
     const provider: AiProvider = {
@@ -3292,16 +3337,11 @@ describe('streamAgent robustness (parity with agent())', () => {
         { durationTargetSeconds: 1, maxSteps: 3 },
       ),
     );
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
-    expect(signals.length).toBeGreaterThanOrEqual(3);
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+    expect(signals.length).toBeGreaterThanOrEqual(2);
     expect(signals.every((s) => s !== undefined)).toBe(true);
-    // The repair pass — the last call — is handed the editor's own signal, unwrapped. This
-    // is the property that keeps a deadline stop able to report: verification is not
-    // abortable by the clock that sent the run to it.
-    expect(signals.at(-1)).toBe(controller.signal);
-    // The turn loop's calls get the derived run signal instead — Stop OR the deadline. That
-    // Stop still reaches them is proved live by the deadline suite's Stop case, where an
-    // abort raised inside a turn's `complete()` settles the run `cancelled`.
+    // The turn loop's calls get the derived run signal — Stop OR the deadline. That Stop
+    // still reaches them is proved live by the deadline suite's Stop case.
     expect(signals[0]).not.toBe(controller.signal);
   });
 
@@ -3390,9 +3430,9 @@ describe('streamAgent plan-approval gate (P11.3)', () => {
     );
     const assistantIdx = events.findIndex((e) => e.type === 'assistant_message');
     expect(assistantIdx).toBeGreaterThan(awaitingIdx);
-    // The approved turn made no tool calls and landed no edit — ADR 0081: a run without
-    // a successful traceable operation ends `failed`, not `completed`.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // The approved turn made no tool calls and landed no edit; the model finished on its
+    // own, so the run completes (ADR 0199).
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
   it('cancelling the gate ends the run immediately — no turn ran, no ops applied', async () => {
@@ -3483,8 +3523,8 @@ describe('streamAgent plan-approval gate (P11.3)', () => {
     expect(
       events.some((e) => e.type === 'warning' && e.text.includes('no approval handler was wired')),
     ).toBe(true);
-    // The defaulted-approved turn made no tool calls and landed no edit — ADR 0081.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // The defaulted-approved turn made no tool calls; the model finished (ADR 0199).
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 });
 
@@ -3505,8 +3545,8 @@ describe('streamAgent mid-run steering (P11.4)', () => {
       ),
     ).toBe(true);
     // Both turns were read-only (a `get_timeline` inspection, then a no-tool-calls
-    // finish) — no edit landed, so the run ends `failed` per ADR 0081.
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // finish) — the model finished on its own (ADR 0199).
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
   it('is silent when nothing was queued (no steering notice)', async () => {
@@ -3602,6 +3642,64 @@ describe('streamAgent checkpoint + resume (R3 C2)', () => {
     expect(diffs[0]).toMatchObject({ scope: 'turn' });
     expect(diffs[0]?.type === 'diff' && diffs[0].edit.patch.operations).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
+  });
+
+  it('carries the model plan through the checkpoint into the resumed run (AL5)', async () => {
+    // #149: the plan lived in conductor state only, so Resume replayed the edits and then
+    // re-planned from the brief. The checkpoint now carries it; the resumed run starts on it.
+    const controller = new AbortController();
+    const items = [
+      { task: 'Tighten the intro', status: 'in_progress' },
+      { task: 'Warm grade', status: 'pending' },
+    ];
+    let calls = 0;
+    const interrupted: AiProvider = {
+      name: 'mock',
+      complete: async (): Promise<AiResponse> => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            text: 'edit',
+            toolCalls: [
+              { id: 'p1', name: 'update_plan', arguments: { items } },
+              deleteRange('a', 0, 3),
+            ],
+          };
+        }
+        controller.abort();
+        return { text: '' };
+      },
+    };
+    const first = await drain(
+      new Orchestrator(interrupted).streamAgent(input, { ...opts(), signal: controller.signal }),
+    );
+    const checkpoint = first.find(
+      (e): e is Extract<AiEvent, { type: 'checkpoint' }> => e.type === 'checkpoint',
+    );
+    expect(checkpoint?.modelPlan).toEqual(items);
+
+    // The host persists the checkpoint as JSON and hands its fields back on Resume.
+    const saved = JSON.parse(JSON.stringify(checkpoint)) as NonNullable<typeof checkpoint>;
+    const provider = new ScriptedProvider([{ text: 'Nothing more.' }]);
+    const resumed = await drain(
+      new Orchestrator(provider).streamAgent(input, opts(), {
+        resume: {
+          ops: saved.ops as never,
+          log: saved.log,
+          stepsCompleted: saved.stepsCompleted,
+          working: saved.working,
+          modelPlan: saved.modelPlan,
+        },
+      }),
+    );
+    const briefing = provider.requests[0]?.messages.at(-1)?.content ?? '';
+    expect(briefing).toContain('YOUR PLAN');
+    expect(briefing).toContain('[>] Tighten the intro');
+    // Both items are open, so a reply with no tool call did not end the resumed run.
+    expect(provider.requests.length).toBeGreaterThan(1);
+    expect(resumed.find((e) => e.type === 'plan')).toMatchObject({
+      modelPlan: { items },
+    });
   });
 
   it('resumes multiple kept edits with a default reason and pluralized summary', async () => {
@@ -3733,9 +3831,8 @@ describe('streamAgent host tool execution (Phase T)', () => {
     // The card detail carries the FULL result for the details popup.
     const result = events.find((e) => e.type === 'tool_result' && e.toolCallId === 'a1');
     expect(result).toMatchObject({ summary: 'Found 2 silent ranges' });
-    // `analyze_silence` is read-only — no edit ever landed, so ADR 0081's causal
-    // completion gate ends this run `failed`, not `completed`.
-    expect(reduceEvents(events).status).toBe('failed');
+    // `analyze_silence` is read-only and the model then finished on its own (ADR 0199).
+    expect(reduceEvents(events).status).toBe('completed');
   });
 
   it('attaches a get_frame result as image content on the NEXT request, not the log text', async () => {
@@ -3922,6 +4019,26 @@ describe('streamAgent host tool execution (Phase T)', () => {
       expect(fedBack).toMatch(/from 2\.0s to 4\.0s/);
     });
 
+    it('tells the model when the sticker sits outside the safe area the review checks (#150)', async () => {
+      const edgeCall = {
+        ...stickerCall,
+        arguments: { elementId: 'fire', start: 2, end: 4, xPercent: 97, yPercent: 5 },
+      };
+      const provider = new ScriptedProvider([
+        { text: 'a sticker in the corner', toolCalls: [edgeCall] },
+        { text: 'done', toolCalls: [] },
+      ]);
+      await drain(
+        new Orchestrator(provider, { executor: host({ asset: stickerAsset }) }).streamAgent(
+          input,
+          opts(),
+        ),
+      );
+      const fedBack = JSON.stringify(provider.requests[1]?.messages ?? []);
+      expect(fedBack).toMatch(/outside the 10% safe area the review checks/);
+      expect(fedBack).toMatch(/use xPercent \d+–\d+ and yPercent \d+–\d+/);
+    });
+
     it('fails closed when the host hands back nothing placeable', async () => {
       const provider = new ScriptedProvider([
         { text: 'a sticker', toolCalls: [stickerCall] },
@@ -4028,6 +4145,94 @@ describe('streamAgent host tool execution (Phase T)', () => {
         ),
       );
       expect(calls).toEqual([]);
+    });
+
+    /**
+     * Run d8d2e445 started on an EMPTY timeline. The host scopes its one ledger read to what
+     * the timeline references, so the run began with no snapshot, placed its footage from
+     * the bin, and every picture tool — `apply_look` first — found each clip unmeasured.
+     * Those assets were not acquired by the run, so the acquired-only refresh never fired.
+     */
+    describe('a run that starts on an empty timeline', () => {
+      const emptyStart = (base: ContextInput): ContextInput => ({
+        ...base,
+        project: {
+          ...base.project,
+          timeline: {
+            ...base.project.timeline,
+            tracks: base.project.timeline.tracks.map((track) => ({ ...track, clips: [] })),
+          },
+        },
+      });
+      const place = (id: string, assetId: string, start: number) => ({
+        id,
+        name: 'add_clip',
+        arguments: {
+          trackId: 'video_1',
+          assetId,
+          start,
+          end: start + 2,
+          sourceStart: 0,
+          sourceEnd: 2,
+        },
+      });
+      const noRows = {
+        shots: [],
+        digests: [],
+        coverage: { measured: 0, labelled: 0, described: 0, total: 0 },
+      } as unknown as LedgerSnapshot;
+
+      it('reads the ledger for bin footage once it is placed, and asks once per asset', async () => {
+        const calls: string[][] = [];
+        const provider = new ScriptedProvider([
+          { text: 'placing', toolCalls: [place('p1', 'asset_1', 0)] },
+          { text: 'placing more', toolCalls: [place('p2', 'asset_1', 2)] },
+          { text: 'done', toolCalls: [] },
+        ]);
+        await drain(
+          new Orchestrator(provider).streamAgent(
+            emptyStart(input),
+            opts(),
+            {},
+            {
+              refreshLedger: async (assetIds) => {
+                calls.push([...assetIds]);
+                return noRows;
+              },
+            },
+          ),
+        );
+        // Asked on the turn it was placed. The second placement of the same asset does not
+        // ask again: it was imported before the run, so its answer has not changed, and a
+        // re-read would spend the prompt cache for nothing.
+        expect(calls).toEqual([['asset_1']]);
+      });
+
+      it('holds the refresh count to its bound however many assets get placed', async () => {
+        const calls: string[][] = [];
+        const provider = new ScriptedProvider([
+          { text: 'one', toolCalls: [place('p1', 'asset_1', 0)] },
+          { text: 'two', toolCalls: [place('p2', 'b2', 2)] },
+          { text: 'three', toolCalls: [place('p3', 'b3', 4)] },
+          { text: 'four', toolCalls: [place('p4', 'b4', 6)] },
+          { text: 'done', toolCalls: [] },
+        ]);
+        await drain(
+          new Orchestrator(provider).streamAgent(
+            withAssets(emptyStart(input), 'b2', 'b3', 'b4'),
+            opts(),
+            { maxSteps: 8 },
+            {
+              refreshLedger: async (assetIds) => {
+                calls.push([...assetIds]);
+                return null;
+              },
+            },
+          ),
+        );
+        // One request per refresh, three refreshes at most (`MAX_LEDGER_REFRESHES`).
+        expect(calls).toEqual([['asset_1'], ['b2'], ['b3']]);
+      });
     });
 
     // THE regression this suite exists for: before the `add_stock` arm existed,
@@ -4473,38 +4678,9 @@ describe('streamAgent usage (C1)', () => {
     );
     const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
     const usage = usageOf(events);
-    expect(usage?.tokens).toBe(160); // (100 + 20) + (30 + 10)
+    // (100 + 20) + (30 + 10): the two turns the run made, and nothing else.
+    expect(usage?.tokens).toBe(160);
     expect(usage?.usd).toBeGreaterThan(0);
-  });
-
-  it("folds the Critic repair pass's real usage into the terminal usage event (R3 C3)", async () => {
-    const provider = new ScriptedProvider([
-      {
-        text: 'edit',
-        toolCalls: [deleteRange('a', 0, 3)],
-        usage: { inputTokens: 10, outputTokens: 2 },
-      }, // turn 1 applies
-      { text: 'done' }, // turn 2 declares done — reports no usage
-      { text: 'done' }, // turn 3 settles the unmet-request recovery — reports no usage
-      {
-        text: 'fix',
-        toolCalls: [deleteRange('b', 8, 9)],
-        usage: { inputTokens: 40, outputTokens: 8 },
-      }, // repair pass applies
-    ]);
-    const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), {
-        durationTargetSeconds: 1,
-        maxSteps: 4,
-      }),
-    );
-    expect(events.some((e) => e.type === 'notification' && e.text.startsWith('Repair pass'))).toBe(
-      true,
-    );
-    const usage = usageOf(events);
-    // turn 1 (12) + the repair pass (48) + the P4.3 fix turn and its re-verify repair pass,
-    // which replay the exhausted script's last entry (48 each).
-    expect(usage?.tokens).toBe(156);
   });
 
   it("defaults a missing side of a turn's partial usage to 0 (complete()-drain fallback)", async () => {
@@ -4710,9 +4886,8 @@ describe('streamAgent concurrent read batches (E1)', () => {
       'a1:completed',
       'result:a1',
     ]);
-    // Every call in the batch is read/analysis-only — no edit landed, so ADR 0081 ends
-    // this run `failed`, not `completed`.
-    expect(reduceEvents(events).status).toBe('failed');
+    // Every call in the batch is read/analysis-only, then the model finishes (ADR 0199).
+    expect(reduceEvents(events).status).toBe('completed');
   });
 
   it('actually overlaps sidecar round-trips inside a safe batch (bounded pool)', async () => {
@@ -4915,38 +5090,6 @@ describe('streamAgent prompt-prefix stability (E3)', () => {
     expect(headMessageOf(turn1!.messages)).toEqual(headMessageOf(turn2!.messages));
     expect(headMessageOf(turn1!.messages).content).not.toContain('keep the intro');
     expect(turn1!.messages.at(-1)!.content).toContain('keep the intro');
-  });
-
-  it('the repair pass reproduces the same run-stable prefix as the turns (shared helper)', async () => {
-    const provider = new ScriptedProvider([
-      { text: 'edit', toolCalls: [deleteRange('a', 0, 3)] }, // turn 1 applies
-      { text: 'done' }, // turn 2 declares done — the 1s target is unmet, so one recovery
-      { text: 'done' }, // turn 3 settles it
-      { text: 'fix', toolCalls: [deleteRange('b', 8, 9)] }, // repair pass
-    ]);
-    await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), {
-        durationTargetSeconds: 1,
-        maxSteps: 4,
-      }),
-    );
-    expect(provider.requests.length).toBe(6);
-    const turn2 = provider.requests[2]!;
-    const repair = provider.requests[3]!;
-    // Repair = the same agentMessages + one extra instruction message on the end.
-    expect(repair.messages.length).toBe(turn2.messages.length + 1);
-    // Same post-edit working copy → the base context is byte-identical…
-    for (let i = 0; i < turn2.messages.length - 1; i += 1) {
-      expect(repair.messages[i]).toEqual(turn2.messages[i]);
-    }
-    // …and the repair pass reproduces the identical cached head message. The repair adds
-    // one extra instruction message on the end, so its head sits one further back.
-    expect(headMessageOf(repair.messages.slice(0, -1))).toEqual(headMessageOf(turn2.messages));
-    // Against a NORMAL turn, not the recovery one immediately before it: an unmet-request
-    // recovery turn is deliberately given a narrowed, mutation-only surface, so comparing
-    // the repair's tools to that turn's would assert the recovery bound away rather than
-    // the prefix stability this test is about.
-    expect(JSON.stringify(repair.tools)).toBe(JSON.stringify(provider.requests[1]!.tools));
   });
 
   it('pinning a skill re-derives the head once, then it is stable again (memo revalidation)', async () => {
@@ -5385,9 +5528,9 @@ describe('streamAgent micro-compaction of old tool results (E2)', () => {
       new Orchestrator(provider, { executor }).streamAgent(cramped, opts(), { maxSteps: 8 }),
     );
     // The run converged normally under compaction — honestly `failed`, not `completed`:
-    // every call in the run was read-only `analyze_silence`, so no edit ever landed
-    // (ADR 0081's causal completion gate).
-    expect(reduceEvents(events).status).toBe('failed');
+    // every call in the run was read-only `analyze_silence`, then the model finished
+    // (ADR 0199).
+    expect(reduceEvents(events).status).toBe('completed');
     // By turn 5 the log crossed the threshold: old entries carry the cleared marker,
     // their "what was called" prefixes intact, while the freshest keep real payloads.
     const turn5Log = provider.requests[4]!.messages.at(-1)!.content;
@@ -5425,8 +5568,11 @@ describe('streamAgent evidence index', () => {
   });
 });
 
-describe('streamAgent cached-read action recovery', () => {
-  it('withholds redundant reads on the recovery turn and lands the pending edit', async () => {
+describe('streamAgent repeated reads keep the full surface (ADR 0199)', () => {
+  it('a run that re-reads keeps every tool and lands its edit', async () => {
+    // The re-read used to arm a one-turn "action recovery" that withheld every read. ADR
+    // 0199 removed it: the repeat is served from the memo, the stall streak climbs, and the
+    // model decides what to do next with its whole surface.
     const reads = (suffix: string) => [
       { id: `timeline-${suffix}`, name: 'get_timeline', arguments: {} },
       { id: `assets-${suffix}`, name: 'list_assets', arguments: {} },
@@ -5460,13 +5606,12 @@ describe('streamAgent cached-read action recovery', () => {
       ),
     );
 
-    const recovery = provider.requests[2]!;
-    const recoveryNames = recovery.tools?.map((tool) => tool.name) ?? [];
-    expect(recoveryNames).toContain('add_clip');
-    expect(recoveryNames).toContain('ask_user');
-    expect(recoveryNames).not.toContain('get_timeline');
-    expect(recoveryNames).not.toContain('list_assets');
-    expect(recovery.messages.at(-1)!.content).toContain('ACTION RECOVERY');
+    const third = provider.requests[2]!;
+    const names = third.tools?.map((tool) => tool.name) ?? [];
+    expect(names).toContain('add_clip');
+    expect(names).toContain('get_timeline');
+    expect(names).toContain('list_assets');
+    expect(third.messages.at(-1)!.content).not.toContain('ACTION RECOVERY');
     expect(events.some((event) => event.type === 'diff')).toBe(true);
     expect(
       events.some(
@@ -5501,21 +5646,6 @@ describe('streamAgent cached-read action recovery', () => {
 
   // GAP-003. The cache trigger had no sentence: the surface changed, a card went red for
   // a reason the harness had chosen, and nothing said so.
-  it('explains the switch when a turn re-read what the run already had', async () => {
-    const read = (id: string) => ({ id, name: 'get_timeline', arguments: {} });
-    const provider = new ScriptedProvider([
-      { text: 'read', toolCalls: [read('r1')] },
-      { text: 'read again', toolCalls: [read('r2')] },
-      { text: 'done', toolCalls: [] },
-    ]);
-    const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 6 }),
-    );
-    expect(
-      events.some((event) => event.type === 'notification' && event.text.includes('nothing new')),
-    ).toBe(true);
-  });
-
   // GAP-002. The same branch served both cases with one sentence, and for a call the run
   // had never made the sentence was false. Run e30c1fe9 was told its `add_stock` was
   // "redundant — its result is already in this run"; nothing had been downloaded, and the
@@ -5551,7 +5681,7 @@ describe('streamAgent cached-read action recovery', () => {
     expect(note).toMatch(/add_stock/);
   });
 
-  it('still refuses by the stage when the asset exists — the rule itself is unchanged', async () => {
+  it('never holds a call back after a repeated read', async () => {
     const read = (id: string) => ({ id, name: 'get_timeline', arguments: {} });
     const provider = new ScriptedProvider([
       { text: 'read', toolCalls: [read('r1')] },
@@ -5565,9 +5695,10 @@ describe('streamAgent cached-read action recovery', () => {
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 6 }),
     );
-    const refused = events.find((e) => e.type === 'tool_result' && e.toolCallId === 'd1');
-    const summary = refused?.type === 'tool_result' ? refused.summary : '';
-    expect(summary).toContain('held back');
+    const result = events.find((e) => e.type === 'tool_result' && e.toolCallId === 'd1');
+    const summary = result?.type === 'tool_result' ? result.summary : '';
+    expect(summary).not.toContain('held back');
+    expect(summary).not.toContain('acting on what has been gathered');
   });
 
   it('refuses the same invented asset a second time as a repeat, not a fresh refusal', async () => {
@@ -5592,60 +5723,46 @@ describe('streamAgent cached-read action recovery', () => {
     expect(summary).toMatch(/Refused repeat|already failed/i);
   });
 
-  it('says a withheld tool is unavailable, not redundant, when it holds no such result', async () => {
+  it('a measurement asked for after a repeated read is run, not withheld', async () => {
     const read = (id: string) => ({ id, name: 'get_timeline', arguments: {} });
     const provider = new ScriptedProvider([
       { text: 'read', toolCalls: [read('r1')] },
       { text: 'read again', toolCalls: [read('r2')] },
-      // Never called before, so the run has no stored result to be redundant with.
       { text: 'analyse instead', toolCalls: [{ id: 'b1', name: 'detect_beats', arguments: {} }] },
       { text: 'done', toolCalls: [] },
     ]);
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 6 }),
     );
-    const refused = events.find(
+    expect(
+      events.some(
+        (event) => event.type === 'tool_call' && event.id === 'b1' && event.status === 'withheld',
+      ),
+    ).toBe(false);
+    const result = events.find(
       (event) => event.type === 'tool_result' && event.toolCallId === 'b1',
     );
-    const summary = refused?.type === 'tool_result' ? refused.summary : '';
-    // The card says it was HELD BACK and why — not that it was redundant, which is the
-    // distinction this test exists for. The wording changed on 2026-09-05: "unavailable
-    // this turn" told the editor nothing about the reason or the duration, and run
-    // `137d8fd0` showed five of them stacked with no explanation on any.
-    expect(summary).toContain('held back');
-    expect(summary).toContain('acting on what has been gathered');
-    expect(summary).not.toContain('redundant');
-    // And the model is told what the turn IS for, so it has somewhere to go.
-    const note = JSON.stringify(provider.requests[3]?.messages ?? []);
-    expect(note).toMatch(/acting on what the run has already gathered/);
+    expect(result?.type === 'tool_result' ? result.summary : '').not.toContain('held back');
   });
 
-  it('host-refuses a read hallucinated outside the recovery tool surface', async () => {
+  it('a third identical read runs like the first — the stall streak, not a refusal, bounds it', async () => {
     const read = (id: string) => ({ id, name: 'get_timeline', arguments: {} });
     const provider = new ScriptedProvider([
       { text: 'read', toolCalls: [read('r1')] },
       { text: 'read again', toolCalls: [read('r2')] },
-      // Deliberately violates the advertised mutation/ask-only recovery surface.
-      { text: 'read despite scope', toolCalls: [read('r3')] },
-      { text: 'must not run', toolCalls: [] },
+      { text: 'and again', toolCalls: [read('r3')] },
+      { text: 'done', toolCalls: [] },
     ]);
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 6 }),
     );
-
-    expect(provider.requests).toHaveLength(3);
-    expect(provider.requests[2]!.tools?.some((tool) => tool.name === 'get_timeline')).toBe(false);
-    const refused = events.find(
-      (event) => event.type === 'tool_result' && event.toolCallId === 'r3',
-    );
-    expect(refused?.type === 'tool_result' ? refused.summary : '').toContain(
-      'Skipped redundant get_timeline',
-    );
+    expect(provider.requests).toHaveLength(4);
+    expect(provider.requests[2]!.tools?.some((tool) => tool.name === 'get_timeline')).toBe(true);
     expect(
       events.some(
         (event) => event.type === 'tool_call' && event.id === 'r3' && event.status === 'completed',
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 });
 
@@ -5833,7 +5950,7 @@ describe('a long caption pass survives the blast-radius bound (run 35746d4c)', (
       .join('\n');
     // The `(; ; )` regression: bare punctuation where the reasons should be.
     expect(warnings).not.toMatch(/\(\s*;[\s;]*\)/);
-    expect(warnings).toMatch(/per-turn cap/);
+    expect(warnings).toMatch(/Too many changes were proposed in one step/);
   });
 });
 
@@ -5883,6 +6000,274 @@ describe('load_tools changes what the next turn is offered', () => {
     // Loading a domain grows the block; the point is that turn one never paid for it.
     expect(second.length).toBeGreaterThan(first.length);
   });
+
+  // Run 001be135: one skill loaded in 31 calls. load_tools is the call every run makes
+  // before specialised work, so its answer names the playbooks for that work.
+  const captionSkills = [
+    { name: 'caption-craft', description: 'Captions.', tools: ['caption_the_edit'], body: 'b' },
+    { name: 'grade-craft', description: 'Colour.', tools: ['apply_color_grade'], body: 'b' },
+  ];
+  // The run log (each call's note) rides in the request's STATE message.
+  const toolNote = (provider: ScriptedProvider, i: number) =>
+    (provider.requests[i]?.messages ?? []).map((m) => String(m.content)).join('\n');
+
+  it('names the skills whose work touches the loaded domains', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'getting the caption tools', toolCalls: [loadCall] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    await drain(
+      new Orchestrator(provider).streamAgent({ ...input, skills: captionSkills }, opts()),
+    );
+    const note = toolNote(provider, 1);
+    expect(note).toContain(
+      'Skills for this work — load_skill the ones that fit before you start: caption-craft.',
+    );
+  });
+
+  it('says nothing about skills when the only matching one is already loaded', async () => {
+    const provider = new ScriptedProvider([
+      {
+        text: 'reading the playbook',
+        toolCalls: [{ id: 'ls', name: 'load_skill', arguments: { name: 'caption-craft' } }],
+      },
+      { text: 'getting the caption tools', toolCalls: [loadCall] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    await drain(
+      new Orchestrator(provider).streamAgent({ ...input, skills: captionSkills }, opts()),
+    );
+    const note = toolNote(provider, 2);
+    expect(note).toContain('caption_the_edit');
+    expect(note).not.toContain('Skills for this work');
+  });
+});
+
+/**
+ * The model owns the plan; the loop honours it (run `d8d2e445`).
+ *
+ * That run made one montage in four steps, replied "Not done yet: colour, speed,
+ * transitions, fade, masking & graphics, SFX & levels, deliverables" — and COMPLETED,
+ * because a reply without a tool call ended the run whatever it said. `update_plan` is how
+ * the model states what is left as data; these drive it through the real loop.
+ */
+describe('update_plan keeps a run going while its plan has open items (run d8d2e445)', () => {
+  const planCall = (
+    id: string,
+    items: readonly { task: string; status: string; note?: string }[],
+  ) => ({ id, name: 'update_plan', arguments: { items } });
+  const opening = planCall('p1', [
+    { task: 'Tighten the intro', status: 'in_progress' },
+    { task: 'Warm grade across every shot', status: 'pending' },
+  ]);
+
+  it('draws the checklist, continues past an early reply, and briefs the next turn with the open item', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'Tightening the intro.', toolCalls: [opening, deleteRange('d1', 0, 1)] },
+      // The d8d2e445 reply: an honest list of what is left, and no tool call.
+      { text: 'Intro tightened. Not done yet: the grade.', toolCalls: [] },
+      {
+        text: 'The grade cannot be done here.',
+        toolCalls: [
+          planCall('p2', [
+            { task: 'Tighten the intro', status: 'done', note: 'delete_range 0–1s' },
+            {
+              task: 'Warm grade across every shot',
+              status: 'blocked',
+              note: 'The colour tools are not available on this surface.',
+            },
+          ]),
+        ],
+      },
+      { text: 'The intro is tighter; the grade needs the colour tools.', toolCalls: [] },
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+
+    // Four model calls: the early reply did not end the run (its own plan had open items),
+    // and the reply on a plan whose remaining item is blocked ended it — no extra turn is
+    // bought to second-guess "blocked" (ADR 0199 removed AL39 and the advisory turn).
+    expect(provider.requests).toHaveLength(4);
+    expect(
+      events.some(
+        (event) => event.type === 'notification' && event.text.includes('Blocked plan items'),
+      ),
+    ).toBe(false);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'notification',
+        text: '2 plan items still open — continuing with “Tighten the intro”.',
+      }),
+    );
+    // The continuation turn is briefed with the plan and pointed at the open item.
+    const briefed = provider.requests[2]!.messages.at(-1)!.content;
+    expect(briefed).toContain('YOUR PLAN');
+    expect(briefed).toContain('[>] Tighten the intro');
+    expect(briefed).toContain('DO THIS NOW\nTighten the intro');
+    // The tool's answer is the counts and the next item, never the list back.
+    expect(provider.requests[1]!.messages.at(-1)!.content).toContain(
+      'Plan saved (1 pending, 1 in progress). Next: “Tighten the intro”.',
+    );
+    // Blocking an item is answered with what the run has not tried: harness run 8 blocked
+    // SFX as "no SFX assets" without ever loading `sourcing`, which names sound effects.
+    const blockedAnswer = provider.requests[3]!.messages.at(-1)!.content;
+    expect(blockedAnswer).toContain('Before leaving an item blocked: you have not loaded');
+    expect(blockedAnswer).toContain('color (grade the picture');
+    // One checklist, drawn by the tool and updated in place: its last state is the plan's.
+    const view = reduceEvents(events);
+    const plans = view.nodes.filter((node) => node.kind === 'plan');
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({
+      steps: [
+        { label: 'Tighten the intro', status: 'completed' },
+        {
+          label: 'Warm grade across every shot',
+          status: 'failed',
+          detail: 'The colour tools are not available on this surface.',
+        },
+      ],
+    });
+    // A blocked item is an answer: the run may end on it, and it is reported with its why.
+    const report = events
+      .filter(
+        (event): event is Extract<AiEvent, { type: 'assistant_message' }> =>
+          event.type === 'assistant_message',
+      )
+      .map((event) => event.text)
+      .join('\n');
+    expect(report).toContain(
+      '- Warm grade across every shot — blocked: The colour tools are not available on this surface.',
+    );
+    expect(events.at(-1)).toMatchObject({ type: 'status', status: 'completed' });
+  });
+
+  it('settles and reports the open items when a continuation changes nothing', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'Tightening the intro.', toolCalls: [opening, deleteRange('d1', 0, 1)] },
+      { text: 'Not done yet: the grade.', toolCalls: [] },
+      { text: 'Still not done: the grade.', toolCalls: [] },
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+
+    // One continuation, then the second identical reply settles it — progress, not a latch.
+    expect(provider.requests).toHaveLength(3);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'notification',
+        text: expect.stringContaining('Stopping with 2 plan items still open'),
+      }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'warning',
+        text:
+          'Not everything in the plan was done — still open: “Tighten the intro”, ' +
+          '“Warm grade across every shot”.',
+      }),
+    );
+    const report = events
+      .filter(
+        (event): event is Extract<AiEvent, { type: 'assistant_message' }> =>
+          event.type === 'assistant_message',
+      )
+      .map((event) => event.text)
+      .join('\n');
+    expect(report).toContain('**Not done:**');
+    expect(report).toContain('- Warm grade across every shot — not done');
+  });
+
+  // AL44 — harness run 18's last update_plan sent two items over a 24-item plan. The call
+  // replaced the list, so the blocked masking items and the open ones it left out vanished:
+  // the run ended, and "Not done" named only what the last call happened to list.
+  it('keeps the items a later call leaves out: the run continues on them and reports them (run 18)', async () => {
+    const provider = new ScriptedProvider([
+      {
+        text: 'Planning and tightening the intro.',
+        toolCalls: [
+          planCall('p1', [
+            { task: 'Tighten the intro', status: 'in_progress' },
+            {
+              task: 'Masking: text behind the hero word',
+              status: 'blocked',
+              note: 'Cut-out job the editor must start',
+            },
+            { task: 'Sound design', status: 'pending' },
+            { task: 'QA', status: 'pending' },
+          ]),
+          deleteRange('d1', 0, 1),
+        ],
+      },
+      // The run-18 shape: only the items this turn touched.
+      {
+        text: 'Intro and QA done.',
+        toolCalls: [
+          planCall('p2', [
+            { task: 'Tighten the intro', status: 'done', note: 'delete_range 0–1s' },
+            { task: 'QA', status: 'done', note: 'scrubbed every cut' },
+          ]),
+        ],
+      },
+      { text: 'All done.', toolCalls: [] },
+      { text: 'All done.', toolCalls: [] },
+      { text: '', toolCalls: [] },
+      { text: '', toolCalls: [] },
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+
+    // The second call's answer says what the plan kept, in the words that settle it.
+    expect(provider.requests[2]!.messages.at(-1)!.content).toContain(
+      'Plan saved (1 pending, 2 done, 1 blocked). Kept 2 items your list left out, as they ' +
+        'were: “Masking: text behind the hero word” (blocked), “Sound design” (pending). An ' +
+        'item leaves the plan only as done or blocked — list every item each call. Next: ' +
+        '“Sound design”.',
+    );
+    // The carried open item keeps the run going past the first reply.
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'notification',
+        text: '1 plan item still open — continuing with “Sound design”.',
+      }),
+    );
+    // The checklist is the whole plan, in its original order.
+    const plans = reduceEvents(events).nodes.filter((node) => node.kind === 'plan');
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({
+      steps: [
+        { label: 'Tighten the intro', status: 'completed' },
+        { label: 'Masking: text behind the hero word', status: 'failed' },
+        { label: 'Sound design', status: 'stopped' },
+        { label: 'QA', status: 'completed' },
+      ],
+    });
+    // And the report names both the carried blocked item and the carried open one.
+    const report = events
+      .filter(
+        (event): event is Extract<AiEvent, { type: 'assistant_message' }> =>
+          event.type === 'assistant_message',
+      )
+      .map((event) => event.text)
+      .join('\n');
+    expect(report).toContain('- Sound design — not done');
+    expect(report).toContain(
+      '- Masking: text behind the hero word — blocked: Cut-out job the editor must start',
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'warning',
+        text: 'Not everything in the plan was done — still open: “Sound design”.',
+      }),
+    );
+  });
+
+  it('is not offered on the read-only question route', () => {
+    const orchestrator = new Orchestrator(new ScriptedProvider([{ text: '' }]));
+    expect(orchestrator.agentTools('question').map((tool) => tool.name)).not.toContain(
+      'update_plan',
+    );
+    expect(orchestrator.agentTools('agent').map((tool) => tool.name)).toContain('update_plan');
+    expect(orchestrator.agentTools('action-recovery').map((tool) => tool.name)).toContain(
+      'update_plan',
+    );
+  });
 });
 
 /**
@@ -5900,11 +6285,12 @@ describe('load_tools changes what the next turn is offered', () => {
  * 4.2–6s to 4.2–6.2s, believing each was a new attempt.
  *
  * That run's own request — plain full-frame b-roll over the narration — is now legal and
- * lands on a layer opened in front (first test below). What is still refused is the
- * placement the preview genuinely cannot show: a see-through or scaled layer over other
- * picture. The banking mechanism is unchanged and is pinned here against that.
+ * lands on a layer opened in front (first test below), and since ADR 0180's 2026-09-29
+ * amendment so does a see-through or scaled layer. What is still refused is a full-frame
+ * placement that would swallow another cutaway whole (`hides_a_cutaway`): a clip nobody would
+ * ever see. The banking mechanism is unchanged and is pinned here against that.
  */
-describe('picture over picture is refused once, not once per placement (run 369e8c82)', () => {
+describe('a picture refusal is given once, not once per placement (run 369e8c82)', () => {
   const asset = (id: string, path: string) => ({
     id,
     path,
@@ -5956,13 +6342,13 @@ describe('picture over picture is refused once, not once per placement (run 369e
     } as unknown as Partial<Project>);
 
   /**
-   * The same shape with a SEE-THROUGH clip parked out at 20–22s on `b_roll`.
+   * The same shape with a full-frame CUTAWAY at 1–3s on a lane in front of the narration.
    *
-   * Kept out of `overlayProject` deliberately: it extends the sequence to 22s, which the
-   * "hidden behind picture" digest below is measured against. This is the project for the
-   * refusal itself, which needs a clip the preview could not show over another.
+   * Kept out of `overlayProject` deliberately: the "hidden behind picture" digest below is
+   * measured against that one. This is the project for the refusal itself, which needs a
+   * cutaway a full-frame placement over 0–4s would swallow whole.
    */
-  const pipProject = (tailStart: number): Project =>
+  const cutawayProject = (tailStart: number): Project =>
     makeProject({
       assets: [
         asset('asset_main', 'media/narration.mp4'),
@@ -5972,28 +6358,28 @@ describe('picture over picture is refused once, not once per placement (run 369e
       timeline: {
         tracks: [
           {
-            id: 'v_main',
-            type: 'video',
-            clips: [mainClip('clip_main', 0, 5), mainClip('clip_tail', tailStart, 10)],
-          },
-          {
-            id: 'b_roll',
+            id: 'cut_lane',
             type: 'video',
             clips: [
               {
-                id: 'clip_pip',
+                id: 'clip_cut',
                 assetId: 'asset_stock_a',
-                trackId: 'b_roll',
-                start: 20,
-                end: 22,
+                trackId: 'cut_lane',
+                start: 1,
+                end: 3,
                 sourceStart: 0,
                 sourceEnd: 2,
                 effects: [],
                 keyframes: [],
-                blendMode: 'screen',
               },
             ],
           },
+          {
+            id: 'v_main',
+            type: 'video',
+            clips: [mainClip('clip_main', 0, 5), mainClip('clip_tail', tailStart, 10)],
+          },
+          { id: 'b_roll', type: 'video', clips: [] },
           { id: 'audio_1', type: 'audio', clips: [] },
         ],
       },
@@ -6004,15 +6390,15 @@ describe('picture over picture is refused once, not once per placement (run 369e
     project: overlayProject(5),
     userPrompt: 'add some b-roll over the intro',
   });
-  /** The same, holding the see-through clip the refusal is about. */
-  const coveredPip = (): ContextInput => ({
-    project: pipProject(5),
-    userPrompt: 'lay that overlay across the intro',
+  /** The same, holding the cutaway the refusal is about. */
+  const coveredCut = (): ContextInput => ({
+    project: cutawayProject(5),
+    userPrompt: 'add some b-roll over the intro',
   });
-  /** …with a real 5–7s hole in the narration for the overlay to land in. */
-  const gappedPip = (): ContextInput => ({
-    project: pipProject(7),
-    userPrompt: 'lay that overlay across the intro',
+  /** …with a real 5–7s hole in the narration for the b-roll to land in. */
+  const gappedCut = (): ContextInput => ({
+    project: cutawayProject(7),
+    userPrompt: 'add some b-roll over the intro',
   });
   /** The same, with a real 5–7s hole in the narration for a cutaway to land in. */
   const gapped = (): ContextInput => ({
@@ -6029,16 +6415,13 @@ describe('picture over picture is refused once, not once per placement (run 369e
   const fedBack = (provider: ScriptedProvider): string =>
     provider.requests.flatMap((r) => r.messages.map((m) => m.content)).join('\n');
 
-  /** The overlay, moved onto the covered stretch — the placement still refused. */
-  const movePip = (id: string, toStart: number): ToolCall => ({
-    id,
-    name: 'move_clip',
-    arguments: { clipId: 'clip_pip', toTrackId: 'b_roll', toStart },
-  });
+  /** Full-frame b-roll over `start`–`end`: refused while that span swallows `clip_cut`. */
+  const bury = (id: string, start: number, end: number): ToolCall =>
+    place(id, 'asset_stock_b', start, end);
 
   it('lands the run’s own request — plain b-roll over the narration — on a front layer', async () => {
     // The captured run asked for exactly this and was refused four times. It is now a
-    // legal edit, because a full-frame cutaway previews the way it exports.
+    // legal edit: the monitor composites the stack exactly as the export does.
     const provider = new ScriptedProvider([
       { text: 'placing b-roll', toolCalls: [place('p1', 'asset_stock_a', 1, 3)] },
       { text: 'done', toolCalls: [] },
@@ -6063,23 +6446,23 @@ describe('picture over picture is refused once, not once per placement (run 369e
     // Under the prose key these were two unrelated failures and the run was told the
     // whole story twice.
     const provider = new ScriptedProvider([
-      { text: 'laying the overlay', toolCalls: [movePip('p1', 1)] },
-      { text: 'trying again', toolCalls: [movePip('p2', 6)] },
+      { text: 'placing b-roll', toolCalls: [bury('p1', 0, 4)] },
+      { text: 'trying again', toolCalls: [bury('p2', 0.5, 3.5)] },
       { text: 'done', toolCalls: [] },
     ]);
     const events = await drain(
-      new Orchestrator(provider).streamAgent(coveredPip(), opts(), { maxSteps: 4 }),
+      new Orchestrator(provider).streamAgent(coveredCut(), opts(), { maxSteps: 4 }),
     );
     // The first attempt gets the full refusal…
-    expect(JSON.stringify(events)).toMatch(/would sit on top of clip_main on v_main/);
+    expect(JSON.stringify(events)).toMatch(/it covers the whole of [^,]*on cut_lane \(1–3s\)/);
     // …and the second is answered as a repeat rather than run through the loop again.
     expect(JSON.stringify(events)).toMatch(/Refused repeat of[^,]*already failed this run/);
     const log = fedBack(provider);
-    expect(log).toMatch(/"move_clip" already failed this run for this same reason/);
+    expect(log).toMatch(/"add_clip" already failed this run for this same reason/);
     // The repeat answer REPLACES the refusal the model would otherwise have read, so it
-    // has to carry the way out with it. A repeat notice that drops both remedies turns a
+    // has to carry the way out with it. A repeat notice that drops the remedies turns a
     // helpful refusal into a dead end — worse than the loop it closes.
-    expect(log).toMatch(/split at 6s and 8s and add it on the same track as a cutaway/);
+    expect(log).toMatch(/delete_clip clip_cut/);
   });
 
   it('does not block a corrected placement that lands in a genuinely free span', async () => {
@@ -6089,20 +6472,20 @@ describe('picture over picture is refused once, not once per placement (run 369e
     // settles: a placement into the 5–7s hole never refuses, so it never has a key to
     // match, and the block never widens from the rule to the tool.
     const provider = new ScriptedProvider([
-      { text: 'laying the overlay', toolCalls: [movePip('p1', 1)] },
-      { text: 'taking the cutaway', toolCalls: [movePip('p2', 5)] },
+      { text: 'placing b-roll', toolCalls: [bury('p1', 0, 4)] },
+      { text: 'taking the gap', toolCalls: [bury('p2', 5, 7)] },
       { text: 'done', toolCalls: [] },
     ]);
     const events = await drain(
-      new Orchestrator(provider).streamAgent(gappedPip(), opts(), { maxSteps: 4 }),
+      new Orchestrator(provider).streamAgent(gappedCut(), opts(), { maxSteps: 4 }),
     );
-    expect(JSON.stringify(events)).toMatch(/would sit on top of clip_main on v_main/);
+    expect(JSON.stringify(events)).toMatch(/it covers the whole of/);
     expect(JSON.stringify(events)).not.toMatch(/Refused repeat of/);
     // It LANDED — the corrected clip is on the timeline, not merely un-refused.
     const diff = events.filter((e) => e.type === 'diff').at(-1);
     const ops =
       diff?.type === 'diff' ? diff.edit.patch.operations.map((o: AnyOperation) => o.type) : [];
-    expect(ops).toContain('move_clip');
+    expect(ops).toContain('add_clip');
   });
 
   it('keys a refusal with no named cause on its text, exactly as before', async () => {
@@ -6135,23 +6518,23 @@ describe('picture over picture is refused once, not once per placement (run 369e
     // briefing never carried the rule once. A `failed` row puts it under the briefing's
     // "FAILED — fix the cause, do not retry unchanged", where it survives compaction.
     const provider = new ScriptedProvider([
-      { text: 'laying the overlay', toolCalls: [movePip('p1', 1)] },
+      { text: 'placing b-roll', toolCalls: [bury('p1', 0, 4)] },
       { text: 'done', toolCalls: [] },
     ]);
     const events = await drain(
-      new Orchestrator(provider).streamAgent(coveredPip(), opts(), { maxSteps: 3 }),
+      new Orchestrator(provider).streamAgent(coveredCut(), opts(), { maxSteps: 3 }),
     );
     const last = events.filter((e) => e.type === 'run_state').at(-1);
     const working = last?.type === 'run_state' ? last.working : undefined;
     const failed = working?.operations.filter((op) => op.status === 'failed') ?? [];
     expect(failed.length).toBeGreaterThan(0);
     expect(failed.map((op) => op.failureReason ?? '').join('\n')).toMatch(
-      /Refused "move_clip"[\s\S]*add it on the same track as a cutaway/,
+      /Refused "add_clip"[\s\S]*delete_clip clip_cut/,
     );
     // …and the row is not just stored, it is READ: the briefing puts it in front of the
     // model under the one heading that tells it what to do with a refusal.
     expect(fedBack(provider)).toMatch(
-      /FAILED — fix the cause, do not retry unchanged[\s\S]*add it on the same track as a cutaway/,
+      /FAILED — fix the cause, do not retry unchanged[\s\S]*delete_clip clip_cut/,
     );
   });
 
@@ -6166,7 +6549,7 @@ describe('picture over picture is refused once, not once per placement (run 369e
     ]);
     await drain(new Orchestrator(provider).streamAgent(covered(), opts(), { maxSteps: 3 }));
     expect(fedBack(provider)).toMatch(
-      /b_roll \[video\] 0 clips — hidden behind picture 0–10s \(a full-frame clip added here lands on a new front layer\)/,
+      /b_roll \[video\] 0 clips — hidden behind picture 0–10s \(a clip added here lands on a new front layer\)/,
     );
   });
 
@@ -6202,5 +6585,187 @@ describe('the whole sticker library reaches the agent only where the host ships 
   it('offers a packaged sticker on a desktop with the set, and not elsewhere', async () => {
     expect(await run(true)).toContain('- dragon ');
     expect(await run(false)).not.toContain('- dragon ');
+  });
+});
+
+/**
+ * The editor changes the project's frame while a run is in flight — usually because the run
+ * asked them to. The run edits a private working copy and the frame is not a patch, so a run
+ * asked for 16:9, was told "Done — it's 16:9 / 23.976 now", and kept reading 1080×1920 at
+ * 30 fps: the copy never took the change, and the repeat read was answered from the run's
+ * evidence store as "unchanged since you last read it".
+ */
+describe('streamAgent — a project frame changed mid-run', () => {
+  const portrait: ContextInput = {
+    ...input,
+    project: makeProject({ resolution: { width: 1080, height: 1920 }, fps: 30 }),
+  };
+  const landscape = { resolution: { width: 1920, height: 1080 }, fps: 23.976 };
+  const readTwice = () =>
+    new ScriptedProvider([
+      { text: 'reading', toolCalls: [{ id: 'r1', name: 'get_project_state', arguments: {} }] },
+      {
+        text: 'reading again',
+        toolCalls: [{ id: 'r2', name: 'get_project_state', arguments: {} }],
+      },
+      { text: 'done', toolCalls: [] },
+    ]);
+  const turnText = (provider: ScriptedProvider, index: number): string =>
+    (provider.requests[index]?.messages ?? []).map((m) => m.content).join('\n');
+
+  it('reads the new frame on the next turn instead of the run-start copy', async () => {
+    const provider = readTwice();
+    let reads = 0;
+    const events = await drain(
+      new Orchestrator(provider).streamAgent(
+        portrait,
+        opts(),
+        {},
+        {
+          // The editor switches the frame after the run's first read.
+          readProjectFrame: async () => {
+            reads += 1;
+            return reads === 1 ? portrait.project : landscape;
+          },
+        },
+      ),
+    );
+    expect(turnText(provider, 0)).toContain('resolution: 1080x1920');
+    const second = turnText(provider, 1);
+    expect(second).toContain('aspect: 16:9, fps: 23.976');
+    expect(second).toContain('resolution: 1920x1080');
+    expect(second).toContain(
+      'The editor changed the project from 9:16 (1080×1920, 30 fps) to 16:9 (1920×1080, 23.976 fps).',
+    );
+    // The repeat read is a fresh reading of the new frame, not the stored one.
+    expect(turnText(provider, 2)).not.toContain('unchanged since you last read it');
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'notification',
+        text: 'Now editing in 16:9 (1920×1080, 23.976 fps).',
+      }),
+    );
+    // Said once: the frame did not move again.
+    expect(
+      events.filter((e) => e.type === 'notification' && e.text.startsWith('Now editing in')),
+    ).toHaveLength(1);
+  });
+
+  /**
+   * The repeat guard skips a turn whose exact calls already landed with nothing applied since.
+   * A frame switch is not an applied edit, so without its own mark the same reframe re-sent for
+   * the new shape was skipped as "the timeline already holds their result".
+   */
+  describe('an identical edit re-sent after the switch', () => {
+    const trimTwice = () =>
+      new ScriptedProvider([
+        {
+          text: 'trimming',
+          toolCalls: [
+            { id: 't1', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 3 } },
+          ],
+        },
+        {
+          text: 'trimming again',
+          toolCalls: [
+            { id: 't2', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 3 } },
+          ],
+        },
+        { text: 'done', toolCalls: [] },
+      ]);
+    const skipped = (events: readonly AiEvent[]): boolean =>
+      events.some((e) => e.type === 'notification' && e.text.startsWith('Not run again'));
+    const runWith = async (frames: () => Promise<typeof landscape | Project>) =>
+      drain(
+        new Orchestrator(trimTwice()).streamAgent(
+          portrait,
+          opts(),
+          {},
+          { readProjectFrame: frames },
+        ),
+      );
+
+    it('is skipped while the frame stands still', async () => {
+      expect(skipped(await runWith(async () => portrait.project))).toBe(true);
+    });
+
+    it('runs again once the editor has switched the frame', async () => {
+      let reads = 0;
+      const events = await runWith(async () => {
+        reads += 1;
+        return reads === 1 ? portrait.project : landscape;
+      });
+      expect(skipped(events)).toBe(false);
+    });
+  });
+
+  it('changes nothing when the frame has not moved', async () => {
+    const provider = readTwice();
+    const events = await drain(
+      new Orchestrator(provider).streamAgent(
+        portrait,
+        opts(),
+        {},
+        { readProjectFrame: async () => portrait.project },
+      ),
+    );
+    expect(turnText(provider, 2)).toContain('unchanged since you last read it');
+    expect(
+      events.some((e) => e.type === 'notification' && e.text.startsWith('Now editing in')),
+    ).toBe(false);
+  });
+
+  it('keeps the run going on its own frame when the host cannot answer', async () => {
+    const provider = readTwice();
+    const events = await drain(
+      new Orchestrator(provider).streamAgent(
+        portrait,
+        opts(),
+        {},
+        {
+          readProjectFrame: async () => {
+            throw new Error('host gone');
+          },
+        },
+      ),
+    );
+    expect(turnText(provider, 1)).toContain('resolution: 1080x1920');
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+  });
+});
+
+describe('changedProjectFrame', () => {
+  const current = { resolution: { width: 1080, height: 1920 }, fps: 30 };
+
+  it('returns the host frame when it differs', () => {
+    expect(
+      changedProjectFrame(current, { resolution: { width: 1920, height: 1080 }, fps: 30 }),
+    ).toEqual({ resolution: { width: 1920, height: 1080 }, fps: 30 });
+    expect(changedProjectFrame(current, { ...current, fps: 23.976 })).toEqual({
+      ...current,
+      fps: 23.976,
+    });
+  });
+
+  it('returns nothing for the same frame or no reading', () => {
+    expect(changedProjectFrame(current, { ...current })).toBeUndefined();
+    expect(changedProjectFrame(current, undefined)).toBeUndefined();
+  });
+
+  it('ignores a reading no render could use', () => {
+    for (const bad of [
+      { resolution: { width: 0, height: 1080 }, fps: 30 },
+      { resolution: { width: 1920.5, height: 1080 }, fps: 30 },
+      { resolution: { width: 1920, height: 1080 }, fps: 0 },
+      { resolution: { width: 1920, height: 1080 }, fps: Number.NaN },
+    ]) {
+      expect(changedProjectFrame(current, bad)).toBeUndefined();
+    }
+  });
+
+  it('describes a frame the way an editor says it', () => {
+    expect(
+      describeProjectFrame({ resolution: { width: 1920, height: 1080 }, fps: 24000 / 1001 }),
+    ).toBe('16:9 (1920×1080, 23.976 fps)');
   });
 });

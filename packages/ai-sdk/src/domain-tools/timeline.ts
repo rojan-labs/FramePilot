@@ -17,6 +17,7 @@ import { z } from 'zod/v4';
 import { AudioRoleSchema, BlendModeSchema, CropRectSchema } from '@framepilot/timeline-schema';
 import type { CropRect, Project, Timeline, Track } from '@framepilot/timeline-schema';
 import {
+  CLIP_TRANSFORM_PROPERTIES,
   buildTimelineMap,
   coverCropFor,
   listCutawayEdges,
@@ -58,41 +59,21 @@ function trackCarriesSound(track: Track): boolean {
 }
 
 /**
- * The refusal for one more stock cutaway than the brief asked for, or `null` when the
- * placement is within the cap (or no cap was stated).
+ * The stored speed for `set_clip_speed`'s rate and direction (schema v15, ADR 0090): `0` is a
+ * freeze frame and a negative rate plays backwards.
  *
- * Counted off the timeline, not off the bin: a downloaded clip in the bin costs nothing the
- * editor sees. Run `4a8e` asked for "two cutaways I never shot" and placed eight stock clips
- * over 50 of its 60 seconds; every placement passed every other rule.
- *
- * @param ctx - The tool context; `stockCutawayCap` is the brief's number.
- * @param assetId - The asset about to be placed; a non-stock asset is never refused here.
+ * Direction is its own argument rather than a sign on `speed` for the reason the Inspector's
+ * Speed panel keeps them apart: "play it backwards" is not a thought about a minus sign, and a
+ * stray one would silently flip the clip. Run `6cb12e30` was asked for a freeze-frame and
+ * reported it "not built" because the tool only took a positive rate.
  */
-export function stockCutawayCapRefusal(ctx: ToolContext, assetId: string): string | null {
-  const cap = ctx.stockCutawayCap;
-  if (cap === undefined) return null;
-  const asset = ctx.project.assets.find((candidate) => candidate.id === assetId);
-  if (!asset || asset.kind === 'audio' || asset.source?.provider === undefined) return null;
-  const stockIds = new Set(
-    ctx.project.assets
-      .filter((candidate) => candidate.kind !== 'audio' && candidate.source?.provider !== undefined)
-      .map((candidate) => candidate.id),
-  );
-  const placed = ctx.project.timeline.tracks.flatMap((track) =>
-    track.clips.filter((clip) => stockIds.has(clip.assetId)),
-  );
-  if (placed.length < cap) return null;
-  const named = placed
-    .slice(0, 4)
-    .map((clip) => `${clip.id} (${roundSeconds(clip.start)}–${roundSeconds(clip.end)}s)`)
-    .join(', ');
-  return (
-    `the request asked for ${String(cap)} stock cutaway${cap === 1 ? '' : 's'} and ` +
-    `${String(placed.length)} ${placed.length === 1 ? 'is' : 'are'} already on the timeline: ` +
-    `${named}${placed.length > 4 ? ', …' : ''}. The editor's own footage is the picture. To ` +
-    'use this clip instead of one of those, delete_clip that one first; otherwise leave it ' +
-    'in the bin and move on.'
-  );
+function signedClipSpeed(a: {
+  readonly speed?: number | null | undefined;
+  readonly playback?: 'forward' | 'reverse' | 'freeze' | undefined;
+}): number | null {
+  if (a.playback === 'freeze') return 0;
+  if (a.playback === 'reverse') return -(a.speed ?? 1);
+  return a.speed ?? null;
 }
 
 /** The per-call picture-layer bookkeeping; see `createPicturePlacer`. */
@@ -105,6 +86,7 @@ import { clipCandidates } from './clip-candidates.js';
 import { createPicturePlacer, tracksCoveredByPictureInFront } from './picture-layers.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
 import { ToolRefusalError } from '../tool-refusal.js';
+import { unheardSpeechNote } from '../unheard-speech.js';
 import { boolean, filterString, numeric, seconds } from './tool-args.js';
 
 /**
@@ -541,6 +523,63 @@ interface Placement {
 }
 
 /**
+ * The crop a placement will show its source through, when that is known before the picture
+ * placer runs: the caller named it (`add_clip`'s `crop`, `null` for the whole picture), or the
+ * portrait auto-reframe computed it. `undefined` when only the placer can tell.
+ */
+type KnownGeometry = { readonly crop: CropRect | undefined } | undefined;
+
+/** Crop fractions are rounded to six places where they are derived; compare them the same way. */
+const CROP_EPSILON = 1e-6;
+
+/** Whether two crops show the same part of a source. No crop is the whole source. */
+function sameCrop(a: CropRect | undefined, b: CropRect | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    Math.abs(a.x - b.x) <= CROP_EPSILON &&
+    Math.abs(a.y - b.y) <= CROP_EPSILON &&
+    Math.abs(a.width - b.width) <= CROP_EPSILON &&
+    Math.abs(a.height - b.height) <= CROP_EPSILON
+  );
+}
+
+/**
+ * Whether a copy of the same frames is a DIFFERENT picture because it shows them through a
+ * different crop.
+ *
+ * A blurred-fill background and its foreground are one shot at one moment, twice: the back
+ * copy cover-cropped to fill the frame, the front one whole and fitted over it. Refusing the
+ * second copy as "invisible behind the first" refused the recipe. Only a crop known before the
+ * placer runs can say so; without one the placer may still add the same cover crop, and the
+ * copy would be the invisible duplicate the refusal exists for.
+ */
+function differentGeometry(geometry: KnownGeometry, existing: Framing): boolean {
+  if (geometry === undefined) return false;
+  // A new placement arrives with no keyframes, so a clip framed by them — a `reframe_pan`,
+  // a punch-in, a Ken Burns — shows the same frames as a DIFFERENT picture whatever its crop
+  // says. Harness run 16 panned an aerial with x/scale keyframes (the pan clears the crop),
+  // then followed the blurred-fill recipe with `crop: null`; the two crops compared equal
+  // (none and none) and the fitted foreground was refused as invisible behind a 3.16x zoom.
+  return !sameCrop(geometry.crop, existing.crop) || framedByKeyframes(existing);
+}
+
+/** How a placed or booked copy shows its source: its crop, and the keyframes that move it. */
+interface Framing {
+  readonly crop?: CropRect | undefined;
+  readonly keyframes?: readonly { readonly property: string }[];
+}
+
+/** The keyframe properties that move or size a picture: every clip transform but opacity. */
+const FRAMING_PROPERTIES: ReadonlySet<string> = new Set(
+  CLIP_TRANSFORM_PROPERTIES.filter((property) => property !== 'opacity'),
+);
+
+/** Whether a copy is positioned or sized by keyframes rather than by its crop alone. */
+function framedByKeyframes(copy: Framing): boolean {
+  return (copy.keyframes ?? []).some((keyframe) => FRAMING_PROPERTIES.has(keyframe.property));
+}
+
+/**
  * The stretch of sequence time two placements of one asset show the identical frames over.
  *
  * The test is the OFFSET, not the span: `sourceStart - start` is where the file is pinned
@@ -591,12 +630,17 @@ interface SameFramesPlacement {
  * of the file at that instant: a strange edit, but a real one, and not this function's to
  * refuse. See {@link addClipOperation}.
  */
-function existingPlacement(project: Project, clip: Placement): SameFramesPlacement | undefined {
+function existingPlacement(
+  project: Project,
+  clip: Placement,
+  geometry: KnownGeometry,
+): SameFramesPlacement | undefined {
   const frame = frameSlack(project);
   for (const track of project.timeline.tracks) {
     for (const existing of track.clips) {
       const shared = sameFrames(frame, existing, clip);
       if (!shared) continue;
+      if (differentGeometry(geometry, existing)) continue;
       return { trackId: track.id, clipId: existing.id, ...shared };
     }
   }
@@ -617,15 +661,23 @@ function existingPlacement(project: Project, clip: Placement): SameFramesPlaceme
  */
 function bookedPlacement(
   project: Project,
-  booked: readonly Placement[],
+  booked: readonly BookedPlacement[],
   clip: Placement,
+  geometry: KnownGeometry,
 ): { readonly overlapStart: number; readonly overlapEnd: number } | undefined {
   const frame = frameSlack(project);
   for (const earlier of booked) {
     const shared = sameFrames(frame, earlier, clip);
-    if (shared) return shared;
+    if (!shared) continue;
+    if (differentGeometry(geometry, earlier)) continue;
+    return shared;
   }
   return undefined;
+}
+
+/** A placement this call already handed out, with the crop it was placed through. */
+interface BookedPlacement extends Placement {
+  readonly crop: CropRect | undefined;
 }
 
 /**
@@ -643,7 +695,12 @@ function bookedPlacement(
  */
 function sameFramesRefusal(
   ctx: ToolContext,
-  clip: { readonly assetId: string; readonly start: number; readonly end: number },
+  clip: {
+    readonly assetId: string;
+    readonly start: number;
+    readonly end: number;
+    readonly crop?: CropRect | null | undefined;
+  },
   existing: SameFramesPlacement | undefined,
 ): string {
   const isSound = ctx.project.assets?.find((a) => a.id === clip.assetId)?.kind === 'audio';
@@ -661,7 +718,42 @@ function sameFramesRefusal(
     `${assetLabel(ctx, clip.assetId)} already ${isSound ? 'plays' : 'shows'} these same ` +
     `${isSound ? 'seconds' : 'frames'} from ${from}s to ${to}s${where}. ${doubles} ` +
     `Place it at a different time, use ${isSound ? 'different media' : 'a different shot'}, ` +
-    `or ${lengthen}.`
+    `or ${lengthen}.` +
+    (isSound ? '' : blurredFillRoute(clip.crop === null, existing))
+  );
+}
+
+/**
+ * The one way two copies of the same frames at the same moment ARE both seen: a blurred fill,
+ * the shot whole and fitted in front of a soft copy of itself that fills the frame.
+ *
+ * Appended to every picture refusal rather than guessed from the call: run 16 was refused a
+ * second copy it wanted for exactly this, took the refusal at its word, and blocked the
+ * treatment as impossible. The route depends only on the call's crop and on whether the other
+ * copy is on the timeline or in this same call.
+ *
+ * @param askedWhole - The refused call already asked for the whole picture (`crop: null`), so
+ *   the copy that is there shows it too and has to be the one that changes.
+ * @param existing - The copy on the timeline, or `undefined` when this call booked it.
+ */
+function blurredFillRoute(askedWhole: boolean, existing: SameFramesPlacement | undefined): string {
+  if (existing === undefined) {
+    return (
+      ' For a blurred fill, give one of the two entries crop: null: that one shows the whole ' +
+      'picture, in front of the other.'
+    );
+  }
+  if (askedWhole) {
+    return (
+      ` For a blurred fill, one copy has to fill the frame: give ${existing.clipId} a fill ` +
+      'crop with set_clip_crop and blur it (apply_color_grade type "blur"), then add this ' +
+      'shot again with crop: null.'
+    );
+  }
+  return (
+    ` For a blurred fill, keep ${existing.clipId} as the background (blur it with ` +
+    'apply_color_grade type "blur") and add this shot again with crop: null: it lands on a ' +
+    'layer in front, the whole picture fitted.'
   );
 }
 
@@ -672,6 +764,12 @@ function addClipOperation(
     readonly start: number;
     readonly end: number;
     readonly sourceStart: number;
+    /**
+     * The geometry the caller chose: a rect of the source, or `null` for the whole picture
+     * fitted inside the frame. Absent means the default — fill the frame (the portrait
+     * auto-reframe, or the placer's cover crop over picture).
+     */
+    readonly crop?: CropRect | null | undefined;
   },
   ctx: ToolContext,
   lanes: LaneAllocator,
@@ -682,7 +780,7 @@ function addClipOperation(
    * which applies the same pin-and-overlap rule to them that {@link existingPlacement}
    * applies to the clips that were on the timeline before the call.
    */
-  booked: Placement[],
+  booked: BookedPlacement[],
 ): Operation[] {
   // Resolve the lane rather than trusting the one that was named — by two
   // different rules, because picture and everything else fail differently.
@@ -693,12 +791,11 @@ function addClipOperation(
   // express, so those are relocated to a lane with room.
   //
   // Picture is answered by `picture-layers.ts` (ADR 0169) because "a lane with
-  // room" is not enough for it: the preview paints ONE picture layer, so the
-  // clip has to end up in FRONT of everything it covers or the user approves a
-  // frame the export does not produce. That placer keeps the named lane when the
-  // lane can be seen, moves to an existing front lane when there is one, and
-  // otherwise opens a front lane in the same patch. A placement that could not
-  // preview honestly at all — scaled, cropped, faded, blended — it refuses.
+  // room" is not enough for it: the clip has to end up in FRONT of everything it
+  // covers or it is composited behind it and never seen. That placer keeps the named
+  // lane when the lane can be seen, moves to an existing front lane when there is
+  // one, and otherwise opens a front lane in the same patch — for a full-frame
+  // cutaway and a picture-in-picture alike (ADR 0180 amendment, 2026-09-29).
   //
   // Both are allocators rather than lookups because `add_clips` plans every entry
   // against the same pre-call timeline: without booking each span as it is handed
@@ -732,12 +829,17 @@ function addClipOperation(
       artFraction: elementArtFraction(elementAsset),
     }).operations as Operation[];
   }
-  const alreadyThere = existingPlacement(ctx.project, clip);
+  const kind = ctx.project.assets?.find((a) => a.id === clip.assetId)?.kind;
+  const isPicture = kind === 'video' || kind === 'image' || kind === undefined;
+  // The caller's crop wins; otherwise the portrait auto-reframe (see `autoReframeCrop`).
+  const chosen = clip.crop;
+  const reframe = chosen === undefined ? autoReframeCrop(ctx, clip) : undefined;
+  const planned: CropRect | undefined = chosen === undefined ? reframe : (chosen ?? undefined);
+  const geometry: KnownGeometry =
+    chosen !== undefined || reframe !== undefined ? { crop: planned } : undefined;
+  const alreadyThere = existingPlacement(ctx.project, clip, geometry);
   if (alreadyThere) throw new ToolRefusalError(sameFramesRefusal(ctx, clip, alreadyThere));
-  // One more stock cutaway than the brief asked for is refused before any lane is chosen.
-  const overCap = stockCutawayCapRefusal(ctx, clip.assetId);
-  if (overCap !== null) throw new ToolRefusalError(overCap);
-  const alreadyBooked = bookedPlacement(ctx.project, booked, clip);
+  const alreadyBooked = bookedPlacement(ctx.project, booked, clip, geometry);
   if (alreadyBooked) {
     // Named by the SHARED frames, not by this entry's own span: what the model has to
     // change is the overlap, and on the 0–9.9s / 0–28.3s pair of run `137d8fd0` the
@@ -750,22 +852,23 @@ function addClipOperation(
       ),
     );
   }
-  const kind = ctx.project.assets?.find((a) => a.id === clip.assetId)?.kind;
-  const isPicture = kind === 'video' || kind === 'image' || kind === undefined;
-  const reframe = autoReframeCrop(ctx, clip);
+  // Past both checks, a copy of the same frames on the lane it names is a LAYERED copy (its
+  // framing differs). The placer counts picture on the named lane like picture on any other
+  // (AL45), so it goes in front of the copy it covers without being told which one it is.
   const placed: { trackId: string; setupOps: readonly Operation[]; crop?: CropRect } = isPicture
     ? picture.place({
         trackId: clip.trackId,
         assetId: clip.assetId,
         start: clip.start,
         end: clip.end,
-        compositing: reframe ? { crop: reframe } : {},
+        compositing: planned ? { crop: planned } : {},
+        ...(chosen !== undefined ? { keepGeometry: true } : {}),
       })
     : lanes.allocate(clip.trackId, clip.start, clip.end);
   // The placer's own cover crop wins when it applied one: it is the crop the lane was
   // chosen on (`PicturePlacement.crop`), and the placer only applies it to an uncropped
-  // candidate, so the two never both exist.
-  const crop = placed.crop ?? reframe;
+  // candidate whose caller chose no geometry, so the two never both exist.
+  const crop = placed.crop ?? planned;
   const clipId = crop ? placementClipId({ ...clip, trackId: placed.trackId }) : undefined;
   const add: Operation = {
     type: 'add_clip',
@@ -777,7 +880,7 @@ function addClipOperation(
     sourceEnd: clip.sourceStart + (clip.end - clip.start),
     ...(clipId ? { clipId } : {}),
   };
-  booked.push(clip);
+  booked.push({ ...clip, crop });
   const ops = [...placed.setupOps, add];
   if (!crop || !clipId) return ops;
   return [...ops, { type: 'set_clip_crop', clipId, crop }];
@@ -788,9 +891,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_timeline',
       description:
-        'Return the current timeline (tracks/clips). Pass start/end (timeline seconds) to ' +
-        'read only the clips playing in that window — on a long sequence, read sections ' +
-        'rather than dumping every clip.',
+        'The timeline\'s tracks and clips in full. Pass start/end (timeline seconds) ' +
+        'to read only the clips playing in that window; on a long sequence read ' +
+        'sections, or use get_clips.',
     },
     // The same window `get_transcript` takes, for the same reason and in the same words.
     // Run 4c9b5f82 asked for `{start: 0, end: 50}` and then `{start: 0, end: 37}`, was told
@@ -816,12 +919,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_transcript',
       description:
-        'Return the word-level transcript in SOURCE time — where each word sits in the ' +
-        'original recording, NOT where it plays on the edited timeline. The two are the ' +
-        'same only before any cut. To place captions, add markers, or reference a moment ' +
-        'on the timeline, use get_mapped_transcript instead; never convert these ' +
-        'timestamps yourself. Pass start/end (source seconds) to read only that window — ' +
-        'on a long recording, read sections, not the whole thing.',
+        'The word-level transcript in source time: where each word sits in the ' +
+        'original recording, which matches the timeline only before any cut. To ' +
+        'place captions or markers, or to point at a moment of the edit, use ' +
+        'get_mapped_transcript instead. Pass start/end (source seconds) to read a ' +
+        'window; on a long recording read sections, not the whole thing.',
     },
     transcriptWindowSchema,
     (a, ctx) => {
@@ -835,17 +937,18 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'read_edit_signals',
       description:
-        'Describe what is measurably THERE across a stretch of the edit — the facts a move ' +
-        'should be chosen from, never the move itself. Pass the signals you have already ' +
-        'gathered (map_footage chapters/highlights, analyze_silence ranges, detect_scenes ' +
-        'cuts); returns them in TIME order as [{ kind: highlight|chapter|silence|emphasis|' +
-        "scene_change, t0, t1, observation, from }] in timeline seconds, with each chapter's " +
-        'shape (length, highlights inside, words spoken) and each silence long enough to ' +
-        'notice. Transcript emphasis is measured from the project for you. `from` says ' +
-        'whether a signal was supplied by you or measured here — a chapter you did not read ' +
-        'from the footage is still only your own claim. WHICH move each observation deserves ' +
-        '— a punch-in, a reframe, a ramp, a cut, nothing at all — is your judgement, and this ' +
-        'tool deliberately does not rank or recommend. Does not edit the timeline.',
+        'Lay out what is measurably there across the edit, in time order: the facts ' +
+        'to choose a move from, never the move. Pass the signals you have gathered ' +
+        '(map_footage chapters and highlights, analyze_silence ranges, ' +
+        'detect_scenes cuts); transcript emphasis is measured from the project for ' +
+        'you. Returns [{ kind: highlight|chapter|silence|emphasis|scene_change, t0, ' +
+        't1, observation, from }] in timeline seconds, with each chapter\'s shape ' +
+        '(length, highlights inside, words spoken) and each silence long enough to ' +
+        'notice. from says whether a signal was supplied by you or measured here: a ' +
+        'chapter you supplied without reading the footage is still only your claim. ' +
+        'It does not rank or recommend — which move an observation deserves (a ' +
+        'punch-in, a reframe, a ramp, a cut, nothing) is your judgment. Does not ' +
+        'edit the timeline.',
       capabilities: ['analysis', 'visual'],
     },
     proposeEditsSchema,
@@ -862,10 +965,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_timeline_summary',
       description:
-        'Return a compact overview of the timeline: total duration, and per track its ' +
-        'id, type, flags, mix role, clip count, and first/last clip times — plus marker and ' +
-        'transcript-word counts. Orient with this first on a large project; it is far ' +
-        'cheaper than get_timeline, which dumps every clip.',
+        'A compact overview of the timeline: total length and, per track, its id, ' +
+        'type, flags, mix role, clip count and first/last clip times, plus marker ' +
+        'and transcript-word counts. Orient with this on a large project; it is far ' +
+        'cheaper than get_timeline.',
     },
     noArgs,
     (_args, ctx) => {
@@ -903,15 +1006,12 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_timeline_map',
       description:
-        'THE authoritative source↔sequence timing for every clip: assetId, source ' +
-        'in/out, sequence in/out, speed, track — plus the sequence duration and the ' +
-        'timeline revision. Read this whenever you need to relate a moment in the ' +
-        'original footage to a moment on the edit. Never compute that relationship ' +
-        'yourself from clip durations, and never reuse a mapping you read earlier: ' +
-        'any cut, trim, move or speed change makes it wrong, and the revision tells ' +
-        'you it did. It returns EVERY clip and takes no arguments — on a long ' +
-        'timeline read a window with get_clips (same source in/out, filtered by ' +
-        'track/time and paginated) instead.',
+        'The authoritative source↔timeline timing of every clip: assetId, source ' +
+        'in/out, timeline in/out, speed and track, plus the timeline\'s length and ' +
+        'revision. Read it to relate a moment in the footage to a moment of the ' +
+        'edit. Any cut, trim, move or speed change makes an earlier reading stale; ' +
+        'the revision tells you. It takes no arguments and returns every clip — on ' +
+        'a long timeline read a window with get_clips instead.',
     },
     noArgs,
     (_args, ctx) => buildTimelineMap(ctx.project.timeline),
@@ -920,12 +1020,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'map_time',
       description:
-        'Convert one timestamp between the original footage and the edited sequence. ' +
-        'Give { sourceTime, assetId } to ask where a moment of footage ended up — the ' +
-        'answer is a LIST, because it may have been cut (empty) or used more than once. ' +
-        'Give { sequenceTime } to ask what plays at a moment of the edit. Use this ' +
-        'instead of doing the arithmetic; it accounts for trims, speed, and reuse. ' +
-        'Called with no arguments it returns the whole timeline map.',
+        'Convert one time between the footage and the edit, accounting for trims, ' +
+        'speed and reuse. { sourceTime, assetId } asks where a moment of footage ' +
+        'plays: the answer is a list, empty if it was cut and several entries if it ' +
+        'is used more than once. { sequenceTime } asks what plays at a timeline ' +
+        'time. No arguments returns the whole timeline map.',
     },
     z
       .object({
@@ -972,16 +1071,14 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_mapped_transcript',
       description:
-        'The transcript as it plays on the EDITED timeline: only words that survived ' +
-        'the cuts, each with its sequence time, its original source time, and the clip ' +
-        'carrying it. Also returns the RUNS — the stretches of continuous audio, with ' +
-        'their sequence bounds and word counts. A run boundary is a break in the ' +
-        'speech: a caption cue may span as many picture cuts as you like but must never ' +
-        'cross a run boundary, because the words either side were never spoken in one ' +
-        'breath. Partition the words by run bounds to segment cues. This is what ' +
-        'captions, markers, and any "quote the video at time T" answer must be built ' +
-        'from. Words in deleted footage are gone, so anything you read here is ' +
-        'genuinely audible.',
+        'The transcript as it plays on the edited timeline: only the words that ' +
+        'survived the cuts, each with its timeline time, its source time and the ' +
+        'clip carrying it — so anything you read here is audible. Build captions, ' +
+        'markers and any quote of the video from this. Also returns the runs: ' +
+        'stretches of continuous speech with their timeline bounds and word counts. ' +
+        'A caption cue may span picture cuts but must not cross a run boundary, ' +
+        'because the words either side were never spoken in one breath; split cues ' +
+        'at run bounds. Pass start/end (timeline seconds) to read a window.',
     },
     transcriptWindowSchema,
     (a, ctx) => {
@@ -1041,12 +1138,18 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         startSeconds: frameToSeconds(secondsToFrame(w.start, fps), fps),
         endSeconds: frameToSeconds(secondsToFrame(w.end, fps), fps),
       }));
+      // No word maps although the transcript survives the cuts: every clip carrying it is
+      // silenced (desktop run `001be135`, a recap's muted soundtrack under a voiceover nobody
+      // had transcribed). An empty list alone reads as "the edit has no speech" — say whose
+      // speech is muted and what audible asset has no transcript (`unheard-speech.ts`).
+      const unheard = mapped.words.length === 0 ? unheardSpeechNote(ctx.project, map) : '';
       return {
         words: timedWords,
         runs,
         droppedCount: mapped.droppedCount,
         fps,
         revision: mapped.revision,
+        ...(unheard === '' ? {} : { note: unheard }),
       };
     },
   ),
@@ -1055,15 +1158,15 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       name: 'list_edit_boundaries',
       description:
         'Every real cut in the sequence — where one clip ends and the next begins — ' +
-        'with the two clip ids, the sequence time, and the longest transition each can ' +
-        'carry. Where the footage has been measured each cut also carries `delta` (how far ' +
-        'apart the two shots are: luma, warmth, shot size, setting, motion — signed to ' +
-        'minus from) and `flags` (jump_cut, exposure_jump, wb_jump, size_jump, black_in, ' +
-        'soft_in). A transition can only go at one of these. A narrative pivot INSIDE a ' +
-        'continuous clip is not a boundary: split the clip there first, or the ' +
-        'transition has nothing to happen at. Records with `cutaway: "in"|"out"` are where ' +
-        'a shot laid over other picture (b-roll over the A-roll) enters or leaves: ' +
-        'add_transitions with includeCutaways treats those.',
+        'with the two clip ids, the timeline time and the longest transition the ' +
+        'cut can carry. A transition can only go at one of these; a turning point ' +
+        'inside a continuous clip is not a cut until you split the clip there. ' +
+        'Where the footage has been measured each cut also carries delta (how far ' +
+        'apart the two shots are in luma, warmth, shot size, setting and motion; ' +
+        'signed, the incoming shot minus the outgoing) and flags (jump_cut, ' +
+        'exposure_jump, wb_jump, size_jump, black_in, soft_in). Records with ' +
+        'cutaway: "in"|"out" are where a shot laid over other picture enters or ' +
+        'leaves; add_transitions with includeCutaways treats those.',
     },
     noArgs,
     (_args, ctx) => {
@@ -1114,16 +1217,16 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_clips',
       description:
-        'List clips as compact rows — ids, times, source in/out, `cropped` and `graded` ' +
-        'flags, effect/keyframe counts — optionally filtered to one trackId and/or a ' +
-        'start/end window (timeline seconds), paginated with offset/limit (default 50, max ' +
-        '200). Returns { clips, total, hasMore }. `cropped` is how you check reframing ' +
-        'coverage across a whole cut in ONE call: an uncropped clip whose source aspect ' +
-        'differs from the sequence renders with black bars. Use this instead of ' +
-        'get_timeline on a long-form project; use get_clip for one clip in full detail. ' +
-        'Where the footage has been measured each row also carries `picture` — the ' +
-        "dominant shot's framing, motion, exposure, warmth and description, with the tier " +
-        'that knows each and its confidence.',
+        'List clips as compact rows — ids, timeline times, source in/out, cropped ' +
+        'and graded flags, effect and keyframe counts — optionally for one trackId ' +
+        'and/or a start/end window (timeline seconds), paged with offset/limit ' +
+        '(default 50, max 200). Returns { clips, total, hasMore }. Use it instead ' +
+        'of get_timeline on a long project, and get_clip for one clip in full. ' +
+        'cropped checks reframing across a whole cut in one call: an uncropped clip ' +
+        'whose source shape differs from the project\'s renders with black bars. ' +
+        'Where the footage has been measured each row also carries picture — the ' +
+        'main shot\'s framing, motion, exposure, warmth and description, with how ' +
+        'each is known and how confidently.',
     },
     getClipsSchema,
     (a, ctx) => {
@@ -1152,10 +1255,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_clip',
       description:
-        'Return one clip in full detail (effects, keyframes, styling) plus its ' +
-        'trackId, and `picture` — every shot the clip shows and what is measured or ' +
-        'recognised about it. The precise deep read to pair with the compact get_clips ' +
-        'listing.',
+        'One clip in full: effects, keyframes, styling, its trackId, and picture — ' +
+        'every shot the clip shows and what is measured or recognised about it. The ' +
+        'deep read to pair with get_clips.',
     },
     z.object({ clipId: z.string() }).strict(),
     (a, ctx) => {
@@ -1178,7 +1280,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_selected_range',
       description:
-        "Return the user's selected timeline range (start/end seconds), or null when " +
+        'The editor\'s selected timeline range (start/end seconds), or null when ' +
         'nothing is selected.',
     },
     noArgs,
@@ -1188,12 +1290,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'trim_clip',
       description:
-        "Set a clip's new start and/or end in timeline seconds (leave one out to keep " +
-        "it); the source in/out follows, scaled by the clip's speed. Use to tighten or " +
-        "extend one clip's edges. It cannot change " +
-        'WHERE IN THE ASSET a clip reads from while keeping its timeline position and ' +
-        'length — to do that, delete_clip it and add_clip the same span with a different ' +
-        'sourceStart.',
+        'Set a clip\'s start and/or end in timeline seconds (leave one out to keep ' +
+        'it); the source in/out follows, scaled by the clip\'s speed. Use it to ' +
+        'tighten or extend one clip\'s edges. It cannot change where in the asset a ' +
+        'clip reads from while keeping its position and length: for that, ' +
+        'delete_clip it and add_clip the same span with a different sourceStart.',
     },
     trimSchema,
     (a, ctx) => {
@@ -1214,7 +1315,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
   mutateTool(
     {
       name: 'split_clip',
-      description: 'Split a clip in two at a timeline time strictly inside the clip.',
+      description:
+        'Split a clip in two at a timeline time inside it.',
     },
     z.object({ clipId: z.string(), at: seconds }).strict(),
     (a) => [{ type: 'split_clip', clipId: a.clipId, at: a.at }],
@@ -1224,7 +1326,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       name: 'delete_range',
       description:
         'Delete a timeline range (seconds) on one track, leaving a gap. Use ' +
-        'ripple_delete instead when the gap should close.',
+        'ripple_delete instead when the gap should close, and delete_clip / delete_clips ' +
+        'when you mean specific clips — ids are safer than times worked out by hand.',
     },
     deleteSchema,
     (a) => [{ type: 'delete_range', trackId: a.trackId, start: a.start, end: a.end }],
@@ -1233,9 +1336,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'delete_clip',
       description:
-        'Delete one clip by id. Set ripple: true to also close the gap it leaves ' +
-        '(later clips on its track shift earlier). Safer than delete_range/' +
-        'ripple_delete when you mean a specific clip — no hand-computed times.',
+        'Delete one clip by id. ripple: true also closes the gap (later clips on ' +
+        'its track shift earlier).',
     },
     z.object({ clipId: z.string(), ripple: boolean().optional() }).strict(),
     (a, ctx) => [clipDeleteOp(ctx.project, a.clipId, a.ripple ?? false)],
@@ -1244,9 +1346,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'delete_clips',
       description:
-        'Delete several clips by id in one call (max 50). Set ripple: true to close ' +
-        'each gap (later clips shift earlier). Use for multi-cut edits like removing ' +
-        'every flagged clip — one call instead of many delete_clip calls.',
+        'Delete several clips by id in one call (max 50). ripple: true closes each ' +
+        'gap (later clips shift earlier).',
     },
     z
       .object({
@@ -1270,7 +1371,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       name: 'ripple_delete',
       description:
         'Delete a timeline range (seconds) on one track and close the gap — later ' +
-        'clips shift earlier. Prefer this for cutting dead air or tightening pacing.',
+        'clips shift earlier. The usual way to cut dead air.',
     },
     deleteSchema,
     (a) => [{ type: 'ripple_delete', trackId: a.trackId, start: a.start, end: a.end }],
@@ -1279,12 +1380,12 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'reorder_clips',
       description:
-        'Reorder one track\'s clips — "put the last shot first", "swap these two". ' +
-        'Pass the track and ALL its clip ids in the new order; they are re-laid end to ' +
-        'end keeping each length and media. Nothing is deleted or added, so this cannot ' +
-        'lose footage; deleting and re-adding clips can. move_clip cannot reorder. ' +
-        'One call is enough: the order you send is final, so never re-apply a positional ' +
-        'instruction to the result of your own reorder.',
+        'Reorder one track\'s clips ("put the last shot first", "swap these two"). ' +
+        'Pass the track and all its clip ids in the new order; they are re-laid end ' +
+        'to end, each keeping its length and media, so nothing is added or lost. ' +
+        'The order you send is final: do not re-apply a positional instruction to ' +
+        'the result of your own reorder. move_clip cannot reorder, and deleting and ' +
+        're-adding clips can lose footage.',
     },
     z
       .object({
@@ -1333,13 +1434,13 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'tighten_clips',
       description:
-        'Tighten pacing in ONE call: every clip on a track (or inside a start/end window ' +
-        'of it) longer than shotSeconds is trimmed to that length — the opening of each ' +
-        'shot is kept, its tail cut — and the gaps are closed so the shots run end to end. ' +
-        'Pass keepClipIds for shots to leave exactly as they are (the first and last, a ' +
-        'hero shot). Use this for "tighten", "faster", "punchier", "shorter cuts" on footage ' +
-        'that is already in order, instead of deleting the section and re-adding it; ' +
-        'set_clip_speed is for playback speed, not shot length. One reversible patch.',
+        'Tighten pacing in one call: every clip on a track (or inside a start/end ' +
+        'window of it) longer than shotSeconds is trimmed to that length — its ' +
+        'opening kept, its tail cut — and the gaps are closed so the shots run end ' +
+        'to end. Pass keepClipIds for shots to leave as they are (the first and ' +
+        'last, a hero shot). Use it for "tighter", "faster", "punchier" or "shorter ' +
+        'cuts" on footage already in order, instead of deleting the section and ' +
+        're-adding it. It changes shot length, not playback speed (set_clip_speed).',
     },
     z
       .object({
@@ -1390,15 +1491,15 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'move_clip',
       description:
-        'Move ONE clip to a track at a new timeline start time (duration unchanged). ' +
-        'To reorder a track, use reorder_clips.',
+        'Move one clip to a track at a new timeline start (its length unchanged). ' +
+        'To reorder a track use reorder_clips.',
     },
     z.object({ clipId: z.string(), toTrackId: z.string(), toStart: seconds }).strict(),
     (a, ctx) => {
       // Moving picture over picture is the same question `add_clip` answers, so it
-      // goes through the same placer: a full-frame clip lands in front of what it
-      // covers (on a layer opened here when there is none), and one that could not
-      // preview honestly is refused in the same words. Unlike a fresh placement
+      // goes through the same placer: the clip lands in front of what it covers (on a
+      // layer opened here when there is none), and a full-frame one that would swallow a
+      // cutaway whole is refused in the same words. Unlike a fresh placement
       // this clip ALREADY carries compositing — a crop, a punch-in, a blend mode —
       // so the real fields are handed over rather than assumed empty. An unknown
       // clip is left to the validator, which names the ids that do exist.
@@ -1447,18 +1548,15 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_track',
       description:
-        'Create a new empty track (a "layer") to get a free lane for clips that ' +
-        'would otherwise overlap. Clips on one track can never overlap, so this is ' +
-        'how you stack simultaneous elements — text overlays, captions, other overlays, an audio ' +
-        'bed, or full-frame picture over existing footage — when no existing track ' +
-        'has a free range. You rarely need it for picture: add_clip opens a front ' +
-        "layer itself when the shot has to go over what is already there. `type` is the track's advisory role " +
-        '(video/audio/caption/overlay): it sets the default label/icon only, not a ' +
-        'content limit, so any clip can live on any track. `atIndex` is the z-order ' +
-        'slot where index 0 is the visual front (nearer the viewer); omit it to add ' +
-        'the track in front. Pass `id` to name the track so you can reference it as ' +
-        'trackId in the same turn (in add_clip/add_text_layer); ' +
-        'otherwise a deterministic id is generated and appears in the next get_timeline.',
+        'Create an empty track. Clips on one track cannot overlap, so a new track ' +
+        'is how things that play together stack — text overlays, captions, an audio ' +
+        'bed — when no existing track is free there. Picture placed over footage ' +
+        'rarely needs it: add_clip opens a track in front itself. type (video, ' +
+        'audio, caption, overlay) sets the label and icon only; any clip can live ' +
+        'on any track. atIndex is the stacking slot, 0 being the front (nearest the ' +
+        'viewer); left out, the track is added in front. Pass id to name the track ' +
+        'and use it as trackId in the same step; otherwise an id is generated and ' +
+        'appears in the next timeline read.',
       capabilities: ['edit', 'tracks'],
     },
     z
@@ -1481,10 +1579,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_track',
       description:
-        'Remove a track (a "layer") by id, including any clips on it. Reversible ' +
-        '(undo restores the track with its clips), but prefer targeted clip edits — ' +
-        'removing a populated track that holds prior work is rejected unless the ' +
-        'user themselves asked for it.',
+        'Remove a track and every clip on it. Prefer deleting the specific clips; ' +
+        'remove a populated track only when that is what the request asks for.',
       capabilities: ['edit', 'tracks'],
     },
     z.object({ trackId: z.string() }).strict(),
@@ -1494,9 +1590,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'move_track',
       description:
-        'Reorder a track to a new z-order slot. toIndex 0 is the visual front ' +
-        '(nearer the viewer); clips are untouched. Use to put an overlay above the ' +
-        'footage it should cover, or push b-roll behind a text overlay.',
+        'Move a track to another stacking slot; toIndex 0 is the front (nearest the ' +
+        'viewer). Clips are untouched. Use it to put an overlay above the footage ' +
+        'it should cover, or b-roll behind a text overlay.',
       capabilities: ['edit', 'tracks'],
     },
     z.object({ trackId: z.string(), toIndex: numeric(z.number().int().nonnegative()) }).strict(),
@@ -1506,29 +1602,26 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_clip',
       description:
-        'Place an existing asset on a track: start/end are timeline seconds; ' +
-        'assetId must be copied from the project asset list and trackId must be copied ' +
-        'from the timeline track list — these are separate id namespaces. ' +
-        'sourceStart picks where playback begins in the asset (default 0), so the same ' +
-        'asset can be reused many times by giving each placement a different sourceStart. ' +
-        'sourceEnd is NOT yours to set: the host always derives it from the timeline span ' +
-        'at 1x (sourceStart + end - start) and ignores any sourceEnd you send, because ' +
-        'add_clip has no speed argument and the two must agree. To play a specific source ' +
-        'range, set sourceStart and make the timeline span the same length. Read the ' +
-        'timeline and assets first so you use real track/asset ids, and pick a ' +
-        'track whose range is free — clips on one track can never overlap. Placing ' +
-        'video or an image over footage that is already there is fine: the shot is put ' +
-        'on a layer in FRONT of what it covers, opening one if needed, and the result ' +
-        'is in the patch you get back. It covers the frame completely, so use it for a ' +
-        'cutaway or a montage, not for a picture-in-picture or a see-through overlay — ' +
-        'a scaled, cropped, faded or blended clip over other picture is refused, ' +
-        'because the preview can only show one picture layer at a time. ' +
-        'In a PORTRAIT project, a source the engine has measured as landscape gets a ' +
-        'centred fill crop on the way in (a set_clip_crop you will see in the result), ' +
-        'because the renderer fits rather than fills and it would otherwise export with ' +
-        'black bars — call set_clip_crop on that clip to re-centre it on the subject, or ' +
-        'with crop: null to keep the whole frame. An UNMEASURED source gets nothing: ' +
-        'check list_assets for `shape: "unmeasured"` and crop it yourself.',
+        'Place an asset from the bin on a track. start/end are timeline seconds; ' +
+        'sourceStart is where playback begins in the asset (default 0), so one ' +
+        'asset can be placed many times from different points. The clip plays at ' +
+        '1×, reading the source from sourceStart for the length of its timeline ' +
+        'span; a sourceEnd you send is ignored. Copy assetId from the asset list ' +
+        'and trackId from the timeline: they are different ids. Clips on one track ' +
+        'cannot overlap. Video or an image placed over footage that is already ' +
+        'there lands on a track in front of it (one is opened if needed; the result ' +
+        'says where) and fills the frame: a cutaway. For a layered look — ' +
+        'picture-in-picture, a split-screen panel, a blurred-fill foreground — pass ' +
+        'crop (source fractions {x, y, width, height}, or null for the whole ' +
+        'picture fitted inside the frame with transparent bars), then scale or move ' +
+        'it with add_keyframes, or fade, blend or mask it; the preview composites ' +
+        'every layer as the export does. In a portrait project, a source measured ' +
+        'as landscape and placed without crop gets a centred fill crop (shown in ' +
+        'the result) so it does not export with black bars: re-centre it on the ' +
+        'subject with set_clip_crop. A source list_assets marks shape: "unmeasured" ' +
+        'gets no crop; set one yourself.',
+      // The crop rides along with the placement it belongs to — see `ToolSpec.derivedOpTypes`.
+      derivedOpTypes: ['set_clip_crop'],
     },
     z
       .object({
@@ -1542,6 +1635,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         // this optional field accepts older MCP/provider calls without letting a model
         // create an internally inconsistent clip.
         sourceEnd: seconds.optional(),
+        /** The part of the source to show; null = the whole picture, fitted. See addClipOperation. */
+        crop: CropRectSchema.nullable().optional(),
       })
       .strict(),
     (a, ctx) =>
@@ -1558,18 +1653,19 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_clips',
       description:
-        'Place MANY assets on one track in a single call — the same placement as ' +
-        'add_clip, once per entry, in one reversible patch and one undo. Use this ' +
-        'whenever you are laying out a sequence rather than fixing one shot: a montage, ' +
-        'a b-roll pass, a set of photos on a beat grid. Entries are { assetId, start, ' +
-        'end, sourceStart? } and follow add_clip’s rules exactly — timeline seconds, ' +
-        'real asset ids, no overlaps on the track, and sourceEnd derived for you. The ' +
-        'whole call is validated together, so if any one entry is rejected none of them ' +
-        'land and the reason names the entry: fix that one and send the batch again. ' +
-        'Landscape sources measured by the engine are fill-cropped for a portrait ' +
-        'project exactly as add_clip does it. At ' +
-        `most ${String(MAX_CLIPS_PER_BATCH)} entries per call — split a longer sequence ` +
-        'across consecutive calls.',
+        'Place many assets on one track in one call and one undo — add_clip, once per entry. ' +
+        'Use it to lay out a sequence: a montage, a b-roll pass, photos to the music. ' +
+        "Entries are { assetId, start, end, sourceStart? } and follow add_clip's rules: " +
+        'timeline seconds, real asset ids, no overlaps on the track, the source range ' +
+        'derived for you, and the same fill crop for landscape sources in a portrait ' +
+        'project. The call is validated as a whole: if one entry is rejected none land and ' +
+        'the reason names the entry — fix that one and send the batch again. At ' +
+        `most ${String(MAX_CLIPS_PER_BATCH)} entries per call; split a longer sequence ` +
+        'across calls.',
+      // One placement per entry: the fill crop each landscape entry gets is part of it, not
+      // a second edit the model chose. Desktop run `001be135` placed 111 clips and was
+      // refused as "222 operations" over the per-turn cap. See `ToolSpec.derivedOpTypes`.
+      derivedOpTypes: ['set_clip_crop'],
     },
     z
       .object({
@@ -1595,7 +1691,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       // the lanes — and the front layer — entries 1..N-1 already took.
       const lanes = createLaneAllocator(ctx.project.timeline);
       const picture = createPicturePlacer(ctx.project);
-      const booked: Placement[] = [];
+      const booked: BookedPlacement[] = [];
       return a.clips.flatMap((clip) =>
         addClipOperation({ ...clip, trackId: a.trackId }, ctx, lanes, picture, booked),
       );
@@ -1605,16 +1701,14 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_track_flags',
       description:
-        'Mute/unmute, lock/unlock, hide/show, or LABEL a track. Muting silences ' +
-        "a track's audio in the render; hiding drops a visual track's picture; locking " +
-        'prevents edits. role labels a track that carries sound as dialogue, music or ' +
-        'sfx — the mix roles professional_audio duck_roles works in ("duck the music ' +
-        'under the dialogue"), which are never guessed from a track\'s name because a ' +
-        'lane called "Music 2" routinely holds a voice-over. A video track counts when ' +
-        'its clips carry the sound you mean (camera audio, wind, a recorded voice), so ' +
-        'label THAT track when the sound lives in the picture. Label the track, then ' +
-        'duck by role. Pass role: null to remove a label. Only the fields you provide ' +
-        'change.',
+        'Mute, lock, hide or label a track; only the fields you send change. muted ' +
+        'silences its audio in the render, hidden drops its picture, locked ' +
+        'prevents edits. role labels a track that carries sound as dialogue, music ' +
+        'or sfx — the mix roles professional_audio duck_roles works in — and null ' +
+        'removes the label. Roles are never guessed from a track\'s name (a lane ' +
+        'called "Music 2" often holds a voice-over), so label the track, then duck ' +
+        'by role. A video track takes a role when its clips carry the sound you ' +
+        'mean (camera audio, wind, a recorded voice): label that track.',
     },
     z
       .object({
@@ -1669,30 +1763,50 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_speed',
       description:
-        "Set a clip's constant playback speed (schema v6 time-remap): 2 plays it 2× " +
-        'faster, 0.5 at half speed. speed: null resets to 1×. The clip’s timeline length ' +
-        'is recomputed from its (unchanged) source in/out points, so a speed-up shortens ' +
-        'the clip and a slow-down lengthens it.',
+        'Set a clip\'s constant playback speed: 2 plays it twice as fast, 0.5 at ' +
+        'half speed, speed: null resets to 1×. The clip\'s timeline length is ' +
+        'recomputed from its unchanged source in/out, so a speed-up shortens the ' +
+        'clip and a slow-down lengthens it. playback: "reverse" plays it backwards ' +
+        '(at speed, default 1×). playback: "freeze" (no speed) holds the clip\'s ' +
+        'first frame, silent, for the length the clip already has — to freeze a ' +
+        'moment for N seconds, split_clip at that moment and N seconds later, then ' +
+        'freeze the middle piece.',
       capabilities: ['edit', 'timing'],
     },
-    z.object({ clipId: z.string(), speed: numeric(z.number().positive().nullable()) }).strict(),
-    (a) => [{ type: 'set_clip_speed', clipId: a.clipId, speed: a.speed }],
+    z
+      .object({
+        clipId: z.string(),
+        speed: numeric(z.number().positive().nullable()).optional(),
+        playback: z.enum(['forward', 'reverse', 'freeze']).optional(),
+      })
+      .strict()
+      .refine(
+        (a) =>
+          a.playback === 'freeze'
+            ? a.speed === undefined
+            : a.playback === 'reverse' || a.speed !== undefined,
+        {
+          message:
+            'Give speed (a rate, or null for 1×) — or playback: "freeze", which takes no speed.',
+        },
+      ),
+    (a) => [{ type: 'set_clip_speed', clipId: a.clipId, speed: signedClipSpeed(a) }],
   ),
   mutateTool(
     {
       name: 'set_clip_speed_ramp',
       description:
-        "Ramp a clip's speed over its length — fast in, slow on the moment, back up after. " +
-        "Give points along the clip in SOURCE seconds from its own start (0 = the clip's " +
-        'in point), each with a playback rate: [{sourceTime:0, rate:2}, {sourceTime:1.5, ' +
-        'rate:0.25}, {sourceTime:2.5, rate:1}]. By default the clip KEEPS its timeline ' +
-        'length and the curve is fitted into it by changing how much source it consumes ' +
-        '(keepDuration: true) — the cut around it does not move, and neighbours are never ' +
-        'overlapped. Pass keepDuration: false to keep the source range instead and let the ' +
-        "clip's length follow the curve; later clips on the track must then have room. " +
-        'ramp: null clears it back to a constant speed. Use this for a slow-motion ' +
-        'emphasis on an impact or a landing; use set_clip_speed when one rate covers the ' +
-        'whole clip.',
+        'Ramp a clip\'s speed over its length — fast in, slow on the moment, back up ' +
+        'after. Give points along the clip in source seconds from its own start (0 ' +
+        '= the clip\'s in point), each with a playback rate: [{sourceTime:0, ' +
+        'rate:2}, {sourceTime:1.5, rate:0.25}, {sourceTime:2.5, rate:1}]. By ' +
+        'default the clip keeps its timeline length and the curve is fitted into it ' +
+        'by changing how much source it consumes (keepDuration: true), so the cuts ' +
+        'around it do not move. keepDuration: false keeps the source range instead ' +
+        'and lets the clip\'s length follow the curve; later clips on the track must ' +
+        'then have room. ramp: null clears it back to a constant speed. Use it for ' +
+        'slow-motion emphasis on an impact or a landing; use set_clip_speed when ' +
+        'one rate covers the whole clip.',
       capabilities: ['edit', 'timing'],
     },
     z
@@ -1740,10 +1854,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_crop',
       description:
-        'Crop/reframe a clip to a rectangle of its source frame (schema v7), given as ' +
-        '0..1 fractions { x, y, width, height } from the top-left corner. crop: null ' +
-        'clears the crop back to the full frame. Use it to reframe 16:9 footage into a ' +
-        '9:16 subject-centered crop.',
+        'Crop a clip to a rectangle of its source frame, given as 0..1 fractions { ' +
+        'x, y, width, height } from the top-left corner. crop: null clears it back ' +
+        'to the full frame. Use it to reframe 16:9 footage into a 9:16 crop centred ' +
+        'on the subject.',
       capabilities: ['edit', 'reframe'],
     },
     z
@@ -1763,9 +1877,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_blend_mode',
       description:
-        'Set how a clip composites over the layers beneath it (schema v8): e.g. ' +
-        "'screen', 'multiply', 'overlay', 'soft-light'. blendMode: null resets to " +
-        "'normal'. Meaningful for overlay-track clips (light leaks, textures, glows).",
+        'Set how a clip composites over the layers beneath it: \'screen\', ' +
+        '\'multiply\', \'overlay\', \'soft-light\' and the like; blendMode: null resets ' +
+        'to \'normal\'. For clips laid over other picture — light leaks, textures, ' +
+        'glows.',
       capabilities: ['edit', 'compositing'],
     },
     z.object({ clipId: z.string(), blendMode: BlendModeSchema.nullable() }).strict(),

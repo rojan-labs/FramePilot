@@ -1,10 +1,19 @@
 /** Typed temporal evidence protocol and deterministic professional edit reviewer. */
 import { z } from 'zod/v4';
 import { fromEngine } from './engine-optional.js';
-import type { EditorCommand, EditorCommandFact } from '@framepilot/editor-core';
-import { effectLayersOf, masksOf } from '@framepilot/timeline-schema';
+import { framePlanAt, type EditorCommand, type EditorCommandFact } from '@framepilot/editor-core';
+import {
+  effectLayersOf,
+  masksOf,
+  type Keyframe,
+  type Project,
+  type Timeline,
+} from '@framepilot/timeline-schema';
+import { getTransition } from '@framepilot/timeline-schema/transition-catalog';
 import type { EditResult } from './assemble.js';
 import {
+  AUDIBLE_RMS_FLOOR_DBFS,
+  AUDIO_ONSET_SECONDS,
   AUDIO_PEAK_DBFS,
   BLACK_FRAME,
   MAX_AUDIO_BOUNDARY_JUMP_DB,
@@ -99,6 +108,30 @@ const MotionEvidenceRequestSchema = RequestBaseSchema.extend({
     message: 'Motion evidence requires endFrame > startFrame.',
   });
 
+/** How many tracks or clips one splice may name; a boundary is a handful of clip edges. */
+const MAX_SPLICE_IDS = 16;
+
+/**
+ * What a boundary is made of: the tracks whose clip edges meet on `boundaryFrame`, and the
+ * clips that end (`from`) and start (`to`) there.
+ *
+ * The engine judges `trackIds` as a source heard over everything else, with that background
+ * held at its quieter side of the cut (`temporal_evidence.py#_boundary_levels`). It used to
+ * measure the mix, so on run x59-1 a radio call starting inside a continuous clip on the picture
+ * track (-55 → -20 dBFS) read as the music bed's entry: "Audio discontinuity 21.7 dB" at a bed
+ * that faded in from -86.6 dBFS, three turns of re-fading that never moved it. Measured on the
+ * track alone instead, a lifted clip's stop under a cover shot's continuing sound read 36 dB,
+ * a step no one hears. The clip ids are for the finding, so it can say which clip to fade.
+ * Mirrors `temporal_evidence.py#AudioSplice`.
+ */
+const AudioSpliceSchema = z
+  .object({
+    trackIds: z.array(id).min(1).max(MAX_SPLICE_IDS),
+    fromClipIds: z.array(id).max(MAX_SPLICE_IDS).default([]),
+    toClipIds: z.array(id).max(MAX_SPLICE_IDS).default([]),
+  })
+  .strict();
+
 const AudioEvidenceRequestSchema = RequestBaseSchema.extend({
   kind: z.literal('audio'),
   ...frameRangeFields,
@@ -106,6 +139,8 @@ const AudioEvidenceRequestSchema = RequestBaseSchema.extend({
   maxPeakDbfs: finite.max(0).default(AUDIO_PEAK_DBFS.review.value),
   maxBoundaryJumpDb: finite.nonnegative().default(MAX_AUDIO_BOUNDARY_JUMP_DB),
   boundaryFrame: frame.optional(),
+  /** Absent on a request from before the splice was named: its jump is measured on the mix. */
+  splice: AudioSpliceSchema.optional(),
 })
   .strict()
   .refine((value) => value.endFrame > value.startFrame, {
@@ -120,7 +155,15 @@ const AudioEvidenceRequestSchema = RequestBaseSchema.extend({
       path: ['boundaryFrame'],
       message: 'boundaryFrame must sit strictly inside the window, with frames on both sides.',
     },
-  );
+  )
+  .refine((value) => value.splice === undefined || value.boundaryFrame !== undefined, {
+    path: ['splice'],
+    message: 'splice names the source of a boundary, so it needs boundaryFrame.',
+  })
+  .refine((value) => value.splice === undefined || value.channels === 'mix', {
+    path: ['splice'],
+    message: "splice isolates its own tracks, so channels must be 'mix'.",
+  });
 
 const LoudnessEvidenceRequestSchema = RequestBaseSchema.extend({
   kind: z.literal('loudness'),
@@ -263,6 +306,8 @@ export const TemporalEvidenceResultSchema = z.discriminatedUnion('kind', [
         integratedLufs: finite,
         loudnessRangeLu: fromEngine(finite),
         truePeakDbfs: fromEngine(finite),
+        /** The mix's highest sample before the full-scale clip (the true peak is after it). */
+        samplePeakDbfs: fromEngine(finite),
       })
       .strict(),
   }).strict(),
@@ -274,9 +319,17 @@ export const TemporalEvidenceResultSchema = z.discriminatedUnion('kind', [
           .object({
             startFrame: frame,
             endFrame: frame,
+            /** The MIX's peak and RMS over the window, whatever the boundary was measured on. */
             peakDbfs: finite,
             rmsDbfs: finite,
             boundaryJumpDb: fromEngine(finite.nonnegative()),
+            /**
+             * The level heard each side of the boundary, dBFS RMS: the spliced source over
+             * the held background, raised to {@link AUDIBLE_RMS_FLOOR_DBFS}. A side AT the
+             * floor had nothing audible on it.
+             */
+            boundaryBeforeDbfs: fromEngine(finite),
+            boundaryAfterDbfs: fromEngine(finite),
           })
           .strict(),
       )
@@ -301,6 +354,12 @@ export interface TemporalReviewCheck {
   readonly kind: TemporalEvidenceRequest['kind'];
   readonly status: TemporalReviewStatus;
   readonly issues: readonly string[];
+  /**
+   * The first frame the evidence itself shows at fault, when a range found one. A range
+   * window starts two frames before the boundary it watches, so its start is not where the
+   * defect is: `edit_range_184` reported black frame 184 and the finding jumped to 182.
+   */
+  readonly atFrame?: number;
 }
 
 export interface TemporalReviewReport {
@@ -317,12 +376,14 @@ function sortedByFrame<T extends { readonly frame: number }>(samples: readonly T
 function rangeIssues(
   request: Extract<TemporalEvidenceRequest, { kind: 'range' }>,
   result: Extract<TemporalEvidenceResult, { kind: 'range' }>,
+  authoredBlack: AuthoredBlack,
 ): string[] {
   const issues: string[] = [];
   const samples = sortedByFrame(result.samples);
   if (request.checks.includes('black_frames')) {
     const black = samples.filter(
-      (sample) => sample.blackRatio >= BLACK_FRAME.reviewFrameRatio.value,
+      (sample) =>
+        sample.blackRatio >= BLACK_FRAME.reviewFrameRatio.value && !authoredBlack(sample.frame),
     );
     if (black.length > 0)
       issues.push(`Unexpected black frame(s): ${black.map((s) => s.frame).join(', ')}.`);
@@ -403,7 +464,95 @@ function motionIssues(
   return issues;
 }
 
-function issuesFor(request: TemporalEvidenceRequest, result: TemporalEvidenceResult): string[] {
+type AudioRequest = Extract<TemporalEvidenceRequest, { kind: 'audio' }>;
+type AudioSample = Extract<TemporalEvidenceResult, { kind: 'audio' }>['samples'][number];
+
+const dbText = (value: number): string => (Math.round(value * 10) / 10).toFixed(1);
+
+/** ` (a, b)` naming the clips, or nothing when the planner named none. */
+const clipsText = (ids: readonly string[]): string =>
+  ids.length === 0 ? '' : ` (${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ', …' : ''})`;
+
+/** Whether a boundary is a sound entering, a sound stopping, or a cut between two. */
+type BoundaryKind = 'entry' | 'exit' | 'cut';
+
+/**
+ * What kind of boundary this is: from the splice's clips when the planner named them (only
+ * clips starting there is an entry, only clips ending there an exit), else from the levels.
+ *
+ * The clips come first because the levels now carry the background (each side is the source
+ * heard over what else plays), so a hard stop under a quiet bed no longer lands on the floor.
+ * A mix-measured request has no clips, and there a side at {@link AUDIBLE_RMS_FLOOR_DBFS} was
+ * silent.
+ */
+function boundaryKind(request: AudioRequest, before?: number, after?: number): BoundaryKind {
+  const entering = request.splice?.toClipIds.length ?? 0;
+  const leaving = request.splice?.fromClipIds.length ?? 0;
+  if (entering > 0 && leaving === 0) return 'entry';
+  if (leaving > 0 && entering === 0) return 'exit';
+  if (entering > 0 || before === undefined || after === undefined) return 'cut';
+  if (before <= AUDIBLE_RMS_FLOOR_DBFS && after > AUDIBLE_RMS_FLOOR_DBFS) return 'entry';
+  if (after <= AUDIBLE_RMS_FLOOR_DBFS && before > AUDIBLE_RMS_FLOOR_DBFS) return 'exit';
+  return 'cut';
+}
+
+/**
+ * A boundary jump as a finding the model can act on: which track and clip, what kind of
+ * boundary, the heard levels, and the fix.
+ *
+ * "Audio discontinuity 21.7 dB exceeds 12 dB" named no source and no remedy, so the model
+ * re-faded the only clip it could see starting there, three times, and the number never moved:
+ * it came from a radio call on another track. The engine now judges the spliced source over
+ * what the other tracks play there, so a step that is masked is never reported. An entry is
+ * read over its first {@link AUDIO_ONSET_SECONDS} s, an exit over its last.
+ */
+function describeBoundaryJump(
+  request: AudioRequest,
+  boundary: number,
+  sample: AudioSample,
+): string {
+  const jump = dbText(sample.boundaryJumpDb ?? 0);
+  const limit = `limit ${String(request.maxBoundaryJumpDb)} dB`;
+  const splice = request.splice;
+  const where =
+    splice === undefined
+      ? `at frame ${String(boundary)} in the mix`
+      : `at frame ${String(boundary)} on track ${splice.trackIds.join(', ')}`;
+  const before = sample.boundaryBeforeDbfs;
+  const after = sample.boundaryAfterDbfs;
+  const levels =
+    before !== undefined && after !== undefined
+      ? `, ${dbText(before)} → ${dbText(after)} dBFS as heard`
+      : '';
+  const onsetMs = String(Math.round(AUDIO_ONSET_SECONDS * 1000));
+  switch (boundaryKind(request, before, after)) {
+    case 'entry':
+      return (
+        `Audio enters abruptly ${where}${clipsText(splice?.toClipIds ?? [])}: ${jump} dB up ` +
+        `in its first ${onsetMs} ms${levels} (${limit}). Fade it in (professional_audio ` +
+        'level fadeInFrames) unless a hard entry is meant.'
+      );
+    case 'exit':
+      return (
+        `Audio stops abruptly ${where}${clipsText(splice?.fromClipIds ?? [])}: ${jump} dB ` +
+        `down from its last ${onsetMs} ms${levels} (${limit}). Fade it out (professional_audio ` +
+        'level fadeOutFrames) unless a hard stop is meant.'
+      );
+    case 'cut':
+      return (
+        `Audio level steps ${jump} dB across the cut ${where}` +
+        `${clipsText([...(splice?.fromClipIds ?? []), ...(splice?.toClipIds ?? [])])}${levels} ` +
+        `(${limit}). Fade the clips into each other (fadeOutFrames / fadeInFrames) or match ` +
+        'their gain (adjust_audio).'
+      );
+  }
+}
+
+function issuesFor(
+  request: TemporalEvidenceRequest,
+  result: TemporalEvidenceResult,
+  authoredBlack: AuthoredBlack,
+): string[] {
   if (request.kind !== result.kind)
     return [`Expected ${request.kind} evidence, received ${result.kind}.`];
   const contractIssues: string[] = [];
@@ -422,7 +571,8 @@ function issuesFor(request: TemporalEvidenceRequest, result: TemporalEvidenceRes
     // that cut rather than as twenty-six seconds of nothing.
     if (
       request.checks?.includes('black_frames') &&
-      result.sample.blackRatio >= BLACK_FRAME.reviewFrameRatio.value
+      result.sample.blackRatio >= BLACK_FRAME.reviewFrameRatio.value &&
+      !authoredBlack(request.atFrame)
     ) {
       contractIssues.push(`${request.reason} is black (frame ${request.atFrame}).`);
     }
@@ -515,7 +665,8 @@ function issuesFor(request: TemporalEvidenceRequest, result: TemporalEvidenceRes
     }
   }
   if (contractIssues.length > 0) return contractIssues;
-  if (request.kind === 'range' && result.kind === 'range') return rangeIssues(request, result);
+  if (request.kind === 'range' && result.kind === 'range')
+    return rangeIssues(request, result, authoredBlack);
   if (request.kind === 'comparison' && result.kind === 'comparison') {
     return result.difference > request.maxDifference
       ? [`Frame difference ${result.difference} exceeds ${request.maxDifference}.`]
@@ -539,9 +690,7 @@ function issuesFor(request: TemporalEvidenceRequest, result: TemporalEvidenceRes
         sample.boundaryJumpDb !== null &&
         sample.boundaryJumpDb > request.maxBoundaryJumpDb
       ) {
-        issues.push(
-          `Audio discontinuity ${sample.boundaryJumpDb} dB exceeds ${request.maxBoundaryJumpDb} dB.`,
-        );
+        issues.push(describeBoundaryJump(request, request.boundaryFrame, sample));
       }
     }
     return issues;
@@ -563,6 +712,11 @@ function issuesFor(request: TemporalEvidenceRequest, result: TemporalEvidenceRes
 export function reviewTemporalEvidence(
   rawRequests: readonly unknown[],
   rawResults: readonly unknown[],
+  /**
+   * Frames the edit ITSELF takes to black — see {@link authoredBlackFrames}. Absent, every
+   * black frame is judged a defect, which is what a caller without the project can know.
+   */
+  authoredBlack: AuthoredBlack = NOTHING_AUTHORED_BLACK,
 ): TemporalReviewReport {
   const requests = rawRequests.map((request) => TemporalEvidenceRequestSchema.parse(request));
   const results = rawResults.map((result) => TemporalEvidenceResultSchema.parse(result));
@@ -593,7 +747,7 @@ export function reviewTemporalEvidence(
         requestId: request.requestId,
         kind: request.kind,
         status: 'skipped',
-        issues: ['Evidence was not returned.'],
+        issues: [`Evidence was not returned for ${describeTemporalMoment(request)}.`],
       };
     if (result.projectRevision !== request.projectRevision) {
       return {
@@ -605,12 +759,17 @@ export function reviewTemporalEvidence(
         ],
       };
     }
-    const issues = issuesFor(request, result);
+    const issues = issuesFor(request, result, authoredBlack);
+    const atFrame =
+      issues.length > 0 && request.kind === 'range' && result.kind === 'range'
+        ? firstBlackFrame(result, authoredBlack)
+        : undefined;
     return {
       requestId: request.requestId,
       kind: request.kind,
       status: issues.length === 0 ? 'pass' : 'fail',
       issues,
+      ...(atFrame === undefined ? {} : { atFrame }),
     };
   });
   return {
@@ -619,6 +778,183 @@ export function reviewTemporalEvidence(
     checks: diagnoseWholeProgrammeBlack(requests, checks),
     evidenceRequestIds: requests.map((request) => request.requestId),
   };
+}
+
+/**
+ * Where in the programme a request looks, in words a finding can carry.
+ *
+ * A check the review did NOT make has to say which moment went unchecked: a partial review
+ * that names only request ids tells the editor nothing about what might still be wrong.
+ *
+ * @param request - The evidence request.
+ * @returns e.g. `frame 0`, `frames 1480–1500`, `frames 899 and 900`.
+ */
+export function describeTemporalMoment(request: TemporalEvidenceRequest): string {
+  switch (request.kind) {
+    case 'frame':
+      return `frame ${String(request.atFrame)}`;
+    case 'comparison':
+      return `frames ${String(request.leftFrame)} and ${String(request.rightFrame)}`;
+    default:
+      return `frames ${String(request.startFrame)}–${String(request.endFrame)}`;
+  }
+}
+
+/** Opens every account of a review that looked at some requested moments and not others. */
+export const PARTIAL_REVIEW_PREFIX = 'Partial review:';
+/** How many unchecked moments an account names before it summarises the rest. */
+const MAX_NAMED_UNCHECKED = 6;
+
+/**
+ * The honest account of a review over partial evidence (#99): how many of the requested
+ * moments it checked, and which ones it did NOT, by place in the programme.
+ *
+ * Only for an acquisition that stopped early. Reviewing three of five moments is strictly
+ * better than reviewing none, but only if the account never reads as a full review.
+ *
+ * @param requests - Every request the review planned.
+ * @param report - The review over whatever evidence came back.
+ * @param reason - Why the rest came back without evidence (the acquirer's `incomplete`).
+ * @returns `undefined` when every request was checked; the account otherwise.
+ */
+export function describePartialTemporalReview(
+  requests: readonly TemporalEvidenceRequest[],
+  report: TemporalReviewReport,
+  reason: string,
+): string | undefined {
+  const unchecked = report.checks.filter((check) => check.status === 'skipped');
+  if (unchecked.length === 0) return undefined;
+  const byId = new Map(requests.map((request) => [request.requestId, request]));
+  const checked = report.checks.length - unchecked.length;
+  const failed = report.checks.filter((check) => check.status === 'fail').length;
+  const named = unchecked.slice(0, MAX_NAMED_UNCHECKED).map((check) => {
+    // By place in the programme. The request id is not a place, and the editor reads this.
+    const request = byId.get(check.requestId);
+    return request ? describeTemporalMoment(request) : 'one moment';
+  });
+  const more =
+    unchecked.length > MAX_NAMED_UNCHECKED
+      ? `, and ${String(unchecked.length - MAX_NAMED_UNCHECKED)} more`
+      : '';
+  const verdict = failed === 0 ? ' and found nothing wrong there' : '';
+  return (
+    `${PARTIAL_REVIEW_PREFIX} checked ${String(checked)} of ${String(report.checks.length)} ` +
+    `requested moments${verdict}; not checked: ${named.join(', ')}${more}. ${reason}`
+  );
+}
+
+/** The earliest black frame a range sampled that the edit did not author, if any. */
+function firstBlackFrame(
+  result: Extract<TemporalEvidenceResult, { kind: 'range' }>,
+  authoredBlack: AuthoredBlack,
+): number | undefined {
+  const frames = result.samples
+    .filter(
+      (sample) =>
+        sample.blackRatio >= BLACK_FRAME.reviewFrameRatio.value && !authoredBlack(sample.frame),
+    )
+    .map((sample) => sample.frame);
+  return frames.length === 0 ? undefined : Math.min(...frames);
+}
+
+/** Whether the edit itself puts black on screen at a sequence frame. */
+export type AuthoredBlack = (frame: number) => boolean;
+
+const NOTHING_AUTHORED_BLACK: AuthoredBlack = () => false;
+
+/**
+ * The engine's black level: a sampled pixel at or below this luma counts as black
+ * (`engine/python/.../validation/temporal_evidence.py` `_BLACK_LUMA_THRESHOLD`). A picture
+ * composited over black at this opacity or less cannot put a brighter pixel on screen, so it
+ * is the opacity at which an authored fade REACHES black by the review's own measure. The
+ * old 0.02 disagreed with the engine: the last frames of every fade rendered black while
+ * still reading as "authored visible" (run `d8d2e445`, frames 1797–1799 at 0.110/0.074/0.037).
+ */
+const BLACK_LUMA = 0.1;
+
+/**
+ * Frames at which the timeline, as authored, shows no picture — so a black frame there is
+ * the edit, not a defect in it.
+ *
+ * The review sampled black and called it a defect whatever put it there. Run `6cb12e30` was
+ * briefed "fade to black with the music"; the model keyframed beach-sunset's opacity 1 → 0
+ * over the last 1.5 s, the review reported "Program ending is black (frame 1799)" with the
+ * instruction "Fix only these", and the model "fixed" it by ending the fade at opacity 0.35
+ * — undoing what the editor asked for. `perceptual-thresholds.ts` already says the export
+ * gate must not reject "a fade to black"; the per-frame review had no such reading.
+ *
+ * Read off the same per-frame plan the export composites from (`editor-core` `framePlanAt`,
+ * parity-pinned to the engine's `frame_plan.py`): a frame is authored black when there IS
+ * picture on the timeline at that instant and either every picture layer is faded to nothing
+ * by its own opacity keyframes, or the top one is inside a dip-to-black transition. A frame
+ * with no picture at all is never excused — that is a gap, the defect this check exists for.
+ *
+ * @param project - The reviewed project, at the revision the evidence was rendered from.
+ * @returns A predicate over sequence frames (sampled at `frame / project.fps`, as the
+ *   evidence renderer samples them).
+ */
+export function authoredBlackFrames(project: Project): AuthoredBlack {
+  const cache = new Map<number, boolean>();
+  const clips = new Map(
+    project.timeline.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)),
+  );
+  return (frame) => {
+    const known = cache.get(frame);
+    if (known !== undefined) return known;
+    const plan = framePlanAt(
+      project.timeline,
+      project.assets,
+      frame / project.fps,
+      project.resolution,
+    );
+    // Back to front, as the export composites them.
+    const pictures = plan.layers.filter((layer) => layer.kind === 'picture' && !layer.matteOnly);
+    const top = pictures.at(-1);
+    const authored =
+      top !== undefined &&
+      // A dip-colour pass renders opaque (`transition_passes/dissolves.py#dip_color`), so the
+      // top picture dipping through black hides everything under it, the outgoing shot's
+      // under-layer included.
+      (top.transitions.some((transition) => dipsToBlack(transition.kind)) ||
+        pictures.every((layer) => fadedToBlack(layer, clips.get(layer.clipId ?? ''))));
+    cache.set(frame, authored);
+    return authored;
+  };
+}
+
+/**
+ * Whether a picture layer is, by its own authored opacity, black or on its way to or from
+ * black at this instant.
+ *
+ * At or below {@link BLACK_LUMA} it is black outright. Above it, the layer may still be inside
+ * an opacity ramp the edit authored to end at black (a fade-out) or to start from it (a
+ * fade-in): a frame the review measures black there is that fade's own tail, not a defect.
+ * A fade that ends exactly at the sequence end reaches black on a frame that is never
+ * rendered, so without the ramp its last rendered frames could never be excused.
+ */
+function fadedToBlack(
+  layer: { readonly opacity: number; readonly localTime: number },
+  clip: { readonly keyframes: readonly Keyframe[] } | undefined,
+): boolean {
+  if (layer.opacity <= BLACK_LUMA) return true;
+  if (clip === undefined) return false;
+  const ramp = clip.keyframes
+    .filter((keyframe) => keyframe.property === 'opacity')
+    .sort((a, b) => a.time - b.time);
+  const next = ramp.find((keyframe) => keyframe.time > layer.localTime);
+  const previous = ramp.filter((keyframe) => keyframe.time <= layer.localTime).at(-1);
+  if (next === undefined || previous === undefined) return false;
+  const fadingOut = next.value <= BLACK_LUMA && previous.value > next.value;
+  const fadingIn = previous.value <= BLACK_LUMA && next.value > previous.value;
+  return fadingOut || fadingIn;
+}
+
+/** A catalogue transition that passes through solid black (Fade to Black, Dip to Black). */
+function dipsToBlack(kind: string): boolean {
+  const entry = getTransition(kind);
+  if (entry === undefined || entry.renderKind !== 'dip-color') return false;
+  const { red, green, blue } = entry.params as { red?: number; green?: number; blue?: number };
+  return red === 0 && green === 0 && blue === 0;
 }
 
 /** The sentence every black range gets when the whole programme is black. */
@@ -740,6 +1076,42 @@ function boundedMotionWindows(startFrame: number, endFrame: number): readonly [n
   ];
 }
 
+/** An interior cut on one or more audio tracks, as the edit planner found it. */
+interface AudioBoundary {
+  readonly frame: number;
+  readonly trackIds: Set<string>;
+}
+
+/**
+ * The splice at `boundaryFrame`: its tracks, and the clips on them that end or start there
+ * in the edited timeline, matched on the frame grid the boundary was found on.
+ *
+ * Read from the AFTER timeline because that is what is reviewed. A frame where a moved clip
+ * used to be may have no clip edge left on it; the track still names what to measure.
+ */
+function spliceAt(
+  after: Timeline,
+  trackIds: ReadonlySet<string>,
+  boundaryFrame: number,
+  fps: number,
+): z.infer<typeof AudioSpliceSchema> {
+  const clips = after.tracks
+    .filter((track) => trackIds.has(track.id))
+    .flatMap((track) => track.clips);
+  const onFrame = (seconds: number): boolean => Math.round(seconds * fps) === boundaryFrame;
+  const ids = (edge: 'start' | 'end'): string[] =>
+    clips
+      .filter((clip) => onFrame(clip[edge]))
+      .map((clip) => clip.id)
+      .sort()
+      .slice(0, MAX_SPLICE_IDS);
+  return {
+    trackIds: [...trackIds].sort().slice(0, MAX_SPLICE_IDS),
+    fromClipIds: ids('end'),
+    toClipIds: ids('start'),
+  };
+}
+
 /** Plan review directly from the validated before/after edit, independent of route/model prose. */
 export function planTemporalEvidenceForEdit(
   input: TemporalEditReviewPlanInput,
@@ -752,12 +1124,22 @@ export function planTemporalEvidenceForEdit(
   const afterTracks = new Map(diff.after.tracks.map((track) => [track.id, track]));
   const trackIds = [...new Set([...beforeTracks.keys(), ...afterTracks.keys()])].sort();
   const visualFrames = new Set<number>();
-  const audioFrames = new Map<number, number | undefined>();
-  const addAudioFrame = (rawFrame: number, splice = false): void => {
+  // Each audio window's centre, and — when a clip edge on an audio track makes it a cut — the
+  // tracks that cut is made of. The engine judges those tracks over what else plays there.
+  const audioFrames = new Map<number, AudioBoundary | undefined>();
+  const addAudioFrame = (rawFrame: number, spliceTrackId?: string): void => {
     const centre = Math.max(0, Math.min(input.durationFrames - 1, rawFrame));
-    const boundary =
-      splice && rawFrame > 0 && rawFrame < input.durationFrames ? rawFrame : undefined;
-    audioFrames.set(centre, audioFrames.get(centre) ?? boundary);
+    const interior = rawFrame > 0 && rawFrame < input.durationFrames;
+    const known = audioFrames.get(centre);
+    if (spliceTrackId === undefined || !interior) {
+      audioFrames.set(centre, known);
+      return;
+    }
+    if (known === undefined) {
+      audioFrames.set(centre, { frame: rawFrame, trackIds: new Set([spliceTrackId]) });
+    } else {
+      known.trackIds.add(spliceTrackId);
+    }
   };
   const motionRequests: TemporalEvidenceRequest[] = [];
   let visualChanged = false;
@@ -826,7 +1208,7 @@ export function planTemporalEvidenceForEdit(
         }
       }
       if (trackType === 'audio') {
-        edgeFrames.forEach((edgeFrame) => addAudioFrame(edgeFrame, true));
+        edgeFrames.forEach((edgeFrame) => addAudioFrame(edgeFrame, trackId));
       } else {
         visualChanged = true;
         frames.forEach((criticalFrame) => visualFrames.add(criticalFrame));
@@ -921,12 +1303,12 @@ export function planTemporalEvidenceForEdit(
     });
   }
   const audioRequests: TemporalEvidenceRequest[] = [];
-  for (const [criticalFrame, splice] of [...audioFrames].sort(([left], [right]) => left - right)) {
+  for (const [criticalFrame, cut] of [...audioFrames].sort(([left], [right]) => left - right)) {
     const startFrame = Math.max(0, criticalFrame - 2);
     const endFrame = Math.min(input.durationFrames, criticalFrame + 3);
     if (endFrame <= startFrame) continue;
     const boundaryFrame =
-      splice !== undefined && splice > startFrame && splice < endFrame ? splice : undefined;
+      cut !== undefined && cut.frame > startFrame && cut.frame < endFrame ? cut.frame : undefined;
     audioRequests.push({
       schemaVersion: TEMPORAL_EVIDENCE_VERSION,
       requestId: `edit_audio_${criticalFrame}`,
@@ -937,7 +1319,12 @@ export function planTemporalEvidenceForEdit(
       channels: 'mix',
       maxPeakDbfs: AUDIO_PEAK_DBFS.review.value,
       maxBoundaryJumpDb: MAX_AUDIO_BOUNDARY_JUMP_DB,
-      ...(boundaryFrame === undefined ? {} : { boundaryFrame }),
+      ...(boundaryFrame === undefined || cut === undefined
+        ? {}
+        : {
+            boundaryFrame,
+            splice: spliceAt(diff.after, cut.trackIds, boundaryFrame, input.sequenceFps),
+          }),
       reason: boundaryFrame === undefined ? 'Changed audio level' : 'Changed audio edit boundary',
     });
   }

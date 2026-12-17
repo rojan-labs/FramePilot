@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13190,
+      "usedTokens": 12911,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -207,7 +207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13190,
+          "estimatedInputTokensBeforeSend": 12911,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178618,
+          "estimatedRemainingCapacity": 178897,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -396,7 +396,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13252,
+      "usedTokens": 12973,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -408,7 +408,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -450,7 +450,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -464,7 +464,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -485,7 +485,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -493,9 +493,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13252,
+          "estimatedInputTokensBeforeSend": 12973,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178556,
+          "estimatedRemainingCapacity": 178835,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -630,7 +630,15 @@
       }
     },
     {
-      "id": "turn_golden:notice:7",
+      "id": "turn_golden:status:7",
+      "conversationId": "conv_golden",
+      "ts": 1000,
+      "turnId": "turn_golden",
+      "type": "status",
+      "status": "verifying"
+    },
+    {
+      "id": "turn_golden:notice:8",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",
@@ -707,7 +715,7 @@
         "verifications": [
           {
             "id": "verify_1",
-            "criterion": "A validated edit landed and the run’s deterministic checks passed",
+            "criterion": "A validated edit landed on the timeline",
             "passed": false,
             "atRevision": 0,
             "detail": "No traceable project mutation for the committed plan."
@@ -743,7 +751,7 @@
       }
     },
     {
-      "id": "turn_golden:usage:8",
+      "id": "turn_golden:usage:9",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",
@@ -756,7 +764,7 @@
       "cacheWriteTokens": 0
     },
     {
-      "id": "turn_golden:status:9",
+      "id": "turn_golden:status:10",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",

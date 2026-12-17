@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { estimateTokens } from '../context-builder.js';
 import { EXECUTION_PACE, buildStateBriefing, distil } from './briefing.js';
+import type { ModelPlanItem } from './model-plan.js';
 import {
   advanceStage,
   commitDecision,
@@ -53,6 +54,27 @@ describe('distil', () => {
         scope: 'revision_independent',
       },
     });
+  });
+
+  it('keeps a caveated reading to this run — it is the tool talking about itself', () => {
+    // Run 6cb12e30: describe_footage's "this clip has not been indexed" was filed as a
+    // fact about the FOOTAGE, crossed into the next session nine times over as
+    // ESTABLISHED ("do not gather again"), while indexing carried on in the background.
+    const out = distil({
+      ...settled,
+      toolName: 'describe_footage',
+      role: 'analysis',
+      descriptor: 'Describing trunk-stop.mp4',
+      summary:
+        '"describe_footage": this clip has not been indexed, so there is nothing to describe yet.',
+      status: 'warning',
+    });
+    expect(out?.scope).toBe('run_local');
+    expect(out?.evidence?.scope).toBe('run_local');
+    // A clean finding from the same tool still describes the footage for good.
+    expect(distil({ ...settled, toolName: 'describe_footage', role: 'analysis' })?.scope).toBe(
+      'revision_independent',
+    );
   });
 
   it("records the digest's conclusion, not the rest of its records", () => {
@@ -313,6 +335,25 @@ describe('buildStateBriefing', () => {
     const text = buildStateBriefing(state);
     expect(text).toContain('Keep 0:12–0:26, 1:48–2:03');
     expect(text).toContain('revisit only if: the transcript shows a stronger hook');
+  });
+
+  it("says who settled each decision, so the run's inference never reads as the editor's choice", () => {
+    // Run 6cb12e30 told the editor "you chose to keep the default font" — nobody had.
+    let state = recordDecision(base(), {
+      decision: 'Titles stay in the default face',
+      reconsiderIf: 'a font is asked for',
+    });
+    state = recordDecision(state, {
+      decision: 'Keep the 60s master',
+      reconsiderIf: 'the editor asks for a teaser',
+      source: 'user',
+    });
+    state = commitDecision(commitDecision(state, 'decision_1'), 'decision_2');
+    const text = buildStateBriefing(state);
+    expect(text).toContain(
+      "Titles stay in the default face [your inference, not the editor's choice]",
+    );
+    expect(text).toContain("Keep the 60s master [the editor's answer]");
   });
 
   it('hides a decision that is still tentative', () => {
@@ -583,5 +624,51 @@ describe('buildStateBriefing', () => {
       });
     }
     expect(buildStateBriefing(state).length).toBeLessThan(2_000);
+  });
+});
+
+describe('buildStateBriefing — the model-owned plan (update_plan)', () => {
+  const base = (): RunWorkingState =>
+    initialWorkingState({ runId: 'run_1', request: 'cut the travel reel', projectRevision: 0 });
+  const plan: readonly ModelPlanItem[] = [
+    { task: 'Build the 24-shot montage from the shot list', status: 'done' },
+    { task: 'Warm teal-orange grade', status: 'in_progress', note: 'shots 1–12 done' },
+    { task: 'Speed ramps on shots 7 and 19', status: 'pending' },
+    { task: 'Voice-over', status: 'blocked', note: 'There is no text-to-speech tool.' },
+  ];
+
+  it('shows the whole plan, one line per item, because each update takes the whole list', () => {
+    const text = buildStateBriefing(base(), [], plan);
+    expect(text).toContain(
+      [
+        'YOUR PLAN — keep it current with update_plan (send every item each call)',
+        '[x] Build the 24-shot montage from the shot list',
+        '[>] Warm teal-orange grade — shots 1–12 done',
+        '[ ] Speed ramps on shots 7 and 19',
+        '[!] Voice-over — There is no text-to-speech tool.',
+      ].join('\n'),
+    );
+  });
+
+  it('points DO THIS NOW at the item in progress, over a ledger-derived action', () => {
+    const state = setNextAction(base(), { stage: 'apply', action: 'Apply the cut' });
+    const text = buildStateBriefing(state, [], plan);
+    expect(text).toContain('DO THIS NOW\nWarm teal-orange grade');
+    expect(text).not.toContain('Apply the cut');
+  });
+
+  it('falls back to the recorded next action once nothing in the plan is open', () => {
+    const state = setNextAction(base(), { stage: 'apply', action: 'Apply the cut' });
+    const finished: readonly ModelPlanItem[] = [
+      { task: 'Build the montage', status: 'done' },
+      { task: 'Voice-over', status: 'blocked', note: 'No text-to-speech.' },
+    ];
+    expect(buildStateBriefing(state, [], finished)).toContain('DO THIS NOW\nApply the cut');
+  });
+
+  it('is unchanged for a run whose model never wrote a plan', () => {
+    const state = setNextAction(base(), { stage: 'apply', action: 'Apply the cut' });
+    expect(buildStateBriefing(state, [], undefined)).toBe(buildStateBriefing(state));
+    expect(buildStateBriefing(state)).not.toContain('YOUR PLAN');
   });
 });

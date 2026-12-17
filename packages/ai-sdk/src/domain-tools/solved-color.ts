@@ -30,7 +30,7 @@
  * costs the editor a re-do. See {@link colorSolveNote}, which is what the model reads.
  */
 import { z } from 'zod/v4';
-import type { Effect, Track } from '@framepilot/timeline-schema';
+import { masksOf, type Effect, type Track } from '@framepilot/timeline-schema';
 import {
   type ColorMeasurement as SolverMeasurement,
   type ColorSolution,
@@ -40,6 +40,7 @@ import {
   type LookAmount,
   type LookIntent,
   type ProfessionalColorAdjustments,
+  COLOR_GRADE_PARAMETER_CONTRACTS,
   professionalColorEffectId,
   solveColorMatch,
   solveExposureNormalize,
@@ -50,12 +51,14 @@ import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { ToolRefusalError } from '../tool-refusal.js';
 import { mutateTool } from './tool-factories.js';
+import { addMatchDeltaToPrimaryGrade } from '../controllers/color-controller.js';
 import {
   type MeasurementProvenance,
   type ResolvedMeasurement,
   measurementFor,
   pictureOf,
   skinFor,
+  staleMeasurementFor,
 } from './picture-facts.js';
 
 // ---------------------------------------------------------------------------
@@ -81,6 +84,11 @@ interface SkippedClip {
   readonly why: string;
   /** Left alone only because nothing has measured it — grouped into one remedy by the note. */
   readonly unmeasured?: true;
+  /**
+   * Left alone because its reading was retired by an edit since — the tool whose edit did.
+   * Grouped like `unmeasured`, but said differently: the clip WAS measured.
+   */
+  readonly staledBy?: string;
 }
 
 /** What a solved colour call decided, before any operation exists. */
@@ -92,6 +100,30 @@ interface ColorPlan {
 }
 
 const EMPTY_PLAN: ColorPlan = { grades: [], skipped: [], notes: [] };
+
+/**
+ * The skip for a clip with no reading: unmeasured, or measured and since retired.
+ *
+ * The remedy is the same call either way; the sentence is not. See {@link staleMeasurementFor}.
+ */
+function unreadClip(ctx: ToolContext, clipId: string, why: string): SkippedClip {
+  const stale = staleMeasurementFor(ctx, clipId);
+  if (stale !== undefined) {
+    return {
+      clipId,
+      why: `it was measured before ${stale.staledBy} changed the picture — measure_color reads it again`,
+      staledBy: stale.staledBy,
+    };
+  }
+  return { clipId, why, unmeasured: true };
+}
+
+/** `"a", "b"` — or `"a", … or 3 more` past {@link MAX_NAMED_CLIPS}. */
+function namedClips(clipIds: readonly string[]): string {
+  const named = clipIds.slice(0, MAX_NAMED_CLIPS).map((clipId) => `"${clipId}"`);
+  const rest = clipIds.length - named.length;
+  return `${named.join(', ')}${rest > 0 ? ` or ${String(rest)} more` : ''}`;
+}
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -132,10 +164,12 @@ function pictureClipsOfTrack(ctx: ToolContext, trackId: string, tool: string): T
 /** The `apply_color_grade` operation for one solved grade. */
 function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): Operation {
   // The canonical technical-correction node (`professionalColorEffectId`), NOT a fresh id
-  // per call. Two consequences that both matter: a second solve on the same clip REPLACES
-  // the first rather than stacking two grades whose combined effect neither tool measured,
-  // and a solved grade lands on the same layer `professional_color` writes, so the creative
-  // LUT/look layers above it are left alone.
+  // per call. Two consequences that both matter: a second solve replaces or is folded into
+  // the first rather than piling up beside it (`gradeToWrite`), and a solved grade lands on
+  // the same layer `professional_color` writes, so the creative LUT/look layers above it
+  // are left alone. Other `color_grade` effects on the clip — the Inspector's, the agent's
+  // `apply_color_grade` — are not ours to remove; the renderer draws every one of them, so
+  // `gradeToWrite` allows for them instead.
   const effect: Effect = {
     id: professionalColorEffectId(clipId),
     type: 'color_grade',
@@ -145,11 +179,112 @@ function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): O
   return { type: 'apply_color_grade', clipId, effect };
 }
 
+/**
+ * Every whole-frame `color_grade` on the clip other than the solver's own primary, in clip
+ * order. A grade an enabled mask limits (a darkened sky, a brightened face) moves only part of
+ * the picture: subtracting it from the whole-frame primary would shift everything outside the
+ * mask, so it is left out and stays a local move on top of the solve.
+ */
+function otherGrades(ctx: ToolContext, clipId: string): readonly Effect[] {
+  const primaryId = professionalColorEffectId(clipId);
+  const clip = ctx.project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((candidate) => candidate.id === clipId);
+  if (clip === undefined) return [];
+  const masked = new Set(
+    masksOf(clip).flatMap((mask) =>
+      mask.enabled && mask.target.kind === 'effect' ? [mask.target.effectId] : [],
+    ),
+  );
+  return clip.effects.filter(
+    (effect) => effect.type === 'color_grade' && effect.id !== primaryId && !masked.has(effect.id),
+  );
+}
+
+/** Per-axis sum of the numeric parameters of `grades`. */
+function summedAxes(grades: readonly Effect[]): Readonly<Record<string, number>> {
+  const sums: Record<string, number> = {};
+  for (const grade of grades) {
+    for (const [name, value] of Object.entries(grade.params)) {
+      if (!(name in COLOR_GRADE_PARAMETER_CONTRACTS)) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      sums[name] = (sums[name] ?? 0) + value;
+    }
+  }
+  return sums;
+}
+
+/** Float noise off a written parameter (`-2 + 0.7` is not `-1.3`), as the controller does. */
+function settled(value: number): number {
+  return Math.round(value * 1_000_000) / 1_000_000;
+}
+
+/**
+ * The whole-grade solve, less what the clip's other grades already contribute.
+ *
+ * The renderer draws every `color_grade` on a clip, in order. A `ledger` solve is the whole
+ * correction the ungraded source needs, so writing it into the primary beside an earlier
+ * `apply_color_grade` drew both: a Nike spot's −0.6 grade plus a −2.0 solve exported 3.5 s of
+ * black. Subtracting keeps the other grade — an editor's or agent's deliberate offset, and
+ * its own undo — and makes the drawn total the solve. Only the axes the solve moved are
+ * offset; an axis it left alone keeps whatever the other grades do there.
+ */
+function wholeGradeBesideOthers(
+  ctx: ToolContext,
+  grade: SolvedGrade,
+): ProfessionalColorAdjustments {
+  const others = summedAxes(otherGrades(ctx, grade.clipId));
+  if (Object.keys(others).length === 0) return grade.params;
+  return Object.fromEntries(
+    Object.entries(grade.params).map(([name, value]) => {
+      const bounds = COLOR_GRADE_PARAMETER_CONTRACTS[name]!;
+      const remaining = (value as number) - (others[name] ?? 0);
+      return [name, settled(Math.max(bounds.min, Math.min(bounds.max, remaining)))];
+    }),
+  ) as ProfessionalColorAdjustments;
+}
+
+/**
+ * The grade to write for one solved clip: the solve alone, the solve less the clip's other
+ * grades, or the solve on top of the grade the clip already carries.
+ *
+ * WHY it depends on where the reading came from. A solve is a DIFFERENCE — how far the
+ * shot is from where it should be. A `ledger` reading is the ungraded source, so the
+ * difference is the whole grade: it replaces the primary, and every other grade the clip
+ * carries is taken out of it, because the renderer draws those too
+ * ({@link wholeGradeBesideOthers}). A `rendered` reading is the shot as it exports, every
+ * grade included, so the difference is what is still missing ON TOP of them and is summed
+ * into the primary alone. Writing it alone threw the first correction away and left the
+ * shot further out than before the call — after the result's own advice to "measure_color
+ * first if this shot was graded before" had led the model straight into it.
+ *
+ * Offsets are summed per axis and held inside the renderer's range. That is exact for the
+ * additive axes and close for the rest; the next measurement reads the true result.
+ */
+function gradeToWrite(ctx: ToolContext, grade: SolvedGrade): ProfessionalColorAdjustments {
+  if (grade.provenance !== 'rendered') return wholeGradeBesideOthers(ctx, grade);
+  const existing = ctx.project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((clip) => clip.id === grade.clipId)
+    ?.effects.find((effect) => effect.id === professionalColorEffectId(grade.clipId));
+  if (existing?.type !== 'color_grade') return grade.params;
+  // The axes this solve did not move keep the value they have; the ones it moved are summed.
+  const kept = Object.fromEntries(
+    Object.entries(existing.params).filter(
+      ([name, value]) => name in COLOR_GRADE_PARAMETER_CONTRACTS && typeof value === 'number',
+    ),
+  );
+  return {
+    ...kept,
+    ...addMatchDeltaToPrimaryGrade(ctx.project, grade.clipId, grade.params),
+  } as ProfessionalColorAdjustments;
+}
+
 /** Turn a plan into operations. A clip whose solve moved nothing is not graded. */
-function operationsOf(plan: ColorPlan): Operation[] {
+function operationsOf(ctx: ToolContext, plan: ColorPlan): Operation[] {
   return plan.grades
     .filter((grade) => Object.keys(grade.params).length > 0)
-    .map((grade) => gradeOperation(grade.clipId, grade.params));
+    .map((grade) => gradeOperation(grade.clipId, gradeToWrite(ctx, grade)));
 }
 
 function solvedGrade(
@@ -205,8 +340,8 @@ export function colorSolveNote(toolName: string, ctx: ToolContext, rawArgs: unkn
   if (fromLedger.length > 0) {
     parts.push(
       `${fromLedger.map((grade) => grade.clipId).join(', ')} was solved against the imported ` +
-        "footage's own measurements, which do not include any grade already on the clip — " +
-        'measure_color first if this shot was graded before',
+        "footage's own measurements, which see the shot ungraded — any other grade on the " +
+        'clip was allowed for in this correction, and measure_color is the exact reading',
     );
   }
 
@@ -217,17 +352,34 @@ export function colorSolveNote(toolName: string, ctx: ToolContext, rawArgs: unkn
   // step dispatch together, so the whole remedy is one round trip; saying so is the point.
   const unmeasured = plan.skipped.filter((skip) => skip.unmeasured === true);
   if (unmeasured.length > 0) {
-    const named = unmeasured.slice(0, MAX_NAMED_CLIPS).map((skip) => `"${skip.clipId}"`);
-    const rest = unmeasured.length - named.length;
     parts.push(
-      `nothing has measured ${named.join(', ')}${rest > 0 ? ` or ${String(rest)} more` : ''}, ` +
+      `nothing has measured ${namedClips(unmeasured.map((skip) => skip.clipId))}, ` +
         `so ${toolName} left ${unmeasured.length === 1 ? 'it' : 'them'} alone — in one step, ` +
         'call measure_color once for each (they run together), then call ' +
         `${toolName} again; do not hand-pick apply_color_grade numbers in its place`,
     );
   }
+  // Measured, then retired by an edit — one sentence per edit that retired them. Saying
+  // "nothing has measured" here (run 11) told the model its own measurements had not
+  // happened; the true sentence also tells it WHY a re-read is needed.
+  const staleBy = new Map<string, string[]>();
   for (const skip of plan.skipped) {
-    if (skip.unmeasured !== true) parts.push(`${skip.clipId}: ${skip.why}`);
+    if (skip.staledBy === undefined) continue;
+    staleBy.set(skip.staledBy, [...(staleBy.get(skip.staledBy) ?? []), skip.clipId]);
+  }
+  for (const [cause, clipIds] of staleBy) {
+    const one = clipIds.length === 1;
+    parts.push(
+      `${namedClips(clipIds)} ${one ? 'was' : 'were'} measured before ${cause} changed the ` +
+        `picture, so ${one ? 'that reading no longer describes it' : 'those readings no longer describe them'} ` +
+        `and ${toolName} left ${one ? 'it' : 'them'} alone — in one step, call measure_color ` +
+        `once for each again (they run together), then call ${toolName} again`,
+    );
+  }
+  for (const skip of plan.skipped) {
+    if (skip.unmeasured !== true && skip.staledBy === undefined) {
+      parts.push(`${skip.clipId}: ${skip.why}`);
+    }
   }
 
   if (plan.grades.length > 0) {
@@ -257,6 +409,16 @@ const matchColorSchema = z
 function planMatchColor(args: z.infer<typeof matchColorSchema>, ctx: ToolContext): ColorPlan {
   const slice = pictureOf(ctx);
   const reference = measurementFor(ctx, slice, args.referenceClipId);
+  const staleReference =
+    reference === undefined ? staleMeasurementFor(ctx, args.referenceClipId) : undefined;
+  if (staleReference !== undefined) {
+    throw new ToolRefusalError(
+      `match_color: "${args.referenceClipId}" was measured before ${staleReference.staledBy} ` +
+        'changed the picture, so that reading no longer describes it and there is no look to ' +
+        'match to. In one step, call measure_color on it (and on each target) again, then ' +
+        'call match_color again.',
+    );
+  }
   if (reference === undefined) {
     throw new ToolRefusalError(
       `match_color: nothing has measured "${args.referenceClipId}", so there is no look to ` +
@@ -287,11 +449,13 @@ function planMatchColor(args: z.infer<typeof matchColorSchema>, ctx: ToolContext
     }
     const target: ResolvedMeasurement | undefined = measurementFor(ctx, slice, clipId);
     if (target === undefined) {
-      skipped.push({
-        clipId,
-        why: 'nothing has measured it, so it was left alone — measure_color reads it',
-        unmeasured: true,
-      });
+      skipped.push(
+        unreadClip(
+          ctx,
+          clipId,
+          'nothing has measured it, so it was left alone — measure_color reads it',
+        ),
+      );
       continue;
     }
     const skin = skinFor(ctx, clipId);
@@ -345,7 +509,7 @@ function planNormalizeExposure(
   for (const clip of clips) {
     const resolved = measurementFor(ctx, slice, clip.id);
     if (resolved === undefined) {
-      skipped.push({ clipId: clip.id, why: 'not measured yet, so it was left alone', unmeasured: true });
+      skipped.push(unreadClip(ctx, clip.id, 'not measured yet, so it was left alone'));
       continue;
     }
     measured.push({ clipId: clip.id, resolved });
@@ -367,9 +531,19 @@ function planNormalizeExposure(
     // slowest route there is.
     const names = clips.slice(0, MAX_NAMED_CLIPS).map((clip) => clip.id);
     const rest = clips.length - names.length;
+    // Readings an edit retired are named as such, not folded into "nothing measured".
+    const retired = skipped.filter((skip) => skip.staledBy !== undefined);
+    const retiredSentence =
+      retired.length === 0
+        ? ''
+        : `${namedClips(retired.map((skip) => skip.clipId))} ${retired.length === 1 ? 'was' : 'were'} ` +
+          `measured before ${[...new Set(retired.map((skip) => skip.staledBy))].join(', ')} ` +
+          'changed the picture, so those readings no longer describe it. ';
     throw new ToolRefusalError(
-      `normalize_exposure: nothing on track "${args.trackId}" has been measured, so there is ` +
+      `normalize_exposure: nothing on track "${args.trackId}" ` +
+        `${retired.length === 0 ? 'has been measured' : 'has a current measurement'}, so there is ` +
         'no brightness to normalise toward. ' +
+        retiredSentence +
         (names.length === 0
           ? `Track "${args.trackId}" has no picture clips to measure.`
           : `In one step, call measure_color once for each of ${names.map((id) => `"${id}"`).join(', ')}` +
@@ -461,11 +635,9 @@ function planApplyLook(args: z.infer<typeof applyLookSchema>, ctx: ToolContext):
   for (const clipId of clipIds) {
     const resolved = measurementFor(ctx, slice, clipId);
     if (resolved === undefined) {
-      skipped.push({
-        clipId,
-        why: 'not measured yet, so the look has no baseline to move from',
-        unmeasured: true,
-      });
+      skipped.push(
+        unreadClip(ctx, clipId, 'not measured yet, so the look has no baseline to move from'),
+      );
       continue;
     }
     const skin = skinFor(ctx, clipId);
@@ -530,43 +702,43 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'match_color',
       description:
-        'Make one or more shots look like another one. Takes clip ids only — the grade is ' +
-        'solved from what the shots measure, so you never supply a number. Every target ' +
-        'gets its own correction on the same canonical grade layer. A target nothing has ' +
-        'measured is left alone and named; a match the parameter ranges cannot reach is ' +
-        'reported as partial rather than as done. Prefer this over apply_color_grade for ' +
-        'any "make these match" request.',
+        'Make one or more shots look like another. Takes clip ids only: the grade ' +
+        'is solved from what the shots measure, so you never supply a number. Each ' +
+        'target gets its own correction on its one grade layer. A target nothing ' +
+        'has measured is left alone and named; a match the parameter ranges cannot ' +
+        'reach is reported as partial, not as done. Prefer it over ' +
+        'apply_color_grade for any "make these match" request.',
       capabilities: ['color'],
     },
     matchColorSchema,
-    (a, ctx) => operationsOf(planMatchColor(a, ctx)),
+    (a, ctx) => operationsOf(ctx, planMatchColor(a, ctx)),
   ),
   mutateTool(
     {
       name: 'normalize_exposure',
       description:
-        'Even out brightness across one track. Grades ONLY the shots that sit more than a ' +
-        'third of a stop from the anchor and leaves the rest untouched, so a track where ' +
-        'three clips are dark gets three corrections, not one per clip. anchor is `median` ' +
-        "(the default — the track's own middle) or a clip id to follow.",
+        'Even out brightness across one track. Grades only the shots more than a ' +
+        'third of a stop from the anchor and leaves the rest untouched, so a track ' +
+        'with three dark clips gets three corrections, not one per clip. anchor is ' +
+        "`median` (the default: the track's own middle) or a clip id to follow.",
       capabilities: ['color'],
     },
     normalizeExposureSchema,
-    (a, ctx) => operationsOf(planNormalizeExposure(a, ctx)),
+    (a, ctx) => operationsOf(ctx, planNormalizeExposure(a, ctx)),
   ),
   mutateTool(
     {
       name: 'apply_look',
       description:
-        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, darker, ' +
-        'cinematic or clean, at subtle / medium / strong. Name the shots with clipIds or a ' +
-        'whole layer with trackId. The step is fixed in MEASURED units, not in parameters, ' +
-        'so the same request lands dark footage and bright footage in the same place. Use ' +
-        'this for "make it warmer"; use apply_color_grade only when the editor names a ' +
-        'number.',
+        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, ' +
+        'darker, cinematic or clean, at subtle, medium or strong. Name the shots ' +
+        'with clipIds, or a whole track with trackId. The step is fixed in measured ' +
+        'units, not in parameters, so the same request lands dark footage and ' +
+        'bright footage in the same place. Use it for "make it warmer"; use ' +
+        'apply_color_grade only when the editor names a number.',
       capabilities: ['color'],
     },
     applyLookSchema,
-    (a, ctx) => operationsOf(planApplyLook(a, ctx)),
+    (a, ctx) => operationsOf(ctx, planApplyLook(a, ctx)),
   ),
 ];

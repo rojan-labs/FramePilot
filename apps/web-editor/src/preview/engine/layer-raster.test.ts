@@ -119,6 +119,56 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     expect(unit).toEqual(plain);
   });
 
+  it('draws a transition under-layer with its shot’s own reframe, not fitted (AL40)', () => {
+    // Harness run 16: 16:9 shots reframed to fill a portrait frame. The shot under a luma
+    // fade was drawn fitted, and its letterbox bars showed through the whole ramp.
+    const portrait = { width: 1080, height: 1920 };
+    const land = video('land', 1920, 1080);
+    const fill = 1920 / 607.5;
+    const kf = (id: string, property: string, time: number, value: number) =>
+      ({ id, property, time, value, easing: 'linear' }) as const;
+    const outgoing = clip('a', 'land', {
+      end: 2,
+      sourceEnd: 2,
+      keyframes: [
+        kf('s0', 'scale', 0, fill),
+        kf('s1', 'scale', 2, fill),
+        kf('x0', 'x', 0, 150),
+        kf('x1', 'x', 1, -200),
+      ],
+    });
+    const incoming = clip('b', 'land', {
+      start: 2,
+      end: 4,
+      sourceStart: 4,
+      sourceEnd: 6,
+      effects: [
+        {
+          id: 'b__transition',
+          type: 'transition',
+          params: { kind: 'luma-fade', durationSeconds: 0.6, fromClipId: 'a' },
+          keyframes: [],
+        },
+      ],
+    });
+    const timeline: Timeline = {
+      tracks: [{ id: 't', type: 'video', clips: [outgoing, incoming] }],
+    };
+    const stepAt = (t: number, role: 'clip' | 'underlay') => {
+      const plan = framePlanAt(timeline, [land], t, portrait, { sourceFps: { land: 30 } });
+      const layer = plan.layers.find((l) => l.role === role && l.clipId === 'a');
+      if (!layer) throw new Error(`no ${role} layer for a at ${t}`);
+      return pictureRasterStep(layer, outgoing, land, portrait);
+    };
+
+    const under = stepAt(2.25, 'underlay');
+    // Filled, panned to its held last keyframe: 3413 x 1920, x = int(540 − 1706.67 − 200).
+    expect(under).toMatchObject({ resize: { width: 3413, height: 1920 }, x: -1366, y: 0 });
+    // Exactly where the shot itself sat just before the cut.
+    const own = stepAt(1.9, 'clip');
+    expect([under?.x, under?.y, under?.resize]).toEqual([own?.x, own?.y, own?.resize]);
+  });
+
   it('caps a cropped clip decode and slices the crop with int() bounds', () => {
     const c = clip('c', 'land', { crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 } });
     // cap = ceil(1280 / 0.5 * 1.25) = 3200 ≥ 1920: no scaling in the decoder.
@@ -173,6 +223,39 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     expect(step?.maskRefusal?.task).toBeNull();
     expect(step?.maskRefusal?.message).toMatch(/Set its space to Source/);
     expect(stepFor(host, land)?.effectIds).toEqual(['g1']);
+  });
+
+  it('gives each stacked grade its own id, so a mask on the second grade limits it', () => {
+    const land = video('land', 1920, 1080);
+    const host = {
+      ...clip('c', 'land'),
+      effects: [
+        { id: 'look', type: 'color_grade', params: { exposure: 0.5 } },
+        { id: 'c__blur', type: 'blur', params: { amount: 0.04 } },
+        { id: 'c__grade_2', type: 'color_grade', params: { exposure: -0.6 } },
+      ],
+    } as unknown as Clip;
+    const darken = MaskLayerSchema.parse({
+      ...maskLayerFromLegacyMaskEffect(
+        {
+          id: 'm',
+          params: { shape: 'rectangle', bounds: { x: 0, y: 0.5, width: 1, height: 0.5 } },
+          keyframes: [],
+        },
+        host as unknown as Record<string, unknown>,
+        { width: 1920, height: 1080 },
+      ),
+      target: { kind: 'effect', effectId: 'c__grade_2' },
+    });
+    const step = stepFor({ ...host, masks: [darken] }, land);
+    // Plan order is every grade in clip order, then the blur; each maps to its own clip effect.
+    expect(step?.effects.map((effect) => effect.type)).toEqual([
+      'color_grade',
+      'color_grade',
+      'blur',
+    ]);
+    expect(step?.effectIds).toEqual(['look', 'c__grade_2', 'c__blur']);
+    expect(step?.mask?.stack.byEffect.has('c__grade_2')).toBe(true);
   });
 
   it('stretches the upright height of a quarter-turned anamorphic source (PX2.11)', () => {
@@ -289,7 +372,7 @@ describe('stills and titles take the picture pipeline (plan/elements EL2a)', () 
     expect(step?.ownAlphaEdges).toBeNull();
   });
 
-  it('refuses, visibly, a background removal on a still, which needs video', () => {
+  it('draws a background removal on a still: its one matte frame, under the stack', () => {
     const host = clip('s', 'png');
     const matte = MaskLayerSchema.parse({
       id: 's__matte',
@@ -311,9 +394,29 @@ describe('stills and titles take the picture pipeline (plan/elements EL2a)', () 
       decontaminate: false,
     });
     const step = stepFor({ ...host, masks: [matte] }, still(800, 600));
+    expect(step?.maskRefusal ?? null).toBeNull();
+    expect(step?.mask?.stack.mattes.map((mask) => mask.id)).toEqual(['s__matte']);
+  });
+
+  it('refuses, visibly, a tracked mask on a still: a photo has no motion to follow', () => {
+    const host = clip('s', 'png');
+    const tracked = MaskLayerSchema.parse({
+      id: 's__tracked',
+      kind: 'rectangle',
+      cx: 400,
+      cy: 300,
+      width: 200,
+      height: 200,
+      tracking: {
+        artifact: { key: 'a'.repeat(64), sha256: 'b'.repeat(64) },
+        method: 'position',
+        referenceSourceTime: 1,
+      },
+    });
+    const step = stepFor({ ...host, masks: [tracked] }, still(800, 600));
     expect(step?.mask).toBeNull();
     expect(step?.maskRefusal?.message).toBe(
-      'Background removal needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.',
+      'A tracked mask needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.',
     );
   });
 

@@ -9,6 +9,7 @@ import {
   audioFadeCurveSupported,
   audioGainContractIssue,
   duckAmountContractIssue,
+  duckTriggerContractIssue,
   type AudioAutomationPoint,
   type AudioAutomationProperty,
   type AudioDynamicsSettings,
@@ -29,7 +30,11 @@ export interface MixClipAudioSettings {
   readonly fadeCurve?: (typeof AUDIO_FADE_CURVES)[number];
   readonly muted?: boolean;
   readonly normalize?: boolean;
-  readonly duckUnderTrackId?: string;
+  /**
+   * Every trigger track the clip ducks under (schema v26). Replaces the clip's list outright;
+   * an empty list removes the duck. Omitted keeps whatever the clip already ducks under.
+   */
+  readonly duckUnderTrackIds?: readonly string[];
   readonly duckAmountDb?: number;
   /** Replaces the clip's EQ curve outright. See `AdjustAudioOp.eq`. */
   readonly eq?: { readonly bands: readonly AudioEqBand[] };
@@ -130,6 +135,12 @@ function optionalNumber(value: unknown, fallback: number): number {
  * rather than repaired: a half-understood curve carried forward would be an EQ
  * the editor never authored, and the next command would persist it as if it had.
  */
+/** The trigger tracks a clip already ducks under (the v26 list), ignoring malformed entries. */
+function priorDuckTrackIds(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((id): id is string => typeof id === 'string' && id !== '');
+}
+
 function priorEq(value: unknown): { readonly bands: readonly AudioEqBand[] } | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const bands = (value as { bands?: unknown }).bands;
@@ -239,12 +250,13 @@ function compileMixClipAudio(
     (typeof prior.fadeCurve === 'string' && audioFadeCurveSupported(prior.fadeCurve)
       ? prior.fadeCurve
       : 'linear');
-  const duckUnderTrackId =
-    command.settings.duckUnderTrackId ??
-    (typeof prior.duckUnderTrackId === 'string' ? prior.duckUnderTrackId : undefined);
+  const duckTrackIds = [
+    ...new Set(command.settings.duckUnderTrackIds ?? priorDuckTrackIds(prior.duckUnderTrackIds)),
+  ];
+  const ducking = duckTrackIds.length > 0;
   const duckAmountDb =
     command.settings.duckAmountDb ??
-    (duckUnderTrackId ? optionalNumber(prior.duckAmountDb, -12) : undefined);
+    (ducking ? optionalNumber(prior.duckAmountDb, -12) : undefined);
 
   const gainIssue = audioGainContractIssue(gainDb);
   if (gainIssue) return rejected(command, 'invalid_gain', gainIssue.message);
@@ -266,24 +278,13 @@ function compileMixClipAudio(
       `fadeCurve must be one of ${AUDIO_FADE_CURVES.join(', ')}.`,
     );
   }
-  if (duckUnderTrackId !== undefined) {
-    const sidechain = input.timeline.tracks.find((track) => track.id === duckUnderTrackId);
-    if (
-      !sidechain ||
-      sidechain.id === found.track.id ||
-      sidechain.type === 'caption' ||
-      sidechain.type === 'effect'
-    ) {
-      return rejected(
-        command,
-        'invalid_duck',
-        'Ducking requires a different existing audio-capable sidechain track.',
-      );
-    }
+  if (ducking) {
+    const triggerIssue = duckTriggerContractIssue(input.timeline, duckTrackIds, found.track.id);
+    if (triggerIssue !== null) return rejected(command, 'invalid_duck', triggerIssue);
     const duckIssue = duckAmountContractIssue(duckAmountDb ?? -12);
     if (duckIssue) return rejected(command, 'invalid_duck', duckIssue.message);
-  } else if (duckAmountDb !== undefined) {
-    return rejected(command, 'invalid_duck', 'duckAmountDb requires duckUnderTrackId.');
+  } else if (command.settings.duckAmountDb !== undefined) {
+    return rejected(command, 'invalid_duck', 'duckAmountDb requires duckUnderTrackIds.');
   }
 
   // A command that authored an empty curve is clearing the EQ; anything else
@@ -335,9 +336,7 @@ function compileMixClipAudio(
     fadeCurve,
     muted: command.settings.muted ?? optionalBoolean(prior.muted, false),
     normalize: command.settings.normalize ?? optionalBoolean(prior.normalize, false),
-    ...(duckUnderTrackId !== undefined
-      ? { duckUnderTrackId, duckAmountDb: duckAmountDb ?? -12 }
-      : {}),
+    ...(ducking ? { duckUnderTrackIds: duckTrackIds, duckAmountDb: duckAmountDb ?? -12 } : {}),
     ...(eq ? { eq } : clearingEq ? { eq: { bands: [] } } : {}),
     ...(dynamics ? { dynamics } : {}),
     // An explicit empty lane must reach the operation: absent now means "leave the
@@ -360,7 +359,7 @@ function compileMixClipAudio(
     { name: 'fadeInFrames', value: Math.round(fadeInSeconds / frameSeconds) },
     { name: 'fadeOutFrames', value: Math.round(fadeOutSeconds / frameSeconds) },
     { name: 'mergedExistingMix', value: existing !== undefined },
-    ...(duckUnderTrackId ? [{ name: 'sidechainTrackId', value: duckUnderTrackId }] : []),
+    ...(ducking ? [{ name: 'sidechainTrackIds', value: duckTrackIds.join(', ') }] : []),
     ...(eq ? [{ name: 'eqBands', value: eq.bands.length }] : []),
     ...(dynamics
       ? [

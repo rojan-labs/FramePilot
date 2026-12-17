@@ -768,7 +768,7 @@ describe('setAudioPatch', () => {
       fadeInSeconds: 0.5,
       muted: true,
       normalize: true,
-      duckUnderTrackId: 'video_1',
+      duckUnderTrackIds: ['video_1'],
       duckAmountDb: -10,
     })?.operations[0] as unknown as Record<string, unknown>;
     expect(op).toMatchObject({
@@ -778,7 +778,7 @@ describe('setAudioPatch', () => {
       fadeInSeconds: 0.5,
       muted: true,
       normalize: true,
-      duckUnderTrackId: 'video_1',
+      duckUnderTrackIds: ['video_1'],
       duckAmountDb: -10,
     });
     expect(op.fadeOutSeconds).toBeUndefined();

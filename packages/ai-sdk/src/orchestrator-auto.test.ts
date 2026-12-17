@@ -15,6 +15,7 @@ import { makeProject } from './__fixtures__/project.js';
 import { estimateUsd } from './kernel/cost/cost-meter.js';
 import { createAskUserGate } from './run-controls.js';
 import type { HostToolExecutor } from './tool-executor.js';
+import { modelPlanObjectiveKey, modelPlanRecordsFromEvents } from './kernel/model-plan.js';
 
 const input: ContextInput = { project: makeProject(), userPrompt: 'do the thing' };
 const opts: StreamOptions = { conversationId: 'c1', turnId: 't1', now: () => 1000 };
@@ -307,8 +308,6 @@ describe('Orchestrator.streamAuto', () => {
       new Orchestrator(provider).streamAuto({ project: longProject, userPrompt: prompt }, opts),
     );
 
-    // The agent declared itself done with its committed objective still pending, so the
-    // conductor issued one bounded mutation-only continuation before failing closed.
     // A two-hour source must not put two hours of timeline in the prompt: the classifier
     // sees only the tiny project header, and the agent turn sees the request itself.
     expect(
@@ -324,10 +323,11 @@ describe('Orchestrator.streamAuto', () => {
     // 12 from the classifier (10 in + 2 out) plus 45 for each agent turn (40 in + 5 out):
     // the classifier's spend is folded in, not billed as a separate turn.
     expect(usage[0]?.tokens).toBe(12 + 45 * (provider.calls - 1));
-    // The general agent honestly recognized the requested primitive is unsupported and
-    // stopped without landing an edit — ADR 0081's causal completion gate means that is
-    // `failed`, not `completed`: the timeline is untouched, whatever the reason.
-    expect(statuses(events).at(-1)).toBe('failed');
+    // The agent ended the run with a reply and nothing it tried failed or was refused: an
+    // answer with an empty diff, which completes (ADR 0199 §5; the editor sees the reply and
+    // the sidebar's "no edits" notice). A reply after a FAILED call is what fails.
+    expect(provider.calls).toBe(2);
+    expect(statuses(events).at(-1)).toBe('completed');
   });
 
   it('falls back to the edit (agent) route when classification is unparseable', async () => {
@@ -410,6 +410,41 @@ describe('Orchestrator.streamAuto', () => {
     expect(usage?.tokens).toBe(7);
   });
 
+  it("holds a continuation to the brief it continues, with the brief's own stated length", async () => {
+    // Run 6cb12e30, end to end through the router: the brief states "58–62s" for the
+    // master and "the best 2–4s of each" for shots; the follow-up names no work of its own.
+    const brief =
+      'Edit a vertical travel reel. MASTER: 1080×1920, 58–62s. Use only the best 2–4s of each clip.';
+    const provider = new ScriptedProvider([
+      {
+        text: '{"route":"edit","continues":1,"length":{"min":58,"max":62,"quote":"58–62s"}}',
+      },
+      { text: 'done' },
+    ]);
+    const events = await collect(
+      new Orchestrator(provider).streamAuto(
+        {
+          ...input,
+          userPrompt: 'load the tools and complete the task',
+          history: [
+            { role: 'user', content: brief },
+            { role: 'assistant', content: 'Applied 83 edits' },
+          ],
+        },
+        opts,
+      ),
+    );
+    // The reader was shown the brief, numbered, above the message.
+    expect(provider.requests[0]?.messages[1]?.content).toContain(`[1] ${brief}`);
+    const working = events.find((event) => event.type === 'run_state') as
+      | { working: { objective: { outcome: string; acceptance: { description: string }[] } } }
+      | undefined;
+    expect(working?.working.objective.outcome).toContain('Edit a vertical travel reel');
+    const criteria = working?.working.objective.acceptance.map((entry) => entry.description);
+    expect(criteria).toContain('The finished sequence runs 58–62s (the request says “58–62s”).');
+    expect(criteria?.some((text) => text.includes('about 3s'))).toBe(false);
+  });
+
   it('threads the selection into the classifier prompt when one is pinned', async () => {
     const withSelection: ContextInput = { ...input, selection: { start: 1, end: 2 } };
     const provider = new ScriptedProvider([{ text: '{"route":"chitchat","reply":"hi"}' }]);
@@ -481,8 +516,7 @@ describe('Orchestrator.streamAuto — tiered model routing (goal.md Workstream E
     );
 
     const usage = events.find((e) => e.type === 'context_usage') as
-      | { manifest?: { model?: string } }
-      | undefined;
+      { manifest?: { model?: string } } | undefined;
     expect(usage?.manifest?.model).toBe('small-model');
   });
 
@@ -545,5 +579,101 @@ describe('Orchestrator.streamAuto — tiered model routing (goal.md Workstream E
       );
       expect(usage?.priced).toBe(false);
     });
+  });
+});
+
+/**
+ * AL5 (#149): a follow-up that CONTINUES an earlier request picks up the plan the last run
+ * on it ended with. The reader's grounded `continues` decides it — never the message's
+ * words — and a new request starts with no plan.
+ */
+describe('Orchestrator.streamAuto — a continuation carries the plan forward (AL5)', () => {
+  const brief = 'Edit a vertical travel reel: build the montage, warm grade, burn in captions.';
+  const planCall = (items: readonly { task: string; status: string; note?: string }[]) => ({
+    id: 'p1',
+    name: 'update_plan',
+    arguments: { items },
+  });
+  const openPlan = [
+    { task: 'Build the montage', status: 'done', note: 'delete_range ×1' },
+    { task: 'Warm grade', status: 'pending' },
+    { task: 'Burn in captions', status: 'pending' },
+  ];
+  const planEvents = (events: AiEvent[]) =>
+    events.filter((event): event is Extract<AiEvent, { type: 'plan' }> => event.type === 'plan');
+
+  /** The first run on the brief: it writes its plan, then stops with two items open. */
+  const firstRun = async () => {
+    const provider = new ScriptedProvider([
+      { text: '{"route":"edit"}' },
+      { text: 'Planning.', toolCalls: [planCall(openPlan)] },
+      { text: 'Stopping here.' },
+    ]);
+    const events = await collect(
+      new Orchestrator(provider).streamAuto({ ...input, userPrompt: brief }, opts),
+    );
+    return modelPlanRecordsFromEvents(events);
+  };
+  const followUp: ContextInput = {
+    ...input,
+    userPrompt: 'keep going',
+    history: [
+      { role: 'user', content: brief },
+      { role: 'assistant', content: 'Built the montage.' },
+    ],
+  };
+
+  it("files the run's plan under the request it works toward", async () => {
+    const records = await firstRun();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ objectiveKey: modelPlanObjectiveKey(brief) });
+    expect(records[0]?.items.map((item) => item.status)).toEqual(['done', 'pending', 'pending']);
+  });
+
+  it('starts the continuing run with the open items and keeps it going while they are open', async () => {
+    const priorPlans = await firstRun();
+    const provider = new ScriptedProvider([
+      { text: '{"route":"edit","continues":1}' },
+      { text: 'Nothing more from me.' },
+    ]);
+    const events = await collect(
+      new Orchestrator(provider).streamAuto(
+        followUp,
+        { ...opts, turnId: 't2' },
+        {
+          agentOptions: { priorPlans },
+        },
+      ),
+    );
+    // The checklist it left off with is drawn before the first turn, filed under the brief.
+    expect(planEvents(events)[0]?.modelPlan).toEqual(priorPlans[0]);
+    // The first turn is briefed with the carried plan, not asked to plan from scratch.
+    const briefing = provider.requests[1]?.messages.at(-1)?.content ?? '';
+    expect(briefing).toContain('YOUR PLAN');
+    expect(briefing).toContain('[x] Build the montage');
+    expect(briefing).toContain('[ ] Warm grade');
+    // A reply with no tool call did not end it — two items were open.
+    expect(provider.requests.length).toBeGreaterThan(2);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'notification',
+        text: expect.stringContaining('plan items still open — continuing with “Warm grade”'),
+      }),
+    );
+  });
+
+  it('starts a new request with no plan, whatever earlier runs planned', async () => {
+    const priorPlans = await firstRun();
+    const provider = new ScriptedProvider([{ text: '{"route":"edit"}' }, { text: 'Done.' }]);
+    const events = await collect(
+      new Orchestrator(provider).streamAuto(
+        { ...followUp, userPrompt: 'add a title card that says Lisbon' },
+        { ...opts, turnId: 't2' },
+        { agentOptions: { priorPlans } },
+      ),
+    );
+    expect(planEvents(events)).toEqual([]);
+    expect(provider.requests[1]?.messages.at(-1)?.content).not.toContain('YOUR PLAN');
+    expect(provider.requests).toHaveLength(2);
   });
 });

@@ -1,7 +1,7 @@
 # System mission — orchestration, context, editing quality, UX, performance, export
 
 > **Sub-plan index of `plan/PLAN.md`** (parent entry **SYSMISSION**). Created 2026-08-29.
-> Executes the brief in [`PROMPT.md`](../../PROMPT.md). Read `AGENTS.md`, `CLAUDE.md`,
+> Executes the brief in [`PROMPT.md`](../../docs/prompts/PROMPT.md). Read `AGENTS.md`, `CLAUDE.md`,
 > `plan/PLAN.md`, and `.agents/rules/product-discipline.mdc` before touching anything here.
 > **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked (needs maintainer)
 >

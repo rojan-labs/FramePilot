@@ -36,11 +36,13 @@ from framepilot_engine.brain.ledger_models import (
     MotionStats,
     ShotRecord,
 )
+from framepilot_engine.brain.pack_worker import PackWorkerError
 from framepilot_engine.brain.store import open_brain
 from framepilot_engine.brain.twelvelabs import (
     TaskStatus,
     TwelveLabsClientResolution,
     TwelveLabsError,
+    TwelveLabsMediaRejectedError,
 )
 from framepilot_engine.brain.visual_embed import (
     MODEL_ID,
@@ -94,9 +96,20 @@ class _RecordingTL:
     defect produced). Anything not listed indexes normally.
     """
 
-    def __init__(self, refuse: set[str] | None = None) -> None:
+    def __init__(self, refuse: set[str] | None = None, reject: set[str] | None = None) -> None:
         self.refuse = refuse or set()
+        #: File names refused for what the FILE is (size, length) — remembered `rejected`.
+        self.reject = reject or set()
         self.uploads: list[str] = []
+
+    #: The real client derives this from its key; a fixed value is one stable "account".
+    key_fingerprint = "fp-current"
+
+    def index_accessible(self, index_id: str) -> bool:
+        return True
+
+    def find_index(self, name: str) -> str | None:
+        return None
 
     def create_index(self, name: str) -> str:
         return "idx-1"
@@ -105,6 +118,12 @@ class _RecordingTL:
         self.uploads.append(media_path.name)
         if media_path.name in self.refuse:
             raise TwelveLabsError("TwelveLabs API error (HTTP 404) (resource_not_exists).")
+        if media_path.name in self.reject:
+            raise TwelveLabsMediaRejectedError(
+                f"{media_path.name} is 12.3 GB; TwelveLabs accepts files up to 10 GB.",
+                code="video_filesize_too_large",
+                http_status=400,
+            )
         return f"task-{media_path.name}"
 
     def get_task(self, task_id: str) -> TaskStatus:
@@ -311,7 +330,10 @@ def test_still_without_an_on_device_key_is_reported_and_never_blocks(
     client = _client(tmp_path, monkeypatch, tl, embedder=None)
 
     last = _run_to_completion(client)
-    assert last["done"] is True and last["cursor"] == 2
+    # The cursor walks past the still; a job that ends with any failed asset is FAILED,
+    # not done, so the enroller retries it once an on-device key exists (333ecaf9).
+    assert last["cursor"] == 2 and last["done"] is False
+    assert "1 of 2 assets failed to index" in last["reason"]
     still = next(i for i in last["items"] if i["assetId"] == "img1")
     assert still["ok"] is False
     assert "still images are not indexable by TwelveLabs" in still["reason"]
@@ -336,8 +358,11 @@ def test_one_refused_asset_advances_the_cursor(
     client = _client(tmp_path, monkeypatch, tl, embedder=_FakeEmbedder())
 
     last = _run_to_completion(client)
-    assert last["done"] is True, last
-    assert last["cursor"] == 2
+    # The refusal does not stop the walk; the job then ends FAILED, not done, so the
+    # enroller hands vid1 back for a retry (333ecaf9).
+    assert last["cursor"] == 2, last
+    assert last["done"] is False
+    assert "1 of 2 assets failed to index" in last["reason"]
     refused = next(i for i in last["items"] if i["assetId"] == "vid1")
     assert refused["ok"] is False and "resource_not_exists" in refused["reason"]
     # A slice prepares its assets concurrently, so upload ORDER is not a property worth
@@ -348,7 +373,7 @@ def test_one_refused_asset_advances_the_cursor(
 
     status = client.get("/brain/visual/status", params={"projectId": "p1"}).json()
     assert status["indexedAssets"] == 1  # only the asset that really indexed
-    assert status["lastJob"]["state"] == "done"
+    assert status["lastJob"]["state"] == "failed"
 
 
 def test_a_run_of_refusals_stops_the_slice_and_fails_the_job(
@@ -405,3 +430,130 @@ def test_a_still_is_described_so_its_chapter_has_a_real_title(
         "/brain/visual/footage-map", json={"projectId": "p1", "assetTime": True}
     ).json()
     assert [c["title"] for c in map_body["chapters"]] == ["Hikers on a ridge at golden hour."]
+
+
+# --- videos on the TwelveLabs route still get the ledger's tiers 1 and 2 -----------
+#
+# The defect: the TwelveLabs route hard-coded `labelled` and `described` to "skipped" for
+# every video, so a project with a TwelveLabs key never ran the describer it had
+# configured. Three real projects' brains held 272 described rows out of 273 shots, every
+# one a Pegasus chapter summary with no subject, action, setting or camera, and zero
+# labelled rows.
+
+_NO_DESCRIBER = (
+    "skipped: no describer configured (install the visual-describe pack or set a caption "
+    "provider); TwelveLabs chapter summaries stand in"
+)
+
+
+def _described_subjects(root: Path, asset_id: str) -> list[tuple[str, str | None]]:
+    with open_brain(root, "p1") as store:
+        return [
+            (shot.described.model, shot.described.subject)
+            for shot in store.list_shots([asset_id])
+            if shot.described is not None
+        ]
+
+
+def test_a_video_on_the_twelvelabs_route_is_described_by_the_configured_describer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path, [("vid1", "clip1.mp4", _video_probe("clip1.mp4"))])
+    _seed_measured_shot(tmp_path, "vid1", 0.0, 6.0)
+    tl = _RecordingTL()
+    client = _client(tmp_path, monkeypatch, tl, embedder=None, describer=_FakeDescriber())
+
+    last = _run_to_completion(client)
+    assert last["done"] is True, last
+    assert tl.uploads == ["clip1.mp4"]
+    item = last["items"][0]
+    assert item["tiers"]["described"] == "ok"
+    assert item["captioned"] == 1
+    assert _described_subjects(tmp_path, "vid1") == [("vision-x", "two hikers")]
+
+
+def test_a_video_on_the_twelvelabs_route_without_a_describer_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path, [("vid1", "clip1.mp4", _video_probe("clip1.mp4"))])
+    _seed_measured_shot(tmp_path, "vid1", 0.0, 6.0)
+    client = _client(tmp_path, monkeypatch, _RecordingTL(), embedder=None)
+
+    last = _run_to_completion(client)
+    assert last["done"] is True, last
+    item = last["items"][0]
+    assert item["tiers"]["described"] == _NO_DESCRIBER
+    assert last["tiers"]["described"] == _NO_DESCRIBER
+    assert item["captioned"] == 0
+    assert _described_subjects(tmp_path, "vid1") == []
+
+
+def test_a_file_twelvelabs_rejects_is_still_described_locally(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(tmp_path, [("vid1", "huge.mp4", _video_probe("huge.mp4"))])
+    _seed_measured_shot(tmp_path, "vid1", 0.0, 6.0)
+    tl = _RecordingTL(reject={"huge.mp4"})
+    client = _client(tmp_path, monkeypatch, tl, embedder=None, describer=_FakeDescriber())
+
+    last = _run_to_completion(client)
+    item = last["items"][0]
+    assert item["ok"] is False and "10 GB" in item["reason"]
+    assert item["tiers"]["described"] == "ok"
+    assert item["captioned"] == 1
+    assert _described_subjects(tmp_path, "vid1") == [("vision-x", "two hikers")]
+
+
+def test_the_hosted_embedder_never_labels_on_the_twelvelabs_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NVIDIA writes the built-in vector index; TwelveLabs owns search on this route."""
+    _seed(tmp_path, [("vid1", "clip1.mp4", _video_probe("clip1.mp4"))])
+    _seed_measured_shot(tmp_path, "vid1", 0.0, 6.0)
+    embedder = _FakeEmbedder()
+    client = _client(tmp_path, monkeypatch, _RecordingTL(), embedder=embedder)
+
+    last = _run_to_completion(client)
+    assert last["done"] is True, last
+    assert embedder.frames == 0
+    assert last["items"][0]["tiers"]["labelled"] == (
+        "skipped: tier-1 labels on the TwelveLabs route come from the local embed pack; "
+        "the hosted embedder indexes the built-in backend only"
+    )
+
+
+class _FakeLocalPack:
+    """A local tier-1 pack whose worker cannot load its model on this machine."""
+
+    dim = 3
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[tuple[int, float]]]] = []
+
+    def embed_shots(self, *, asset_id: str, shots: list[tuple[int, float]], **_: Any) -> Any:
+        self.calls.append((asset_id, shots))
+        raise PackWorkerError("model failed to load", code="hardware_unsupported")
+
+
+def test_a_local_embed_pack_labels_videos_on_the_twelvelabs_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route reaches the local tier-1 arm for a video. What the arm writes is pinned in
+    `test_service_tier1_local.py`; here the pack fails, so its disposition proves it ran."""
+    _seed(tmp_path, [("vid1", "clip1.mp4", _video_probe("clip1.mp4"))])
+    _seed_measured_shot(tmp_path, "vid1", 0.0, 6.0)
+    client = _client(tmp_path, monkeypatch, _RecordingTL(), embedder=None)
+    pack = _FakeLocalPack()
+    monkeypatch.setattr(
+        service_module,
+        "resolve_visual_embedder",
+        lambda keys=None, **_pack: VisualEmbedderResolution(client=None, local=pack),  # type: ignore[arg-type]
+    )
+
+    last = _run_to_completion(client)
+    assert last["done"] is True, last
+    assert pack.calls == [("vid1", [(0, 0.0)])]
+    item = last["items"][0]
+    assert item["tiers"]["labelled"] == "failed: hardware_unsupported: model failed to load"
+    # A tier failure is reported in `tiers`, never as the hosted arm's failure.
+    assert item["ok"] is True

@@ -285,7 +285,15 @@ const DIGEST_SECTIONS: readonly {
 }[] = [
   // Corrections lead: the costliest mistake is repeating one the user already rejected.
   { key: 'corrections', heading: 'Edits this user rejected before (do not repeat these)' },
-  { key: 'decisions', heading: 'Edits this user accepted before' },
+  // Scoped where the model reads it: a stored decision carries the assistant's question in
+  // the words (and the tools) of its day, and without this an old answer about title fonts
+  // outranked a brief that named the fonts (desktop run 88c8b27d).
+  {
+    key: 'decisions',
+    heading:
+      'Edits and choices this user accepted before (each answers only the question asked ' +
+      'then, with the tools of that day; the current request outranks them)',
+  },
   { key: 'soul', heading: "This user's working style, across projects" },
   { key: 'sessionNote', heading: 'Last session' },
   { key: 'binSummary', heading: 'Media bin' },
@@ -480,7 +488,27 @@ export function summarizeVisualStatus(
   const backend = status.backend ? `, ${status.backend} backend` : '';
   const units = vectors > 0 ? vectors : hostedUnits;
   const unitWord = vectors > 0 ? 'vector' : 'indexed file';
-  return `Visual index: ${status.indexedAssets}/${status.totalAssets} assets, ${units} ${unitWord}${units === 1 ? '' : 's'}${backend} — use search_visual to ground content-dependent edits and describe_footage to read an asset in order.`;
+  return `Visual index: ${status.indexedAssets}/${status.totalAssets} assets, ${units} ${unitWord}${units === 1 ? '' : 's'}${backend} — use search_visual to ground content-dependent edits and describe_footage to read an asset in order.${shotDescriptionClause(status, options.canSeeFrames)}`;
+}
+
+/**
+ * How many shots carry a shot-level description, and what to trust for the rest.
+ *
+ * Search coverage is not description coverage. Run `001be135` ran on a TwelveLabs project
+ * whose ledger held chapter summaries and no per-shot facts. The line above told it to
+ * read assets with describe_footage, and it took chapter prose as evidence of what each
+ * shot showed. Empty when the engine reports no coverage (older engine) or no shots, so
+ * those lines stay exactly as they were.
+ */
+function shotDescriptionClause(status: VisualStatusResponse, canSeeFrames: boolean): string {
+  const coverage = status.coverage;
+  if (!coverage || coverage.total <= 0) return '';
+  const counted = ` Shot descriptions: ${coverage.described} of ${coverage.total} shots.`;
+  if (coverage.described >= coverage.total) return counted;
+  const judge = canSeeFrames
+    ? 'judge a shot by looking at it with get_frame (several sources fit on one sheet)'
+    : 'claim nothing about a given shot beyond the transcript and what the editor tells you';
+  return `${counted} For the rest describe_footage has no shot-level description, so a passage that covers them (a chapter summary) tells you what that stretch is about, not what a given shot shows; ${judge}.`;
 }
 
 /**

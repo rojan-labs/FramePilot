@@ -10,44 +10,46 @@ mistake here is not a bad release — it is a bad release that cannot be fixed b
 shipping a better one, because the client is stuck on whatever the broken
 artifact told it.
 
+The variables, secrets, and keys this runbook assumes are set are listed once, with their
+destinations, in [`shipping-setup.md`](./shipping-setup.md).
+
 ---
 
 ## 1. The two channels, and why they are separate
 
-| | Update feed | Pack catalog |
-| --- | --- | --- |
-| Serves | Desktop installers + `stable*.yml` | Signed pack releases + artifacts |
-| Trusted via | HTTPS + electron-updater's sha512 | HTTPS + **Ed25519 catalog signature** |
-| Client reads | The `generic` URL baked into `electron-builder.yml` | `FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL` |
-| Outage impact | No updates; installed app unaffected | No new pack installs; installed packs unaffected |
+|               | Update feed                                         | Pack catalog                                     |
+| ------------- | --------------------------------------------------- | ------------------------------------------------ |
+| Serves        | Desktop installers + `stable*.yml`                  | Signed pack releases + artifacts                 |
+| Trusted via   | HTTPS + electron-updater's sha512                   | HTTPS + **Ed25519 catalog signature**            |
+| Client reads  | The `generic` URL baked into `electron-builder.yml` | `FRAMEPILOT_CAPABILITY_PACK_CATALOG_URL`         |
+| Outage impact | No updates; installed app unaffected                | No new pack installs; installed packs unaffected |
 
 Neither can disable an app that is already working. That is deliberate: a
 catalog outage must never turn into an editor outage.
 
-**The repository is private, so GitHub Releases cannot be the client feed** — a
-shipped app cannot carry a token to read private release assets. The draft
-GitHub Release is for humans reviewing a build; the static host is what clients
-actually poll.
+**The feed is this repository's own releases page** (ADR 0205, amending ADR 0204): the source
+repository is public, so a client reads it anonymously and there is no second repository to keep
+in step. `RELEASE_REPO` defaults to the repository the workflow runs in. The app reads
+`https://github.com/<RELEASE_REPO>/releases/latest/download/stable*.yml`, which GitHub resolves to
+the newest **published** release; drafts and pre-releases are invisible to it. The app does not
+install updates (builds are unsigned); it offers to open the release page.
 
 ---
 
-## 2. Feed host setup (once)
+## 2. Feed setup (once)
 
-Any S3-compatible bucket behind an HTTPS hostname works — Cloudflare R2, AWS S3
-+ CloudFront, DigitalOcean Spaces, Backblaze B2.
-
-1. Create the bucket and make it **publicly readable** (objects only; never list).
-2. Point `updates.framepilot.ai` at it via CDN. This hostname is baked into
-   `apps/desktop/electron-builder.yml` and shipped inside every installer, so
-   **changing it later strands every client already installed.** Decide once.
-3. Serve `/desktop/` as the key prefix, matching `DIST_PREFIX`.
-4. Set the repository secrets listed at the top of `.github/workflows/release.yml`:
-   `DIST_BUCKET`, `DIST_ENDPOINT`, `DIST_PREFIX`, `AWS_ACCESS_KEY_ID`,
-   `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`.
-
-Cache headers are set by the publish step and matter: installers are immutable
-for a year, the feed (`stable*.yml`, the channel `electron-builder.yml` publishes) for 60 seconds. A long-cached feed is how "we shipped
-the fix" becomes "nobody got the fix for a day".
+1. Nothing to create: releases are published to this repository, and the workflow's own token
+   has the `contents: write` it needs. Only a fork publishing somewhere else sets the variable
+   `RELEASE_REPO` and the secret `RELEASE_REPO_TOKEN` (a fine-grained token with Contents read
+   and write on that repository alone).
+2. The feed URL is baked into every installer. The release workflow derives it from
+   `RELEASE_REPO`; renaming the repository later strands every installed client unless GitHub's
+   rename redirect still covers it. Decide once.
+3. A tagged run **resolves** its signing mode (ADR 0205): with certificates it builds signed and
+   verifies the signature, without them it builds unsigned, attaches
+   `.github/release-notes-unsigned.md` and warns in the log. A tag push therefore always
+   produces a draft release; what it does not do is tell you the release was meant to be signed,
+   so the signing items in the release checklist are the gate on that.
 
 ### Verifying before you publish
 
@@ -62,6 +64,11 @@ carrying a Capability Pack payload (ONNX weights, OpenCV, a pack worker) — the
 ADR 0114 line, checked mechanically because a leak is otherwise silent.
 
 Both run in CI on every build, including manual ones.
+
+The installer also carries `THIRD-PARTY-NOTICES.md` (ADR 0205), generated from the shipped
+dependency closure plus `scripts/third-party-bundled.json`. `pnpm notices:check` runs in CI and
+fails when a shipped dependency changed without the file being regenerated — most of the licenses
+involved permit redistribution only together with their notice, and a missing one is silent.
 
 The installer also carries the **packaged sticker set** (plan/elements EL6b, ADR 0191):
 `desktop:dist` runs `build:elements`, which encodes the 1,344 stickers the renderer does not ship
@@ -106,17 +113,37 @@ Rules, in order of how badly breaking them ends:
    ships with no trust and **every pack proposal fails closed** — safe, but the
    app can install no packs at all. That is the correct failure direction, and
    it is also why a production build must have this file.
-4. Day-to-day signing should use a **delegated key** authorized by a root-signed
-   catalog (`delegatedKeys`, time-bounded). The root then only signs delegations,
-   a handful of times a year.
+4. Day-to-day signing uses a **delegated CI key** the root vouches for in a
+   _delegation certificate_ (ADR 0206). The root then only signs certificates, about
+   once a year:
+
+```bash
+fp-pack generate-signing-key framepilot.ci.2026 \
+  /Volumes/OFFLINE/framepilot-ci-2026.pem /Volumes/OFFLINE/framepilot-ci-2026.pub.pem
+fp-pack delegate /Volumes/OFFLINE/framepilot-root-2026.pem framepilot.root.2026 \
+  framepilot.ci.2026 /Volumes/OFFLINE/framepilot-ci-2026.pub.pem 365 \
+  packages/capability-packs/trust/catalog-delegation.json
+fp-pack verify-catalog <signed-catalog.json> apps/desktop/build/capability-pack-root-keys.json
+```
+
+(`fp-pack` is `node packages/capability-packs/dist/node/release-cli.js` after
+`pnpm --filter @framepilot/capability-packs build`.) The certificate is public and
+committed; it travels inside every catalog CI signs, so a fresh install holding only
+the root public key can check it. The CI key's private PEM is the secret
+`CAPABILITY_PACK_CATALOG_SIGNING_KEY`. Exact settings: [`shipping-setup.md`](./shipping-setup.md) §5.
 
 ### Rotation
 
-Publish a root-signed catalog that lists the new delegated key and drops the old
-one. `FileCapabilityPackCatalogTrust` accepts delegations only from a root,
-refuses a delegate that tries to delegate further, and rejects a delegate that
-shadows a root id. Rotation is therefore a normal catalog publish, not a client
-update.
+Make a new CI key with a new id, sign a new delegation certificate for it, commit
+the file and replace the secret. The next catalog carries the new certificate and
+clients switch to it. Renew the certificate before it expires the same way (the
+key may stay). `FileCapabilityPackCatalogTrust` accepts a certificate only from a
+root, refuses a delegate that tries to delegate further, refuses a root-signed
+catalog that carries a certificate, and rejects a delegate that shadows a root id.
+Rotation is therefore a normal catalog publish, not a client update.
+
+A root-signed catalog that lists `delegatedKeys` still works as before; the
+certificate path exists so the root never has to sign a full catalog.
 
 ---
 
@@ -126,9 +153,8 @@ update.
 2. CI runs the installer-payload check and the feed check on each target.
 3. Artifacts land on a **draft** GitHub Release for human review.
 4. Smoke-test per [`../guides/release-checklist-v1.md`](../guides/release-checklist-v1.md).
-5. The publish step uploads installers first and the feed (`stable*.yml`) last, so the feed
-   never points at a file that is still uploading. Do not reorder this.
-6. Publish the GitHub Release for the humans.
+5. Publish the draft. That is the moment installed apps see the new version: the feed URL
+   resolves against the latest published release only.
 
 ---
 
@@ -151,8 +177,13 @@ Packs have a real rollback path, because the catalog is a statement rather than
 a push:
 
 ```bash
-framepilot-pack rollback <signed-catalog.json> <rollback.json> <key.pem> <key-id> <out.json>
+framepilot-pack rollback <signed-catalog.json> <rollback.json> <key.pem> <key-id> <out.json> \
+  [packages/capability-packs/trust/catalog-delegation.json]
 ```
+
+Upload the output as `catalog.json` on the `capability-packs-catalog` release
+(`gh release upload capability-packs-catalog out.json#catalog.json --clobber` after
+renaming it), or rerun the release workflow with the pack list trimmed.
 
 This re-signs a catalog restricted to a set of `releaseDigests`. Semantics that
 matter:
@@ -168,14 +199,14 @@ matter:
 
 ## 6. Incidents
 
-| Symptom | Likely cause | Action |
-| --- | --- | --- |
-| Clients report update failures | Feed names a file that failed to upload | Re-run publish; `pnpm release:check-feed` locally against the release dir |
-| "Update available" loops | the feed (`stable*.yml`) cached too long, or version mismatch | Check CDN cache headers on the feed object only |
-| Packs stop installing, app fine | Catalog expired, or delegated key expired | Publish a fresh root-signed catalog |
-| `catalog_invalid` / `signature_invalid` | Catalog signed by an untrusted key | Confirm the build's packaged root keys match the signing key |
-| A pack must be pulled | Bad weights, licence issue, security | `rollback` to the last good digests; installed copies keep working |
-| Installer suddenly much larger | Pack payload leaked into the base app | `pnpm release:check-installer` names the file; fix the import or resource entry |
+| Symptom                                 | Likely cause                                                                                     | Action                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Clients report update failures          | Feed names a file that failed to upload                                                          | Re-run publish; `pnpm release:check-feed` locally against the release dir       |
+| "Update available" on every launch      | the published feed's version is not the tag's                                                    | `pnpm release:check-feed --version` against the release dir                     |
+| Packs stop installing, app fine         | Catalog expired (weekly refresh disabled after 60 quiet days), or delegation certificate expired | Run **Capability Pack — Catalog refresh**; renew the certificate per §3         |
+| `catalog_invalid` / `signature_invalid` | Catalog signed by an untrusted key                                                               | Confirm the build's packaged root keys match the signing key                    |
+| A pack must be pulled                   | Bad weights, licence issue, security                                                             | `rollback` to the last good digests; installed copies keep working              |
+| Installer suddenly much larger          | Pack payload leaked into the base app                                                            | `pnpm release:check-installer` names the file; fix the import or resource entry |
 
 Corrupt trust state on a client is quarantined and fails closed rather than
 resetting the chain — a user in that state cannot install packs, but their
@@ -185,14 +216,18 @@ projects, editing and rendering are untouched.
 
 ## 7. Preconditions this runbook assumes
 
-These are **not** yet satisfied and block a production release:
-
-- **Code signing.** macOS pack artifacts require an Apple Team Identifier and
-  Windows artifacts an Authenticode certificate digest — both are required
-  fields in `CapabilityPackArtifactSchema`. Without them **no pack can be
-  published or installed at all**, and on macOS an unsigned app is blocked by
-  Gatekeeper and cannot auto-update.
-- **A feed hostname and bucket**, per §2.
-- **A root key**, per §3.
-- **A Dodo Payments product id** (`FRAMEPILOT_DODO_PRODUCT_ID`), or the app runs
-  unlicensed (`license-service.ts` treats an unconfigured product as unlocked).
+- **Code signing is optional** (ADR 0204, ADR 0206). The app ships unsigned until
+  certificates exist; users clear Gatekeeper/SmartScreen once, and updates are a
+  manual reinstall from the release page. Packs need no certificate: a pack's
+  program is pinned by sha256 in the signed catalog (`executableTrust:
+catalog_digest`), and macOS payloads are ad-hoc signed so Apple Silicon runs them.
+- **Pack hosting is this repository's GitHub Releases** (ADR 0206): one prerelease
+  per pack version, and the live catalog on the `capability-packs-catalog`
+  prerelease. Prereleases never become "latest", so they never touch the app's
+  update feed. A single asset must be under 2 GiB.
+- **A root key and a delegation certificate**, per §3.
+- **A Dodo Payments product id**, the repository variable
+  `FRAMEPILOT_DODO_PRODUCT_ID` the release workflow bakes into the app, but only
+  for a paid release: without it the app runs unlicensed (`license-service.ts`
+  treats an unconfigured product as unlocked). A packaged app never reads it from
+  the user's environment.

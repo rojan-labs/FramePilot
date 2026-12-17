@@ -39,6 +39,55 @@ export interface RecentProject {
   openedAt: number;
 }
 
+/** One page of the home screen's project list: which slice of the full list to return. */
+export interface ProjectListRequest {
+  /** Index of the first entry to return (0 for the first page). */
+  offset: number;
+  /** How many entries to return. Main caps this, so a large value is not an error. */
+  limit: number;
+}
+
+/** A project in the projects folder, as the home screen lists it. */
+export interface ProjectListEntry {
+  /** Absolute path to the `.fp.json`; open it with `openProject` like a recent entry. */
+  path: string;
+  /** Display name: the recents entry's name, else the file's `name`, else its file name. */
+  name: string;
+  /**
+   * Epoch milliseconds to show beside the entry: when it was last opened for a recent
+   * project, when its file last changed for any other.
+   */
+  lastActiveAt: number;
+  /** True when the entry came from the recently-opened list (those come first). */
+  recent: boolean;
+  /**
+   * The project's frame, read from the head of its file, so the home screen can show each
+   * project in its own shape (a 9:16 short reads differently from a 16:9 cut). Absent when
+   * the head does not carry it.
+   */
+  frame?: ProjectListFrame;
+  /**
+   * A small cached poster for the project, an absolute path inside the projects folder
+   * (load it through `fp-media://`). Absent when the project has no thumbnail to make one
+   * from, or making one failed.
+   */
+  posterPath?: string;
+}
+
+/** A project's output frame: pixel size and frame rate. */
+export interface ProjectListFrame {
+  width: number;
+  height: number;
+  fps: number;
+}
+
+/**
+ * A page of the project list. `total` counts every listed project, so the caller knows
+ * when there is nothing more to load. A malformed request is refused, never guessed at.
+ */
+export type ProjectListResult =
+  { ok: true; entries: ProjectListEntry[]; total: number } | { ok: false; error: string };
+
 /**
  * Discriminated result of opening a project. The caller must handle the failure
  * case explicitly — a project that fails schema validation is never silently
@@ -247,6 +296,79 @@ export interface MediaImportRequest {
  */
 export type MediaImportResult = { ok: true; path: string } | { ok: false; error: string };
 
+/**
+ * Bring a file the user picked or dropped into a project WITHOUT copying it (ADR 0201).
+ *
+ * The main process links the original into `media/<projectId>/` (a symlink), so import
+ * costs nothing however large the file is, the way Premiere and Resolve reference media.
+ * `sourcePath` comes from the OS (the file picker, or `webUtils.getPathForFile` on a drop);
+ * main re-checks it is an existing video, audio or image file before linking.
+ */
+export interface MediaLinkRequest {
+  /** The owning project's id; namespaces the media subfolder. */
+  projectId: string;
+  /** Absolute path of the file on disk. */
+  sourcePath: string;
+}
+
+/**
+ * How a linked import landed in the media folder.
+ *
+ * - `linked`: a symlink to the original (the normal case).
+ * - `copied`: a copy, because the file is on removable media (an SD card or a disk image,
+ *   gone when ejected) or the OS refused a link (Windows without developer mode).
+ * - `in-place`: the file already lives inside the projects folder; its own path is used.
+ */
+export type MediaPlacement = 'linked' | 'copied' | 'in-place';
+
+/** `path` is project-relative POSIX (`media/<projectId>/<file>`), stored in `asset.path`. */
+export type MediaLinkResult =
+  { ok: true; path: string; placement: MediaPlacement } | { ok: false; error: string };
+
+/** Ask which of the open project's media files are reachable (ADR 0201). */
+export interface MediaStatusRequest {
+  /** `asset.path` values, as stored. */
+  assetPaths: readonly string[];
+}
+
+/** One asset path's reachability. */
+export interface MediaStatusEntry {
+  /** The `asset.path` asked about. */
+  path: string;
+  /** False when the file is gone: the original moved, was renamed, or its drive is out. */
+  online: boolean;
+  /** Where the link points (the original's last known location); `null` for a copied file. */
+  linkedTo: string | null;
+}
+
+export type MediaStatusResult =
+  { ok: true; entries: MediaStatusEntry[] } | { ok: false; error: string };
+
+/** An offline clip the relink may reconnect. */
+export interface MediaRelinkCandidate {
+  /** `asset.path`, as stored. */
+  path: string;
+  kind: 'video' | 'audio' | 'image';
+  /** The clip's known length; a replacement must match it (images are not timed). */
+  durationSeconds?: number;
+}
+
+/**
+ * Reconnect offline media (ADR 0201): main shows the file dialog for `target`, checks the
+ * chosen file is the same clip (same length), and repoints the link in place — `asset.path`
+ * does not change, so no edit is made and derived media (proxy, thumbnails) is reused. Every
+ * clip in `others` whose file sits in the chosen folder, under the same name or the same
+ * sub-path, is reconnected too, the way Premiere's "relink others automatically" works.
+ */
+export interface MediaRelinkRequest {
+  projectId: string;
+  target: MediaRelinkCandidate;
+  others: readonly MediaRelinkCandidate[];
+}
+
+export type MediaRelinkResult =
+  { ok: true; relinked: string[] } | { ok: false; cancelled?: true; error: string };
+
 /** Speech-to-text engines selectable in Settings → AI → Speech-to-text. */
 export type AsrProviderName = 'whisper-cli' | 'twelvelabs' | 'groq' | 'nvidia';
 
@@ -442,6 +564,7 @@ export type AiProviderName =
   | 'mock'
   | 'anthropic'
   | 'claude-agent-sdk'
+  | 'openai-codex'
   | 'nvidia'
   | 'openrouter'
   | 'vercel-gateway'
@@ -450,6 +573,18 @@ export type AiProviderName =
   | 'ollama'
   | 'deepseek'
   | 'openai-compatible';
+
+/** Per-call reasoning levels accepted by both desktop login providers. */
+export type AiReasoningEffort = 'low' | 'medium' | 'high';
+
+/** A model returned by a signed-in provider's account-specific catalog. */
+export interface AiModelOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** Login providers whose model catalogs are loaded by the desktop main process. */
+export type AiLoginProviderName = 'claude-agent-sdk' | 'openai-codex';
 
 /**
  * A provider the user can select in the sidebar model picker (Phase 11 clarity
@@ -462,6 +597,8 @@ export interface AiProviderInfo {
   readonly label: string;
   /** The model id that will be used, e.g. "claude-opus-4-8". */
   readonly model: string;
+  /** Optional login-provider override; absent keeps provider/orchestrator defaults. */
+  readonly reasoningEffort?: AiReasoningEffort;
   /** True when the provider can run now (mock is always ready; others need a key). */
   readonly ready: boolean;
   /**
@@ -557,6 +694,8 @@ export interface AiConfigUpdate {
   readonly keys?: Partial<Record<AiProviderName, string | null>>;
   /** Per-provider model id override. */
   readonly models?: Partial<Record<AiProviderName, string>>;
+  /** Login-provider reasoning override; `null` restores automatic behavior. */
+  readonly reasoningEfforts?: Partial<Record<AiLoginProviderName, AiReasoningEffort | null>>;
   /**
    * Per-provider OpenAI-compatible base URL (Ollama, NVIDIA): a string saves it, `null`
    * clears it (revert to the provider default). Non-secret, so it round-trips to the UI.
@@ -721,6 +860,23 @@ export interface AiStreamAgentOptions {
   readonly planFirst?: boolean;
   readonly durationTargetSeconds?: number;
   readonly targetPlatform?: 'reels' | 'tiktok' | 'shorts' | 'linkedin' | 'x';
+  /**
+   * The plans this conversation's earlier runs ended with, one per request (the SDK's
+   * `modelPlanRecordsFromEvents`). The SDK reads them only when the router says the message
+   * continues an earlier request (AL5). Re-validated and bounded in main
+   * (`parseModelPlanRecords`); anything malformed is dropped.
+   */
+  readonly priorPlans?: readonly AiStreamModelPlanRecord[];
+}
+
+/** One earlier run's plan on the wire — mirrors the SDK's `ModelPlanRecord`. */
+export interface AiStreamModelPlanRecord {
+  readonly objectiveKey: string;
+  readonly items: readonly {
+    readonly task: string;
+    readonly status: 'pending' | 'in_progress' | 'done' | 'blocked';
+    readonly note?: string;
+  }[];
 }
 
 /**
@@ -810,7 +966,11 @@ export interface PreviewTextRasterRequest {
   /** The cue's own style override. */
   readonly clipStyle?: Readonly<Record<string, unknown>>;
   /** The cue's timed words, in timeline seconds. */
-  readonly words?: readonly { readonly word: string; readonly start: number; readonly end: number }[];
+  readonly words?: readonly {
+    readonly word: string;
+    readonly start: number;
+    readonly end: number;
+  }[];
   /** The cue's span on the timeline, in seconds. */
   readonly clipStart?: number;
   readonly clipEnd?: number;
@@ -1188,6 +1348,18 @@ export interface CapabilityPackStorageSnapshotWire {
   readonly items: readonly CapabilityPackStorageItemWire[];
 }
 
+/**
+ * The local crash/event log's state, for Settings → Privacy.
+ *
+ * `logPath` is shown so the user can find, read or delete the file themselves — the records
+ * never leave their machine, and a privacy control that cannot say where the data is asks for
+ * trust it has not earned.
+ */
+export interface TelemetryPreferenceWire {
+  readonly enabled: boolean;
+  readonly logPath: string;
+}
+
 /** Facts main verified from the signed catalog and the renderer must show before approval. */
 export interface CapabilityPackInstallProposalWire {
   readonly proposalId: string;
@@ -1207,7 +1379,45 @@ export interface CapabilityPackInstallProposalWire {
     readonly mediaLeavesDevice: boolean;
     readonly disclosure: string;
   };
+  /**
+   * False when the pack's program has no Developer ID / Authenticode signature and is
+   * trusted through the digest the signed catalog pins instead (ADR 0206).
+   */
+  readonly codeSigned?: boolean;
 }
+
+/** One add-on the signed catalog offers this platform, with what is already installed. */
+export interface CapabilityPackCatalogEntryWire {
+  readonly id: string;
+  readonly displayName: string;
+  readonly description: string;
+  /** The version an install or update would get now. */
+  readonly version: string;
+  readonly channel: 'stable' | 'beta' | 'nightly';
+  readonly capabilities: readonly string[];
+  readonly downloadBytes: number;
+  readonly installedBytes: number;
+  readonly privacy: CapabilityPackInstallProposalWire['privacy'];
+  readonly codeSigned: boolean;
+  readonly status: 'available' | 'installed' | 'update_available';
+  /** Installed copies of this pack, newest first; `identityKey` is what removal plans take. */
+  readonly installed: readonly {
+    readonly identity: CapabilityPackIdentityWire;
+    readonly identityKey: string;
+    readonly state: 'installed' | 'quarantined' | 'pending_removal';
+    readonly installedBytes: number;
+    readonly removable: boolean;
+    readonly pinnedProjectCount: number;
+  }[];
+}
+
+export type CapabilityPackCatalogResultWire =
+  | {
+      readonly ok: true;
+      readonly entries: readonly CapabilityPackCatalogEntryWire[];
+      readonly catalogGeneratedAt: string;
+    }
+  | { readonly ok: false; readonly code: string; readonly error: string };
 
 export interface CapabilityPackInstallApprovalWire {
   readonly proposalId: string;
@@ -2194,11 +2404,7 @@ export interface StockDownloadRequest {
 
 /** Why a sticker could not be put into the project; each has one user sentence (02 §8). */
 export type ElementErrorCodeWire =
-  | 'unknown_element'
-  | 'library_missing'
-  | 'integrity_failed'
-  | 'disk_full'
-  | 'io_failed';
+  'unknown_element' | 'library_missing' | 'integrity_failed' | 'disk_full' | 'io_failed';
 
 /**
  * `framepilot:elements:thumbnail` (plan/elements EL6b): tiles of packaged stickers, which live in
@@ -2271,12 +2477,20 @@ export interface FramePilotBridge {
   /** Remove the local license (deactivate); returns the new status. */
   licenseDeactivate(): Promise<LicenseStatus>;
   sidecarStatus(): Promise<SidecarStatus>;
+  /** Read whether the local telemetry log is on, and where it is written. */
+  telemetryPreference?(): Promise<TelemetryPreferenceWire>;
+  /** Turn the local telemetry log on or off; returns the state now in force. */
+  setTelemetryPreference?(enabled: boolean): Promise<TelemetryPreferenceWire>;
   /** Read installed/quarantined pack state from the main-process storage authority. */
   capabilityPackStorage?(): Promise<CapabilityPackStorageSnapshotWire>;
   /** Choose an empty folder in a native dialog and transactionally move pack storage. */
   capabilityPackRelocate?(): Promise<CapabilityPackRelocationResultWire>;
   /** Resolve one capability through the root-verified catalog; never accepts a renderer URL. */
   capabilityPackPropose?(capabilityId: string): Promise<CapabilityPackProposalResultWire>;
+  /** Every add-on the root-verified catalog offers this platform, with install/update state. */
+  capabilityPackCatalog?(): Promise<CapabilityPackCatalogResultWire>;
+  /** Propose installing (or updating to) the newest compatible release of one pack. */
+  capabilityPackProposePack?(packId: string): Promise<CapabilityPackProposalResultWire>;
   /** Resolve the active project's exact immutable dependency; main rereads the project authority. */
   capabilityPackProposeProjectDependency?(
     projectId: string,
@@ -2351,6 +2565,8 @@ export interface FramePilotBridge {
   capabilityPackPlanEviction?(
     requestedBytes: number,
   ): Promise<CapabilityPackEvictionPlanResultWire>;
+  /** Plan removing exactly one installed pack; approve it with `capabilityPackExecuteEviction`. */
+  capabilityPackPlanRemoval?(identityKey: string): Promise<CapabilityPackEvictionPlanResultWire>;
   /** Execute only an unexpired plan and exact identity list previously displayed. */
   capabilityPackExecuteEviction?(
     approval: CapabilityPackEvictionApprovalWire,
@@ -2430,6 +2646,12 @@ export interface FramePilotBridge {
   revealProject(path: string): Promise<RevealResult>;
   recentProjects(): Promise<RecentProject[]>;
   /**
+   * One page of every project in the projects folder: recently opened first, then the rest
+   * by last change. Optional because a desktop whose preload predates it (a dev app not yet
+   * restarted) lacks it; the home screen then falls back to {@link recentProjects}.
+   */
+  listProjects?(request: ProjectListRequest): Promise<ProjectListResult>;
+  /**
    * Render/export a saved project to a video file (delegates to the sidecar).
    * Used for preview renders (`req.preview`), which stay synchronous — for a
    * full export, prefer {@link exportVideoStart} so the UI can show live
@@ -2458,6 +2680,17 @@ export interface FramePilotBridge {
   /** Derive engine media (waveform peaks + thumbnails) for an on-disk media file,
    * so the timeline draws real waveforms/frames. Non-fatal on engine failure. */
   importAsset(req: ImportAssetRequest): Promise<ImportAssetResult>;
+  /**
+   * The on-disk path of a picked or dropped `File` (Electron `webUtils.getPathForFile`);
+   * `''` when it has none (a file made in memory). Optional: absent in the browser build.
+   */
+  pathForFile?(file: File): string;
+  /** Link a file in place instead of copying it (ADR 0201). */
+  linkMedia?(req: MediaLinkRequest): Promise<MediaLinkResult>;
+  /** Which media files of the open project are reachable (ADR 0201). */
+  mediaStatus?(req: MediaStatusRequest): Promise<MediaStatusResult>;
+  /** Reconnect offline media through the native file dialog (ADR 0201). */
+  relinkMedia?(req: MediaRelinkRequest): Promise<MediaRelinkResult>;
   /** Rasterise one text or caption layer through the engine (program monitor, PX2.3). */
   previewTextRaster?(req: PreviewTextRasterRequest): Promise<PreviewTextRasterResult>;
   /** Analyze one attached reference file (video/image) once, in the trusted host. */
@@ -2483,6 +2716,14 @@ export interface FramePilotBridge {
    * return the new config. Keys flow renderer→main only; the file stays in main.
    */
   aiConfigSet(update: AiConfigUpdate): Promise<AiConfig>;
+  /** Load the selectable account-specific models for a desktop login provider. */
+  aiModelCatalog?(provider: AiLoginProviderName): Promise<readonly AiModelOption[]>;
+  /** Open ChatGPT authorization in the system browser; tokens remain in desktop main. */
+  chatGptLoginStart?(): Promise<AiConfig>;
+  /** Cancel the pending system-browser ChatGPT authorization attempt. */
+  chatGptLoginCancel?(): Promise<void>;
+  /** Remove encrypted ChatGPT credentials and return the updated safe config. */
+  chatGptLogout?(): Promise<AiConfig>;
   /** Index through desktop so caption-provider credentials never enter the renderer. */
   visualIndex?(request: VisualIndexRequest): Promise<VisualIndexResult | undefined>;
   /**

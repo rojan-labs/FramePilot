@@ -20,10 +20,14 @@ import { Button, SegmentedControl, Switch } from '@framepilot/ui';
 import type { Patch } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import type {
+  AiLoginProviderName,
+  AiModelOption,
   AiProviderInfo,
   AiProviderName,
+  AiReasoningEffort,
   CapabilityPackInstallProposalWire,
   CapabilityPackProgressWire,
+  TelemetryPreferenceWire,
 } from '@framepilot/shared-types';
 import {
   capabilitiesFor,
@@ -83,12 +87,14 @@ import {
   Monitor,
   Play,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   X,
   type LucideIcon,
 } from './icons.js';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
+import { CapabilityPackCatalogSettings } from './CapabilityPackCatalogSettings.js';
 import { CapabilityPackStorageSettings } from './CapabilityPackStorageSettings.js';
 import { UsageAndSpend } from './UsageAndSpend.js';
 import { getBridge } from '../editor/bridge.js';
@@ -101,6 +107,7 @@ export type SettingsSection =
   | 'usage'
   | 'storage'
   | 'memory'
+  | 'privacy'
   | 'shortcuts';
 
 /**
@@ -179,7 +186,14 @@ const SECTIONS: readonly SectionMeta[] = [
     label: 'Storage',
     group: 'Intelligence',
     icon: HardDrive,
-    description: 'On-demand models and workers',
+    description: 'Add-ons, on-demand models and workers',
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy',
+    group: 'Reference',
+    icon: ShieldCheck,
+    description: 'What this app records, and where',
   },
   {
     id: 'shortcuts',
@@ -271,24 +285,7 @@ const BASE_URL_PLACEHOLDER: Partial<Record<AiProviderName, string>> = {
  * invites the user to hunt for a credential that does not exist for this provider, and a
  * key typed into it would be stored and never sent anywhere.
  */
-const LOGIN_PROVIDERS: readonly AiProviderName[] = ['claude-agent-sdk'];
-
-/**
- * Model ids a Claude Code login can serve, offered as suggestions on that provider's
- * model field.
- *
- * Full ids only — the SDK also accepts short aliases (`opus`, `sonnet`), but those match
- * nothing in the capability catalogue, which leaves the context meter reading "assumed"
- * on every turn and stops the run budget being sized. Suggesting them would be suggesting
- * the broken option.
- */
-const CLAUDE_LOGIN_MODELS: readonly string[] = [
-  'claude-opus-5-5',
-  'claude-opus-5',
-  'claude-sonnet-5',
-  'claude-opus-4-8',
-  'claude-haiku-4-5',
-];
+const LOGIN_PROVIDERS: readonly AiProviderName[] = ['claude-agent-sdk', 'openai-codex'];
 
 function providerStatus(
   info: AiProviderInfo | undefined,
@@ -303,7 +300,17 @@ function providerStatus(
   // Neither "Key saved" nor "No key" is true of a provider that signs in elsewhere.
   // Whether the login is actually valid is not knowable from here without reading the OS
   // keychain, so this states the arrangement rather than claiming a verdict.
-  if (signsInSeparately) return { text: 'Uses your Claude Code login', ready };
+  if (signsInSeparately) {
+    return {
+      text:
+        info?.name === 'openai-codex'
+          ? ready
+            ? 'ChatGPT connected'
+            : 'Sign in to ChatGPT'
+          : 'Uses your Claude Code login',
+      ready,
+    };
+  }
   // What is missing differs by provider, and "No key" would be actively misleading on
   // one that needs no key — it would send the user looking for a credential when the
   // server URL is the empty field.
@@ -334,28 +341,85 @@ const AUTO_ROUTING_PROVIDERS: readonly AiProviderName[] = ['openrouter', 'vercel
 
 /** Sentinel option that reveals the free-text field; never stored as a model id. */
 const CUSTOM_MODEL_OPTION = '__custom__';
+const AUTO_REASONING_OPTION = 'auto';
+type ReasoningChoice = AiReasoningEffort | typeof AUTO_REASONING_OPTION;
+
+const REASONING_OPTIONS: readonly { readonly value: ReasoningChoice; readonly label: string }[] = [
+  { value: AUTO_REASONING_OPTION, label: 'Automatic' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
 
 /**
- * Model picker for the Claude Code login provider: the app's {@link Select} over the
- * known ids, plus a "Custom model id" option that reveals a text field. The field must
- * still accept free text so a model released after this build stays usable — the
- * custom path is that escape hatch, and an unlisted saved id opens straight into it.
+ * Account-backed login model picker. Discovery stays explicit for Claude because starting
+ * its CLI can trigger the OS keychain's first-use prompt.
  */
-function ClaudeLoginModelField({
+function LoginModelField({
   name,
   model,
+  ready,
   onChange,
 }: {
-  readonly name: string;
+  readonly name: AiLoginProviderName;
   readonly model: string;
+  readonly ready: boolean;
   readonly onChange: (model: string) => void;
 }): JSX.Element {
-  const isListed = CLAUDE_LOGIN_MODELS.includes(model);
-  const [customOpen, setCustomOpen] = useState(model !== '' && !isListed);
-  const showCustom = customOpen || (model !== '' && !isListed);
+  const { aiModelCatalog } = useAiConfig();
+  const [models, setModels] = useState<readonly AiModelOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [customOpen, setCustomOpen] = useState(false);
+  const requestGeneration = useRef(0);
+  const codexAutoLoadStarted = useRef(false);
 
+  const refreshModels = useCallback(async (): Promise<void> => {
+    const generation = ++requestGeneration.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const catalog = await aiModelCatalog(name);
+      if (generation === requestGeneration.current) setModels(catalog);
+    } catch (cause) {
+      if (generation === requestGeneration.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load models. Try again.');
+      }
+    } finally {
+      if (generation === requestGeneration.current) setLoading(false);
+    }
+  }, [aiModelCatalog, name]);
+
+  useEffect(() => {
+    if (name !== 'openai-codex') {
+      requestGeneration.current += 1;
+      codexAutoLoadStarted.current = false;
+      setModels([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    if (!ready) {
+      requestGeneration.current += 1;
+      codexAutoLoadStarted.current = false;
+      setModels([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+    if (!codexAutoLoadStarted.current) {
+      codexAutoLoadStarted.current = true;
+      void refreshModels();
+    }
+  }, [name, ready, refreshModels]);
+
+  const currentModelIsListed = models.some(({ id }) => id === model);
+  const showCustom = customOpen || (models.length > 0 && model !== '' && !currentModelIsListed);
   const options = [
-    ...CLAUDE_LOGIN_MODELS.map((id) => ({ value: id, label: id })),
+    ...models.map(({ id, label }) => ({ value: id, label })),
+    ...(model !== '' && !currentModelIsListed
+      ? [{ value: model, label: models.length > 0 ? `${model} (saved model)` : model }]
+      : []),
     { value: CUSTOM_MODEL_OPTION, label: 'Custom model id…' },
   ];
 
@@ -364,9 +428,10 @@ function ClaudeLoginModelField({
       <Select
         id={`ai-model-${name}`}
         label="Model"
-        placeholder="claude-sonnet-5"
+        placeholder={models.length === 0 ? 'Load models to choose' : 'Select a model'}
         value={showCustom ? CUSTOM_MODEL_OPTION : model}
         options={options}
+        disabled={!ready || loading}
         onChange={(value) => {
           if (value === CUSTOM_MODEL_OPTION) {
             setCustomOpen(true);
@@ -388,11 +453,138 @@ function ClaudeLoginModelField({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : null}
-      <span className="setting-hint">
-        Use a full model id, not a short alias like <code>opus</code>: the context meter sizes the
-        window by matching the id, and an alias matches nothing.
+      <div className="setting-key-row">
+        <Button
+          variant="secondary"
+          type="button"
+          disabled={!ready || loading}
+          onClick={() => void refreshModels()}
+        >
+          {loading ? 'Loading models…' : models.length > 0 ? 'Refresh models' : 'Load models'}
+        </Button>
+        {models.length > 0 && model && !currentModelIsListed ? (
+          <span className="setting-hint">
+            The saved model is not in this account’s latest list.
+          </span>
+        ) : null}
+      </div>
+      <span className="setting-hint" role={error ? 'alert' : undefined}>
+        {error ??
+          'Models come from your signed-in account. Use a full model id if you enter one manually.'}
       </span>
     </>
+  );
+}
+
+function LoginReasoningField({
+  name,
+  value,
+  onChange,
+}: {
+  readonly name: AiLoginProviderName;
+  readonly value: AiReasoningEffort | undefined;
+  readonly onChange: (effort: AiReasoningEffort | null) => void;
+}): JSX.Element {
+  return (
+    <div className="setting-row setting-row--stack">
+      <Select
+        id={`ai-reasoning-${name}`}
+        label="Reasoning"
+        value={value ?? AUTO_REASONING_OPTION}
+        options={REASONING_OPTIONS}
+        onChange={(effort) => onChange(effort === AUTO_REASONING_OPTION ? null : effort)}
+      />
+      <span className="setting-hint">
+        Automatic follows FramePilot’s current defaults. Choose a level to use it for every request
+        from this provider.
+      </span>
+    </div>
+  );
+}
+
+function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element {
+  const { chatGptLoginStart, chatGptLoginCancel, chatGptLogout } = useAiConfig();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const connect = async (): Promise<void> => {
+    setPending(true);
+    setError(null);
+    try {
+      await chatGptLoginStart();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      if (/cancel|denied/i.test(message)) setError('ChatGPT sign-in was canceled.');
+      else setError(message);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const disconnect = async (): Promise<void> => {
+    setError(null);
+    try {
+      await chatGptLogout();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const cancel = async (): Promise<void> => {
+    await chatGptLoginCancel();
+  };
+
+  return (
+    <div className="setting-row setting-row--stack">
+      <span className="setting-field-label">ChatGPT account</span>
+      <div className="setting-key-row">
+        {ready ? (
+          <>
+            <span className="setting-hint">Connected for Codex model access</span>
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={pending}
+              onClick={() => void connect()}
+            >
+              Reconnect
+            </Button>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={pending}
+              onClick={() => void disconnect()}
+            >
+              Disconnect
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={pending}
+            onClick={() => void connect()}
+          >
+            Continue with ChatGPT
+          </Button>
+        )}
+        {pending ? (
+          <Button variant="ghost" type="button" onClick={() => void cancel()}>
+            Cancel
+          </Button>
+        ) : null}
+      </div>
+      <span className="setting-hint" role="note">
+        Sign in opens in your browser. Codex requests use your ChatGPT plan access and its limits;
+        FramePilot stores the login in encrypted desktop storage. Available models depend on your
+        account.
+      </span>
+      {error ? (
+        <span className="setting-hint" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -401,7 +593,7 @@ function ProviderKeyField({
 }: {
   readonly name: Exclude<AiProviderName, 'mock'>;
 }): JSX.Element {
-  const { config, setKey, setModel, setBaseUrl } = useAiConfig();
+  const { config, setKey, setModel, setReasoningEffort, setBaseUrl } = useAiConfig();
   const info = config.providers.find((provider) => provider.name === name);
   const [keyDraft, setKeyDraft] = useState('');
   const showBaseUrl = BASE_URL_PROVIDERS.includes(name);
@@ -449,7 +641,9 @@ function ProviderKeyField({
           />
         </div>
       ) : null}
-      {signsInSeparately ? (
+      {name === 'openai-codex' ? (
+        <ChatGptLoginField ready={info?.ready === true} />
+      ) : signsInSeparately ? (
         // Where the API-key field would be. A key box here would invite a hunt for a
         // credential that does not exist for this provider, and anything typed into it
         // would be stored and never sent. What replaces it has to do the field's job:
@@ -510,10 +704,11 @@ function ProviderKeyField({
         <label className="setting-field-label" htmlFor={`ai-model-${name}`}>
           Model
         </label>
-        {signsInSeparately ? (
-          <ClaudeLoginModelField
+        {name === 'claude-agent-sdk' || name === 'openai-codex' ? (
+          <LoginModelField
             name={name}
             model={info?.model ?? ''}
+            ready={info?.ready === true}
             onChange={(model) => setModel(name, model)}
           />
         ) : (
@@ -526,6 +721,12 @@ function ProviderKeyField({
             onChange={(event) => setModel(name, event.target.value)}
           />
         )}
+        {name === 'openai-codex' ? (
+          <span className="setting-hint" role="note">
+            Choose a Codex model available to your ChatGPT account. Codex uses text context in this
+            provider; frame-based visual edits need a vision-enabled provider.
+          </span>
+        ) : null}
         {unknownModelHint ? <span className="setting-hint">{unknownModelHint}</span> : null}
         {autoRoutingHint ? (
           <span className="setting-hint" role="note">
@@ -533,6 +734,13 @@ function ProviderKeyField({
           </span>
         ) : null}
       </div>
+      {name === 'claude-agent-sdk' || name === 'openai-codex' ? (
+        <LoginReasoningField
+          name={name}
+          value={info?.reasoningEffort}
+          onChange={(effort) => setReasoningEffort(name, effort)}
+        />
+      ) : null}
     </>
   );
 }
@@ -1149,9 +1357,11 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
   const keyConfigured = hostedKey || onDeviceKey;
   const activeBackend = hostedKey ? 'TwelveLabs' : onDeviceKey ? 'On-device' : undefined;
   /**
-   * What this machine could run above the measured floor. `described` also counts a
-   * configured, ready caption provider — on desktop its key lives in main, so `ready` is
-   * all the renderer is told about it, and that is exactly the fact needed here.
+   * What this machine could run above the measured floor. `described` is a configured,
+   * ready caption provider only; on desktop its key lives in main, so `ready` is all the
+   * renderer is told about it, and that is exactly the fact needed here. A TwelveLabs key
+   * does not count: it buys search and a chapter summary per stretch, never a shot's
+   * subject, action or setting, so counting it hid why `described` stays at zero.
    */
   const captionProviderReady =
     config.visualCaptionProvider !== undefined &&
@@ -1159,7 +1369,7 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
       false);
   const tierProviders: TierProviders = {
     labelled: onDeviceKey,
-    described: hostedKey || captionProviderReady,
+    described: captionProviderReady,
   };
   let statusText = 'Open a project to see media-understanding coverage.';
   let tone: CoverageTone = 'idle';
@@ -1899,6 +2109,90 @@ function ProjectMemoryView({ project }: { readonly project: Project }): JSX.Elem
   );
 }
 
+/** Message for a diagnostics switch that would not read or write. */
+function telemetryError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Privacy — the local diagnostics log, and nothing else.
+ *
+ * WHY this section exists: the crash/event log has always been opt-in and local-first, but the
+ * only way to turn it on was `FRAMEPILOT_TELEMETRY=1`, an environment variable a packaged app
+ * never sees (double-clicking an icon does not inherit a shell). So the privacy feature had a
+ * switch nobody could reach, and a crash on a user's machine left nothing behind to look at.
+ *
+ * The copy states the two facts that matter and makes no promise the code does not keep: the
+ * records stay on this machine, and here is the file they are in.
+ */
+function PrivacySettings(): JSX.Element {
+  const bridge = getBridge();
+  const [telemetry, setTelemetry] = useState<TelemetryPreferenceWire | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!bridge?.telemetryPreference) return;
+    void bridge
+      .telemetryPreference()
+      .then(setTelemetry)
+      .catch((readError: unknown) => setError(telemetryError(readError)));
+  }, [bridge]);
+
+  const toggle = (enabled: boolean): void => {
+    if (!bridge?.setTelemetryPreference) return;
+    // Optimistic: the switch answers the click, and a failure puts the real state back.
+    setTelemetry((current) => (current ? { ...current, enabled } : current));
+    void bridge
+      .setTelemetryPreference(enabled)
+      .then((next) => {
+        setTelemetry(next);
+        setError(null);
+      })
+      .catch((writeError: unknown) => {
+        setError(telemetryError(writeError));
+        void bridge.telemetryPreference?.().then(setTelemetry);
+      });
+  };
+
+  if (!bridge?.telemetryPreference) {
+    return (
+      <SettingGroup
+        title="Diagnostics"
+        description="The desktop app records crashes to a file on this machine, when you ask it to."
+      >
+        <p className="setting-hint">
+          The browser build keeps no diagnostics log. Open FramePilot on your desktop to turn one
+          on.
+        </p>
+      </SettingGroup>
+    );
+  }
+
+  return (
+    <SettingGroup
+      title="Diagnostics"
+      description="A local record of crashes, to look at when something goes wrong."
+    >
+      <Toggle
+        label="Keep a local diagnostics log"
+        hint="Off by default. Crashes and a few app events are appended to a file on this machine. FramePilot never uploads it — there is no network path out of this log at all. Turning it off stops the recording; the file stays until you delete it."
+        checked={telemetry?.enabled ?? false}
+        onChange={toggle}
+      />
+      {telemetry?.logPath ? (
+        <p className="setting-hint" data-testid="telemetry-log-path">
+          Saved to <code>{telemetry.logPath}</code>
+        </p>
+      ) : null}
+      {error ? (
+        <div className="settings-callout" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </SettingGroup>
+  );
+}
+
 function MemorySettings({
   project,
   onApplyPatch,
@@ -1923,8 +2217,8 @@ function MemorySettings({
               <div className="setting-text">
                 <span className="setting-label">Reset AI memory</span>
                 <span className="setting-hint">
-                  Forget the preferences and the accepted/rejected edits above. Your
-                  cross-project profile below is kept.
+                  Forget the preferences and the accepted/rejected edits above. Your cross-project
+                  profile below is kept.
                 </span>
               </div>
               <ConfirmButton
@@ -2353,13 +2647,19 @@ function SettingsDialogContent({
                   onOpenAiSettings={() => setSection('ai')}
                 />
               ) : null}
-              {section === 'storage' ? <CapabilityPackStorageSettings /> : null}
+              {section === 'storage' ? (
+                <>
+                  <CapabilityPackCatalogSettings />
+                  <CapabilityPackStorageSettings />
+                </>
+              ) : null}
               {section === 'memory' ? (
                 <MemorySettings
                   {...(project ? { project } : {})}
                   {...(onApplyPatch ? { onApplyPatch } : {})}
                 />
               ) : null}
+              {section === 'privacy' ? <PrivacySettings /> : null}
               {section === 'shortcuts' ? <ShortcutList /> : null}
             </div>
           </div>

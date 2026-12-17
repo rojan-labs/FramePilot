@@ -26,7 +26,12 @@
  * that the editor writes into the text overlay's params when it is applied. Nothing resolves a template
  * id at render time, so revising a template never changes a text overlay already placed.
  */
-import { CaptionBackgroundSchema, CaptionStyleSchema, type CaptionStyle } from './index.js';
+import {
+  CaptionBackgroundSchema,
+  CaptionShadowSchema,
+  CaptionStyleSchema,
+  type CaptionStyle,
+} from './index.js';
 import { z } from 'zod/v4';
 
 /**
@@ -50,6 +55,45 @@ export const TEXT_OVERLAY_TYPOGRAPHY_FIELDS = [
  */
 export const TextOverlayChipSchema = CaptionBackgroundSchema.omit({ color: true });
 
+/** Most lines a lockup styles; a longer text draws its remaining lines in the overlay's own look. */
+export const MAX_TEXT_OVERLAY_LINES = 6;
+
+/**
+ * One line of a LOCKUP: a text overlay whose lines are set in different faces, sizes and colours
+ * (a tracked kicker over a heavy headline, a script word over caps, a name over a role). A line
+ * is one `\n`-separated paragraph of the overlay's text; `typography.lines[i]` styles paragraph
+ * `i`, and a paragraph with no entry keeps the overlay's own look.
+ *
+ * Every field is an OVERRIDE of the overlay's own look, so a lockup still answers to the
+ * Inspector: a new size scales every line, a new colour recolours the lines that name none.
+ *
+ * - `scale` multiplies the overlay's `fontSizePercent` (a kicker at 0.3, a headline at 1).
+ * - `color` is the line's letter colour; `background` its chip colour (`null`: no chip on this
+ *   line even when the overlay has one); `chip` its chip shape.
+ * - `spaceBefore` moves the line down (+) or up (−) from where it would stack, in ems of the
+ *   OVERLAY's size. Lines stack box on box, and a box keeps the caption renderer's padding round
+ *   its letters, so a tight lockup names a negative space here.
+ */
+export const TextOverlayLineSchema = CaptionStyleSchema.pick({
+  fontFamily: true,
+  fontWeight: true,
+  fontStyle: true,
+  textTransform: true,
+  letterSpacing: true,
+  lineHeight: true,
+  textOpacity: true,
+  outlineColor: true,
+  outlineWidth: true,
+}).extend({
+  /** `null` draws the line with no shadow even when the overlay has one (a chip line). */
+  shadow: CaptionShadowSchema.nullable().optional(),
+  scale: z.number().positive().max(8).optional(),
+  color: z.string().min(1).optional(),
+  background: z.string().min(1).nullable().optional(),
+  chip: TextOverlayChipSchema.optional(),
+  spaceBefore: z.number().min(-3).max(3).optional(),
+});
+
 /** A text overlay's caption typography (see the module doc). */
 export const TextOverlayTypographySchema = CaptionStyleSchema.pick({
   fontStyle: true,
@@ -60,9 +104,13 @@ export const TextOverlayTypographySchema = CaptionStyleSchema.pick({
   outlineColor: true,
   outlineWidth: true,
   shadow: true,
-}).extend({ background: TextOverlayChipSchema.optional() });
+}).extend({
+  background: TextOverlayChipSchema.optional(),
+  lines: z.array(TextOverlayLineSchema).max(MAX_TEXT_OVERLAY_LINES).optional(),
+});
 
 export type TextOverlayChip = z.infer<typeof TextOverlayChipSchema>;
+export type TextOverlayLine = z.infer<typeof TextOverlayLineSchema>;
 export type TextOverlayTypography = z.infer<typeof TextOverlayTypographySchema>;
 
 /**
@@ -133,7 +181,7 @@ const MIN_BOX_WIDTH_PERCENT = 5;
 export function textOverlayCaptionStyle(params: TextOverlayStyleParams): CaptionStyle | undefined {
   const typography = params.typography;
   if (typography === undefined) return undefined;
-  const { background: chip, ...line } = typography;
+  const { background: chip, lines: _lines, ...line } = typography;
   const style: CaptionStyle = {
     ...line,
     display: 'phrase',
@@ -150,6 +198,72 @@ export function textOverlayCaptionStyle(params: TextOverlayStyleParams): Caption
   return style;
 }
 
+/** One paragraph of a lockup, resolved: its words, its caption style and where it stacks. */
+export interface TextOverlayLineLayout {
+  /** The paragraph's index in the overlay's text (its `typography.lines` slot). */
+  readonly index: number;
+  readonly text: string;
+  readonly style: CaptionStyle;
+  /** The line's size relative to the overlay's `fontSizePercent`. */
+  readonly scale: number;
+  /** Extra space above the line, in ems of the OVERLAY's size (see {@link TextOverlayLineSchema}). */
+  readonly spaceBefore: number;
+}
+
+/** The caption style of one lockup line: the overlay's style with the line's overrides. */
+function lockupLineStyle(
+  base: CaptionStyle,
+  params: TextOverlayStyleParams,
+  line: TextOverlayLine,
+): CaptionStyle {
+  const { scale = 1, color, background, chip, spaceBefore: _space, shadow, ...typography } = line;
+  const style: CaptionStyle = { ...base, ...typography, fontScale: (base.fontScale ?? 1) * scale };
+  if (shadow === null) delete style.shadow;
+  else if (shadow !== undefined) style.shadow = shadow;
+  if (line.fontWeight !== undefined) {
+    style.fontWeight = Math.round(Math.min(900, Math.max(100, line.fontWeight)));
+  }
+  if (color !== undefined) style.textColor = color;
+  const chipColor = background === undefined ? base.background?.color : background;
+  if (chipColor === null || chipColor === undefined || chipColor.trim() === '') {
+    delete style.background;
+  } else {
+    style.background = { ...params.typography?.background, ...chip, color: chipColor };
+  }
+  return style;
+}
+
+/**
+ * A lockup's lines — the overlay's text split at its line breaks, each with the caption style it
+ * is drawn in — or `undefined` for a text overlay that is not a lockup (no `typography.lines`),
+ * which is drawn as one block. Empty paragraphs are left out: they draw nothing and take no
+ * room, in the export as in the preview.
+ *
+ * The engine's twin is `render/text_overlay.py#text_overlay_line_layouts`; both stack the lines
+ * box on box, aligned by the overlay's `align`, `spaceBefore` apart.
+ */
+export function textOverlayLineLayouts(
+  params: TextOverlayStyleParams & { readonly text: string },
+): readonly TextOverlayLineLayout[] | undefined {
+  const lines = params.typography?.lines;
+  if (lines === undefined || lines.length === 0) return undefined;
+  const base = textOverlayCaptionStyle(params);
+  if (base === undefined) return undefined;
+  return params.text.split('\n').flatMap((text, index) => {
+    if (text.trim() === '') return [];
+    const line = lines[index] ?? {};
+    return [
+      {
+        index,
+        text,
+        style: lockupLineStyle(base, params, line),
+        scale: line.scale ?? 1,
+        spaceBefore: line.spaceBefore ?? 0,
+      },
+    ];
+  });
+}
+
 /**
  * Read a stored `typography` param: the parsed value, or `undefined` when it is absent or does
  * not validate (the engine then draws the plain text overlay too, so the preview agrees with it).
@@ -164,12 +278,21 @@ export function parseTextOverlayTypography(value: unknown): TextOverlayTypograph
 
 /** Gallery grouping in the Text panel. */
 export type TextOverlayStyleCategory =
-  'basic' | 'headlines' | 'lower-thirds' | 'callouts' | 'social' | 'quotes' | 'script' | 'retro';
+  | 'combos'
+  | 'basic'
+  | 'headlines'
+  | 'lower-thirds'
+  | 'callouts'
+  | 'social'
+  | 'quotes'
+  | 'script'
+  | 'retro';
 
 export const TEXT_OVERLAY_STYLE_CATEGORIES: readonly {
   readonly id: TextOverlayStyleCategory;
   readonly label: string;
 }[] = [
+  { id: 'combos', label: 'Combos' },
   { id: 'basic', label: 'Basic' },
   { id: 'headlines', label: 'Headlines' },
   { id: 'lower-thirds', label: 'Lower thirds' },
@@ -185,6 +308,12 @@ export interface TextOverlayStyle {
   readonly id: string;
   readonly label: string;
   readonly category: TextOverlayStyleCategory;
+  /**
+   * What the style is for and how it feels, in a phrase ("documentary and film title cards;
+   * quiet, literary, serious"). The look line says what lands on screen; this says when to
+   * reach for it, which is what a brief is written in (ADR 0202).
+   */
+  readonly useFor: string;
   /** The text a new text overlay from this template starts with, and its tile shows. */
   readonly sampleText: string;
   readonly look: TextOverlayLook;
@@ -208,15 +337,36 @@ const GOLD = '#f2c14e';
 const ORANGE = '#ff6b1a';
 const GREEN = '#16a34a';
 const PHOSPHOR = '#7dff9b';
+/** A secondary line's white, stepped back so the headline leads (research: fg at ~75 %). */
+const MUTED = '#ffffffbf';
+const MUTED_WARM = '#f4f1eabf';
+const PAPER = '#f2ecdf';
+const HIGHLIGHTER = '#ffd200';
+const CHAMPAGNE = '#f3dfb4';
 
 const SOFT_DROP = { color: '#000000b3', blur: 0.2, offsetX: 0, offsetY: 0.06 } as const;
 const HALO = { color: '#000000d9', blur: 0.26, offsetX: 0, offsetY: 0.02 } as const;
 const HARD_DROP = { color: '#000000', blur: 0, offsetX: 0.05, offsetY: 0.07 } as const;
+/** The cinematic register: a soft lift off the picture, never a visible drop. */
+const LIFT = { color: '#00000080', blur: 0.3, offsetX: 0, offsetY: 0.03 } as const;
 /** A coloured glow: zero offset, a wide blur in the letter colour. */
 const glow = (color: string) => ({ color, blur: 0.55, offsetX: 0, offsetY: 0 }) as const;
 
+/**
+ * The box width, % of the frame, both renderers draw a text overlay with when its params name
+ * none (web editor `DEFAULT_TEXT_PARAMS`, `text-raster.ts`; engine `text_overlay.py`
+ * `_DEFAULT_BOX_WIDTH_PERCENT`). The box is centred on `xPercent`, so anything placing text
+ * must keep THIS box in frame, not only a width someone chose.
+ */
+export const DEFAULT_TEXT_BOX_WIDTH_PERCENT = 80;
+
 /** Centre-frame placement, the default for a text overlay. */
-const CENTRE = { align: 'center', boxWidthPercent: 80, xPercent: 50, yPercent: 50 } as const;
+const CENTRE = {
+  align: 'center',
+  boxWidthPercent: DEFAULT_TEXT_BOX_WIDTH_PERCENT,
+  xPercent: 50,
+  yPercent: 50,
+} as const;
 /** Upper third: a hook sits above the subject's face. */
 const UPPER = { align: 'center', boxWidthPercent: 84, xPercent: 50, yPercent: 22 } as const;
 /**
@@ -226,6 +376,18 @@ const UPPER = { align: 'center', boxWidthPercent: 84, xPercent: 50, yPercent: 22
  * name on one line in 9:16 as well as 16:9.
  */
 const LOWER_THIRD = { align: 'left', boxWidthPercent: 76, xPercent: 42, yPercent: 76 } as const;
+/**
+ * A two-line lower third (name over role). The box is centred on x/y and hugs its lines, so a
+ * lockup sits nearer the left edge than a one-line tag, toward where lower thirds start
+ * (research: text from ~7 % of the width), and stays above the caption band. Its wrap box
+ * still fits in the frame (x ± box / 2), the rule the assistant's fit keeps.
+ */
+const LOWER_THIRD_LOCKUP = {
+  align: 'left',
+  boxWidthPercent: 60,
+  xPercent: 30,
+  yPercent: 78,
+} as const;
 
 function look(
   fields: Omit<TextOverlayLook, 'background' | 'typography'> & Partial<TextOverlayLook>,
@@ -235,10 +397,319 @@ function look(
 
 const HAND_MADE: readonly TextOverlayStyle[] = [
   // ------------------------------------------------------------------ basic
+  // ----------------------------------------------------------------- combos
+  // Multi-font LOCKUPS (typography.lines): one text overlay whose lines are set in different
+  // faces, sizes and colours, the way title designers build a title. Researched 2026-09-30
+  // (docs/guides/text-overlays.md "Lockups"): two families, a third only as a script or hand
+  // accent; secondary lines 15–40 % of the headline; tracked caps for kickers (+0.2–0.4 em),
+  // tight display tracking; lines close enough to read as one group. The base look is the
+  // HEADLINE, so the Inspector's font, size and colour act on it; the other lines override.
+  {
+    id: 'kicker-headline',
+    label: 'Kicker + headline',
+    category: 'combos',
+    useFor: 'series or episode openers; bold, cinematic, poster-like',
+    sampleText: 'EPISODE 04\nTHE LONG WAY HOME',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Bebas Neue',
+      fontWeight: 400,
+      color: WHITE,
+      fontSizePercent: 13,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.01,
+        lineHeight: 0.9,
+        shadow: SOFT_DROP,
+        lines: [
+          {
+            fontFamily: 'Montserrat',
+            fontWeight: 600,
+            scale: 0.26,
+            letterSpacing: 0.3,
+            lineHeight: 1.2,
+            color: YELLOW,
+          },
+          { spaceBefore: -0.3 },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'doc-title',
+    label: 'Documentary',
+    category: 'combos',
+    useFor: 'documentary and film title cards; quiet, literary, serious',
+    sampleText: 'The Last Glacier\nA FILM BY MAYA ROSS',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Instrument Serif',
+      fontWeight: 400,
+      color: OFF_WHITE,
+      fontSizePercent: 11,
+      typography: {
+        letterSpacing: -0.015,
+        lineHeight: 1.0,
+        shadow: LIFT,
+        lines: [
+          {},
+          {
+            fontFamily: 'Inter',
+            fontWeight: 500,
+            scale: 0.24,
+            textTransform: 'uppercase',
+            letterSpacing: 0.32,
+            lineHeight: 1.2,
+            color: MUTED_WARM,
+            spaceBefore: 0.12,
+          },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'script-over-caps',
+    label: 'Script + caps',
+    category: 'combos',
+    useFor: 'travel and destination openers; joyful, holiday',
+    sampleText: 'welcome to\nBALI',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Anton',
+      fontWeight: 400,
+      color: WHITE,
+      fontSizePercent: 17,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.02,
+        lineHeight: 0.9,
+        shadow: SOFT_DROP,
+        lines: [
+          {
+            fontFamily: 'Great Vibes',
+            fontWeight: 400,
+            scale: 0.62,
+            textTransform: 'none',
+            letterSpacing: 0,
+            color: YELLOW,
+            shadow: LIFT,
+          },
+          { spaceBefore: -1.0 },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'fashion',
+    label: 'Fashion',
+    category: 'combos',
+    useFor: 'fashion, beauty and magazine-style titles; couture, editorial',
+    sampleText: 'ISSUE NO. 12\nThe New Minimal',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Bodoni Moda',
+      fontWeight: 500,
+      color: WHITE,
+      fontSizePercent: 11,
+      typography: {
+        fontStyle: 'italic',
+        letterSpacing: -0.015,
+        lineHeight: 1.0,
+        shadow: LIFT,
+        lines: [
+          {
+            fontFamily: 'Raleway',
+            fontWeight: 500,
+            fontStyle: 'normal',
+            scale: 0.24,
+            textTransform: 'uppercase',
+            letterSpacing: 0.4,
+            lineHeight: 1.2,
+          },
+          { spaceBefore: -0.2 },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'minimal-luxe',
+    label: 'Serif + wide',
+    category: 'combos',
+    useFor: 'places and premium lifestyle; calm, refined, airy',
+    sampleText: 'Golden hour\nLISBON — PORTUGAL',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Instrument Serif',
+      fontWeight: 400,
+      color: WHITE,
+      fontSizePercent: 12,
+      typography: {
+        letterSpacing: -0.02,
+        lineHeight: 1.0,
+        shadow: LIFT,
+        lines: [
+          {},
+          {
+            fontFamily: 'Unbounded',
+            fontWeight: 500,
+            scale: 0.21,
+            textTransform: 'uppercase',
+            letterSpacing: 0.35,
+            lineHeight: 1.2,
+            spaceBefore: 0.1,
+          },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'wedding',
+    label: 'Wedding',
+    category: 'combos',
+    useFor: 'weddings, anniversaries and invitations; romantic, formal',
+    sampleText: 'THE WEDDING OF\nAnna & Luca\n12 · 09 · 2026',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Great Vibes',
+      fontWeight: 400,
+      color: CHAMPAGNE,
+      fontSizePercent: 13,
+      typography: {
+        lineHeight: 1.0,
+        shadow: LIFT,
+        lines: [
+          {
+            fontFamily: 'Cinzel',
+            fontWeight: 400,
+            scale: 0.2,
+            textTransform: 'uppercase',
+            letterSpacing: 0.35,
+            lineHeight: 1.2,
+            color: WHITE,
+          },
+          { spaceBefore: -0.2 },
+          {
+            fontFamily: 'Cinzel',
+            fontWeight: 400,
+            scale: 0.19,
+            letterSpacing: 0.3,
+            lineHeight: 1.2,
+            color: MUTED,
+            spaceBefore: 0.1,
+          },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'chapter',
+    label: 'Chapter title',
+    category: 'combos',
+    useFor: 'numbered chapters of a story or essay; warm, literary',
+    sampleText: 'CHAPTER 03\nWhere it all began',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Fraunces',
+      fontWeight: 400,
+      color: WHITE,
+      fontSizePercent: 9.5,
+      typography: {
+        letterSpacing: -0.01,
+        lineHeight: 1.05,
+        shadow: LIFT,
+        lines: [
+          {
+            fontFamily: 'Space Mono',
+            fontWeight: 400,
+            scale: 0.3,
+            textTransform: 'uppercase',
+            letterSpacing: 0.25,
+            lineHeight: 1.2,
+            color: YELLOW,
+          },
+          { spaceBefore: -0.1 },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'creator-title',
+    label: 'Creator',
+    category: 'combos',
+    useFor: 'lessons and creator episodes; friendly, energetic',
+    sampleText: 'LESSON 1\nStart before you’re ready\n(seriously)',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Inter',
+      fontWeight: 700,
+      color: WHITE,
+      fontSizePercent: 7.5,
+      typography: {
+        letterSpacing: -0.02,
+        lineHeight: 1.05,
+        shadow: SOFT_DROP,
+        lines: [
+          {
+            fontWeight: 600,
+            scale: 0.36,
+            textTransform: 'uppercase',
+            letterSpacing: 0.2,
+            lineHeight: 1.2,
+            color: YELLOW,
+          },
+          { spaceBefore: -0.2 },
+          {
+            fontFamily: 'Caveat',
+            fontWeight: 600,
+            scale: 0.7,
+            letterSpacing: 0,
+            color: YELLOW,
+            spaceBefore: -0.2,
+          },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'explainer',
+    label: 'Explainer',
+    category: 'combos',
+    useFor: 'news explainers and fact-led titles; urgent, highlighted',
+    sampleText: 'THE STRAIT OF HORMUZ\n20% of the world’s oil',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Archivo Black',
+      fontWeight: 400,
+      color: '#161513',
+      fontSizePercent: 6.5,
+      background: HIGHLIGHTER,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: -0.01,
+        lineHeight: 0.98,
+        background: { radius: 0.04, paddingX: 0.3, paddingY: 0.12 },
+        lines: [
+          {},
+          {
+            fontFamily: 'Caveat',
+            fontWeight: 700,
+            scale: 0.9,
+            textTransform: 'none',
+            letterSpacing: 0,
+            color: PAPER,
+            background: null,
+            shadow: SOFT_DROP,
+            spaceBefore: -0.1,
+          },
+        ],
+      },
+    }),
+  },
   {
     id: 'heading',
     label: 'Heading',
     category: 'basic',
+    useFor: 'a neutral headline that suits most things; clean, modern',
     sampleText: 'Add a heading',
     look: look({
       ...CENTRE,
@@ -253,6 +724,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'subheading',
     label: 'Subheading',
     category: 'basic',
+    useFor: 'the line under a heading; neutral, supporting',
     sampleText: 'Add a subheading',
     look: look({
       ...CENTRE,
@@ -267,6 +739,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'body',
     label: 'Body text',
     category: 'basic',
+    useFor: 'a sentence or two of supporting text; plain, readable',
     sampleText: 'Add a little bit of body text',
     look: look({
       ...CENTRE,
@@ -282,6 +755,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'outline-caps',
     label: 'Outline caps',
     category: 'basic',
+    useFor: 'bold statements over busy footage; punchy, high-contrast',
     sampleText: 'Outline caps',
     look: look({
       ...CENTRE,
@@ -296,6 +770,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'serif-heading',
     label: 'Serif',
     category: 'basic',
+    useFor: 'classic headings; elegant, timeless',
     sampleText: 'A serif heading',
     look: look({
       ...CENTRE,
@@ -310,6 +785,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'hollow',
     label: 'Hollow caps',
     category: 'basic',
+    useFor: 'a graphic statement over strong footage; stylish, modern',
     sampleText: 'Hollow',
     look: look({
       ...CENTRE,
@@ -330,6 +806,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'impact-title',
     label: 'Big headline',
     category: 'headlines',
+    useFor: 'loud news or reaction headlines; urgent, meme-adjacent',
     sampleText: 'Big news',
     look: look({
       ...CENTRE,
@@ -349,20 +826,93 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'cinematic',
     label: 'Cinematic',
     category: 'headlines',
-    sampleText: 'The long road',
+    useFor: 'trailers, travel films and epic openers; grand, classical',
+    sampleText: 'The Long Road\nA JOURNEY NORTH',
     look: look({
       ...CENTRE,
       fontFamily: 'Cinzel',
-      fontWeight: 600,
+      fontWeight: 500,
       color: OFF_WHITE,
-      fontSizePercent: 6,
-      typography: { textTransform: 'uppercase', letterSpacing: 0.22, shadow: HALO },
+      fontSizePercent: 6.5,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.28,
+        shadow: LIFT,
+        lines: [
+          {},
+          {
+            fontFamily: 'Raleway',
+            fontWeight: 400,
+            scale: 0.4,
+            letterSpacing: 0.5,
+            color: MUTED_WARM,
+            spaceBefore: 0.35,
+          },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'sport',
+    label: 'Sport',
+    category: 'headlines',
+    useFor: 'match days, fitness and sport highlights; athletic, loud',
+    sampleText: 'MATCH DAY\nFINAL WHISTLE',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Big Shoulders',
+      fontWeight: 800,
+      color: WHITE,
+      fontSizePercent: 14,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.01,
+        lineHeight: 0.9,
+        shadow: SOFT_DROP,
+        background: { radius: 0, paddingX: 0.45, paddingY: 0.15 },
+        lines: [
+          {
+            fontFamily: 'Barlow Condensed',
+            fontWeight: 600,
+            scale: 0.28,
+            letterSpacing: 0.14,
+            lineHeight: 1.1,
+            background: RED,
+            shadow: null,
+          },
+          { spaceBefore: -0.05 },
+        ],
+      },
+    }),
+  },
+  {
+    id: 'shout',
+    label: 'Shout',
+    category: 'headlines',
+    useFor: 'challenges and big reveals; cartoonish, excited',
+    sampleText: 'DAY 7\nI SURVIVED',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Luckiest Guy',
+      fontWeight: 400,
+      color: WHITE,
+      fontSizePercent: 13,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.02,
+        lineHeight: 0.95,
+        outlineColor: INK,
+        outlineWidth: 1.6,
+        shadow: HARD_DROP,
+        lines: [{ scale: 0.45, color: YELLOW }, { spaceBefore: -0.25 }],
+      },
     }),
   },
   {
     id: 'hook',
     label: 'Hook',
     category: 'headlines',
+    useFor: 'a scroll-stopping first line on social; urgent',
     sampleText: 'Stop scrolling',
     look: look({
       ...UPPER,
@@ -381,6 +931,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'neon',
     label: 'Neon sign',
     category: 'headlines',
+    useFor: 'nightlife, music and gaming; electric, nocturnal',
     sampleText: 'Night mode',
     look: look({
       ...CENTRE,
@@ -395,6 +946,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'retro-pop',
     label: 'Retro pop',
     category: 'headlines',
+    useFor: 'games and playful reveals; cartoon, retro',
     sampleText: 'Game on',
     look: look({
       ...CENTRE,
@@ -409,20 +961,39 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'editorial',
     label: 'Editorial',
     category: 'headlines',
-    sampleText: 'Slow mornings',
+    useFor: 'lifestyle and slow-living features; soft, magazine',
+    sampleText: 'Slow mornings\nTHE SPRING EDIT',
     look: look({
       ...CENTRE,
       fontFamily: 'Instrument Serif',
       fontWeight: 400,
       color: WHITE,
       fontSizePercent: 10,
-      typography: { fontStyle: 'italic', lineHeight: 1.05, shadow: HALO },
+      typography: {
+        fontStyle: 'italic',
+        lineHeight: 1.05,
+        shadow: HALO,
+        lines: [
+          {},
+          {
+            fontFamily: 'Montserrat',
+            fontWeight: 500,
+            fontStyle: 'normal',
+            scale: 0.26,
+            textTransform: 'uppercase',
+            letterSpacing: 0.35,
+            lineHeight: 1.2,
+            spaceBefore: -0.1,
+          },
+        ],
+      },
     }),
   },
   {
     id: 'terminal',
     label: 'Terminal',
     category: 'headlines',
+    useFor: 'coding, tech and hacker jokes; geeky, command-line',
     sampleText: '> ship it',
     look: look({
       ...CENTRE,
@@ -439,33 +1010,53 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'name-tag',
     label: 'Name tag',
     category: 'lower-thirds',
-    sampleText: 'Alex Rivera',
+    useFor: 'interview names and roles; clean, neutral',
+    sampleText: 'Alex Rivera\nPRODUCT LEAD',
     look: look({
-      ...LOWER_THIRD,
+      ...LOWER_THIRD_LOCKUP,
       fontFamily: 'Inter',
       fontWeight: 700,
       color: WHITE,
-      fontSizePercent: 3.6,
+      fontSizePercent: 4.2,
       background: '#0b0b0fcc',
-      typography: { background: { radius: 0.15, paddingX: 0.6, paddingY: 0.32 } },
+      typography: {
+        letterSpacing: -0.005,
+        background: { radius: 0.1, paddingX: 0.55, paddingY: 0.28 },
+        lines: [
+          {},
+          { fontWeight: 500, scale: 0.6, letterSpacing: 0.12, color: MUTED, spaceBefore: -0.02 },
+        ],
+      },
     }),
   },
   {
     id: 'accent-bar',
     label: 'Accent bar',
     category: 'lower-thirds',
-    sampleText: 'Product lead',
+    useFor: 'brand or corporate interviews in a colour; confident',
+    sampleText: 'ALEX RIVERA\nProduct lead, Northwind',
     look: look({
-      ...LOWER_THIRD,
+      ...LOWER_THIRD_LOCKUP,
       fontFamily: 'Montserrat',
       fontWeight: 800,
       color: WHITE,
-      fontSizePercent: 3.2,
+      fontSizePercent: 3.6,
       background: BLUE,
       typography: {
         textTransform: 'uppercase',
         letterSpacing: 0.06,
-        background: { radius: 0.08, paddingX: 0.6, paddingY: 0.3 },
+        background: { radius: 0, paddingX: 0.6, paddingY: 0.3 },
+        lines: [
+          {},
+          {
+            fontWeight: 500,
+            scale: 0.72,
+            textTransform: 'none',
+            letterSpacing: 0,
+            color: INK,
+            background: WHITE,
+          },
+        ],
       },
     }),
   },
@@ -473,27 +1064,34 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'minimal-lower',
     label: 'Location',
     category: 'lower-thirds',
-    sampleText: 'Filmed in Lisbon',
+    useFor: 'location and time stamps; documentary, understated',
+    sampleText: 'LISBON, PORTUGAL\n04 MAY 2026 — 06:12',
     look: look({
-      ...LOWER_THIRD,
-      fontFamily: 'DM Sans',
-      fontWeight: 600,
+      ...LOWER_THIRD_LOCKUP,
+      fontFamily: 'IBM Plex Mono',
+      fontWeight: 500,
       color: WHITE,
-      fontSizePercent: 3.2,
-      typography: { shadow: SOFT_DROP },
+      fontSizePercent: 3.4,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.06,
+        shadow: SOFT_DROP,
+        lines: [{}, { fontWeight: 400, scale: 0.8, color: MUTED, spaceBefore: -0.35 }],
+      },
     }),
   },
   {
     id: 'smoked-lower',
     label: 'Smoked',
     category: 'lower-thirds',
-    sampleText: 'Jordan Lee · Founder',
+    useFor: 'names over busy or bright footage; premium, modern',
+    sampleText: 'Jordan Lee\nFounder, Northwind',
     look: look({
-      ...LOWER_THIRD,
+      ...LOWER_THIRD_LOCKUP,
       fontFamily: 'Plus Jakarta Sans',
-      fontWeight: 600,
+      fontWeight: 700,
       color: WHITE,
-      fontSizePercent: 3.2,
+      fontSizePercent: 3.8,
       background: '#0b0b0f99',
       typography: {
         background: {
@@ -504,6 +1102,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
           borderColor: '#ffffff2e',
           borderWidth: 1,
         },
+        lines: [{}, { fontWeight: 500, scale: 0.68, color: MUTED, spaceBefore: 0.08 }],
       },
     }),
   },
@@ -511,6 +1110,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'serif-credit',
     label: 'Credit',
     category: 'lower-thirds',
+    useFor: 'music, photo and film credits; quiet, elegant',
     sampleText: 'Music by Nova',
     look: look({
       ...LOWER_THIRD,
@@ -526,6 +1126,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'highlight',
     label: 'Highlight',
     category: 'callouts',
+    useFor: 'flagging a key point or term; marker-pen emphasis',
     sampleText: 'Key point',
     look: look({
       ...CENTRE,
@@ -541,6 +1142,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'pill-tag',
     label: 'Pill tag',
     category: 'callouts',
+    useFor: 'a short tag like NEW or LIVE; app-like, punchy',
     sampleText: 'New',
     look: look({
       ...CENTRE,
@@ -560,6 +1162,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'sticker',
     label: 'Pow',
     category: 'callouts',
+    useFor: 'comic sound effects and reactions; zany, loud',
     sampleText: 'Wow!',
     look: look({
       ...CENTRE,
@@ -574,20 +1177,38 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'big-number',
     label: 'Big number',
     category: 'callouts',
-    sampleText: '3x faster',
+    useFor: 'a statistic or result as the hero; bold, persuasive',
+    sampleText: '3x\nFASTER EXPORTS',
     look: look({
       ...CENTRE,
       fontFamily: 'Bebas Neue',
       fontWeight: 400,
       color: YELLOW,
-      fontSizePercent: 15,
-      typography: { shadow: HARD_DROP },
+      fontSizePercent: 22,
+      typography: {
+        lineHeight: 0.9,
+        shadow: SOFT_DROP,
+        lines: [
+          {},
+          {
+            fontFamily: 'Inter',
+            fontWeight: 600,
+            scale: 0.13,
+            textTransform: 'uppercase',
+            letterSpacing: 0.16,
+            lineHeight: 1.2,
+            color: WHITE,
+            spaceBefore: -0.55,
+          },
+        ],
+      },
     }),
   },
   {
     id: 'label',
     label: 'Label',
     category: 'callouts',
+    useFor: 'numbered tutorial steps; tidy, techy',
     sampleText: 'Step 1',
     look: look({
       ...CENTRE,
@@ -604,9 +1225,70 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
   },
   // ----------------------------------------------------------------- social
   {
+    id: 'hook-chips',
+    label: 'Hook chips',
+    category: 'social',
+    useFor: 'two-line social hooks as chat chips; native to vertical apps',
+    sampleText: 'Nobody tells you\nthis about Lisbon',
+    look: look({
+      ...UPPER,
+      fontFamily: 'Montserrat',
+      fontWeight: 800,
+      color: INK,
+      fontSizePercent: 5.5,
+      background: WHITE,
+      typography: {
+        letterSpacing: -0.01,
+        background: { radius: 0.25, paddingX: 0.4, paddingY: 0.18 },
+        lines: [{}, { background: YELLOW, spaceBefore: 0.06 }],
+      },
+    }),
+  },
+  {
+    id: 'end-card',
+    label: 'End card',
+    category: 'social',
+    useFor: 'a closing call to subscribe; warm, creator',
+    sampleText: 'thanks for watching\n@yourchannel\nSUBSCRIBE',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Montserrat',
+      fontWeight: 800,
+      color: WHITE,
+      fontSizePercent: 7,
+      typography: {
+        letterSpacing: -0.01,
+        shadow: SOFT_DROP,
+        background: { radius: 0.6, paddingX: 0.9, paddingY: 0.35 },
+        lines: [
+          {
+            fontFamily: 'Caveat',
+            fontWeight: 600,
+            scale: 0.62,
+            letterSpacing: 0,
+            color: YELLOW,
+          },
+          { spaceBefore: -0.35 },
+          {
+            fontFamily: 'Inter',
+            fontWeight: 700,
+            scale: 0.36,
+            textTransform: 'uppercase',
+            letterSpacing: 0.2,
+            color: INK,
+            background: YELLOW,
+            shadow: null,
+            spaceBefore: 0.2,
+          },
+        ],
+      },
+    }),
+  },
+  {
     id: 'subscribe',
     label: 'Subscribe',
     category: 'social',
+    useFor: 'a YouTube subscribe prompt; direct',
     sampleText: 'Subscribe',
     look: look({
       ...CENTRE,
@@ -627,6 +1309,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'follow',
     label: 'Follow',
     category: 'social',
+    useFor: 'a follow prompt; upbeat, playful',
     sampleText: 'Follow for more',
     look: look({
       ...CENTRE,
@@ -643,6 +1326,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'handle',
     label: 'Handle',
     category: 'social',
+    useFor: 'an @handle or credit; discreet',
     sampleText: '@yourhandle',
     look: look({
       ...CENTRE,
@@ -659,6 +1343,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'comment-bubble',
     label: 'Comment',
     category: 'social',
+    useFor: 'a viewer comment or teaser line; conversational',
     sampleText: 'Wait for it…',
     look: look({
       ...UPPER,
@@ -675,6 +1360,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'quote-serif',
     label: 'Quote',
     category: 'quotes',
+    useFor: 'a short quote someone said; thoughtful, classic',
     sampleText: '“Make it simple.”',
     look: look({
       ...CENTRE,
@@ -689,6 +1375,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'quote-hand',
     label: 'Handwritten',
     category: 'script',
+    useFor: 'a personal, diary-like line; casual, warm',
     sampleText: 'best day ever',
     look: look({
       ...CENTRE,
@@ -703,6 +1390,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'typewriter-card',
     label: 'Chapter card',
     category: 'quotes',
+    useFor: 'chapter cards and dates in a story; nostalgic, documentary',
     sampleText: 'Chapter one',
     look: look({
       ...CENTRE,
@@ -718,6 +1406,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'statement',
     label: 'Statement',
     category: 'quotes',
+    useFor: 'a one-line belief or slogan; confident, warm',
     sampleText: 'Less, but better.',
     look: look({
       ...CENTRE,
@@ -732,6 +1421,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'tracked-caps',
     label: 'Tracked caps',
     category: 'basic',
+    useFor: 'a quiet section label or kicker; restrained, premium',
     sampleText: 'Behind the scenes',
     look: look({
       ...CENTRE,
@@ -746,6 +1436,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'rounded',
     label: 'Rounded',
     category: 'basic',
+    useFor: 'greetings, kids and family content; soft, friendly',
     sampleText: 'Hello there',
     look: look({
       ...CENTRE,
@@ -760,6 +1451,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'white-box',
     label: 'White box',
     category: 'basic',
+    useFor: 'plain text that reads on any footage; clean, neutral',
     sampleText: 'Simple and clear',
     look: look({
       ...CENTRE,
@@ -775,6 +1467,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'frosted',
     label: 'Frosted',
     category: 'basic',
+    useFor: 'overlays on bright or busy footage; glassy, app-like',
     sampleText: 'Frosted glass',
     look: look({
       ...CENTRE,
@@ -801,6 +1494,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'poster',
     label: 'Poster',
     category: 'headlines',
+    useFor: 'product drops and announcements; bold, poster',
     sampleText: 'Summer drop',
     look: look({
       ...CENTRE,
@@ -815,6 +1509,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'luxury',
     label: 'Luxury',
     category: 'headlines',
+    useFor: 'luxury products, jewellery and perfume; golden, glamorous',
     sampleText: 'The collection',
     look: look({
       ...CENTRE,
@@ -829,6 +1524,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'block',
     label: 'Block',
     category: 'headlines',
+    useFor: 'section labels in a fast edit; graphic, blunt',
     sampleText: 'Part two',
     look: look({
       ...CENTRE,
@@ -848,6 +1544,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'glass-pill',
     label: 'Glass pill',
     category: 'lower-thirds',
+    useFor: 'name and role on design or tech content; light, modern',
     sampleText: 'Sam Carter · Designer',
     look: look({
       ...LOWER_THIRD,
@@ -873,18 +1570,29 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'news-bar',
     label: 'News bar',
     category: 'lower-thirds',
-    sampleText: 'Breaking news',
+    useFor: 'a broadcast-style headline with a LIVE tag; urgent',
+    sampleText: 'LIVE\nMarkets rally after rate cut',
     look: look({
-      ...LOWER_THIRD,
-      fontFamily: 'Oswald',
-      fontWeight: 600,
-      color: WHITE,
-      fontSizePercent: 3.6,
-      background: RED,
+      ...LOWER_THIRD_LOCKUP,
+      fontFamily: 'Barlow',
+      fontWeight: 700,
+      color: INK,
+      fontSizePercent: 4.2,
+      background: WHITE,
       typography: {
-        textTransform: 'uppercase',
-        letterSpacing: 0.04,
-        background: { radius: 0, paddingX: 0.6, paddingY: 0.2 },
+        background: { radius: 0, paddingX: 0.45, paddingY: 0.22 },
+        lines: [
+          {
+            fontFamily: 'Barlow Condensed',
+            fontWeight: 700,
+            scale: 0.62,
+            textTransform: 'uppercase',
+            letterSpacing: 0.08,
+            color: WHITE,
+            background: RED,
+          },
+          {},
+        ],
       },
     }),
   },
@@ -892,6 +1600,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'mono-tag',
     label: 'Mono tag',
     category: 'lower-thirds',
+    useFor: 'versions, specs and dev notes; technical',
     sampleText: 'v2.4 — release notes',
     look: look({
       ...LOWER_THIRD,
@@ -908,6 +1617,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'look-here',
     label: 'Look here',
     category: 'callouts',
+    useFor: 'pointing at something in the frame; attention-grabbing',
     sampleText: 'Look here →',
     look: look({
       ...CENTRE,
@@ -922,6 +1632,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'heads-up',
     label: 'Heads up',
     category: 'callouts',
+    useFor: 'warnings and tips; alert',
     sampleText: 'Heads up',
     look: look({
       ...CENTRE,
@@ -937,6 +1648,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'price-tag',
     label: 'Price tag',
     category: 'callouts',
+    useFor: 'prices, offers and deals; commercial',
     sampleText: '$19 / month',
     look: look({
       ...CENTRE,
@@ -953,6 +1665,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'like-share',
     label: 'Like & share',
     category: 'social',
+    useFor: 'a like-and-share prompt; social',
     sampleText: 'Like & share',
     look: look({
       ...CENTRE,
@@ -969,6 +1682,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'link-in-bio',
     label: 'Link in bio',
     category: 'social',
+    useFor: 'a link-in-bio prompt; bright, social',
     sampleText: 'Link in bio',
     look: look({
       ...CENTRE,
@@ -985,6 +1699,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'watch-to-end',
     label: 'Watch to the end',
     category: 'social',
+    useFor: 'a retention tease near the start; urgent, social',
     sampleText: 'Watch to the end',
     look: look({
       ...UPPER,
@@ -1000,20 +1715,39 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'testimonial',
     label: 'Testimonial',
     category: 'quotes',
-    sampleText: '“It changed how we work.”',
+    useFor: 'customer quotes with attribution; trustworthy, warm',
+    sampleText: '“It changed how we work.”\n— SAM CARTER, NORTHWIND',
     look: look({
       ...CENTRE,
       fontFamily: 'DM Serif Display',
       fontWeight: 400,
       color: WHITE,
       fontSizePercent: 6,
-      typography: { fontStyle: 'italic', lineHeight: 1.15, shadow: HALO },
+      typography: {
+        fontStyle: 'italic',
+        lineHeight: 1.15,
+        shadow: HALO,
+        lines: [
+          {},
+          {
+            fontFamily: 'Inter',
+            fontWeight: 600,
+            fontStyle: 'normal',
+            scale: 0.4,
+            letterSpacing: 0.15,
+            lineHeight: 1.2,
+            color: MUTED,
+            spaceBefore: 0.1,
+          },
+        ],
+      },
     }),
   },
   {
     id: 'manifesto',
     label: 'Manifesto',
     category: 'quotes',
+    useFor: 'brand slogans and manifestos; artful, bold',
     sampleText: 'Make things people love',
     look: look({
       ...CENTRE,
@@ -1026,9 +1760,41 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
   },
   // --------------------------------------------------------------- script
   {
+    id: 'vlog-script',
+    label: 'Vlog',
+    category: 'script',
+    useFor: 'travel and summer vlogs; carefree, retro-fun',
+    sampleText: 'summer\nROAD TRIP',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Poppins',
+      fontWeight: 700,
+      color: WHITE,
+      fontSizePercent: 11,
+      typography: {
+        textTransform: 'uppercase',
+        letterSpacing: 0.02,
+        lineHeight: 0.95,
+        shadow: SOFT_DROP,
+        lines: [
+          {
+            fontFamily: 'Yellowtail',
+            fontWeight: 400,
+            scale: 0.85,
+            textTransform: 'none',
+            letterSpacing: 0,
+            color: PINK,
+          },
+          { spaceBefore: -0.8 },
+        ],
+      },
+    }),
+  },
+  {
     id: 'signature',
     label: 'Signature',
     category: 'script',
+    useFor: 'sign-offs and dedications; elegant, personal',
     sampleText: 'with love',
     look: look({
       ...CENTRE,
@@ -1043,6 +1809,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'marker',
     label: 'Marker',
     category: 'script',
+    useFor: 'day counts and raw vlog notes; DIY, energetic',
     sampleText: 'Day one',
     look: look({
       ...CENTRE,
@@ -1057,6 +1824,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'brush',
     label: 'Brush',
     category: 'script',
+    useFor: 'weekend and lifestyle lines; casual, sunny',
     sampleText: 'Weekend vibes',
     look: look({
       ...CENTRE,
@@ -1071,6 +1839,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'sweet',
     label: 'Sweet',
     category: 'script',
+    useFor: 'food, treats and cute content; sugary, playful',
     sampleText: 'So good',
     look: look({
       ...CENTRE,
@@ -1085,6 +1854,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'notebook',
     label: 'Notebook',
     category: 'script',
+    useFor: 'notes, reminders and study content; homely',
     sampleText: 'note to self',
     look: look({
       ...CENTRE,
@@ -1101,6 +1871,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'arcade',
     label: 'Arcade',
     category: 'retro',
+    useFor: 'retro gaming and level-up moments; 8-bit',
     sampleText: 'Level up',
     look: look({
       ...CENTRE,
@@ -1115,6 +1886,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'pixel',
     label: 'Pixel',
     category: 'retro',
+    useFor: 'loading jokes, glitch and retro tech; CRT',
     sampleText: 'Loading…',
     look: look({
       ...CENTRE,
@@ -1129,6 +1901,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'seventies',
     label: 'Seventies',
     category: 'retro',
+    useFor: '70s themes, groovy music or food; warm retro',
     sampleText: 'Groovy',
     look: look({
       ...CENTRE,
@@ -1143,6 +1916,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'slab',
     label: 'Slab',
     category: 'retro',
+    useFor: 'heritage, founding dates and Americana; vintage, sturdy',
     sampleText: 'Est. 1985',
     look: look({
       ...CENTRE,
@@ -1157,6 +1931,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'chrome',
     label: 'Chrome',
     category: 'retro',
+    useFor: 'sci-fi, tech futures and synthwave; sleek',
     sampleText: 'Future',
     look: look({
       ...CENTRE,
@@ -1171,6 +1946,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'bubble',
     label: 'Bubble',
     category: 'retro',
+    useFor: 'celebrations and kids\' content; bubbly, cheerful',
     sampleText: 'Yay!',
     look: look({
       ...CENTRE,

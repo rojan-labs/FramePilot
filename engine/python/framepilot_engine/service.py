@@ -19,6 +19,7 @@ export (see ``render_preview_route``'s docstring for the full rationale).
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import json
@@ -73,7 +74,7 @@ from framepilot_engine.analysis.reference import (
     analyze_reference_image as analyze_reference_image,
 )
 from framepilot_engine.analysis.scenes import DEFAULT_SCENE_THRESHOLD, SceneCut, detect_scenes
-from framepilot_engine.analysis.shot_stats import measure_asset
+from framepilot_engine.analysis.shot_stats import ShotStats, measure_asset
 from framepilot_engine.analysis.silence import (
     DEFAULT_MIN_SILENCE_SECONDS,
     DEFAULT_NOISE_FLOOR_DB,
@@ -181,11 +182,13 @@ from framepilot_engine.brain.models import (
 from framepilot_engine.brain.pack_worker import PackWorkerError, parse_pack_handle
 from framepilot_engine.brain.sidecars import export_asset_sidecar, import_sidecars
 from framepilot_engine.brain.similar import (
+    OWNER_TYPE_CAPTION,
     AssetDigest,
     blend_hits,
     build_embedding_rows,
     semantic_hits,
 )
+from framepilot_engine.brain.slice_work import Pending, SliceWork
 from framepilot_engine.brain.soul import (
     SoulDoc,
     append_soul_note,
@@ -204,28 +207,37 @@ from framepilot_engine.brain.store import (
     shot_cursor,
 )
 from framepilot_engine.brain.twelvelabs import (
+    PEGASUS_MAP_PROMPT_VERSION,
     PEGASUS_UNAVAILABLE_REASON,
+    VISUAL_SEARCH_OPTIONS,
     TLChapter,
+    TLHighlight,
     TwelveLabsAuthError,
     TwelveLabsClient,
     TwelveLabsError,
+    TwelveLabsIndexInaccessibleError,
     TwelveLabsIndexNotGenerativeError,
     TwelveLabsPegasusUnavailableError,
     resolve_twelvelabs,
 )
 from framepilot_engine.brain.twelvelabs_index import (
+    TL_REJECTED_STATUS,
+    TL_SLICE_POLL_BUDGET_SECONDS,
+    bind_index,
     chapters_to_packets,
     clips_to_packets,
     describe_shots_from_chapters,
+    forget_index_key_fingerprint,
     is_twelvelabs_description,
     map_pegasus_chapters,
     map_pegasus_highlights,
     poll_index_asset,
     read_cached_pegasus,
     read_index_id,
+    read_index_key_fingerprint,
+    read_usable_index_id,
     read_video_mapping,
     store_cached_pegasus,
-    store_index_id,
     store_video_mapping,
     video_to_asset_map,
 )
@@ -263,7 +275,13 @@ from framepilot_engine.masking.subject_layout import (
     measure_subject_layout,
     search_behind_size,
 )
-from framepilot_engine.media.derive import PROXY_ENCODE_VERSION, generate_proxy, generate_thumbnails
+from framepilot_engine.media.derive import (
+    PROXY_ENCODE_VERSION,
+    PROXY_TIMEOUT_PER_SOURCE_SECOND,
+    generate_proxy,
+    generate_thumbnails,
+    wrap_audio_in_video,
+)
 from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError
 from framepilot_engine.media.probe import MediaInfo, inspect_media
 from framepilot_engine.media.waveform import extract_waveform
@@ -286,6 +304,7 @@ from framepilot_engine.render.frame_grab import (
     DEFAULT_MAX_DIMENSION,
     FrameGrabError,
     grab_frame,
+    source_view_project,
 )
 from framepilot_engine.render.frame_hashes import (
     FrameHashDeadline,
@@ -323,8 +342,18 @@ from framepilot_engine.render.preview_text import (
 )
 from framepilot_engine.render.queue import JobStatus, RenderQueue, RenderTask
 from framepilot_engine.render.queue import RenderRequest as QueuedRenderRequest
-from framepilot_engine.render.text_overlay import rasterize_text_overlay
-from framepilot_engine.safety import PathTraversalError, resolve_within
+from framepilot_engine.render.source_sheet import (
+    DEFAULT_SHEET_MAX_DIMENSION,
+    MAX_SHEET_SOURCES,
+    SheetSource,
+    grab_source_sheet,
+)
+from framepilot_engine.render.text_overlay import title_drawn_size
+from framepilot_engine.safety import (
+    PathTraversalError,
+    resolve_media_within,
+    resolve_within,
+)
 from framepilot_engine.singleflight import AsyncSingleFlight, SingleFlight
 from framepilot_engine.timeline.models import Asset, Project, ProjectFile, ProjectFileError
 from framepilot_engine.validation.render_validation import (
@@ -990,6 +1019,19 @@ class AnalysisProjectSource(BaseModel):
         return self
 
 
+class RenderFrameSource(BaseModel):
+    """One tile of a multi-source sheet: a source file as shot, at a moment in it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: str = Field(min_length=1, description="The media file to show as shot.")
+    source_seconds: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="The time in the SOURCE file; omitted = the middle of the source.",
+    )
+
+
 class RenderFrameRequest(AnalysisProjectSource):
     """Request body for ``POST /render/frame`` — one composited still.
 
@@ -1005,18 +1047,54 @@ class RenderFrameRequest(AnalysisProjectSource):
     review — the one picture guaranteed not to answer the question.
     """
 
-    time_seconds: float = Field(
+    time_seconds: float | None = Field(
+        default=None,
         description="Timeline time to grab, in seconds. Clamped into the timeline.",
     )
-    max_dimension: int = Field(
-        default=DEFAULT_MAX_DIMENSION,
-        description="Longest edge of the returned image, in pixels.",
+    asset_id: str | None = Field(
+        default=None,
+        description=(
+            "Show this source file as shot instead of the timeline: its own frame size, "
+            "uncropped, nothing over it (``frame_grab.source_view_project``)."
+        ),
+    )
+    source_seconds: float | None = Field(
+        default=None,
+        description="With ``asset_id``: the time in the SOURCE file. Clamped into the file.",
+    )
+    sources: list[RenderFrameSource] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_SHEET_SOURCES,
+        description=(
+            "Several source files as shot, tiled into ONE labelled image "
+            "(``render.source_sheet``), numbered in this order."
+        ),
+    )
+    max_dimension: int | None = Field(
+        default=None,
+        description=(
+            "Longest edge of the returned image, in pixels (of the whole sheet with "
+            "``sources``). Default 512 for one frame, 1024 for a sheet."
+        ),
     )
     image_format: str = Field(default="jpeg", description="'jpeg' (small) or 'png' (lossless).")
     burn_captions: bool = Field(
         default=True,
         description="Draw caption text into the frame. Soft captions are invisible otherwise.",
     )
+
+    @model_validator(mode="after")
+    def _timeline_or_source(self) -> RenderFrameRequest:
+        named = [value is not None for value in (self.time_seconds, self.asset_id, self.sources)]
+        if sum(named) != 1:
+            raise ValueError(
+                "Provide exactly one of time_seconds (the edit), asset_id (a source) or "
+                "sources (several sources on one sheet)."
+            )
+        if self.source_seconds is not None and self.asset_id is None:
+            raise ValueError("source_seconds needs asset_id.")
+        return self
 
 
 #: The share of the frame's width a title may take: 4 % margin each side, the same
@@ -1036,7 +1114,17 @@ def _fit_title_size(
     Measured with the export's own rasterizer (font-aware), so "fits" means the pixels fit,
     not an estimate of them. A title that already fits keeps its size (``shrunk_from`` is
     ``None``); one that would run out of the frame — the 20 % "MOTION" of the captured runs —
-    comes back at the largest size, to a tenth of a percent, that does not.
+    comes back at the largest size, in tenths of a percent, that does not.
+
+    What is measured is what the title visibly draws (:func:`title_drawn_size`), not its
+    raster: a title with typography is drawn on the caption rasterizer's canvas, whose
+    transparent margin made it read up to 330 px too wide, so this sized it smaller than the
+    AI layer's fit (``overlay-fit.ts`` ``largestFittingSizePercent``) does. Like that fit it
+    judges every WORD, since the title tools write a box of the safe width and wrap inside it:
+    the whole text probed on one 100 % line judged a line that the 92 % box would have broken,
+    so "WEEKEND TRIP" asked for at 30 % came back at 9.1 % instead of 13.2 % (and the answer
+    jumped about as the words joined and split). It walks the same tenths that fit walks, so
+    the two land on the same number.
     """
     requested = style.get("fontSizePercent")
     size = (
@@ -1045,21 +1133,23 @@ def _fit_title_size(
         else TITLE_DEFAULT_SIZE_PERCENT
     )
     limit = TITLE_SAFE_WIDTH_FRACTION * width
+    words = list(dict.fromkeys(text.split())) or [text]
 
-    def rendered_width(percent: float) -> int:
+    def fits(percent: float) -> bool:
         probe = {**style, "fontSizePercent": percent, "boxWidthPercent": 100}
-        return int(rasterize_text_overlay(text, probe, width, height).shape[1])
+        return all(title_drawn_size(word, probe, width, height)[0] <= limit for word in words)
 
-    if rendered_width(size) <= limit:
+    if fits(size):
         return (round(size, 1), None)
-    lo, hi = TITLE_MIN_SIZE_PERCENT, size
-    for _ in range(12):
-        mid = (lo + hi) / 2
-        if rendered_width(mid) <= limit:
+    # Largest tenth that fits; below the smallest title size nothing is smaller to try.
+    lo, hi = round(TITLE_MIN_SIZE_PERCENT * 10), math.ceil(size * 10) - 1
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fits(mid / 10):
             lo = mid
         else:
-            hi = mid
-    return (math.floor(lo * 10) / 10, round(size, 1))
+            hi = mid - 1
+    return (lo / 10, round(size, 1))
 
 
 class SubjectLayoutRequest(AnalysisProjectSource):
@@ -1205,6 +1295,17 @@ class SubjectLayoutResponse(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class RenderFrameTile(BaseModel):
+    """One tile of a multi-source sheet, numbered as the image labels it."""
+
+    index: int = Field(description="1-based tile number, as printed on the sheet.")
+    asset_id: str
+    name: str = Field(description="The source file's name, as printed on the sheet.")
+    source_seconds: float = Field(description="The source time shown, after clamping.")
+    duration_seconds: float = Field(description="The source file's length.")
+    error: str | None = Field(default=None, description="Why this tile has no picture.")
+
+
 class RenderFrameResponse(BaseModel):
     """One composited frame, inline, as base64 image bytes."""
 
@@ -1214,6 +1315,10 @@ class RenderFrameResponse(BaseModel):
     height: int
     time_seconds: float = Field(description="The time actually rendered, after clamping.")
     duration_seconds: float = Field(description="The timeline's full duration.")
+    tiles: list[RenderFrameTile] | None = Field(
+        default=None,
+        description="With ``sources``: what each tile shows, in the order they are numbered.",
+    )
 
 
 class PreviewTextRasterRequest(BaseModel):
@@ -1458,7 +1563,39 @@ MAX_VISUAL_SLICE = 10
 #: ``FRAMEPILOT_VISUAL_INDEX_CONCURRENCY - 1`` uploads, once, before the job is marked
 #: failed and no further slice runs. Bounded and small, against a 61-asset project that
 #: would otherwise be uploaded in full.
+#:
+#: A file TwelveLabs REJECTS for what it is (too big, too long — ``rejected`` mapping) is
+#: not counted at all: it says nothing about the index, account, or network, and a
+#: project of five oversized clips is not "a broken index".
 TL_CONSECUTIVE_FAILURE_LIMIT = 3
+#: Lowest "frame rate" treated as an attached picture rather than footage. ffprobe reports
+#: an audio file's embedded cover art at its 90 kHz timebase (90000 fps); real footage,
+#: high-speed capture included, is stored at its playback rate, far below this.
+_ATTACHED_PICTURE_MIN_FPS = 1000.0
+#: Encode-time bound for the black-picture carrier of an audio-only TwelveLabs upload, per
+#: second of audio. Measured at ~0.03 s/s (a 415 s voiceover encodes in ~14 s at 25 fps,
+#: and the carrier is 1 fps); the margin covers a loaded machine. Floored by the media
+#: timeout, so a short clip keeps the usual bound.
+_TL_CARRIER_SECONDS_PER_MEDIA_SECOND = 0.25
+#: ffmpeg bound for tier 0's whole-file passes (the measurement decode, the loudness
+#: pass), per second of media. A decode's cost is proportional to duration, and the flat
+#: media timeout (60 s) failed a 58:51 interview whose measurement takes 72.7 s — so a
+#: long source never got a shot ledger at all. Measured on that 1080x608 H.264 file at
+#: 0.021 s/s; a 4K source is ~13x its pixels and HEVC decodes at about twice H.264's cost
+#: in software, which puts 4K HEVC near 0.5 s/s. One second per media second (a decode
+#: may take as long as the footage plays) leaves 2x over that for a loaded machine. It
+#: is a stuck-process bound, not an expected time, and is floored by the media timeout
+#: so a short clip keeps the usual bound.
+_TIER0_SECONDS_PER_MEDIA_SECOND = 1.0
+#: How long one index slice waits on an asset's tier-0 decodes before yielding with the
+#: cursor kept on that asset. The decodes run on their own thread (``SliceWork``) and
+#: the next slice collects them, so a long source spans several slices instead of
+#: holding one request open past the host's timeout. Long enough that a short clip still
+#: finishes in the slice that started it, as it always did: at the measured 0.021 s/s the
+#: measurement covers about twenty minutes of footage like that file in this time.
+TIER0_SLICE_WAIT_SECONDS = 30.0
+#: The ``pending`` reason while tier 0's decodes are still running.
+TIER0_MEASURING_REASON = "measuring"
 #: Why a tier did not run when the CALLER left it out of ``tiers``. Distinct from every
 #: capability reason: "you did not ask for this" is not a missing key.
 NOT_REQUESTED_REASON = "tier not requested"
@@ -1467,6 +1604,19 @@ NOT_REQUESTED_REASON = "tier not requested"
 #: longer exists: descriptions are a tier of the shot ledger with their own producers
 #: (VU6), so a vision provider on its own — or a local pack on its own — is enough.
 NO_VISION_PRODUCER_REASON = "no local visual-describe pack and no vision provider"
+#: How long one footage-map or TwelveLabs describe request waits on Pegasus before it
+#: answers with what it has. Pegasus reads the whole video before it answers, so its time
+#: scales with the footage: a 58:51 reel's chapters alone outlasted a 120 s bound, and the
+#: route used to hold the request for all of it, behind Node's 300 s headers timeout. The
+#: map is now fetched on a `SliceWork` thread and a request waits at most this long — the
+#: same per-asset budget tier 2 has in an index slice — so a short clip's map still
+#: arrives in the call that asked for it and a long one arrives in a later call.
+PEGASUS_MAP_WAIT_SECONDS = 90.0
+#: The ``reason`` on a footage map or describe answer when nothing could be served yet
+#: because the Pegasus map is still being generated. Not terminal: the next call collects
+#: it. A partial map (some assets served) carries no reason and lists the rest in
+#: ``pendingAssets`` instead.
+MAPPING_IN_PROGRESS_REASON = "mapping"
 
 
 #: The ledger's three provenance groups, as a request may name them (ADR 0175,
@@ -2069,6 +2219,16 @@ class FootageMapResponse(BaseModel):
             "must place the asset first. Listing them beats silently mixing two clocks."
         ),
     )
+    pending_assets: list[str] = Field(
+        default_factory=list,
+        alias="pendingAssets",
+        description=(
+            "Assets whose Pegasus map is still being generated, so they are NOT in this "
+            "map yet. A long video takes minutes; the request waits a bounded time and "
+            "answers with what it has. Call again to collect them — the work continues "
+            "between calls and is never started twice."
+        ),
+    )
     duration_sec: float = Field(
         default=0.0, alias="durationSec", description="Total footage duration in seconds."
     )
@@ -2435,6 +2595,7 @@ def create_app(
     *,
     render_queue: RenderQueue | None = None,
     asr_setup: AsrSetupTracker | None = None,
+    slice_work: SliceWork | None = None,
 ) -> FastAPI:
     """Construct the FastAPI application.
 
@@ -2446,6 +2607,10 @@ def create_app(
     :param asr_setup: Single-slot tracker backing the ``/asr/setup`` routes.
         Scoped to the app (not a module global) so each process/TestClient gets
         its own; tests inject one built with a fake downloader.
+    :param slice_work: Registry of the long steps a ``/brain/visual/index`` slice starts
+        and a later slice collects (tier-0 decodes, TwelveLabs uploads). Scoped to the
+        app for the same reason as ``asr_setup``; tests inject one whose work runs on
+        demand, so a "still running" slice needs no sleep.
     :returns: A configured :class:`fastapi.FastAPI` instance.
     """
     settings = settings or get_settings()
@@ -2454,6 +2619,7 @@ def create_app(
         default_timeout=float(settings.render_timeout_seconds)
     )
     asr_setup = asr_setup or AsrSetupTracker()
+    slice_work = slice_work or SliceWork()
 
     # Which project brains have had their non-terminal jobs swept this process
     # lifetime (plan B5.1). Scoped to this app instance so a fresh process
@@ -2510,6 +2676,28 @@ def create_app(
     # exactly the four foreground surfaces named there — export, preview, frame grab and
     # the temporal-evidence batch — and its rules live in `brain/governor.py`, not here.
     index_governor = IndexGovernor(external_busy=_render_queue_busy)
+    # The governor's tier-0 CPU bound is the MEASURED pass's pool size
+    # (`tier_workers("measured")`, see the built-in route). Tier 0's decodes now run on
+    # `SliceWork` threads that outlive the pool worker that started them (a long source
+    # spans several slices), so a worker that moves on from a still-decoding asset could
+    # start another ffmpeg beside it and the pool would no longer bound the decodes. This
+    # gate restores exactly that bound, for that pass only, and is sized to the pass's
+    # own pool ceiling so it never binds tighter than the pool did.
+    #
+    # Deliberately NOT applied to the deep pass or the TwelveLabs path. There, tier 0
+    # sits in front of a provider call in the same worker (tier 1/2, the upload), and
+    # those pools are sized for overlapping network waits. A global gate made every
+    # tier-0 decode there queue on the CPU bound, and each provider call queued behind
+    # its asset's decode: on a few-core runner the embeds went strictly serial.
+    _measured_pass_decode_gate = threading.BoundedSemaphore(
+        min(index_governor.tier_workers("measured"), settings.visual_index_concurrency)
+    )
+    # Concurrent Pegasus maps. A map used to be fetched inside its request, one asset after
+    # another; each asset's map now runs as its own `SliceWork` unit, and a project of
+    # eleven unmapped assets would otherwise send eleven `/analyze` calls at once to a
+    # rate-limited endpoint. Sized by the configured concurrency of hosted understanding
+    # work, the bound an index slice already puts on TwelveLabs uploads and polls.
+    _pegasus_map_gate = threading.BoundedSemaphore(settings.visual_index_concurrency)
     # P5.4: identical requests that arrive while one is already running share its answer
     # instead of spawning their own ffmpeg. Keyed on the request's inputs; nothing cached.
     _asset_media_flight: AsyncSingleFlight[AssetMediaResponse] = AsyncSingleFlight()
@@ -2668,6 +2856,22 @@ def create_app(
         except PathTraversalError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
 
+    def sandbox_media(candidate: str) -> Path:
+        """:func:`sandbox` for a route that only READS a clip's bytes (ADR 0201).
+
+        Also admits a clip linked in place — a symlink in the project's media folder
+        pointing at the user's original — via :func:`resolve_media_within`. Never use
+        it for a path the engine writes to: a write through the link would land on
+        the user's footage.
+        """
+        root = settings.projects_root
+        if root is None:
+            return sandbox(candidate)  # refuses with sandbox()'s 503
+        try:
+            return resolve_media_within(root, candidate)
+        except PathTraversalError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
     def derive_thumbnails(
         input_path: Path, kind: str, duration: float | None, count: int, *, timeout: float
     ) -> list[str] | None:
@@ -2735,10 +2939,10 @@ def create_app(
         compositor plan, P-1) so bumping the encode settings in
         :func:`generate_proxy` lands every source at a fresh, unwritten path
         instead of silently reusing a stale transcode under the old settings.
-        Sources longer than ``settings.proxy_max_duration_seconds`` are
-        skipped — a synchronous import must stay bounded; long-form footage
-        gets proxies from a background queue (plan Phase 15 follow-up). Any
-        failure degrades to ``None`` — the preview then plays the original.
+        Sources longer than ``settings.proxy_max_duration_seconds`` (4 h) are
+        skipped. The desktop bin asks for this AFTER the card is in (ADR 0201), so
+        a long transcode delays only the proxy, never the import. Any failure
+        degrades to ``None`` — the preview then plays the original.
         """
         root = settings.projects_root
         if root is None:
@@ -2751,7 +2955,7 @@ def create_app(
             return None
         if duration > settings.proxy_max_duration_seconds:
             _log.warning(
-                "Source %r is %.0fs (> %ss cap); skipping synchronous proxy derivation.",
+                "Source %r is %.0fs (> %ss cap); skipping proxy derivation.",
                 str(input_path),
                 duration,
                 settings.proxy_max_duration_seconds,
@@ -2773,7 +2977,12 @@ def create_app(
         if output.exists():
             return rel_output  # idempotent reuse — same source, same proxy
         try:
-            generate_proxy(input_path, output, timeout=float(settings.proxy_timeout_seconds))
+            # Scaled with the source: a fixed 300 s killed every long 4K transcode half way.
+            timeout = max(
+                float(settings.proxy_timeout_seconds),
+                duration * PROXY_TIMEOUT_PER_SOURCE_SECOND,
+            )
+            generate_proxy(input_path, output, timeout=timeout)
         except (FFmpegError, OSError) as exc:
             _log.warning("Proxy derivation failed for %r; continuing: %s", rel_source, exc)
             return None
@@ -3141,6 +3350,31 @@ def create_app(
         except PydanticValidationError:  # pragma: no cover - probe is engine-written
             return False
 
+    def _audio_only_media(asset: AssetRow, media_path: Path, timeout: float) -> MediaInfo | None:
+        """The asset's probe when it is sound without moving picture, else ``None``.
+
+        TwelveLabs refuses to attach such an upload to an index (``404
+        resource_not_exists``, for every audio container), so it is uploaded under a
+        black picture instead (:func:`wrap_audio_in_video`). An audio file's embedded
+        cover art is a video stream to ffprobe, but not footage: ffprobe reports the
+        attached picture's 90 kHz timebase as its frame rate, which no real footage
+        approaches, so a stream at or above :data:`_ATTACHED_PICTURE_MIN_FPS` (or with
+        no rate at all) does not count as picture.
+        """
+        try:
+            info = (
+                MediaInfo.model_validate(asset.probe)
+                if asset.probe is not None
+                else inspect_media(media_path, timeout=timeout)
+            )
+        except (PydanticValidationError, FFmpegError, FileNotFoundError):
+            return None
+        moving_picture = any(
+            stream.fps is not None and stream.fps < _ATTACHED_PICTURE_MIN_FPS
+            for stream in info.video_streams
+        )
+        return info if info.has_audio and not moving_picture else None
+
     def _scene_cuts_for(
         store: BrainStore, asset_id: str, media_path: Path, content_hash: str, timeout: float
     ) -> list[float]:
@@ -3194,7 +3428,7 @@ def create_app(
         if asset is None:
             return VisualIndexItem(asset_id=asset_id, ok=False, reason="asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return VisualIndexItem(asset_id=asset_id, ok=False, reason=str(exc))
         info = (
@@ -3295,21 +3529,30 @@ def create_app(
     class _TierOutcome:
         """What one ledger tier did to one asset.
 
-        Three states, because the three are genuinely different facts and collapsing them
+        Distinct states, because they are genuinely different facts and collapsing them
         is the defect ADR 0175 exists to fix: ``ok`` ran, ``skipped`` could not run (no
-        key, no pack, not asked for), ``failed`` tried and could not finish. Only the last
-        is an error; a skipped tier is coverage the agent is allowed to read.
+        key, no pack, not asked for), ``failed`` tried and could not finish. Only
+        ``failed`` is an error; a skipped tier is coverage the agent is allowed to read.
+        ``pending`` is the fourth: the work is running and this slice will not wait for
+        it (always with ``complete`` False). Neither an error nor coverage.
         """
 
-        state: Literal["ok", "skipped", "failed"]
+        state: Literal["ok", "skipped", "failed", "pending"]
         reason: str | None = None
         shots: int = 0
-        #: False when the tier ran out of its per-asset time budget with work still to do.
-        #: Only tier 2 can set it: a VLM call is seconds, and an asset with sixty shots
-        #: would otherwise hold one HTTP slice open for minutes. The caller keeps the job
-        #: cursor on this asset so the next slice resumes it — exactly the mechanism the
-        #: hosted "still indexing" case already uses — rather than advancing past shots
-        #: nobody has described.
+        #: False when the tier has work still to do that this slice must not wait for. No
+        #: index slice may hold its HTTP request open for as long as the MEDIA takes — the
+        #: host abandons a request at 300 s — so each long step gets a budget instead:
+        #:
+        #: - tier 2 when its per-asset budget expires (a VLM call is seconds, and an asset
+        #:   with sixty shots would otherwise take minutes);
+        #: - tier 0, as ``pending``, while its whole-file decodes are still running past
+        #:   :data:`TIER0_SLICE_WAIT_SECONDS` (72.7 s for a 58:51 source, and it scales
+        #:   with the media). They run on their own thread and a later slice collects them.
+        #:
+        #: The caller keeps the job cursor on this asset so the next slice resumes it —
+        #: exactly the mechanism the hosted "still indexing" case already uses — rather
+        #: than advancing past work nobody has finished.
         complete: bool = True
 
         @property
@@ -3340,7 +3583,12 @@ def create_app(
         return out
 
     def _measure_tier0(
-        store: BrainStore, asset_id: str, resolved_root: Path, timeout: float
+        store: BrainStore,
+        asset_id: str,
+        resolved_root: Path,
+        timeout: float,
+        *,
+        decode_gate: threading.Semaphore | None = None,
     ) -> _TierOutcome:
         """Run tier 0 for one asset unless the current bytes already carry it (VU1.4).
 
@@ -3356,6 +3604,18 @@ def create_app(
         are a resume, not repeated work. Bumping that version is what re-measures a
         library without touching the other two tiers.
 
+        The decodes themselves (:func:`_tier0_measurements`) cost time proportional to
+        the media — 72.7 s for a 58:51 source — so they run on a :class:`SliceWork`
+        thread and this call waits for them at most :data:`TIER0_SLICE_WAIT_SECONDS`.
+        Still running after that is ``pending`` with ``complete`` False: the caller keeps
+        the cursor on the asset, and the next slice's call joins the SAME decode rather
+        than starting another. Every brain read and write stays here, on the slice
+        thread, under the route's per-project lock.
+
+        :param decode_gate: Held by the decode for its whole run, when the caller's pass
+            bounds tier 0's CPU (the built-in measured pass); ``None`` leaves the decode
+            bounded by the caller's pool alone, as it always was. A resumed asset returns
+            before any decode, so it never touches the gate.
         :returns: The tier's disposition; ``shots`` counts rows written THIS call, so a
             resumed asset reports ``ok`` with zero.
         """
@@ -3363,7 +3623,7 @@ def create_app(
         if asset is None:
             return _TierOutcome("failed", "asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return _TierOutcome("failed", str(exc))
         try:
@@ -3393,32 +3653,25 @@ def create_app(
         except BrainError as exc:
             return _TierOutcome("failed", str(exc))
         try:
-            stats = measure_asset(media_path, duration=duration, is_image=is_image, timeout=timeout)
+            # Keyed by everything the result depends on — above all the bytes' hash, so a
+            # file replaced mid-decode is measured again rather than answered with the
+            # old file's shots.
+            measured = slice_work.run(
+                ("tier0", str(media_path), content_hash, TIER0_VERSION, duration, is_image),
+                lambda: _tier0_measurements(media_path, info, asset_id, timeout, decode_gate),
+                budget=TIER0_SLICE_WAIT_SECONDS,
+            )
         except (FFmpegError, OSError) as exc:
             _log.warning("tier 0 measurement failed: asset=%s reason=%s", asset_id, exc)
             return _TierOutcome("failed", str(exc))
-        # VU5.3's duplicate detection needs a keyframe hash, and the measurement pass
-        # above computes none — it reads `signalstats` off a 160px decode and never looks
-        # at a frame as pixels. Without this, `MeasuredFacts.phash` had no producer at all,
-        # so `_link_duplicate_shots` filtered on `phash is not None` and matched nothing on
-        # every project. One 9x8 grayscale frame per shot, and a frame that will not decode
-        # yields no entry rather than a zero every other shot would look like.
-        phashes = keyframe_dhashes(media_path, [s.keyframe_t for s in stats], timeout=timeout)
-        # `MeasuredFacts.loudnessLufs` had a schema field, a store parameter and no
-        # producer: null for every shot of every asset, including assets with an audio
-        # stream, which is indistinguishable from "this asset is silent". One `ebur128`
-        # pass over the whole asset yields momentary loudness every 100ms; the shot spans
-        # bucket it. Skipped for an asset with no audio stream (`-vn` would leave ffmpeg
-        # nothing to output) and for a still, and never fatal: a measurement that fails
-        # leaves the field null, exactly as it was.
-        loudness: dict[int, float] = {}
-        if info.has_audio and not is_image:
-            try:
-                loudness = measure_shot_loudness(
-                    media_path, [(s.t0, s.t1) for s in stats], timeout=timeout
-                )
-            except (FFmpegError, OSError) as exc:
-                _log.warning("tier 0 loudness failed: asset=%s reason=%s", asset_id, exc)
+        if isinstance(measured, Pending):
+            _log.info(
+                "tier 0 still measuring: asset=%s duration=%.0fs (yielding to re-post)",
+                asset_id,
+                duration,
+            )
+            return _TierOutcome("pending", TIER0_MEASURING_REASON, complete=False)
+        stats, phashes, loudness = measured
         rows = shots_from_stats(
             asset_id, content_hash, stats, phashes=phashes, loudness_lufs=loudness
         )
@@ -3439,6 +3692,61 @@ def create_app(
         except BrainError as exc:
             return _TierOutcome("failed", str(exc))
         return _TierOutcome("ok", shots=len(rows))
+
+    def _tier0_measurements(
+        media_path: Path,
+        info: MediaInfo,
+        asset_id: str,
+        timeout: float,
+        decode_gate: threading.Semaphore | None,
+    ) -> tuple[list[ShotStats], dict[int, str], dict[int, float]]:
+        """Tier 0's ffmpeg passes over one asset — and nothing else.
+
+        Runs on a :class:`SliceWork` thread, so it touches the FILE only: no brain, no
+        store. The store's connection belongs to the slice thread that opened it, and
+        the writes must happen under the route's per-project lock, which a background
+        thread outliving its request does not hold. Holds ``decode_gate``, when given,
+        for the whole of it.
+
+        :param timeout: The media timeout. The whole-file passes are bounded by
+            :func:`_tier0_decode_timeout` instead; per-frame seeks keep this one.
+        :returns: ``(stats, phashes, loudness)`` for :func:`shots_from_stats`.
+        :raises FFmpegError: When the measurement decode cannot run (the asset's
+            failure, collected by the slice that asks next).
+        """
+        is_image = info.is_image
+        duration = info.duration_seconds or 0.0
+        decode_timeout = _tier0_decode_timeout(duration, timeout)
+        loudness: dict[int, float] = {}
+        with decode_gate if decode_gate is not None else contextlib.nullcontext():
+            stats = measure_asset(
+                media_path, duration=duration, is_image=is_image, timeout=decode_timeout
+            )
+            # VU5.3's duplicate detection needs a keyframe hash, and the measurement pass
+            # above computes none — it reads `signalstats` off a 160px decode and never
+            # looks at a frame as pixels. Without this, `MeasuredFacts.phash` had no
+            # producer at all, so `_link_duplicate_shots` filtered on `phash is not None`
+            # and matched nothing on every project. One 9x8 grayscale frame per shot, and a
+            # frame that will not decode yields no entry rather than a zero every other
+            # shot would look like. Each frame is its own short seek, so the per-call
+            # bound stays the media timeout.
+            phashes = keyframe_dhashes(media_path, [s.keyframe_t for s in stats], timeout=timeout)
+            # `MeasuredFacts.loudnessLufs` had a schema field, a store parameter and no
+            # producer: null for every shot of every asset, including assets with an
+            # audio stream, which is indistinguishable from "this asset is silent". One
+            # `ebur128` pass over the whole asset yields momentary loudness every 100ms;
+            # the shot spans bucket it. Skipped for an asset with no audio stream (`-vn`
+            # would leave ffmpeg nothing to output) and for a still, and never fatal: a
+            # measurement that fails leaves the field null, exactly as it was. A
+            # whole-file pass, so it takes the duration-scaled bound like the measurement.
+            if info.has_audio and not is_image:
+                try:
+                    loudness = measure_shot_loudness(
+                        media_path, [(s.t0, s.t1) for s in stats], timeout=decode_timeout
+                    )
+                except (FFmpegError, OSError) as exc:
+                    _log.warning("tier 0 loudness failed: asset=%s reason=%s", asset_id, exc)
+        return stats, phashes, loudness
 
     #: Nudge a keyframe that lands exactly on the asset's last second back inside the
     #: media handle. The worker refuses a keyframe outside the approved range rather than
@@ -3552,7 +3860,7 @@ def create_app(
         if asset is None:
             return _TierOutcome("failed", "asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return _TierOutcome("failed", str(exc))
         try:
@@ -3775,7 +4083,7 @@ def create_app(
         if asset is None:
             return _TierOutcome("failed", "asset not known to brain")
         try:
-            media_path = resolve_within(resolved_root, asset.path)
+            media_path = resolve_media_within(resolved_root, asset.path)
         except PathTraversalError as exc:
             return _TierOutcome("failed", str(exc))
         try:
@@ -4572,6 +4880,41 @@ def create_app(
             _log.warning("still-image embed failed: asset=%s reason=%s", asset_id, reason)
             return VisualIndexItem(asset_id=asset_id, ok=False, reason=reason)
 
+    def _tl_labelled_state(embed_res: VisualEmbedderResolution, *, wanted: bool) -> str:
+        """Tier 1's disposition for videos on the TwelveLabs route.
+
+        Only the LOCAL pack labels here. The hosted NVIDIA embedder writes the built-in
+        backend's vector index, which nothing reads while TwelveLabs owns search, so a
+        machine with only an NVIDIA key is told why it has no labels instead of paying for
+        vectors no query will touch.
+        """
+        if not wanted:
+            return f"skipped: {NOT_REQUESTED_REASON}"
+        if embed_res.local is not None:
+            return "ok"
+        if embed_res.client is not None:
+            return (
+                "skipped: tier-1 labels on the TwelveLabs route come from the local embed "
+                "pack; the hosted embedder indexes the built-in backend only"
+            )
+        return f"skipped: {embed_res.reason or 'no tier-1 producer'}"
+
+    def _tl_described_state(producer: Tier2Producer | None, *, wanted: bool) -> str:
+        """Tier 2's disposition for videos on the TwelveLabs route.
+
+        Pegasus chapter summaries are not a tier-2 description (they fill the summary and
+        nothing else), so "no describer" is said as a skip, never as coverage.
+        """
+        if not wanted:
+            return f"skipped: {NOT_REQUESTED_REASON}"
+        if producer is None:
+            return (
+                "skipped: no describer configured (install the visual-describe pack or set a "
+                "caption provider); TwelveLabs chapter summaries stand in"
+            )
+        low_memory = index_governor.tier2_skip_reason()
+        return "ok" if low_memory is None else f"skipped: {low_memory}"
+
     def _tl_index_slice(
         client: TwelveLabsClient, req: VisualIndexRequest, resolved_root: Path
     ) -> VisualIndexResponse:
@@ -4579,12 +4922,24 @@ def create_app(
 
         Mirrors the built-in route's journaled-job pacing (``_resolve_visual_job``
         + cursor), but each asset is uploaded to a TwelveLabs index and its
-        ``video_id`` recorded in the brain. An asset still indexing does NOT
-        advance the cursor — the slice is re-posted (like the built-in loop) until
-        every asset is terminal. Captioning is a no-op: TwelveLabs understands the
-        audio track natively, so no per-scene VLM captions are needed. Honest-
-        unavailable: an auth failure reports ``invalid_api_key``; other API
-        failures surface their message; no key never reaches here.
+        ``video_id`` recorded in the brain. An asset still measuring, uploading or
+        indexing does NOT advance the cursor — the slice is re-posted (like the built-in
+        loop) until every asset is terminal. Honest-unavailable: an auth failure reports
+        ``invalid_api_key``; other API failures surface their message; no key never
+        reaches here.
+
+        Once a video's TwelveLabs outcome is terminal, the ledger's own tiers 1 and 2 run
+        for it, with the local embed pack and the configured describer. TwelveLabs search
+        does not replace them (ADR 0175: Pegasus is an optional tier-2 producer only).
+        When this route skipped them, three real projects held 272 "described" shots out
+        of 273, every one a Pegasus chapter summary with no subject, action, setting or
+        camera, and not one labelled shot. The hosted NVIDIA embedder still never runs
+        here: it writes the built-in vector index, and on this route TwelveLabs owns search.
+
+        Those three "still working" states surface ONLY as an un-advanced item (its
+        ``reason`` is ``measuring``/``uploading``/``indexing``), never as the response's
+        ``reason``: the host's loop treats a response-level reason on a not-done slice as
+        terminal (``visual-index-client.ts``), and these are the opposite of terminal.
         """
         # The governor's pause, on this route too (plan VU8 §8.3). "Hosted means network"
         # is true for tiers 1 and 2 and FALSE for tier 0: the measurement below is a local
@@ -4592,8 +4947,36 @@ def create_app(
         # cores with it — the exact symptom the governor exists to remove, on the one route
         # that skipped it. Waited before the brain is opened, like the built-in route.
         index_governor.wait_until_clear()
-        tl_captions_reason = (
-            "TwelveLabs indexes the audio track natively; per-scene captions are not used."
+        # The ledger's producers, resolved once per slice with the built-in route's
+        # preference order: an installed local pack beats a hosted key, because it needs
+        # neither the key nor the network. Both resolvers share the process HTTP client,
+        # so resolving costs no connection. Stills use them for everything (TwelveLabs
+        # cannot index a photo); videos use them for tiers 1 and 2 only.
+        describe_pack = parse_pack_handle(
+            req.visual_describe_pack or settings.visual_describe_pack,
+            require=(CAPABILITY_DESCRIBE,),
+        )
+        provider = req.caption_provider
+        describe_producer: Tier2Producer | None = (
+            LocalVisualDescribeClient(describe_pack)
+            if describe_pack is not None
+            else resolve_describer(
+                CaptionProviderConfig(
+                    kind=provider.kind,
+                    model=provider.model,
+                    api_key=provider.api_key,
+                    base_url=provider.base_url,
+                )
+                if provider is not None
+                else None
+            ).describer
+        )
+        embed_res = resolve_visual_embedder(
+            req.nvidia_keys or settings.nvidia_embeddings_keys,
+            pack=parse_pack_handle(
+                req.visual_embed_pack or settings.visual_embed_pack,
+                require=(CAPABILITY_EMBED, CAPABILITY_TEXT),
+            ),
         )
         # Tier 0 is the floor under EVERY backend, hosted included (ADR 0175): the hosted
         # index answers questions about footage, but nothing in it is a measurement the
@@ -4601,9 +4984,14 @@ def create_app(
         want_measured = "measured" in req.tiers
         tier_states = {
             "measured": "ok" if want_measured else f"skipped: {NOT_REQUESTED_REASON}",
-            "labelled": "skipped: the TwelveLabs backend produces no tier-1 labels",
-            "described": ("skipped: TwelveLabs describes footage in its own index, not the ledger"),
+            "labelled": _tl_labelled_state(embed_res, wanted="labelled" in req.tiers),
+            "described": _tl_described_state(describe_producer, wanted="described" in req.tiers),
         }
+        tl_captions_reason = (
+            None
+            if tier_states["described"] == "ok"
+            else tier_states["described"].removeprefix("skipped: ")
+        )
         # Phase 1 — resolve/create the job + ensure the project's TL index exists.
         try:
             with open_brain(resolved_root, req.project_id) as store:
@@ -4636,10 +5024,14 @@ def create_app(
                 store.update_job(
                     job.id, state=JobState.RUNNING, progress=cursor / total if total else 1.0
                 )
-                index_id = read_index_id(store)
-                if index_id is None:
-                    index_id = client.create_index(f"framepilot-{req.project_id}")
-                    store_index_id(store, index_id)
+                # Whether THIS slice establishes that the key can use the index (a new
+                # index, a legacy one checked now, or a rebind after a key change). Only
+                # an index that was NOT checked this slice may be re-checked on the next
+                # one when a call says it is unreadable — at most one rebind per slice.
+                index_checked_this_slice = (
+                    read_index_key_fingerprint(store) != client.key_fingerprint
+                )
+                index_id = bind_index(client, store, project_id=req.project_id)
         except TwelveLabsAuthError:
             return VisualIndexResponse(available=True, reason="invalid_api_key")
         except TwelveLabsError as exc:
@@ -4653,57 +5045,17 @@ def create_app(
         timeout = float(settings.asset_media_timeout_seconds)
         # Stills never reach TwelveLabs (see `_asset_is_still_image`); they are
         # embedded on the built-in path instead, so the hosted key does not withdraw
-        # image understanding from a photo project. Resolved lazily because
-        # `resolve_visual_embedder`/`resolve_describer` each construct an HTTP client:
-        # a video-only project must not pay for one on every slice. Guarded because the
-        # slice's assets are prepared concurrently and two photos would otherwise race
-        # to build two clients.
-        still_backend: tuple[VisualEmbedderResolution, Tier2Producer | None] | None = None
-        still_backend_lock = threading.Lock()
-
-        def _still_backend() -> tuple[VisualEmbedderResolution, Tier2Producer | None]:
-            nonlocal still_backend
-            with still_backend_lock:
-                if still_backend is not None:
-                    return still_backend
-                provider = req.caption_provider
-                # Same preference order as the built-in route: an installed local pack
-                # beats a hosted key, because it needs neither the key nor the network.
-                pack = parse_pack_handle(
-                    req.visual_describe_pack or settings.visual_describe_pack,
-                    require=(CAPABILITY_DESCRIBE,),
-                )
-                producer: Tier2Producer | None = (
-                    LocalVisualDescribeClient(pack)
-                    if pack is not None
-                    else resolve_describer(
-                        CaptionProviderConfig(
-                            kind=provider.kind,
-                            model=provider.model,
-                            api_key=provider.api_key,
-                            base_url=provider.base_url,
-                        )
-                        if provider is not None
-                        else None
-                    ).describer
-                )
-                still_backend = (
-                    resolve_visual_embedder(
-                        req.nvidia_keys or settings.nvidia_embeddings_keys,
-                        pack=parse_pack_handle(
-                            req.visual_embed_pack or settings.visual_embed_pack,
-                            require=(CAPABILITY_EMBED, CAPABILITY_TEXT),
-                        ),
-                    ),
-                    producer,
-                )
-                return still_backend
-
+        # image understanding from a photo project.
         # Journaled on the job, not counted per slice: a slice is one asset by
         # default (`DEFAULT_VISUAL_SLICE`), so a per-slice counter could never
         # reach the bound and a broken index would upload every asset in the
         # project one call at a time.
         consecutive_failures = int(job.payload.get("consecutiveFailures", 0))
+        # Assets TwelveLabs refused for what the FILE is (a remembered `rejected`
+        # mapping). Kept beside the items rather than on them so the response schema is
+        # unchanged; filled from the slice's worker threads, hence the lock.
+        rejected_ids: set[str] = set()
+        rejected_lock = threading.Lock()
 
         def prepare_hosted(
             store: BrainStore, vstore: VisualVectorStore, asset_id: str
@@ -4717,6 +5069,19 @@ def create_app(
                 else _TierOutcome("skipped", NOT_REQUESTED_REASON)
             )
             tiers = {**tier_states, "measured": tier0.label()}
+            if not tier0.complete:
+                # Tier 0 is still decoding on its own thread: keep the cursor here and
+                # leave TwelveLabs alone until it finishes. Running the hosted step
+                # alongside would be worse than waiting — a terminal TwelveLabs failure
+                # is recorded as a `failed` mapping, which the next slice reads as
+                # "upload afresh", so every re-post until the measurement finished would
+                # send the whole file again. Not a failure, so it counts toward nothing.
+                return _AssetOutcome(
+                    item=VisualIndexItem(
+                        asset_id=asset_id, ok=True, reason=tier0.reason, tiers=tiers
+                    ),
+                    advanced=False,
+                )
             asset = store.get_asset(asset_id)
             if asset is None:
                 return _AssetOutcome(
@@ -4737,21 +5102,47 @@ def create_app(
                     "cannot index a photo)",
                     asset_id,
                 )
-                embed_res, still_producer = _still_backend()
                 still_item = _tl_still_image_item(
                     store, vstore, embed_res, asset_id, resolved_root, timeout
                 )
                 # A still is the one asset the hosted backend cannot describe at all, so
                 # tier 2 runs locally for it — the same producer the built-in route uses,
                 # writing the same `shots.described` rows.
-                if still_producer is not None:
-                    tier2 = _describe_tier2(store, still_producer, asset_id, resolved_root, timeout)
+                if describe_producer is not None:
+                    tier2 = _describe_tier2(
+                        store, describe_producer, asset_id, resolved_root, timeout
+                    )
                     tiers = {**tiers, "described": tier2.label()}
                     still_item.captioned = tier2.shots
                 still_item.tiers = tiers
                 return _AssetOutcome(item=still_item, advanced=True)
+
+            def _with_ledger_tiers(item: VisualIndexItem) -> _AssetOutcome:
+                """Tiers 1 and 2 for a video TwelveLabs has finished with, either way.
+
+                Run on every terminal outcome, a refusal included: a file TwelveLabs will
+                not take for its size can still be labelled and described on this machine.
+                The item's ``ok`` stays the hosted arm's verdict; a tier's own failure is
+                reported in ``tiers``, like tier 0's. An asset whose tier-2 budget expired
+                keeps the cursor, exactly as on the built-in route.
+                """
+                advanced = True
+                if tier_states["labelled"] == "ok" and embed_res.local is not None:
+                    tier1 = _label_tier1_local(
+                        store, embed_res.local, asset_id, resolved_root, timeout
+                    )
+                    item.tiers = {**item.tiers, "labelled": tier1.label()}
+                if tier_states["described"] == "ok" and describe_producer is not None:
+                    tier2 = _describe_tier2(
+                        store, describe_producer, asset_id, resolved_root, timeout
+                    )
+                    item.tiers = {**item.tiers, "described": tier2.label()}
+                    item.captioned = tier2.shots
+                    advanced = tier2.complete
+                return _AssetOutcome(item=item, advanced=advanced)
+
             try:
-                media_path = resolve_within(resolved_root, asset.path)
+                media_path = resolve_media_within(resolved_root, asset.path)
             except PathTraversalError as exc:
                 return _AssetOutcome(
                     item=VisualIndexItem(asset_id=asset_id, ok=False, reason=str(exc), tiers=tiers),
@@ -4759,8 +5150,46 @@ def create_app(
                 )
             content_hash = asset.content_sha256 or _sha256_file(media_path)
 
-            def _upload(idx: str = index_id, path: Path = media_path) -> str:
-                return client.create_index_task(idx, path)
+            def _send(idx: str, path: Path) -> str:
+                # Runs on the `SliceWork` thread: the file and the network only, never the
+                # brain (the mapping is written by the slice that collects the task id).
+                # Classified here, not up front: only a fresh upload needs it, and a
+                # probe-less asset would otherwise pay an ffprobe on every slice.
+                audio_only = _audio_only_media(asset, path, timeout)
+                if audio_only is None:
+                    return client.create_index_task(idx, path)
+                carrier_timeout = max(
+                    timeout,
+                    (audio_only.duration_seconds or 0.0) * _TL_CARRIER_SECONDS_PER_MEDIA_SECOND,
+                )
+                _log.info(
+                    "ACT twelvelabs audio-only asset → black-picture carrier: asset=%s file=%s",
+                    asset_id,
+                    path.name,
+                )
+                # A temp dir, never beside the media: the footage folder is the user's.
+                with tempfile.TemporaryDirectory(prefix="framepilot-tl-carrier-") as tmp:
+                    carrier = Path(tmp) / f"{path.stem}.mp4"
+                    try:
+                        wrap_audio_in_video(path, carrier, timeout=carrier_timeout)
+                    except FFmpegError as exc:
+                        raise TwelveLabsError(
+                            f"Could not prepare {path.name} for TwelveLabs: {exc}"
+                        ) from exc
+                    return client.create_index_task(idx, carrier)
+
+            def _upload(idx: str = index_id, path: Path = media_path) -> str | Pending:
+                # The upload is minutes for a long source (a 1.05 GB file is 100 x 10 MB
+                # chunks, 5.3 min on the measured link) and scales with the user's
+                # bandwidth, so it runs on its own thread. This slice waits on it for the
+                # poll budget; a later slice's call collects the SAME upload. Keyed by the
+                # bytes as well as the asset, so a file re-exported mid-upload is uploaded
+                # anew rather than answered with the old bytes' task.
+                return slice_work.run(
+                    ("tl-upload", idx, asset_id, content_hash),
+                    lambda: _send(idx, path),
+                    budget=TL_SLICE_POLL_BUDGET_SECONDS,
+                )
 
             try:
                 outcome = poll_index_asset(
@@ -4772,6 +5201,9 @@ def create_app(
                     upload=_upload,
                     content_hash=content_hash,
                 )
+                if outcome.status == TL_REJECTED_STATUS:
+                    with rejected_lock:
+                        rejected_ids.add(asset_id)
             except TwelveLabsAuthError:
                 # Auth is a property of the key, not of this file: every remaining
                 # asset would fail identically. Stop the run.
@@ -4782,31 +5214,67 @@ def create_app(
                     advanced=False,
                     stop_reason="invalid_api_key",
                 )
-            except TwelveLabsError as exc:
-                # One asset the provider will not take (an unsupported or corrupt file)
-                # must NOT freeze the project. Before this, any TwelveLabsError broke the
-                # slice without advancing the cursor, so every re-post hit the same asset
-                # again and coverage stayed at 0/N forever — the reported defect. Record
-                # it as failed and advance; a RUN of them is caught below.
+            except TwelveLabsIndexInaccessibleError as exc:
+                # The key works; the index it was believed to own does not answer it (deleted,
+                # or another account's). Never `invalid_api_key`. If this slice did not just
+                # check the index, forget its owner and keep the cursor: the re-post checks
+                # it and rebinds. If it did, a second rebind would only loop — stop and say so.
                 reason = str(exc)
-                store_video_mapping(store, asset_id, content_hash=content_hash, status="failed")
-                _log.warning("twelvelabs index asset failed: asset=%s reason=%s", asset_id, reason)
-                return _AssetOutcome(
-                    item=VisualIndexItem(asset_id=asset_id, ok=False, reason=reason, tiers=tiers),
-                    advanced=True,
+                _log.warning(
+                    "twelvelabs index not readable mid-slice: asset=%s index=%s checked=%s",
+                    asset_id,
+                    index_id,
+                    index_checked_this_slice,
                 )
-            return _AssetOutcome(
-                item=VisualIndexItem(
-                    asset_id=asset_id,
-                    ok=outcome.ok,
-                    indexed=outcome.newly_indexed,
-                    reason=outcome.reason,
-                    tiers=tiers,
-                ),
-                # Still indexing — yield the slice and keep the cursor, so the caller's
-                # re-post keeps polling this asset rather than skipping it.
-                advanced=outcome.advanced,
+                item = VisualIndexItem(asset_id=asset_id, ok=False, reason=reason, tiers=tiers)
+                if index_checked_this_slice:
+                    return _AssetOutcome(item=item, advanced=False, stop_reason=reason)
+                forget_index_key_fingerprint(store)
+                return _AssetOutcome(item=item, advanced=False)
+            except TwelveLabsError as exc:
+                # One asset the provider could not take this time must NOT freeze the
+                # project. Before this, any TwelveLabsError broke the slice without
+                # advancing the cursor, so every re-post hit the same asset again and
+                # coverage stayed at 0/N forever — the reported defect. Record it as
+                # failed (the next job retries it — it may be transient) and advance; a
+                # RUN of them is caught below. A refusal of the FILE itself never lands
+                # here: `poll_index_asset` remembers it as `rejected` and returns it.
+                reason = str(exc)
+                # A request that failed while polling an upload TwelveLabs already holds
+                # leaves that upload's task in the mapping: the next job resumes the poll.
+                # Writing `failed` here would drop the task, so the next job uploaded the
+                # whole file again (a 228 MB clip, after one poll read timed out).
+                mapping = read_video_mapping(store, asset_id)
+                in_flight = (
+                    mapping is not None
+                    and mapping.content_hash == content_hash
+                    and mapping.task_id is not None
+                    and mapping.status not in ("ready", "failed", TL_REJECTED_STATUS)
+                )
+                if not in_flight:
+                    store_video_mapping(store, asset_id, content_hash=content_hash, status="failed")
+                _log.warning(
+                    "twelvelabs index asset failed: asset=%s reason=%s upload_kept=%s",
+                    asset_id,
+                    reason,
+                    in_flight,
+                )
+                return _with_ledger_tiers(
+                    VisualIndexItem(asset_id=asset_id, ok=False, reason=reason, tiers=tiers)
+                )
+            item = VisualIndexItem(
+                asset_id=asset_id,
+                ok=outcome.ok,
+                indexed=outcome.newly_indexed,
+                reason=outcome.reason,
+                tiers=tiers,
             )
+            if not outcome.advanced:
+                # Still uploading or indexing — yield the slice and keep the cursor, so the
+                # caller's re-post keeps polling this asset rather than skipping it. The
+                # ledger tiers wait for a terminal outcome rather than racing the upload.
+                return _AssetOutcome(item=item, advanced=False)
+            return _with_ledger_tiers(item)
 
         try:
             items, advanced, stop_reason = _prepare_slice(
@@ -4824,6 +5292,10 @@ def create_app(
         # identically. Counted over the committed prefix and carried on the job, because
         # a slice is one asset by default: a per-slice counter could never reach the bound.
         for position, item in enumerate(items[:advanced]):
+            if item.asset_id in rejected_ids:
+                # Neither evidence of a broken index nor of a working one: leave the run
+                # count exactly where it was.
+                continue
             consecutive_failures = 0 if item.ok else consecutive_failures + 1
             if not item.ok and consecutive_failures >= TL_CONSECUTIVE_FAILURE_LIMIT:
                 stop_reason = item.reason
@@ -4840,10 +5312,40 @@ def create_app(
         # retry from exactly that state (`main.ts`), so those assets were remembered as
         # enrolled permanently and never measured again. Every processed asset failing
         # is a terminal condition of its own, whatever the consecutive count says.
+        #
+        # Except mid-job when every failure was a REJECTED file: that is a property of
+        # those files, so the run moves on to the assets behind them (a re-run answers
+        # them from the brain, instantly and without uploading). Once the worklist is
+        # exhausted the rule applies again, so a job — a one-asset transcribe above all —
+        # never ends `done` having indexed nothing, and its `reason` is the sentence that
+        # says why (the desktop shows `last.reason` verbatim).
+        #
+        # Mid-job, one failed asset is NOT that condition. A slice is one asset by
+        # default, so applying the rule mid-job made every failure terminal: one poll
+        # read timeout on the first of 11 assets stopped the job, and the other 10 were
+        # never tried. Mid-job, the run-of-failures bound above decides; the failures are
+        # carried on the job, and the job that reaches the end of its worklist with any
+        # of them is FAILED, not done, so the enroller hands the ids back for a retry
+        # (the assets that did index answer that retry from the brain, without uploading).
         processed = items[:advanced]
         failed_count = sum(1 for item in processed if not item.ok)
-        if stop_reason is None and processed and failed_count == len(processed):
-            stop_reason = processed[-1].reason or "every asset in this slice failed to index"
+        job_failures = [
+            *job.payload.get("failedAssets", []),
+            *(
+                {"assetId": item.asset_id, "reason": item.reason}
+                for item in processed
+                if not item.ok and item.asset_id not in rejected_ids
+            ),
+        ]
+        more_to_do = cursor + advanced < total
+        if stop_reason is None and not more_to_do:
+            if processed and failed_count == len(processed):
+                stop_reason = processed[-1].reason or "every asset in this slice failed to index"
+            elif job_failures:
+                stop_reason = (
+                    f"{len(job_failures)} of {total} assets failed to index; last: "
+                    f"{job_failures[-1]['reason'] or 'no reason given'}"
+                )
 
         # Phase 3 — persist the advanced cursor + terminal state.
         new_cursor = cursor + advanced
@@ -4869,6 +5371,7 @@ def create_app(
                         **job.payload,
                         "cursor": new_cursor,
                         "consecutiveFailures": consecutive_failures,
+                        "failedAssets": job_failures,
                     },
                     error=stop_reason,
                 )
@@ -4916,6 +5419,25 @@ def create_app(
         unavailable: no sandbox root, no embedding key, or a mid-batch key
         exhaustion all report a typed ``reason`` instead of crashing. Keys are
         never logged.
+
+        ## How long one call may take
+
+        Bounded by per-step budgets, not by the media. A step whose cost scales with
+        the file — tier 0's whole-file decode, a TwelveLabs upload — is started by a
+        slice on its own thread (``SliceWork``) and waited on for a budget
+        (:data:`TIER0_SLICE_WAIT_SECONDS`, then
+        :data:`~framepilot_engine.brain.twelvelabs_index.TL_SLICE_POLL_BUDGET_SECONDS`
+        for the upload and the same again for task polling; tier 2 has its own
+        per-asset budget). Still running when the budget expires, the asset keeps the
+        cursor and the next call collects the same work. So a TwelveLabs call costs
+        tens of seconds whatever the file's length or the user's bandwidth. Before, a
+        58:51, 1.05 GB source held one request open through a 72.7 s decode (which
+        failed its flat 60 s bound) and a 5.3-minute upload, the host gave up at 300 s,
+        and the asset was never indexed.
+
+        Not yet bounded this way: the built-in tier-1 arms (``_index_one_asset``'s
+        scene detection, sampling and embedding; ``_label_tier1_local``'s per-shot
+        keyframes) still run inside the call and scale with the asset.
         """
         with _visual_index_lock(req.project_id):
             root = settings.projects_root
@@ -5121,11 +5643,35 @@ def create_app(
                 # resolved above, and running it after them would make the keyless floor
                 # depend on the keyed tiers again.
                 tier0 = (
-                    _measure_tier0(store, asset_id, resolved_root, timeout)
+                    _measure_tier0(
+                        store,
+                        asset_id,
+                        resolved_root,
+                        timeout,
+                        # Only the measured pass carries the governor's tier-0 CPU bound
+                        # (its pool is `tier_workers("measured")`). The deep pass is sized
+                        # for overlapping provider waits, and a tier-0 decode there sits
+                        # in front of this asset's tier-1 call: gating it would serialise
+                        # the provider calls behind the CPU bound.
+                        decode_gate=(
+                            _measured_pass_decode_gate if current.phase == MEASURED_PHASE else None
+                        ),
+                    )
                     if want_measured
                     else _TierOutcome("skipped", NOT_REQUESTED_REASON)
                 )
                 tiers = {**tier_states, "measured": tier0.label()}
+                if not tier0.complete:
+                    # Tier 0 is still decoding on its own thread; the next slice collects
+                    # it. Tiers 1 and 2 wait with the cursor: tier 2 and the local tier-1
+                    # arm work from the shots tier 0 writes, so they would find none yet,
+                    # and the cursor cannot advance past an asset whose floor is not laid.
+                    return _AssetOutcome(
+                        item=VisualIndexItem(
+                            asset_id=asset_id, ok=True, reason=tier0.reason, tiers=tiers
+                        ),
+                        advanced=False,
+                    )
 
                 def _with_tier2(item: VisualIndexItem, advanced: bool) -> _AssetOutcome:
                     """Run tier 2 for this asset, after whichever tier-1 arm ran.
@@ -5471,7 +6017,9 @@ def create_app(
                     # (TwelveLabs cannot index a photo), so counting only the
                     # hosted mappings reported 0/61 on an all-photo project even
                     # once every photo was understood.
-                    hosted = set(video_to_asset_map(store).values())
+                    # Only footage in the project's CURRENT index: after a rebind (key
+                    # changed), the old index's videos are not this key's to search.
+                    hosted = set(video_to_asset_map(store, index_id=read_index_id(store)).values())
                     builtin = store.visual_indexed_asset_ids()
                     indexed = len(hosted | builtin)
                     return VisualStatusResponse(
@@ -5589,10 +6137,12 @@ def create_app(
     ) -> VisualSearchResponse:
         """Serve visual search through TwelveLabs (the ``twelveLabsKey`` backend).
 
-        TwelveLabs fuses visual + audio + speech internally, so its ranked clips
-        are mapped straight onto the evidence-packet contract (no local vector KNN
-        / FTS). A project doc still supplies the clips + transcript used to enrich
-        ``transcriptOverlap`` (plan MI5.2). Honest-unavailable: an unindexed
+        Asks for the ``visual`` modality only (:data:`VISUAL_SEARCH_OPTIONS`): this route
+        answers what is ON SCREEN, and the speech and audio modalities made narrated
+        footage answer from its words instead. Ranked clips map straight onto the
+        evidence-packet contract (no local vector KNN / FTS). A project doc still
+        supplies the clips + transcript used to enrich ``transcriptOverlap`` (plan
+        MI5.2). Honest-unavailable: an unindexed
         project reports ``not_indexed``; an auth failure ``invalid_api_key``; a
         transport failure is ``available=False`` so the caller degrades cleanly.
         """
@@ -5601,14 +6151,20 @@ def create_app(
             project_doc = load_project_document(req.project_path, req.project)
         try:
             with open_brain(resolved_root, req.project_id) as store:
-                index_id = read_index_id(store)
+                # An index made under a different key is another account's: the project
+                # is not indexed for THIS key yet (the index run rebinds it).
+                index_id = read_usable_index_id(store, client.key_fingerprint)
                 video_to_asset = video_to_asset_map(store)
         except (BrainError, BrainSchemaError, PathTraversalError, OSError) as exc:
             return VisualSearchResponse(available=False, reason=str(exc))
         if index_id is None:
             return VisualSearchResponse(available=True, backend="twelvelabs", reason="not_indexed")
         try:
-            clips = client.search(index_id, req.query, page_limit=max(req.k, 10))
+            clips = client.search(
+                index_id, req.query, options=VISUAL_SEARCH_OPTIONS, page_limit=max(req.k, 10)
+            )
+        except TwelveLabsIndexInaccessibleError:
+            return VisualSearchResponse(available=True, backend="twelvelabs", reason="not_indexed")
         except TwelveLabsAuthError:
             return VisualSearchResponse(
                 available=True, backend="twelvelabs", reason="invalid_api_key"
@@ -5652,13 +6208,22 @@ def create_app(
         """
         try:
             with open_brain(resolved_root, project_id) as store:
-                index_id = read_index_id(store)
+                index_id = read_usable_index_id(store, client.key_fingerprint)
                 mapping = read_video_mapping(store, asset_id)
         except (BrainError, BrainSchemaError, PathTraversalError, OSError):
             return None
-        if index_id is None or mapping is None or not mapping.ready or mapping.video_id is None:
+        if (
+            index_id is None
+            or mapping is None
+            or not mapping.ready_in(index_id)
+            or mapping.video_id is None
+        ):
             return None
-        words = client.get_transcription(index_id, mapping.video_id)
+        try:
+            words = client.get_transcription(index_id, mapping.video_id)
+        except TwelveLabsIndexInaccessibleError:
+            # Another account's index: not indexed for this key yet (not a bad key).
+            return None
         _log.info(
             "ACT twelvelabs transcribe: project=%s asset=%s → %d words",
             project_id,
@@ -5666,6 +6231,26 @@ def create_app(
             len(words),
         )
         return [{"word": w.value, "start": w.start, "end": w.end} for w in words]
+
+    @dataclass(frozen=True)
+    class _PegasusFetch:
+        """An asset's Pegasus map that has to be asked for: no cache, a live mapping."""
+
+        asset_ref: str
+        content_hash: str
+        duration_seconds: float | None
+
+    PegasusMap = tuple[list[Any], list[Any], str]
+
+    def _asset_duration(store: BrainStore, asset_id: str) -> float | None:
+        """The asset's probed duration, or ``None`` when it has no usable probe."""
+        asset = store.get_asset(asset_id)
+        if asset is None or asset.probe is None:
+            return None
+        try:
+            return MediaInfo.model_validate(asset.probe).duration_seconds
+        except PydanticValidationError:
+            return None
 
     def _pegasus_asset_map(
         client: TwelveLabsClient,
@@ -5678,7 +6263,7 @@ def create_app(
         index_id: str | None,
         can_fetch: bool,
         refresh: bool,
-    ) -> tuple[list[Any], list[Any], str] | None:
+    ) -> PegasusMap | _PegasusFetch | None:
         """One asset's Pegasus map (asset time): the CACHE is authoritative.
 
         Cache-first and index-INDEPENDENT (plan FI2.3): a stored map for the current
@@ -5691,8 +6276,8 @@ def create_app(
         A miss can be fetched only when ``can_fetch`` (a ready live mapping with a
         ``video_id``); otherwise ``None`` (no cache, nothing to charge for). ``refresh``
         forces a re-fetch past the cache — the explicit "rebuild" escape hatch, never
-        the default. Raises the typed TwelveLabs errors so the route degrades honestly
-        (auth / pegasus_unavailable / transport) — never a fabricated map.
+        the default. A fetchable miss is returned as a :class:`_PegasusFetch` for
+        :func:`_collect_pegasus_map`, which runs it without holding the request.
 
         Pegasus 1.5 generates from the UPLOADED asset, so a fetch needs
         ``source_asset_id``. Mappings written before that id was persisted fall back to
@@ -5719,6 +6304,7 @@ def create_app(
                     status="ready",
                     video_id=video_id,
                     source_asset_id=asset_ref,
+                    index_id=index_id,
                 )
         if asset_ref is None:
             _log.info(
@@ -5726,20 +6312,73 @@ def create_app(
                 asset_id,
             )
             return None
-        chapters = client.summarize_chapters(asset_ref)
-        highlights = client.summarize_highlights(asset_ref)
-        gist = client.summarize_gist(asset_ref)
-        # Persist even an empty-but-successful result so an unchanged asset is never
-        # re-charged on the next open (plan FI2.3).
+        return _PegasusFetch(
+            asset_ref=asset_ref,
+            content_hash=content_hash,
+            duration_seconds=_asset_duration(store, asset_id),
+        )
+
+    def _collect_pegasus_map(
+        client: TwelveLabsClient,
+        store: Any,
+        asset_id: str,
+        fetch: _PegasusFetch,
+        *,
+        wait: float,
+    ) -> PegasusMap | Pending:
+        """Start (or join) one asset's Pegasus map and wait for it at most ``wait`` seconds.
+
+        Pegasus reads the whole video before it answers, so a map takes time in
+        proportion to the footage — minutes for an hour of it. The three calls therefore
+        run as one :class:`SliceWork` unit, shared by every request that asks while it
+        runs, and a request that runs out of ``wait`` gets :data:`PENDING` and leaves the
+        work running for the next call to collect. Keyed by the uploaded asset, the bytes
+        and :data:`~framepilot_engine.brain.twelvelabs.PEGASUS_MAP_PROMPT_VERSION`, so a
+        re-export or a changed prompt is a new map, never the old answer.
+
+        The cache is written HERE, on the request's thread, never on the unit's: the
+        store's connection belongs to this thread. Even an empty-but-successful result is
+        cached, so an unchanged asset is never re-charged on the next open (plan FI2.3).
+
+        :raises TwelveLabsError: Whatever the unit raised, to the call that collects it —
+            the typed errors the routes already degrade on.
+        """
+        fetched = slice_work.run(
+            ("pegasus-map", fetch.asset_ref, fetch.content_hash, PEGASUS_MAP_PROMPT_VERSION),
+            lambda: _fetch_pegasus_map(client, fetch),
+            budget=wait,
+        )
+        if isinstance(fetched, Pending):
+            return fetched
+        chapters, highlights, summary = fetched
         store_cached_pegasus(
             store,
             asset_id,
-            content_hash=content_hash,
+            content_hash=fetch.content_hash,
             chapters=chapters,
             highlights=highlights,
-            summary=gist.summary,
+            summary=summary,
         )
-        return list(chapters), list(highlights), gist.summary
+        return list(chapters), list(highlights), summary
+
+    def _fetch_pegasus_map(
+        client: TwelveLabsClient, fetch: _PegasusFetch
+    ) -> tuple[list[TLChapter], list[TLHighlight], str]:
+        """The three Pegasus calls for one asset: the network only, never the brain.
+
+        Runs on a :class:`SliceWork` thread, holding a :data:`_pegasus_map_gate` slot.
+        Each call's read bound scales with the asset's duration
+        (:func:`~framepilot_engine.brain.twelvelabs.pegasus_timeout_seconds`).
+        """
+        with _pegasus_map_gate:
+            chapters = client.summarize_chapters(
+                fetch.asset_ref, duration_seconds=fetch.duration_seconds
+            )
+            highlights = client.summarize_highlights(
+                fetch.asset_ref, duration_seconds=fetch.duration_seconds
+            )
+            gist = client.summarize_gist(fetch.asset_ref, duration_seconds=fetch.duration_seconds)
+        return chapters, highlights, gist.summary
 
     def _clips_by_asset(project_doc: Project | None) -> dict[str, list[Any]]:
         """Group a working project's clips by asset id (for span→timeline projection)."""
@@ -5766,19 +6405,88 @@ def create_app(
         mapping calls Pegasus (chapters/highlights/summary), which is then cached. Each
         asset's map is projected onto timeline time and merged in time order.
 
+        ## How long one call may take
+
+        At most :data:`PEGASUS_MAP_WAIT_SECONDS` of waiting on Pegasus, whatever the
+        footage's length or the number of assets. Every miss is STARTED first, as its own
+        :class:`SliceWork` unit (bounded by ``_pegasus_map_gate``), and then all of them
+        share one deadline. An asset still mapping when it passes is listed in
+        ``pendingAssets`` and left running; the next call collects it. Before, the route
+        held the request for every asset's three Pegasus calls in turn, and a 58:51 reel's
+        chapters alone outlasted the client's 120 s read bound, so an hour of footage
+        never got a map.
+
         Honest-unavailable: nothing cached and nothing live to fetch → ``not_indexed``;
-        no Pegasus entitlement → ``pegasus_unavailable``; auth failure →
-        ``invalid_api_key``; transport failure → ``available=False``.
+        nothing cached yet but a map on its way → ``mapping``; no Pegasus entitlement →
+        ``pegasus_unavailable``; auth failure → ``invalid_api_key``; transport failure →
+        ``available=False``.
         """
         clips_by_asset = _clips_by_asset(project_doc)
         chapters: list[FootageChapter] = []
         highlights: list[FootageHighlight] = []
         summaries: list[str] = []
+        pending_assets: list[str] = []
         coverage: FootageMapCoverage | None = None
+
+        def serve(asset_id: str, pegasus: PegasusMap) -> None:
+            """Merge one asset's map into the response, in the clock the caller asked for."""
+            tl_chapters, tl_highlights, gist = pegasus
+            if req.asset_time:
+                # Asset-native: the footage's OWN structure, independent of the
+                # timeline (so it is complete even when the asset is unplaced or
+                # trimmed). The UI projects onto the timeline itself when editing.
+                for c in tl_chapters:
+                    chapters.append(
+                        FootageChapter(
+                            t0=c.start,
+                            t1=c.end,
+                            title=c.title,
+                            summary=c.summary,
+                            asset_id=asset_id,
+                        )
+                    )
+                for rank, h in enumerate(tl_highlights, start=1):
+                    highlights.append(
+                        FootageHighlight(
+                            t0=h.start,
+                            t1=h.end,
+                            label=h.label,
+                            score=1.0 / rank,
+                            asset_id=asset_id,
+                        )
+                    )
+            else:
+                for mc in map_pegasus_chapters(
+                    tl_chapters, asset_id=asset_id, clips_by_asset=clips_by_asset
+                ):
+                    chapters.append(
+                        FootageChapter(
+                            t0=mc.t0,
+                            t1=mc.t1,
+                            title=mc.title,
+                            summary=mc.summary,
+                            asset_id=asset_id,
+                        )
+                    )
+                for mh in map_pegasus_highlights(
+                    tl_highlights, asset_id=asset_id, clips_by_asset=clips_by_asset
+                ):
+                    highlights.append(
+                        FootageHighlight(
+                            t0=mh.t0,
+                            t1=mh.t1,
+                            label=mh.label,
+                            score=mh.score,
+                            asset_id=asset_id,
+                        )
+                    )
+            if gist:
+                summaries.append(gist)
+
         try:
             with open_brain(resolved_root, req.project_id) as store:
                 coverage = _map_coverage(store)
-                index_id = read_index_id(store)
+                index_id = read_usable_index_id(store, client.key_fingerprint)
                 # Every asset the brain has ever mapped to a TwelveLabs video — the
                 # `tl:video` rows persist even if the live index is gone, so they still
                 # give us (asset_id, content_hash) to serve the cache from on reopen.
@@ -5786,6 +6494,7 @@ def create_app(
                 if req.asset_id is not None:
                     targets = [a for a in targets if a == req.asset_id]
                 served_assets = 0
+                waiting: list[tuple[str, _PegasusFetch]] = []
                 for asset_id in targets:
                     mapping = read_video_mapping(store, asset_id)
                     # content_hash falls back to the asset row so the cache is reachable
@@ -5800,10 +6509,10 @@ def create_app(
                     can_fetch = (
                         index_id is not None
                         and mapping is not None
-                        and mapping.ready
+                        and mapping.ready_in(index_id)
                         and mapping.video_id is not None
                     )
-                    pegasus = _pegasus_asset_map(
+                    planned = _pegasus_asset_map(
                         client,
                         store,
                         asset_id,
@@ -5817,7 +6526,7 @@ def create_app(
                         can_fetch=can_fetch and not req.cached_only,
                         refresh=req.refresh,
                     )
-                    if pegasus is None:
+                    if planned is None:
                         # No cache and no live index to fetch from — skip this asset
                         # rather than charge for or fabricate a map.
                         _log.debug(
@@ -5826,59 +6535,31 @@ def create_app(
                             can_fetch and not req.cached_only,
                         )
                         continue
+                    if isinstance(planned, _PegasusFetch):
+                        # Started now and waited on below, so every miss runs while the
+                        # others do and the request waits one budget, not one per asset.
+                        # A map that finished since an earlier call is collected here.
+                        started = _collect_pegasus_map(client, store, asset_id, planned, wait=0.0)
+                        if isinstance(started, Pending):
+                            waiting.append((asset_id, planned))
+                            continue
+                        planned = started
                     served_assets += 1
-                    tl_chapters, tl_highlights, gist = pegasus
-                    if req.asset_time:
-                        # Asset-native: the footage's OWN structure, independent of the
-                        # timeline (so it is complete even when the asset is unplaced or
-                        # trimmed). The UI projects onto the timeline itself when editing.
-                        for c in tl_chapters:
-                            chapters.append(
-                                FootageChapter(
-                                    t0=c.start,
-                                    t1=c.end,
-                                    title=c.title,
-                                    summary=c.summary,
-                                    asset_id=asset_id,
-                                )
-                            )
-                        for rank, h in enumerate(tl_highlights, start=1):
-                            highlights.append(
-                                FootageHighlight(
-                                    t0=h.start,
-                                    t1=h.end,
-                                    label=h.label,
-                                    score=1.0 / rank,
-                                    asset_id=asset_id,
-                                )
-                            )
-                    else:
-                        for mc in map_pegasus_chapters(
-                            tl_chapters, asset_id=asset_id, clips_by_asset=clips_by_asset
-                        ):
-                            chapters.append(
-                                FootageChapter(
-                                    t0=mc.t0,
-                                    t1=mc.t1,
-                                    title=mc.title,
-                                    summary=mc.summary,
-                                    asset_id=asset_id,
-                                )
-                            )
-                        for mh in map_pegasus_highlights(
-                            tl_highlights, asset_id=asset_id, clips_by_asset=clips_by_asset
-                        ):
-                            highlights.append(
-                                FootageHighlight(
-                                    t0=mh.t0,
-                                    t1=mh.t1,
-                                    label=mh.label,
-                                    score=mh.score,
-                                    asset_id=asset_id,
-                                )
-                            )
-                    if gist:
-                        summaries.append(gist)
+                    serve(asset_id, planned)
+                deadline = time.monotonic() + PEGASUS_MAP_WAIT_SECONDS
+                for asset_id, fetch in waiting:
+                    collected = _collect_pegasus_map(
+                        client,
+                        store,
+                        asset_id,
+                        fetch,
+                        wait=max(0.0, deadline - time.monotonic()),
+                    )
+                    if isinstance(collected, Pending):
+                        pending_assets.append(asset_id)
+                        continue
+                    served_assets += 1
+                    serve(asset_id, collected)
                 # Assets the hosted backend never mapped are understood by the
                 # built-in index instead — stills are routed there because
                 # TwelveLabs cannot index a photo. Their chapters ARE the entire
@@ -5907,6 +6588,15 @@ def create_app(
             return FootageMapResponse(
                 available=True, backend="twelvelabs", reason=PEGASUS_UNAVAILABLE_REASON
             )
+        except TwelveLabsIndexInaccessibleError:
+            # Another account's index or upload: not indexed for THIS key yet.
+            return FootageMapResponse(
+                available=True,
+                backend="twelvelabs",
+                reason="not_indexed",
+                time_base=_map_time_base(req, project_doc),
+                coverage=coverage,
+            )
         except TwelveLabsAuthError:
             return FootageMapResponse(
                 available=True, backend="twelvelabs", reason="invalid_api_key"
@@ -5914,6 +6604,22 @@ def create_app(
         except TwelveLabsError as exc:
             return FootageMapResponse(available=False, reason=str(exc))
 
+        if served_assets == 0 and pending_assets:
+            # Nothing to show YET, which is not the same as nothing indexed: a `not_indexed`
+            # here would tell the model to give up on footage whose map is minutes away.
+            _log.info(
+                "twelvelabs footage-map: project=%s still mapping=%s",
+                req.project_id,
+                ",".join(pending_assets),
+            )
+            return FootageMapResponse(
+                available=True,
+                backend="twelvelabs",
+                reason=MAPPING_IN_PROGRESS_REASON,
+                time_base=_map_time_base(req, project_doc),
+                coverage=coverage,
+                pending_assets=pending_assets,
+            )
         if served_assets == 0:
             return FootageMapResponse(
                 available=True,
@@ -5932,11 +6638,12 @@ def create_app(
             highlights.sort(key=lambda h: (-h.score, h.t0))
         duration = max([c.t1 for c in chapters] + [h.t1 for h in highlights] + [0.0])
         _log.info(
-            "ACT twelvelabs footage-map: project=%s assets=%d chapters=%d highlights=%d",
+            "ACT twelvelabs footage-map: project=%s assets=%d chapters=%d highlights=%d pending=%d",
             req.project_id,
             served_assets,
             len(chapters),
             len(highlights),
+            len(pending_assets),
         )
         return FootageMapResponse(
             available=True,
@@ -5948,6 +6655,7 @@ def create_app(
                 if req.asset_time or project_doc is None
                 else _unplaced_assets([c.asset_id for c in chapters if c.asset_id], clips_by_asset)
             ),
+            pending_assets=pending_assets,
             duration_sec=duration,
             chapters=chapters,
             highlights=highlights,
@@ -6154,6 +6862,11 @@ def create_app(
         (cached, content-hash keyed); the built-in arm derives the map from indexed
         spans/captions. Honest-unavailable at every gate — no sandbox root / no key /
         no Pegasus entitlement / not indexed → a typed reason, never a fabricated map.
+
+        Bounded whatever the footage's length: a Pegasus fetch runs off the request and
+        the call waits at most :data:`PEGASUS_MAP_WAIT_SECONDS`, answering with what is
+        cached plus ``pendingAssets`` (or ``reason="mapping"`` when nothing is ready).
+        The next call collects the rest. See :func:`_tl_footage_map`.
         """
         root = settings.projects_root
         if root is None:
@@ -6172,12 +6885,16 @@ def create_app(
 
     @app.post("/brain/visual/search", response_model=VisualSearchResponse)
     def brain_visual_search_route(req: VisualSearchRequest) -> VisualSearchResponse:
-        """Fused visual search over vectors + captions + transcript (plan MI5.1/§3.4).
+        """Fused visual search over frame vectors + frame captions (plan MI5.1/§3.4).
 
         Embeds the query cross-modally (nemotron ``input_type='query'`` — never
-        stored), runs the visual KNN, caption/transcript FTS, and text-vector
-        recall in one brain session, then fuses them by reciprocal rank into
-        evidence packets (:mod:`framepilot_engine.brain.visual_search`). An
+        stored), runs the visual KNN, caption FTS, and text-vector recall over
+        CAPTIONS in one brain session, then fuses them by reciprocal rank into
+        evidence packets (:mod:`framepilot_engine.brain.visual_search`). The
+        transcript is deliberately not a lane: this route answers what is on screen,
+        and a narrated video's words used to rank its spans by when something was
+        SAID (desktop run 001be135). ``transcriptOverlap`` still reports the words
+        under each span, labelled as such. An
         optional project source supplies the clips that project spans onto
         timeline time and the transcript for ``transcriptOverlap`` (plan MI5.2).
         Honest-unavailable: no sandbox root or unusable brain → ``available=False``;
@@ -6248,10 +6965,11 @@ def create_app(
                     model=query_space,
                 )
                 caption_fts = store.search_captions(req.query, limit=VISUAL_SEARCH_POOL)
-                transcript_fts = store.search_transcript(req.query, limit=VISUAL_SEARCH_POOL)
                 semantic: list[SearchHit] = []
                 if text_res.embedder is not None:
-                    rows = store.list_embeddings(text_res.embedder.model_id)
+                    rows = store.list_embeddings(
+                        text_res.embedder.model_id, owner_type=OWNER_TYPE_CAPTION
+                    )
                     semantic = semantic_hits(
                         text_res.embedder, req.query, rows, limit=VISUAL_SEARCH_POOL
                     )
@@ -6273,7 +6991,7 @@ def create_app(
         packets = build_evidence_packets(
             visual_hits=visual_hits,
             caption_fts_hits=caption_fts,
-            transcript_fts_hits=transcript_fts,
+            transcript_fts_hits=[],
             semantic_hits=semantic,
             spans=spans,
             captions=captions,
@@ -6284,13 +7002,11 @@ def create_app(
             time_range=req.time_range,
         )
         _log.info(
-            "ACT visual search: project=%s backend=%s visual=%d caption=%d transcript=%d "
-            "semantic=%d packets=%d",
+            "ACT visual search: project=%s backend=%s visual=%d caption=%d semantic=%d packets=%d",
             req.project_id,
             backend,
             len(visual_hits),
             len(caption_fts),
-            len(transcript_fts),
             len(semantic),
             len(packets),
         )
@@ -6338,6 +7054,12 @@ def create_app(
         The chapters are also written into the shot ledger as tier-2 descriptions
         (:func:`_ledger_tl_chapters`), so what this paid for reaches every later
         run's clip rows instead of dying with the turn that asked.
+
+        A map that is not cached yet is fetched exactly as the footage-map route fetches
+        it — the same :class:`SliceWork` unit, so the two routes never pay for one asset
+        twice — and this request waits at most :data:`PEGASUS_MAP_WAIT_SECONDS` for it.
+        Still running after that answers ``mapping`` and leaves the work running for the
+        next call to collect.
         """
         project_doc: Project | None = None
         if req.project_path is not None or req.project is not None:
@@ -6346,19 +7068,19 @@ def create_app(
         words = list(project_doc.transcript) if project_doc is not None else []
         try:
             with open_brain(resolved_root, req.project_id) as store:
-                index_id = read_index_id(store)
+                index_id = read_usable_index_id(store, client.key_fingerprint)
                 mapping = read_video_mapping(store, req.asset_id)
                 if (
                     index_id is None
                     or mapping is None
-                    or not mapping.ready
+                    or not mapping.ready_in(index_id)
                     or mapping.video_id is None
                     or mapping.content_hash is None
                 ):
                     return VisualSearchResponse(
                         available=True, backend="twelvelabs", reason="not_indexed"
                     )
-                pegasus = _pegasus_asset_map(
+                planned = _pegasus_asset_map(
                     client,
                     store,
                     req.asset_id,
@@ -6369,6 +7091,22 @@ def create_app(
                     can_fetch=True,
                     refresh=False,
                 )
+                pegasus: PegasusMap | Pending | None = (
+                    _collect_pegasus_map(
+                        client, store, req.asset_id, planned, wait=PEGASUS_MAP_WAIT_SECONDS
+                    )
+                    if isinstance(planned, _PegasusFetch)
+                    else planned
+                )
+                if isinstance(pegasus, Pending):
+                    _log.info(
+                        "twelvelabs describe: project=%s asset=%s still mapping",
+                        req.project_id,
+                        req.asset_id,
+                    )
+                    return VisualSearchResponse(
+                        available=True, backend="twelvelabs", reason=MAPPING_IN_PROGRESS_REASON
+                    )
                 # The guard above guarantees a live mapping, so the cache miss is
                 # always fetchable — `None` cannot occur here, but stay honest if it does.
                 if pegasus is None:
@@ -6385,6 +7123,8 @@ def create_app(
             return VisualSearchResponse(
                 available=True, backend="twelvelabs", reason=PEGASUS_UNAVAILABLE_REASON
             )
+        except TwelveLabsIndexInaccessibleError:
+            return VisualSearchResponse(available=True, backend="twelvelabs", reason="not_indexed")
         except TwelveLabsAuthError:
             return VisualSearchResponse(
                 available=True, backend="twelvelabs", reason="invalid_api_key"
@@ -6626,6 +7366,46 @@ def create_app(
                 burn_captions=req.burn_captions,
             )
 
+    def _source_sheet_response(
+        project: Project, media_base: Path, req: RenderFrameRequest, label: str
+    ) -> RenderFrameResponse:
+        """Several sources as shot on one labelled sheet (``get_frame { sources }``)."""
+        assert req.sources is not None
+        sheet = grab_source_sheet(
+            project,
+            media_base,
+            [SheetSource(source.asset_id, source.source_seconds) for source in req.sources],
+            max_dimension=req.max_dimension or DEFAULT_SHEET_MAX_DIMENSION,
+            image_format=req.image_format,
+        )
+        _log.info(
+            "ACT source sheet served: %d tiles size=%dx%d source=%s",
+            len(sheet.tiles),
+            sheet.width,
+            sheet.height,
+            label,
+        )
+        return RenderFrameResponse(
+            media_type=sheet.media_type,
+            base64=base64.b64encode(sheet.data).decode("ascii"),
+            width=sheet.width,
+            height=sheet.height,
+            # A sheet is many instants of many files; each tile carries its own time.
+            time_seconds=0.0,
+            duration_seconds=0.0,
+            tiles=[
+                RenderFrameTile(
+                    index=tile.index,
+                    asset_id=tile.asset_id,
+                    name=tile.name,
+                    source_seconds=tile.seconds,
+                    duration_seconds=tile.duration_seconds,
+                    error=tile.error,
+                )
+                for tile in sheet.tiles
+            ],
+        )
+
     @app.post("/render/frame", response_model=RenderFrameResponse)
     def render_frame_route(req: RenderFrameRequest) -> RenderFrameResponse:
         """Composite ONE frame of the timeline and return it inline as base64.
@@ -6640,14 +7420,28 @@ def create_app(
             # Same bargain as `/render/preview`: this compiles the timeline and decodes at
             # project resolution, so indexing pauses around it (plan VU8 §8.3).
             with index_governor.foreground("a frame grab"):
-                frame = grab_frame(
-                    project,
-                    media_base,
-                    req.time_seconds,
-                    max_dimension=req.max_dimension,
-                    image_format=req.image_format,
-                    burn_captions=req.burn_captions,
-                )
+                if req.sources is not None:
+                    return _source_sheet_response(project, media_base, req, label)
+                if req.asset_id is not None:
+                    view, _length = source_view_project(project, req.asset_id)
+                    frame = grab_frame(
+                        view,
+                        media_base,
+                        req.source_seconds or 0.0,
+                        max_dimension=req.max_dimension or DEFAULT_MAX_DIMENSION,
+                        image_format=req.image_format,
+                        burn_captions=False,
+                    )
+                else:
+                    assert req.time_seconds is not None  # the validator's exactly-one rule
+                    frame = grab_frame(
+                        project,
+                        media_base,
+                        req.time_seconds,
+                        max_dimension=req.max_dimension or DEFAULT_MAX_DIMENSION,
+                        image_format=req.image_format,
+                        burn_captions=req.burn_captions,
+                    )
         except FrameGrabError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
         _log.info(
@@ -6683,9 +7477,13 @@ def create_app(
         text = req.text if req.text is not None and req.text.strip() else None
 
         def box_at(size: float) -> tuple[float, float]:
+            # What the title visibly draws, not its raster: a typed title's canvas has a
+            # transparent margin that is no part of the word the subject must cover.
             assert text is not None
-            raster = rasterize_text_overlay(text, {**style, "fontSizePercent": size}, width, height)
-            return (raster.shape[1] / width, raster.shape[0] / height)
+            drawn_w, drawn_h = title_drawn_size(
+                text, {**style, "fontSizePercent": size}, width, height
+            )
+            return (drawn_w / width, drawn_h / height)
 
         if text is not None:
             fitted = _fit_title_size(text, style, width, height)
@@ -6969,7 +7767,7 @@ def create_app(
     @app.post("/inspect-media", response_model=MediaInfo)
     def inspect_media_route(req: InspectMediaRequest) -> MediaInfo:
         """Probe a media file (plan 2.1)."""
-        input_path = sandbox(req.input_path)
+        input_path = sandbox_media(req.input_path)
         try:
             return inspect_media(input_path)
         except FileNotFoundError as exc:
@@ -6986,9 +7784,9 @@ def create_app(
         "monitor-tier": threading.BoundedSemaphore(1),
     }
 
-    def matte_path(candidate: str) -> Path:
+    def matte_path(candidate: str, *, media: bool = False) -> Path:
         try:
-            return sandbox(candidate)
+            return sandbox_media(candidate) if media else sandbox(candidate)
         except HTTPException as exc:
             if exc.status_code == status.HTTP_400_BAD_REQUEST:
                 raise HTTPException(
@@ -7013,7 +7811,7 @@ def create_app(
     @app.post("/mattes/frame-hashes", response_model=MatteFrameHashesResponse)
     def matte_frame_hashes_route(req: MatteFrameHashesRequest) -> MatteFrameHashesResponse:
         """Decoded-frame sha256 by exact pts, for the host's media re-check (BR4.13)."""
-        input_path = matte_path(req.input_path)
+        input_path = matte_path(req.input_path, media=True)
         if not input_path.is_file():
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Media file not found.")
         lock = matte_route_locks["frame-hashes"]
@@ -7137,7 +7935,7 @@ def create_app(
         the ``/mattes/*`` routes: sandboxed path, one request at a time (503 busy), one total
         deadline (504), hardened decodes, and no path echoed back.
         """
-        media = matte_path(req.input_path)
+        media = matte_path(req.input_path, media=True)
         if not media.is_file():
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Media file not found.")
         if not crop_colour_lock.acquire(blocking=False):
@@ -7302,7 +8100,7 @@ def create_app(
         """The derivation itself, run on a threadpool thread under the gate above."""
         # Loopback-only route; the path is sandbox-checked before any disk access.
         derive_timeout = float(settings.asset_media_timeout_seconds)
-        input_path = sandbox(req.input_path)
+        input_path = sandbox_media(req.input_path)
         try:
             info = inspect_media(input_path, timeout=derive_timeout)
         except FileNotFoundError as exc:
@@ -7491,7 +8289,7 @@ def create_app(
                     "No asset with the required media kind to analyse.",
                 )
         # Resolve the declared (project-relative) path inside the sandbox.
-        media_path = sandbox(str(media_base / asset.path))
+        media_path = sandbox_media(str(media_base / asset.path))
         return asset.id, media_path
 
     #: Bound on how many candidates §S5's wrong-kind reason will actually probe —
@@ -7528,7 +8326,7 @@ def create_app(
             if asset is None:
                 return None
             try:
-                path = sandbox(str(media_base / asset.path))
+                path = sandbox_media(str(media_base / asset.path))
                 return inspect_media(path, timeout=timeout)
             except (FileNotFoundError, FFmpegError, OSError, PathTraversalError):
                 return None
@@ -8523,6 +9321,16 @@ def _sha256_file(path: Path, *, chunk_bytes: int = 1 << 20) -> str:
         while chunk := handle.read(chunk_bytes):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _tier0_decode_timeout(duration_seconds: float, media_timeout: float) -> float:
+    """The ffmpeg bound for one of tier 0's whole-file passes over ``duration_seconds``.
+
+    Scaled by :data:`_TIER0_SECONDS_PER_MEDIA_SECOND` because a decode costs time in
+    proportion to the footage, and floored by the media timeout so a short clip (or a
+    still, whose duration is a nominal 0.04 s) keeps the usual bound.
+    """
+    return max(media_timeout, duration_seconds * _TIER0_SECONDS_PER_MEDIA_SECOND)
 
 
 def _replace_file_text(path: Path, text: str) -> None:

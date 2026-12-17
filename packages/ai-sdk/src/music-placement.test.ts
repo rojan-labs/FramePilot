@@ -163,7 +163,7 @@ describe('buildAddMusicOps', () => {
     expect(ops[3]).toMatchObject({
       clipId: 'music_1_clip',
       gainDb: 0,
-      duckUnderTrackId: 'dialogue_1',
+      duckUnderTrackIds: ['dialogue_1'],
       duckAmountDb: -12,
     });
   });

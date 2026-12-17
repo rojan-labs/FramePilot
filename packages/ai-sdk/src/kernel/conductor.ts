@@ -47,29 +47,23 @@ import {
   SELF_CHECK_NOTICE_REASON,
   createTurnEmitter,
 } from '../events.js';
-import { acceptanceCriteria, checkableAcceptance, hasCheckableAcceptance } from '../acceptance.js';
+import {
+  acceptanceCriteria,
+  checkableAcceptance,
+  hasCheckableAcceptance,
+  statedDuration,
+} from '../acceptance.js';
 import { survivesAppliedEdit } from '../tool-refusal.js';
-import { explicitDurationTargetSeconds } from '../critic.js';
+import { tallied } from '../editor-reason.js';
 import type { Command } from './commands.js';
 import { deriveObjectiveText } from './continuation.js';
 import type { Distillation } from './briefing.js';
 import { type ToolRole, executedAnEdit, settledStageFor } from './stage-policy.js';
 import {
-  MAX_NO_PROGRESS_TURNS,
-  SEMANTIC_LOOP_TURNS,
-  type TurnIntent,
-  isSemanticLoop,
-  madeMeaningfulProgress,
-  normalizeIntent,
-  recoveryAction,
-} from './loop-detector.js';
-import {
   RUN_STAGES,
   type RunStage,
   type RunWorkingState,
   advanceStage,
-  canAdvance,
-  clearVerifications,
   addDiagnostic,
   commitExecutionPlan,
   carryForwardWorkingState,
@@ -94,6 +88,20 @@ import {
 import { referenceDecisions, referenceDirectives } from '../references/directives.js';
 import type { HostPatchRefusal } from './commit-ledger.js';
 import { assessEditCompletion } from '../completion-gate.js';
+import {
+  type ModelPlanItem,
+  type ModelPlanRecord,
+  describeOpenItems,
+  modelPlanDigest,
+  modelPlanObjectiveKey,
+  modelPlanSteps,
+  nextOpenItem,
+  openPlanItems,
+  parseModelPlan,
+  planItemLabel,
+} from './model-plan.js';
+import type { AgentOptions } from '../agent.js';
+import type { ContextInput } from '../context-builder.js';
 
 // Hard resource rails — blast-radius and cost bounds, NOT behavioral tuning. They exist
 // so a runaway or malfunctioning run hits a ceiling; they are deliberately generous
@@ -102,13 +110,11 @@ import { assessEditCompletion } from '../completion-gate.js';
 // by burning down a step budget. A movie/documentary-length plan can legitimately run
 // 20+ turns, so these are sized well above any real plan and left alone.
 //
-// Generous only works when a behavioral rail actually fires first. It did not: a run that
-// researched novel-looking information every turn tripped neither the stall guard nor the
-// diminishing-returns guard, so this 300 was the ONLY thing bounding it and the run burned
-// through turns applying nothing. {@link RESEARCH_BUDGET_TURNS} is now that behavioral
-// rail, which is what lets this stay a true last-resort ceiling. NOTE the legacy
-// `streamAgent` loop in `orchestrator.ts` keeps its own, much smaller default (30); the
-// two are independent by design — that path has no research budget to protect it.
+// A run that keeps researching novel material without editing is bounded by the cost and
+// time budgets, which the editor sets (Settings → AI → Run budget) — not by a turn count
+// that decides for the model when it has looked enough (ADR 0199). NOTE the browser's
+// non-streaming `agent()` loop in `orchestrator.ts` keeps its own, much smaller default
+// (30); the two are independent by design.
 const DEFAULT_MAX_AGENT_STEPS = 300;
 /**
  * The blast-radius bound on ONE agent turn, and the single owner of that number.
@@ -192,37 +198,6 @@ export const PLAN_STEP_HEADROOM = 4;
  * it only says how many turns of provable non-progress prove the run is stuck.
  */
 export const STALL_CONFIRM_TURNS = 4;
-
-/**
- * The research budget (R1): consecutive information-gathering turns a run may spend
- * before the next turn is FORCED to act.
- *
- * The stall guard proves a run is stuck and the diminishing-returns guard proves it has
- * converged. Neither catches the failure this exists for: a run whose every turn is
- * genuinely novel, genuinely expensive, and genuinely useless — reading a new transcript
- * window, re-mapping the footage, re-proposing edits from slightly grown inputs — while
- * the project never changes. Each such turn "learns something new" (stall streak resets)
- * and emits pages of reasoning (diminishing-returns streak resets), so nothing stops it
- * short of the step cap. A real run reported six such turns before giving up having
- * applied nothing.
- *
- * The fix is a budget, not another detector: past this many consecutive no-edit-attempt
- * turns, the run has enough to act on by construction, so it acts. Sized generously —
- * orienting, reading a transcript, mapping footage, analysing silence and loading two or
- * three skills all fit inside it — because the cost of cutting a legitimately thorough
- * run short is worse than one extra turn of reconnaissance. Attempting an edit resets it,
- * so a long multi-step edit renews its budget between every applied step and is never
- * squeezed by this.
- */
-export const RESEARCH_BUDGET_TURNS = 8;
-
-/**
- * Has the run spent its research budget — i.e. must the next turn act? Pure; folded from
- * the streak the reducer already maintains.
- */
-export function researchBudgetSpent(researchStreak: number, budget: number): boolean {
-  return researchStreak >= budget;
-}
 
 /**
  * Diminishing-returns stop (E4, plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — the
@@ -397,29 +372,13 @@ export interface ConductorState {
   /** Turns that produced applied edits (the completion report's step count). */
   readonly appliedTurns: number;
   /**
-   * Tool-call signatures already seen to make no progress (exact-repeat spin guard).
-   *
-   * A signature is banked ONLY for a turn that genuinely learned nothing — see
-   * {@link bankableSignature}. A turn whose reads came back with fresh data is not
-   * evidence of a spin, however little the model then did with it, and banking those was
-   * half of what stopped run `fc10301a` four batches into a montage.
-   */
-  readonly noProgress: readonly string[];
-  /**
    * How many turns in a row made no progress (reset to 0 by any turn that applied or
    * attempted an edit, or learned something new — see {@link turnMadeProgress}). The run
    * converges and stops once this reaches {@link STALL_CONFIRM_TURNS}. It is the stop for
-   * a run that is provably STUCK; a run that is merely researching forever is caught by
-   * {@link RESEARCH_BUDGET_TURNS} instead, which forces action rather than stopping.
+   * a run that is provably STUCK; a run that keeps finding something new is bounded by the
+   * editor's cost and time budgets instead, never by a count of how long it looked.
    */
   readonly stallStreak: number;
-  /**
-   * Consecutive turns that gathered information without ATTEMPTING an edit (R1). Reset by
-   * any turn that proposed operations — applied or rejected — because both prove the run
-   * has left reconnaissance. Once it reaches {@link RESEARCH_BUDGET_TURNS} the run has
-   * researched enough and the next turn is forced to act; see {@link researchBudgetSpent}.
-   */
-  readonly researchStreak: number;
   /**
    * The model ended the run itself (a turn with no tool calls), rather than a guard or a
    * resource rail cutting it short. Distinguishes a legitimate "nothing to do here" from
@@ -434,13 +393,6 @@ export interface ConductorState {
    * never tried, and only the latter should be told it never made a change (R2).
    */
   readonly attemptedAnyEdit?: boolean;
-  /**
-   * The next turn must act: the previous turn either consisted entirely of memo hits, or
-   * spent the run's {@link RESEARCH_BUDGET_TURNS} research budget. Read and analysis tool
-   * descriptors are withheld for that one turn, so continuing to research is structurally
-   * impossible rather than merely discouraged.
-   */
-  readonly actionRecoveryPending?: boolean;
   /**
    * The last K per-turn output-token deltas from turns that applied nothing (E4.1),
    * bounded to `config.diminishingReturnsTurns`. An applied edit — or a turn whose
@@ -471,6 +423,14 @@ export interface ConductorState {
    * `add_clip` whose cause the run had genuinely fixed.
    */
   readonly seenFailureKeys: readonly string[];
+  /**
+   * Whether a call failed on the most recent turn that made tool calls — an engine that
+   * did not answer, arguments no tool accepts, a refused edit. A run that changed nothing
+   * is an ANSWER only when the model's last attempts worked: a reply that follows a failed
+   * call is the model reporting what it could not do (`onVerifyResult`), while a mistake
+   * the model then recovered from is behind it.
+   */
+  readonly lastToolTurnFailed: boolean;
   /** Count + reasons of proposed ops the validator rejected (empty-run notice). */
   readonly rejectedOpCount: number;
   readonly rejectionReasons: readonly string[];
@@ -510,12 +470,6 @@ export interface ConductorState {
   /** Integrity failure is terminal and distinct from creator cancellation. */
   readonly integrityFailed: boolean;
   /**
-   * Verification fix turns spent (plan/system-mission P4.3). A failed self-check on a
-   * run that landed work buys one findings-scoped model turn, then verifies again; at
-   * most {@link MAX_VERIFY_FIX_TURNS}, after which the run settles with the list.
-   */
-  readonly verifyFixTurns: number;
-  /**
    * What the run has spent so far, folded from each turn's {@link AgentTurnResult.runUsd}
    * / {@link AgentTurnResult.runElapsedMs} so the pure reducer can hold the run to its
    * budget without a clock or a price table of its own. Always present; 0 until a turn
@@ -533,6 +487,39 @@ export interface ConductorState {
   /** How many ledger steps were seeded up front (0 when planFirst is off / resumed). */
   readonly ledgerLength: number;
   /**
+   * The plan the MODEL wrote with `update_plan`, as its latest call left it
+   * (`kernel/model-plan.ts`). Present ⇒ the model owns the plan: its list is the checklist
+   * the editor sees, a reply with no tool call continues the run while an item is open,
+   * and the positional drafted ledger ({@link planSteps}) keeps only its internal
+   * bookkeeping — it never again draws over the model's list.
+   *
+   * Absent until the model first writes one, which leaves every run that never calls
+   * `update_plan` — and every `planFirst` run — exactly as it was.
+   */
+  readonly modelPlan?: readonly ModelPlanItem[];
+  /**
+   * What the run had done the last time a no-tool reply was CONTINUED over an open plan:
+   * how much had landed, and what the plan said ({@link planProgressMark}).
+   *
+   * This is the bound on that continuation, and it is a bound by progress rather than a
+   * one-shot latch. A reply that ends with open items continues the run; the next one does
+   * too if anything landed or the plan moved in between; a second reply with the SAME mark
+   * proves the continuation bought nothing, and the run settles and reports what is open.
+   */
+  readonly modelPlanDoneMark?: string;
+  /**
+   * Set once a reply with no tool call has been continued over an unfinished DRAFTED ledger
+   * (`planFirst`). Once per run: the second such reply settles the run — the model has heard
+   * which step is next and chosen to stop, and that choice is its to make.
+   */
+  readonly ledgerContinued?: boolean;
+  /**
+   * {@link modelPlanObjectiveKey} of the request this run works toward, stamped on every plan
+   * event the model's list produces so the next run continuing that request can find it
+   * (AL5). Set at the start of an agent run; absent only on the idle state.
+   */
+  readonly modelPlanObjectiveKey?: string;
+  /**
    * The run's durable task memory (ADR 0075). Distinct from every other field here:
    * those describe the HARNESS's view of the run (how many turns, how stalled, which
    * ledger step), while this is the TASK's — what the run learned, decided, and did.
@@ -540,19 +527,6 @@ export interface ConductorState {
    * survive every turn, every compaction, and every restart.
    */
   readonly working: RunWorkingState;
-  /**
-   * The normalized purpose of each recent turn (ADR 0075 §3.5), bounded to the detector's
-   * window. Tracks what turns were FOR, which is the only thing that reveals a run saying
-   * the same thing in four different sentences.
-   */
-  readonly recentIntents: readonly TurnIntent[];
-  /**
-   * Consecutive turns that produced no meaningful progress (ADR 0075 §3.5). Distinct from
-   * {@link stallStreak}, which counts turns that made no progress in the looser sense that
-   * includes "learned something new" — a run can keep learning genuinely novel things
-   * forever without ever moving the task, which is exactly what happened.
-   */
-  readonly noProgressStreak: number;
   /** Monotonic per-run event sequence, threaded so ids never collide across folds. */
   readonly seq: number;
 }
@@ -577,23 +551,19 @@ export function initialConductorState(turnRef: TurnRef): ConductorState {
     cumulativeOps: [],
     derivedOpTotal: 0,
     appliedTurns: 0,
-    noProgress: [],
     stallStreak: 0,
-    researchStreak: 0,
     recentOutputDeltas: [],
     seenCallKeys: [],
     seenFailureKeys: [],
+    lastToolTurnFailed: false,
     rejectedOpCount: 0,
     rejectionReasons: [],
     lastRejectionReason: '',
     runUsd: 0,
     runElapsedMs: 0,
     working: initialWorkingState({ runId: turnRef.turnId, request: '' }),
-    recentIntents: [],
-    noProgressStreak: 0,
     cancelled: false,
     integrityFailed: false,
-    verifyFixTurns: 0,
     log: [],
     planSteps: [],
     ledgerLength: 0,
@@ -633,12 +603,10 @@ export interface RunTurnEffect {
   readonly planSteps: readonly PlanStep[];
   /** How many ledger steps were seeded up front (turns map onto them positionally). */
   readonly ledgerLength: number;
-  /** Withhold read/analysis tools for one recovery turn after proven non-progress. */
-  readonly actionRecovery?: boolean;
   /**
-   * The task stage this turn runs in (ADR 0075 §3.6), so the handler can advertise a
-   * stage-appropriate tool surface. Optional: a handler that ignores it behaves exactly
-   * as before, which keeps the effect additive for the legacy loop and the fixtures.
+   * The task stage this turn runs in (ADR 0075). Bookkeeping only: it labels the run's
+   * memory and lets the handler tell a truncated reply at the end of a run from one in the
+   * middle. It never narrows the tools a turn may call or how hard it thinks (ADR 0199).
    */
   readonly stage?: RunStage;
   /**
@@ -656,9 +624,14 @@ export interface RunTurnEffect {
    * existing caller and fixture already asserts on.
    */
   readonly seenFailureKeys?: readonly string[];
+  /**
+   * The model's plan ({@link ConductorState.modelPlan}), for the briefing to show and so
+   * the handler knows not to draw the drafted ledger over it. Omitted until one exists.
+   */
+  readonly modelPlan?: readonly ModelPlanItem[];
 }
 
-/** Run the Critic self-check (+ one bounded repair pass) over the working copy. */
+/** Run the deterministic self-check over the working copy and report what it finds. */
 export interface RunVerifyEffect {
   readonly kind: 'run_verify';
 }
@@ -685,8 +658,16 @@ export interface FinalizeEffect {
    * (see `runTurn` in the orchestrator), and those are a log of what the run DID, not a
    * statement of what it set out to do. Listing the last one as "running" would report a
    * finished turn as unfinished work.
+   *
+   * Also EMPTY when the model owns the plan: {@link modelPlan} is then the account.
    */
   readonly planSteps: readonly PlanStep[];
+  /**
+   * The model's plan as the run ended ({@link ConductorState.modelPlan}), so the completion
+   * report can list every item that is not done in the model's own words. Absent when the
+   * model never wrote one.
+   */
+  readonly modelPlan?: readonly ModelPlanItem[];
 }
 
 /** The inert effect descriptions the Conductor emits for the runtime to interpret. */
@@ -808,30 +789,18 @@ export interface AgentTurnResult {
   readonly deadlineExpired?: boolean;
   /** The model made no tool calls — it considers the goal met. */
   readonly done: boolean;
+  /**
+   * The turn ended the run WITHOUT a reply from the model: the provider cut every attempt
+   * off, returned nothing, or the run's ledger could not be trusted to call it at all. Set
+   * only with {@link done}. Such a turn is not "the model finished" — it ends the run
+   * straight away, and a run that changed nothing this way settles as failed rather than as
+   * an answer (ADR 0199).
+   */
+  readonly unanswered?: boolean;
   /** A host tool was cancelled mid-turn (⇒ a `failed` 'Stopped by user' plan + cancel). */
   readonly anyToolCancelled: boolean;
   /** A host tool genuinely failed (drives a real-work turn's plan-step status). */
   readonly anyToolFailed: boolean;
-  /**
-   * Calls this turn made that the HARNESS refused (02's commit-only latch, the recovery
-   * turn's withheld surface) rather than the model wasting.
-   *
-   * A withheld call returns a `warning` outcome with no payload, so it banks no fact and no
-   * novelty — which means a turn made entirely of refusals scores `learnedSomethingNew:
-   * false`, increments `noProgressStreak`, and reaches `MAX_NO_PROGRESS_TURNS` in two
-   * turns. Without this the gate that exists to save a stalling run would be the thing that
-   * kills it. The run is not failing to progress; it is being told to do something else.
-   */
-  readonly withheldCallCount?: number;
-  /**
-   * Operations this turn proposed that change the CUT rather than only the media bin.
-   *
-   * The research budget's refund reads this rather than {@link turnOpCount}: adding an
-   * asset produces ops, so a run could restock its bin every few turns and refund the
-   * budget built to force it to edit. Absent ⇒ fall back to `turnOpCount`, which is the
-   * behaviour every existing caller and fixture had.
-   */
-  readonly turnPlacementCount?: number;
   /**
    * How many of {@link turnOpCount} are DERIVED fan-out — operations a tool built from
    * the project rather than from the model's arguments (`ToolSpec.derivedFanOut`). The
@@ -842,8 +811,16 @@ export interface AgentTurnResult {
   readonly turnOpCount: number;
   /** Ops proposed by the turn's calls but refused by the per-call validator. */
   readonly rejectedOpCount: number;
-  /** The per-call validator rejection notes (drive the empty-run notice). */
+  /** The per-call validator rejection notes, as the MODEL reads them (the run ledger). */
   readonly rejectionNotes: readonly string[];
+  /**
+   * The same rejections as the EDITOR reads them — what was attempted and why it did not
+   * happen, with no tool name, id or remedy (`editor-reason.ts`). One per note. These, not
+   * the notes, are what the Skipped card and the run's notices quote. Absent on a producer
+   * that states none; the notes are then quoted, and the editor voice still puts them in
+   * editing words on the way out.
+   */
+  readonly rejectionLabels?: readonly string[];
   /** The validator accepted and applied this turn. */
   readonly applied: boolean;
   /**
@@ -931,6 +908,8 @@ export interface AgentTurnResult {
    * rejection; this is what the editor is shown, so it must never carry a tool payload.
    */
   readonly rejection?: string;
+  /** {@link rejection} as the editor reads it. See {@link rejectionLabels}. */
+  readonly rejectionLabel?: string;
   /**
    * The refusal's STABLE identity, free of the values that vary between attempts —
    * `beat-grid:off-grid`, `validator:overlap_error`, `over-cap`. Absent for a refusal
@@ -962,23 +941,27 @@ export interface AgentTurnResult {
    */
   readonly rationale?: string;
   /**
-   * Acceptance conditions the request STATED that the timeline does not yet meet, in the
-   * words the Critic uses. Attached only to a turn where the model declared itself done,
-   * because that is the only moment the answer changes what happens next.
+   * Set on a done turn when the review of the run's own edits, awaited (bounded) at that
+   * moment, came back with findings that are now queued on the steering channel. The reducer
+   * gives the model ONE more turn to act on them instead of verifying; the runtime makes that
+   * wait at most once per run, so a second declaration settles as usual.
    *
-   * The reducer cannot compute this — it is pure and holds no project — so the runtime
-   * measures and the reducer decides, the same division `hostRefusals` and `callFacts`
-   * already use.
+   * WHY a flag and not a reducer rule: the reducer holds no review state and cannot wait on
+   * anything. The runtime waits and measures; the reducer decides.
+   *
+   * This is the one continuation a finished reply can still earn besides the model's own
+   * open plan items (ADR 0199), and it is earned by EVIDENCE the model has not seen — a
+   * rendered look at its last edit — never by a rule's opinion of the timeline.
    */
-  readonly acceptanceShortfall?: readonly string[];
+  readonly lateReviewSteering?: boolean;
   /**
    * What the pixels said about the cuts THIS apply is answerable for
    * (`kernel/picture-verification.ts`, VU7).
    *
    * The reducer holds no project and no shot ledger, so it cannot compute a picture diff
    * itself — the effect layer has both at the moment of the apply and hands the finished
-   * report over here, exactly as it already does for `arrangement`, `callFacts` and
-   * `acceptanceShortfall`. The runtime measures; the reducer folds.
+   * report over here, exactly as it already does for `arrangement` and `callFacts`. The
+   * runtime measures; the reducer folds.
    *
    * Absent when the run has no ledger, when the apply touched no picture cut it is
    * responsible for, or when the host wired no evidence route at all. It is a FACT
@@ -987,6 +970,15 @@ export interface AgentTurnResult {
    * downstream of the fold reads it back.
    */
   readonly pictureVerification?: PictureVerificationReport;
+  /**
+   * The plan the model wrote with `update_plan` during this turn — the last call's list,
+   * since each call replaces the whole plan. Absent when the turn did not touch it.
+   *
+   * Folded before every other decision in {@link onTurnResult}: the call succeeded whatever
+   * else the turn did, so a turn that is then cancelled or rejected still leaves the
+   * model's plan standing.
+   */
+  readonly modelPlan?: readonly ModelPlanItem[];
   /** The ledger snapshot with this turn's step flipped to `running` (design §2). */
   readonly planSteps: readonly PlanStep[];
   /** Which ledger index this turn occupies (the reducer sets its terminal status). */
@@ -999,6 +991,12 @@ export interface AgentTurnResult {
 }
 
 /** The distilled outcome of a {@link RunVerifyEffect} (self-check + one repair pass). */
+/** One self-check finding, as the verify effect reports it. */
+export interface VerifyCheck {
+  readonly label: string;
+  readonly detail: string;
+}
+
 export interface VerifyResult {
   readonly kind: 'verify';
   readonly ok: boolean;
@@ -1019,23 +1017,15 @@ export interface VerifyResult {
    * event stream: a failure is a warning event, an advisory is a notification.
    */
   readonly warnedChecks: readonly { readonly label: string; readonly detail: string }[];
-  /** Ops the bounded repair pass applied (folded into the run's combined diff). */
-  readonly repairOps: readonly AnyOperation[];
-  /**
-   * What the bounded repair pass did, when the self-check gave it something to fix.
-   *
-   * `undefined` means it was never invoked (nothing failed, or nothing that failed is
-   * repairable). Any other value means a model call was made and this is what came of it —
-   * which is the distinction the run could not previously express. A repair that ran and
-   * produced nothing looked exactly like a repair that never ran, so the one diagnostic
-   * question worth asking about a failed run ("why didn't it fix the duration?") had no
-   * answer in the transcript, and a large-model call went unaccounted for.
-   */
-  readonly repairOutcome?: RepairOutcome;
   readonly endSeq: number;
 }
 
-/** Why the bounded repair pass produced no operations, or that it produced some. */
+/**
+ * Why the browser `agent()` loop's bounded repair pass produced no operations, or that it
+ * produced some. The streaming agent run has no repair pass (ADR 0199): a second model
+ * editing behind the first one's back is exactly the kind of harness decision the run's
+ * own model should be making.
+ */
 export type RepairOutcome =
   | { readonly kind: 'applied'; readonly opCount: number; readonly note: string }
   | { readonly kind: 'no_calls' }
@@ -1068,13 +1058,24 @@ export type Emitter = ReturnType<typeof createTurnEmitter>;
 /** The honest empty-run explanation when a run attempted edits but landed none. */
 function emptyRunMessage(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
   const plural = rejectedOpCount === 1 ? '' : 's';
-  return `No edits were applied — ${rejectedOpCount} proposed change${plural} couldn't be applied to the timeline (${rejectionReasons.join('; ')}). Try rephrasing the request.`;
+  return `No edits were applied — ${rejectedOpCount} proposed change${plural} couldn't be applied to the timeline${skippedReasons(rejectionReasons)}. Try rephrasing the request.`;
+}
+
+/**
+ * The reasons behind a rejection count, as a parenthesis: each one once, with how often.
+ *
+ * A run refused the same thing six times says so once (`×6`), not six times over — the
+ * count is the information, the repetition was noise.
+ */
+function skippedReasons(rejectionReasons: readonly string[]): string {
+  const reasons = tallied(rejectionReasons);
+  return reasons.length === 0 ? '' : ` (${reasons.join('; ')})`;
 }
 
 /** The honest partial-run explanation: some edits landed, others were refused. */
 function partialRunMessage(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
   const plural = rejectedOpCount === 1 ? '' : 's';
-  const why = rejectionReasons.length > 0 ? ` (${rejectionReasons.join('; ')})` : '';
+  const why = skippedReasons(rejectionReasons);
   return (
     `Some of this edit did not land — ${rejectedOpCount} proposed change${plural} ` +
     `couldn't be applied to the timeline${why}. What did apply is on the timeline and can ` +
@@ -1095,10 +1096,11 @@ function stalledRunMessage(rejectionReasons: readonly string[]): string {
   if (rejectionReasons.length === 0) {
     return 'The run stopped making progress — no further edits could be found for this request.';
   }
-  const plural = rejectionReasons.length === 1 ? '' : 's';
+  const reasons = tallied(rejectionReasons);
+  const plural = reasons.length === 1 ? '' : 's';
   return (
-    `The run stopped making progress — its edits kept being refused (${rejectionReasons.length} ` +
-    `reason${plural}): ${rejectionReasons.join('; ')}.`
+    `The run stopped making progress — its edits kept being refused (${reasons.length} ` +
+    `reason${plural}): ${reasons.join('; ')}.`
   );
 }
 
@@ -1128,9 +1130,86 @@ function failedRunMessage(): string {
   );
 }
 
+/**
+ * The kinds of action one applied patch made, each with its count, in first-seen order.
+ *
+ * The run's ledger used to take one row per applied OPERATION, and the whole ledger rides in
+ * every `run_state` event the run streams and persists. Desktop run `001be135` regenerated
+ * its captions a few times — about a thousand operations each — so its ledger reached 5,730
+ * rows, every `run_state` event carried ~3 MB of it, and the run died at the 64 MiB
+ * durable-log limit. A row per kind per patch keeps everything the briefing's ALREADY
+ * APPLIED section and a host refusal need (`recordHostRefusal` corrects rows by patch id).
+ */
+function actionTally(
+  actions: readonly DescribedAction[],
+): readonly { readonly action: string; readonly count: number }[] {
+  const counts = new Map<string, number>();
+  for (const { action } of actions) counts.set(action, (counts.get(action) ?? 0) + 1);
+  return [...counts].map(([action, count]) => ({ action, count }));
+}
+
+/** Past this many actions in one patch, the action cards are grouped by kind. */
+const ACTION_CARDS_SHOWN = 24;
+
+/**
+ * The `timeline_action` cards for one applied patch: one per action, or — for a patch too
+ * big to list — one per kind, with its count and the first and last of its details. A
+ * caption regeneration used to put a thousand rows in the sidebar.
+ */
+function actionCards(actions: readonly DescribedAction[]): readonly DescribedAction[] {
+  if (actions.length <= ACTION_CARDS_SHOWN) return actions;
+  return actionTally(actions).map(({ action, count }) => {
+    const ofKind = actions.filter((a) => a.action === action);
+    const first = ofKind[0]!;
+    const last = ofKind.at(-1)!;
+    return {
+      action: count > 1 ? `${action} ×${String(count)}` : action,
+      detail: count > 1 ? `${first.detail} … ${last.detail}` : first.detail,
+      ...(first.refs ? { refs: first.refs } : {}),
+    };
+  });
+}
+
 /** Replace one ledger step immutably. */
 function withStep(steps: readonly PlanStep[], index: number, next: PlanStep): readonly PlanStep[] {
   return steps.map((s, i) => (i === index ? next : s));
+}
+
+/**
+ * What the run has DONE, as of now, in the two terms the model's plan can move in: work
+ * that landed on the timeline, and what the plan says. See
+ * {@link ConductorState.modelPlanDoneMark}.
+ *
+ * Applied turns as well as the operation count, because the count alone can go DOWN (a host
+ * refusal winds `cumulativeOps` back) and a smaller number is not "nothing happened".
+ */
+export function planProgressMark(state: ConductorState): string {
+  return [
+    `turns:${String(state.appliedTurns)}`,
+    `ops:${String(state.cumulativeOps.length)}`,
+    modelPlanDigest(state.modelPlan ?? []),
+  ].join('\n');
+}
+
+/**
+ * Fold the plan a turn wrote into the run: the plan itself, and a step budget wide enough to
+ * work through it.
+ *
+ * The widening is the drafted plan's (W3.4), for the same reason: turns map onto work, and
+ * a host that set a small `maxSteps` would otherwise end a compliant run with items it never
+ * reached. It never shrinks an explicit cap, and it is bounded by the schema's own item cap
+ * (`MODEL_PLAN_MAX_ITEMS`), so no plan can widen it without limit; the cost and time budgets
+ * bound the run regardless.
+ */
+function withModelPlan(state: ConductorState, plan: readonly ModelPlanItem[]): ConductorState {
+  return {
+    ...state,
+    modelPlan: plan,
+    config: {
+      ...state.config,
+      maxSteps: Math.max(state.config.maxSteps, plan.length + PLAN_STEP_HEADROOM),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1138,26 +1217,14 @@ function withStep(steps: readonly PlanStep[], index: number, next: PlanStep): re
 // ---------------------------------------------------------------------------
 
 /** Emit the next `run_turn` effect carrying the current ledger snapshot. */
-/**
- * How many findings-scoped fix turns a failed self-check may buy (P4.3).
- *
- * One, not two: the verify effect already runs the runtime's bounded repair pass (a
- * narrow model proposer) before it reports, so by the time a finding reaches this
- * reducer it has survived one correction attempt. This turn is the second — the model
- * with its full tool surface and the findings in front of it. A finding that survives
- * both is one the run does not understand, and the editor should see the list rather
- * than pay for a third guess.
- */
-export const MAX_VERIFY_FIX_TURNS = 1;
-
 function runTurnEffect(state: ConductorState, stepIndex: number): RunTurnEffect {
   return {
     kind: 'run_turn',
     stepIndex,
     planSteps: state.planSteps,
     ledgerLength: state.ledgerLength,
-    ...(state.actionRecoveryPending ? { actionRecovery: true } : {}),
     ...(state.seenFailureKeys.length > 0 ? { seenFailureKeys: state.seenFailureKeys } : {}),
+    ...(state.modelPlan ? { modelPlan: state.modelPlan } : {}),
     stage: state.working.stage,
     working: state.working,
   };
@@ -1181,6 +1248,40 @@ function toVerify(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
 }
 
 /**
+ * The request a run works toward, as the conductor resolves it: the reader's objective when
+ * `streamAuto` ran, else the message (a bare nudge resolving to the request under it). One
+ * function, so the run's objective and the key its plan is filed under never disagree.
+ */
+export function runObjectiveText(
+  agentOptions: AgentOptions | undefined,
+  input: Pick<ContextInput, 'userPrompt' | 'history'>,
+): string {
+  return (
+    agentOptions?.requestReading?.objectiveText ??
+    deriveObjectiveText(input.userPrompt, input.history)
+  );
+}
+
+/** The model's plan as a keyed record for a plan event, or `undefined` when it has none. */
+export function modelPlanRecordOf(state: ConductorState): ModelPlanRecord | undefined {
+  if (!state.modelPlan || state.modelPlanObjectiveKey === undefined) return undefined;
+  return { objectiveKey: state.modelPlanObjectiveKey, items: [...state.modelPlan] };
+}
+
+/**
+ * The plan a run starts with (AL5): a resumed run's own list from its checkpoint, else the
+ * list the last run on the request this message continues ended with. A new request gets
+ * none — `RequestReading.continuedPlan` is only ever set for a continuation.
+ */
+function inheritedModelPlan(
+  agentOptions: AgentOptions,
+  resuming: boolean,
+): readonly ModelPlanItem[] | undefined {
+  if (resuming) return parseModelPlan(agentOptions.resume?.modelPlan);
+  return parseModelPlan(agentOptions.requestReading?.continuedPlan);
+}
+
+/**
  * Finalize the run: emit the resume checkpoint (cancelled runs with applied work),
  * the empty-run notice (a non-cancelled run that landed nothing after trying), then
  * hand off to the {@link FinalizeEffect} which emits the diff + report + terminal
@@ -1193,7 +1294,23 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
   // a step apparently in progress under a finished run. Settle every unreached step as
   // failed with the reason on its mark, in the same terminal event the reducer already
   // owns for the ledger.
-  if (
+  //
+  // The model's plan settles the same way, and it is the ONLY checklist once it exists.
+  if (state.modelPlan) {
+    if (openPlanItems(state.modelPlan).length > 0) {
+      events.push(
+        em.plan(
+          modelPlanSteps(
+            state.modelPlan,
+            state.cancelled ? 'Stopped before this was done' : 'Not done — the run ended first',
+          ),
+          // The steps settle open items as failed; the record keeps them open, because it is
+          // what a follow-up continuing this request picks up (AL5).
+          modelPlanRecordOf(state),
+        ),
+      );
+    }
+  } else if (
     state.ledgerLength > 0 &&
     state.planSteps.some((step) => step.status === 'pending' || step.status === 'running')
   ) {
@@ -1202,7 +1319,7 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
       em.plan(
         state.planSteps.map((step) =>
           step.status === 'pending' || step.status === 'running'
-            ? { ...step, status: 'failed' as const, detail: reason }
+            ? { ...step, status: 'stopped' as const, detail: reason }
             : step,
         ),
       ),
@@ -1219,6 +1336,8 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
         // restores the project; this restores the run — so a resumed run picks up at
         // the stage it reached instead of re-orienting from scratch.
         working: state.working,
+        // And its own to-do list (AL5): a resumed run without it re-planned from the brief.
+        ...(state.modelPlan ? { modelPlan: [...state.modelPlan] } : {}),
       }),
     );
   }
@@ -1259,7 +1378,25 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
   // event uses) and made no promise to report against. Gated on ops too, because a run that
   // changed NOTHING gets the empty-run notice below, which is both truer and more actionable
   // than a step tally.
-  if (!state.cancelled && state.ledgerLength > 0 && state.cumulativeOps.length > 0) {
+  //
+  // The model's plan is the same promise made by the model instead of a drafter, and its
+  // open items are the work the run said it would do and did not — named, because the
+  // editor watched each one on the checklist. Same gates: not on a Stop, and not on a run
+  // that changed nothing (the empty-run notice below is the truer account of that one).
+  const openModelItems = state.modelPlan ? openPlanItems(state.modelPlan) : [];
+  if (!state.cancelled && openModelItems.length > 0 && state.cumulativeOps.length > 0) {
+    events.push(
+      em.warning(
+        `Not everything in the plan was done — still open: ${describeOpenItems(state.modelPlan ?? [])}.`,
+      ),
+    );
+  }
+  if (
+    !state.cancelled &&
+    !state.modelPlan &&
+    state.ledgerLength > 0 &&
+    state.cumulativeOps.length > 0
+  ) {
     const assessment = assessEditCompletion(
       { intentKind: 'mutation', requireTimelineChange: false },
       {
@@ -1322,8 +1459,10 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
         appliedTurns: state.appliedTurns,
         rejectedOpCount: state.rejectedOpCount,
         rejectionReasons: [...state.rejectionReasons],
-        // Only a DRAFTED ledger travels — see `FinalizeEffect.planSteps`.
-        planSteps: state.ledgerLength > 0 ? [...state.planSteps] : [],
+        // Only a DRAFTED ledger travels — see `FinalizeEffect.planSteps` — and only while the
+        // model has not taken the plan over.
+        planSteps: state.ledgerLength > 0 && !state.modelPlan ? [...state.planSteps] : [],
+        ...(state.modelPlan ? { modelPlan: [...state.modelPlan] } : {}),
       },
     ],
     events,
@@ -1431,11 +1570,30 @@ export function onCommand(state: ConductorState, command: Command): ConductorSte
   const events: AiEvent[] = [em.status('thinking')];
 
   const resuming = !!(ao.resume && ao.resume.ops.length > 0);
-  const planning = !resuming && !!ao.planFirst && !command.stream.signal?.aborted;
+  const inheritedPlan = inheritedModelPlan(ao, resuming);
+  // A run that carries a plan forward already has one; drafting another would be a model
+  // call spent on a list the model's own then draws over.
+  const planning =
+    !resuming && inheritedPlan === undefined && !!ao.planFirst && !command.stream.signal?.aborted;
   const restored = resuming ? parseWorkingState(ao.resume?.working) : null;
+  // What the run is actually being asked to do. A message that only says "continue"
+  // names no work of its own, so it resolves to the request underneath it: seeding the
+  // objective from the literal nudge made "contine" the run's outcome, its acceptance
+  // criterion, its committed decision AND the criterion verification checked — so the run
+  // both forgot the real goal and could only report itself inconclusive.
+  //
+  // The command reader (`streamAuto`'s classifier) settles that first when it ran: it reads
+  // "load the tools and complete the task" as carrying on with the brief above it, which
+  // the word-list fallback cannot — that message has content words, so run `6cb12e30`'s
+  // follow-up turns recorded it verbatim as their objective and lost the brief.
+  const objectiveText = runObjectiveText(ao, command.input);
   const created = initialWorkingState({
     runId: command.stream.runId ?? command.stream.turnId,
-    request: command.input.userPrompt,
+    // The request the run works toward, not the nudge that started it: every echo check
+    // (`isRequestEcho`) compares against this field, so recording "load the tools and
+    // complete the task" here stored the continued 27k-character brief as a NEW outcome in
+    // every run-state serialization and printed it in every briefing.
+    request: objectiveText,
     conversationId: command.stream.conversationId,
     projectId: command.input.project.id,
     attemptId: command.stream.turnId,
@@ -1447,12 +1605,6 @@ export function onCommand(state: ConductorState, command: Command): ConductorSte
   // Skipped while resuming, because a crash checkpoint already carries this run's own
   // ledger and seeding it a second time would duplicate its facts.
 
-  // What the run is actually being asked to do. A message that only says "continue"
-  // names no work of its own, so it resolves to the request underneath it: seeding the
-  // objective from the literal nudge made "contine" the run's outcome, its acceptance
-  // criterion, its committed decision AND the criterion verification checked — so the run
-  // both forgot the real goal and could only report itself inconclusive.
-  const objectiveText = deriveObjectiveText(command.input.userPrompt, command.input.history);
   // WHAT DONE MEANS, in terms something can check. `acceptance.ts` reads the conditions the
   // request actually stated — a deliverable length, a minimum shot count — and the Critic
   // checks those same numbers, so the criterion the ledger reports against and the check that
@@ -1468,11 +1620,10 @@ export function onCommand(state: ConductorState, command: Command): ConductorSte
   // the objective, and the field stays open for a turn that records a real interpretation.
   const references = command.input.references ?? [];
   const directives = referenceDirectives(references);
-  const checkable = checkableAcceptance(
-    command.input.userPrompt,
-    explicitDurationTargetSeconds(command.input.userPrompt),
-    directives,
-  );
+  // Read off the OBJECTIVE, not the literal message: the Critic reads the same text
+  // (`orchestrator.ts#critiqueOptions`), and a criterion and the check that settles it
+  // must be about one request.
+  const checkable = checkableAcceptance(objectiveText, statedDuration(ao), directives);
   const criteria = acceptanceCriteria(checkable);
   const interpreted = setObjective(created, {
     outcome: objectiveText,
@@ -1529,12 +1680,11 @@ export function onCommand(state: ConductorState, command: Command): ConductorSte
     cumulativeOps: [],
     derivedOpTotal: 0,
     appliedTurns: 0,
-    noProgress: [],
     stallStreak: 0,
-    researchStreak: 0,
     recentOutputDeltas: [],
     seenCallKeys: [],
     seenFailureKeys: [],
+    lastToolTurnFailed: false,
     rejectedOpCount: 0,
     rejectionReasons: [],
     lastRejectionReason: '',
@@ -1542,21 +1692,26 @@ export function onCommand(state: ConductorState, command: Command): ConductorSte
     runElapsedMs: 0,
     cancelled: false,
     integrityFailed: false,
-    verifyFixTurns: 0,
     log: [],
     planSteps: [],
     ledgerLength: 0,
     working: restored ?? freshWorking,
-    recentIntents: [],
-    noProgressStreak: 0,
+    modelPlanObjectiveKey: modelPlanObjectiveKey(objectiveText),
     seq: em.seq(),
   };
+  // The carried plan is the run's own from the first turn: the briefing shows it, the
+  // no-tool continuation rule holds the run to its open items, and the editor sees the
+  // checklist it left off with before the first model call returns.
+  const seeded = inheritedPlan ? withModelPlan(started, inheritedPlan) : started;
+  if (inheritedPlan) {
+    events.push(em.plan(modelPlanSteps(inheritedPlan), modelPlanRecordOf(seeded)));
+  }
   const firstEffect: ConductorEffect = resuming
     ? { kind: 'resume' }
     : planning
       ? { kind: 'draft_plan' }
-      : runTurnEffect(started, 1);
-  return { state: started, effects: [firstEffect], events };
+      : runTurnEffect(seeded, 1);
+  return { state: { ...seeded, seq: em.seq() }, effects: [firstEffect], events };
 }
 
 // ---------------------------------------------------------------------------
@@ -1813,17 +1968,15 @@ export function onTurnResult(
       events.push(em.warning(`Couldn’t apply “${refusal.intent}” — ${refusal.reason}`));
     }
   }
+  // The model's plan, before any path can return: the `update_plan` call succeeded whatever
+  // else this turn did, and a cancelled or rejected turn must not lose it.
+  if (r.modelPlan) state = withModelPlan(state, r.modelPlan);
   // Task stage first (ADR 0075 §3.2): derived from what the turn DID — the roles of the
   // tools it ran and whether a patch landed — never from what its prose claimed. A turn
   // that re-announces "let me understand the project" while calling nothing new moves
   // nothing, which is the point. `advanceStage` refuses any move the transition table
   // does not permit, so this can only fail to advance, never corrupt.
   const roles = r.callFacts.map((f) => f.role ?? 'other');
-  // Captured BEFORE the stage walk and the fact fold below, because "did this turn
-  // advance the run?" is asked much later — after `state.working` has been replaced by
-  // the fact-folded copy — and asking it by object identity there answered a different
-  // question. See `stageAdvanced`.
-  const stageBefore = state.working.stage;
   // A patch made only of bookkeeping (a transcript, a lane, a marker) is not execution —
   // see `stage-policy.ts#BOOKKEEPING_OPERATION_TYPES` for the run that lost its whole
   // understanding phase to one.
@@ -1901,21 +2054,81 @@ export function onTurnResult(
     // Only surface a checklist when a plan was actually drafted (`ledgerLength > 0`).
     // Unplanned runs keep planSteps in state for status tracking but never render a
     // pinned, ever-growing ledger — their per-step tool cards ARE the visible activity.
-    if (state.ledgerLength > 0) events.push(em.plan([...planSteps]));
+    // A model-owned plan is the checklist instead; `finalize` settles it.
+    if (state.ledgerLength > 0 && !state.modelPlan) events.push(em.plan([...planSteps]));
     return cancelFinalize({ ...base, planSteps }, em, events);
   }
 
-  // A model may SAY it is done only after the committed ledger agrees. Large edits used
-  // to stop here after the first successful batch: the model emitted prose with no tool
-  // call while later drafted deliverables were still pending, and the harness jumped to
-  // verification instead of asking it to continue. Give that mismatch one bounded,
-  // mutation-only recovery turn aimed at the first unfinished deliverable. If the model
-  // still returns no action, `actionRecoveryPending` makes the second declaration settle
-  // through verification rather than looping forever.
+  // A reply with no tool call is the model saying it has finished, and the run ends on it
+  // except in two cases. Both are read off structured state that the model or the renderer
+  // produced, never off a rule's opinion of the timeline (ADR 0199):
+  //
+  //   1. the run's plan still has work the model itself marked open — its own `update_plan`
+  //      list has an item pending or in progress, or (planFirst) a drafted step no edit has
+  //      reached yet, the latter once per run;
+  //   2. a review of the run's last edit has rendered evidence the model has not seen.
+  //
+  // The deterministic checks are deliberately not on that list. They are measured after
+  // every turn and shown to the model under WHERE YOU STAND, so a model that finishes has
+  // already weighed them, and the final self-check reports them to the editor. Re-opening a
+  // finished run because a check disagreed is what told desktop run `001be135` "The request
+  // is not met yet — continuing" five times over, about a check that was measuring a muted
+  // soundtrack, until the run failed with its edit on the timeline.
   if (r.done) {
+    // No reply to honour: the warning the runtime already raised is the account.
+    if (r.unanswered === true) {
+      return toVerify({ ...base, modelDeclaredDone: false }, em, events);
+    }
+    // The review of the last edit, first. It landed while the model was saying it had
+    // finished, and it is the only account of that edit's pixels the run will ever get; the
+    // finding is already queued on the steering channel, so the next turn reads it. One
+    // turn, bounded by the runtime (it waits for late reviews once per run) and by
+    // `advance`'s step, clock and cost checks.
+    if (r.lateReviewSteering === true) {
+      return advance({ ...base, modelDeclaredDone: false }, em, events);
+    }
+    // THE MODEL'S OWN PLAN, next. Run `d8d2e445` replied "Not done yet: colour, speed,
+    // transitions, fade, masking & graphics, SFX & levels, deliverables" after one montage,
+    // and the run COMPLETED — a reply with no tool call was the end of the run, whatever the
+    // reply said. Nothing here reads that prose. The model states what is left as data
+    // (`update_plan`), and while an item is pending or in progress a reply is not the end.
+    //
+    // Bounded by PROGRESS, not by a latch: the run continues again after any continuation
+    // that landed work or moved the plan, and settles on the first reply that finds the
+    // mark unchanged — the continuation bought nothing, so another would buy nothing too.
+    // `blocked` is not open, so a model that says why no tool can do an item can end on it.
+    // `maxSteps`, the wall clock and the cost budget still bound all of it (`advance`).
+    const nextItem = state.modelPlan ? nextOpenItem(state.modelPlan) : undefined;
+    let stalledPlanNotice: string | undefined;
+    if (state.modelPlan && nextItem) {
+      const mark = planProgressMark(state);
+      const open = openPlanItems(state.modelPlan).length;
+      const items = `${String(open)} plan item${open === 1 ? '' : 's'}`;
+      if (mark !== state.modelPlanDoneMark) {
+        const working = setNextAction(state.working, {
+          stage: state.working.stage,
+          action: planItemLabel(nextItem),
+        });
+        events.push(
+          em.notification(`${items} still open — continuing with “${planItemLabel(nextItem)}”.`),
+        );
+        return advance(
+          { ...base, working, modelPlanDoneMark: mark, modelDeclaredDone: false },
+          em,
+          events,
+        );
+      }
+      // Said out loud: the editor watched the run keep going and deserves to know why it
+      // ended. What is left is named by `finalize` and the report.
+      stalledPlanNotice = `Stopping with ${items} still open — nothing landed and the plan did not change since the last time the run said it was done.`;
+    }
+    // A drafted ledger (planFirst) the model has not taken over is the same promise made by a
+    // drafter: one continuation toward its first unreached step, then the model's next reply
+    // without a tool call ends the run. Nothing is withheld on that turn — the model hears
+    // which step is next and decides what to do about it.
     const nextIndex = state.planSteps.findIndex((step) => step.status !== 'completed');
     const nextStep = nextIndex >= 0 ? state.planSteps[nextIndex] : undefined;
-    if (state.ledgerLength > 0 && nextStep && !state.actionRecoveryPending) {
+    if (state.ledgerLength > 0 && !state.modelPlan && nextStep && state.ledgerContinued !== true) {
       const working = setNextAction(state.working, {
         stage: state.working.stage,
         action: nextStep.label,
@@ -1929,59 +2142,20 @@ export function onTurnResult(
         ),
       );
       return advance(
-        { ...base, working, actionRecoveryPending: true, modelDeclaredDone: false },
+        { ...base, working, ledgerContinued: true, modelDeclaredDone: false },
         em,
         events,
       );
     }
-    // The ledger agreeing is not the same as the REQUEST agreeing. Run 4c9b5f82 decomposed
-    // a 61-photo brief into one objective, so the first applied batch — ten photos, ten
-    // seconds of a thirty-six-second music bed — reconciled the whole plan; the model then
-    // said it was done, this guard found nothing unfinished, and the run reported
-    // `completed` while its own memory still read "Continue apply / remainingObjectives: 1".
-    //
-    // The plan is the model's account of the work. The acceptance shortfall is the
-    // request's, measured off the timeline by the same deterministic checks that settle the
-    // run, so it cannot be talked past. Same bounded recovery as above, same latch: one
-    // turn, then the second declaration settles through verification rather than looping.
-    const shortfall = r.acceptanceShortfall ?? [];
-    if (shortfall.length > 0 && !state.actionRecoveryPending) {
-      const action = shortfall.join(' ');
-      const working = setNextAction(state.working, {
-        stage: state.working.stage,
-        action,
-        ...(state.working.objectives[0]?.id
-          ? { objectiveId: state.working.objectives[0]!.id }
-          : {}),
-      });
-      events.push(
-        em.notification(`The request is not met yet — continuing. ${shortfall.join(' ')}`),
-      );
-      return advance(
-        { ...base, working, actionRecoveryPending: true, modelDeclaredDone: false },
-        em,
-        events,
-      );
-    }
+    if (stalledPlanNotice !== undefined) events.push(em.notification(stalledPlanNotice));
     return toVerify({ ...base, modelDeclaredDone: true }, em, events);
   }
 
-  // Blast-radius bound: a single runaway turn is rejected wholesale (not applied) —
-  // its step fails with the diagnostic and the run stops to verify.
-  const modelComposedOps = r.turnOpCount - (r.derivedOpCount ?? 0);
-  if (modelComposedOps > state.config.maxOpsPerTurn) {
-    const note = `Turn rejected: ${modelComposedOps} operations exceeds the per-turn cap of ${state.config.maxOpsPerTurn}.`;
-    const planSteps = withStep(r.planSteps, r.planStepIndex, {
-      ...r.planSteps[r.planStepIndex]!,
-      status: 'failed',
-      detail: note,
-    });
-    if (state.ledgerLength > 0) events.push(em.plan([...planSteps]));
-    events.push(em.warning(note));
-    // The run DID attempt an edit — this warning explains what happened to it, so the
-    // generic never-attempted notice must not also fire and contradict it (R2).
-    return toVerify({ ...base, planSteps, attemptedAnyEdit: true }, em, events);
-  }
+  // A turn over the per-turn operation cap arrives here as an ordinary REJECTION (the
+  // runtime refuses it with the cap in the reason and `rejectionKey: 'over-cap'`), and the
+  // rejection path below continues the run so the model can send the edit in batches. It
+  // used to end the run on the spot: desktop run `001be135` proposed a 111-clip rebuild in
+  // one turn, was stopped before it could split it, and finished with one uncut clip.
 
   // Plan completion must be backed by an applied patch. Previously one drafted row was
   // checked per MODEL TURN, so a cached get_timeline call could mark "add every image"
@@ -2001,12 +2175,19 @@ export function onTurnResult(
           detail: r.note,
         })
       : r.planSteps;
-  if (state.ledgerLength > 0 && (r.applied || failed)) events.push(em.plan([...planSteps]));
+  // The positional statuses above still track the drafted ledger internally (the verify
+  // fold reads them), but once the model owns the plan they never reach the screen: the
+  // checklist is one node per run, and this event would overwrite the model's list.
+  if (state.ledgerLength > 0 && !state.modelPlan && (r.applied || failed)) {
+    events.push(em.plan([...planSteps]));
+  }
   // Per-call validator rejections count toward the empty-run notice even when the
   // turn also landed other calls' ops — the notice only fires when the whole RUN
   // lands nothing, so this only ever surfaces honest, user-relevant reasons.
   const rejectionTally = [...state.rejectionReasons];
-  for (const note of r.rejectionNotes) {
+  // The editor's wording where the producer gave one. The notes stay the model's: they are
+  // what `recordedFailureReason` files in the run ledger below.
+  for (const note of r.rejectionLabels ?? r.rejectionNotes) {
     // Never bank a blank. These become the user-facing "(reason; reason)" list, and an
     // empty one renders as bare punctuation that says nothing and cannot be acted on.
     if (note.trim() === '') continue;
@@ -2022,7 +2203,7 @@ export function onTurnResult(
   // The turn validated and applied — surface its `timeline_action` cards (only now
   // that it landed) and accumulate its ops.
   if (r.applied) {
-    for (const a of r.describedActions) {
+    for (const a of actionCards(r.describedActions)) {
       events.push(em.timelineAction(a.action, a.detail, a.refs));
     }
     const cumulativeOps = [...state.cumulativeOps, ...r.appliedOps];
@@ -2075,10 +2256,10 @@ export function onTurnResult(
     const verifiedWorking = r.pictureVerification
       ? recordPictureVerification(advancedWorking, r.pictureVerification)
       : advancedWorking;
-    const working = r.describedActions.reduce(
+    const working = actionTally(r.describedActions).reduce(
       (ledger, action, index) =>
         recordOperation(ledger, {
-          intent: action.action,
+          intent: action.count > 1 ? `${action.action} ×${String(action.count)}` : action.action,
           status: 'succeeded',
           planId,
           decisionId,
@@ -2103,19 +2284,12 @@ export function onTurnResult(
       // and so does the diminishing-returns delta window (E4.2: the streak requires
       // zero applied ops across ALL of its turns).
       stallStreak: 0,
-      // R1: an applied edit refunds the research budget, so the next step of a long
-      // multi-step edit gets a full reconnaissance allowance of its own.
-      researchStreak: 0,
-      // An applied edit is meaningful progress by definition, so both new streaks clear
-      // with the old ones.
-      noProgressStreak: 0,
-      recentIntents: [],
       recentOutputDeltas: [],
-      actionRecoveryPending: false,
       // An edit landed, so whatever was refused before is behind the run.
       lastRejectionReason: '',
       lastRejectionScale: undefined,
       seenCallKeys: mergeSeenKeys(state.seenCallKeys, r.callFacts),
+      lastToolTurnFailed: lastToolTurnFailedAfter(state, r.callFacts),
       // Same reason as `lastRejectionReason`: a deterministic refusal describes the
       // arrangement the validator was shown, and this patch has just replaced it. Holding
       // the keys across an applied edit would refuse a retry whose cause the edit fixed.
@@ -2159,7 +2333,9 @@ export function onTurnResult(
   // through. That is exactly what happened — three refused turns produced three empty
   // strings, and the editor was shown `(; ; )`. Fall through blanks, and if a branch still
   // manages to refuse a turn without saying why, say THAT rather than showing nothing.
-  const rejectionReason = [r.rejection, r.note].find((candidate) => candidate?.trim());
+  const rejectionReason = [r.rejectionLabel, r.rejection, r.note].find((candidate) =>
+    candidate?.trim(),
+  );
   const rejectionReasons =
     rejected && withPlan.rejectionReasons.length < MAX_REJECTION_REASONS
       ? [
@@ -2247,46 +2423,6 @@ export function onTurnResult(
     outputDelta === undefined
       ? []
       : [...state.recentOutputDeltas, outputDelta].slice(-state.config.diminishingReturnsTurns);
-  // R1: this turn gathered information without attempting an edit, so it spends research
-  // budget. Any attempt — even one the validator rejected — proves the run has left
-  // reconnaissance and refunds the whole budget.
-  //
-  // "Attempt" means an attempt AT THE CUT. It used to mean `turnOpCount > 0`, and stocking
-  // the media bin produces ops — so in captured run `e36235cc` thirteen "Added asset"
-  // operations, spread across the run, refunded the whole eight-turn budget again and
-  // again. The guard built to force research→execute could not fire on a run that spent 30
-  // minutes researching, because downloading counted as executing. A turn that only puts
-  // material in the bin has not left reconnaissance; it has restocked it.
-  //
-  // `turnPlacementCount` is absent for callers that do not report it, which keeps the old
-  // behaviour for the legacy loop and every fixture rather than silently tightening them.
-  // …and a satisfied turn has not left reconnaissance either: its placements re-derived
-  // what was already placed, so they refund no research budget.
-  const changedTheCut =
-    r.satisfied === true
-      ? false
-      : r.turnPlacementCount === undefined
-        ? attemptedEdit
-        : r.turnPlacementCount > 0;
-  const researchStreak = changedTheCut ? 0 : state.researchStreak + 1;
-  // Recalls are excluded from this question, and the exclusion is load-bearing.
-  //
-  // `recall_evidence` returns stored data, so it is `fromCache` by construction — which
-  // meant a turn that did exactly what the contract asks (recall rather than re-read)
-  // read as "this turn learned nothing" and armed the recovery lockout. In run e30c1fe9
-  // that fired four times: the model recalled the stock candidates it needed the ids of,
-  // and the next turn withheld the tool that could act on them. The tools the recovery
-  // turn preserves must not be the trigger for entering it.
-  //
-  // A turn of ONLY recalls therefore leaves this false. A run that recalls and nothing
-  // else forever is still caught — by the no-progress and stall guards, which is where
-  // "provably going nowhere" belongs.
-  const gathering = r.callFacts.filter((fact) => fact.role !== 'recall');
-  const allFromCache =
-    gathering.length > 0 &&
-    gathering.every(
-      (fact) => fact.fromCache && (fact.status === 'completed' || fact.status === 'warning'),
-    );
   // A turn that proposed operations and lost them to the validator is recorded too: the
   // ledger must show what the run TRIED, or a failure looks identical to never having
   // attempted anything (the distinction ADR 0074's empty-run notice turns on).
@@ -2335,91 +2471,14 @@ export function onTurnResult(
         projectRevisionAfter: state.working.currentProjectRevision,
       })
     : state.working;
-  // The STAGE, not "anything at all changed". This was `staged !== state.working`, an
-  // object comparison against a `state.working` that the fact fold above had already
-  // replaced — so it read true on any turn that recorded a fact, and a re-orienting run
-  // records one every turn. That silently disabled the escape hatch's inverse: a genuine
-  // loop always looked like "repeating an intent while advancing", so `isSemanticLoop`
-  // never fired in production. It appeared to work only where the reads produced
-  // duplicate conclusions, which `recordFact` deduplicates into a no-op — an accident
-  // that ended the moment a read's fact carried its actual finding.
-  const stageAdvanced = stageBefore !== state.working.stage;
-  const learnedSomethingNew = turnLearnedSomethingNew(r.callFacts, state.seenCallKeys);
-  // Meaningful progress is a stricter question than the stall guard's: reasoning text,
-  // restated summaries and memo hits are a run describing itself, not progressing.
-  const progressedMeaningfully = madeMeaningfulProgress({
-    learnedSomethingNew,
-    // The stricter question gets the same answer: an identical re-set is not an attempt.
-    attemptedEdit: attemptedChange,
-    appliedEdit: false,
-    recordedVerification: false,
-    advancedStage: stageAdvanced,
-    committedDecision: false,
-    satisfiedObjective: false,
-  });
-  // Semantic loop detection (ADR 0075 §3.5). Tracks what turns were FOR: a run that
-  // re-announces the same purpose three times while advancing nothing is circling, however
-  // freshly it words itself each time.
-  //
-  // The window holds turns that LEARNED NOTHING — a turn with a first-seen, successful,
-  // uncached call empties it rather than extending it. Without that the detector was
-  // judging the model's prose and nothing else, and the prose of a working run repeats by
-  // nature: `'find the'` is an `analyze` marker, so "find the right music" / "find the
-  // right track" / "find the right music first" read as three turns of one intent even
-  // though each search returned a different catalogue. Run `f1d5285e` was declared to be
-  // going in circles for describing three productive turns consistently. Clear writing is
-  // not a loop.
-  //
-  // `learnedSomethingNew` specifically, NOT `progressedMeaningfully`. The broader test
-  // would make this detector unreachable: a turn that progresses in any other sense
-  // resets `noProgressStreak`, and a turn that does not hits MAX_NO_PROGRESS_TURNS on its
-  // second occurrence — before a three-turn window could ever fill. What is left for this
-  // guard is precisely the run that keeps moving its stage (or re-proposing rejected
-  // edits) under one unchanging purpose while discovering nothing, which is the failure
-  // it was built for and which this still catches.
-  const intent = normalizeIntent(r.rationale ?? '');
-  const recentIntents = learnedSomethingNew
-    ? []
-    : [...state.recentIntents, intent].slice(-SEMANTIC_LOOP_TURNS);
-  const looping = isSemanticLoop(recentIntents, {
-    stageAdvanced,
-    decisionCommitted: false,
-  });
-  // A turn the harness refused outright is not a turn that failed to progress: the model
-  // asked for something, was told no, and banked nothing BECAUSE of the refusal. Holding
-  // the streak (rather than resetting it) keeps a genuinely stuck run on its way to the
-  // guard while giving the refused turn the chance to obey the refusal.
-  const everyCallWithheld =
-    (r.withheldCallCount ?? 0) > 0 && (r.withheldCallCount ?? 0) === r.callFacts.length;
-  const noProgressStreak = progressedMeaningfully
-    ? 0
-    : everyCallWithheld
-      ? state.noProgressStreak
-      : state.noProgressStreak + 1;
-  const recovering = looping || noProgressStreak >= MAX_NO_PROGRESS_TURNS;
-  // Recovery yields an ACTION, never another plan — the run's problem is that it cannot
-  // stop planning, so the remedy must not be an invitation to plan again.
-  const recovered = recovering ? recoveryAction(workingAfterTurn) : null;
-  // Force the next turn to act when the previous one only re-read what the run already
-  // had, when the run has spent its research budget (R1), or when the loop/progress
-  // detectors fired (ADR 0075 §3.5). Four signals, one executable consequence: withhold
-  // the tools that would let the run keep circling. They share the single recovery flag
-  // the handler already understands, because an ignored prompt warning is precisely what
-  // the failing run already had.
-  const actionRecoveryPending =
-    allFromCache || researchBudgetSpent(researchStreak, RESEARCH_BUDGET_TURNS) || recovering;
-  const guarded = {
+  const guarded: ConductorState = {
     ...withPlan,
-    working: recovered ? setNextAction(workingAfterTurn, recovered) : workingAfterTurn,
-    recentIntents,
-    noProgressStreak,
+    working: workingAfterTurn,
     rejectedOpCount,
     rejectionReasons,
     attemptedAnyEdit: state.attemptedAnyEdit || attemptedEdit,
     stallStreak,
-    researchStreak,
     recentOutputDeltas,
-    actionRecoveryPending,
     // Only a real rejection is remembered; a turn that landed nothing for any other reason
     // (a pure read, an already-satisfied edit) must not make the NEXT rejection look like a
     // repeat of it.
@@ -2427,55 +2486,15 @@ export function onTurnResult(
     lastRejectionScale,
     seenCallKeys,
     seenFailureKeys,
+    lastToolTurnFailed: lastToolTurnFailedAfter(state, r.callFacts),
   };
-  // An exact repeated read batch used to terminate HERE before the next turn could act.
-  // Give one deterministic recovery turn first: the handler withholds every read and
-  // analysis descriptor, so the same loop is structurally impossible. This exception
-  // is single-use because `state.actionRecoveryPending` is already true on a recovery
-  // turn; failures then fall through to the normal convergence guard.
-  if (actionRecoveryPending && !state.actionRecoveryPending) {
-    // Explain the switch in the creator's terms — but only on the path that CONTINUES.
-    // A run about to stop gets the more specific stall notice below instead; two
-    // explanations for one event would read as two problems.
-    if (looping) {
-      events.push(
-        em.notification(
-          'Going in circles — switching to the edit with what has already been gathered.',
-        ),
-      );
-    } else if (researchBudgetSpent(researchStreak, RESEARCH_BUDGET_TURNS) && !allFromCache) {
-      events.push(
-        em.notification(
-          'Gathered enough to work from — switching from reviewing the footage to making the edit.',
-        ),
-      );
-    } else if (allFromCache) {
-      // The third trigger had no sentence at all. A run switched to a restricted surface,
-      // a tool card went red for a reason the harness had chosen, and the editor watching
-      // was shown nothing that connected the two.
-      events.push(
-        em.notification(
-          'That last look turned up nothing new — working from what has already been gathered.',
-        ),
-      );
-    }
-    return advance(bankIfStale(guarded, state, r, learnedSomethingNew), em, events);
-  }
-  const converged = stallStreak >= STALL_CONFIRM_TURNS;
-  if (state.noProgress.includes(r.signature) || converged) {
-    if (converged) {
-      events.push(em.notification(stalledRunMessage(rejectionReasons)));
-    } else {
-      // The exact-repeat arm used to end the run in silence. An editor watching saw a
-      // tool card go green and the run settle `failed` in the same breath, with the
-      // self-check warnings as the only account — and those describe the TIMELINE, not
-      // the decision to stop. Run `fc10301a` ended exactly here.
-      events.push(
-        em.notification(
-          'That exact set of calls was already made against this same arrangement and produced nothing new, so the run is settling here rather than repeating it.',
-        ),
-      );
-    }
+  // The run stops on its own only when it has provably stopped moving: STALL_CONFIRM_TURNS
+  // turns in a row that learned nothing new and attempted no new change. Nothing narrows the
+  // tools or forces the model's next move on the way there (ADR 0199) — a turn that repeats
+  // a read gets the same answer from the memo and the streak climbs; the model decides what
+  // to do with that, and the run ends if it keeps doing nothing.
+  if (stallStreak >= STALL_CONFIRM_TURNS) {
+    events.push(em.notification(stalledRunMessage(rejectionReasons)));
     return toVerify(guarded, em, events);
   }
   // E4.2: diminishing returns — enough consecutive zero-edit turns each under the
@@ -2498,37 +2517,7 @@ export function onTurnResult(
     );
     return toVerify(guarded, em, events);
   }
-  return advance(bankIfStale(guarded, state, r, learnedSomethingNew), em, events);
-}
-
-/**
- * Bank this turn's signature against the spin guard — but only when the turn is actually
- * evidence of a spin.
- *
- * The guard's premise is "these exact calls, against this exact arrangement, already
- * answered nothing new". A turn that ANSWERED — a read that came back uncached, a search
- * that returned candidates, a call the run had never made before — fails that premise
- * whatever the model did with the answer, and banking it arms a trap for the next turn
- * that legitimately asks the same question.
- *
- * That is not hypothetical. Run `fc10301a` banked `get_timeline + list_assets` on a turn
- * where both were memo hits, then made the same pair four turns and thirty-four clips
- * later — uncached, against a timeline that had moved from empty to 24 seconds of picture
- * — and was terminated on the match with eleven of thirty steps unspent. The revision is
- * now part of the signature ({@link turnSignature} in `orchestrator.ts`), which fixes that
- * exact collision; this fixes the class it belonged to.
- *
- * The stall and no-progress streaks are untouched: a run retrying one failing call
- * forever still increments those every turn and still converges.
- */
-function bankIfStale(
-  guarded: ConductorState,
-  state: ConductorState,
-  r: AgentTurnResult,
-  learnedSomethingNew: boolean,
-): ConductorState {
-  if (learnedSomethingNew) return guarded;
-  return { ...guarded, noProgress: [...state.noProgress, r.signature] };
+  return advance(guarded, em, events);
 }
 
 /**
@@ -2547,6 +2536,15 @@ function bankIfStale(
  */
 function mergeSeenKeys(seen: readonly string[], facts: readonly TurnCallFact[]): readonly string[] {
   return [...new Set([...seen, ...facts.filter(callAnswered).map((f) => f.key)])];
+}
+
+/** {@link ConductorState.lastToolTurnFailed} after a turn: unchanged by a turn with no calls. */
+function lastToolTurnFailedAfter(
+  state: ConductorState,
+  callFacts: readonly TurnCallFact[],
+): boolean {
+  if (callFacts.length === 0) return state.lastToolTurnFailed;
+  return callFacts.some((fact) => fact.status === 'failed');
 }
 
 /**
@@ -2568,32 +2566,27 @@ function mergeFailureKeys(
 }
 
 /**
- * One sentence for what the bounded repair pass did, in the editor's terms.
+ * Fold the self-check: report what it found, record the run's verdict, finalize.
  *
- * Each arm names a different thing to do next, which is the point of distinguishing them:
- * a repair with no calls is the model declining, a rejected repair is the validator
- * disagreeing, and an over-cap repair is a fix too large for one turn.
+ * The self-check REPORTS; it does not decide (ADR 0199). Its checks are the same ones the
+ * model was shown after every turn under WHERE YOU STAND, so by the time a run gets here the
+ * model has already weighed each finding and either acted or chosen not to — which is its
+ * call to make, and the editor reads both the findings and the model's reply. It used to
+ * decide: a failed check bought a hidden repair pass (a second model editing behind the
+ * first), then a "verification fix turn", and a finding that survived both settled the run
+ * as `failed` under "Applied N changes, but the run could not finish". Desktop run
+ * `001be135` ended exactly that way, its 162 changes on the timeline, over a check that was
+ * measuring the words of a muted soundtrack.
+ *
+ * What the run's status DOES rest on is what happened: a traceable edit landed, or the model
+ * finished on its own having been refused nothing (an answer, or "this is already done") —
+ * completed; otherwise the run was stopped with nothing to show, or every attempt was
+ * refused — failed, with the empty-run notice saying why.
  */
-function describeRepairOutcome(outcome: RepairOutcome): string {
-  switch (outcome.kind) {
-    case 'applied':
-      return `Repair pass: ${outcome.note}`;
-    case 'no_calls':
-      return 'The repair pass looked at the failed checks and proposed no change.';
-    case 'all_rejected':
-      return `The repair pass proposed a fix and the validator rejected all of it: ${outcome.reasons.join('; ')}`;
-    case 'over_cap':
-      return `The repair pass proposed ${String(outcome.opCount)} operations, over this turn's cap of ${String(outcome.cap)}, so none were applied.`;
-  }
-}
-
-/** Fold the verify self-check (+ repair): surface its findings, fold repair ops, finalize. */
 export function onVerifyResult(state: ConductorState, r: VerifyResult, em: Emitter): ConductorStep {
-  // A Critic verdict is meaningful only when there is an edited result to inspect.
-  // Previously a zero-op run displayed "Self-check: Passed" immediately before
-  // "No edits were applied", which misrepresented a rejected run as successful.
-  // Keep the verification machinery shared, but surface its verdict only for an
-  // actual edit; finalize emits the specific empty-run failure below.
+  // A Critic verdict is meaningful only when there is an edited result to inspect: a
+  // zero-op run that displayed "Self-check: Passed" right before "No edits were applied"
+  // read as a successful run.
   const events: AiEvent[] = [];
   if (state.cumulativeOps.length > 0) {
     // Every notice of this pass carries one tag, so a host can present the self-check as
@@ -2603,59 +2596,13 @@ export function onVerifyResult(state: ConductorState, r: VerifyResult, em: Emitt
     for (const check of r.failedChecks) {
       events.push(em.warning(`${check.label}: ${check.detail}`, tag));
     }
-    // Advisory, so a notification rather than a warning — but SAID, which it was not.
-    // See `VerifyResult.warnedChecks`.
+    // Advisory, so a notification rather than a warning — but SAID. See
+    // `VerifyResult.warnedChecks`.
     for (const check of r.warnedChecks) {
       events.push(em.notification(`${check.label}: ${check.detail}`, tag));
     }
-    // A repair pass that ran and produced nothing used to be indistinguishable from one
-    // that never ran — including to the cost meter, which saw the model call but nothing
-    // to attribute it to. Say which of the four happened.
-    if (r.repairOutcome) {
-      events.push(em.notification(describeRepairOutcome(r.repairOutcome), tag));
-    }
   }
   let working = state.working;
-  if (r.repairOps.length > 0) {
-    const revisionBefore = working.currentProjectRevision;
-    const revisionAfter = revisionBefore + 1;
-    const planId = working.plan.id!;
-    const decisionId = working.plan.decisionIds.at(-1)!;
-    working = onProjectRevisionChanged(working, revisionAfter);
-    for (const [index] of r.repairOps.entries()) {
-      working = recordOperation(working, {
-        intent: `verification repair ${index + 1}`,
-        status: 'succeeded',
-        planId,
-        decisionId,
-        idempotencyKey: `${working.runId}:${planId}:${decisionId}:repair:${index}`,
-        projectRevisionBefore: revisionBefore,
-        projectRevisionAfter: revisionAfter,
-      });
-    }
-  }
-  // A fix turn (P4.3) returns here from `repair`; the stage machine's only exit from
-  // repair is back into verify, and everything below reasons from `verify`. Findings the
-  // fix turn cleared are marked cleared — a standing FAIL row would otherwise bar
-  // `complete` forever, and the briefing would keep reporting a problem that is gone.
-  if (working.stage === 'repair') {
-    working = advanceStage(working, 'verify', state.stepIndex);
-  }
-  if (state.verifyFixTurns > 0) {
-    const stillFailing = new Set(r.failedChecks.map((check) => check.label));
-    const cleared = new Set(
-      working.verifications
-        .filter((v) => !v.passed && !stillFailing.has(v.criterion))
-        .map((v) => v.criterion),
-    );
-    if (cleared.size > 0) {
-      working = clearVerifications(
-        working,
-        cleared,
-        `cleared on fix turn ${String(state.verifyFixTurns)}`,
-      );
-    }
-  }
   if (working.operations.some((operation) => operation.status === 'succeeded')) {
     const from = RUN_STAGES.indexOf(working.stage) + 1;
     const throughVerify = RUN_STAGES.indexOf('verify') + 1;
@@ -2664,7 +2611,11 @@ export function onVerifyResult(state: ConductorState, r: VerifyResult, em: Emitt
       working,
     );
   }
+  // A model-owned plan is accounted for by `finalize` (its open items, by name); the drafted
+  // ledger it superseded is not on screen, so "N planned steps" would count a list the
+  // editor was never shown.
   const planReconciled =
+    state.modelPlan !== undefined ||
     state.ledgerLength === 0 ||
     (state.planSteps.length > 0 && state.planSteps.every((step) => step.status === 'completed'));
   if (!planReconciled) {
@@ -2675,184 +2626,56 @@ export function onVerifyResult(state: ConductorState, r: VerifyResult, em: Emitt
       ),
     );
   }
-  // Causal completion (ADR 0081) asks a narrower question than the Critic's content
-  // report (ADR 0022): did the run trace a real, successful mutation to the plan it
-  // committed to? That is `deliveredWork` + `planReconciled` — NOT `r.ok`. The Critic's
-  // battery includes aspirational, caller-supplied targets (duration, export platform)
-  // that critic.ts's own contract says "inform, they don't block" (only a `fail` status
-  // is stronger than a `warn`, but neither was ever meant to undo a run that genuinely
-  // did what it committed to). Folding `r.ok` into this gate meant an edit that fully
-  // landed — validated, applied, traceable to its decision — was denied its own
-  // completion (no "Applied N edits" summary, terminal `failed`) solely because a
-  // duration/platform target the model's tools cannot invent their way to went unmet.
-  // That verdict is still shown to the caller: `events` above already carries the
-  // Self-check notice and one warning per failed check, unconditionally.
-  //
-  // `deliveredWork` is required unconditionally, even for a run that never attempted an
-  // edit: ADR 0081's decision is that completion is forbidden without a successful
-  // traceable operation, full stop — `working-state.ts`'s own `stageEntryViolation`
-  // enforces the same rule at the schema layer (entering `verify` requires a succeeded
-  // operation; entering `complete` requires `isDelivered`). A run that made no edit is
-  // not "completed" under this model — it is an honest `failed` with no diff, which is
-  // why the empty-run notice above exists: the creator needs to know nothing changed.
+  // Causal completion (ADR 0081): did the run trace a real, successful mutation to the plan
+  // it committed to? That is the verdict recorded against each objective — NOT the Critic's
+  // findings, which are reported above and were in front of the model all along.
   const deliveredWork = working.operations.some((operation) => operation.status === 'succeeded');
-  // A failed deterministic Critic check is an unmet acceptance condition, not an
-  // advisory footnote. Treating `r.ok` as display-only allowed a six-second partial
-  // montage to finish a request for a full 30-second video. The bounded repair pass has
-  // already had its chance before this fold; if a check still fails, keep the partial
-  // validated edits reviewable but settle the run honestly as failed.
-  // The plan ledger is ADVISORY here, not a gate. It is the model's own drafted list,
-  // and the model drafts reads, checks and reports as items ("Confirm current clip order
-  // via get_timeline", "Verify via get_timeline that…", "Report the new clip boundaries")
-  // however the draft instruction words it. A step is only ever marked completed by an
-  // applied patch, so such a plan can never reconcile: every plan-first run of
-  // `s9-live-reorder-planfirst` made its one correct edit, said so, and settled `failed`
-  // with "The committed plan still has incomplete deliverables" — the desktop's default
-  // path reporting a right edit as a failure, six of six. What the run is graded on is
-  // the REQUEST (`r.ok`, the Critic's request checks) and that a mutation landed
-  // (`deliveredWork`); steps the run never reached are still said, in the "Not done"
-  // block of the report, so nothing is hidden — only the verdict changes.
-  const verificationPassed = r.ok && deliveredWork;
-  /**
-   * Why this verification did not pass, or `undefined` when it did.
-   *
-   * ONE derivation, two consumers: the per-objective `detail` and the blocking diagnostic.
-   * They used to be computed independently, and the `detail` arm only looked at
-   * `planReconciled` — so a run that failed for "no traceable mutation" was filed as
-   * `{ passed: false, detail: "Passed with 1 warning(s)." }`. A record that contradicts
-   * itself is worse than a terse one: the creator reading it cannot tell which half is
-   * true, and neither can a later turn reading the briefing.
-   */
-  const failureReason = (): string | undefined => {
-    if (!deliveredWork) return 'No traceable project mutation for the committed plan.';
-    if (!r.ok) return `Deterministic acceptance checks still fail — ${r.summary}`;
-    return undefined;
-  };
-  // P4.3 — bounded verify loop. Only a run that landed work has something to fix, and
-  // only a deterministic finding (not a plan-reconciliation gap) is something a scoped
-  // turn can act on. The fix turn is its own budget, deliberately outside `maxSteps`:
-  // the step cap bounds exploration, this bounds correction.
-  const fixable =
-    deliveredWork &&
-    !r.ok &&
-    r.failedChecks.length > 0 &&
-    !state.cancelled &&
-    // A run that has already hit its cost or time budget cannot buy another model turn.
-    // Without this the run announced its limit, spent a fix turn anyway, came back through
-    // `advance`, and announced the SAME limit a second time — a run that stopped twice for
-    // one reason, and one more model call than the editor's budget allowed.
-    budgetExhausted(state) === undefined &&
-    state.verifyFixTurns < MAX_VERIFY_FIX_TURNS &&
-    canAdvance(working.stage, 'repair');
-  if (fixable) {
-    for (const check of r.failedChecks) {
-      working = recordVerification(working, {
-        criterion: check.label,
-        passed: false,
-        detail: check.detail,
-      });
-    }
-    working = advanceStage(working, 'repair', state.stepIndex);
-    if (working.stage === 'repair') {
-      const fixTurn = state.verifyFixTurns + 1;
-      const stepIndex = state.stepIndex + 1;
-      const next: ConductorState = {
-        ...state,
-        working,
-        phase: 'executing',
-        stepIndex,
-        verifyFixTurns: fixTurn,
-        cumulativeOps: [...state.cumulativeOps, ...r.repairOps],
-        seq: em.seq(),
-      };
-      return {
-        state: next,
-        effects: [runTurnEffect(next, stepIndex)],
-        events: [
-          ...events,
-          em.notification(
-            `Verification fix turn ${String(fixTurn)} of ${String(MAX_VERIFY_FIX_TURNS)}: ${r.failedChecks.map((c) => c.label).join(', ')}.`,
-          ),
-        ],
-      };
-    }
-  }
+  // A run that changed nothing can still have finished properly: the model ended it itself,
+  // nothing it tried was refused, its last attempts worked, and its reply is the answer
+  // ("the silences were already trimmed"). That is a completed run with an empty diff. A
+  // reply after a failed call — the engine was down, the arguments fit no tool — is the
+  // model saying what it could not do, and the run failed.
+  const answeredWithoutEditing =
+    !deliveredWork &&
+    state.modelDeclaredDone === true &&
+    state.rejectedOpCount === 0 &&
+    !state.lastToolTurnFailed;
   for (const [index, objective] of working.objectives.entries()) {
-    // One objective per drafted step, and a step completes only by an applied patch on
-    // its own turn — so a plan whose steps collapse into one turn (or list reads and
-    // reports) left objectives "not completed" and `complete` unenterable: the plan-first
-    // montage run applied 17 changes, passed every check, and settled `failed` with "This
-    // deliverable was not completed by the run." The verdict is the run's; the step that
-    // never got its own turn is said in the detail and in the "Not done" block.
+    // One objective per drafted step, and a step completes only by an applied patch on its
+    // own turn; a step that never got a turn of its own is said in the detail and in the
+    // "Not done" block rather than failing the run.
     const stepReached = state.ledgerLength === 0 || state.planSteps[index]?.status === 'completed';
     working = recordVerification(working, {
-      // LABEL IT FOR WHAT IT TESTED. `verificationPassed` is `deliveredWork && r.ok` — a
-      // traceable mutation landed and the deterministic checks hold — and neither half
-      // knows what the editor asked for. When the objective is the request said back (an
-      // unplanned run's objective is exactly that), a record reading
-      // `criterion: "the captions doesnot seem right, can you make a better broll",
-      // passed: true` asserts the request was satisfied. In run `29eee2df` it did, in the
-      // same turn whose summary said "Not done: Add stock — never succeeded". The next
-      // turn's briefing reads these records, so a false pass is inherited, not just shown.
-      //
-      // The relabel fires for the objective that IS the goal — the request said back, or
-      // the goal resolved from history behind a bare "continue". A plan STEP keeps its own
-      // label: it names a piece of work, and whether the run reached it is already tracked
-      // (`stepReached`, said in the detail). The checkable half of a request is verified by
-      // name elsewhere — `r.failedChecks` carries those, each with its own criterion.
+      // LABEL IT FOR WHAT IT TESTED. When the objective is the request said back, a record
+      // reading `criterion: "<the editor's request>", passed: true` asserts the request was
+      // satisfied — and the next run's briefing inherits that claim (run `29eee2df`).
       criterion:
         isRequestEcho(objective.description, working.objective.request) ||
         objective.description === working.objective.outcome
           ? GENERIC_DELIVERY_CRITERION
           : objective.description,
-      passed: verificationPassed,
-      detail:
-        failureReason() ??
-        (stepReached ? r.summary : `${r.summary} (this planned step never had a turn of its own)`),
+      passed: deliveredWork,
+      detail: !deliveredWork
+        ? 'No traceable project mutation for the committed plan.'
+        : stepReached
+          ? r.summary
+          : `${r.summary} (this planned step never had a turn of its own)`,
       objectiveId: objective.id,
     });
   }
-  if (verificationPassed) {
+  if (deliveredWork) {
     working = advanceStage(working, 'complete', state.stepIndex);
-  } else {
+  } else if (!answeredWithoutEditing) {
     working = addDiagnostic(working, {
       code: 'VERIFICATION_INCONCLUSIVE',
-      message: `Verification found: ${failureReason() ?? r.summary}`,
+      message: 'Verification found: No traceable project mutation for the committed plan.',
       stage: 'verify',
       blocking: true,
     });
   }
-  const failed = !verificationPassed || working.stage !== 'complete';
-  const appliedCount = state.cumulativeOps.length + r.repairOps.length;
-  // A run that applied work and then could not finish must say so as ONE failure card,
-  // not as a bare `failed` status behind a list of check warnings. The editor's timeline
-  // has changed; the card says that, why the run stopped, and that undo takes it back.
-  if (failed && !state.cancelled && appliedCount > 0) {
-    events.push(
-      em.error(
-        failedAfterApplyMessage(
-          appliedCount,
-          r.ok
-            ? (failureReason() ?? r.summary)
-            : // The LABEL alone is a positive assertion of the property being checked, so
-              // a card built from labels reads inside out: a montage that placed thirteen
-              // landscape shots in a portrait frame was told "the self-check still fails —
-              // Reframing is consistent." The detail is the part that says what is wrong
-              // and what to do about it, and every other surface already pairs the two
-              // (`${check.label}: ${check.detail}` in the warning events above).
-              r.failedChecks.map((c) => (c.detail.trim() ? `${c.label}: ${c.detail}` : c.label)),
-        ),
-        { retryable: false },
-      ),
-    );
-  }
+  const failed = !deliveredWork && !answeredWithoutEditing;
   return finalize(
-    {
-      ...state,
-      working,
-      integrityFailed: state.integrityFailed || failed,
-      cumulativeOps: [...state.cumulativeOps, ...r.repairOps],
-    },
+    { ...state, working, integrityFailed: state.integrityFailed || failed },
     em,
     events,
   );
@@ -2861,38 +2684,10 @@ export function onVerifyResult(state: ConductorState, r: VerifyResult, em: Emitt
 /**
  * What the run's whole-request verdict actually tested, said plainly.
  *
- * `verificationPassed` is `deliveredWork && r.ok`: a traceable mutation landed, and the
- * deterministic checks derived from the request hold. Neither half knows whether the
- * editor got what they asked for, so a record labelled with their own sentence claims
- * more than it checked.
+ * The verdict is "a traceable mutation landed". It does not know whether the editor got what
+ * they asked for, so a record labelled with their own sentence claims more than it checked.
  */
-const GENERIC_DELIVERY_CRITERION =
-  'A validated edit landed and the run’s deterministic checks passed';
-
-/** How many failing checks the failure card spells out before summarising the rest. */
-const MAX_CARD_REASONS = 2;
-
-/** The failure card for a run that applied edits and then could not settle as complete. */
-export function failedAfterApplyMessage(
-  appliedCount: number,
-  why: string | readonly string[],
-): string {
-  const applied = `Applied ${String(appliedCount)} change${appliedCount === 1 ? '' : 's'}, but the run could not finish`;
-  let reason: string;
-  if (typeof why === 'string') {
-    reason = `: ${why}`;
-  } else {
-    // Each entry is a full sentence now, so they are joined as prose rather than as a
-    // comma list, and the card shows at most MAX_REASONS of them: an editor acts on the
-    // first thing that is wrong, and a run that fails six checks would otherwise bury it.
-    const shown = why.slice(0, MAX_CARD_REASONS).map((r) => (r.endsWith('.') ? r : `${r}.`));
-    const rest = why.length - shown.length;
-    const more =
-      rest > 0 ? ` (${String(rest)} more check${rest === 1 ? '' : 's'} also failed.)` : '';
-    reason = `: the self-check still fails — ${shown.join(' ')}${more}`;
-  }
-  return `${applied}${reason} The changes are on your timeline; undo reverts them, or ask for the specific fix.`;
-}
+const GENERIC_DELIVERY_CRITERION = 'A validated edit landed on the timeline';
 
 /** Fold a runtime {@link ConductorResult} back into the run (the pure `onEffectResult`). */
 export function onEffectResult(state: ConductorState, result: ConductorResult): ConductorStep {

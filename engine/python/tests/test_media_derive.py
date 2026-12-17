@@ -9,11 +9,15 @@ from pathlib import Path
 import pytest
 
 from framepilot_engine.media.derive import (
+    AUDIO_CARRIER_FPS,
+    AUDIO_CARRIER_SIZE,
     DEFAULT_PROXY_FPS,
     extract_frame,
     generate_proxy,
     generate_thumbnails,
+    proxy_decode_args,
     thumbnail_timestamps,
+    wrap_audio_in_video,
 )
 from framepilot_engine.media.ffmpeg import FFmpegError
 from framepilot_engine.media.probe import inspect_media
@@ -54,6 +58,43 @@ def test_generate_proxy_builds_scale_argv(tmp_path: Path) -> None:
     out = generate_proxy(source, tmp_path / "proxy.mp4", height=480, runner=runner)
     assert out == tmp_path / "proxy.mp4"
     assert "scale=-2:480,fps=30" in captured["argv"]
+
+
+def test_generate_proxy_timeout_leaves_no_file_at_the_proxy_path(tmp_path: Path) -> None:
+    """A transcode killed mid-write must not leave a truncated proxy behind.
+
+    ``derive_proxy_path`` reuses any file already at the proxy path, so a partial
+    file there would be served as the clip's preview on every later import.
+    """
+    source = tmp_path / "in.mp4"
+    source.write_bytes(b"\x00")
+    output = tmp_path / "proxy.mp4"
+
+    def runner(argv: Sequence[str]) -> str:
+        Path(argv[-1]).write_bytes(b"truncated")
+        raise FFmpegError("Timed out after 300s")
+
+    with pytest.raises(FFmpegError):
+        generate_proxy(source, output, runner=runner)
+    assert not output.exists()
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_generate_proxy_renames_the_finished_transcode_into_place(tmp_path: Path) -> None:
+    source = tmp_path / "in.mp4"
+    source.write_bytes(b"\x00")
+    output = tmp_path / "proxy.mp4"
+    written: list[str] = []
+
+    def runner(argv: Sequence[str]) -> str:
+        written.append(argv[-1])
+        Path(argv[-1]).write_bytes(b"proxy")
+        return ""
+
+    generate_proxy(source, output, runner=runner)
+    assert written[0] != str(output)
+    assert output.read_bytes() == b"proxy"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["in.mp4", "proxy.mp4"]
 
 
 def _argv_pairs(argv: Sequence[str]) -> dict[str, str]:
@@ -229,3 +270,95 @@ def test_generate_thumbnails_bounds_probe_with_timeout(
 
     generate_thumbnails(source, tmp_path / "thumbs", count=2, runner=_runner, timeout=17.0)
     assert seen["timeout"] == 17.0
+
+
+# --- audio carrier for video-only indexers --------------------------------------
+
+
+def test_wrap_audio_in_video_maps_black_picture_and_the_audio(tmp_path: Path) -> None:
+    source = tmp_path / "voiceover.m4a"
+    source.write_bytes(b"\x00")
+    captured: dict[str, Sequence[str]] = {}
+
+    def runner(argv: Sequence[str]) -> str:
+        captured["argv"] = argv
+        return ""
+
+    out = wrap_audio_in_video(source, tmp_path / "out" / "carrier.mp4", runner=runner)
+
+    assert out == tmp_path / "out" / "carrier.mp4"
+    assert out.parent.is_dir()
+    argv = list(captured["argv"])
+    assert f"color=c=black:s={AUDIO_CARRIER_SIZE}:r={AUDIO_CARRIER_FPS}" in argv
+    # Only the colour source's picture and the input's first audio: cover art is dropped.
+    assert [argv[i + 1] for i, arg in enumerate(argv) if arg == "-map"] == ["0:v:0", "1:a:0"]
+    # The endless colour source must not run past the audio.
+    assert "-shortest" in argv
+    assert _argv_pairs(argv)["-c:a"] == "aac"
+
+
+def test_wrap_audio_in_video_rejects_missing_source(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        wrap_audio_in_video(tmp_path / "missing.m4a", tmp_path / "carrier.mp4")
+
+
+def test_proxy_decodes_in_hardware_on_macos_only(tmp_path: Path) -> None:
+    """VideoToolbox decode halves a 4K HEVC proxy's cost and leaves its bytes unchanged."""
+    assert proxy_decode_args("darwin") == ["-hwaccel", "videotoolbox"]
+    assert proxy_decode_args("linux") == []
+    assert proxy_decode_args("win32") == []
+
+    source = tmp_path / "in.mp4"
+    source.write_bytes(b"\x00")
+    captured: dict[str, Sequence[str]] = {}
+
+    def runner(argv: Sequence[str]) -> str:
+        captured["argv"] = argv
+        return ""
+
+    generate_proxy(source, tmp_path / "proxy.mp4", runner=runner)
+    argv = list(captured["argv"])
+    decode = proxy_decode_args()
+    assert argv[2 : 2 + len(decode)] == decode
+    assert argv[2 + len(decode)] == "-i"
+
+
+# --- a file that ends before its stated duration --------------------------------
+
+
+def test_extract_frame_with_no_frame_written_raises(tmp_path: Path) -> None:
+    """ffmpeg exits 0 and writes nothing when the seek lands past the last decodable frame."""
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"\x00")
+
+    def _runner(_argv: Sequence[str]) -> str:
+        return "Output file is empty, nothing was encoded"
+
+    with pytest.raises(FFmpegError, match="ends before that point"):
+        extract_frame(source, tmp_path / "still.png", time_seconds=18.988, runner=_runner)
+
+
+def test_generate_thumbnails_leaves_out_a_frame_past_the_real_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Nike set's truncated clip states 21.1 s and decodes 17.8 s: its fifth thumbnail
+    (18.99 s) was listed on the asset without ever being written."""
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"\x00")
+
+    from framepilot_engine.media.probe import MediaInfo
+
+    monkeypatch.setattr(
+        "framepilot_engine.media.derive.inspect_media",
+        lambda _p, *, timeout=None: MediaInfo(path=str(source), duration_seconds=21.098),
+    )
+
+    def _runner(argv: Sequence[str]) -> str:
+        if float(argv[argv.index("-ss") + 1]) < 17.8:
+            Path(argv[-1]).write_bytes(b"png")
+        return ""
+
+    paths = generate_thumbnails(source, tmp_path / "thumbs", count=5, runner=_runner)
+
+    assert [p.name for p in paths] == [f"thumb_00{i}.png" for i in range(4)]
+    assert all(p.exists() for p in paths)

@@ -28,6 +28,50 @@ describe('autonomous patch proposal', () => {
     expect(compiled.evidenceIds).toEqual(['evidence-1']);
   });
 
+  it('compiles a full audio mix that ducks under several tracks', () => {
+    const base = makeProject();
+    const project = {
+      ...base,
+      timeline: {
+        ...base.timeline,
+        tracks: [...base.timeline.tracks, { id: 'sfx_1', type: 'audio' as const, clips: [] }],
+      },
+    };
+    const compiled = compileAutonomousPatchProposal(project, {
+      scope: 'timeline',
+      reason: 'Clear the effects',
+      evidenceIds: [],
+      operations: [
+        {
+          tool: 'adjust_audio_full',
+          arguments: { clipId: 'clip_a', gainDb: -4, duckUnderTrackIds: ['audio_1', 'sfx_1'] },
+        },
+      ],
+    });
+    expect(compiled.validation.valid).toBe(true);
+    expect(compiled.patch.operations).toEqual([
+      {
+        type: 'adjust_audio',
+        clipId: 'clip_a',
+        gainDb: -4,
+        duckUnderTrackIds: ['audio_1', 'sfx_1'],
+      },
+    ]);
+    expect(() =>
+      compileAutonomousPatchProposal(project, {
+        scope: 'timeline',
+        reason: 'No triggers',
+        evidenceIds: [],
+        operations: [
+          {
+            tool: 'adjust_audio_full',
+            arguments: { clipId: 'clip_a', gainDb: -4, duckUnderTrackIds: [] },
+          },
+        ],
+      }),
+    ).toThrow('non-empty list of track ids');
+  });
+
   it('compiles project calls without exposing raw project operations', () => {
     const compiled = compileAutonomousPatchProposal(makeProject(), {
       scope: 'project',

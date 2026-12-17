@@ -439,14 +439,14 @@ describe('lazy LangChain provider roster', () => {
     expect(provider.modelId).toBe(createProvider(name as ProviderName).modelId);
   });
 
-  it('serves every HTTP provider through LangChain, leaving only the two native paths', () => {
+  it('serves every hosted API provider through LangChain, leaving the native transports out', () => {
     const unserved = PROVIDER_NAMES.filter((name) => !LANGCHAIN_SERVABLE.includes(name));
-    // Exactly two providers are not LangChain, and each is native for a stated reason:
+    // Three providers are not LangChain, and each is native for a stated reason:
     // `mock` must run with no network client at all (the offline/no-key path), and
-    // `claude-agent-sdk` talks to a spawned `claude` process rather than an HTTP endpoint,
-    // so there is no chat model for LangChain to wrap. Any THIRD name appearing here means
-    // a provider was added without wiring its adapter — which is what this asserts.
-    expect(unserved).toEqual(['claude-agent-sdk', 'mock']);
+    // `claude-agent-sdk` talks to a spawned `claude` process; `openai-codex` uses the
+    // ChatGPT plan-use Responses API contract. Any other name means a provider was added
+    // without wiring its adapter — which is what this asserts.
+    expect(unserved).toEqual(['claude-agent-sdk', 'openai-codex', 'mock']);
   });
 
   it('leaves the mock provider alone', () => {

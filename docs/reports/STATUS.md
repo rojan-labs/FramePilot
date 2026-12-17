@@ -147,7 +147,7 @@ same checks. Each pull request must report exactly what it validated.
 | What changed for users? | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | What is planned or still incomplete? | [`plan/PLAN.md`](../../plan/PLAN.md) |
 | Why was an architectural choice made? | [`docs/adr/`](../adr) |
-| What is the long-term product intent? | [`PRD.md`](../../PRD.md) |
+| What is the long-term product intent? | [`PRD.md`](../PRD.md) |
 | How do I run or contribute? | [`docs/guides/onboarding.md`](../guides/onboarding.md) and [`CONTRIBUTING.md`](../../CONTRIBUTING.md) |
 
 ## Next priorities

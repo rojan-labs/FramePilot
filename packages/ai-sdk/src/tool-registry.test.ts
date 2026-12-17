@@ -286,6 +286,138 @@ describe('read tools', () => {
     });
   });
 
+  it('load_tools names the skills whose work touches the loaded domains', () => {
+    const footage = { name: 'footage-intelligence', description: 'd', tools: [], body: 'b' };
+    const colour = {
+      name: 'color-grading',
+      description: 'd',
+      tools: ['apply_color_grade'],
+      body: 'b',
+    };
+    const ctx: ToolContext = {
+      project: makeProject(),
+      skills: new Map([
+        ['footage-intelligence', { ...footage, tools: ['describe_footage'] }],
+        ['color-grading', colour],
+      ]),
+    };
+    const result = getTool('load_tools')?.read?.({ domains: ['footage'] }, ctx) as {
+      skills: readonly string[];
+    };
+    expect(result.skills).toEqual(['footage-intelligence']);
+    // No skills wired (an MCP-less unit context) still answers, with none named.
+    const bare = getTool('load_tools')?.read?.(
+      { domains: ['footage'] },
+      { project: makeProject() },
+    );
+    expect((bare as { skills: readonly string[] }).skills).toEqual([]);
+  });
+
+  describe('update_plan', () => {
+    const plan = getTool('update_plan')!;
+    const read = (args: unknown): unknown => plan.read!(args, ctx);
+
+    it('returns the validated list, trimmed, with a blank note read as no note', () => {
+      expect(
+        read({
+          items: [
+            { task: '  Build the shot-list montage ', status: 'pending', note: '  ' },
+            { task: 'Grade warm', status: 'in_progress' },
+            { task: 'Voice-over', status: 'blocked', note: 'There is no text-to-speech tool.' },
+          ],
+        }),
+      ).toEqual({
+        items: [
+          { task: 'Build the shot-list montage', status: 'pending' },
+          { task: 'Grade warm', status: 'in_progress' },
+          { task: 'Voice-over', status: 'blocked', note: 'There is no text-to-speech tool.' },
+        ],
+      });
+    });
+
+    it('tells the model at call time to split a section into one item per treatment', () => {
+      // Harness run 16 folded "text behind subject, shape opener, split-screen, mask reveal"
+      // into one Masking item and blocked all four on segmentation, which only one needs.
+      // The contract said so; the description is what the model reads when it writes the list.
+      expect(plan.description).toContain(
+        'A section that names several treatments is one item per treatment, so blocking one never hides the rest.',
+      );
+    });
+
+    it('refuses a done item that does not name the edit that delivered it', () => {
+      // Harness run 7 marked an SFX layer done with no effect ever placed.
+      expect(() => read({ items: [{ task: 'SFX layer', status: 'done' }] })).toThrow(
+        /done item needs a note/,
+      );
+      expect(
+        read({ items: [{ task: 'SFX layer', status: 'done', note: 'add_music ×3 (whooshes)' }] }),
+      ).toEqual({
+        items: [{ task: 'SFX layer', status: 'done', note: 'add_music ×3 (whooshes)' }],
+      });
+    });
+
+    it('refuses a blocked item with no reason', () => {
+      // "blocked" without a why is a way to end the run early with the work unexplained.
+      expect(() => read({ items: [{ task: 'Masking', status: 'blocked' }] })).toThrow(
+        /blocked item needs a note/,
+      );
+      expect(() => read({ items: [{ task: 'Masking', status: 'blocked', note: '   ' }] })).toThrow(
+        ZodError,
+      );
+    });
+
+    it('refuses an empty plan, a blank task, an unknown status, and extra keys', () => {
+      expect(() => read({ items: [] })).toThrow(ZodError);
+      expect(() => read({ items: [{ task: '   ', status: 'pending' }] })).toThrow(ZodError);
+      expect(() => read({ items: [{ task: 'Grade', status: 'skipped' }] })).toThrow(ZodError);
+      expect(() => read({ items: [{ task: 'Grade', status: 'done', id: 1 }] })).toThrow(ZodError);
+      expect(() => read({ items: [{ task: 'Grade', status: 'done' }], mode: 'merge' })).toThrow(
+        ZodError,
+      );
+    });
+
+    it('bounds the list and every line in it', () => {
+      const many = Array.from({ length: 41 }, (_, i) => ({ task: `t${i}`, status: 'pending' }));
+      expect(() => read({ items: many })).toThrow(ZodError);
+      expect(() => read({ items: many.slice(0, 40) })).not.toThrow();
+      expect(() => read({ items: [{ task: 'x'.repeat(161), status: 'pending' }] })).toThrow(
+        ZodError,
+      );
+      expect(() =>
+        read({ items: [{ task: 'Grade', status: 'blocked', note: 'x'.repeat(481) }] }),
+      ).toThrow(ZodError);
+    });
+
+    it('takes a done note that names its edits in full, and says the limit past it (AL44)', () => {
+      // Harness runs 8, 10, 13 and 18 each lost a turn to "items.0.note: Too big: expected
+      // string to have <=240 characters" on a first item's review-pass note.
+      const long = `contact sheets of all 20 sources; ${'x'.repeat(400)}`;
+      expect(long.length).toBeGreaterThan(240);
+      expect(() => read({ items: [{ task: 'Review', status: 'done', note: long }] })).not.toThrow();
+      expect(() =>
+        read({ items: [{ task: 'Review', status: 'done', note: 'x'.repeat(481) }] }),
+      ).toThrow(
+        'A note is at most 480 characters — shorten it to the edit that delivered the item, or why no tool can do it.',
+      );
+    });
+
+    it('tells the model a list that leaves items out keeps them (AL44)', () => {
+      expect(plan.description).toContain(
+        'an earlier item you leave out is kept as it was — an item leaves the plan only as done or blocked',
+      );
+      expect(plan.description).not.toContain('it replaces the last one');
+    });
+
+    it('is a serial, host-only session read that changes no timeline', () => {
+      // Serial: the last list wins, so two calls in one turn must land in the order written.
+      expect(plan.kind).toBe('read');
+      expect(plan.mutates).toBe(false);
+      expect(plan.serialOnly).toBe(true);
+      expect(plan.hostUiOnly).toBe(true);
+      expect(concurrencySafe(plan, { items: [{ task: 'a', status: 'pending' }] })).toBe(false);
+    });
+  });
+
   it('list_assets returns the bin and filters by kind/folderId', () => {
     const project = makeProject({
       folders: [{ id: 'folder_broll', name: 'B-roll', parentId: null }],
@@ -785,11 +917,12 @@ describe('mutating tools — build valid operations', () => {
     const tool = getTool('tighten_clips')!;
     const track = ctx.project.timeline.tracks.find((t) => t.clips.length > 1)!;
     const first = [...track.clips].sort((a, b) => a.start - b.start)[0]!;
-    const ops = tool.buildOps!(
-      { trackId: track.id, shotSeconds: 1, keepClipIds: [first.id] },
-      ctx,
-    );
-    const trims = ops.filter((op) => op.type === 'trim_clip') as { clipId: string; start: number; end: number }[];
+    const ops = tool.buildOps!({ trackId: track.id, shotSeconds: 1, keepClipIds: [first.id] }, ctx);
+    const trims = ops.filter((op) => op.type === 'trim_clip') as {
+      clipId: string;
+      start: number;
+      end: number;
+    }[];
     expect(trims.length).toBeGreaterThan(0);
     expect(trims.every((t) => t.end - t.start === 1)).toBe(true);
     expect(trims.some((t) => t.clipId === first.id)).toBe(false);
@@ -797,11 +930,70 @@ describe('mutating tools — build valid operations', () => {
     expect(relay.type).toBe('reorder_clips');
     expect(relay.clipIds).toHaveLength(track.clips.length);
     // Applies and inverts like any other patch.
-    const applied = applyProjectPatch(ctx.project, assembleEdit(ctx.project, ops, 'tighten', 'agent').patch);
+    const applied = applyProjectPatch(
+      ctx.project,
+      assembleEdit(ctx.project, ops, 'tighten', 'agent').patch,
+    );
     const laid = applied.timeline.tracks.find((t) => t.id === track.id)!.clips;
-    for (let i = 1; i < laid.length; i += 1) expect(laid[i]!.start).toBeCloseTo(laid[i - 1]!.end, 3);
+    for (let i = 1; i < laid.length; i += 1)
+      expect(laid[i]!.start).toBeCloseTo(laid[i - 1]!.end, 3);
     expect(() => tool.buildOps!({ trackId: 'nope', shotSeconds: 1 }, ctx)).toThrow(/no track/);
-    expect(() => tool.buildOps!({ trackId: track.id, shotSeconds: 60 }, ctx)).toThrow(/nothing to tighten/);
+    expect(() => tool.buildOps!({ trackId: track.id, shotSeconds: 60 }, ctx)).toThrow(
+      /nothing to tighten/,
+    );
+  });
+
+  it('adjust_audio keeps the fades and duck a clip already has', () => {
+    // The operation rebuilds a clip's mix from the op, so a gain-only op dropped a fade or
+    // a duck authored a moment earlier — exactly what a loudness fix after mixing does.
+    const tool = getTool('adjust_audio')!;
+    const track = ctx.project.timeline.tracks.find((t) => t.clips.length > 0)!;
+    const target = track.clips[0]!;
+    const mixed = {
+      ...ctx,
+      project: {
+        ...ctx.project,
+        timeline: {
+          ...ctx.project.timeline,
+          tracks: ctx.project.timeline.tracks.map((t) =>
+            t.id !== track.id
+              ? t
+              : {
+                  ...t,
+                  clips: t.clips.map((clip) =>
+                    clip.id !== target.id
+                      ? clip
+                      : {
+                          ...clip,
+                          effects: [
+                            {
+                              id: `${clip.id}__gain`,
+                              type: 'audio_gain',
+                              params: {
+                                gainDb: 0,
+                                fadeInSeconds: 0.5,
+                                duckUnderTrackIds: ['dialogue', 'sfx'],
+                                duckAmountDb: -12,
+                              },
+                              keyframes: [],
+                            },
+                          ],
+                        },
+                  ),
+                },
+          ),
+        },
+      },
+    } as typeof ctx;
+    expect(tool.buildOps!({ clipId: target.id, gainDb: -6 }, mixed)[0]).toEqual({
+      type: 'adjust_audio',
+      clipId: target.id,
+      gainDb: -6,
+      fadeInSeconds: 0.5,
+      // Every trigger survives a level change, not just the first (schema v26).
+      duckUnderTrackIds: ['dialogue', 'sfx'],
+      duckAmountDb: -12,
+    });
   });
 
   it('adjust_audio sets one clip, or every clip on a track in one call', () => {
@@ -910,7 +1102,7 @@ describe('mutating tools — build valid operations', () => {
         },
       },
     ]);
-    expect(getTool('add_caption_layer')?.description).toContain('ONE short');
+    expect(getTool('add_caption_layer')?.description).toContain('one short');
     expect(getTool('add_caption_layer')?.description).toContain('never more than 14');
     // The rejection names the bulk tool that would have avoided it: a model that
     // over-reaches here should be steered to caption_the_edit, not left to guess
@@ -1242,7 +1434,7 @@ describe('mutating tools — build valid operations', () => {
   // track built for adventure" having heard nothing and measured nothing.
   it('says that music results carry no tempo, and names the route that does', () => {
     const description = getTool('search_music')?.description ?? '';
-    expect(description).toMatch(/NO tempo, key, energy or section structure/);
+    expect(description).toMatch(/no tempo, key, energy or section structure/);
     expect(description).toContain('detect_beats');
     // And that changing your mind is cheap, so the honest route is not the expensive one.
     expect(description).toMatch(/undo removes the track/);
@@ -1292,22 +1484,19 @@ describe('mutating tools — build valid operations', () => {
     expect('time' in op.targets[0]!).toBe(false);
   });
 
-  it('never relocates PICTURE off the lane it was aimed at, even when it collides', () => {
-    // `picture-occupancy.ts`: the preview flattens picture clips from every track
-    // into one chain while the export composites stacked layers, so two picture
-    // clips overlapping IN TIME render one way and preview another (blocker #1,
-    // SUC-P1) — "overlap is measured in time, not by layer". Moving a colliding
-    // video to another lane therefore does not avoid the problem, it creates it and
-    // hides it until export. The refusal has to stand for picture, so the op keeps
-    // the named lane and the validator rejects it exactly as before.
+  it('puts PICTURE aimed at an occupied lane on a layer in front of it (AL45)', () => {
+    // The lane cannot hold both, and the preview composites every stack as the export
+    // does (ADR 0180), so picture over the named lane's own clip goes in front of it —
+    // what add_clip's description promises. Harness run 18 lost a split screen when this
+    // op kept the named lane and the validator refused it.
     const ops = build('add_clip', {
       trackId: 'video_1',
       assetId: 'asset_1',
       start: 1,
       end: 3,
     });
-    expect(ops.some((op) => op.type === 'add_layer')).toBe(false);
-    expect(ops[0]).toMatchObject({ type: 'add_clip', trackId: 'video_1' });
+    expect(ops[0]).toMatchObject({ type: 'add_layer', layerId: 'video_cutaway_1' });
+    expect(ops[1]).toMatchObject({ type: 'add_clip', trackId: 'video_cutaway_1' });
   });
 
   it('add_clips places a whole sequence in one patch, by add_clip’s rules', () => {
@@ -1953,6 +2142,53 @@ describe('per-clip styling edits (schema v5–v8) — caption/speed/crop/blend',
     ]);
     // Non-positive speed is rejected.
     expect(() => build('set_clip_speed', { clipId: 'clip_a', speed: 0 })).toThrow(ZodError);
+  });
+
+  it('set_clip_speed freezes and reverses through playback, never through a sign on speed', () => {
+    // Schema v15: 0 is a freeze frame, a negative rate plays backwards. Run 6cb12e30 was
+    // asked for a freeze-frame and reported it "not built" — the tool took only a rate.
+    expect(build('set_clip_speed', { clipId: 'clip_a', playback: 'freeze' })).toEqual([
+      { type: 'set_clip_speed', clipId: 'clip_a', speed: 0 },
+    ]);
+    expect(build('set_clip_speed', { clipId: 'clip_a', playback: 'reverse' })).toEqual([
+      { type: 'set_clip_speed', clipId: 'clip_a', speed: -1 },
+    ]);
+    expect(build('set_clip_speed', { clipId: 'clip_a', playback: 'reverse', speed: 2 })).toEqual([
+      { type: 'set_clip_speed', clipId: 'clip_a', speed: -2 },
+    ]);
+    expect(build('set_clip_speed', { clipId: 'clip_a', playback: 'forward', speed: 2 })).toEqual([
+      { type: 'set_clip_speed', clipId: 'clip_a', speed: 2 },
+    ]);
+    // Both are edits the validator accepts, and a freeze keeps the clip's timeline span.
+    for (const playback of ['freeze', 'reverse'] as const) {
+      const edit = assembleEdit(
+        ctx.project,
+        build('set_clip_speed', { clipId: 'clip_a', playback }),
+        playback,
+        'agent',
+      );
+      expect(edit.validation.valid).toBe(true);
+    }
+    const before = ctx.project.timeline.tracks[0]!.clips.find((c) => c.id === 'clip_a')!;
+    const frozen = applyProjectPatch(
+      ctx.project,
+      assembleEdit(
+        ctx.project,
+        build('set_clip_speed', { clipId: 'clip_a', playback: 'freeze' }),
+        'freeze',
+        'agent',
+      ).patch,
+    ).timeline.tracks[0]!.clips.find((c) => c.id === 'clip_a')!;
+    expect([frozen.start, frozen.end, frozen.speed]).toEqual([before.start, before.end, 0]);
+    // A freeze takes no rate, a negative rate is still refused, and forward needs a rate.
+    expect(() =>
+      build('set_clip_speed', { clipId: 'clip_a', playback: 'freeze', speed: 2 }),
+    ).toThrow(ZodError);
+    expect(() => build('set_clip_speed', { clipId: 'clip_a', speed: -1 })).toThrow(ZodError);
+    expect(() => build('set_clip_speed', { clipId: 'clip_a' })).toThrow(ZodError);
+    expect(() => build('set_clip_speed', { clipId: 'clip_a', playback: 'forward' })).toThrow(
+      ZodError,
+    );
   });
 
   it('set_clip_crop builds an op with a rect, and null clears the crop', () => {

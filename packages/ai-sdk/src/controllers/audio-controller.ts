@@ -134,8 +134,8 @@ const targetHint = (input: unknown): string | undefined =>
   !TARGET_REFERENTS.includes(input as (typeof TARGET_REFERENTS)[number])
     ? `target names what is selected in the editor — "this" (the selected clip), "these" ` +
       `(all selected clips) or "playhead" (the clip under the playhead). It is never a clip ` +
-      `or track id, so "${input}" cannot be resolved. To act on a clip you can name, call ` +
-      `adjust_audio with its clipId — get_timeline lists them.`
+      `or track id, so "${input}" cannot be resolved. To act on a clip you can name, pass ` +
+      `its id in clipIds (level, eq, compress, automate_gain) — get_clips lists them.`
     : undefined;
 
 /** Every intent may name what it acts on; ducking derives its tracks and takes no referent. */
@@ -144,9 +144,26 @@ const targetField = z
   .default('this')
   .describe(
     'What the editor has selected: "this" (the selected clip), "these" (all selected clips), ' +
-      'or "playhead" (the clip under the playhead). Never a clip or track id — use ' +
-      'adjust_audio when you have an id.',
+      'or "playhead" (the clip under the playhead). Never a clip or track id — name clips ' +
+      'with clipIds instead.',
   );
+
+/**
+ * The clips to act on, by id — the resolver's `explicit` referent, which it ranks above the
+ * selection and checks against the project (`editor-context/target-resolver.ts`).
+ *
+ * Without it an agent could only point at the selection or the playhead, and an agent run
+ * has no selection: run `6cb12e30` asked to fade out the music bed, the playhead sat over a
+ * title, a picture clip and the music, and the refusal was `target_ambiguous` — so the
+ * run told the editor "if you select the golden-storm clip, I can fade it". The ids are
+ * the ones `get_clips` returns, which `adjust_audio` already takes.
+ */
+const clipIdsField = z
+  .array(z.string().min(1))
+  .min(1)
+  .max(200)
+  .optional()
+  .describe('The clips to act on, by id (get_clips lists them). When given, target is ignored.');
 
 /** Ducking derives its own targets, so its referent is fixed — same wrong-kind message. */
 // Ducking derives its targets from roles or the selection, never from a referent, so a
@@ -175,6 +192,7 @@ const LevelObjectiveSchema = z
     {
       intent: z.literal('level'),
       target: targetField,
+      clipIds: clipIdsField,
       gainDb: z
         .number()
         .finite()
@@ -207,6 +225,7 @@ const EqObjectiveSchema = z
     {
       intent: z.literal('eq'),
       target: targetField,
+      clipIds: clipIdsField,
       eqBands: z
         .array(AudioEqBandInputSchema, { error: requiredBy('eq', 'eqBands') })
         .min(1)
@@ -235,6 +254,7 @@ const CompressObjectiveSchema = z.strictObject(
   {
     intent: z.literal('compress'),
     target: targetField,
+    clipIds: clipIdsField,
     dynamics: AudioDynamicsInputSchema.describe('Compressor settings.'),
   },
   { error: foreignKeyError('compress') },
@@ -249,6 +269,7 @@ const AutomateGainObjectiveSchema = z
     {
       intent: z.literal('automate_gain'),
       target: targetField,
+      clipIds: clipIdsField,
       automationPoints: z
         .array(AudioAutomationPointInputSchema, {
           error: requiredBy('automate_gain', 'automationPoints'),
@@ -336,6 +357,8 @@ export const AudioObjectiveSchema = z.discriminatedUnion('intent', [
 export interface AudioObjective {
   readonly intent: 'level' | 'duck_selection' | 'duck_roles' | 'eq' | 'compress' | 'automate_gain';
   readonly target: 'this' | 'these' | 'playhead';
+  /** Explicit clip ids; when present they are the target and `target` is ignored. */
+  readonly clipIds?: readonly string[] | undefined;
   readonly bedRole?: z.infer<typeof AudioRoleSchema> | undefined;
   readonly sidechainRole?: z.infer<typeof AudioRoleSchema> | undefined;
   readonly gainDb?: number | undefined;
@@ -348,8 +371,7 @@ export interface AudioObjective {
   readonly eqBands?: readonly z.infer<typeof AudioEqBandInputSchema>[] | undefined;
   readonly dynamics?: z.infer<typeof AudioDynamicsInputSchema> | undefined;
   readonly automationPoints?:
-    | readonly z.infer<typeof AudioAutomationPointInputSchema>[]
-    | undefined;
+    readonly z.infer<typeof AudioAutomationPointInputSchema>[] | undefined;
 }
 
 /**
@@ -374,8 +396,7 @@ export type AudioControllerRejectionCode =
   /** No track carries the requested bed role — labelling is the fix, not guessing. */
   | 'bed_role_unlabelled'
   | 'sidechain_role_unlabelled'
-  | 'sidechain_unresolved'
-  | 'sidechain_ambiguous';
+  | 'sidechain_unresolved';
 
 export type AudioControllerResult =
   | {
@@ -502,13 +523,18 @@ function resolveLevel(input: ResolveAudioObjectiveInput): AudioControllerResult 
   const resolution = resolveEditorTarget(
     input.project,
     input.interaction,
-    { kind: 'clips', referent: input.objective.target },
+    input.objective.clipIds === undefined
+      ? { kind: 'clips', referent: input.objective.target }
+      : { kind: 'clips', referent: 'explicit', clipIds: input.objective.clipIds },
     { projectRevision: input.projectRevision ?? input.interaction.projectRevision },
   );
   if (resolution.status !== 'resolved') {
+    // The way out is part of the refusal: an ambiguous referent is settled by naming the
+    // clip, and without that sentence the run concluded the editor had to select it.
     const detail =
       resolution.status === 'ambiguous'
-        ? `${resolution.reason}: ${resolution.candidateIds.join(', ')}`
+        ? `${resolution.reason}: ${resolution.candidateIds.join(', ')} — name the clip(s) ` +
+          'you mean with clipIds'
         : `${resolution.reason}: ${resolution.detail}`;
     return rejected(
       input.objective,
@@ -590,25 +616,19 @@ function resolveDuckSelection(input: ResolveAudioObjectiveInput): AudioControlle
     return rejected(
       input.objective,
       'sidechain_unresolved',
-      'Select a clip on exactly one other audio-capable track to supply the sidechain.',
-    );
-  }
-  if (sidechainTrackIds.length > 1) {
-    return rejected(
-      input.objective,
-      'sidechain_ambiguous',
-      `More than one selected sidechain track is possible: ${sidechainTrackIds.join(', ')}.`,
+      'Select a clip on at least one other audio-capable track to supply the sidechain.',
     );
   }
   const bedClipIds = selected
     .filter((found) => found.track.id === primary.track.id)
     .map((found) => found.clip.id);
   const rate = rationalFrameRate(input.project.fps);
-  const sidechainTrackId = sidechainTrackIds[0]!;
+  // Every other selected track is a trigger (schema v26): the bed dips while any of them
+  // plays, which is what selecting the voice AND the effects lane means.
   const duckAmountDb = -(input.objective.reductionDb ?? 12);
   log.action('Audio duck selection resolved', {
     bedTrackId: primary.track.id,
-    sidechainTrackId,
+    sidechainTrackIds,
     clipCount: bedClipIds.length,
   });
   return {
@@ -619,12 +639,12 @@ function resolveDuckSelection(input: ResolveAudioObjectiveInput): AudioControlle
       timelineRevision: input.project.timeline.revision ?? 0,
       clipId,
       rate,
-      settings: { duckUnderTrackId: sidechainTrackId, duckAmountDb },
+      settings: { duckUnderTrackIds: sidechainTrackIds, duckAmountDb },
     })),
     evidence: ['selection', 'selected_track'],
     facts: [
       { name: 'bedTrackId', value: primary.track.id },
-      { name: 'sidechainTrackId', value: sidechainTrackId },
+      { name: 'sidechainTrackIds', value: sidechainTrackIds.join(', ') },
       { name: 'reductionDb', value: -duckAmountDb },
       { name: 'bedClipCount', value: bedClipIds.length },
     ],
@@ -678,17 +698,10 @@ function resolveDuckRoles(input: ResolveAudioObjectiveInput): AudioControllerRes
       `No track is labelled ${sidechainRole}. ${labelWith(sidechainRole)}`,
     );
   }
-  if (sidechainTracks.length > 1) {
-    // The renderer ducks under exactly one trigger track; picking one silently would be a guess.
-    return rejected(
-      input.objective,
-      'sidechain_ambiguous',
-      `More than one track is labelled ${sidechainRole}: ${sidechainTracks
-        .map((track) => track.id)
-        .join(', ')}. Ducking can follow only one trigger track.`,
-    );
-  }
-  const sidechainTrackId = sidechainTracks[0]!.id;
+  // EVERY track in the trigger role is a trigger (schema v26). A real mix spreads effects over
+  // several lanes, and a Nike spot run was refused here when seven tracks were labelled sfx:
+  // the bed must dip under all of them, and the renderer ducks under the union of their clips.
+  const sidechainTrackIds = sidechainTracks.map((track) => track.id);
   const bedClipIds = bedTracks.flatMap((track) =>
     track.clips.filter((clip) => audioCapable(input.project, clip.id)).map((clip) => clip.id),
   );
@@ -703,7 +716,7 @@ function resolveDuckRoles(input: ResolveAudioObjectiveInput): AudioControllerRes
   log.action('Audio duck roles resolved', {
     bedRole,
     sidechainRole,
-    sidechainTrackId,
+    sidechainTrackIds,
     clipCount: bedClipIds.length,
   });
   return {
@@ -714,14 +727,14 @@ function resolveDuckRoles(input: ResolveAudioObjectiveInput): AudioControllerRes
       timelineRevision: input.project.timeline.revision ?? 0,
       clipId,
       rate: rationalFrameRate(input.project.fps),
-      settings: { duckUnderTrackId: sidechainTrackId, duckAmountDb },
+      settings: { duckUnderTrackIds: sidechainTrackIds, duckAmountDb },
     })),
     evidence: ['track_role'],
     facts: [
       { name: 'bedRole', value: bedRole },
       { name: 'sidechainRole', value: sidechainRole },
       { name: 'bedTrackIds', value: bedTracks.map((track) => track.id).join(', ') },
-      { name: 'sidechainTrackId', value: sidechainTrackId },
+      { name: 'sidechainTrackIds', value: sidechainTrackIds.join(', ') },
       { name: 'reductionDb', value: -duckAmountDb },
       { name: 'bedClipCount', value: bedClipIds.length },
     ],

@@ -49,8 +49,7 @@ import type {
   UserNode,
   ViewNode,
 } from '@framepilot/ai-sdk';
-import { describeOperation } from '@framepilot/ai-sdk';
-import { Button } from '@framepilot/ui';
+import { describeOperation, editorVoiceFor } from '@framepilot/ai-sdk';
 import { toReviewCard } from '../../editor/ai.js';
 import { mediaSrc } from '../../editor/media.js';
 import { DiffPreviewModal } from './DiffPreviewModal.js';
@@ -58,6 +57,8 @@ import { PackInstallInlineCard, packMissingProposal } from './PackInstallInlineC
 import { MatteStartInlineCard, matteStartProposal } from './MatteStartInlineCard.js';
 import { MaskTargetPicker, maskTargetChoice } from './MaskTargetPicker.js';
 import { MaskReviewCard, maskReviewSummary } from './MaskReviewCard.js';
+import { askOutcome } from './askState.js';
+import type { AskOutcome, AskReplies } from './askState.js';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -71,7 +72,6 @@ import {
   ICON_SIZE,
   Layers,
   Maximize2,
-  MessageCircleQuestion,
   Minus,
   Music,
   Sparkles,
@@ -83,6 +83,7 @@ import { Tooltip } from '../Tooltip.js';
 import { Markdown } from './Markdown.js';
 import { MessageAttachments } from './MessageAttachments.js';
 import { PlanStepMark } from './PlanStepMark.js';
+import { settlePlanSteps } from './planSteps.js';
 import { runStatusTone, toolStatusTone } from './statusTone.js';
 import { isToolAvailable, toolMeta } from './toolMeta.js';
 import { useModalFocusTrap } from './useModalFocusTrap.js';
@@ -200,9 +201,6 @@ function CopyButton({
 
 /** Callback to reveal a referenced clip/track/asset in the editor (M5 wires it). */
 export type RevealHandler = (reference: Reference) => void;
-
-/** Sends the editor's reply to the model's pending question (P12). */
-export type AnswerHandler = (answer: AiStreamAnswerMessage) => void;
 
 /** 1 Hz clock that only ticks while `active` — drives the live elapsed readout (U4). */
 function useTicker(active: boolean): number {
@@ -501,12 +499,16 @@ function PlanChecklist({
   node,
   outcomes,
   onSeek,
+  runEnded,
 }: {
   node: PlanNode;
   outcomes?: ReadonlyMap<string, StepOutcome>;
   onSeek?: (seconds: number) => void;
+  /** The run is over — an unfinished step is stopped, not live (see `planSteps.ts`). */
+  runEnded?: boolean;
 }): JSX.Element {
-  const doneCount = node.steps.filter((step) => step.status === 'completed').length;
+  const steps = settlePlanSteps(node.steps, runEnded === true);
+  const doneCount = steps.filter((step) => step.status === 'completed').length;
   return (
     <div className="ai-event ai-event--plan" role="listitem">
       <StepSlot />
@@ -514,11 +516,11 @@ function PlanChecklist({
         <div className="ai-plan-head">
           <span className="ai-plan-title">Plan</span>
           <span className="ai-plan-progress tabular">
-            {doneCount}/{node.steps.length}
+            {doneCount}/{steps.length}
           </span>
         </div>
         <ul className="ai-plan">
-          {node.steps.map((step) => {
+          {steps.map((step) => {
             const outcome = outcomes?.get(step.id);
             return (
               <li key={step.id} className="ai-plan-step" data-status={step.status}>
@@ -780,8 +782,38 @@ function ToolImageFigure({ image }: { image: ToolImage }): JSX.Element {
  * on the same rule. With no structured output we fall back to the full (untruncated)
  * summary so the expanded body is never empty.
  */
-function ToolOutput({ result }: { result: ToolResult }): JSX.Element {
-  const output = formatToolOutput(result.result);
+/**
+ * A tool result's text as the editor should read it.
+ *
+ * A result is written for the MODEL: it names the tool, the clip id and the argument at
+ * fault ("Refused "set_text_style": text__T1_600 already has the xPercent…"). The SDK leaves
+ * it that way on purpose — the host's cards parse it and an exported run is debugged from
+ * it — so the place it is PRINTED is where it is put into editing words, with the same
+ * voice the rest of the run speaks in (`@framepilot/ai-sdk` `editor-voice.ts`). Structured
+ * output is data, not prose, and is shown as it is.
+ */
+function useEditorWords(project: Project | undefined): (text: string) => string {
+  const voice = useMemo(() => editorVoiceFor(project), [project]);
+  return useCallback((text: string) => voice.notice(text), [voice]);
+}
+
+/** {@link formatToolOutput}, with plain-text output put into the editor's words. */
+function readableToolOutput(
+  output: unknown,
+  inEditorWords: (text: string) => string,
+): string | undefined {
+  return typeof output === 'string' ? inEditorWords(output) : formatToolOutput(output);
+}
+
+function ToolOutput({
+  result,
+  project,
+}: {
+  result: ToolResult;
+  project?: Project | undefined;
+}): JSX.Element {
+  const inEditorWords = useEditorWords(project);
+  const output = readableToolOutput(result.result, inEditorWords);
   const logs = result.logs && result.logs.length > 0 ? result.logs.join('\n') : undefined;
   const images = result.images ?? [];
   return (
@@ -791,7 +823,7 @@ function ToolOutput({ result }: { result: ToolResult }): JSX.Element {
       ) : output !== undefined ? (
         <ToolOutputBlock text={output} />
       ) : result.summary ? (
-        <p className="ai-tool-output-summary">{result.summary}</p>
+        <p className="ai-tool-output-summary">{inEditorWords(result.summary)}</p>
       ) : (
         <p className="ai-tool-empty">Nothing to report for this step.</p>
       )}
@@ -806,14 +838,17 @@ function ToolDetailsModal({
   title,
   onClose,
   onReveal,
+  project,
 }: {
   node: ToolNode;
   title: string;
   onClose: () => void;
   onReveal?: RevealHandler;
+  project?: Project | undefined;
 }): JSX.Element {
   const result = node.result;
-  const outputText = result ? formatToolOutput(result.result) : undefined;
+  const inEditorWords = useEditorWords(project);
+  const outputText = result ? readableToolOutput(result.result, inEditorWords) : undefined;
   // Close on Escape, matching the app's other dialogs.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -859,7 +894,7 @@ function ToolDetailsModal({
               {result.summary && (
                 <>
                   <dt>What happened</dt>
-                  <dd>{result.summary}</dd>
+                  <dd>{inEditorWords(result.summary)}</dd>
                 </>
               )}
               {result.images && result.images.length > 0 && (
@@ -937,166 +972,15 @@ function ToolDetailsModal({
 }
 
 /**
- * The model's question, rendered where it was asked (P12).
- *
- * Everything shown is the model's own words — we contribute layout, not wording, so a
- * question nobody anticipated renders as well as one we designed for. Options are real
- * buttons because picking is the common case; the free-text field appears when the model
- * offered no options, or alongside them when none of the choices fit — a model can only
- * guess at the options, and the editor should never be trapped inside its guesses.
- *
- * The layout is a proper decision card (the same grammar as the plan-approval card): the
- * question is the heading, each choice is a full-width row with a radio mark, hover
- * highlight and its own consequence line, and the footer separates the two things that
- * are NOT the same gesture — sending an answer, and dismissing the question, which stops
- * the run rather than feeding the model a reply the editor never gave.
- *
- * Picking a choice answers immediately (one click, as before). The mark fills on the way
- * out so the card visibly says which one you hit before it settles into its receipt.
+ * The settled exchange: the question in the model's words, the answer in the editor's,
+ * directly beneath it. This is what the row opens to, never the raw
+ * `{ question, answer }` tool payload.
  */
-function AskPrompt({
-  node,
-  onAnswer,
-  runEnded,
-}: {
-  node: ToolNode;
-  onAnswer: AnswerHandler;
-  /** The run this question belongs to is over — nothing can be answered any more. */
-  runEnded?: boolean;
-}): JSX.Element | null {
-  const ask = node.ask;
-  const [text, setText] = useState('');
-  const [chosen, setChosen] = useState<string | null>(null);
-  // The run is stopped until this is answered, so the answer field takes focus the moment
-  // the question appears — the editor should never have to hunt for where to reply.
-  const inputRef = useRef<HTMLInputElement>(null);
-  // Once the call settles, the exchange is over: the answer is the node's result, and a
-  // live prompt would invite answering a question that is no longer being asked. A node
-  // still marked `running` after the RUN ended is the same thing — the gate it would
-  // resolve died with the run (see `runEnded`).
-  const pending = Boolean(ask) && node.status === 'running' && runEnded !== true;
-  useEffect(() => {
-    if (pending) inputRef.current?.focus();
-  }, [pending]);
-  if (!ask || !pending) return null;
-  const answerWith = (value: string): void => {
-    const answer = value.trim();
-    if (!answer) return;
-    setChosen(answer);
-    onAnswer({ toolCallId: ask.toolCallId, kind: 'answered', answer });
-  };
-  const options = ask.options ?? [];
-  return (
-    <div className="ai-ask" role="group" aria-label="A question from FramePilot">
-      <div className="ai-ask-head">
-        <span className="ai-ask-badge" aria-hidden="true">
-          <MessageCircleQuestion size={13} />
-        </span>
-        <p className="ai-ask-question">{ask.question}</p>
-      </div>
-      {options.length > 0 && (
-        <div className="ai-ask-options">
-          {options.map((option) => (
-            <button
-              key={option.label}
-              type="button"
-              className="ai-ask-option"
-              aria-pressed={chosen === option.label.trim()}
-              onClick={() => answerWith(option.label)}
-            >
-              <span className="ai-ask-mark" aria-hidden="true" />
-              <span className="ai-ask-option-text">
-                <span className="ai-ask-option-label">{option.label}</span>
-                {option.description && (
-                  <span className="ai-ask-option-detail">{option.description}</span>
-                )}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="ai-ask-free">
-        <input
-          ref={inputRef}
-          type="text"
-          className="ai-ask-input"
-          value={text}
-          placeholder={options.length > 0 ? 'Or tell it something else…' : 'Type your answer…'}
-          aria-label="Your answer"
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              answerWith(text);
-            }
-          }}
-        />
-      </div>
-      <div className="ai-ask-footer">
-        <button
-          type="button"
-          className="ai-ask-dismiss"
-          onClick={() => onAnswer({ toolCallId: ask.toolCallId, kind: 'cancelled' })}
-        >
-          Dismiss and stop
-        </button>
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => answerWith(text)}
-          disabled={text.trim() === ''}
-        >
-          Send
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * What the exchange settled to, always visible (product ask: "I have to expand blocks to
- * see my own answers").
- *
- * A question and the answer given to it are the two things in a run the editor is most
- * likely to scroll back for — they are decisions they made, not machine output. So they
- * are NOT behind the accordion, and never rendered as the raw `{ question, answer }`
- * payload the details view used to show: the question in the model's words, the answer in
- * the editor's, on the row where it happened.
- */
-function AskReceipt({
-  node,
-  runEnded,
-  reply,
-}: {
-  node: ToolNode;
-  runEnded?: boolean;
-  /**
-   * What the editor did here, remembered locally.
-   *
-   * Normally the settled call carries it (`node.result.summary` IS the answer). It does
-   * not when the run died around the question — dismissing is exactly that case, since
-   * dismissing STOPS the run — so without this the row would report "never answered" for
-   * a question the editor had just this second answered or dismissed.
-   */
-  reply?: AiStreamAnswerMessage | null;
-}): JSX.Element | null {
-  const ask = node.ask;
-  if (!ask) return null;
-  // Still live — `AskPrompt` owns this node until it settles.
-  if (node.status === 'running' && runEnded !== true) return null;
-  const state: 'answered' | 'dismissed' | 'unanswered' =
-    node.status === 'completed' || (node.status === 'running' && reply?.kind === 'answered')
-      ? 'answered'
-      : node.status === 'cancelled' || reply?.kind === 'cancelled'
-        ? 'dismissed'
-        : 'unanswered';
-  const answer =
-    node.result?.summary?.trim() ||
-    (reply?.kind === 'answered' ? reply.answer.trim() : undefined) ||
-    undefined;
+function AskReceipt({ question, outcome }: { question: string; outcome: AskOutcome }): JSX.Element {
+  const { state, answer } = outcome;
   return (
     <div className="ai-ask-receipt" data-state={state}>
-      <p className="ai-ask-receipt-question">{ask.question}</p>
+      <p className="ai-ask-receipt-question">{question}</p>
       <p className="ai-ask-receipt-answer">
         <span className="ai-ask-receipt-mark" aria-hidden="true">
           {state === 'answered' ? (
@@ -1119,10 +1003,28 @@ function AskReceipt({
   );
 }
 
+/**
+ * The collapsed row's title. Settled, it is what the exchange came to, so the answer reads
+ * without opening the row. Open, it names the question: with two waiting at once, two rows
+ * both reading "Waiting for your answer" said nothing about which was which.
+ */
+function askRowTitle(question: string, { state, answer }: AskOutcome): string {
+  switch (state) {
+    case 'pending':
+      return `Asked you: ${question}`;
+    case 'answered':
+      return answer ? `You answered: ${answer}` : 'You answered';
+    case 'dismissed':
+      return 'You dismissed the question';
+    case 'unanswered':
+      return 'Question left unanswered';
+  }
+}
+
 function ToolCard({
   node,
   onReveal,
-  onAnswer,
+  askReply,
   runEnded,
   expanded: controlledOpen,
   onToggleExpanded,
@@ -1138,8 +1040,8 @@ function ToolCard({
   /** The editor's current timeline revision, for a card that starts a job (see below). */
   timelineRevision?: number;
   onReveal?: RevealHandler;
-  /** Answers the model's question when this call is an `ask_user` (P12). */
-  onAnswer?: AnswerHandler;
+  /** The editor's reply to this call's question, if it is an `ask_user` (see `askOutcome`). */
+  askReply?: AiStreamAnswerMessage;
   /** The run is over. A card still marked `running` is stale — see {@link staleStatus}. */
   runEnded?: boolean;
   /** Controlled expansion (the sidebar remembers it for the whole run); falls back to local state. */
@@ -1157,12 +1059,14 @@ function ToolCard({
   // one-line summary with no output stays a quiet status row — no chevron (#1).
   const hasOutput =
     (result?.result !== undefined && result?.result !== null) || (result?.images?.length ?? 0) > 0;
-  // A question is never an accordion: `AskReceipt` shows the question and the answer in
-  // full, in plain words, so the only thing opening the row could add is the raw
-  // `{ question, answer }` payload — which is what made an editor expand two boxes to
-  // read back their own answers.
-  const isAsk = Boolean(node.ask);
-  const canExpand = !isAsk && (hasOutput || summaryExceedsOneLine(summary));
+  // A question opens to the question and the answer beneath it, like a frame grab opens
+  // to its frame, never to the tool's raw payload. While it is still open the live prompt
+  // is in the dock above the composer, so there is nothing here to expand yet.
+  const askState = node.ask ? askOutcome(node, runEnded === true, askReply) : undefined;
+  const isAsk = askState !== undefined;
+  const canExpand = isAsk
+    ? askState.state !== 'pending'
+    : hasOutput || summaryExceedsOneLine(summary);
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
   const setOpen = (next: boolean): void => {
@@ -1170,31 +1074,13 @@ function ToolCard({
     else setLocalOpen(next);
   };
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // A question's reply, kept here as well as sent: dismissing STOPS the run, so the card
-  // it belongs to is often never settled by an event. See {@link AskReceipt.reply}.
-  const [askReply, setAskReply] = useState<AiStreamAnswerMessage | null>(null);
-  const answerAndRemember = useCallback(
-    (reply: AiStreamAnswerMessage): void => {
-      setAskReply(reply);
-      onAnswer?.(reply);
-    },
-    [onAnswer],
-  );
   const meta = toolMeta(node.toolName);
   const Icon = meta.Icon;
   const gated = !isToolAvailable(node.toolName);
   const status = staleStatus(node.status, runEnded);
-  // The row says what the exchange IS now, not what the model called: "Asking you: <the
-  // first 40 characters of the question>" was a truncated copy of a question shown in
-  // full three lines below it. The status label is the one thing the collapsed row can
-  // add that the card itself does not.
-  const askTitle = !isAsk
-    ? undefined
-    : status === 'running'
-      ? 'Waiting for your answer'
-      : status === 'cancelled'
-        ? 'You dismissed the question'
-        : 'You answered';
+  // The row says what the exchange IS now, not what the model called. Settled, it reads
+  // as the decision itself.
+  const askTitle = node.ask && askState ? askRowTitle(node.ask.question, askState) : undefined;
   const title = askTitle ?? node.title ?? meta.label;
   const hasDetails = Boolean(result) && !isAsk;
   // A failed pack-backed tool carries the exact signed install proposal. The
@@ -1290,7 +1176,7 @@ function ToolCard({
             of the one-line summary. Rendered only while open so a long run doesn't keep
             dozens of large payloads mounted. Hidden while a question is pending: the prompt
             below is the only thing worth reading then. */}
-        {expanded && result && !isAsk && <ToolOutput result={result} />}
+        {expanded && result && !isAsk && <ToolOutput result={result} project={project} />}
         {missingPackProposal !== null && <PackInstallInlineCard proposal={missingPackProposal} />}
         {maskReview !== null && <MaskReviewCard summary={maskReview} />}
         {targetChoice !== null && (
@@ -1311,15 +1197,15 @@ function ToolCard({
         {matteStart !== null && (
           <MatteStartInlineCard proposal={matteStart} timelineRevision={timelineRevision ?? 0} />
         )}
-        {isAsk && <AskReceipt node={node} reply={askReply} {...(runEnded ? { runEnded } : {})} />}
-        {onAnswer && (
-          <AskPrompt node={node} onAnswer={answerAndRemember} {...(runEnded ? { runEnded } : {})} />
+        {expanded && node.ask && askState && (
+          <AskReceipt question={node.ask.question} outcome={askState} />
         )}
       </div>
       {detailsOpen && (
         <ToolDetailsModal
           node={node}
           title={title}
+          project={project}
           onClose={() => setDetailsOpen(false)}
           {...(onReveal ? { onReveal } : {})}
         />
@@ -1865,7 +1751,7 @@ function ReviewFinding({
 export const EventNode = memo(function EventNode({
   node,
   onReveal,
-  onAnswer,
+  askReplies,
   onSeek,
   runEnded,
   applyFailed,
@@ -1888,8 +1774,11 @@ export const EventNode = memo(function EventNode({
   /** Stop using one of this message's attachments as a reference on later turns. */
   onDismissReference?: (attachmentId: string) => void;
   onReveal?: RevealHandler;
-  /** Answers the model's question (P12) — only a `tool` node can carry one. */
-  onAnswer?: AnswerHandler;
+  /**
+   * The editor's replies to the model's questions, by asking call id. A question's live
+   * prompt is the sidebar's `QuestionDock`; the row only reports how it settled.
+   */
+  askReplies?: AskReplies;
   /** Move the editor playhead (diff "Jump to timeline" / preview seek). */
   onSeek?: (seconds: number) => void;
   /**
@@ -1933,6 +1822,7 @@ export const EventNode = memo(function EventNode({
           node={node}
           {...(stepOutcomes ? { outcomes: stepOutcomes } : {})}
           {...(onSeek ? { onSeek } : {})}
+          {...(runEnded ? { runEnded } : {})}
         />
       );
     case 'tool':
@@ -1940,7 +1830,9 @@ export const EventNode = memo(function EventNode({
         <ToolCard
           node={node}
           {...(onReveal ? { onReveal } : {})}
-          {...(onAnswer ? { onAnswer } : {})}
+          {...(node.ask && askReplies?.[node.ask.toolCallId]
+            ? { askReply: askReplies[node.ask.toolCallId] }
+            : {})}
           {...(runEnded ? { runEnded } : {})}
           {...(expanded !== undefined ? { expanded } : {})}
           {...(onToggleExpanded ? { onToggleExpanded } : {})}

@@ -81,7 +81,9 @@ import { ClipWaveform } from './ClipWaveform.js';
 import { ClipFilmstrip, filmstripSlots } from './ClipFilmstrip.js';
 import { ClipProcessingBand } from './ClipProcessingBand.js';
 import { TimelineMinimap } from './TimelineMinimap.js';
-import { laneNames } from './timeline/lane-names.js';
+import { timelineLaneNames } from '@framepilot/editor-core';
+import { clipSpeedBadge } from './timeline/clip-speed-badge.js';
+import { pinToVerticalScroll } from './timeline/pin-to-vertical-scroll.js';
 import { useSettings } from '../editor/useSettings.js';
 import {
   TRACK_HEIGHT_BOUNDS,
@@ -769,6 +771,19 @@ function PlayheadMarker({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
       >
+        {/* The visible shield (ADR 0198 §6). Drawn inside the button so the button's
+            whole 24 × 22 box stays the hit target; the shape is only paint. */}
+        <svg
+          className="playhead-shield"
+          viewBox="0 0 12 14"
+          width="12"
+          height="14"
+          fill="currentColor"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M0 0h12v8l-6 6-6-6z" />
+        </svg>
         <span ref={bubbleRef} className="playhead-bubble tabular" aria-hidden="true">
           {formatTime(initialPlayhead, fps, timeDisplay)}
         </span>
@@ -945,6 +960,8 @@ const TimelineClip = memo(function TimelineClip({
   // any layer it is placed on.
   const kind = clipKind(clip, assetById);
   const effectBadges = clipWidthPx >= EFFECT_BADGE_MIN_CLIP_PX ? clipEffectBadges(clip) : [];
+  // Same narrow-clip cutoff as the effect badges: on a sliver it would cover the clip.
+  const speedBadge = clipWidthPx >= EFFECT_BADGE_MIN_CLIP_PX ? clipSpeedBadge(clip) : null;
   const asset = assetById.get(clip.assetId);
   // Picture clips (video/image) show a filmstrip body; video clips also get a
   // waveform band along the bottom. Hidden on slivers for clarity.
@@ -1240,6 +1257,14 @@ const TimelineClip = memo(function TimelineClip({
           })}
         </span>
       )}
+      {/* Display only (ADR 0198 §6): the rate lives in the Inspector's Speed section.
+          aria-hidden like the effect badges — the clip's name and the Inspector
+          already carry it for assistive technology. */}
+      {speedBadge && (
+        <span className="clip-speed-badge tabular" aria-hidden="true" title={speedBadge.title}>
+          {speedBadge.text}
+        </span>
+      )}
       {density.showHeader && (
         <div className="clip-header">
           {kind === 'shape' && <ShapeClipGlyph clip={clip} />}
@@ -1422,6 +1447,17 @@ export function TimelineView({
   /** The vertical scroll viewport (wraps both the header column and the lanes) —
    *  the element the lane virtualizer measures so many tracks window vertically. */
   const vScrollRef = useRef<HTMLDivElement>(null);
+  // Keep the ruler and the playhead's grab head at the top of the stack while it
+  // scrolls vertically — see `pinToVerticalScroll`.
+  useLayoutEffect(() => {
+    const scroller = vScrollRef.current;
+    const lanes = lanesRef.current;
+    if (!scroller || !lanes) return undefined;
+    const pin = (): void => pinToVerticalScroll(scroller, lanes);
+    pin();
+    scroller.addEventListener('scroll', pin, { passive: true });
+    return () => scroller.removeEventListener('scroll', pin);
+  }, []);
   // The editor object's identity changes every render; a ref lets the long-lived
   // wheel listener read the latest store state/actions without re-subscribing.
   const editorRef = useRef(editor);
@@ -2938,17 +2974,11 @@ export function TimelineView({
    */
   const overviewNeeded = viewport.clientWidth > 0 && laneWidth > viewport.clientWidth + 1;
   const trackNames = useMemo(
-    () =>
-      laneNames(visibleTracks, (track) =>
-        // Same resolution `layerMeta` uses for the glyph, so the name and the icon
-        // can never disagree: the kind of clip the lane actually holds, falling
-        // back to what its advisory type implies while it is still empty. Without
-        // the fallback a new, empty caption lane was named `L1` — the generic
-        // last-resort prefix — while its glyph already said "captions".
-        track.type === 'effect'
-          ? undefined
-          : (layerKind(track, assetById) ?? ADVISORY_KIND[track.type]),
-      ),
+    // The shared rule (`editor-core/lane-names.ts`): the kind of clip the lane actually
+    // holds, falling back to what its advisory type implies while it is still empty — the
+    // same resolution `layerMeta` uses for the glyph, and the same names the assistant's
+    // sidebar uses.
+    () => timelineLaneNames(visibleTracks, (assetId) => assetById.get(assetId)?.kind),
     [visibleTracks, assetById],
   );
 
@@ -3014,6 +3044,10 @@ export function TimelineView({
           className="track"
           key={track.id}
           aria-label={`track ${track.id}`}
+          // Alternating lane bands follow the virtualizer's row INDEX, not
+          // `nth-child`: the mounted rows are a window, and counting them would flip
+          // a lane's shade as rows recycle during a scroll.
+          data-row-parity={row.index % 2 === 0 ? 'even' : 'odd'}
           // Absolutely positioned at the virtualizer's offset so only the windowed
           // lanes mount while the spacer below reserves the full scroll height.
           style={{
@@ -3365,7 +3399,8 @@ export function TimelineView({
 
       {/* Vertical scroll viewport — the element the lane virtualizer measures.
           Both grid columns scroll together so windowed header rows and lanes stay
-          aligned; the ruler/header-tools row is sticky so it stays visible. */}
+          aligned; the header-tools cell is sticky, and the ruler and playhead head
+          are held at the top by `pinToVerticalScroll` (sticky cannot reach them). */}
       <div className="timeline-vscroll" ref={vScrollRef}>
         <div className="timeline-grid">
           {/* Header column — one row per track, aligned with the lanes. Track
@@ -3588,6 +3623,38 @@ export function TimelineView({
                           onClick={() => trackLayout.toggleSolo(track.id)}
                         >
                           <Headphones size={14} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                      {/* Track options (ADR 0198 §6): the SAME menu as right-clicking the
+                          header, made reachable by keyboard and by a plain click. Named
+                          by the lane, like the collapse button, never by the raw id. */}
+                      <Tooltip label="Track options">
+                        <button
+                          type="button"
+                          className="track-options"
+                          aria-label={`Track options for ${trackNames.get(track.id) ?? track.id}`}
+                          aria-haspopup="menu"
+                          aria-expanded={trackMenu?.trackId === track.id}
+                          // Keep the press on the button: the header row is the lane's
+                          // drag handle and must not start a reorder from here.
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setTrackMenu({ trackId: track.id, x: rect.left, y: rect.bottom });
+                          }}
+                          // Handled here, not left to the native button: Space is the
+                          // editor's global play/pause shortcut, which would otherwise
+                          // swallow the keystroke before the button could activate.
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setTrackMenu({ trackId: track.id, x: rect.left, y: rect.bottom });
+                          }}
+                        >
+                          <MoreHorizontal size={14} aria-hidden="true" />
                         </button>
                       </Tooltip>
                     </span>

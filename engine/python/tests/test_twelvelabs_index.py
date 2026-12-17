@@ -7,20 +7,40 @@ deterministically without the live API.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
+from framepilot_engine.brain import twelvelabs_index
 from framepilot_engine.brain.described import described_from_summary
 from framepilot_engine.brain.ledger_models import ShotRecord
-from framepilot_engine.brain.store import open_brain
-from framepilot_engine.brain.twelvelabs import TaskStatus, TLChapter, TLClip
+from framepilot_engine.brain.slice_work import PENDING, Pending, SliceWork
+from framepilot_engine.brain.store import BrainStore, open_brain
+from framepilot_engine.brain.twelvelabs import (
+    TL_UPLOAD_POLICY_VERSION,
+    TaskStatus,
+    TLChapter,
+    TLClip,
+    TwelveLabsAssetInaccessibleError,
+    TwelveLabsError,
+    TwelveLabsMediaRejectedError,
+)
 from framepilot_engine.brain.twelvelabs_index import (
     TL_DESCRIBED_MODEL,
+    TL_REJECTED_STATUS,
+    TL_UPLOADING_STATUS,
+    UPLOADING_REASON,
+    TLIndexOutcome,
+    bind_index,
     chapters_to_packets,
     clips_to_packets,
     describe_shots_from_chapters,
     is_twelvelabs_description,
     poll_index_asset,
     read_index_id,
+    read_index_key_fingerprint,
+    read_usable_index_id,
     read_video_mapping,
     store_index_id,
     store_video_mapping,
@@ -173,6 +193,74 @@ def test_poll_persists_advanced_asset_workflow_token(tmp_path: Path) -> None:
         assert mapping.task_id == "indexed-asset-v1:idx:remote"
 
 
+class _AttachThenTimeoutTL(_FakeTL):
+    """The attach advances the token, then the next poll's read times out."""
+
+    def get_task(self, task_id: str) -> TaskStatus:
+        self.polls += 1
+        if self.polls == 1:
+            return TaskStatus("indexed-asset-v1:idx:remote", "indexing", None)
+        raise TwelveLabsError("TwelveLabs request failed: The read operation timed out")
+
+
+def test_attached_token_survives_a_failed_poll(tmp_path: Path) -> None:
+    """A poll that fails after the attach must leave the indexed-asset token stored.
+
+    Kept only at the loop's exits, the token was lost with the exception, so a later job
+    resumed from the upload token and attached the same upload to the index again.
+    """
+    _seed_asset(tmp_path)
+    fake = _AttachThenTimeoutTL()
+    with open_brain(tmp_path, "p1") as store:
+        with pytest.raises(TwelveLabsError):
+            poll_index_asset(
+                fake,
+                store,
+                "idx",
+                "vid",
+                "vid.mp4",
+                upload=lambda: "asset-v1:idx:upload",
+                content_hash="sha-vid",
+                sleep=lambda _s: None,
+                now=lambda: 0.0,
+            )
+        mapping = read_video_mapping(store, "vid")
+        assert mapping is not None
+        assert mapping.task_id == "indexed-asset-v1:idx:remote"
+        assert mapping.status == "indexing"
+
+
+def test_a_failed_task_says_twelvelabs_reason(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+
+    class _FailedWithReason(_FakeTL):
+        def get_task(self, task_id: str) -> TaskStatus:
+            return TaskStatus(
+                task_id,
+                "failed",
+                None,
+                failure_reason="We couldn't access the uploaded file. Please try re-uploading.",
+            )
+
+    with open_brain(tmp_path, "p1") as store:
+        outcome = poll_index_asset(
+            _FailedWithReason(),
+            store,
+            "idx",
+            "vid",
+            "vid.mp4",
+            upload=lambda: "task-1",
+            content_hash="sha-vid",
+            sleep=lambda _s: None,
+            now=lambda: 0.0,
+        )
+    assert not outcome.ok
+    assert outcome.reason == (
+        "TwelveLabs failed to index this asset: "
+        "We couldn't access the uploaded file. Please try re-uploading."
+    )
+
+
 def test_poll_failed_task_advances_but_not_ok(tmp_path: Path) -> None:
     _seed_asset(tmp_path)
     fake = _FakeTL(fail=True)
@@ -214,6 +302,462 @@ def test_retry_after_failed_mapping_starts_fresh_upload(tmp_path: Path) -> None:
         assert fake.uploads == 1
         mapping = read_video_mapping(store, "vid")
         assert mapping is not None and mapping.video_id == "video-xyz"
+
+
+# --- permanent rejections are remembered, transient failures are not -------------
+
+REJECTED_REASON = "TwelveLabs can't index vid.mp4: the video is too long."
+
+
+class _RejectingUpload:
+    """An upload thunk TwelveLabs refuses for the file itself; counts its calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> str:
+        self.calls += 1
+        raise TwelveLabsMediaRejectedError(REJECTED_REASON, code="video_duration_too_long")
+
+
+def _poll(
+    store: BrainStore,
+    fake: _FakeTL,
+    upload: Callable[[], str | Pending],
+    content_hash: str = "sha-vid",
+) -> TLIndexOutcome:
+    return poll_index_asset(
+        fake, store, "idx", "vid", "vid.mp4", upload=upload, content_hash=content_hash
+    )
+
+
+def test_rejection_is_persisted_and_the_same_bytes_are_never_uploaded_again(
+    tmp_path: Path,
+) -> None:
+    _seed_asset(tmp_path)
+    fake = _FakeTL()
+    rejecting = _RejectingUpload()
+    with open_brain(tmp_path, "p1") as store:
+        first = _poll(store, fake, rejecting)
+        mapping = read_video_mapping(store, "vid")
+        assert mapping is not None
+        assert mapping.status == TL_REJECTED_STATUS
+        assert mapping.rejection_code == "video_duration_too_long"
+        assert mapping.rejection_reason == REJECTED_REASON
+        assert mapping.upload_policy == TL_UPLOAD_POLICY_VERSION
+
+        second = _poll(store, fake, rejecting)
+
+    assert rejecting.calls == 1  # the second job did not upload
+    assert fake.polls == 0  # ...and made no call at all
+    for outcome in (first, second):
+        assert outcome.advanced and not outcome.ok
+        assert outcome.status == TL_REJECTED_STATUS
+        assert outcome.reason == REJECTED_REASON
+
+
+def test_changed_bytes_after_a_rejection_upload_again(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+    fake = _FakeTL()
+    with open_brain(tmp_path, "p1") as store:
+        _poll(store, fake, _RejectingUpload())
+        # The user re-exported a shorter cut: new bytes deserve a fresh try.
+        outcome = _poll(
+            store, fake, lambda: fake.create_index_task("idx", Path("vid.mp4")), "sha-new"
+        )
+    assert fake.uploads == 1
+    assert outcome.ok
+
+
+def test_rejection_under_an_older_upload_policy_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_asset(tmp_path)
+    fake = _FakeTL()
+    with open_brain(tmp_path, "p1") as store:
+        _poll(store, fake, _RejectingUpload())
+        # The upload path changed (as multipart did for >200 MB): what the old path was
+        # refused for must be tried again, once, under the new one.
+        monkeypatch.setattr(
+            twelvelabs_index, "TL_UPLOAD_POLICY_VERSION", TL_UPLOAD_POLICY_VERSION + 1
+        )
+        outcome = _poll(store, fake, lambda: fake.create_index_task("idx", Path("vid.mp4")))
+    assert fake.uploads == 1
+    assert outcome.ok
+
+
+def test_rejection_at_index_attach_is_remembered_too(tmp_path: Path) -> None:
+    class _AttachRejectsTL(_FakeTL):
+        def get_task(self, task_id: str) -> TaskStatus:
+            self.polls += 1
+            raise TwelveLabsMediaRejectedError(REJECTED_REASON, code="video_duration_too_long")
+
+    _seed_asset(tmp_path)
+    fake = _AttachRejectsTL()
+    upload = lambda: fake.create_index_task("idx", Path("vid.mp4"))  # noqa: E731
+    with open_brain(tmp_path, "p1") as store:
+        first = _poll(store, fake, upload)
+        second = _poll(store, fake, upload)
+    assert fake.uploads == 1 and fake.polls == 1
+    assert first.status == second.status == TL_REJECTED_STATUS
+
+
+def test_mapping_rows_without_rejection_keys_still_read(tmp_path: Path) -> None:
+    # Rows written before rejections were remembered carry none of the new keys.
+    _seed_asset(tmp_path)
+    with open_brain(tmp_path, "p1") as store:
+        store_video_mapping(store, "vid", content_hash="sha-vid", status="failed")
+        mapping = read_video_mapping(store, "vid")
+    assert mapping is not None
+    assert mapping.rejection_code is None and mapping.upload_policy is None
+    assert not mapping.rejects("sha-vid")
+
+
+# --- the project's index follows the key; indexed footage follows the index -------
+
+
+class _BindingTL:
+    """The calls :func:`bind_index` makes, recorded."""
+
+    def __init__(
+        self, *, fingerprint: str = "fp-new", readable: bool = True, existing: str | None = None
+    ) -> None:
+        self.key_fingerprint = fingerprint
+        self.readable = readable
+        self.existing = existing
+        self.created: list[str] = []
+        self.checked: list[str] = []
+
+    def create_index(self, name: str) -> str:
+        self.created.append(name)
+        return "idx-new"
+
+    def find_index(self, name: str) -> str | None:
+        return self.existing
+
+    def index_accessible(self, index_id: str) -> bool:
+        self.checked.append(index_id)
+        return self.readable
+
+
+def test_bind_creates_an_index_and_records_its_key(tmp_path: Path) -> None:
+    tl = _BindingTL()
+    with open_brain(tmp_path, "p1") as store:
+        assert bind_index(tl, store, project_id="p1") == "idx-new"
+        assert read_index_key_fingerprint(store) == "fp-new"
+    assert tl.created == ["framepilot-p1"]
+
+
+def test_bind_uses_the_index_of_the_same_key_without_a_call(tmp_path: Path) -> None:
+    tl = _BindingTL(fingerprint="fp-a")
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-a", key_fingerprint="fp-a")
+        assert bind_index(tl, store, project_id="p1") == "idx-a"
+    assert tl.created == [] and tl.checked == []
+
+
+def test_bind_rebinds_when_the_key_changed(tmp_path: Path) -> None:
+    tl = _BindingTL(fingerprint="fp-b")
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-a", key_fingerprint="fp-a")
+        assert bind_index(tl, store, project_id="p1") == "idx-new"
+        assert read_index_id(store) == "idx-new"
+        assert read_index_key_fingerprint(store) == "fp-b"
+    assert tl.checked == []  # a different key is decided without a call
+
+
+def test_bind_reuses_this_accounts_index_of_the_same_name(tmp_path: Path) -> None:
+    # Switching back to an earlier key gets its index (and its footage) back.
+    tl = _BindingTL(fingerprint="fp-b", existing="idx-b")
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-a", key_fingerprint="fp-a")
+        assert bind_index(tl, store, project_id="p1") == "idx-b"
+    assert tl.created == []
+
+
+def test_bind_adopts_a_legacy_index_this_key_can_read(tmp_path: Path) -> None:
+    tl = _BindingTL()
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-old")  # written before fingerprints were kept
+        assert bind_index(tl, store, project_id="p1") == "idx-old"
+        assert read_index_key_fingerprint(store) == "fp-new"
+    assert tl.checked == ["idx-old"] and tl.created == []
+
+
+def test_bind_rebinds_a_legacy_index_this_key_cannot_read(tmp_path: Path) -> None:
+    tl = _BindingTL(readable=False)
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-old")
+        assert bind_index(tl, store, project_id="p1") == "idx-new"
+        assert read_index_key_fingerprint(store) == "fp-new"
+
+
+def test_read_only_routes_treat_another_keys_index_as_absent(tmp_path: Path) -> None:
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-old")
+        assert read_usable_index_id(store, "fp-any") == "idx-old"  # unknown owner: usable
+        store_index_id(store, "idx-a", key_fingerprint="fp-a")
+        assert read_usable_index_id(store, "fp-a") == "idx-a"
+        assert read_usable_index_id(store, "fp-b") is None
+
+
+class _AttachTL(_FakeTL):
+    """Records every polled token; the upload is readable unless told otherwise."""
+
+    def __init__(self, *, upload_readable: bool = True) -> None:
+        super().__init__()
+        self.upload_readable = upload_readable
+        self.tokens: list[str] = []
+
+    def get_task(self, task_id: str) -> TaskStatus:
+        self.tokens.append(task_id)
+        if task_id.startswith("asset-v1:") and not self.upload_readable:
+            self.upload_readable = True  # only the OLD upload is another account's
+            raise TwelveLabsAssetInaccessibleError("another account's upload")
+        return TaskStatus(task_id, "ready", "video-new", source_asset_id="upl-1")
+
+
+def _never_upload() -> str:
+    raise AssertionError("the file must be re-attached, not uploaded again")
+
+
+def test_in_flight_upload_in_the_old_index_is_re_attached_not_re_uploaded(
+    tmp_path: Path,
+) -> None:
+    """The maintainer's state: 1 GB uploaded, token still naming the old index."""
+    _seed_asset(tmp_path)
+    tl = _AttachTL()
+    with open_brain(tmp_path, "p1") as store:
+        store_video_mapping(
+            store,
+            "vid",
+            content_hash="sha-vid",
+            status="indexing",
+            task_id="asset-v1:idx-old:upl-1",
+        )
+        outcome = poll_index_asset(
+            tl, store, "idx-new", "vid", "vid.mp4", upload=_never_upload, content_hash="sha-vid"
+        )
+        mapping = read_video_mapping(store, "vid")
+    assert tl.tokens == ["asset-v1:idx-new:upl-1"]
+    assert outcome.ok and outcome.newly_indexed == 1
+    assert mapping is not None and mapping.index_id == "idx-new" and mapping.ready
+
+
+def test_ready_mapping_from_the_old_index_is_re_attached_not_reported_ready(
+    tmp_path: Path,
+) -> None:
+    _seed_asset(tmp_path)
+    tl = _AttachTL()
+    with open_brain(tmp_path, "p1") as store:
+        store_video_mapping(
+            store,
+            "vid",
+            content_hash="sha-vid",
+            status="ready",
+            task_id="indexed-asset-v1:idx-old:video-old",
+            video_id="video-old",
+            source_asset_id="upl-1",
+        )
+        old = read_video_mapping(store, "vid")
+        assert old is not None and old.index_id == "idx-old"  # derived from the token
+        assert old.ready and not old.ready_in("idx-new")
+        outcome = poll_index_asset(
+            tl, store, "idx-new", "vid", "vid.mp4", upload=_never_upload, content_hash="sha-vid"
+        )
+        assert video_to_asset_map(store, index_id="idx-new") == {"video-new": "vid"}
+    assert tl.tokens == ["asset-v1:idx-new:upl-1"]
+    assert outcome.newly_indexed == 1
+
+
+def test_upload_another_account_owns_is_uploaded_again_once(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+    tl = _AttachTL(upload_readable=False)
+    uploads: list[str] = []
+
+    def upload() -> str:
+        uploads.append("vid.mp4")
+        return "asset-v1:idx-new:upl-2"
+
+    with open_brain(tmp_path, "p1") as store:
+        store_video_mapping(
+            store,
+            "vid",
+            content_hash="sha-vid",
+            status="indexing",
+            task_id="asset-v1:idx-old:upl-1",
+        )
+        outcome = poll_index_asset(
+            tl, store, "idx-new", "vid", "vid.mp4", upload=upload, content_hash="sha-vid"
+        )
+    assert uploads == ["vid.mp4"]
+    assert tl.tokens == ["asset-v1:idx-new:upl-1", "asset-v1:idx-new:upl-2"]
+    assert outcome.ok
+
+
+def test_a_rejection_still_holds_after_a_rebind(tmp_path: Path) -> None:
+    # A refusal is about the BYTES, not the index: a new index must not re-send them.
+    _seed_asset(tmp_path)
+    rejecting = _RejectingUpload()
+    with open_brain(tmp_path, "p1") as store:
+        _poll(store, _FakeTL(), rejecting)
+        outcome = poll_index_asset(
+            _FakeTL(), store, "idx-new", "vid", "vid.mp4", upload=rejecting, content_hash="sha-vid"
+        )
+    assert rejecting.calls == 1
+    assert outcome.status == TL_REJECTED_STATUS
+
+
+# --- an upload longer than a slice ------------------------------------------------
+#
+# A 1.05 GB source is 100 multipart chunks — 5.3 minutes on the measured link — and the
+# host abandons a request at 300 s. The route runs the upload on a `SliceWork` thread and
+# its thunk answers `PENDING` while the upload outlives the slice's wait.
+
+
+def _in_flight() -> Pending:
+    return PENDING
+
+
+def test_an_upload_in_flight_yields_the_slice_and_persists_no_mapping(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+    fake = _FakeTL()
+    with open_brain(tmp_path, "p1") as store:
+        outcome = poll_index_asset(
+            fake, store, "idx", "vid", "vid.mp4", upload=_in_flight, content_hash="sha-vid"
+        )
+        mapping = read_video_mapping(store, "vid")
+    assert outcome == TLIndexOutcome(
+        advanced=False,
+        ok=True,
+        newly_indexed=0,
+        status=TL_UPLOADING_STATUS,
+        reason=UPLOADING_REASON,
+    )
+    # No task exists yet: nothing to poll, and nothing to remember. The next slice must
+    # read exactly what this one read, so it takes the same branch and collects.
+    assert mapping is None
+    assert fake.polls == 0
+
+
+def test_an_upload_in_flight_leaves_a_failed_mapping_exactly_as_it_was(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+    with open_brain(tmp_path, "p1") as store:
+        store_video_mapping(
+            store, "vid", content_hash="sha-vid", status="failed", task_id="failed-task"
+        )
+        outcome = poll_index_asset(
+            _FakeTL(), store, "idx", "vid", "vid.mp4", upload=_in_flight, content_hash="sha-vid"
+        )
+        mapping = read_video_mapping(store, "vid")
+    assert not outcome.advanced and outcome.reason == UPLOADING_REASON
+    assert mapping is not None
+    assert (mapping.status, mapping.task_id) == ("failed", "failed-task")
+
+
+def test_a_later_slice_collects_the_same_upload_and_polls_it(tmp_path: Path) -> None:
+    _seed_asset(tmp_path)
+    fake = _FakeTL(ready_after=0)
+    queued: list[Callable[[], None]] = []
+    work = SliceWork(spawn=lambda target, _name: queued.append(target))
+
+    def upload() -> str | Pending:
+        return work.run(
+            ("tl-upload", "idx", "vid", "sha-vid"),
+            lambda: fake.create_index_task("idx", Path("vid.mp4")),
+            budget=0.0,
+        )
+
+    with open_brain(tmp_path, "p1") as store:
+        first = poll_index_asset(
+            fake, store, "idx", "vid", "vid.mp4", upload=upload, content_hash="sha-vid"
+        )
+        second_while_running = poll_index_asset(
+            fake, store, "idx", "vid", "vid.mp4", upload=upload, content_hash="sha-vid"
+        )
+        queued.pop()()  # the upload finishes between slices
+        collected = poll_index_asset(
+            fake, store, "idx", "vid", "vid.mp4", upload=upload, content_hash="sha-vid"
+        )
+        mapping = read_video_mapping(store, "vid")
+
+    assert first.status == second_while_running.status == TL_UPLOADING_STATUS
+    assert not queued  # two slices asked, one upload ever started
+    assert fake.uploads == 1
+    assert collected.advanced and collected.ok and collected.newly_indexed == 1
+    assert fake.polls == 1
+    assert mapping is not None and mapping.ready and mapping.video_id == "video-xyz"
+
+
+def test_an_upload_that_failed_while_nobody_waited_raises_on_collection(
+    tmp_path: Path,
+) -> None:
+    # The route's existing failure path then records `failed` and advances; here it is
+    # enough that the failure is not swallowed into a pending or a success.
+    _seed_asset(tmp_path)
+    queued: list[Callable[[], None]] = []
+    work = SliceWork(spawn=lambda target, _name: queued.append(target))
+
+    def boom() -> str:
+        raise TwelveLabsError("chunk 37 upload failed: HTTP 503")
+
+    def upload() -> str | Pending:
+        return work.run(("tl-upload", "idx", "vid", "sha-vid"), boom, budget=0.0)
+
+    with open_brain(tmp_path, "p1") as store:
+        _poll(store, _FakeTL(), upload)
+        queued.pop()()
+        with pytest.raises(TwelveLabsError, match="chunk 37 upload failed"):
+            _poll(store, _FakeTL(), upload)
+        assert read_video_mapping(store, "vid") is None
+
+
+def test_a_re_upload_in_flight_after_an_unreadable_re_attach_keeps_the_mapping(
+    tmp_path: Path,
+) -> None:
+    """The re-attach is not persisted until TwelveLabs answers for it.
+
+    Persisting it first left the next slice resuming a re-attach already known to be
+    another account's — which raises, and failed the asset — instead of taking the
+    re-attach branch again and collecting the upload still in flight.
+    """
+    _seed_asset(tmp_path)
+    with open_brain(tmp_path, "p1") as store:
+        store_video_mapping(
+            store,
+            "vid",
+            content_hash="sha-vid",
+            status="indexing",
+            task_id="asset-v1:idx-old:upl-1",
+        )
+        outcome = poll_index_asset(
+            _AttachTL(upload_readable=False),
+            store,
+            "idx-new",
+            "vid",
+            "vid.mp4",
+            upload=_in_flight,
+            content_hash="sha-vid",
+        )
+        kept = read_video_mapping(store, "vid")
+        # The next slice: the same unreadable re-attach, and now the upload has landed.
+        tl = _AttachTL(upload_readable=False)
+        collected = poll_index_asset(
+            tl,
+            store,
+            "idx-new",
+            "vid",
+            "vid.mp4",
+            upload=lambda: "asset-v1:idx-new:upl-2",
+            content_hash="sha-vid",
+        )
+        final = read_video_mapping(store, "vid")
+    assert outcome.status == TL_UPLOADING_STATUS and not outcome.advanced
+    assert kept is not None
+    assert (kept.task_id, kept.index_id) == ("asset-v1:idx-old:upl-1", "idx-old")
+    assert tl.tokens == ["asset-v1:idx-new:upl-1", "asset-v1:idx-new:upl-2"]
+    assert collected.ok and collected.newly_indexed == 1
+    assert final is not None and final.ready_in("idx-new")
 
 
 # --- clip → packet mapping -------------------------------------------------------

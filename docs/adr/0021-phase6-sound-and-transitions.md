@@ -77,3 +77,36 @@ Per the agreed plan, new dependencies stay **gated** (numpy / Pillow / ffmpeg on
 - _Overlapping clips to model cross-dissolve._ Rejected for now: it would mutate the
   timeline (overlap) and risk validator overlap errors; the opacity-ramp primitive
   already yields a true dissolve when clips overlap.
+
+## Amendment (2026-10-13) — a duck follows several trigger tracks (schema v26)
+
+**Why.** A duck stored one trigger, `duckUnderTrackId`. Real mixes spread effects over several
+lanes, and the music has to dip under all of them. In a Nike spot agent run,
+`professional_audio duck_roles` (music under `sfx`) was refused because seven tracks carried the
+`sfx` role, and the only honest answer to "which one?" was to refuse. Picking one would have left
+the bed loud under the other six. The inspector had the same single-choice limit.
+
+**Decision.** The `audio_gain` effect stores `duckUnderTrackIds: string[]`, and the
+`adjust_audio` operation carries the same list. That list is the only stored form; the single
+key is gone. The duck applies while any listed track has a clip playing. The renderer
+(`compiler._duck_intervals`) and the monitor (`mix-envelope.ts`) both concatenate the clip
+spans of every listed track, and both already take the minimum gain over spans. So where two
+triggers overlap the bed dips once, to the duck depth, and never by twice that. The shared
+vector table `tests/fixtures/audio-mix/envelopes.json` holds a two-track case with an overlap,
+and both runtimes are tested against it.
+
+- **Validation, TS and engine alike:** every id must name an existing, audio-capable track that
+  is not the clip's own. The list must not be empty: to remove a duck, leave the field out.
+  Duplicate ids are allowed and collapse, in order, when the op applies. Undo restores the
+  track snapshot, as before.
+- **Migration v25 → v26:** every single trigger becomes a one-item list. This covers live clips
+  and the persisted undo history (track snapshots and `adjust_audio` ops), so undoing after an
+  upgrade cannot write the old key back. An empty v25 trigger ducked nothing and is dropped.
+  The engine does not migrate files; it reads v26 only.
+- **AI layer:** `duck_roles` puts every track with the trigger role into the list, and
+  `duck_selection` puts in every other selected track. The honest refusals stay: no trigger
+  track, no bed track, no audio on the bed. `add_music` still takes one `duckUnderTrackId`
+  argument, because it lays a new bed under the one track the model names; ducking that bed
+  under more tracks is `duck_roles`. The tool's surface and the prompt text did not change.
+- **Inspector:** the Audio panel shows one checkbox per candidate track instead of a single
+  select. A trigger the panel does not offer is kept as it is.

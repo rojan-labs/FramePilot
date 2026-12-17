@@ -32,6 +32,7 @@ from typing import Any, Literal
 from framepilot_engine.brain.embeddings import pack_vector, unpack_vector
 from framepilot_engine.brain.fts import SupportsMarker, fts_match_expression
 from framepilot_engine.brain.ledger_models import (
+    SUMMARY_ONLY_MODEL_PREFIX,
     AssetDigest,
     DescribedFacts,
     LabelledFacts,
@@ -1549,6 +1550,10 @@ class BrainStore:
         Computed in SQL rather than by loading rows: this is what the Settings line
         ("measured 61/61 · described 12/61") and the run's snapshot header read, on every
         turn, for projects whose shot count is the thing being paged over.
+
+        ``described`` counts structured descriptions only. A TwelveLabs chapter summary
+        (:data:`SUMMARY_ONLY_MODEL_PREFIX`) is excluded: counting it made Settings read
+        "described 272/273" on projects where no shot had a subject, action or camera.
         """
         if not asset_ids:
             return TierCoverage()
@@ -1557,9 +1562,10 @@ class BrainStore:
             "SELECT COUNT(*) AS total,"
             " COUNT(measured) AS measured,"
             " COUNT(labelled) AS labelled,"
-            " COUNT(described) AS described"
+            " COUNT(CASE WHEN substr(json_extract(described, '$.model'), 1, ?) != ?"
+            " THEN 1 END) AS described"
             f" FROM shots WHERE asset_id IN ({placeholders})",
-            list(asset_ids),
+            [len(SUMMARY_ONLY_MODEL_PREFIX), SUMMARY_ONLY_MODEL_PREFIX, *asset_ids],
         ).fetchone()
         return TierCoverage(
             measured=int(row["measured"]),

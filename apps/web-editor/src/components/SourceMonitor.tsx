@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { rationalFrameRate } from '@framepilot/ai-sdk';
 import type { Asset } from '@framepilot/timeline-schema';
-import { previewMediaSrc } from '../editor/media.js';
+import { previewMediaSrc, useMediaRevision } from '../editor/media.js';
 import { assetDisplayName, assetKind, formatTime } from '../editor/selectors.js';
 import {
   Pause,
@@ -118,6 +118,8 @@ export function SourceMonitor({
   );
 
   const kind = asset ? assetKind(asset) : 'video';
+  // Subscribed so a relinked clip's new url (ADR 0201) re-renders the monitor.
+  useMediaRevision();
   const src = asset ? previewMediaSrc(asset) : undefined;
 
   useEffect(() => {

@@ -3,8 +3,9 @@
  * "Crash/telemetry (opt-in, local-first)").
  *
  * Principles (PRD §18 privacy):
- *  - **Opt-in:** disabled unless the user explicitly enables it. Nothing is
- *    recorded while disabled.
+ *  - **Opt-in:** disabled unless the user explicitly enables it — in Settings →
+ *    Privacy, or with `FRAMEPILOT_TELEMETRY=1` as the default for a machine that
+ *    has never chosen. Nothing is recorded while disabled.
  *  - **Local-first:** events are appended to a JSON-lines file on the user's own
  *    machine. This module NEVER makes a network request — there is no upload. A
  *    future opt-in uploader could read the file, but transport is out of scope.
@@ -27,7 +28,7 @@ export interface TelemetryEvent {
 export type TelemetrySink = (line: string) => void;
 
 export interface TelemetryOptions {
-  /** Master switch. When false, every record call is a no-op. */
+  /** Master switch at construction. When false, every record call is a no-op. */
   readonly enabled: boolean;
   /** Returns the current epoch-ms; injected so records are deterministic in tests. */
   readonly now: () => number;
@@ -48,7 +49,13 @@ export function describeCrash(error: unknown): Record<string, unknown> {
 }
 
 export class LocalTelemetry {
-  private readonly enabled: boolean;
+  /**
+   * Mutable, unlike the other two: the user can turn the log on and off in Settings while the
+   * app is running. The process-level crash handlers are therefore registered once, whatever
+   * this says, and every record call consults it — so enabling takes effect on the next crash
+   * rather than the next launch, and disabling stops the writing immediately.
+   */
+  private enabled: boolean;
   private readonly now: () => number;
   private readonly sink: TelemetrySink;
 
@@ -56,6 +63,21 @@ export class LocalTelemetry {
     this.enabled = options.enabled;
     this.now = options.now;
     this.sink = options.sink ?? (() => {});
+  }
+
+  /** Whether records are being written right now. */
+  public isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  /**
+   * Turn recording on or off for the rest of this run.
+   *
+   * @param enabled - True to record, false to make every later call a no-op. Nothing already
+   *   written is removed: the log is the user's own file, and deleting it is their decision.
+   */
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
   }
 
   /** Record a named product event. No-op when telemetry is disabled. */
@@ -74,7 +96,14 @@ export class LocalTelemetry {
   }
 }
 
-/** Read the opt-in flag from the environment (`FRAMEPILOT_TELEMETRY=1`). */
+/**
+ * Read the opt-in flag from the environment (`FRAMEPILOT_TELEMETRY=1`).
+ *
+ * This is only the DEFAULT for a machine whose user has never touched the Settings → Privacy
+ * switch: a stored choice wins (see `telemetry-preference.ts`), because a packaged app does not
+ * inherit the shell environment and an environment variable could otherwise silently re-enable
+ * a log the user had switched off.
+ */
 export function telemetryEnabledFromEnv(env: NodeJS.ProcessEnv): boolean {
   const v = env.FRAMEPILOT_TELEMETRY;
   return v === '1' || v === 'true';

@@ -10,7 +10,15 @@
  * project's own timeline time — no per-clip source-time translation needed
  * (P1's single-clip version had to translate; P2's multi-clip EDL doesn't).
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { Asset, CaptionStyle, TranscriptWord } from '@framepilot/timeline-schema';
 import { SHAPE_EFFECT_TYPE, shapeDescriptor } from '@framepilot/timeline-schema';
 import { createLogger } from '@framepilot/shared-types';
@@ -21,7 +29,7 @@ import {
   shapeClipParams,
 } from '@framepilot/editor-core';
 import { useFramePlayhead, type UseEditor } from '../editor/useEditor.js';
-import { previewMediaSrc } from '../editor/media.js';
+import { previewMediaSrc, useMediaRevision } from '../editor/media.js';
 import {
   assetKind,
   canvasPreviewEligible,
@@ -43,6 +51,7 @@ import {
 import { useSettings } from '../editor/useSettings.js';
 import { activeTimedItemsAt, buildTemporalIndex } from '../preview/temporal-index.js';
 import { textOverlayStyle } from '../editor/textOverlay.js';
+import { TextOverlayContent } from './TextOverlayContent.js';
 import {
   WebCodecsPreviewEngine,
   type EngineSegment,
@@ -80,6 +89,8 @@ import {
   dragCarriesElementKind,
 } from './elements/element-dnd.js';
 import { TransformBox } from './transform-box/TransformBox.js';
+import { useMonitorFullscreen } from './useMonitorFullscreen.js';
+import { FullscreenEscHint } from './MonitorFullscreenControls.js';
 import { TransformChromeContext, TransformChromeLayer } from './transform-box/TransformChrome.js';
 import {
   pictureTransformAfter,
@@ -141,6 +152,15 @@ export interface WebCodecsPreviewPlayerProps {
 const DEFAULT_RESOLUTION = { width: 1280, height: 720 } as const;
 
 /**
+ * Whether a pointer event landed on the monitor's empty surface (the stage surround, the frame,
+ * the canvas) rather than on an object, a handle or a control. Those surfaces carry
+ * `data-monitor-backdrop`; everything clickable on top of them does not.
+ */
+function isMonitorBackdrop(target: EventTarget): boolean {
+  return target instanceof HTMLElement && target.dataset.monitorBackdrop !== undefined;
+}
+
+/**
  * `items`, or the previous array when it holds the same elements in the same order (a shallow
  * copy), so an unchanged list keeps its identity across renders.
  */
@@ -190,6 +210,8 @@ export function WebCodecsPreviewPlayer({
 }: WebCodecsPreviewPlayerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const previewRef = useRef<HTMLElement>(null);
+  // A relinked clip keeps its path; its URL changes with this so the engine loads it again.
+  const mediaRevision = useMediaRevision();
   // RD2.1: the frame-plan layer compositor, or the legacy flat-EDL engine (kill switch).
   const [layered] = useState(layerCompositorEnabled);
   const engineRef = useRef<WebCodecsPreviewEngine | LayerPreviewEngine | null>(null);
@@ -211,14 +233,7 @@ export function WebCodecsPreviewPlayer({
   // user had, rather than jumping to unity — collapsed to one gain here.
   const monitorGain = settings.previewMuted ? 0 : settings.previewVolume;
 
-  const toggleFullscreen = (): void => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-      return;
-    }
-    const monitor = previewRef.current?.closest<HTMLElement>('.stage-monitor');
-    void (monitor ?? previewRef.current)?.requestFullscreen();
-  };
+  const { isFullscreen, toggleFullscreen, exitFullscreen } = useMonitorFullscreen(previewRef);
 
   // Held while their elements are the same objects: the editor copies both arrays into every
   // project it hands up, so one edit arrived here twice (new timeline, then new-but-equal
@@ -300,6 +315,22 @@ export function WebCodecsPreviewPlayer({
     return null;
   }, [maskToolsOn, clipMaskEditing, maskTools.panelClipId, editor.state.timeline]);
   const maskEditing = clipMaskEditing || laneOwner !== null;
+  // Click away to deselect. With a picture under the playhead the full-frame select-hit catches
+  // the click and resolves it to that picture; with none (text over black, or the surround
+  // outside the frame) nothing did, and the bounding box stayed up. Both the press and the click
+  // must be on empty surface: a handle dragged out past the box ends its click on the stage.
+  const backdropPressRef = useRef(false);
+  const onStagePointerDown = (event: ReactPointerEvent): void => {
+    backdropPressRef.current = isMonitorBackdrop(event.target);
+  };
+  const onStageClick = (event: ReactMouseEvent): void => {
+    const pressedBackdrop = backdropPressRef.current;
+    backdropPressRef.current = false;
+    if (!pressedBackdrop || !isMonitorBackdrop(event.target)) return;
+    // The mask tools own clicks on the frame while they are drawing.
+    if (maskEditing || editor.state.selectedIds.length === 0) return;
+    editor.select(null);
+  };
   const [stageHost, setStageHost] = useState<HTMLDivElement | null>(null);
   // The bounding box's chrome layer over the frame (see TransformChrome).
   const [chromeHost, setChromeHost] = useState<HTMLElement | null>(null);
@@ -513,7 +544,8 @@ export function WebCodecsPreviewPlayer({
               : compositing,
         };
       }),
-    [segments, assetById, showGrade],
+    // `mediaRevision`: `previewMediaSrc` reads it, so a relinked clip gets a new url.
+    [segments, assetById, showGrade, mediaRevision],
   );
 
   const isGraded = useMemo(
@@ -940,7 +972,7 @@ export function WebCodecsPreviewPlayer({
     const urls = new Map<string, string>();
     for (const asset of assets) urls.set(asset.id, previewMediaSrc(asset));
     return urls;
-  }, [assets]);
+  }, [assets, mediaRevision]);
   const hiddenOverlayIds = useMemo(
     () => new Set(selectedOverlay ? [selectedOverlay.id] : []),
     [selectedOverlay?.id],
@@ -1107,6 +1139,7 @@ export function WebCodecsPreviewPlayer({
       data-preview-engine="webcodecs"
       ref={previewRef}
     >
+      {isFullscreen && <FullscreenEscHint />}
       {/* The layer compositor plays every clip's sound itself, on the clock the picture follows,
           with the export's mix (`preview/audio/program-audio.ts`). The flat-EDL engine only plays
           footage, so audio clips there ride the hidden element mixer. Either way the monitor
@@ -1122,6 +1155,9 @@ export function WebCodecsPreviewPlayer({
       <div
         className="preview-stage"
         ref={setStageHost}
+        data-monitor-backdrop=""
+        onPointerDown={onStagePointerDown}
+        onClick={onStageClick}
         {...(takesElementDrops
           ? {
               onDragEnter: onStageDragEnter,
@@ -1135,6 +1171,7 @@ export function WebCodecsPreviewPlayer({
           <div
             className={`preview-frame${elementDropOver ? ' is-element-drop' : ''}`}
             ref={frameRef}
+            data-monitor-backdrop=""
             style={{
               ['--aspect' as string]: String(aspect),
               transform:
@@ -1145,9 +1182,10 @@ export function WebCodecsPreviewPlayer({
                     : `scale(${Number(previewZoom) / 100})`,
             }}
           >
-            <div className="webcodecs-preview">
+            <div className="webcodecs-preview" data-monitor-backdrop="">
               <canvas
                 ref={canvasRef}
+                data-monitor-backdrop=""
                 // The layer compositor sizes its canvas when it presents. Assigning `width` or
                 // `height` clears a canvas even to the same value, and a React commit landing
                 // after a presented frame blanked it (CI oracle: first read of a case).
@@ -1401,7 +1439,7 @@ export function WebCodecsPreviewPlayer({
                       editor.select(overlay.id);
                     }}
                   >
-                    {overlay.params.text}
+                    <TextOverlayContent params={overlay.params} hitTarget />
                   </p>
                 ),
               )}
@@ -1419,7 +1457,12 @@ export function WebCodecsPreviewPlayer({
           />
         </TransformChromeContext.Provider>
       </div>
-      <PreviewTransport editor={editor} durationSec={durationSec} fps={fps} />
+      <PreviewTransport
+        editor={editor}
+        durationSec={durationSec}
+        fps={fps}
+        {...(isFullscreen ? { onExitFullscreen: exitFullscreen } : {})}
+      />
       <MonitorHeaderPortal host={headerControlsHost}>
         {layered && maskViewClipId !== null && (
           <MaskViewToggle value={maskView} onChange={setMaskView} />

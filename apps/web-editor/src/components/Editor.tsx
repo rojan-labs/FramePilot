@@ -66,7 +66,7 @@ import {
   stockAddedAnnouncement,
   stockPlacementBlockedReason,
 } from '../editor/patch-builders.js';
-import { elementsMaterialize, isDesktop, stockDownload } from '../editor/bridge.js';
+import { elementsMaterialize, getBridge, isDesktop, stockDownload } from '../editor/bridge.js';
 import { placeDroppedSticker } from '../editor/sticker-drop.js';
 import { placeMonitorDrop, type MonitorDropItem } from '../editor/monitor-drop.js';
 import type { StickerTarget } from '../editor/sticker-builders.js';
@@ -83,7 +83,14 @@ import {
 import { useLiveAnnouncement } from '../editor/useLiveAnnouncement.js';
 import { Toasts, type ToastNotice } from './Toasts.js';
 import { HistoryPanel } from './HistoryPanel.js';
-import { JobsRail } from './JobsPanel.js';
+import {
+  anyJobRunning,
+  countLiveJobs,
+  createPackJobsStore,
+  JobOutcomeAnnouncer,
+  JobsRail,
+  usePackJobs,
+} from './JobsPanel.js';
 import { FootageUnderstandingPanel } from './FootageUnderstandingPanel.js';
 import { TranscriptionPanel } from './TranscriptionPanel.js';
 import { Tooltip } from './Tooltip.js';
@@ -275,9 +282,19 @@ function visibleRightTabs(): readonly { id: RightTab; label: string; icon: Lucid
   return isDesktop() ? RIGHT_TABS : RIGHT_TABS.filter((tab) => tab.id !== 'jobs');
 }
 
+interface RailTab<T extends string> {
+  readonly id: T;
+  readonly label: string;
+  readonly icon: LucideIcon;
+  /** A small count after the label (the Jobs tab's live jobs); hidden at zero. */
+  readonly count?: number;
+  /** Draw the count in the accent: something is running, not just waiting. */
+  readonly countHighlighted?: boolean;
+}
+
 interface RailTabsProps<T extends string> {
   readonly label: string;
-  readonly tabs: readonly { id: T; label: string; icon: LucideIcon }[];
+  readonly tabs: readonly RailTab<T>[];
   readonly active: T;
   readonly onSelect: (id: T) => void;
 }
@@ -290,17 +307,34 @@ function RailTabs<T extends string>({
 }: RailTabsProps<T>): JSX.Element {
   return (
     <div className="rail-tabs" role="tablist" aria-label={label}>
-      {tabs.map(({ id, label: tabLabel, icon: Icon }) => (
+      {tabs.map(({ id, label: tabLabel, icon: Icon, count = 0, countHighlighted = false }) => (
         <button
           key={id}
           type="button"
           role="tab"
           aria-selected={active === id}
           aria-controls={`rail-${id}`}
+          // The count is the tab's description, not its name: the name stays "Jobs" so
+          // `getByRole('tab', { name: 'Jobs', exact: true })` (and a person's mental label) hold.
+          {...(count > 0 ? { 'aria-describedby': `rail-tab-${id}-count` } : {})}
           onClick={() => onSelect(id)}
         >
           <Icon className="rail-tab-icon" size={ICON_SIZE.sm} aria-hidden="true" />
           {tabLabel}
+          {count > 0 && (
+            <>
+              <span
+                className="rail-tab-count"
+                aria-hidden="true"
+                {...(countHighlighted ? { 'data-highlighted': 'true' } : {})}
+              >
+                {count}
+              </span>
+              <span id={`rail-tab-${id}-count`} hidden>
+                {count} active
+              </span>
+            </>
+          )}
         </button>
       ))}
     </div>
@@ -452,6 +486,7 @@ export function Editor({
     setMonitorTab('source');
   }, []);
   const [rightTab, setRightTab] = useViewPreference<RightTab>('rightTab', 'ai', coerceRightTab);
+  const openInspectorTab = useCallback(() => setRightTab('inspector'), [setRightTab]);
   const showJobClip = useCallback(
     (clipId: string) => {
       const clip = editor.state.timeline.tracks
@@ -600,6 +635,15 @@ export function Editor({
   // on a lane the panel it came from cannot show, so each arrival is announced, politely — the
   // region is emptied before each message, so the same arrival twice is read twice.
   const [addedAnnouncement, announceAdded] = useLiveAnnouncement();
+  // Pack jobs (desktop only; a null bridge gives an inert store in the browser): followed here,
+  // not only while the Jobs tab is open, so the tab can count live jobs from any tab and a job
+  // that finishes or fails is said aloud wherever the editor is (JobOutcomeAnnouncer, through
+  // the same polite region). The editor selects only a number and a boolean: the host pushes
+  // the list on every progress tick, and those must not re-render the editor.
+  const [packJobs] = useState(() => createPackJobsStore(getBridge()));
+  useEffect(() => () => packJobs.dispose(), [packJobs]);
+  const liveJobCount = usePackJobs(packJobs, countLiveJobs);
+  const jobRunning = usePackJobs(packJobs, anyJobRunning);
   // What an element placement reads once main has copied a sticker in: the editor as it is then.
   const liveElementTarget = useCallback((): StickerTarget => {
     const live = liveEditor.current.state;
@@ -1312,7 +1356,11 @@ export function Editor({
             <div className="rail-head">
               <RailTabs
                 label="rail tabs"
-                tabs={visibleRightTabs()}
+                tabs={visibleRightTabs().map((tab) =>
+                  tab.id === 'jobs'
+                    ? { ...tab, count: liveJobCount, countHighlighted: jobRunning }
+                    : tab,
+                )}
                 active={rightTab}
                 onSelect={setRightTab}
               />
@@ -1349,6 +1397,8 @@ export function Editor({
                   timeline={editor.state.timeline}
                   assets={editor.state.assets}
                   onShowClip={showJobClip}
+                  onOpenInspector={openInspectorTab}
+                  store={packJobs}
                 />
               )}
             </div>
@@ -1479,6 +1529,7 @@ export function Editor({
           <p className="sr-only" role="status" aria-live="polite" data-live="added">
             {addedAnnouncement}
           </p>
+          <JobOutcomeAnnouncer store={packJobs} announce={announceAdded} />
           <HistoryPanel
             editor={editor}
             project={project}

@@ -142,10 +142,62 @@ engine/python/      FastAPI, CLI, render engine, analysis, project brain, and va
 tests/e2e/          Playwright end-to-end coverage
 .agents/            Canonical coding-agent rules, skills, commands, and subagents
 docs/               Architecture, contracts, guides, ADRs, runbooks, and status
+  PRD.md            Long-term product intent
+  DESIGN_SYSTEM.md  The editor's presentation language and tokens
+  prompts/          Briefs handed to a coding agent as a whole task
+  history/          Records of finished work, kept as written
 plan/PLAN.md        Living implementation plan and detailed completion record
 ```
 
+The repository root holds only the files a reader or a tool expects to find there:
+`README.md`, `LICENSE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`,
+`SECURITY.md`, `THIRD-PARTY-NOTICES.md`, and the two agent-instruction files `AGENTS.md`
+and `CLAUDE.md`. Everything else lives under `docs/`; see
+[`docs/README.md`](./docs/README.md) for the map.
+
+## Install FramePilot
+
+FramePilot is a desktop application. You do not need Node, Python, FFmpeg or this repository to
+run it — the installer carries its own render engine and media binaries.
+
+1. Open the [latest release](https://github.com/rojan-labs/FramePilot/releases/latest) and
+   download the file for your machine:
+
+   | Platform             | File                                             |
+   | -------------------- | ------------------------------------------------ |
+   | macOS, Apple Silicon | the `.dmg` with `arm64` in its name              |
+   | macOS, Intel         | the other `.dmg`                                 |
+   | Windows 10/11, x64   | `FramePilot Setup <version>.exe`                 |
+   | Linux, x64           | the `.AppImage`, or the `.deb` for Debian/Ubuntu |
+
+2. **Confirm the first launch.** Builds are not yet code-signed
+   ([ADR 0204](./docs/adr/0204-unsigned-github-releases.md)), so your system asks about them
+   once, per install:
+   - **macOS** — open FramePilot, click **Done** on the warning, then **System Settings →
+     Privacy & Security → Open Anyway**. If macOS calls the app "damaged", clear the download
+     quarantine flag: `xattr -dr com.apple.quarantine /Applications/FramePilot.app`.
+   - **Windows** — SmartScreen → **More info → Run anyway**.
+   - **Linux** — `chmod +x FramePilot-*.AppImage && ./FramePilot-*.AppImage`.
+   - Verify what you downloaded against the `SHA256SUMS-*.txt` files on the release page.
+
+3. **Activate.** FramePilot is a paid subscription. Buy a plan at
+   [framepilot.app/pricing](https://framepilot.app/pricing), then paste the license key Dodo
+   Payments emails you into the activation screen on first launch. It keeps working offline for
+   30 days between checks.
+
+4. **Point it at a model.** Editing with the agent needs a model. In **Settings → AI** either
+   paste an API key for a provider, or sign in with an account you already have — "Claude (your
+   Claude Code login)" or "Codex (your ChatGPT login)". Keys are stored encrypted on your
+   machine, through the OS keychain. See [AI providers](./docs/guides/ai-providers.md).
+
+Updates are a manual download for now: the app tells you when a newer release exists and opens
+its page. Nothing is recorded about your use of the app unless you turn on the local diagnostics
+log in **Settings → Privacy**, and even then it is a file on your machine that is never uploaded.
+
 ## Quick start
+
+> From here the README is for building FramePilot from source. To just use the app, see
+> [Install FramePilot](#install-framepilot) above.
 
 ### Prerequisites
 
@@ -207,7 +259,10 @@ pnpm desktop:dist
 ```
 
 Packaging and signing requirements are documented in
-[`docs/runbooks/release.md`](./docs/runbooks/release.md).
+[`docs/runbooks/release.md`](./docs/runbooks/release.md), and the per-release gate in
+[`docs/guides/release-checklist-v1.md`](./docs/guides/release-checklist-v1.md). `pnpm
+notices:generate` regenerates [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md), the
+attribution the installer ships; CI fails when it is out of date.
 
 ## AI providers
 
@@ -238,12 +293,13 @@ Start with [`docs/README.md`](./docs/README.md), which maps each document to its
 - Current implementation status: [`docs/reports/STATUS.md`](./docs/reports/STATUS.md)
 - Living execution record: [`plan/PLAN.md`](./plan/PLAN.md)
 - User-facing change history: [`CHANGELOG.md`](./CHANGELOG.md)
-- Product intent: [`PRD.md`](./PRD.md)
+- Product intent: [`docs/PRD.md`](./docs/PRD.md)
 - Architecture: [`docs/architecture/`](./docs/architecture)
 - Developer guides: [`docs/guides/`](./docs/guides)
 - API and contracts: [`docs/api/`](./docs/api)
 - Architecture decisions: [`docs/adr/`](./docs/adr)
 - Operations and releases: [`docs/runbooks/`](./docs/runbooks)
+- Everything a maintainer must set up by hand to ship: [`docs/runbooks/shipping-setup.md`](./docs/runbooks/shipping-setup.md)
 - Contribution workflow: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - Security policy: [`SECURITY.md`](./SECURITY.md)
 

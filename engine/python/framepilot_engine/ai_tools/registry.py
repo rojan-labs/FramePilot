@@ -48,6 +48,7 @@ from pydantic import (
 
 from framepilot_engine.ai_tools.text_overlay_styles import (
     bundled_font_families,
+    font_listing_groups,
     text_overlay_style_categories,
     text_overlay_style_ids,
 )
@@ -215,6 +216,11 @@ class AddClipArgs(BaseModel):
     # source end from the timeline span so untrusted model arithmetic cannot violate
     # the clip speed/duration invariant.
     source_end: float | None = Field(default=None, alias="sourceEnd", ge=0.0)
+    # The geometry of a layered look (picture-in-picture, a split-screen panel, a blurred-fill
+    # foreground): a rect of the source, or ``null`` for the whole picture fitted inside the
+    # frame. Absent and ``null`` differ, so the handler reads ``model_fields_set``. Mirrors the
+    # TS ``add_clip`` ``crop``.
+    crop: CropRect | None = None
 
 
 class AddClipsArgs(BaseModel):
@@ -271,7 +277,80 @@ BundledFontFamily = Annotated[
 ]
 
 
-class AddTextLayerArgs(BaseModel):
+#: The heaviest text overlay stroke an arg may ask for, sixteenths of the size (TS
+#: ``MAX_TEXT_OUTLINE_WIDTH``).
+_MAX_TEXT_OUTLINE_WIDTH = 8.0
+#: The caption tools' em ranges (TS ``caption-style-facts.ts``).
+_MAX_CAPTION_LETTER_SPACING = 0.6
+_MIN_CAPTION_LETTER_SPACING = -0.2
+_MAX_CAPTION_EM_VALUE = 3.0
+_MAX_CAPTION_SHADOW_OFFSET = 0.5
+
+
+class TextShadowArg(BaseModel):
+    """A text overlay's shadow, in em of the font size (TS ``TYPOGRAPHY_ARGS.shadow``)."""
+
+    model_config = _STRICT
+    color: str = Field(min_length=1)
+    blur: float = Field(ge=0.0, le=_MAX_CAPTION_EM_VALUE)
+    offset_x: float = Field(
+        alias="offsetX", ge=-_MAX_CAPTION_SHADOW_OFFSET, le=_MAX_CAPTION_SHADOW_OFFSET
+    )
+    offset_y: float = Field(
+        alias="offsetY", ge=-_MAX_CAPTION_SHADOW_OFFSET, le=_MAX_CAPTION_SHADOW_OFFSET
+    )
+
+
+class _TextTypographyArgs(BaseModel):
+    """The typography args ``add_text_layer`` and ``set_text_style`` share (TS
+    ``TYPOGRAPHY_ARGS``): each overrides one field of the overlay's ``params.typography``.
+
+    Tracking starts at 0: until 2026-09-29 the export drew no negative tracking. Both renderers
+    draw it now (down to ``captions.MIN_LETTER_SPACING_EM``), and the catalog styles that
+    tighten carry it; opening the agent's own range to the caption tools' -0.2 moves the
+    tool's description, so it is its own change. The other bounds are
+    ``TextOverlayTypographySchema``'s where it has them.
+    """
+
+    model_config = _STRICT
+    letter_spacing: float | None = Field(
+        default=None,
+        alias="letterSpacing",
+        ge=_MIN_CAPTION_LETTER_SPACING,
+        le=_MAX_CAPTION_LETTER_SPACING,
+    )
+    font_style: Literal["normal", "italic"] | None = Field(default=None, alias="fontStyle")
+    line_height: float | None = Field(default=None, alias="lineHeight", ge=0.7, le=3.0)
+    text_transform: Literal["none", "uppercase", "lowercase"] | None = Field(
+        default=None, alias="textTransform"
+    )
+    text_opacity: float | None = Field(default=None, alias="textOpacity", ge=0.0, le=1.0)
+    outline_color: str | None = Field(default=None, alias="outlineColor", min_length=1)
+    outline_width: float | None = Field(
+        default=None, alias="outlineWidth", ge=0.0, le=_MAX_TEXT_OUTLINE_WIDTH
+    )
+    shadow: TextShadowArg | Literal["none"] | None = None
+
+    def typography_fields(self) -> dict[str, Any]:
+        """The typography args that were passed, in the project's camelCase."""
+        fields = self.model_dump(
+            by_alias=True,
+            exclude_none=True,
+            include={
+                "letter_spacing",
+                "font_style",
+                "line_height",
+                "text_transform",
+                "text_opacity",
+                "outline_color",
+                "outline_width",
+                "shadow",
+            },
+        )
+        return fields
+
+
+class AddTextLayerArgs(_TextTypographyArgs):
     """Text overlay plus its styling.
 
     The style keys mirror the web editor's ``TextOverlayParams`` exactly, because they end
@@ -294,6 +373,24 @@ class AddTextLayerArgs(BaseModel):
     x_percent: float | None = Field(default=None, alias="xPercent", ge=0.0, le=100.0)
     y_percent: float | None = Field(default=None, alias="yPercent", ge=0.0, le=100.0)
     style: TextOverlayStyleId | None = None
+    font_family: BundledFontFamily | None = Field(default=None, alias="fontFamily")
+    font_weight: int | None = Field(default=None, alias="fontWeight", ge=100, le=900)
+
+
+class SetTextStyleArgs(_TextTypographyArgs):
+    """Restyle one text overlay; mirrors the TS ``set_text_style`` schema."""
+
+    model_config = _STRICT
+    clip_id: str = Field(alias="clipId", min_length=1)
+    text: str | None = Field(default=None, min_length=1)
+    style: TextOverlayStyleId | None = None
+    size_percent: float | None = Field(default=None, alias="sizePercent", gt=0.0, le=100.0)
+    color: str | None = None
+    background: str | None = None
+    align: Literal["left", "center", "right"] | None = None
+    box_width_percent: float | None = Field(default=None, alias="boxWidthPercent", gt=0.0, le=100.0)
+    x_percent: float | None = Field(default=None, alias="xPercent", ge=0.0, le=100.0)
+    y_percent: float | None = Field(default=None, alias="yPercent", ge=0.0, le=100.0)
     font_family: BundledFontFamily | None = Field(default=None, alias="fontFamily")
     font_weight: int | None = Field(default=None, alias="fontWeight", ge=100, le=900)
 
@@ -482,13 +579,33 @@ class PunchInArgs(BaseModel):
     end_time: float | None = Field(default=None, alias="endTime", ge=0.0)
 
 
+class ReframePointArg(BaseModel):
+    """Where the reframing window's centre sits in the source, as 0..1 fractions."""
+
+    model_config = _STRICT
+    x: float = Field(ge=0.0, le=1.0)
+    y: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class ReframePanArgs(BaseModel):
+    """A reframe that holds on, or pans across, a wider source; mirrors TS ``reframe_pan``."""
+
+    model_config = _STRICT
+    clip_id: str = Field(alias="clipId", min_length=1)
+    from_: ReframePointArg = Field(alias="from")
+    to: ReframePointArg | None = None
+    easing: Literal["linear", "ease-in", "ease-out", "ease-in-out", "hold", "bezier"] | None = None
+    start_time: float | None = Field(default=None, alias="startTime", ge=0.0)
+    end_time: float | None = Field(default=None, alias="endTime", ge=0.0)
+
+
 class ApplyColorGradeArgs(BaseModel):
     model_config = _STRICT
     clip_id: str = Field(alias="clipId")
-    # Accepted here, not advertised: `contract_overrides._ApplyColorGradeArgs` refuses it
-    # with the sentence that says where transforms actually come from. Mirrors
-    # `domain-tools/color.ts`.
-    type: Literal["color_grade", "lut", "transform"] | None = None
+    # `transform` is accepted here, not advertised: `contract_overrides._ApplyColorGradeArgs`
+    # refuses it with the sentence that says where transforms actually come from. `blur` is
+    # the whole-clip blur (params.amount). Mirrors `domain-tools/color.ts`.
+    type: Literal["color_grade", "lut", "blur", "transform"] | None = None
     params: dict[str, Any] | None = None
 
 
@@ -540,6 +657,15 @@ class DiscoverTextOverlayStylesArgs(BaseModel):
             str,
             _one_of(text_overlay_style_categories(), "text overlay style category"),
             WithJsonSchema({"type": "string", "enum": list(text_overlay_style_categories())}),
+        ]
+        | None
+    ) = None
+    # Typefaces with their character (TS ``fonts``): "all" or one font category.
+    fonts: (
+        Annotated[
+            str,
+            _one_of(font_listing_groups(), "font group"),
+            WithJsonSchema({"type": "string", "enum": list(font_listing_groups())}),
         ]
         | None
     ) = None
@@ -636,6 +762,9 @@ class TransitionCut(BaseModel):
     from_clip_id: str = Field(alias="fromClipId")
     to_clip_id: str = Field(alias="toClipId")
     reason: TransitionReason | None = None
+    #: A catalog id the editor named for this cut (mirrors TS ``add_transitions``).
+    kind: str | None = Field(default=None, min_length=1)
+    duration_seconds: float | None = Field(default=None, alias="durationSeconds", gt=0.0)
 
 
 class AddTransitionsArgs(BaseModel):
@@ -1009,11 +1138,29 @@ class DiscoverCaptionStylesArgs(BaseModel):
 
 
 class SetClipSpeedArgs(BaseModel):
-    """Set a clip's constant playback speed (schema v6 time-remap). ``None`` resets to 1x."""
+    """Set a clip's constant playback speed (schema v6 time-remap). ``None`` resets to 1x.
+
+    Mirrors ``domain-tools/timeline.ts#set_clip_speed``: ``playback`` ``"reverse"`` plays the
+    clip backwards (``speed`` optional, default 1x) and ``"freeze"`` holds its first frame and
+    takes no ``speed`` (schema v15, ADR 0090).
+    """
 
     model_config = _STRICT
     clip_id: str = Field(alias="clipId")
-    speed: float | None = Field(gt=0.0)
+    speed: float | None = Field(default=None, gt=0.0)
+    playback: Literal["forward", "reverse", "freeze"] | None = None
+
+    @model_validator(mode="after")
+    def _speed_matches_playback(self) -> SetClipSpeedArgs:
+        # ``"speed" in model_fields_set`` separates an omitted speed from ``speed: null``
+        # (reset to 1x), which the TS refine tells apart as ``undefined`` vs ``null``.
+        given = "speed" in self.model_fields_set
+        valid = not given if self.playback == "freeze" else self.playback == "reverse" or given
+        if not valid:
+            raise ValueError(
+                'Give speed (a rate, or null for 1x) - or playback: "freeze", which takes no speed.'
+            )
+        return self
 
 
 class SetClipCropArgs(BaseModel):
@@ -1106,6 +1253,19 @@ class DetectScenesArgs(BaseModel):
     threshold: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
+class GetFrameSourceArgs(BaseModel):
+    """One tile of a ``get_frame { sources }`` sheet: a source file, at a moment in it."""
+
+    model_config = _STRICT
+    asset_id: str = Field(alias="assetId", min_length=1)
+    source_seconds: float | None = Field(
+        default=None,
+        alias="sourceSeconds",
+        ge=0.0,
+        description="The moment in this source (default: its middle).",
+    )
+
+
 class GetFrameArgs(BaseModel):
     """Render ONE composited frame of the timeline and look at it (vision).
 
@@ -1118,9 +1278,44 @@ class GetFrameArgs(BaseModel):
     """
 
     model_config = _STRICT
-    time_seconds: float = Field(alias="timeSeconds")
+    time_seconds: float | None = Field(
+        default=None,
+        alias="timeSeconds",
+        ge=0.0,
+        description="A moment of the EDIT, in timeline seconds. Omit when you pass assetId.",
+    )
+    asset_id: str | None = Field(
+        default=None,
+        alias="assetId",
+        min_length=1,
+        description="Look at this media file as shot instead of the edit. Omit timeSeconds.",
+    )
+    source_seconds: float | None = Field(
+        default=None,
+        alias="sourceSeconds",
+        ge=0.0,
+        description="With assetId: the moment in the SOURCE file (default its start).",
+    )
+    sources: list[GetFrameSourceArgs] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=12,
+        description=(
+            "Up to 12 media files as shot, tiled into ONE labelled image (tile 1 = the first "
+            "entry). Omit timeSeconds and assetId."
+        ),
+    )
     max_dimension: int | None = Field(default=None, alias="maxDimension", ge=128, le=1280)
     burn_captions: bool | None = Field(default=None, alias="burnCaptions")
+
+    @model_validator(mode="after")
+    def _edit_or_source(self) -> GetFrameArgs:
+        named = [value is not None for value in (self.time_seconds, self.asset_id, self.sources)]
+        if sum(named) != 1:
+            raise ValueError("get_frame takes exactly one of timeSeconds, assetId or sources.")
+        if self.source_seconds is not None and self.asset_id is None:
+            raise ValueError("sourceSeconds needs assetId.")
+        return self
 
 
 class DetectBeatsArgs(BaseModel):
@@ -1205,9 +1400,10 @@ class SearchVisualArgs(BaseModel):
     """Visual grounding search over on-screen content (plan MI5.1/§3.4).
 
     Mirrors the TS ``searchVisualSchema``. The sidecar embeds ``query``
-    cross-modally, runs the vector KNN, and fuses it with caption/transcript
-    recall into ranked evidence packets. Honestly degrades (available with a
-    reason, no packets) when the footage is unindexed or no embedding key is set.
+    cross-modally, runs the vector KNN, and fuses it with frame-caption recall into
+    ranked evidence packets — the picture only; the footage's speech never ranks a
+    hit. Honestly degrades (available with a reason, no packets) when the footage is
+    unindexed or no embedding key is set.
     """
 
     model_config = _STRICT
@@ -1700,6 +1896,13 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
         input_model=AddTextLayerArgs,
         mutating=True,
     ),
+    "set_text_style": _spec(
+        "set_text_style",
+        "Restyle a title or other text overlay already on the timeline.",
+        kind="mutate",
+        input_model=SetTextStyleArgs,
+        mutating=True,
+    ),
     "search_elements": _spec(
         "search_elements",
         "Find shapes for add_shape by what they look like or are for (plan/elements EL5.6).",
@@ -1757,6 +1960,13 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
         "changes nothing rather than failing.",
         kind="mutate",
         input_model=RemoveKeyframesArgs,
+        mutating=True,
+    ),
+    "reframe_pan": _spec(
+        "reframe_pan",
+        "Reframe a clip whose shape differs from the frame by where the window sits in the source.",
+        kind="mutate",
+        input_model=ReframePanArgs,
         mutating=True,
     ),
     "punch_in": _spec(
@@ -2103,7 +2313,11 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
         "the footage, whether a grade reads as intended. Prefer it over guessing from "
         "numbers whenever the question is about how something LOOKS. It renders through "
         "the same engine as the final export, so what you see is what will be delivered. "
-        "One frame per call, and each costs real context — grab the few moments that "
+        "To look ACROSS many sources in one call — every clip before cutting, choosing "
+        "between takes — pass sources: [{ assetId, sourceSeconds? }] (up to 12): one "
+        "labelled contact sheet, numbered in your order, each source uncropped as shot. "
+        "Then single-source get_frame for a close look at the one that matters. Each "
+        "timeline look is one frame and costs real context — grab the few moments that "
         "actually settle the question, not a sweep of the timeline.",
         kind="analysis",
         input_model=GetFrameArgs,

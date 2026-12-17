@@ -420,6 +420,8 @@ def prepare_matte(
     base_dir: Path,
     media: Any,
     project_fps: float,
+    *,
+    still: bool = False,
 ) -> PreparedMatte:
     """Check a matte mask's artifact before anything renders.
 
@@ -431,6 +433,11 @@ def prepare_matte(
     :param base_dir: The project directory (``AssetIndex.base_dir``).
     :param media: The asset's ``AssetMedia`` (probed size, PAR, rotation), or ``None``.
     :param project_fps: Sequence fps; the coverage tolerance is half a frame of it.
+    :param still: The clip shows a still image. Its artifact must hold exactly one frame, which
+        holds for every moment of the clip, so the coverage check does not apply: a photo has no
+        source clock, and a clip's ``sourceStart``/``sourceEnd`` on it are only its length. Told
+        by the caller from the asset kind, never guessed from the frame count, so a one-frame
+        matte on video is still held to its coverage.
     :raises MatteRefusal: With the code and remedy for the first failed check.
     """
 
@@ -478,15 +485,21 @@ def prepare_matte(
     display = matte_display_size(media)
     if display is not None and display != (artifact.width, artifact.height):
         raise refuse(MatteRefusalCode.SIZE_MISMATCH)
-    tolerance = 0.5 / project_fps if project_fps > 0 else 1e-3
-    source_start = float(clip.source_start)
-    source_end = float(clip.source_end if clip.source_end is not None else clip.source_start)
-    coverage = artifact.coverage
-    if (
-        source_start < float(coverage.source_start) - tolerance
-        or source_end > float(coverage.source_end) + tolerance
-    ):
-        raise refuse(MatteRefusalCode.OUT_OF_COVERAGE)
+    if still:
+        # A video's matte pinned onto a photo, or a pass that wrote several pictures for one:
+        # no single frame is THE photo's, so nothing can be drawn faithfully.
+        if frames.count != 1:
+            raise refuse(MatteRefusalCode.FRAME_MISALIGNED)
+    else:
+        tolerance = 0.5 / project_fps if project_fps > 0 else 1e-3
+        source_start = float(clip.source_start)
+        source_end = float(clip.source_end if clip.source_end is not None else clip.source_start)
+        coverage = artifact.coverage
+        if (
+            source_start < float(coverage.source_start) - tolerance
+            or source_end > float(coverage.source_end) + tolerance
+        ):
+            raise refuse(MatteRefusalCode.OUT_OF_COVERAGE)
     maximum = MATTE_PIXEL_FORMATS[matte_stream.pixel_format][1]
     _log.debug(
         "matte %s ready: %d frames from source frame %d, %s",

@@ -30,6 +30,7 @@ unroutable, so they are never advertised there.
 | `create_mask`             | host-measured edit | Cut-out (matte) or fitted shape from one candidate; purpose, edge, optional track                                                                                  | `add_matte_mask` / `draw_mask`, `set_mask_properties`, `set_mask_target`, `apply_color_grade`, `set_mask_track` |
 | `remove_background`       | host-measured edit | `create_mask` preset: main subject (or a candidate), cut-out                                                                                                       | `add_matte_mask`                                                                                                |
 | `track_mask`              | host-measured edit | Track an existing rectangle, ellipse or path                                                                                                                       | `set_mask_track`                                                                                                |
+| `reframe_to_subject`      | host-measured edit | #137: bake a tracked mask's subject into a wide clip's pan and cover zoom in a narrower frame (see `ai-tools.md`)                                                  | `set_clip_crop`, `remove_keyframes`, `add_keyframes`                                                            |
 | `create_shape_mask`       | host-measured edit | MK8: split, mirror band, linear/radial gradient, heart, star, polygon, speech bubble, arrow, rounded frame — on a candidate, on the frame, or in a typed `userBox` | `draw_mask` (analytic geometry) / `draw_shape_preset`, `set_mask_properties`, `apply_color_grade`               |
 | `mask_with_layer`         | in-process edit    | MK8.2: another clip (a title: video inside text) or a whole track as this clip's mask, alpha or luma, either inverted                                              | `add_track_matte`                                                                                               |
 | `refine_mask`             | in-process edit    | `edge`, `grow` (one step), `mode`, `invert`, `space` (frame / source, MK9.4) — by intent                                                                           | `set_mask_properties`, `set_mask_space`                                                                         |
@@ -366,8 +367,17 @@ Because the mask is the clip's own, a tracked face blur stays on the face. A cli
 rather than a second blur. Until this effect existed `blur_to_hide` was refused, because a blur
 lived only on an adjustment lane whose masks cannot follow a track.
 
-`grade_match_to` is accepted and **refused with a remedy** (no solver for a masked region yet). A
-second grade on a clip that already has one is refused too: only one renders.
+`grade_match_to` is accepted and **refused with a remedy** (no solver for a masked region yet).
+
+The masked grade's id: on an ungraded clip it is the Inspector's `<clipId>__grade`, so the editor
+can retune it from the colour section. On a clip that already carries a grade it is a new
+`<clipId>__grade_<n>` (smallest free `n` from 2) stacked after it. The preview and the export draw
+every `color_grade` in clip order, each mixed by the masks that target its own id, so the masked
+darken shows on top of the clip's look. It must not take `<clipId>__grade` there:
+`apply_color_grade` replaces an effect with the same id, and the Inspector, which shows the clip's
+FIRST grade and writes under `<clipId>__grade`, would overwrite one with the other. The Inspector's
+colour section still edits only that first grade; a stacked masked grade shows as its own row in
+the Effects tab (one row per effect instance), not as colour-section sliders. (Until the renderers drew every grade, a second grade was refused as invisible.)
 
 Shapes come from `masking/shape-fit.ts`: rectangle and ellipse from a box; bounding rectangle and
 moment ellipse (it follows a lean) from a bitmap; and a closed Bezier path around the bitmap's
@@ -631,8 +641,8 @@ A split keeps `side` (left of its line's travel, editor-core's convention); a mi
 `direction` (a third of the frame, or the subject's extent); a gradient is opaque at `side`; a
 radial gradient reaches the box's half-diagonal; `points` is a count (star points, polygon sides),
 never a coordinate. `edge` becomes softness on a split or band and outer feather on a path; a
-gradient has none. `purpose` is `create_mask`'s (`hide` inverts; `effect` adds the Inspector's
-grade and targets it). A rounded frame is two paths, so `hide` is refused for it with a remedy. The
+gradient has none. `purpose` is `create_mask`'s (`hide` inverts; `effect` adds a grade, the
+Inspector's on an ungraded clip, and targets it). A rounded frame is two paths, so `hide` is refused for it with a remedy. The
 tool is host-measured because a preset ON a subject needs its candidate; on the frame or from
 numbers the desktop executor measures nothing and echoes the clip (`CreateShapeMaskMeasurementSchema`).
 

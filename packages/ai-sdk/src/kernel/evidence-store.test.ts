@@ -312,9 +312,46 @@ describe('invalidation is scoped to what actually changed', () => {
     const timeline = store.lookup('get_timeline:{}')!;
     store.invalidate(['delete_range']);
     expect(store.expiredHandle(timeline.id)).toEqual({
+      id: timeline.id,
       descriptor: 'timeline',
       source: 'get_timeline',
+      staledBy: 'delete_range',
     });
+  });
+
+  /**
+   * AL29. A colour reading is looked up by CLIP, not by handle, and the tool that finds none
+   * has to say whether it was never taken or taken and retired — and by which edit. Harness
+   * run 11 said "nothing has measured" ten clips measured one step earlier.
+   */
+  it('remembers which clip a retired reading was about, and which tool retired it', () => {
+    const store = new EvidenceStore();
+    const reading = store.put({
+      key: 'measure_color:{"clipId":"shot_a"}',
+      source: 'measure_color',
+      descriptor: 'Measure color driver.mp4',
+      data: { clipId: 'shot_a', projectRevision: 40 },
+    });
+    store.invalidate(['apply_color_grade', 'apply_color_grade'], 'normalize_exposure');
+    expect(store.expiredEntries()).toEqual([
+      {
+        id: reading.id,
+        descriptor: 'Measure color driver.mp4',
+        source: 'measure_color',
+        clipId: 'shot_a',
+        staledBy: 'normalize_exposure',
+      },
+    ]);
+    // Without a tool name, the distinct operation types stand in for it.
+    const again = store.put({
+      key: 'measure_color:{"clipId":"shot_a"}',
+      source: 'measure_color',
+      descriptor: 'Measure color driver.mp4',
+      data: { clipId: 'shot_a', projectRevision: 40 },
+    });
+    expect(again.id).not.toBe(reading.id);
+    store.invalidate(['apply_color_grade', 'apply_color_grade']);
+    expect(store.expiredHandle(again.id)?.staledBy).toBe('apply_color_grade');
   });
 
   it('says nothing about a handle that never existed', () => {
@@ -504,5 +541,48 @@ describe('bin evidence tracks the operations that really change the bin', () => 
     const store = binned();
     expect(store.invalidate(['ripple_delete', 'split_clip'])).toBe(0);
     expect(store.size()).toBe(1);
+  });
+});
+
+/**
+ * The editor switched a running agent's project from 9:16 to 16:9. The frame is not an
+ * operation, so `invalidate` never saw it, and the next `get_project_state` was answered from
+ * the store with the old 1080×1920.
+ */
+describe('invalidateProjectFrame', () => {
+  const seeded = (): EvidenceStore => {
+    const store = new EvidenceStore();
+    put(store);
+    store.put({
+      key: 'get_project_state:{}',
+      source: 'get_project_state',
+      descriptor: 'project',
+      data: {},
+    });
+    store.put({
+      key: 'get_frame:{"t":1}',
+      source: 'get_frame',
+      descriptor: 'frame at 1s',
+      data: {},
+    });
+    store.put({ key: 'list_assets:{}', source: 'list_assets', descriptor: 'bin', data: [] });
+    store.put({ key: 'map_footage:{}', source: 'map_footage', descriptor: 'map', data: {} });
+    return store;
+  };
+
+  it('retires every reading the frame shapes and keeps the words and the source material', () => {
+    const store = seeded();
+    expect(store.invalidateProjectFrame("the editor's project frame change")).toBe(3);
+    expect(store.entries().map((e) => e.source)).toEqual(['get_transcript', 'map_footage']);
+  });
+
+  it('says what retired the reading, so a recall of the old handle has its remedy', () => {
+    const store = seeded();
+    const state = store.lookup('get_project_state:{}')!;
+    store.invalidateProjectFrame("the editor's project frame change");
+    expect(store.expiredHandle(state.id)).toMatchObject({
+      source: 'get_project_state',
+      staledBy: "the editor's project frame change",
+    });
   });
 });

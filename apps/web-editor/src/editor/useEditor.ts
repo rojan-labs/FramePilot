@@ -11,7 +11,7 @@ import {
   type Patch,
   type ValidationIssue,
 } from '@framepilot/editor-core';
-import type { Project, Timeline } from '@framepilot/timeline-schema';
+import type { AssetMedia, Project, Timeline } from '@framepilot/timeline-schema';
 import { type PlayheadClock, createPlayheadClock } from './playhead-clock.js';
 import { toggleMarkerPatch } from './patch-builders.js';
 import {
@@ -26,6 +26,7 @@ import {
   redoEdit,
   replaceAuthoritativeProject,
   registerAssets,
+  setDerivedAssetMedia,
   seek,
   selectCanRedo,
   selectCanUndo,
@@ -48,7 +49,13 @@ type EditorAction =
   | { readonly type: 'zoom'; readonly pxPerSecond: number }
   | { readonly type: 'playing'; readonly playing: boolean }
   | { readonly type: 'replaceAuthoritativeProject'; readonly project: Project }
-  | { readonly type: 'registerAssets'; readonly ids: readonly string[] };
+  | { readonly type: 'registerAssets'; readonly ids: readonly string[] }
+  | {
+      readonly type: 'derivedMedia';
+      readonly assetId: string;
+      readonly path: string;
+      readonly media: AssetMedia;
+    };
 
 function reducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
@@ -76,6 +83,8 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return replaceAuthoritativeProject(state, action.project);
     case 'registerAssets':
       return registerAssets(state, action.ids);
+    case 'derivedMedia':
+      return setDerivedAssetMedia(state, action.assetId, action.path, action.media);
   }
 }
 
@@ -156,6 +165,11 @@ export interface UseEditor {
   readonly setPlaying: (playing: boolean) => void;
   /** Register imported asset ids so `add_clip` patches referencing them validate. */
   readonly registerAssets: (ids: readonly string[]) => void;
+  /**
+   * Attach engine-derived media to a bin asset without an undo step (see
+   * `setDerivedAssetMedia`); dropped when the asset no longer has `path`.
+   */
+  readonly setDerivedMedia: (assetId: string, path: string, media: AssetMedia) => void;
   /** Reconcile a host-validated project without remounting the editor workspace. */
   readonly replaceAuthoritativeProject: (project: Project) => void;
   readonly canUndo: boolean;
@@ -240,6 +254,8 @@ export function useEditor(
         dispatch({ type: 'playing', playing });
       },
       registerAssets: (ids: readonly string[]) => dispatch({ type: 'registerAssets', ids }),
+      setDerivedMedia: (assetId: string, path: string, media: AssetMedia) =>
+        dispatch({ type: 'derivedMedia', assetId, path, media }),
       replaceAuthoritativeProject: (project: Project) =>
         dispatch({ type: 'replaceAuthoritativeProject', project }),
     }),

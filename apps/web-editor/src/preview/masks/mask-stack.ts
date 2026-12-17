@@ -207,6 +207,14 @@ export interface FramePlacement {
   readonly placement: PicturePlacement;
   readonly frameWidth: number;
   readonly frameHeight: number;
+  /**
+   * The frame the mask's geometry is authored in: the PROJECT's, which the mask tools draw it on
+   * (`MaskCanvasTools` edits in a `viewBox` of the project resolution). A monitor frame of another
+   * size (the capped canvas, a shed playback step) maps it onto its own frame through this, as a
+   * source mask maps through its media size. Absent: the frame drawn on is that frame.
+   */
+  readonly geometryWidth?: number;
+  readonly geometryHeight?: number;
 }
 
 /**
@@ -246,11 +254,12 @@ function refusal(
   return { clipId: clip.id, maskId: mask.id, task, message };
 }
 
-/** Why a still cannot take this mask: the export's `_refuse_still_only_video_masks`, reworded. */
-function stillVideoOnlySentence(mask: MaskLayer): string {
-  const what = mask.kind === 'matte' ? 'Background removal' : 'A tracked mask';
-  return `${what} needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.`;
-}
+/**
+ * Why a still cannot take a tracked mask: the export's `_refuse_still_only_video_masks`,
+ * reworded. A track follows motion a photo does not have; its background removal is fine.
+ */
+const STILL_TRACKED_MASK_SENTENCE =
+  'A tracked mask needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.';
 
 /** The masks a title cannot take: the export's `_refuse_masks_a_title_cannot_take`, reworded. */
 function titleRefusalSentence(mask: MaskLayer): string | null {
@@ -445,8 +454,9 @@ function pathVertexCountsMatch(mask: PathMask): boolean {
  *
  * @param clip - The clip.
  * @param media - Its asset's measured media (masks are stored in display-corrected pixels).
- * @param options.still - The clip shows a still image: a background removal or a tracked mask,
- *   both measured on video, is refused as the export refuses it (plan/elements EL2b).
+ * @param options.still - The clip shows a still image: a tracked mask, which follows motion, is
+ *   refused as the export refuses it (plan/elements EL2b). A background removal is not: a
+ *   photo's matte is its one frame, held for the whole clip.
  * @param options.title - The clip is a title: it has no picture of a fixed size, so a shape
  *   drawn on its own picture is refused as well; one drawn on the frame is not.
  */
@@ -469,8 +479,8 @@ export function clipMaskStack(
     tracks,
   });
   for (const mask of enabled) {
-    if (options.still === true && (mask.kind === 'matte' || mask.tracking !== undefined)) {
-      return refuse(refusal(clip, mask, null, stillVideoOnlySentence(mask)));
+    if (options.still === true && mask.tracking !== undefined) {
+      return refuse(refusal(clip, mask, null, STILL_TRACKED_MASK_SENTENCE));
     }
     if (options.title === true) {
       const refused = titleRefusalSentence(mask);
@@ -1014,8 +1024,9 @@ export function singleMaskAlpha(
 }
 
 /**
- * The stand-in owner a frame-space mask is drawn for: no crop, a "media size" equal to the frame,
- * so the mapping is the identity (`FrameOwner`).
+ * The stand-in owner a frame-space mask is drawn for: no crop, and a "media size" of the frame the
+ * geometry is authored in. Drawn on a raster of that size the mapping is the identity
+ * (`FrameOwner`); on a smaller monitor frame it scales the project-pixel geometry onto it.
  */
 export function frameOwnerStack(
   id: string,
@@ -1070,7 +1081,11 @@ function frameSpaceAlpha(
   const { frameWidth, frameHeight } = placement;
   const drawn = singleMaskAlpha(
     mask,
-    frameOwnerStack(stack.clip.id, frameWidth, frameHeight),
+    frameOwnerStack(
+      stack.clip.id,
+      placement.geometryWidth ?? frameWidth,
+      placement.geometryHeight ?? frameHeight,
+    ),
     frameWidth,
     frameHeight,
     s,
@@ -1155,7 +1170,11 @@ function placementKey(masks: readonly StackMask[], placement: FramePlacement | n
   if (!stackReadsPlacement(masks)) return '';
   if (placement === null) return 'unplaced';
   const p = placement.placement;
-  return `placed:${placement.frameWidth}x${placement.frameHeight}|${p.width}x${p.height}|${p.rotation}|${p.x},${p.y}`;
+  const geometry =
+    placement.geometryWidth === undefined && placement.geometryHeight === undefined
+      ? ''
+      : `|geometry:${String(placement.geometryWidth)}x${String(placement.geometryHeight)}`;
+  return `placed:${placement.frameWidth}x${placement.frameHeight}|${p.width}x${p.height}|${p.rotation}|${p.x},${p.y}${geometry}`;
 }
 
 /** Which matte frames and decode geometry a raster depends on. */

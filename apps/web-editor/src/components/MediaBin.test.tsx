@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import type { Asset, AssetMedia, Clip, Folder, Project } from '@framepilot/timeline-schema';
 import { parseProject } from '@framepilot/timeline-schema';
 import { MediaBin } from './MediaBin.js';
+import { placeImportedMedia } from '../editor/import.js';
 import { STOCK_PLACEMENT_REJECTED } from '../editor/stock-download.js';
 import { TimelineView } from './TimelineView.js';
 import { useEditor } from '../editor/useEditor.js';
@@ -32,7 +33,7 @@ vi.mock('../editor/import.js', async () => {
       durationSeconds: 10,
       kind: 'video' as const,
     })),
-    materializeImportedMedia: vi.fn(async () => ({
+    placeImportedMedia: vi.fn(async () => ({
       path: 'media/p/clip.mp4',
       fileName: 'clip.mp4',
       durationSeconds: 10,
@@ -608,12 +609,16 @@ describe('MediaBin import skeleton', () => {
     deriveEngineMedia.mockReset();
   });
 
-  it('shows a placeholder card per in-flight file and clears it when the import lands', async () => {
-    // Hold derivation open so the import is observably mid-flight.
-    let release: (value: AssetMedia | undefined) => void = () => {};
-    deriveEngineMedia.mockImplementation(
-      () => new Promise<AssetMedia | undefined>((resolve) => (release = resolve)),
+  it('shows a placeholder card per in-flight file and clears it when the file is placed', async () => {
+    // Hold the placement (link or copy) open so the import is observably mid-flight.
+    let release: () => void = () => {};
+    vi.mocked(placeImportedMedia).mockImplementationOnce(
+      (media) =>
+        new Promise((resolve) => {
+          release = () => resolve({ ...media, path: 'media/p/clip.mp4' });
+        }),
     );
+    deriveEngineMedia.mockResolvedValue(undefined);
     const emptyProject = newProject('Skeleton Test');
     function Host(): JSX.Element {
       const editor = useEditor(emptyProject.timeline, { assets: [], folders: [] });
@@ -636,7 +641,7 @@ describe('MediaBin import skeleton', () => {
     expect(view.queryByText(/No media yet/)).toBeNull();
 
     await act(async () => {
-      release(undefined);
+      release();
       await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();
@@ -644,6 +649,47 @@ describe('MediaBin import skeleton', () => {
 
     expect(view.queryByLabelText('importing clip.mp4')).toBeNull();
     expect(view.getAllByLabelText(/^asset /).length).toBe(1);
+  });
+
+  it('puts the card in before the engine has derived anything, and attaches its media later (ADR 0201)', async () => {
+    // A proxy is minutes of transcode for long 4K footage; the card must not wait for it.
+    let release: (value: AssetMedia | undefined) => void = () => {};
+    deriveEngineMedia.mockImplementation(
+      () => new Promise<AssetMedia | undefined>((resolve) => (release = resolve)),
+    );
+    let live: ReturnType<typeof useEditor> | null = null;
+    const emptyProject = newProject('Derive Later');
+    function Host(): JSX.Element {
+      const editor = useEditor(emptyProject.timeline, { assets: [], folders: [] });
+      live = editor;
+      return <MediaBin editor={editor} project={emptyProject} />;
+    }
+    const view = render(<Host />);
+    const input = view.getByLabelText('import media') as HTMLInputElement;
+    const file = new File([new Uint8Array([1])], 'clip.mp4', { type: 'video/mp4' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+
+    expect(view.getAllByLabelText(/^asset /).length).toBe(1);
+    expect(view.getByLabelText('preparing previews').textContent).toContain('1 file');
+    expect(live!.state.assets[0]!.media).toBeUndefined();
+    const historyBefore = live!.history.entries.length;
+
+    await act(async () => {
+      release({ proxyPath: '.framepilot-derived/abc/proxy.mp4', peaks: [0.5] });
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    });
+
+    expect(live!.state.assets[0]!.media).toEqual({
+      proxyPath: '.framepilot-derived/abc/proxy.mp4',
+      peaks: [0.5],
+    });
+    expect(live!.history.entries.length).toBe(historyBefore);
+    expect(view.queryByLabelText('preparing previews')).toBeNull();
   });
 });
 
@@ -1054,5 +1100,76 @@ describe('MediaBin — a card’s More actions', () => {
     // The badge says what it is, too: a sticker, not a vague "element".
     const card = screen.getByLabelText(`asset ${sticker.id}`);
     expect(card.querySelector('.bin-card-element')?.textContent).toBe('Sticker');
+  });
+});
+
+/**
+ * Media linked in place goes offline when its original moves (ADR 0201): the card says so, the
+ * bin counts it, and Relink reconnects it through the host instead of making an edit.
+ */
+describe('MediaBin — media offline', () => {
+  const interview: Asset = {
+    id: 'asset_interview',
+    path: 'media/p/interview.mov',
+    kind: 'video',
+    durationSeconds: 42,
+  };
+  const broll: Asset = {
+    id: 'asset_broll',
+    path: 'media/p/broll.mov',
+    kind: 'video',
+    durationSeconds: 8,
+  };
+
+  afterEach(() => {
+    delete (window as unknown as { framepilot?: unknown }).framepilot;
+  });
+
+  it('badges the offline card, counts it, and relinks it from the banner', async () => {
+    let offline = ['media/p/interview.mov'];
+    const relinkMedia = vi.fn(async () => {
+      offline = [];
+      return { ok: true, relinked: ['media/p/interview.mov'] };
+    });
+    (window as unknown as { framepilot?: unknown }).framepilot = {
+      mediaStatus: vi.fn(async ({ assetPaths }: { assetPaths: string[] }) => ({
+        ok: true,
+        entries: assetPaths.map((path) => ({
+          path,
+          online: !offline.includes(path),
+          linkedTo: offline.includes(path) ? '/Volumes/SSD/DAY1/interview.mov' : null,
+        })),
+      })),
+      relinkMedia,
+    };
+    const binProject = parseProject({ ...newProject('Offline Test'), assets: [interview, broll] });
+    function Host(): JSX.Element {
+      const editor = useEditor(binProject.timeline, { assets: binProject.assets, folders: [] });
+      return <MediaBin editor={editor} project={binProject} />;
+    }
+    await act(async () => {
+      render(<Host />);
+    });
+
+    const card = screen.getByLabelText(`asset ${interview.id}`);
+    expect(card.className).toContain('is-offline');
+    expect(card.querySelector('.bin-card-offline')?.getAttribute('title')).toContain(
+      '/Volumes/SSD/DAY1/interview.mov',
+    );
+    expect(screen.getByLabelText(`asset ${broll.id}`).className).not.toContain('is-offline');
+    expect(screen.getByText(/1 clip is offline/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Relink…' }));
+    });
+
+    expect(relinkMedia).toHaveBeenCalledWith({
+      projectId: binProject.id,
+      target: { path: 'media/p/interview.mov', kind: 'video', durationSeconds: 42 },
+      others: [],
+    });
+    expect(screen.getByText('Relinked 1 clip.')).toBeTruthy();
+    expect(screen.queryByText(/clip is offline/)).toBeNull();
+    expect(screen.getByLabelText(`asset ${interview.id}`).className).not.toContain('is-offline');
   });
 });

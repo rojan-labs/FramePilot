@@ -98,12 +98,33 @@ describe('mask validator rules', () => {
       { id: 'a1', path: 'a.png', kind: 'image', media: { width: 1920, height: 1080 } },
       ...measured.slice(1),
     ];
-    const onStill = validate(timeline(), [{ type: 'add_mask', clipId: 'c1', mask: matte('bg') }], {
-      assets: photo,
-    });
-    expect(onStill.valid).toBe(false);
-    expect(onStill.issues.map((issue) => issue.message)).toContain(
-      "Background removal on clip 'c1' needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.",
+    // A photo's background removal is its one frame, held for the whole clip.
+    expect(
+      validate(timeline(), [{ type: 'add_mask', clipId: 'c1', mask: matte('bg') }], {
+        assets: photo,
+      }).valid,
+    ).toBe(true);
+    // A tracked mask follows motion a photo does not have.
+    const tracked = validate(
+      timeline(),
+      [
+        {
+          type: 'add_mask',
+          clipId: 'c1',
+          mask: rect('t', {
+            tracking: {
+              artifact: { key: SHA, sha256: SHA },
+              method: 'position',
+              referenceSourceTime: 3,
+            },
+          }),
+        },
+      ],
+      { assets: photo },
+    );
+    expect(tracked.valid).toBe(false);
+    expect(tracked.issues.map((issue) => issue.message)).toContain(
+      "Tracked mask 't' on clip 'c1' needs video, and this clip is a still image. Remove that mask, or draw a shape mask on the photo instead.",
     );
     // A shape drawn on a photo is what a still takes.
     expect(
@@ -268,6 +289,57 @@ describe('mask validator rules', () => {
     expect(feathered.issues[0]!.message).toMatch(/finesse controls/);
   });
 
+  it('lets a track matte read a title or a shape on an overlay lane, and refuses what draws no picture (AL31a)', () => {
+    const synthetic = (id: string, assetId: string, trackId: string) => ({
+      id,
+      assetId,
+      trackId,
+      start: 0,
+      end: 4,
+      sourceStart: 0,
+      sourceEnd: 4,
+      effects: [],
+      keyframes: [],
+    });
+    const withLanes: Timeline = {
+      tracks: [
+        ...timeline().tracks,
+        {
+          id: 'o1',
+          type: 'overlay',
+          clips: [synthetic('title', '__text__', 'o1'), synthetic('box', '__shape__', 'o1')],
+        },
+        { id: 'a1', type: 'audio', clips: [synthetic('song', 'song', 'a1')] },
+        { id: 'o2', type: 'overlay', clips: [synthetic('stray', 'song', 'o2')] },
+        { id: 'c1', type: 'caption', clips: [synthetic('cue', '__caption__', 'c1')] },
+      ],
+    };
+    const assets: Asset[] = [...measured, { id: 'song', path: 'song.wav', kind: 'audio' } as Asset];
+    const reading = (source: Record<string, string>) =>
+      validate(
+        withLanes,
+        [{ type: 'add_mask', clipId: 'c1', mask: { kind: 'layer', id: 'tm', source } }],
+        { assets },
+      );
+    // Video inside text, and the shape-mask opener: both sources live on an overlay lane.
+    expect(reading({ kind: 'clip', clipId: 'title' }).valid).toBe(true);
+    expect(reading({ kind: 'clip', clipId: 'box' }).valid).toBe(true);
+    expect(reading({ kind: 'track', trackId: 'o1' }).valid).toBe(true);
+    // Audio and caption lanes hold no picture; a song parked on an overlay lane draws none.
+    for (const source of [
+      { kind: 'track', trackId: 'a1' },
+      { kind: 'clip', clipId: 'song' },
+      { kind: 'track', trackId: 'c1' },
+      { kind: 'clip', clipId: 'cue' },
+      { kind: 'clip', clipId: 'stray' },
+    ]) {
+      const refused = reading(source);
+      expect(codes(refused)).toEqual(['error:invalid_mask']);
+      expect(refused.issues[0]!.message).toMatch(/no picture/);
+      expect(refused.issues[0]!.message).toMatch(/on a video or overlay track/);
+    }
+  });
+
   it('refuses a trim that plays source frames the matte does not cover, and a matte made for another size', () => {
     const base = timeline([matte('subject')]);
     expect(validate(base, [{ type: 'trim_clip', clipId: 'c1', start: 0.5, end: 4 }]).valid).toBe(
@@ -278,6 +350,17 @@ describe('mask validator rules', () => {
     ]);
     expect(codes(slipped)).toEqual(['error:matte_out_of_coverage']);
     expect(slipped.issues[0]!.message).toMatch(/Update the background removal/);
+    // A photo's matte is its one frame: every source moment of the clip is covered.
+    const photo: Asset[] = [
+      { id: 'a1', path: 'a.png', kind: 'image', media: { width: 1920, height: 1080 } },
+      ...measured.slice(1),
+    ];
+    for (const op of [
+      { type: 'set_clip_source_range', clipId: 'c1', sourceStart: 3, sourceEnd: 7 },
+      { type: 'set_clip_source_range', clipId: 'c1', sourceStart: 0, sourceEnd: 4 },
+    ]) {
+      expect(validate(base, [op], { assets: photo }).valid).toBe(true);
+    }
     const wrongSize = validate(timeline(), [
       { type: 'add_mask', clipId: 'c1', mask: matte('s', { width: 1280, height: 720 }) },
     ]);

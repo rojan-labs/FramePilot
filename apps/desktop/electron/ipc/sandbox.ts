@@ -14,7 +14,11 @@
  * channel), not by letting the renderer hand us an arbitrary path. Tracked as a
  * follow-up in the security runbook.
  */
-import { PathTraversalError, resolveWithin } from '@framepilot/shared-types/safety';
+import {
+  PathTraversalError,
+  resolveMediaWithin,
+  resolveWithin,
+} from '@framepilot/shared-types/safety';
 
 /** A guarded path, or a typed failure the IPC handlers surface as `{ ok: false }`. */
 export type SandboxResult = { ok: true; path: string } | { ok: false; error: string };
@@ -26,11 +30,27 @@ export type SandboxResult = { ok: true; path: string } | { ok: false; error: str
  * @param candidate - The untrusted path from the renderer.
  */
 export function sandboxProjectPath(projectsDir: string, candidate: unknown): SandboxResult {
+  return sandboxWith(resolveWithin, projectsDir, candidate);
+}
+
+/**
+ * {@link sandboxProjectPath} for a handler that only READS a clip: also admits a clip linked in
+ * place (ADR 0201, `resolveMediaWithin`). Never use it for a path that is written to.
+ */
+export function sandboxMediaPath(projectsDir: string, candidate: unknown): SandboxResult {
+  return sandboxWith(resolveMediaWithin, projectsDir, candidate);
+}
+
+function sandboxWith(
+  resolve: (base: string, candidate: string) => string,
+  projectsDir: string,
+  candidate: unknown,
+): SandboxResult {
   if (typeof candidate !== 'string' || candidate.trim() === '') {
     return { ok: false, error: 'Project path must be a non-empty string.' };
   }
   try {
-    return { ok: true, path: resolveWithin(projectsDir, candidate) };
+    return { ok: true, path: resolve(projectsDir, candidate) };
   } catch (error) {
     if (error instanceof PathTraversalError) {
       return { ok: false, error: 'Path is outside the FramePilot projects folder.' };

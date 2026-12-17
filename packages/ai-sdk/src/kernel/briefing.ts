@@ -34,6 +34,12 @@ import {
   requestEcho,
 } from './working-state.js';
 import { type ToolRole } from './stage-policy.js';
+import {
+  type ModelPlanItem,
+  modelPlanBriefingLines,
+  nextOpenItem,
+  planItemLabel,
+} from './model-plan.js';
 
 /**
  * The pacing line shown in every execution-stage briefing (apply / enhance / repair).
@@ -43,6 +49,17 @@ export const EXECUTION_PACE =
   'Carry out every remaining edit whose arguments you already know in THIS step, as ' +
   'separate tool calls: they apply in order, and each result says where its clips landed, ' +
   'so nothing needs reading back between them. One edit per step is a round trip wasted.';
+
+/**
+ * Who settled a DECIDED line. Without it the run's own inference reads exactly like an
+ * answer the editor gave, and the model tells the editor what "you chose" about a choice
+ * nobody made (run `6cb12e30`: "you chose to keep the default font").
+ */
+const DECISION_SOURCE_LABEL: Readonly<Record<'user' | 'inferred' | 'reference', string>> = {
+  user: "the editor's answer",
+  inferred: "your inference, not the editor's choice",
+  reference: 'from an attached reference',
+};
 
 /** Characters of a distilled statement — one line, never a payload. */
 const STATEMENT_CHARS = 180;
@@ -124,7 +141,15 @@ export function distil(args: {
   // What a GUIDANCE call establishes is a fact about this run's own context — a pinned
   // playbook, a loaded tool domain, a catalogue browsed — not about the footage. It must
   // survive every edit of this run and never reach the next one (`FactScopeSchema`).
-  const scope: FactScope = args.role === 'guidance' ? 'run_local' : args.scope;
+  //
+  // A WARNING is the same kind of thing: the tool answered with a caveat about its own
+  // state, not a finding about the material. Filed under the tool's footage scope,
+  // `describe_footage`'s "this clip has not been indexed" crossed into the next session as
+  // nine ESTABLISHED lines ("do not gather again") while indexing carried on in the
+  // background (run `6cb12e30`, turns 2-4). It still holds for this run — the tool will not
+  // say anything different in the next minute — and goes no further.
+  const qualified = args.role === 'guidance' || args.status === 'warning';
+  const scope: FactScope = qualified ? 'run_local' : args.scope;
   return {
     statement,
     kind: kindFor(args.role, args.toolName),
@@ -136,9 +161,10 @@ export function distil(args: {
             id: args.evidenceId,
             source: args.toolName,
             descriptor: args.descriptor,
-            // The EVIDENCE handle keeps the tool's own scope: the store it points into is
-            // per-run anyway, and its validity is the tool's business.
-            scope: args.scope,
+            // The EVIDENCE handle keeps the tool's own scope — the store it points into is
+            // per-run anyway, and its validity is the tool's business — except for a
+            // qualified reading, which must not outlive the run through its handle either.
+            scope: qualified && args.status === 'warning' ? 'run_local' : args.scope,
           },
         }
       : {}),
@@ -222,13 +248,19 @@ function groupFailures(failed: readonly RunWorkingState['operations'][number][])
 export function buildStateBriefing(
   state: RunWorkingState,
   /**
-   * Where the cut stands against the request's checkable conditions RIGHT NOW — one line
-   * per unmet whole-cut condition, from `critic.ts#standingAgainstAcceptance`.
+   * What the self-check finds in the cut RIGHT NOW that this run is answerable for — one
+   * line per finding, from `critic.ts#standingFindings`.
    *
    * A parameter rather than something derived here, because the briefing is pure over the
    * ledger and the ledger holds no timeline. The caller has the working project.
    */
   standing: readonly string[] = [],
+  /**
+   * The plan the model wrote with `update_plan` (`kernel/model-plan.ts`), which the
+   * conductor holds the run to. A parameter for the same reason as `standing`: it lives in
+   * the conductor's state, not in the task ledger.
+   */
+  modelPlan?: readonly ModelPlanItem[],
 ): string {
   const sections: string[] = [];
   // Is this text just the editor's request back again?
@@ -296,9 +328,17 @@ export function buildStateBriefing(
   // the timeline as it stands. A run that reads its target and its distance from it in
   // one place can correct on the next turn; run `fc10301a` learned both only after its
   // budget was gone, seventeen turns after the edit that decided them.
+  //
+  // Worded as measurements to weigh, not orders (ADR 0199): a check can be measuring the
+  // wrong thing for this edit — run `001be135`'s "cuts land inside a word" was judging a
+  // muted soundtrack — and the model is the one that knows the request. These same lines
+  // are what the end of the run reports to the editor; nothing here re-opens a finished
+  // reply.
   if (standing.length > 0) {
     sections.push(
-      `WHERE YOU STAND — measured now, not at the end\n${standing.map((line) => `- ${line}`).join('\n')}`,
+      `WHERE YOU STAND — what the checks measure in the cut now. Fix what is wrong for this ` +
+        `request; a finding that does not apply to it, leave and say why in your reply.\n` +
+        standing.map((line) => `- ${line}`).join('\n'),
     );
   }
 
@@ -322,7 +362,10 @@ export function buildStateBriefing(
   if (decisions.length > 0) {
     sections.push(
       `DECIDED — keep unless the stated trigger fires\n${decisions
-        .map((d) => `- ${d.decision} (revisit only if: ${d.reconsiderIf})`)
+        .map(
+          (d) =>
+            `- ${d.decision} [${DECISION_SOURCE_LABEL[d.source]}] (revisit only if: ${d.reconsiderIf})`,
+        )
         .join('\n')}`,
     );
   }
@@ -334,6 +377,18 @@ export function buildStateBriefing(
       `OBJECTIVES (${done}/${objectives.length} satisfied)\n${objectives
         .map((o) => `- [${o.status === 'satisfied' ? 'x' : ' '}] ${o.description}`)
         .join('\n')}`,
+    );
+  }
+
+  // The model's own plan, whole: `update_plan` takes the whole list on every call, so a
+  // model shown part of it would send part of it back (and hear the rest was kept, AL44).
+  // Beside OBJECTIVES because it answers the same question — what is left — in the model's
+  // words rather than the seed's.
+  if (modelPlan && modelPlan.length > 0) {
+    sections.push(
+      `YOUR PLAN — keep it current with update_plan (send every item each call)\n${modelPlanBriefingLines(
+        modelPlan,
+      ).join('\n')}`,
     );
   }
 
@@ -384,7 +439,13 @@ export function buildStateBriefing(
     );
   }
 
-  if (state.nextAction) {
+  // While the model's plan has work open, the next step IS the next item: the model named
+  // it, in the request's own terms, and the run will not end while it is open. Preferred
+  // over a ledger-derived action, which can only name the seeded objective.
+  const planItem = modelPlan ? nextOpenItem(modelPlan) : undefined;
+  if (planItem) {
+    sections.push(`DO THIS NOW\n${planItemLabel(planItem)}`);
+  } else if (state.nextAction) {
     // The fifth echo, and the one this filter was missing.
     //
     // `recoveryAction` builds its instruction from the first outstanding objective, and an

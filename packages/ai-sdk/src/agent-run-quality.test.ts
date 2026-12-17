@@ -120,6 +120,8 @@ describe('FramePilot 9.5 agent run quality telemetry', () => {
     expect(events.some((event) => event.type === 'status' && event.status === 'completed')).toBe(true);
     expect(metrics.routeMode).toBe('agent');
     expect(metrics.models).toEqual([{ provider: 'mock' }]);
+    // The edit and "Done.". The black the self-check finds after deleting 0–2s from the
+    // only picture track is reported to the editor; it buys no extra turn (ADR 0199).
     expect(metrics.modelCallCount).toBe(2);
     expect(metrics.toolCallCount).toBe(1);
     expect(metrics.operations.attempted).toBeGreaterThan(0);

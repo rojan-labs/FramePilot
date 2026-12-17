@@ -65,7 +65,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -73,6 +73,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
 
+# Imported for its effect before any AudioFileClip is built here (see the module).
+import framepilot_engine.render.moviepy_compat  # noqa: F401
 from framepilot_engine.audio.filters import (
     apply_audio_filter,
     build_clip_filter,
@@ -102,6 +104,7 @@ from framepilot_engine.effects.transform import (
 )
 from framepilot_engine.media.assets import AssetIndex
 from framepilot_engine.render import transition_passes, transitions
+from framepilot_engine.render.audio_reads import bound_audio_reads
 from framepilot_engine.render.blend import apply_blend_mode
 from framepilot_engine.render.caption_templates import layer_caption_style
 from framepilot_engine.render.captions import (
@@ -131,6 +134,7 @@ from framepilot_engine.render.edge_styles import (
 from framepilot_engine.render.frame_effects import apply_effect_layers
 from framepilot_engine.render.frame_masks import layer_mask_stack
 from framepilot_engine.render.frame_plan import (
+    LayerMatteSources,
     back_to_front,
     caption_tracks,
     clips_in_sequence,
@@ -148,6 +152,7 @@ from framepilot_engine.render.frame_plan import (
     text_overlay_text,
     title_envelope_animates,
     transition_underlays,
+    underlay_clock_offset,
     underlay_material,
     uses_legacy_transition_path,
     video_source_time,
@@ -178,11 +183,18 @@ from framepilot_engine.render.matte_edges import decontaminate
 from framepilot_engine.render.matte_media import assert_media_unchanged
 from framepilot_engine.render.mattes import (
     MatteFrame,
+    MatteFrameMissing,
     MatteReader,
     MatteRefusal,
+    MatteRefusalCode,
     PreparedMatte,
     assert_frames_align,
     prepare_matte,
+)
+from framepilot_engine.render.picture_window import (
+    REACH_SLACK_SECONDS,
+    PictureWindow,
+    clip_reach,
 )
 from framepilot_engine.render.presets import ExportPreset
 from framepilot_engine.render.pts_reader import (
@@ -232,9 +244,32 @@ class CompileError(Exception):
 
 def _subclipped_source(source: Any, clip: Clip) -> Any:
     end = clip.source_end
-    if end is not None and end >= float(source.duration):
-        end = None
-    return source.subclipped(clip.source_start, end)
+    if end is None or end < float(source.duration):
+        return source.subclipped(clip.source_start, end)
+    played = source.subclipped(clip.source_start, None)
+    return _hold_past_end(played, float(end) - float(clip.source_start))
+
+
+def _hold_past_end(played: Any, span: float) -> Any:
+    """``played`` lasting ``span`` seconds: its last frame held and silence past its file.
+
+    AL42: a clip's source out-point can sit a little past its file — a span rounded up to the
+    frame grid on a sub-frame-length asset, or an asset whose probed length is its container's
+    rather than its stream's. Cut to the file, the layer used to end early and the frame(s)
+    after it showed the layer beneath (black on a single track) while the frame plan, and so
+    the preview, held the shot. Held here, the export agrees with them. Sound past the file is
+    silence: every audio reader answers a read past its end with zeros (``audio_reads``).
+    """
+    from moviepy import VideoClip
+
+    if span <= float(played.duration):
+        return played
+    if isinstance(played, VideoClip):
+        # The last whole frame inside the file: a read at or past the end asks the decoder for a
+        # frame it does not have, which MoviePy answers with whatever it read before.
+        last = max(0.0, float(played.duration) - 1.0 / float(played.fps))
+        played = played.time_transform(lambda t: np.minimum(t, last), keep_duration=True)
+    return played.with_duration(span)
 
 
 def _apply_crop(source: Any, clip: Clip) -> Any:
@@ -243,12 +278,22 @@ def _apply_crop(source: Any, clip: Clip) -> Any:
         return source
     from moviepy import vfx
 
+    from framepilot_engine.render.lazy_frames import LazySize
+
     width, height = source.size
     x1 = crop.x * width
     y1 = crop.y * height
     x2 = (crop.x + crop.width) * width
     y2 = (crop.y + crop.height) * height
-    return source.with_effects([vfx.Crop(x1=x1, y1=y1, x2=x2, y2=y2)])
+    cropped = source.with_effects([vfx.Crop(x1=x1, y1=y1, x2=x2, y2=y2)])
+    if isinstance(cropped, LazySize):
+        # MoviePy's Crop is `frame[int(y1):int(y2), int(x1):int(x2)]`, a zero bound meaning the
+        # frame's edge: the slice's size, known without rendering frame 0 to measure it.
+        cropped.size = (
+            len(range(int(width))[int(x1 or 0) : int(x2 or width)]),
+            len(range(int(height))[int(y1 or 0) : int(y2 or height)]),
+        )
+    return cropped
 
 
 _SPEED_DURATION_TOLERANCE_SECONDS = 0.05
@@ -422,6 +467,9 @@ def expected_render(project: Project, preset: ExportPreset) -> ExpectedRender:
         # Sound that stops before the picture is the edit, not a defect; only a timeline
         # whose sound reaches the end is held to "no silent tail".
         expect_audio_to_end=audio_end >= duration - _AUDIO_END_SLACK_SECONDS,
+        # Picture that stops before the timeline does (an end card on black) is the edit too:
+        # the export may end that dark, and no darker for longer.
+        authored_dark_tail_seconds=max(0.0, duration - _picture_content_end(project, asset_kinds)),
         **_element_expectations(project, (preset.width, preset.height)),
     )
 
@@ -474,6 +522,44 @@ def _element_expectations(project: Project, target: tuple[int, int]) -> dict[str
 _AUDIO_END_SLACK_SECONDS = 0.1
 
 
+def _picture_content_end(project: Project, asset_kinds: Mapping[str, str | None]) -> float:
+    """The latest timeline second with visible footage or an image on a shown track (0 when none).
+
+    Text and shapes are drawn over whatever is under them, which past this point is black.
+    A clip faded out by its opacity keyframes stops counting where it reaches 0
+    (:func:`_visible_end`).
+    """
+    return max(
+        (
+            _visible_end(clip)
+            for track in project.timeline.tracks
+            if not track.hidden
+            for clip in track.clips
+            if clip_kind(clip, asset_kinds) in _PICTURE_KINDS
+        ),
+        default=0.0,
+    )
+
+
+def _visible_end(clip: Clip) -> float:
+    """The timeline second after which ``clip`` draws nothing, by its opacity keyframes.
+
+    Opacity is keyframed only, and holds its last keyframe's value to the clip's end
+    (``effects.keyframes.evaluate_keyframes``). A clip whose last opacity keyframes are 0 is
+    therefore invisible from the first of that final run of zeros: a fade to black the editor
+    keyframed, which the export must not read as picture lost (the Nike spot faded its last
+    shot out at 34.25 s under "JUST DO IT." and the clip ran on, invisible, to 37.5 s).
+    """
+    points = sorted((k for k in clip.keyframes if k.property == OPACITY), key=lambda k: k.time)
+    if not points or points[-1].value > 0.0:
+        return clip.end
+    first_zero = len(points)
+    while first_zero > 0 and points[first_zero - 1].value <= 0.0:
+        first_zero -= 1
+    local = 0.0 if first_zero == 0 else max(0.0, points[first_zero].time)
+    return min(clip.end, clip.start + local)
+
+
 def _audio_content_end(project: Project) -> float:
     """The latest timeline second at which some unmuted clip carries sound (0 when none)."""
     assets = {asset.id: asset for asset in project.assets}
@@ -485,8 +571,13 @@ def _audio_content_end(project: Project) -> float:
             asset = assets.get(clip.asset_id)
             if asset is None:
                 continue
+            # A video's own track counts only when its probed peaks rise above zero. Stock
+            # footage ships with a digitally silent audio track (the Nike set's Pexels clips
+            # measure -91 dB, every peak 0): counting its presence as sound held a cut that
+            # ends on such a clip, after the music, to "no silent tail" and failed it.
             has_sound = asset.kind == "audio" or (
-                asset.kind == "video" and bool(asset.media and asset.media.peaks)
+                asset.kind == "video"
+                and bool(asset.media and asset.media.peaks and max(asset.media.peaks) > 0.0)
             )
             if has_sound:
                 end = max(end, clip.end)
@@ -509,15 +600,22 @@ def _compile_image_clip(
     lut_base_dir: Path,
     media_size: tuple[float, float] | None = None,
     layer_mattes: LayerMatteResolver | None = None,
+    *,
+    project_size: tuple[int, int] | None,
+    mattes: dict[str, PreparedMatte] | None = None,
 ) -> Any:
     """A still through the picture pipeline, in the video path's order (plan/elements EL2a, EL2b).
 
-    Crop, the mask stack, grade (an effect-target mask limits it), the legacy transition's blur,
-    the alpha (stack * opacity * a fade * a wipe, multiplied into the image's own transparency),
-    a key's despill, the edge styles, the catalog transitions, then placement with any geometry
-    transition. A still's masks are in its own pixels, as a video's are in its frame's; its edge
-    styles trace the stack times its own alpha, so a sticker with no mask is outlined around its
-    art. A still borrows no under-layer.
+    Crop, the mask stack, a background removal's edge decontamination, grade (an effect-target
+    mask limits it), the legacy transition's blur, the alpha (stack * opacity * a fade * a wipe,
+    multiplied into the image's own transparency), a key's despill, the edge styles, the catalog
+    transitions, then placement with any geometry transition. A still's masks are in its own
+    pixels, as a video's are in its frame's; its edge styles trace the stack times its own alpha,
+    so a sticker with no mask is outlined around its art. A still borrows no under-layer.
+
+    :param mattes: The clip's prepared background removals (one-frame artifacts, checked by
+        :func:`_refuse_unrenderable_masks`); a sticker's own transparency is multiplied by the
+        stack they cut, never replaced.
     """
     source = image_clip_cls(path).with_duration(clip.end - clip.start)
     decoded = (int(source.size[0]), int(source.size[1]))
@@ -527,14 +625,20 @@ def _compile_image_clip(
     stacks = _clip_mask_stacks(
         clip,
         media_size,
-        None,
+        _bind_still_mattes(clip, mattes or {}, path, decoded),
         decoded,
         None,
         None
         if layer_mattes is None
-        else _layer_matte_binding(layer_mattes, clip, target, transition),
-        _frame_placement_binding(clip, target, transition),
+        else _layer_matte_binding(
+            layer_mattes, clip, target, transition, project_size=project_size
+        ),
+        _frame_placement_binding(clip, target, transition, project_size=project_size),
+        project_size=project_size,
     )
+    if stacks is not None and stacks.mattes:
+        stacks = replace(stacks, still_mattes=True)
+    source = _apply_matte_decontamination(source, stacks)
     source = _apply_color_grade(source, clip, lut_base_dir, stacks)
     source = _apply_transition_blur(source, transition)
     own_alpha = source.mask
@@ -542,7 +646,9 @@ def _compile_image_clip(
     source = _apply_key_despill(source, stacks)
     source = _apply_edge_styles(source, clip, stacks, media_size, transition, own_alpha, still=True)
     source = _apply_catalog_transition(source, clip, use_legacy)
-    placed = _place_video_clip(source, clip, target, transition, still=True)
+    placed = _place_video_clip(
+        source, clip, target, transition, still=True, project_size=project_size
+    )
     return placed.with_start(clip.start)
 
 
@@ -564,7 +670,8 @@ def _compile_text_clip(
 
     EL2b: its mask stack (the kinds a title can take: a track matte, a Frame-space shape, a key)
     and its edge styles, which trace its glyphs. A title has no source picture, so a style's
-    lengths are frame pixels at the project's own size (``project_size``), scaled with the frame.
+    lengths are frame pixels at the project's own size (``project_size``), scaled with the frame;
+    its ``x``/``y`` keyframes are project pixels too, converted the same way.
 
     A frosted chip (``typography.background.blur``) comes back as the layer's :class:`_Frost`:
     its coverage placed through the same transform, opacity, fade, wipe and catalog transition
@@ -592,8 +699,11 @@ def _compile_text_clip(
         None,
         None
         if layer_mattes is None
-        else _layer_matte_binding(layer_mattes, clip, target, transition, centre),
-        _frame_placement_binding(clip, target, transition, centre),
+        else _layer_matte_binding(
+            layer_mattes, clip, target, transition, centre, project_size=project_size
+        ),
+        _frame_placement_binding(clip, target, transition, centre, project_size=project_size),
+        project_size=project_size,
     )
     layer = _apply_transition_blur(layer, transition)
     own_alpha = layer.mask
@@ -617,13 +727,21 @@ def _compile_text_clip(
         fit_to_frame=False,
         centre=(layout.centre_x, layout.centre_y),
         still=True,
+        project_size=project_size,
     )
     frost = (
         None
         if drawn.backdrop is None or drawn.backdrop_sigma_px <= 0
         else _Frost(
             _place_text_backdrop(
-                image_clip_cls, drawn.backdrop, clip, target, transition, use_legacy, centre
+                image_clip_cls,
+                drawn.backdrop,
+                clip,
+                target,
+                transition,
+                use_legacy,
+                centre,
+                project_size=project_size,
             ),
             drawn.backdrop_sigma_px,
         )
@@ -639,6 +757,8 @@ def _place_text_backdrop(
     transition: transitions.Transition | None,
     use_legacy: bool,
     centre: tuple[float, float],
+    *,
+    project_size: tuple[int, int] | None,
 ) -> Any:
     """A frosted chip's coverage, placed exactly as its text overlay's letters are.
 
@@ -655,7 +775,14 @@ def _place_text_backdrop(
     backdrop = _attach_mask(backdrop, clip, transition, None, None, with_stack=False)
     backdrop = _apply_catalog_transition(backdrop, clip, use_legacy)
     placed = _place_video_clip(
-        backdrop, clip, target, transition, fit_to_frame=False, centre=centre, still=True
+        backdrop,
+        clip,
+        target,
+        transition,
+        fit_to_frame=False,
+        centre=centre,
+        still=True,
+        project_size=project_size,
     )
     return placed.with_start(clip.start)
 
@@ -681,7 +808,13 @@ def _title_edge_size(
     return raster[0] * factor, raster[1] * factor
 
 
-def _compile_shape_clip(image_clip_cls: Any, clip: Clip, target: tuple[int, int]) -> Any | None:
+def _compile_shape_clip(
+    image_clip_cls: Any,
+    clip: Clip,
+    target: tuple[int, int],
+    *,
+    project_size: tuple[int, int] | None,
+) -> Any | None:
     """Rasterise a shape and place it: the title's pipeline around the raster's own centre.
 
     The engine is the only shape rasteriser (``render/shape_raster.py``); the desktop monitor draws
@@ -699,7 +832,14 @@ def _compile_shape_clip(image_clip_cls: Any, clip: Clip, target: tuple[int, int]
     layer = _attach_mask(layer, clip, transition, with_stack=False)
     layer = _apply_catalog_transition(layer, clip, use_legacy)
     placed = _place_video_clip(
-        layer, clip, target, transition, fit_to_frame=False, centre=bounds.centre, still=True
+        layer,
+        clip,
+        target,
+        transition,
+        fit_to_frame=False,
+        centre=bounds.centre,
+        still=True,
+        project_size=project_size,
     )
     return placed.with_start(clip.start)
 
@@ -713,6 +853,8 @@ def _place_video_clip(
     fit_to_frame: bool = True,
     centre: tuple[float, float] | None = None,
     still: bool = False,
+    project_size: tuple[int, int] | None,
+    clock_offset: float = 0.0,
 ) -> VideoClip:
     """Scale, animate and position one picture layer inside the target frame.
 
@@ -727,6 +869,13 @@ def _place_video_clip(
         every overlay exported dead centre whatever the editor had positioned.
     :param still: ``True`` for a layer made from one picture (a still, a title, a shape): its
         resize is reused while its picture and size repeat (:func:`_resized`).
+    :param project_size: The project's frame, which the clip's ``x``/``y`` keyframes are authored
+        in; ``None`` only when ``target`` is that frame or the clip has no such keyframes.
+        Required so no caller at another size can forget it (frame grabs, review renders).
+    :param clock_offset: Added to the layer's time before its transform is read. Non-zero only
+        for a transition under-layer, which is the neighbour carried across the cut and so reads
+        its reframe on the neighbour's own clip clock (:func:`underlay_clock_offset`). Adding
+        ``0.0`` leaves every other layer's time exactly as it was.
     """
     target_w, target_h = target
     clip_w, clip_h = source.size
@@ -745,23 +894,32 @@ def _place_video_clip(
     # The arithmetic lives in `frame_plan` so the plan the preview is tested against and the
     # export are one computation, not two that agree today.
     def scale_at(t: float) -> float:
-        return base_scale * layer_scale_at(clip, t, transition)
+        return base_scale * layer_scale_at(clip, t + clock_offset, transition)
 
     # A stretched layer (scaleX/scaleY) resizes to a per-axis pixel size; MoviePy truncates a
     # (w, h) exactly as it truncates ``scale * size``. An unstretched one keeps the uniform
     # factor, so its resize is the one it always was.
     def size_at(t: float) -> tuple[float, float]:
-        scale_x, scale_y = layer_axis_scales_at(clip, t, base_scale, transition)
+        scale_x, scale_y = layer_axis_scales_at(clip, t + clock_offset, base_scale, transition)
         return (clip_w * scale_x, clip_h * scale_y)
 
     def position_at(t: float) -> tuple[float, float]:
         return layer_position_at(
-            clip, t, (clip_w, clip_h), base_scale, target, (centre_x, centre_y), transition
+            clip,
+            t + clock_offset,
+            (clip_w, clip_h),
+            base_scale,
+            target,
+            (centre_x, centre_y),
+            transition,
+            project_size=project_size,
         )
 
     placed = _resized(source, size_at if has_stretch(clip) else scale_at, still)
     if ROTATION in animated_properties(clip):
-        placed = placed.rotated(lambda t: evaluate_clip_transform(clip, t).rotation, expand=False)
+        placed = placed.rotated(
+            lambda t: evaluate_clip_transform(clip, t + clock_offset).rotation, expand=False
+        )
     return placed.with_position(position_at)
 
 
@@ -804,6 +962,9 @@ def _underlay_layer(
     max_decode_dimension: int | None,
     opened: list[Any],
     pixel_aspect_ratio: float = 1.0,
+    decoder_threads: int | None = None,
+    *,
+    project_size: tuple[int, int] | None,
 ) -> Any:
     """Build the picture that sits UNDER a transition ramp, from the neighbour's handle.
 
@@ -819,10 +980,12 @@ def _underlay_layer(
     :param window: The sequence span to cover, from :func:`transition_underlay_window`.
     :param opened: The compiler's resource ledger; everything opened here is appended so a
         failed compile still closes it.
+    :param project_size: The project's frame, which the neighbour's ``x``/``y`` keyframes are
+        authored in (see :func:`_place_video_clip`).
     """
     start, _end = window
     reader = _open_source_reader(
-        video_file_clip_cls, path, max_decode_dimension, None, pixel_aspect_ratio
+        video_file_clip_cls, path, max_decode_dimension, None, pixel_aspect_ratio, decoder_threads
     )
     opened.append(reader)
     # Which handle (past the out-point for "in", before the in-point for "out") and whether
@@ -842,17 +1005,27 @@ def _underlay_layer(
 
     material = _apply_crop(material, neighbour)
     material = _apply_color_grade(material, neighbour, lut_base_dir)
-    # Placed with the NEIGHBOUR's framing, but without its transition (an under-layer is
-    # plain picture — it is the thing being revealed, never a second reveal) and without its
-    # keyframed motion, which is timed to the neighbour's own clip-local clock.
-    plain = neighbour.model_copy(update={"keyframes": []})
-    placed = _place_video_clip(material, plain, target, None)
+    # Placed as the NEIGHBOUR places itself, but without its transition (an under-layer is
+    # plain picture: it is the thing being revealed, never a second reveal). Its keyframed
+    # reframe is read on its own clip clock, carried across the cut, so it holds its last
+    # keyframe past its out-point (AL40: dropping it letterboxed a reframed 16:9 shot under a
+    # portrait dissolve, and the ramp showed the bars through the incoming picture).
+    placed = _place_video_clip(
+        material,
+        neighbour,
+        target,
+        None,
+        project_size=project_size,
+        clock_offset=underlay_clock_offset(neighbour, window),
+    )
     return placed.with_start(start).with_duration(span)
 
 
 def _apply_transition_blur(
     source: VideoClip, transition: transitions.Transition | None
 ) -> VideoClip:
+    from framepilot_engine.render.lazy_frames import same_size_transform
+
     if transition is None or not transitions.affects_blur(transition):
         return source
     width, height = source.size
@@ -868,7 +1041,7 @@ def _apply_transition_blur(
         image = Image.fromarray(frame.astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius))
         return np.asarray(image)
 
-    return source.transform(blurred, keep_duration=True)
+    return same_size_transform(source, blurred)
 
 
 def _pixel_aspect_ratio(project: Project, clip: Clip) -> float:
@@ -902,11 +1075,24 @@ def _clip_mask_stacks(
     layer_mattes: Callable[[Any, float, int, int], tuple[LayerMatteFrame, PicturePlacement]]
     | None = None,
     placements: Callable[[float, int, int], tuple[PicturePlacement, tuple[int, int]]] | None = None,
+    *,
+    project_size: tuple[int, int] | None = None,
 ) -> ClipMaskStacks | None:
-    """The clip's v22 mask stacks, or a :class:`CompileError` naming why export refuses one."""
+    """The clip's v22 mask stacks, or a :class:`CompileError` naming why export refuses one.
+
+    :param project_size: The project's frame, which frame-space masks are authored in; needed
+        with ``placements`` whenever the target frame may be another size.
+    """
     try:
         return clip_mask_stacks(
-            clip, media_size, mattes, decoded_size, tracks, layer_mattes, placements
+            clip,
+            media_size,
+            mattes,
+            decoded_size,
+            tracks,
+            layer_mattes,
+            placements,
+            None if project_size is None else (float(project_size[0]), float(project_size[1])),
         )
     except MaskStackRefusal as exc:
         raise CompileError(str(exc)) from exc
@@ -921,6 +1107,7 @@ def picture_placement_at(
     *,
     fit_to_frame: bool = True,
     centre: tuple[float, float] | None = None,
+    project_size: tuple[int, int] | None = None,
 ) -> PicturePlacement:
     """Where :func:`_place_video_clip` lands a clip's ``size`` picture at clip-local ``t``.
 
@@ -931,6 +1118,8 @@ def picture_placement_at(
 
     :param fit_to_frame: ``False`` and ``centre`` for a layer drawn at its finished size around
         its own centre, as a title is (EL2b): the arguments ``_place_video_clip`` takes.
+    :param project_size: The frame the clip's ``x``/``y`` keyframes are authored in, when
+        ``target`` is not the project's own (``_place_video_clip``'s argument). ``None``: it is.
     """
     clip_w, clip_h = size
     target_w, target_h = target
@@ -952,7 +1141,14 @@ def picture_placement_at(
     scale_x, scale_y = layer_axis_scales_at(clip, t, base_scale, transition)
     centre_xy = centre if centre is not None else (target_w / 2, target_h / 2)
     left, top = layer_position_at(
-        clip, t, (clip_w, clip_h), base_scale, target, centre_xy, transition
+        clip,
+        t,
+        (clip_w, clip_h),
+        base_scale,
+        target,
+        centre_xy,
+        transition,
+        project_size=project_size,
     )
     rotation = (
         float(evaluate_clip_transform(clip, t).rotation)
@@ -969,6 +1165,8 @@ def _frame_placement_binding(
     target: tuple[int, int],
     transition: transitions.Transition | None,
     centre: tuple[float, float] | None = None,
+    *,
+    project_size: tuple[int, int] | None,
 ) -> Callable[[float, int, int], tuple[PicturePlacement, tuple[int, int]]]:
     """Where a clip's raster lands on the frame at clip-local ``t``, and the frame's size (MK9.1).
 
@@ -986,6 +1184,7 @@ def _frame_placement_binding(
             transition,
             fit_to_frame=centre is None,
             centre=centre,
+            project_size=project_size,
         )
         return placement, target
 
@@ -998,6 +1197,8 @@ def _layer_matte_binding(
     target: tuple[int, int],
     transition: transitions.Transition | None,
     centre: tuple[float, float] | None = None,
+    *,
+    project_size: tuple[int, int] | None,
 ) -> Callable[[Any, float, int, int], tuple[LayerMatteFrame, PicturePlacement]]:
     """A clip's track mattes at clip-local ``t``: the source frame and this clip's placement.
 
@@ -1016,6 +1217,7 @@ def _layer_matte_binding(
             transition,
             fit_to_frame=centre is None,
             centre=centre,
+            project_size=project_size,
         )
         return frame, placement
 
@@ -1044,8 +1246,13 @@ def _prepare_clip_tracks(clip: Clip, base_dir: Path) -> dict[str, TrackArtifact]
     return prepared
 
 
-def _prepare_clip_mattes(project: Project, clip: Clip, base_dir: Path) -> dict[str, PreparedMatte]:
-    """Check every enabled matte on ``clip`` (files, digests, format, size, coverage) (BR2.3)."""
+def _prepare_clip_mattes(
+    project: Project, clip: Clip, base_dir: Path, *, still: bool = False
+) -> dict[str, PreparedMatte]:
+    """Check every enabled matte on ``clip`` (files, digests, format, size, coverage) (BR2.3).
+
+    :param still: The clip shows a still image: its matte is one frame and has no coverage.
+    """
     asset = next((a for a in project.assets if a.id == clip.asset_id), None)
     media = asset.media if asset is not None else None
     prepared: dict[str, PreparedMatte] = {}
@@ -1053,7 +1260,9 @@ def _prepare_clip_mattes(project: Project, clip: Clip, base_dir: Path) -> dict[s
         if not mask.enabled or mask.kind != "matte":
             continue
         try:
-            prepared[mask.id] = prepare_matte(mask, clip, base_dir, media, float(project.fps))
+            prepared[mask.id] = prepare_matte(
+                mask, clip, base_dir, media, float(project.fps), still=still
+            )
         except MatteRefusal as exc:
             raise CompileError(str(exc)) from exc
     return prepared
@@ -1142,8 +1351,60 @@ def _bind_mattes(
     return bound
 
 
+def _bind_still_mattes(
+    clip: Clip,
+    prepared: dict[str, PreparedMatte],
+    path: str,
+    decoded: tuple[int, int],
+) -> dict[str, Callable[[float], MatteFrame]]:
+    """Bind every matte on a still to its artifact's one frame, decoded once (photo mattes).
+
+    A photo is one picture, so its matte is one frame and that frame holds at every instant:
+    there is no source clock to align, so :func:`assert_frames_align` has nothing to check.
+    Two things still must hold before a frame renders. The photo must be the file the matte was
+    made from (:func:`assert_media_unchanged`). And the matte must be the size the export decodes
+    the photo at: ``to_frame`` resamples a plane onto the decoded size without complaint, so a
+    matte measured on another orientation or scale would be stretched onto the wrong pixels.
+    The decoded frame is kept and the reader closed at once: no decoder stays open for a still.
+    """
+    bound: dict[str, Callable[[float], MatteFrame]] = {}
+    for mask_id, matte in prepared.items():
+        try:
+            assert_media_unchanged(matte, path)
+            if (matte.width, matte.height) != decoded:
+                raise MatteRefusal(MatteRefusalCode.SIZE_MISMATCH, matte.mask_id, matte.clip_id)
+        except MatteRefusal as exc:
+            raise CompileError(str(exc)) from exc
+        mask = next(m for m in clip.masks or [] if m.id == mask_id)
+        want_foreground = bool(getattr(mask, "decontaminate", False))
+        matte_reader = MatteReader(matte, want_foreground=want_foreground)
+        try:
+            frame = matte_reader.frame(0)
+        except MatteFrameMissing as exc:
+            refusal = MatteRefusal(MatteRefusalCode.UNREADABLE, matte.mask_id, matte.clip_id)
+            raise CompileError(str(refusal)) from exc
+        finally:
+            matte_reader.close()
+
+        def frame_at(t: float, frame: MatteFrame = frame) -> MatteFrame:
+            return frame
+
+        bound[mask_id] = frame_at
+    if bound:
+        _log.debug("clip %s: %d still matte(s) bound", clip.id, len(bound))
+    return bound
+
+
 def _apply_matte_decontamination(source: VideoClip, stacks: ClipMaskStacks | None) -> VideoClip:
-    """Replace edge colour with each matte's foreground estimate before any effect or alpha."""
+    """Replace edge colour with each matte's foreground estimate before any effect or alpha.
+
+    A still (an ``ImageClip``) is cleaned once, on its one picture, as its grade is: its mattes
+    are bound to their one frame (:func:`_bind_still_mattes`), so every instant is the same.
+    """
+    from moviepy import ImageClip
+
+    from framepilot_engine.render.lazy_frames import same_size_transform
+
     if stacks is None:
         return source
     cleaning = [mask for mask in stacks.matte_masks() if mask.decontaminate]
@@ -1151,8 +1412,7 @@ def _apply_matte_decontamination(source: VideoClip, stacks: ClipMaskStacks | Non
         return source
     clip = stacks.clip
 
-    def cleaned(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
-        picture = get_frame(t)
+    def clean(picture: np.ndarray, t: float) -> np.ndarray:
         for mask in reversed(cleaning):
             matte = stacks.mattes[str(mask.id)](t)
             if matte.foreground is None:  # pragma: no cover - reader opened with foreground
@@ -1162,7 +1422,13 @@ def _apply_matte_decontamination(source: VideoClip, stacks: ClipMaskStacks | Non
             )
         return picture
 
-    return source.transform(cleaned, keep_duration=True)
+    if isinstance(source, ImageClip):
+        return source.image_transform(lambda picture: clean(picture, 0.0))
+
+    def cleaned(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
+        return clean(get_frame(t), t)
+
+    return same_size_transform(source, cleaned)
 
 
 def _apply_key_despill(source: VideoClip, stacks: ClipMaskStacks | None) -> VideoClip:
@@ -1173,6 +1439,8 @@ def _apply_key_despill(source: VideoClip, stacks: ClipMaskStacks | None) -> Vide
     it is looking for. This is the same order a hardware keyer uses — extract, then suppress —
     and it is why despill is a stage of its own rather than a step inside the qualifier.
     """
+    from framepilot_engine.render.lazy_frames import same_size_transform
+
     if stacks is None:
         return source
     despilling = stacks.despilling_keys()
@@ -1185,22 +1453,22 @@ def _apply_key_despill(source: VideoClip, stacks: ClipMaskStacks | None) -> Vide
             picture = despill(picture, str(mask.despill))
         return picture
 
-    return source.transform(cleaned, keep_duration=True)
+    return same_size_transform(source, cleaned)
 
 
 def _refuse_still_only_video_masks(clip: Clip) -> None:
-    """Refuse a background removal or a tracked mask on a still: both are measured on video.
+    """Refuse a tracked mask on a still: its transform track is measured on video motion.
 
-    Without this a matte mask on a photo would fail mid-render with a message about missing
-    decoded frames, which says nothing true about a photo (plan/elements EL2b).
+    Without this it would fail mid-render with a message about missing tracking data, which says
+    nothing true about a photo (plan/elements EL2b). A background removal is not refused: a
+    still's matte is a one-frame artifact that holds for every moment of the clip.
     """
     for mask in clip.masks or []:
         if not mask.enabled:
             continue
-        if mask.kind == "matte" or getattr(mask, "tracking", None) is not None:
-            what = "Background removal" if mask.kind == "matte" else "A tracked mask"
+        if getattr(mask, "tracking", None) is not None:
             raise CompileError(
-                f"{what} on clip {clip.id!r} needs video, and this clip is a still image. "
+                f"A tracked mask on clip {clip.id!r} needs video, and this clip is a still image. "
                 "Remove that mask, or draw a shape mask on the photo instead."
             )
 
@@ -1305,6 +1573,8 @@ def _apply_edge_styles(
         is the one it would compute (``test_element_layer_export.py``). The entry is held in the
         process's reuse budget. A video's frames differ every frame, so it never compares them.
     """
+    from framepilot_engine.render.lazy_frames import FrameClip, same_size_transform, size_of
+
     styles = clip_edge_styles(clip)
     if not styles or media_size is None:
         return source
@@ -1365,14 +1635,13 @@ def _apply_edge_styles(
     def picture_at(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
         return evaluate(t, get_frame(t))[0]
 
-    styled = source.transform(picture_at, keep_duration=True)
+    styled = same_size_transform(source, picture_at)
 
     def alpha_at(t: float) -> Any:
         return evaluate(t, source.get_frame(t))[1]
 
-    from moviepy import VideoClip as _VideoClip
-
-    mask = _VideoClip(frame_function=alpha_at, is_mask=True).with_duration(source.duration)
+    # The cut-out alpha is drawn on the picture's raster, so it is the picture's size.
+    mask = FrameClip(alpha_at, size=size_of(source), is_mask=True).with_duration(source.duration)
     _log.debug("edge styles on clip %s: %s", clip.id, ",".join(style.kind for style in styles))
     return styled.with_mask(mask)
 
@@ -1417,6 +1686,10 @@ def _refuse_unrenderable_masks(
                 _refuse_still_only_video_masks(clip)
                 _clip_mask_stacks(clip, _asset_media_size(project, clip))
                 _refuse_unrenderable_edge_styles(clip, _asset_media_size(project, clip))
+                if base_dir is not None:
+                    matte = _prepare_clip_mattes(project, clip, base_dir, still=True)
+                    if matte:
+                        prepared[clip.id] = matte
                 continue
             if track.type != TrackType.VIDEO:
                 continue
@@ -1451,6 +1724,8 @@ def _attach_mask(
     :param with_stack: ``False`` for layers whose mask stack the export does not draw yet
         (stills and titles, plan/elements EL2a); the stack is then neither computed nor applied.
     """
+    from framepilot_engine.render.lazy_frames import FrameClip
+
     width, height = source.size
     # Schema v22: the clip's alpha-target mask stack, drawn by the exact rasteriser
     # (render/mask_stack.py, ADR 0178); a stack export cannot draw refuses before rendering.
@@ -1516,9 +1791,8 @@ def _attach_mask(
         geometry_animated or opacity_animated or fade_transition or wipe_transition or keyed
     )
     if time_varying:
-        from moviepy import VideoClip as _VideoClip
-
-        mask = _VideoClip(frame_function=combined_alpha_at, is_mask=True).with_duration(
+        # Drawn at (height, width), the picture's size read above.
+        mask = FrameClip(combined_alpha_at, size=(width, height), is_mask=True).with_duration(
             source.duration
         )
     else:
@@ -1532,6 +1806,8 @@ _uses_legacy_transition_path = uses_legacy_transition_path
 
 
 def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -> VideoClip:
+    from framepilot_engine.render.lazy_frames import FrameClip, same_size_transform, size_of
+
     live = live_catalog_transitions(clip, use_legacy)
     if not live:
         return source
@@ -1584,7 +1860,7 @@ def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -
             return np.asarray(scaled.astype(np.uint8))
         return np.asarray(np.clip(rgb, 0.0, 1.0))
 
-    transformed = source.transform(picture_at, keep_duration=True)
+    transformed = same_size_transform(source, picture_at)
 
     def alpha_at(t: float) -> Any:
         _, alpha = evaluate(t, source.get_frame(t))
@@ -1592,9 +1868,8 @@ def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -
             alpha = alpha * existing_mask.get_frame(t)
         return alpha
 
-    from moviepy import VideoClip as _VideoClip
-
-    mask = _VideoClip(frame_function=alpha_at, is_mask=True).with_duration(source.duration)
+    # The alpha is the shape of the source's frame, which is the source's size.
+    mask = FrameClip(alpha_at, size=size_of(source), is_mask=True).with_duration(source.duration)
     return transformed.with_mask(mask)
 
 
@@ -1625,6 +1900,10 @@ def _apply_color_grade(
     lut_base_dir: Path,
     stacks: ClipMaskStacks | None = None,
 ) -> VideoClip:
+    from moviepy import ImageClip
+
+    from framepilot_engine.render.lazy_frames import same_size_transform
+
     for effect in picture_effects(clip):
         if effect.type == "color_grade":
             grade = color_grade_from_params(effect.params)
@@ -1640,9 +1919,21 @@ def _apply_color_grade(
             apply = partial(apply_lut, lut=lut)
         if stacks is not None and stacks.by_effect.get(effect.id):
             source = _masked_effect(source, stacks, effect.id, apply)
-        else:
+        elif isinstance(source, ImageClip):
+            # A still's grade is computed once, on its one picture (MoviePy's ImageClip path).
             source = source.image_transform(apply)
+        else:
+            source = same_size_transform(source, partial(_image_stage, apply))
     return source
+
+
+def _image_stage(
+    apply: Callable[[np.ndarray], np.ndarray],
+    get_frame: Callable[[float], np.ndarray],
+    t: float,
+) -> np.ndarray:
+    """MoviePy's ``image_transform`` stage: ``apply`` on the frame at ``t``."""
+    return apply(get_frame(t))
 
 
 def _masked_effect(
@@ -1656,6 +1947,8 @@ def _masked_effect(
     The effect runs on the whole frame and is mixed with the untouched frame by the stack's
     alpha at the clip's source instant, so a face blur or sky grade stays glued to the picture.
     """
+    from framepilot_engine.render.lazy_frames import same_size_transform
+
     width, height = source.size
     static_alpha = (
         None
@@ -1678,7 +1971,7 @@ def _masked_effect(
         mixed: np.ndarray = mix_by_alpha(frame, effected, alpha)
         return mixed
 
-    return source.transform(masked, keep_duration=True)
+    return same_size_transform(source, masked)
 
 
 def _audio_settings(clip: Clip) -> dict[str, Any]:
@@ -1695,13 +1988,30 @@ def _audio_gain_factor(clip: Clip) -> float:
     return db_to_gain(float(params.get("gainDb", 0.0)))
 
 
-def _duck_intervals(
-    timeline: Timeline, track_id: str, clip_start: float
-) -> list[tuple[float, float]]:
-    track = next((t for t in timeline.tracks if t.id == track_id), None)
-    if track is None:
+def _duck_track_ids(params: Mapping[str, Any]) -> list[str]:
+    """The trigger tracks an ``audio_gain`` duck follows (schema v26 list; junk ignored)."""
+    raw = params.get("duckUnderTrackIds")
+    if not isinstance(raw, list):
         return []
-    return [(c.start - clip_start, c.end - clip_start) for c in track.clips]
+    return [track_id for track_id in raw if isinstance(track_id, str) and track_id]
+
+
+def _duck_intervals(
+    timeline: Timeline, track_ids: Sequence[str], clip_start: float
+) -> list[tuple[float, float]]:
+    """Clip-local spans where ANY trigger track has a clip.
+
+    The spans of every track are simply concatenated: ``duck_gain_at`` takes the minimum over
+    spans, so where two triggers overlap the bed dips once to the duck depth, never twice. A
+    track id that no longer exists contributes nothing, as before.
+    """
+    wanted = set(track_ids)
+    return [
+        (c.start - clip_start, c.end - clip_start)
+        for track in timeline.tracks
+        if track.id in wanted
+        for c in track.clips
+    ]
 
 
 def _eq_bands(params: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1780,7 +2090,9 @@ def _stream_audio_processors(source: Any, clip: Clip, params: Mapping[str, Any])
             apply_audio_filter(raw_path, processed_path, filter_str)
             raw_path.unlink(missing_ok=True)
             final_path = processed_path
-        processed = AudioFileClip(str(final_path)).with_duration(float(source.duration))
+        processed = bound_audio_reads(AudioFileClip(str(final_path))).with_duration(
+            float(source.duration)
+        )
         return _attach_owned_resource(processed, workspace)
     except BaseException:
         workspace.close()
@@ -1816,8 +2128,8 @@ def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
     fade_curve = str(params.get("fadeCurve", "linear") or "linear")
     fade_in = float(params.get("fadeInSeconds", 0.0) or 0.0)
     fade_out = float(params.get("fadeOutSeconds", 0.0) or 0.0)
-    duck_track = params.get("duckUnderTrackId")
-    duck_intervals = _duck_intervals(timeline, str(duck_track), clip.start) if duck_track else []
+    duck_tracks = _duck_track_ids(params)
+    duck_intervals = _duck_intervals(timeline, duck_tracks, clip.start) if duck_tracks else []
     duck_amount = float(params.get("duckAmountDb", -12.0))
 
     time_varying = fade_in > 0.0 or fade_out > 0.0 or bool(duck_intervals) or lane is not None
@@ -1838,6 +2150,23 @@ def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
     return _carry_owned_resources(source, source.transform(gained, keep_duration=True))
 
 
+class PictureWindowMiss(CompileError):
+    """A windowed compile built no picture layer; the caller composites the whole timeline."""
+
+
+def _refuse_like_the_full_compile(
+    clip: Clip, kind: str, track: Any, asset_index: AssetIndex
+) -> None:
+    """Outside a picture window, refuse what the full compile would refuse for this clip.
+
+    A windowed frame is the full compile's frame, and that includes its failures: a clip
+    whose media is missing fails every frame of the export, so it fails every grab too,
+    whichever instant the grab asks for. Only the lookup runs; no reader opens.
+    """
+    if (kind in _PICTURE_KINDS and not track.hidden) or (kind == "audio" and not track.muted):
+        _resolve_clip_asset(clip, asset_index)
+
+
 def compile_timeline(
     project: Project,
     asset_index: AssetIndex,
@@ -1846,6 +2175,8 @@ def compile_timeline(
     burn_captions: bool = False,
     max_decode_dimension: int | None = None,
     on_progress: Callable[[float], None] | None = None,
+    window: PictureWindow | None = None,
+    decoder_threads: int | None = None,
 ) -> VideoClip:
     """Build the MoviePy composition for ``project``.
 
@@ -1853,20 +2184,43 @@ def compile_timeline(
     share of an export's wall time — about 13% of a 30 s 4K render, spent opening readers
     and building the graph — and reporting it as one flat number made the bar sit still
     and then lag: measured 5.5 percentage points behind reality at the 20% mark.
+
+    ``window`` (the single-frame grab, :mod:`framepilot_engine.render.picture_window`)
+    builds the picture layers of the clips it names and nothing else — no other clip's
+    reader, and no sound at all — so the composite's frame at ``window.time`` is the full
+    compile's frame at that instant, for the cost of the clips in it. The returned clip's
+    ``duration`` is then where its picture layers end: past it, the full compile's caption
+    compositor would hold ITS picture's last frame, which this composite does not have, so a
+    caller must not read at or beyond it. Raises :class:`PictureWindowMiss` when the window
+    builds no picture layer.
+
+    ``decoder_threads`` caps each source reader's ffmpeg decoder threads
+    (:mod:`framepilot_engine.render.video_reader`); the preview and evidence composites pass
+    ``PREVIEW_DECODER_THREADS``, the export leaves ffmpeg's default.
     """
     from moviepy import (
         AudioFileClip,
         ColorClip,
         CompositeAudioClip,
         ImageClip,
-        VideoFileClip,
     )
+
+    from framepilot_engine.render import video_reader
 
     # MoviePy's composite, blending each transparent layer over only the pixels it covers:
     # the same pixels, without a full-frame blend per sticker (render/bounded_composite.py).
     from framepilot_engine.render.bounded_composite import BoundedCompositeVideoClip
 
+    # A window composites a picture: its readers skip the audio probe and decoder that
+    # `VideoFileClip` opens by default, which nothing downstream of a picture would read.
+    open_video: Any = (
+        video_reader.ProbedVideoFileClip
+        if window is None
+        else partial(video_reader.ProbedVideoFileClip, audio=False)
+    )
     target = (preset.width, preset.height)
+    # Keyframed x/y are project pixels; a preset at another size converts them (frame_plan).
+    project_size = (project.resolution.width, project.resolution.height)
     fps = preset.fps or project.fps
     asset_kinds = {entry.asset_id: entry.kind for entry in asset_index.entries}
     lut_base_dir = Path(asset_index.base_dir)
@@ -1885,17 +2239,41 @@ def compile_timeline(
             on_progress(min(1.0, prepared / total_clips))
 
     picture_by_track: list[list[_PictureLayer]] = []
+    # A window's layers in the full compile's order, with the blended layers it leaves out
+    # (`_window_blend_guard`); one list per track, like `picture_by_track`.
+    blend_plan_by_track: list[list[_PictureLayer | _SkippedBlend]] = []
+    may_frost_elsewhere = False
     audio_layers: list[Any] = []
     opened: list[Any] = []
     try:
         for track in project.timeline.tracks:
             track_pictures: list[_PictureLayer] = []
+            track_plan: list[_PictureLayer | _SkippedBlend] = []
+            synced = 0
             # Clips in sequence order, so a transition can find the shot on the other side of
             # its cut and borrow that shot's material for the ramp (see `_underlay_layer`).
             ordered = clips_in_sequence(track)
             for position, clip in enumerate(ordered):
+                # The layers the previous clip built, in the order it built them.
+                track_plan.extend(track_pictures[synced:])
+                synced = len(track_pictures)
                 _prepared_one()
                 kind = clip_kind(clip, asset_kinds)
+                if window is not None and clip.id not in window.clip_ids:
+                    # Still in `ordered`, so a windowed clip's transition finds this one as
+                    # its neighbour and borrows its handle exactly as the full compile does.
+                    _refuse_like_the_full_compile(clip, kind, track, asset_index)
+                    if not track.hidden:
+                        track_plan.extend(
+                            _SkippedBlend(end)
+                            for end in _skipped_blend_ends(
+                                track.id, clip, position, ordered, kind, asset_kinds, matte_sources
+                            )
+                        )
+                        may_frost_elsewhere = may_frost_elsewhere or (
+                            kind == "text" and _may_frost(clip)
+                        )
+                    continue
                 if kind in _PICTURE_KINDS:
                     if track.hidden:
                         continue
@@ -1909,6 +2287,8 @@ def compile_timeline(
                             lut_base_dir,
                             _asset_media_size(project, clip),
                             layer_mattes,
+                            project_size=project_size,
+                            mattes=prepared_mattes.get(clip.id),
                         )
                         opened.append(picture)
                         if matte_sources.consumes(track.id, clip.id, None):
@@ -1930,13 +2310,14 @@ def compile_timeline(
                             and transitions.transition_from_clip(clip) is None
                         )
                         reader = _open_source_reader(
-                            VideoFileClip,
+                            open_video,
                             path,
                             max_decode_dimension
                             if max_decode_dimension is not None
                             else decode_cap_for_clip(clip, target),
                             target if static_fit else None,
                             _pixel_aspect_ratio(project, clip),
+                            decoder_threads,
                         )
                         opened.append(reader)
                         source = _subclipped_source(reader, clip)
@@ -1955,9 +2336,16 @@ def compile_timeline(
                             (int(reader.size[0]), int(reader.size[1])),
                             prepared_tracks.get(clip.id, {}),
                             _layer_matte_binding(
-                                layer_mattes, clip, target, legacy_transition(clip)
+                                layer_mattes,
+                                clip,
+                                target,
+                                legacy_transition(clip),
+                                project_size=project_size,
                             ),
-                            _frame_placement_binding(clip, target, legacy_transition(clip)),
+                            _frame_placement_binding(
+                                clip, target, legacy_transition(clip), project_size=project_size
+                            ),
+                            project_size=project_size,
                         )
                         source = _apply_matte_decontamination(source, stacks)
                         source = _apply_color_grade(source, clip, lut_base_dir, stacks)
@@ -1972,7 +2360,9 @@ def compile_timeline(
                             source, clip, stacks, _asset_media_size(project, clip), transition
                         )
                         source = _apply_catalog_transition(source, clip, use_legacy)
-                        placed = _place_video_clip(source, clip, target, transition)
+                        placed = _place_video_clip(
+                            source, clip, target, transition, project_size=project_size
+                        )
                         # UNDER-LAYERS FIRST: a transition reveals the shot on the other side
                         # of its cut, and butt-joined clips leave nothing there — so the
                         # neighbour's handle is placed beneath the ramp before the clip itself
@@ -1981,7 +2371,7 @@ def compile_timeline(
                         for planned in transition_underlays(clip, position, ordered, asset_kinds):
                             resolved_neighbour = planned.neighbour
                             underlay = _underlay_layer(
-                                VideoFileClip,
+                                open_video,
                                 ImageClip,
                                 resolved_neighbour,
                                 planned.role,
@@ -1992,6 +2382,8 @@ def compile_timeline(
                                 max_decode_dimension,
                                 opened,
                                 _pixel_aspect_ratio(project, resolved_neighbour),
+                                decoder_threads,
+                                project_size=project_size,
                             )
                             if matte_sources.consumes(track.id, resolved_neighbour.id, clip.id):
                                 layer_mattes.add(track.id, clip.id, underlay)
@@ -2009,7 +2401,7 @@ def compile_timeline(
                     if track.muted:
                         continue
                     path = _resolve_clip_asset(clip, asset_index)
-                    reader = AudioFileClip(path)
+                    reader = bound_audio_reads(AudioFileClip(path))
                     opened.append(reader)
                     source = _subclipped_source(reader, clip)
                     source = _apply_speed(source, clip)
@@ -2020,14 +2412,12 @@ def compile_timeline(
                         continue
                     if kind == "text":
                         graphic = _compile_text_clip(
-                            ImageClip,
-                            clip,
-                            target,
-                            (project.resolution.width, project.resolution.height),
-                            layer_mattes,
+                            ImageClip, clip, target, project_size, layer_mattes
                         )
                     else:
-                        shape = _compile_shape_clip(ImageClip, clip, target)
+                        shape = _compile_shape_clip(
+                            ImageClip, clip, target, project_size=project_size
+                        )
                         graphic = None if shape is None else _PictureLayer(shape, clip.blend_mode)
                     if graphic is not None:
                         opened.append(graphic.picture)
@@ -2037,11 +2427,21 @@ def compile_timeline(
                             layer_mattes.add(track.id, clip.id, graphic.picture)
                         else:
                             track_pictures.append(graphic)
+            track_plan.extend(track_pictures[synced:])
             picture_by_track.append(track_pictures)
+            blend_plan_by_track.append(track_plan)
 
         video_layers: list[_PictureLayer] = []
         for track_pictures in back_to_front(picture_by_track):
             video_layers.extend(track_pictures)
+        window_guard = (
+            None
+            if window is None
+            else _window_blend_guard(
+                [entry for plan in back_to_front(blend_plan_by_track) for entry in plan],
+                may_frost_elsewhere,
+            )
+        )
 
         if not video_layers and audio_layers:
             video_layers.append(
@@ -2053,6 +2453,11 @@ def compile_timeline(
                     ).with_fps(fps),
                     None,
                 )
+            )
+        if not video_layers and window is not None:
+            raise PictureWindowMiss(
+                f"No picture layer of the timeline is near {window.time:.3f}s; "
+                "the whole timeline has to be composited for this frame."
             )
         if not video_layers:
             raise CompileError(
@@ -2072,14 +2477,17 @@ def compile_timeline(
             composite = BoundedCompositeVideoClip(
                 [layer.picture for layer in video_layers], size=target, bg_color=(0, 0, 0)
             ).with_fps(fps)
-        composite = apply_effect_layers(composite, project.timeline, fps=fps)
+        picture_end = composite.duration
+        composite = apply_effect_layers(
+            composite, project.timeline, fps=fps, project_size=project_size
+        )
         # Burned captions go on AFTER the effect layers. A look restyles the picture; the
         # captions are delivery text with a design of their own, and the preview draws them as
         # a DOM overlay the effect stage never reaches. Composited before it, the captured
         # short's opening caption was radial-blurred and every cue vignetted in the export
         # while the monitor showed them crisp.
         if burn_captions:
-            captions = _caption_layers(project, target)
+            captions = _caption_layers(project, target, None if window is None else window.clip_ids)
             if any(caption.backdrop is not None for caption in captions):
                 # A frosted-glass chip blurs the DELIVERED picture behind it, which no
                 # MoviePy layer can see; the caption compositor draws each playing
@@ -2102,6 +2510,11 @@ def compile_timeline(
                 ).with_fps(fps)
         if audio_layers:
             composite = composite.with_audio(CompositeAudioClip(audio_layers))
+        if window is not None and picture_end is not None:
+            # See the docstring: only instants before the picture's end are the full frame.
+            composite = composite.with_duration(float(picture_end))
+        if window_guard is not None:
+            composite._framepilot_window_guard = window_guard
         return composite
     except BaseException:
         for clip_obj in opened:
@@ -2133,6 +2546,127 @@ class _PictureLayer(NamedTuple):
     frost: _Frost | None = None
 
 
+#: `_blend_layer_over` reads the frame beneath a blended layer at ``min(t, end - 1e-6)``.
+_HOLD_EPSILON = 1e-6
+
+
+class _SkippedBlend(NamedTuple):
+    """A blended layer the full compile builds that a picture window leaves out, and its end."""
+
+    end: float
+
+
+def _blends(mode: str | None) -> bool:
+    return mode is not None and mode != "normal"
+
+
+def _skipped_blend_ends(
+    track_id: str,
+    clip: Clip,
+    position: int,
+    ordered: Sequence[Clip],
+    kind: str,
+    asset_kinds: Mapping[str, str | None],
+    matte_sources: LayerMatteSources,
+) -> list[float]:
+    """When the blended layers the full compile builds for ``clip`` can end, in placement order.
+
+    A video's transition under-layers (placed before it, each taking its NEIGHBOUR's mode, and
+    ending with its ramp), then its own layer (as far as :func:`clip_reach` lets it play). Layers
+    consumed as a track matte are never composited and are not counted.
+    """
+    if kind not in (*_PICTURE_KINDS, "text", "shape"):
+        return []
+    ends: list[float] = []
+    if kind == "video":
+        for planned in transition_underlays(clip, position, ordered, asset_kinds):
+            neighbour = planned.neighbour
+            if _blends(neighbour.blend_mode) and not matte_sources.consumes(
+                track_id, neighbour.id, clip.id
+            ):
+                ends.append(float(planned.window[1]) + REACH_SLACK_SECONDS)
+    if _blends(clip.blend_mode) and not matte_sources.consumes(track_id, clip.id, None):
+        ends.append(clip_reach(clip, kind)[1])
+    return ends
+
+
+def _may_frost(clip: Clip) -> bool:
+    """Whether a text overlay may draw a frosted chip (``typography.background.blur``)."""
+    content = text_overlay_text(clip)
+    if content is None:
+        return False
+    typography = content[1].get("typography")
+    chip = typography.get("background") if isinstance(typography, Mapping) else None
+    blur = chip.get("blur") if isinstance(chip, Mapping) else None
+    return isinstance(blur, (int, float)) and not isinstance(blur, bool) and blur > 0
+
+
+def _plan_end(entry: _PictureLayer | _SkippedBlend) -> float:
+    if isinstance(entry, _SkippedBlend):
+        return entry.end
+    end = entry.picture.end
+    return math.inf if end is None else float(end)
+
+
+def _window_blend_guard(
+    plan: Sequence[_PictureLayer | _SkippedBlend], may_frost_elsewhere: bool
+) -> Callable[[float], bool] | None:
+    """The instants at which a window's blend composite is the export's, or ``None``: all.
+
+    ``plan`` is the full compile's layers in composite order: the window's, built, and the
+    blended ones it left out. :func:`_composite_with_blend_modes` puts the first layer on without
+    its mode, and blends a layer that outlives everything beneath it over their last frame,
+    held; a layer that is not playing changes nothing (an 8-bit frame survives its float round
+    trip, and a blend at alpha 0 is the base). So when every blended layer that has not ended by
+    ``t`` has a layer beneath it, built here, lasting past ``t``, no blended layer playing at
+    ``t`` is first or holds a frame — in the export or in the window — and both are the
+    composite of the layers playing at ``t``. A window holding a frosted overlay is the export's
+    at every instant: both go through the frost compositor, which composites exactly those.
+
+    :raises PictureWindowMiss: The export goes through the frost compositor for an overlay the
+        window leaves out, which rounds a blend differently from the window's compositor.
+    """
+    blended = [
+        index
+        for index, entry in enumerate(plan)
+        if isinstance(entry, _SkippedBlend) or _blends(entry.blend_mode)
+    ]
+    if not blended:
+        return None
+    if any(isinstance(entry, _PictureLayer) and entry.frost is not None for entry in plan):
+        return None
+    if may_frost_elsewhere:
+        raise PictureWindowMiss(
+            "A blended layer is composited through a frosted text overlay outside the window."
+        )
+
+    def answers(t: float) -> bool:
+        for index in blended:
+            if _plan_end(plan[index]) <= t:
+                continue
+            if not any(
+                isinstance(entry, _PictureLayer) and _plan_end(entry) > t + _HOLD_EPSILON
+                for entry in plan[:index]
+            ):
+                return False
+        return True
+
+    return answers
+
+
+def window_answers(composition: Any, at: float) -> bool:
+    """Whether a windowed composite gives the full compile's frame at ``at``.
+
+    A windowed composite is cached by the clips it holds and read at every instant of them, but
+    it is the export's frame only before its picture ends, and — when a layer is blended — only
+    where :func:`_window_blend_guard` says so. A caller composites the whole timeline elsewhere.
+    """
+    if composition.duration is not None and at >= float(composition.duration):
+        return False
+    guard = getattr(composition, "_framepilot_window_guard", None)
+    return guard is None or bool(guard(at))
+
+
 def _composite_with_blend_modes(
     video_layers: Sequence[_PictureLayer], target: tuple[int, int], fps: float
 ) -> VideoClip:
@@ -2151,7 +2685,8 @@ def _composite_with_blend_modes(
 
 def _blend_layer_over(base: VideoClip, layer: Any, mode: str, target: tuple[int, int]) -> VideoClip:
     from moviepy import CompositeVideoClip as _CompositeVideoClip
-    from moviepy import VideoClip as _VideoClip
+
+    from framepilot_engine.render.lazy_frames import FrameClip
 
     canvas = _CompositeVideoClip([layer], size=target)
     base_duration = float(base.duration)
@@ -2171,7 +2706,8 @@ def _blend_layer_over(base: VideoClip, layer: Any, mode: str, target: tuple[int,
         out = base_rgb * (1.0 - alpha3) + blended * alpha3
         return cast(np.ndarray, np.clip(out * 255.0, 0, 255).astype(np.uint8))
 
-    result = _VideoClip(frame_function=frame_at).with_duration(new_duration)
+    # The base's frames are the composite's size.
+    result = FrameClip(frame_at, size=target).with_duration(new_duration)
     # `base` and `canvas` (and, through it, `layer`) are only reachable from `frame_at`'s
     # closure, not from any attribute `close_clip_tree` walks — without this, every blend-mode
     # composite would leak the ffmpeg readers underneath it on every close.
@@ -2320,10 +2856,15 @@ class _CaptionLayer:
     backdrop_sigma_px: float = 0.0
 
 
-def _caption_layers(project: Project, target: tuple[int, int]) -> list[_CaptionLayer]:
+def _caption_layers(
+    project: Project, target: tuple[int, int], only: frozenset[str] | None = None
+) -> list[_CaptionLayer]:
+    """Every burned caption's layer, or (``only``) those of the named cues, in track order."""
     layers: list[_CaptionLayer] = []
     for track in caption_tracks(project):
         for clip in track.clips:
+            if only is not None and clip.id not in only:
+                continue
             cue = resolve_caption_cue(clip, project.transcript)
             if not cue.text.strip():
                 continue
@@ -2470,7 +3011,7 @@ def _composite_captions(base: VideoClip, captions: Sequence[_CaptionLayer], fps:
     each placed by MoviePy's own ``compose_on``, so the geometry is the one the
     plain composite path uses.
     """
-    from moviepy import VideoClip as _VideoClip
+    from framepilot_engine.render.lazy_frames import FrameClip, size_of
 
     base_duration = float(base.duration)
 
@@ -2487,7 +3028,7 @@ def _composite_captions(base: VideoClip, captions: Sequence[_CaptionLayer], fps:
             frame = _draw_caption_on(frame, caption, t)
         return np.asarray(frame.convert("RGB"), dtype=np.uint8)
 
-    result = _VideoClip(frame_function=frame_at).with_duration(base_duration).with_fps(fps)
+    result = FrameClip(frame_at, size=size_of(base)).with_duration(base_duration).with_fps(fps)
     # Only reachable from `frame_at`'s closure; `close_clip_tree` walks this list.
     result._framepilot_children = [
         base,
@@ -2507,8 +3048,9 @@ def _composite_frosted(
     layer is drawn with MoviePy's own ``compose_on`` (the geometry the plain composite uses) and
     its blend mode; only a timeline with a frosted chip takes this path.
     """
-    from moviepy import VideoClip as _VideoClip
     from PIL import Image
+
+    from framepilot_engine.render.lazy_frames import FrameClip
 
     ends = [float(layer.picture.end) for layer in layers if layer.picture.end is not None]
     duration = max(ends) if ends else 0.0
@@ -2524,7 +3066,7 @@ def _composite_frosted(
             frame = _draw_layer_on(frame, layer.picture, layer.blend_mode, t)
         return np.asarray(frame.convert("RGB"), dtype=np.uint8)
 
-    result = _VideoClip(frame_function=frame_at).with_duration(duration).with_fps(fps)
+    result = FrameClip(frame_at, size=target).with_duration(duration).with_fps(fps)
     # Only reachable from `frame_at`'s closure; `close_clip_tree` walks this list.
     result._framepilot_children = [
         *(layer.picture for layer in layers),
@@ -2624,6 +3166,12 @@ def _draw_layer_on(frame: Any, picture: Any, mode: str | None, t: float) -> Any:
     )
 
 
+#: ffmpeg decoder threads for the readers of a preview or evidence composite (frame grabs,
+#: sheet tiles, review windows, scopes, the whole-timeline preview); the export passes none and
+#: keeps ffmpeg's default. See :mod:`framepilot_engine.render.video_reader` for why, and for
+#: the measurements behind the value.
+PREVIEW_DECODER_THREADS = 4
+
 #: Extra source pixels kept beyond the exact need, so a cropped/fitted frame never upsamples.
 DECODE_CAP_HEADROOM = 1.25
 
@@ -2680,49 +3228,49 @@ def _even(value: float) -> int:
     return max(2, round(value / 2) * 2)
 
 
-def _open_moviepy_reader(
-    video_file_clip_cls: Any,
-    path: str,
+def decode_resolution(
+    stored: tuple[int, int],
+    rotation: int,
     max_decode_dimension: int | None,
     fit_target: tuple[int, int] | None = None,
     pixel_aspect_ratio: float = 1.0,
-) -> Any:
-    """MoviePy's reader at the decode size the export needs (see :func:`_open_source_reader`)."""
-    reader = video_file_clip_cls(path)
-    width, height = reader.size
+) -> tuple[int, int] | None:
+    """The size ffmpeg should decode a source at for the export, or ``None`` for its own.
+
+    :param stored: The source's upright frame size as MoviePy decodes it natively
+        (:func:`~framepilot_engine.render.video_reader.stored_size`).
+    :param rotation: Its rotation in degrees (``abs`` of the probe's); a quarter turn puts the
+        sample aspect ratio's stretch on the upright height.
+    See :func:`_open_source_reader` for the rest.
+    """
+    width, height = stored
     par = pixel_aspect_ratio if pixel_aspect_ratio and pixel_aspect_ratio > 0 else 1.0
     # The sample aspect ratio stretches STORAGE width. ffmpeg autorotates a quarter-turned
     # source and MoviePy swaps `size` first, so there the stretched axis is the upright height
     # (PX2.11: stretching the upright width squashed rotated anamorphic footage).
-    rotation = abs(int(getattr(getattr(reader, "reader", None), "rotation", 0) or 0))
     display = (width, height * par) if rotation in (90, 270) else (width * par, height)
     anamorphic = par != 1.0
     if fit_target is not None:
         exact = fitted_decode_size(display, fit_target)
         if exact is None and anamorphic:
             exact = (_even(display[0]), _even(display[1]))
-        if exact is not None:
-            reader.close()
-            return video_file_clip_cls(path, target_resolution=exact)
-        return reader
+        return exact
     longest = max(display)
     if max_decode_dimension is None or longest <= max_decode_dimension:
         if not anamorphic:
-            return reader
-        reader.close()
-        return video_file_clip_cls(path, target_resolution=(_even(display[0]), _even(display[1])))
+            return None
+        return (_even(display[0]), _even(display[1]))
     scale = max_decode_dimension / longest
-    target = (_even(display[0] * scale), _even(display[1] * scale))
-    reader.close()
-    return video_file_clip_cls(path, target_resolution=target)
+    return (_even(display[0] * scale), _even(display[1] * scale))
 
 
 def _open_source_reader(
-    video_file_clip_cls: Any,
+    open_video: Any,
     path: str,
     max_decode_dimension: int | None,
     fit_target: tuple[int, int] | None = None,
     pixel_aspect_ratio: float = 1.0,
+    decoder_threads: int | None = None,
 ) -> Any:
     """Open a source, decoding no larger than the export actually needs.
 
@@ -2738,22 +3286,40 @@ def _open_source_reader(
     sees square pixels. ffmpeg autorotates and MoviePy swaps the size, so for a quarter-turned
     source the stretch lands on the upright height (PX2.11).
 
+    The size is worked out from the source's probe, so the source is opened once, at that size,
+    and no frame is decoded until one is asked for (:mod:`~framepilot_engine.render.video_reader`;
+    AL38: it used to be opened twice, each open decoding a first frame with every core).
+
     A variable-frame-rate source (BR2.5) then reads frames by pts
     (:func:`~framepilot_engine.render.pts_reader.use_pts_reader`); a constant-rate source keeps
     MoviePy's reader, so its export is unchanged.
+
+    :param open_video: :class:`~framepilot_engine.render.video_reader.ProbedVideoFileClip`, or a
+        partial of it (a picture-only composite opens no sound).
+    :param decoder_threads: The reader's ffmpeg decoder threads (``None``: ffmpeg's default).
     """
-    clip = _open_moviepy_reader(
-        video_file_clip_cls, path, max_decode_dimension, fit_target, pixel_aspect_ratio
-    )
     from moviepy.video.io.ffmpeg_reader import FFMPEG_VideoReader
 
+    from framepilot_engine.render.video_reader import probe_video, stored_size
+
+    infos = probe_video(path)
+    resolution = decode_resolution(
+        stored_size(infos),
+        abs(int(infos.get("video_rotation", 0) or 0)),
+        max_decode_dimension,
+        fit_target,
+        pixel_aspect_ratio,
+    )
+    clip = open_video(
+        path, infos=infos, target_resolution=resolution, decoder_threads=decoder_threads
+    )
     if not isinstance(getattr(clip, "reader", None), FFMPEG_VideoReader):
         return clip
     try:
-        return use_pts_reader(clip, path)
+        clip = use_pts_reader(clip, path, decoder_threads=decoder_threads)
     except (VideoTimingError, OSError) as exc:
         _log.warning("could not check %s for a variable frame rate: %s", Path(path).name, exc)
-        return clip
+    return clip
 
 
 def _resolve_clip_asset(clip: Clip, asset_index: AssetIndex) -> str:

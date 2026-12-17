@@ -13,10 +13,14 @@ Callers are expected to sandbox-resolve input/output paths first (see
 
 from __future__ import annotations
 
+import logging
+import sys
 from pathlib import Path
 
-from framepilot_engine.media.ffmpeg import Runner, find_ffmpeg, run_logs
+from framepilot_engine.media.ffmpeg import FFmpegError, Runner, find_ffmpeg, run_logs
 from framepilot_engine.media.probe import inspect_media
+
+_log = logging.getLogger(__name__)
 
 # Default proxy height — 540p is smooth to scrub while a fraction of source size.
 DEFAULT_PROXY_HEIGHT = 540
@@ -87,16 +91,64 @@ def generate_proxy(
     :returns: ``output``.
     :raises FileNotFoundError: If ``source`` does not exist.
     :raises FFmpegError: If the transcode fails.
+
+    The transcode writes to a hidden sibling and is renamed onto ``output`` only
+    once ffmpeg exits cleanly. Callers treat an existing ``output`` as a finished
+    proxy and reuse it forever, so a transcode killed by its timeout must never
+    leave a truncated file at that path: with ``+faststart`` the ``moov`` atom is
+    written last, and a killed run left a file no player could open.
     """
     if not source.exists():
         raise FileNotFoundError(f"Source media does not exist: {source}")
     output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_name(f".{output.stem}.partial{output.suffix}")
     invoke = runner or _default_runner(timeout)
     keyframe_interval = max(1, fps // 2)
+    try:
+        _invoke_proxy_transcode(
+            invoke, source, partial, height=height, fps=fps, keyframe_interval=keyframe_interval
+        )
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    if partial.exists():
+        partial.replace(output)
+    return output
+
+
+#: Seconds of transcode budget per second of source. Software decode of 4K 10-bit HEVC
+#: measured 3.3x faster than realtime on an M1 Pro (hardware decode 6.5x), so a realtime
+#: budget leaves room for a busy machine without letting a stuck transcode run forever.
+PROXY_TIMEOUT_PER_SOURCE_SECOND = 1.0
+
+
+def proxy_decode_args(platform: str = sys.platform) -> list[str]:
+    """Decoder flags for the proxy transcode: VideoToolbox on macOS, nothing elsewhere.
+
+    The decode of a 4K camera original is most of a proxy's cost, and macOS decodes H.264
+    and HEVC in hardware: measured 2x faster on 4K 10-bit HEVC, and the proxy came out
+    bit-identical (PSNR inf, rotated sources too) because the encoder is unchanged. A codec
+    the hardware cannot decode (MPEG-2, ProRes on older Macs) falls back to software inside
+    ffmpeg, so this never fails a transcode that worked without it.
+    """
+    return ["-hwaccel", "videotoolbox"] if platform == "darwin" else []
+
+
+def _invoke_proxy_transcode(
+    invoke: Runner,
+    source: Path,
+    output: Path,
+    *,
+    height: int,
+    fps: int,
+    keyframe_interval: int,
+) -> None:
+    """Run the proxy ffmpeg command, writing to ``output`` (see :func:`generate_proxy`)."""
     invoke(
         [
             find_ffmpeg(),
             "-y",
+            *proxy_decode_args(),
             "-i",
             str(source),
             "-vf",
@@ -138,7 +190,6 @@ def generate_proxy(
             str(output),
         ]
     )
-    return output
 
 
 def extract_frame(
@@ -179,6 +230,15 @@ def extract_frame(
             str(output),
         ]
     )
+    if not output.exists():
+        # ffmpeg exits 0 with "Output file is empty, nothing was encoded" when the seek lands
+        # past the last frame it can decode: a file that ends before its stated duration. The
+        # Nike set's truncated download states 21.1 s and decodes 17.8 s, and its fifth
+        # thumbnail was listed on the asset without ever being written.
+        raise FFmpegError(
+            f"No frame at {time_seconds:.3f}s in {source.name}: the file ends before that "
+            "point (it may be damaged or cut short)."
+        )
     return output
 
 
@@ -208,14 +268,90 @@ def generate_thumbnails(
     # duration lookup that precedes frame extraction.
     info = inspect_media(source, timeout=timeout)  # also raises FileNotFoundError if missing
     if not info.duration_seconds:
-        from framepilot_engine.media.ffmpeg import FFmpegError
-
         raise FFmpegError(f"Cannot place thumbnails: {source} has no known duration.")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     for index, ts in enumerate(thumbnail_timestamps(info.duration_seconds, count)):
         out = output_dir / f"thumb_{index:03d}.png"
-        extract_frame(source, out, time_seconds=ts, runner=runner, timeout=timeout)
+        try:
+            extract_frame(source, out, time_seconds=ts, runner=runner, timeout=timeout)
+        except FFmpegError as exc:
+            # Leave out only the frame ffmpeg could not produce, so the asset never lists a
+            # thumbnail that was not written, and keep the ones before it.
+            _log.warning("thumbnail skipped: %s", exc)
+            continue
         paths.append(out)
     return paths
+
+
+#: Picture used under audio-only media sent to a video-only indexer: plain black at a
+#: 16:9 size inside TwelveLabs' accepted resolution range (360p is its floor).
+AUDIO_CARRIER_SIZE = "640x360"
+
+#: One frame per second: the picture is constant, so more frames only cost encode time.
+AUDIO_CARRIER_FPS = 1
+
+
+def wrap_audio_in_video(
+    source: Path,
+    output: Path,
+    *,
+    runner: Runner | None = None,
+    timeout: float | None = 300.0,
+) -> Path:
+    """Mux ``source``'s first audio stream under a black still picture at ``output``.
+
+    WHY: TwelveLabs accepts an audio-only upload (``POST /assets``) but refuses to
+    attach it to an index — every audio container answers ``404 resource_not_exists``
+    on ``/indexed-assets``, even on an audio-only Marengo index — while the same sound
+    under a black picture indexes and transcribes normally. The black picture carries
+    nothing; the audio is re-encoded to AAC so any source codec (MP3, PCM WAV, FLAC)
+    fits the MP4 container. Cover art and any other picture in ``source`` are dropped.
+
+    :param source: Input audio (or audio-with-cover-art) media path (must exist).
+    :param output: Destination ``.mp4`` path (parent dirs are created).
+    :param runner: ffmpeg invoker; defaults to the real subprocess runner.
+    :param timeout: Hard timeout for the encode.
+    :returns: ``output``.
+    :raises FileNotFoundError: If ``source`` does not exist.
+    :raises FFmpegError: If the encode fails (including a source with no audio).
+    """
+    if not source.exists():
+        raise FileNotFoundError(f"Source media does not exist: {source}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    invoke = runner or _default_runner(timeout)
+    invoke(
+        [
+            find_ffmpeg(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=black:s={AUDIO_CARRIER_SIZE}:r={AUDIO_CARRIER_FPS}",
+            "-i",
+            str(source),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            # The colour source is endless; the audio decides where the file ends.
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-tune",
+            "stillimage",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(output),
+        ]
+    )
+    return output

@@ -6,8 +6,170 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-17
+
+First public release. Unsigned installers for macOS (arm64, x64), Windows x64 and Linux x64
+(AppImage, deb) on this repository's GitHub Releases.
+
 ### Added
 
+- **Add-ons you can install from Settings.** Settings → Storage now lists the add-ons (Capability
+  Packs) available for your computer, with their size and privacy facts, and lets you install,
+  update or remove each one. You always see a review before anything downloads, and an add-on a
+  project still uses can't be removed by accident. (ADR 0206)
+- **Add-ons can be published for free.** A pack no longer needs a paid Apple or Windows
+  certificate: the signed catalog pins the exact program the app may run, and packs and the
+  catalog are hosted on this repository's GitHub Releases instead of a paid bucket. The catalog
+  signing key used by CI is vouched for by an offline root key that never leaves the
+  maintainer's hands, with new `generate-signing-key`, `delegate` and `verify-catalog` commands
+  to set that up. (ADR 0206)
+- **A Privacy section in Settings, with a switch for the local diagnostics log.** FramePilot can
+  keep a record of crashes to look at when something goes wrong. It stays **off** until you turn
+  it on, it is a file on your own machine, and FramePilot never uploads it — the section names
+  the file so you can read or delete it. Previously this could only be switched on with an
+  environment variable, which an installed app never sees, so in practice it could not be turned
+  on at all. Turning it on now takes effect immediately rather than at the next launch.
+  (ADR 0205)
+- **One page listing everything a maintainer must set up to ship.**
+  `docs/runbooks/shipping-setup.md` names every repository variable and secret, which tab it
+  goes in, what value it takes, whether it is required, and what breaks without it — plus the
+  signing certificates, the Dodo products and where the website's own settings live, the
+  Capability Pack root
+  key ceremony, and the per-platform clean-machine checks. It replaces hunting through four
+  workflow headers and three guides.
+- **Your AI provider keys are encrypted on disk.** Keys you paste into Settings → AI are now
+  stored the way your license already was: encrypted and tied to your operating-system account,
+  through Keychain, DPAPI or the system keyring. Keys saved before this update are re-encrypted
+  the first time FramePilot reads them — nothing to re-paste. (ADR 0205)
+- **Downloads and update notices come from the FramePilot repository itself.** The repository is
+  public, so releases and the update feed live there rather than in a second releases-only
+  repository. The README now has install instructions for people who just want to use the app.
+  (ADR 0205)
+- **The installer carries its third-party notices.** Every build ships
+  `THIRD-PARTY-NOTICES.md`, the attribution for the software FramePilot redistributes — the
+  Electron runtime, the npm packages inside it, the frozen Python engine, and the bundled ffmpeg
+  and ffprobe — as those licenses require. (ADR 0205)
+- **FramePilot tells you when a new version is out.** When it starts, the desktop app checks
+  for a newer release and offers to open its download page. Before, it checked silently and
+  never said anything. Releases are published to a public GitHub releases page, with install
+  notes for the one-time macOS and Windows first-launch prompt and SHA-256 checksums for every
+  installer. (ADR 0204)
+- **Use Codex models with your ChatGPT login.** On desktop, choose **Continue with ChatGPT** in
+  Settings → AI to connect the account that has access to Codex models. FramePilot stores the
+  login encrypted on the device, loads that account's available models into the selector, and
+  returns model tool requests to its existing validation flow. The default is **GPT-6 Luna**;
+  you can refresh the list and choose **Automatic**, **Low**, **Medium**, or **High** reasoning.
+  Claude Code login gets the same account-backed model and reasoning controls. No OpenAI API key
+  is needed; model access and usage limits come from your ChatGPT account.
+  (ADR 0203)
+- **The assistant chooses type, motion and looks for the piece instead of by habit.** Every
+  bundled font now says what it is like and what it suits (and which fonts pair with it), and
+  every text style says what it is for, so when the assistant browses the text styles it can
+  match a sports promo, a wedding or a quiet documentary to a face that fits rather than setting
+  every title in the same one. Its guidance now asks it to read the tone of the brief and the
+  footage, choose type, motion, grade and transitions that fit, and say what it chose and why.
+  An open brief is treated as room to make bold choices, and a brief that asks for transitions or
+  effects gets them. (ADR 0202)
+- **Music can duck under several tracks at once.** A bed can now dip whenever any of several
+  tracks plays: the voice-over and every sound-effects lane, for example. In the Audio inspector,
+  **Duck under** has a checkbox for each track. Where two of those tracks play at the same time,
+  the music dips once and is not pushed down twice as far. Asking the assistant to "duck the music
+  under the effects" now works when the effects are spread over several tracks; before, it
+  refused. Older projects open with the same ducking they had. The project format moves to
+  version 26, so an older FramePilot will ask to be updated before it opens a newer project.
+  (ADR 0021)
+- **Import no longer copies your footage.** Like Premiere and Resolve, the bin now links each
+  file where it already is, so a drop of large camera files no longer waits on copying every one
+  of them into the project, and the projects folder no longer holds a second copy of your media.
+  Files on an SD card or a disk image are still copied, because the card gets ejected. If a file
+  moves, is renamed, or its drive is unplugged, its clip shows **Offline** and nothing in the edit
+  is lost. **Relink…** finds it again: the chosen file must be the same clip (same length), and
+  every other offline clip in that folder comes back with it. Export names the offline clips
+  instead of failing halfway, and the assistant knows which files are offline. (ADR 0201)
+- **A big file's card appears straight away.** Waveforms, thumbnails and preview copies are now
+  prepared in the background while you keep working. A 1 GB file's card used to take 43 seconds
+  and now appears at once. On a Mac, preview copies are made twice as fast, and footage longer
+  than 15 minutes gets one too, so long clips no longer play from the heavy original.
+
+- **Remove the background of a photo or a sticker.** The Mask tab's **Remove background** now
+  works on a still image as it does on footage: the subject is cut out of the picture once and the
+  cut-out holds for as long as the photo is on screen, on the monitor and in the export. It is one
+  frame of work, so it takes seconds, and trimming or splitting the photo never makes it stale.
+  The assistant can do it too. Tracking still needs footage, since a photo has no motion to follow.
+- **A home screen that shows your work.** The project you opened last sits at the top with a
+  **Continue editing** button; press Enter to pick up where you left off. Your other projects
+  are grouped by when you last worked on them (this week, this month, earlier), each shown as
+  a poster in its own frame shape, so a vertical short and a widescreen cut look different at a
+  glance, with the aspect ratio, frame rate and date beneath. Search with `/`, start a project
+  with ⌘N, open a file with ⌘O, move between projects with the arrow keys, and show any project
+  in Finder from its card.
+- **The assistant talks like an editor, not like its tools.** Its messages, the "Skipped" card
+  and every notice now name a clip by its file, its words or what it shows, and say what was
+  attempted and why it did not happen. Tool names, internal ids and parameter names no longer
+  appear in anything you read. The Skipped card is still there; it now reads, for example,
+  "Restyling the text on “NEPAL”: it already looks that way, so nothing changed"
+  ([ADR 0200](docs/adr/0200-editor-voice-and-one-agent-contract.md)).
+- **Editing guidance rewritten from professional practice.** The assistant's 23 craft
+  playbooks now carry concrete defaults (pause lengths, caption line limits and reading speed,
+  safe areas, loudness targets, punch-in and b-roll ranges), and there are two new ones:
+  cutting a short from a long recording, and editing screen recordings and product demos.
+- **Lighter prompts.** The instructions and tool list sent with every step are smaller, so
+  runs cost less and leave more room for your footage.
+- **Multi-font text styles (lockups).** A text overlay can now set each of its lines in its own
+  font, size, colour and background. Examples:
+  - a small spaced-out label over a big headline;
+  - a handwritten word laid over bold capitals;
+  - a name over a smaller job title;
+  - a big number over its label.
+
+  The Text panel has a new **Combos** section of 9 of these, researched from how title
+  designers and editors build titles. The panel also has 5 more lockups across its other
+  sections, and 9 plain styles are rebuilt as lockups: Name tag, News bar, Big number,
+  Testimonial, Cinematic and others. Press Shift+Enter to start a new line. The preview and the
+  export stack the lines the same way, and the assistant knows which styles need one line per
+  part ([ADR 0197](docs/adr/0197-text-overlay-lockups.md)).
+- **Text style tiles are shown over photographs,** one per section, instead of a flat grey
+  background, so you can see how a style reads over a real picture.
+- **The self-check notices text overlays drawn on top of each other.** When two titles are on
+  screen at the same time and their letters overlap, for example a small date set across the
+  last line of a closing title, the review now warns. It names both overlays, what they say and
+  when they overlap, and suggests a fix: move one up or down, shorten one, or put both on one
+  overlay. Before, the review passed such an edit with "All checks passed". A subtitle set close
+  under a title, but clear of its letters, is not flagged.
+- **The assistant can measure loudness.** Ask for "-14 LUFS, true peak at most -1 dBTP" and it
+  measures the mix, or only the dialogue, music or effects tracks you labelled. It reports
+  integrated loudness, loudness range, true peak and sample peak, how far each is from your
+  target, and the change that closes the gap. Before, it said it could not measure loudness and
+  left the target unconfirmed. It measures the timeline; a Loudness preset chosen in the Export
+  dialog still applies on top.
+- **The assistant builds picture-in-picture, split screens and blurred-fill backgrounds.** Ask
+  for a 16:9 shot in a vertical video "without cropping the subject" and it can fit the whole
+  shot over a blurred copy of itself, with no upscaling, instead of zooming past what the source
+  can take. It can also lay a smaller shot over your footage or put three shots in a split
+  screen. Each look is ordinary layers you can select, move and undo, and the monitor shows it
+  exactly as it exports. Before, the assistant refused these with "the preview can only show one
+  picture layer", a limit the monitor no longer has.
+- **The assistant can keep a moving subject in a vertical frame.** On desktop, once a subject
+  has a tracked mask ("track the runner"), the assistant can reframe a 16:9 shot for 9:16 so
+  the window follows them smoothly. It writes ordinary position and zoom keyframes, so you can
+  undo or adjust them in one step. Run it again after re-tracking. Before, it could only pan
+  between two spots it had guessed.
+- **The assistant sets a brief's exact typography on text.** "+250 tracking", "leading 0.9",
+  italic, "shadow, no outline": each can now be set on its own on a text overlay, over a designed
+  style. Before, the assistant had to pick the nearest style. Italic works in the families that
+  ship one; for any other family the assistant is told to pick one of those.
+- **The assistant can look at all your clips before it cuts.** It can now see up to 12 source
+  clips in one look: a numbered contact sheet, each clip uncropped as it was shot, labelled with
+  its file name and the moment shown. Before, it saw one clip per look. Told to "look at every
+  clip before cutting" on a 20-clip trip, it looked at 3 and centre-cropped the rest blind. A
+  12-clip sheet takes about 5-7 s on the desktop.
+- **The assistant finishes what your request asks for.** On a request with several parts, the
+  assistant writes a plan in your request's own terms (its sections, its shot list, the
+  treatments you named) and shows it as the checklist. It keeps working while anything on that
+  list is open. Before, it could stop after the first batch with "Not done yet: colour, speed,
+  transitions…" and call the run finished. If it cannot do an item, it marks it blocked and says
+  why. If it stops making progress, the run ends and says which items were not done. Skills now
+  guide how a part is done well; they no longer replace your brief.
 - **One bounding box for everything on the monitor.** Select a clip, a still, a sticker, a shape
   or a text overlay and it gets the same box: a thin blue frame with eight handles and a rotation
   lollipop. Drag inside to move it (a short dead zone keeps a click a click; Shift locks the axis,
@@ -46,9 +208,508 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   also set any bundled font and weight. Text that would run off the frame is fitted to it.
   The assistant's messages and tools call them text overlays: a title, a description, a label
   or anything else you put on screen.
+- **The home screen lists every project in your FramePilot Projects folder,** not only the last
+  ten you opened. Recently opened projects come first, then the rest by when they last changed,
+  10 at a time with a **Load more** button. Projects you copied into the folder show up too.
+- **Dev tooling: the headless agent-run harness can use the installed Capability Packs.**
+  `agent-run.ts --packs-from <store>` APFS-clones the app's pack store into the run's own
+  state, so masking, background removal (the Fast engine), subject detection and the local
+  visual packs answer as they do in the desktop app, without touching the running app's store.
+  Without the flag the run still sees an empty store.
+
+### Changed
+
+- **The repository root holds only the files people expect there.** Twelve working documents —
+  two agent mission prompts, four finished-session records, the PRD, the design system, and
+  three testing and baseline logs — moved under `docs/`, into `prompts/`, `history/`, `guides/`
+  and `quality/`. Their filenames did not change, so the roughly 180 source comments that cite
+  them (`TRACKING.md §W1` and the like) still name the right file, and `docs/README.md` now
+  indexes both new sections. Nothing in code, CI, or configuration read any of these paths.
+- **A clearer Jobs tab.** The tab now shows how many jobs are running or waiting, so a long
+  background removal stays in sight while you work in AI or Inspector, and a screen reader hears
+  when one finishes or fails. Live jobs are listed above finished ones, each with a coloured
+  status dot, and a failed job's reason is easy to read. **Cancel** now asks before stopping a
+  job, because cancelling throws away everything it has computed; **Pause** keeps that work and
+  is still one click. With nothing running, the tab explains what appears there and has a button
+  to open the Inspector, where background removal starts.
+- **The assistant's questions stay in view, and your answers read as answers.** When the
+  assistant asks you something, the question now sits just above the message box until you
+  answer, instead of scrolling away in the activity list. If it asks several at once, you step
+  through them one at a time without losing anything you have typed. Once answered, the row
+  reads "You answered: …" and opens to the question with your answer beneath it. You no longer
+  see the raw data behind the exchange.
+- **The assistant decides how to finish its own work.** It used to be overruled by built-in
+  rules: tools were withheld once it had made its first edit, a finished reply was re-opened
+  with "The request is not met yet — continuing", a second hidden pass edited behind it, and a
+  run that disagreed with an automatic check ended with "the run could not finish" even though
+  its edits were on the timeline. Now it keeps every tool it has loaded for the whole run, sees
+  what the checks find after every edit, and decides what to fix. A run that made its edits
+  completes, and the checks' findings are reported with it. A run only continues past a
+  finished reply when the assistant's own plan still has open items, or when a review of its
+  last edit found something it has not seen
+  ([ADR 0199](docs/adr/0199-the-model-decides-the-harness-informs.md)).
+- **The assistant thinks equally hard on every step.** It used to drop to low effort once it
+  started editing, including the steps where it picks which shot goes where.
+- **"Search what is on screen" searches the picture only.** It used to also match what the
+  footage says, so narrated footage answered from its words. Use the transcript to find speech.
+
 
 ### Fixed
 
+- **The website builds and deploys when a configuration variable has not been set yet.** An
+  unset repository variable reaches the build as an empty value rather than a missing one, which
+  defeated the fallback for the site's own address: the static export failed outright, and the
+  post-payment return link would have come out relative, sending a paying customer nowhere. An
+  empty or blank value now falls back exactly as an absent one does.
+
+- **An installed copy can install add-ons.** FramePilot looked for the add-on catalogue in your
+  computer's environment, which a downloaded app never has, so optional extras could not be
+  installed at all. A release now carries the catalogue address in the app itself. (ADR 0205)
+
+- **Installed copies check your license.** A downloaded FramePilot looked for its license settings
+  in your computer's environment, found none, and ran without asking for a key. It now carries
+  them in the app itself, and a development-only switch that skipped the check no longer works
+  in an installed copy. (ADR 0204)
+
+- **The assistant is told what it got wrong when a text shadow is refused.** A text restyle
+  with a mis-shaped shadow was turned down with a bare "Invalid input", whatever the mistake
+  (an extra or missing setting, an offset out of range, a word like "soft", or the shadow
+  written as text instead of settings), so one run retried the same restyle sixteen times
+  before it stumbled on a shape that worked. The refusal now spells out the shadow it takes
+  (colour, blur 0–3 em, offsets within half an em, or "none") and points at the part that
+  was wrong. Any other either/or setting a tool refuses now says what arrived as well.
+- **The assistant can darken, brighten or desaturate part of a shot that already has a look.**
+  Asking for, say, a darkened bottom edge on a graded clip used to be refused ("only one grade
+  per clip is rendered"), which stopped being true once every grade on a clip was drawn. The
+  masked grade is now added beside the existing one under its own id and shows in both the
+  preview and the export; the preview also now applies each mask to the right grade when a clip
+  has more than one. A colour match on such a clip no longer cancels the masked grade across the
+  whole picture.
+- **Headless agent runs keep a project's background removals.** The agent-run harness now clones
+  the matte artifacts a project's masks reference (`mattes/<key>/`, its monitor tier and the host's
+  record) into the run's scratch root, so a follow-up run no longer hits `matte_missing` and pays
+  for the cut-out again.
+- **Matching colour on a shot that already has a grade no longer stacks a second full correction
+  on it.** When the assistant matched shots using the footage's import-time measurements, it wrote
+  the whole correction beside any grade the shot already had, and both were drawn: on a sports
+  spot that turned a 3.5-second stretch and the final shot pure black in the export. The new
+  correction now allows for the grades already on the shot, so together they land where the match
+  asked, and those earlier grades are kept rather than removed.
+- **An export with a loudness preset no longer fails its own length check or changes the audio
+  sample rate.** The loudness pass works at a very high internal sample rate and left a small
+  timing gap behind, so the finished file came back a tenth of a second longer than the timeline,
+  at 96 kHz, and the export threw it away. The pass now restores the export's own sample rate and
+  timing before the limiter, so a 37.5 s timeline exports at 37.5 s.
+- **A mastered export keeps its preset's audio quality, and the limiter ceiling holds in the
+  file.** Any export with a loudness preset, limiter, EQ, compression or de-noise re-encodes its
+  audio in a second pass, and that pass dropped the preset's audio bitrate: a 1080p export (256
+  kbps) shipped 128 kbps audio, and at that rate the encoder let peaks through 1.1 dB above the
+  limiter's ceiling. The pass now encodes at the preset's bitrate, and the ceiling is met in the
+  delivered file.
+- **The limiter no longer pushes a loudness preset louder than it asked for.** Turning on the
+  limiter alongside a loudness preset raised the finished audio back up (a -14 LUFS export
+  measured -13.6) and ate the headroom the preset leaves below full scale. The limiter now only
+  catches peaks, at the preset's own peak ceiling, and no longer delays the sound against the
+  picture by 5 ms.
+- **The assistant is told which clip or track it named wrongly.** When the assistant compressed,
+  graded or animated clips by name and one of them did not exist, it heard only that "one or
+  more" were missing, could not tell which, and gave up on the edit. It now hears the exact names
+  that are wrong, so it can correct them and carry on.
+- **A second effect of the same kind, starting at the same moment, applies.** Asking the
+  assistant for an effect that was already on the timeline from the same start time, for example a
+  shorter Edge Fall from 0s over an existing one, was refused with an internal "id already exists"
+  error the assistant could not fix. The new effect now gets its own id and lands next to the
+  first.
+- **Every colour grade on a clip now shows.** A clip graded more than once (by the assistant
+  correcting its own grade, or by the Inspector after the assistant) showed only the first grade
+  in the preview and the export, and dropped the rest without a word. All of them now apply, in
+  order. Clips that already carry more than one grade will look the way they were graded.
+- **A title card on black exports.** Ending on white type over black, such as a "JUST DO IT."
+  card, stopped the export with "The export ends on black", because the type covers only about
+  1% of the frame. A stretch the timeline leaves without footage now counts as the edit.
+- **A clip TwelveLabs could not index says why.** Instead of "TwelveLabs failed to index this
+  asset", the reason TwelveLabs gives is shown, for example "We couldn't access the uploaded
+  file. Please try re-uploading."
+- **Music bounced from Logic Pro exports.** A WAV that carries one chapter marker, which every
+  Logic Pro bounce does, stopped the export with "The video encoder failed", and the assistant
+  could not review the edit either. Such files now open like any other.
+- **Title colours look the same in the export as you asked for.** A see-through box or shadow
+  the assistant wrote as `rgba(…)` was drawn as a solid white box, with the words lost inside
+  it. The assistant now sets every title colour in the form the export draws.
+- **One clip that fails to upload no longer stops indexing the rest.** On a TwelveLabs project,
+  a single upload that timed out ended indexing for every clip after it, and the next attempt
+  uploaded the same file again. The other clips now carry on, the failed one is retried, and an
+  upload TwelveLabs already holds is not sent twice.
+- **The assistant now knows what each shot shows on a TwelveLabs project.** With a TwelveLabs
+  key set, footage was never described shot by shot: every shot carried only the chapter summary
+  it fell inside, the describer chosen in Settings never ran, and Settings still reported the
+  footage as described. Shot-by-shot descriptions and local labels now run beside TwelveLabs,
+  the coverage line counts only real shot descriptions, and the assistant's briefing says how
+  much of the footage is described so it looks at frames where the ledger is thin. (ADR 0070
+  amendment)
+- **Loading a kind of tool now names the editing notes that go with it.** The assistant loaded
+  one playbook in a seven-minute, seven-turn edit and never the one on choosing shots; the
+  reply to loading footage or caption tools now lists the playbooks for that work.
+- A preview proxy whose transcode hit its time limit was left half-written and then reused for
+  that clip every time it was imported, so the clip previewed black. Proxies are now written
+  aside and only put in place when finished.
+- **Relink media…** on a clip pointed it at a file outside the projects folder, which the monitor
+  and the export could not read, so the relinked clip previewed black and failed to export. The
+  chosen file is now linked into the project.
+- A new card's fallback thumbnail, and the assistant's crop previews, failed with "Tainted
+  canvases may not be exported" and never finished; they now load.
+- **The assistant sees a project shape you change while it works.** When a run asked you to
+  switch the project from 9:16 to 16:9 and you did, it kept reading the old 1080×1920 frame and
+  asked again. It now picks up the new frame size and frame rate on its next step, says so, and
+  stops relying on anything it read about the old frame.
+- **The assistant calls a track what the timeline calls it** — V1, A2, T1 — instead of
+  "Video 1" or "Overlay 2".
+- **Changing a clip's volume no longer removes its fades or ducking** when the assistant sets
+  a level after the mix is built.
+- **A second colour match on a shot now builds on the first** instead of replacing it, so
+  re-matching an already-graded shot moves it closer rather than further away.
+- **Long footage gets indexed.** Importing an interview or event recording of most of an hour
+  used to leave it with no shot list and nothing searchable: the measurement step gave up after a
+  minute, and the upload to the visual index was cut off after five. Long files are now measured
+  and indexed in steps, whatever their length or your connection speed.
+- **"Search what is on screen" works with TwelveLabs again.** Every search failed with an error
+  after it was made to look at the picture only; it returns results again.
+- **An interview under B-roll is not reported as unused footage.** Covering a jump cut with B-roll
+  hides the interview's picture on purpose while its words play; the check used to suggest removing
+  that clip, which would cut the line.
+- **The footage overview works on long recordings.** Asking for the chapter map of footage most of
+  an hour long used to fail after two minutes. It now comes back as soon as it is ready; until then
+  the assistant is told it is still being prepared and carries on with its other work.
+- **The edit checks no longer flag things that are fine in a film with music.** A music bed fading
+  in was reported as an audio jump when the jump was a voice starting in another clip, and the
+  music and crowd sound at the end of a film were reported as dead air because nobody was talking.
+  Both now measure the sound you actually hear.
+- **Word timings are where the words are.** With the local transcriber, a word next to a long
+  stretch of noise or silence could be timed as lasting 20 seconds or more, so cuts and captions
+  aimed at it landed in the wrong place. Words are now timed from where they are spoken.
+  Transcribing takes about twice as long as before.
+- **"Claude (existing login)" no longer sends your Claude Code setup to the model.** Each request
+  used to carry your personal Claude Code instructions, make a second hidden request to name a
+  session, and save itself in your Claude Code history. It now sends only FramePilot's prompt,
+  which uses noticeably fewer tokens per step.
+- **A run that could not do anything says so.** If the assistant's last attempt failed (a media
+  engine that did not answer, a request in a shape no tool accepts) and it then stopped, the run
+  is reported as failed instead of finished.
+- **Captions and word timings follow what you hear.** Speech on a muted track, or on a clip you
+  muted, is no longer captioned, read back as narration, or used to judge where a cut falls.
+  Before, footage muted under a separate voiceover had its own soundtrack captioned, and those
+  captions moved with the shots when you reordered them.
+- **A long edit no longer stops halfway.** A rebuild with more than 200 clips used to be refused
+  outright and end the run. Now the assistant is told to send it in batches, and each clip's
+  automatic crop no longer counts as a second change.
+- **Restyling captions is no longer limited to five times a run.**
+- **Tool calls the assistant sends in a slightly different format are understood.** A list sent
+  as text is read as the list, so loading tools and updating the plan no longer fail on it.
+- **Long runs no longer bloat their history.** Each edit is recorded once per kind of change
+  instead of once per operation, so a caption pass of a thousand changes no longer makes the
+  run's log and the conversation file grow by megabytes.
+- **The media list says whether a video has sound,** so a "video only" file that really
+  carries narration can be noticed.
+- **A run is never stopped by its own log.** A long run could end with "exceeded the
+  67108864-character durable log limit" in the middle of an edit, and keep working in the
+  background with nothing listening. Now the oldest kind of detail (live text and reasoning
+  updates) stops being recorded first and the run carries on. If a run's progress really
+  cannot be recorded, it stops cleanly and says that the edits already on the timeline are
+  kept.
+- **The plan stops spinning when a run ends.** After you stopped or cancelled a run, or it
+  failed, an unfinished plan step kept its spinner. Unfinished steps now show "Not done" the
+  moment the run ends, however it ended.
+- **Long conversations open fast.** The sidebar shows the latest turns first, with "Show
+  earlier messages" to load more, and a caption pass that made hundreds of changes shows one
+  row per kind of change ("Deleted range ×346") that you can expand. A conversation that had
+  grown to 70 MB is rewritten much smaller the next time it is saved.
+
+- **Hindi and other Devanagari captions keep their vowel signs.** Keyword emphasis and "keep these
+  words together" used to drop the vowel signs, so "लूफी" was stored as
+  "लूफ" and "की", "का" and "के" counted as one word. Highlighted words now match the words that
+  were said, the same way in the preview and the export. The danda (।) now ends a sentence, so a
+  caption no longer runs from one Hindi sentence into the next. Keywords saved with the old,
+  shortened spelling no longer match; run the emphasis again to replace them.
+- **Automatic captions are never too short to read.** A cue at the very end of a shot, or a shot
+  with only a word or two of speech, could be shown for a couple of frames. The last cue of a
+  shot now joins the one before it, and a shot too short for a cue of its own holds its words a
+  few frames into the next shot or shares the next cue. The caption check now names a fix that
+  works.
+- **The assistant says when the speech in a project is muted.** If every clip that carries the
+  transcript is muted, captioning and the transcript tool now say which file's speech nobody
+  hears and which audible file has no transcript, instead of reporting that no speech survived.
+- **The assistant is told when a font cannot draw the caption's language.** Each bundled font now
+  lists the writing systems it supports (Latin, Cyrillic, Devanagari, Arabic and others). When a
+  caption or title font has no letters for its words, for example a Latin-only accent font over
+  Hindi, the assistant gets a warning that names the fonts that do. Before, those words came out
+  as empty boxes in the export with no explanation.
+- **Audio files now transcribe with TwelveLabs.** A voiceover or music file (MP3, WAV, M4A)
+  always failed with "TwelveLabs API error (HTTP 404) (resource_not_exists)", because TwelveLabs
+  indexes only video. FramePilot now puts the audio under a plain black picture before it
+  uploads. The copy is made in a temporary folder and deleted after the upload, never next to
+  your footage. Your file is not changed.
+- **Local transcription no longer stops after 60 seconds.** Any clip longer than about a minute
+  and a half failed with "Timed out after 60.0s". The time allowed now grows with the length of
+  the audio. A 7-minute voiceover takes 3 to 4½ minutes on an M-series Mac.
+- **Local transcription of Hindi and other non-Latin speech no longer fails at the end.** After
+  recognising the whole file it could stop with "UnicodeDecodeError", because the speech
+  recogniser sometimes splits one letter across two pieces. FramePilot now joins the pieces back
+  into the letter. A broken piece with nothing to join is left out, and the rest of the
+  transcript is kept.
+- **Camera files over 200 MB now index with TwelveLabs.** They used to upload in full, be
+  refused as too large, and then upload again on the next try. Video up to 10 GB now uploads in
+  parts. A file TwelveLabs can't take (over 10 GB, say, or too long) is reported once in plain
+  words, such as "ro.mp4 is 12.3 GB; TwelveLabs accepts files up to 10 GB", and is not uploaded
+  again. The other clips in the project still index. The footage understanding panel now shows
+  which clip could not be read and why, instead of saying the footage was not read yet.
+- **Switching TwelveLabs keys no longer leaves a project stuck on "invalid key".** A project
+  whose saved TwelveLabs index belonged to the previous account now moves to an index of the new
+  one, and footage already uploaded is attached to it rather than uploaded again.
+- **Clicking away from a selected object on the monitor deselects it.** When nothing but text
+  or shapes sat under the playhead (a title over black, say), or you clicked the dark area around
+  the frame, the bounding box stayed up. Dragging a handle past the edge of the box still keeps
+  the selection.
+- **A new line typed on the monitor is kept.** Shift+Enter while typing into a text overlay used
+  to be dropped when you finished typing. Editing a text overlay's words from the Text panel's
+  list also kept only its first line.
+- **The playhead stays at the top of the timeline.** With more tracks than fit, scrolling down
+  took the ruler and the playhead's handle off screen with the tracks. Both now stay pinned at the
+  top while the tracks scroll under them. The timeline also no longer draws a focus box around the
+  playhead handle or whatever you clicked last.
+- **Export shows its progress on the Export button, and Done starts fresh.** If you close the
+  export panel during a render, the Export button now shows how far it has got ("Exporting 42%",
+  with a bar filling the button). It says "Exported" when the render finishes and "Export failed"
+  if it doesn't. When a render finishes, the panel shows "Export complete" with the file name and
+  the folder it was saved to. Pressing Done, or closing the panel, returns it to the export
+  settings; the file stays under Recent exports with its own Reveal button. The panel is also
+  tidier: Recent exports sits inside the panel with its padding and no longer overlaps Credits,
+  each export's name and details fit on their own lines, and every section heading matches.
+- **The AI panel keeps up with the latest message.** During a run, the panel sometimes stopped
+  following the conversation and stayed on an older message until you pressed "Jump to latest".
+  Moves you didn't make, such as a message changing size as it loaded, were taken as you scrolling
+  up. Now only your own scrolling (wheel, trackpad, keys, the scrollbar) stops the panel following,
+  and scrolling back to the bottom starts it again. Following is also instant instead of animated,
+  so it no longer trails behind a reply as it streams in.
+- **Short clips stay separate when you zoom out.** A run of short back-to-back clips, such as
+  word-by-word captions, merged into one long block when the timeline was zoomed out or narrow.
+  Every clip was drawn at least 13 pixels wide, so short clips overlapped and hid the cut lines
+  between them. The block also ran past where the clips actually end. Clips are now drawn at their
+  true length at every zoom, and every cut keeps its line.
+- **Fullscreen preview looks and works like a video player.** The fullscreen button sits in the
+  top bar, which fullscreen hides, so nothing on screen said how to leave. Now the picture fills
+  the screen on black, without the editor's frame border and padding, and a selected clip's
+  bounding box is hidden. The exit button sits at the end of the playback controls, next to the
+  volume. A "Press Esc to exit full screen" note shows for a moment on entry, and tooltips now
+  show in fullscreen. In the desktop app, Esc with a clip selected used to deselect the clip and
+  leave the window stuck fullscreen and blank. Esc now always leaves fullscreen and keeps your
+  selection.
+- **The assistant's plan no longer drops items when it updates part of it.** When the assistant
+  updated its plan with only the items it had just worked on, every other item disappeared,
+  including ones it had marked blocked. The run then ended and its "Not done" list left them
+  out. Items it leaves out of an update are now kept as they were, and it is told which ones
+  were kept. Open items keep the run going and blocked items stay in the "Not done" list. A
+  plan item's note can now be 480 characters instead of 240, so describing a finished review
+  pass no longer costs the assistant a turn.
+- **A shot placed over footage on the same track now goes on a layer in front.** When the
+  assistant put a shot on a track that already had footage at that moment (for example, the
+  panels of a split screen), the edit was refused as an overlap. The shot now goes on a layer in
+  front of the footage, as it already did when the footage was on another track. A shot that
+  only touches its neighbour stays on the track.
+- **The assistant no longer loses a turn to an argument written as text.** When it sent a structured
+  setting (a reframe's start and end point) as its JSON text rather than as the object, the tool refused
+  it and the assistant had to send it again. The text is now read as the object it spells; anything
+  else still gets the same refusal as before.
+- **Short sound effects no longer break loudness checks, and clips no longer run past the end of
+  their media.** A sound under about 1.4 seconds (a whoosh, a hit) made the assistant's loudness
+  measurement fail with an engine error. On very short sounds the export could fail the same
+  way. Longer short sounds could be measured from the wrong samples. The audio reader now
+  handles any sound length. A clip whose source runs a little past the end of its file plays
+  silence there and holds the last video frame, where the export used to show what was
+  underneath. Placing a sound whose length is not a whole number of frames now ends the clip
+  on the last whole frame inside the file, instead of one frame past it. An edit that would
+  play more than a frame beyond the end of its audio or video, for example a fast speed change
+  or a trim, is refused with the file's length and how to fix it. Projects that already hold
+  such a clip can still be edited.
+- **Shapes and other graphics no longer land where they break a neighbour's animation.** A new
+  shape could be put on a graphics lane ending exactly where a title with an In animation began.
+  That turns the title's entrance into a cut, so the whole edit was refused. Every placement now
+  checks the lane's transitions with the new clip in place and uses another lane, or opens one,
+  when it would break one. When the assistant names a lane for a shape that does not exist, is
+  not a graphics lane, or is locked, it is told why instead of the shape landing somewhere else.
+- **The assistant tries the tools it has not opened before giving up on part of a request.** It
+  could mark an item on its plan as impossible ("no sound effects in the bin") and stop, without
+  ever opening the tools that do it (the sound-effect library). When it now stops with items it
+  gave up on and tool groups it never opened, it gets one more turn that names those groups and
+  what each does: open one and try, or confirm the item cannot be done. It also lists each
+  treatment a section names as its own plan item, so one it cannot do no longer hides the rest.
+- **Blurred-fill backgrounds work on a shot that was already panned.** In a vertical video, the
+  assistant fits a wide shot whole over a blurred copy of itself. On a shot it had panned across,
+  adding the fitted copy was refused as "a second copy that cannot be seen", and the assistant gave
+  the look up. The copy now goes in front of the panned one, even when the assistant names the
+  same track. When a copy really would be hidden, the assistant is told how to build the look
+  instead.
+- **A clip's blur can be taken off.** The assistant was told a blur of 0 turns a blur off, then
+  refused when it tried, and left a barely-there blur on the shot. A blur of 0 is now accepted and
+  draws nothing.
+- **Transitions between reframed shots no longer flash black bars.** When a wide shot was
+  zoomed or panned to fill a vertical frame, the shot on the other side of a transition was drawn
+  at its original, unzoomed size while the transition played. For the length of a dissolve, luma
+  fade, whip pan or light leak, black bars showed above and below it, in the export and on the
+  monitor alike. Both sides of a transition now keep their own framing, holding the zoom and pan
+  they had at the cut. Every frame outside a transition is exactly as it was.
+- **Exports and the assistant's checks do much less wasted work, so the laptop stays cooler.**
+  The engine opened every video twice, and each opening decoded a frame on every processor core
+  and threw it away. Assembling a picture also computed frames nobody looked at, such as a
+  transition's blur. On a 65-clip travel reel, the checks the assistant runs after an edit (six
+  colour measurements and eight looks) now take 17 seconds instead of 37 and a third of the
+  processor time. One look takes under a second. Preparing an export takes about 5 seconds
+  instead of 33, and a short export finishes about an eighth faster. A project with a blend
+  mode (screen, multiply and so on) no longer makes every look assemble the whole timeline: a
+  look took about 43 seconds and now takes under one. Pictures, measurements and exports are
+  exactly the same as before.
+- **The assistant acts on its self-check's advice before it finishes.** When the final check
+  finds something worth a second look, such as the same shot cut to itself, the assistant now
+  hears it while it can still act. It gets one more turn to fix it, or to leave it and say why if
+  it was intended. Before, that advice arrived after the assistant's last reply, where nothing
+  could act on it. Leaving advice in place does not mark the run as failed. The jump-cut advice
+  now names both clips and where each reads from the source, and it gives a different fix for a
+  skip nobody meant (such as a speed ramp that stops short) than for a deliberate cut.
+- **The assistant's checks no longer grind your computer once a clip uses a track matte.** When
+  one clip was cut by another layer (a shape or a title used as its matte), every look the
+  assistant took at a frame, and every colour measurement, opened every clip in the timeline. On
+  a 65-clip travel reel one look took about 40 seconds, five of six colour measurements ran out
+  of time, and the laptop ran hot. Each look now opens only the clips on screen at that moment:
+  about 2 seconds for a look and 5 to 8 seconds for a measurement. Measurements asked for
+  together no longer run out of time waiting for each other. The same checks use about a seventh
+  of the processor time, and the pictures and numbers they return are exactly the same.
+- **An old answer no longer overrides a new brief.** An answer you gave the assistant once ("imitate
+  it in the default face") was stored with the assistant's question, which described what the
+  tools could do that day, and a note to follow it on every later turn. A later brief naming
+  Playfair and Inter still came out in the default face. A remembered answer now settles only
+  the question it answered; a new request that asks for something else wins.
+- **The assistant looks for each sound you name.** It said the library had no door, keys or
+  footsteps sounds without ever searching for them. It now searches each named sound before
+  saying there is no match.
+- **The assistant no longer blocks layered looks on a preview limit that is gone.** A run
+  refused a brief's split screen, its title behind a ridge and its mask reveal, and reported
+  that its shots broke the 115% scale limit "because the preview can't composite" a blurred
+  fill. The monitor composites every layer in every build, so the refusal and the reason are
+  both gone. The assistant still refuses to place a full-frame shot that would hide another
+  cutaway completely, and stock it downloads straight onto the timeline is still placed as a
+  full-frame cutaway.
+- **The assistant can open a shot through a growing shape.** Asked for a "shape-mask opener"
+  (the hook revealed through an expanding rounded rectangle), it told you no tool could animate a
+  mask. It now builds it: a rounded rectangle that grows, used as the clip's mask.
+- **Text placed near the edge stays on screen.** A left-aligned label the assistant placed
+  near the left edge without a set width could lose its first letters off the frame ("AMP"
+  for "CAMP"). The assistant now keeps the text's box inside the frame even when it uses the
+  default width.
+- **Spaced-out titles keep the space between their words in the export.** A title or caption
+  with wide letter spacing ("THE CLIMB" at 0.25 em) exported with its words run together
+  ("THECLIMB"), because the export spread out the letters inside each word but not the gap
+  between words. The export now spaces text the way the editor shows it: the gap between
+  words widens along with the letters, and the title's box and centring match the editor's.
+  The assistant's title sizing measures the same widths.
+- **Titles and shapes can be used as a track matte.** Video inside text, and a shape that
+  grows to reveal a clip, were refused with "reads a track that holds no picture" whenever the
+  title or shape sat on an overlay track, which is where the assistant and the Add panel put
+  them. A text overlay or shape on an overlay track now works as a track matte in the editor,
+  the monitor and the export, and the Mask tab's track matte picker lists them. Audio and
+  caption tracks are still refused, with a message that says what can be used instead. The
+  assistant is also told that a growing rounded rectangle opens a clip through a growing window.
+- **A track matte now grows with its source in the export.** A video or photo used as a track
+  matte that grows (or stretches) now opens the clip through a growing window, as the monitor
+  already showed. Before, the exported window kept its first size while it moved, so a window
+  growing from the centre slid up and out of the picture partway through. Shapes and text
+  overlays used as mattes were not affected.
+- **A remembered answer no longer overrides what you ask for now.** If you once told the
+  assistant "imitate it in the default face", a later request for text behind a subject or a
+  masked opener was being refused on the strength of that old answer. A remembered decision
+  now covers only the question it answered; a new request that asks for something else wins.
+- **A fast-to-slow speed ramp keeps its clip's length.** A ramp that starts fast and slows down
+  after the clip's current end ("builds fast, drops to 50%") was refused as not fitting its slot,
+  because the fit assumed the speed stopped changing where the old footage ended. It now follows
+  the whole curve, so the clip plays exactly its slot and the cut around it stays put.
+- **The assistant's colour tools use the measurements it just took.** In the desktop app,
+  matching shots, evening out exposure and applying a look ignored every shot the assistant had
+  just measured and said nothing had measured them, so it left those shots ungraded or graded
+  them from the imported footage instead of from your timeline. When one of its own grades makes
+  an earlier measurement out of date, the assistant now says so and measures again, where before
+  it reported that the measurement did not exist. The summary of a grade across several clips cut
+  from the same file now says how many clips were graded, not the file name once per clip.
+- **The assistant's mixing and grading tools keep working after its own edits in the same step.**
+  When one step placed or retimed clips and then used a tool that acts on your selection
+  (professional audio, colour, tracking), that tool was refused as "stale" even though your
+  selection still pointed at the same clips.
+- **Text overlays render the same on every machine.** On systems with the extra text-shaping
+  library installed, words were kerned and ligated in the export but not in the preview or the
+  size fit, so letter spacing and fitted title sizes drifted by a few pixels.
+- **Exported colours now match your footage in every player.** Exports were converted to video
+  with an older colour formula (BT.601) and carried no colour labels, so players that assume the
+  modern HD formula (BT.709) showed reds, greens and skin tones slightly shifted. Exports now use
+  BT.709, the formula camera footage uses, and label the file so players decode it correctly.
+- **A blue or red end card no longer fails the export as "ends on black".** The black-frame
+  check looked only at brightness as the video formula weighs it, and that formula counts pure
+  blue as only 7% bright. It now calls a frame black only when every colour in it is dark, so
+  saturated and dark-but-coloured cards pass, while real black, fades to black and black
+  screens with small white text are judged as before.
+- **"Warmer", "cooler" and colour matching now land the amount they promise.** The assistant's
+  colour solver priced white balance with a number that assumed the wrong video range. It
+  under-corrected warmth by about 18%, and more on footage with little blue in it. It now works
+  that out from the clip's own colour, and it was checked by exporting real clips and measuring
+  them. A "warmer" look now adds 94-97% of the asked-for warmth (70-83% before). When a match
+  also boosts saturation, it now allows for the extra cast that adds.
+- **Tightly spaced text exports as the editor shows it.** Negative letter spacing (the "Heading"
+  and "Statement" styles, or below 0 % in the Inspector) was dropped on export and on the
+  desktop monitor, so that text came out looser than the browser preview. It now tightens in both.
+- **Outlined, letter-spaced captions no longer have stripes through the letters.** In looks such
+  as Comic, Punchline and Sticker, each letter's outline was painted over the letter before it in
+  the export. Outlines are now drawn first and letters on top, as the preview draws them.
+- **Titles placed behind a person are no longer shrunk more than needed.** When the assistant
+  measured a subject for a title with several words, it could size the title far smaller than
+  the frame allows ("WEEKEND TRIP" at 9 % instead of 13 %). It now sizes it as its title tools do.
+- **A slow final check no longer throws the whole check away.** After an edit the assistant looks
+  at sample frames of the result. On a long project with many captions that check could run out of
+  time, and everything it had already looked at was discarded, so the edits went unchecked. It now
+  checks in small pieces, gets more time for bigger projects, and keeps what it finished. If it runs
+  out of time it tells you which moments it checked and which it did not.
+- **Widely tracked titles stay inside the frame.** When the assistant fitted a title, it ignored
+  letter spacing, italic and chip padding. A spaced-out style such as "Tracked caps" could run
+  off the frame at a size the fit had accepted. The fit now measures the title as it is drawn.
+- **Sticker and shape placement, and loops that fit.** If a loop is too long for its element, the
+  assistant is now told how long the clip is, which loops fit it, the slowest period that fits,
+  and the longest In and Out. Before, it only heard "pick a faster loop" and kept guessing. A spin
+  now works on an element shorter than one turn. Shapes and stickers are kept inside the frame.
+  The assistant hears when a sticker sits outside the platform safe area, with the positions that
+  would fit. The review no longer flags every positioned shape as outside the safe area. That
+  warning came from a units mix-up (#150).
+- **The assistant can see when a zoom makes the picture soft.** A punch-in on a panned wide shot
+  multiplies the pan's zoom, so a 1080p shot in a vertical video could be enlarged to more than
+  twice its own resolution and look soft. After a punch-in or a pan, the assistant now gets the
+  magnification: how many screen pixels wide each source pixel is drawn at the zoom's peak. It
+  is told plainly when the picture is upscaled, so it can pick a smaller zoom. Nothing is
+  refused.
+- **The assistant can animate and colour-grade a clip it names.** Professional motion and
+  colour used to act only on the clip you had selected or the one under the playhead. An
+  assistant working on its own has no selection, so it could not continue a motion or match one
+  shot's colour to another. It can now name the clip.
+- **A punch-in on a panned shot zooms in on the pan instead of adding black bars.** A slow pan
+  on a wide shot in a vertical video fills the frame by zooming in. A punch-in used to replace
+  that zoom, so the shot shrank back to a letterboxed fit. The assistant had to remove every pan
+  before it could punch in. A punch-in now zooms on top of the clip's existing zoom, the pan
+  keeps moving, and undo restores the pan exactly.
+- **The assistant fixes what the review of its last edit finds.** The review of the final edit
+  used to arrive after the run had ended, so it could only be reported ("came back after the run
+  had finished, so nothing was done about it"). When the assistant says it is done, it now waits
+  up to a minute for that review ("Checking the edit"), and if it finds something the assistant
+  gets one more turn to fix it. A review still running after a minute is reported as before.
+- **The assistant sees the picture on a run that starts from an empty timeline.** It read the
+  footage measurements only for clips already on the timeline when the run began, so a run that
+  started empty had none: it treated every clip it placed as unmeasured and gave up on colour.
+  It now reads them for footage it places from the bin.
+- **Effect choices and receipts say which effect.** Browsing effects or transitions shows each
+  one's look and default length, not just its id. The run summary names each effect layer and its
+  time ("Added Golden Leak · 43s–45s") instead of "Add effect layer Effect 1 (×5)".
 - **A text overlay keeps its font in the export.** The text overlay Inspector offered Georgia, Impact, Courier
   New, Arial and Verdana, which are not bundled: the export used whatever the machine had, or
   Pillow's default face. Text overlays added from the panel or dropped on the timeline also stored only
@@ -62,6 +723,63 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   rotation, so a rotated picture sat upright there while the export turned it.
 
 ### Fixed
+
+- **A long brief no longer traps the AI on a length nobody asked for.** The target length of the
+  finished video used to be pulled out of the request by pattern, and "use only the best 2–4s of
+  each shot" was read as "make a 3-second video". The AI then spent the rest of the run being told
+  its correct 60-second reel was wrong, stopped to explain itself again and again, and ended with
+  an error after doing the work. The length is now read by the AI that routes your message, only
+  from words that are really in your request, and every length check says which words it came
+  from.
+- **Colour measuring no longer stops the run.** A colour measurement's result could end the whole
+  run with "The AI run stopped unexpectedly". It is now stored like any other result.
+- **A fade to black is not reported as black frames.** The self-review now counts a picture that is
+  fading to black as intended, down to the last frame.
+- **Checks after each edit are about three times faster**, and the app uses less memory while the AI
+  looks at frames.
+- **Speed ramps land first time.** A slow-motion ramp written against the clip's length was refused
+  because slow motion uses less footage; the part that would never play is now trimmed off.
+- **Text stays on screen.** A text overlay's box is always kept inside the frame.
+- **Shape masks follow what you see.** A split, gradient or frame mask on a cropped clip is laid out
+  on the visible picture, not on the parts the crop hides.
+- **Pans are not mistaken for black bars.** A clip filled by a slow pan is no longer "fixed" with a
+  crop on top of it.
+- **The AI says what it really did.** It marks a part of your request done only when an edit
+  delivered it, never says you chose something you were not asked, and before giving up on a part it
+  is shown the tools it has not tried yet — sound effects included.
+- **The AI no longer grades itself on requirements it guessed from your wording.** Parts of a
+  brief such as a shot count, "every clip reframed", a sticker or arrow, "export an MP4", "remember
+  this for next time" and a number of cutaways used to be pulled out by pattern and turned into
+  checks. They were often wrong: an arrow marked "(optional)" became a must-have, a long brief with
+  no shot count got "at least 3 shots", and the automatic centred crop every landscape clip gets in
+  a vertical video counted as "reframed". A run could pass those checks after one step and stop with
+  your brief unfinished. The AI now lists your request's parts as its own plan and works through
+  them. Only the video length the AI read from your own words (or a length set by the app) and the
+  pace of a reference clip you attach are still checked automatically. The AI also no longer
+  refuses a stock clip because of a cutaway count it guessed.
+- **"Continue" messages keep your brief.** A follow-up such as "load the tools and complete the
+  task" used to replace the original request as what the AI was working toward, and its history
+  was filled with its own progress notes instead of your brief. Follow-ups now carry on with the
+  request they refer to.
+- **Colour matching no longer stops the run.** Measuring a shot's colour ended the whole run with
+  "The AI run stopped unexpectedly".
+- **The AI stops claiming it cannot do things it can.** It was told, wrongly, that it could not
+  track a subject or find sound effects, and that you had chosen the default font. It could
+  track subjects with the masking tools, sound effects were in the music search all along, and
+  nobody chose a font. The run summary no longer claims you asked for things you did not ("you asked
+  for stock" from "no stock transitions").
+- **Music fades out when you ask.** The AI can fade, level and EQ a clip it names itself; before,
+  it needed you to select the clip first and gave up in agent runs.
+- **A fade to black is not reported as a black-frame defect.** The self-review flagged the fade
+  you asked for, and the AI "fixed" it by ending the fade half-way.
+- **Looking at a frame takes about a second, not half a minute.** A frame check re-built the
+  whole timeline; it now builds only the clips on screen, pixel-identical to the export.
+- **The AI's frame checks show moves where the export puts them.** A keyframed position was applied
+  unscaled to the smaller frames the AI looks at, so a pan across a wide shot showed black bars the
+  export did not have.
+- **Masks fixed to the frame stay where you drew them.** A mask fixed to the frame, or on an
+  adjustment layer, landed in the wrong place in the monitor on any project larger than 1280 px (a
+  1080×1920 vertical included) and in the AI's frame checks. The export was already right.
 
 - **The preview keeps playing through captions.** Every caption template animates, so the desktop
   monitor needed a new caption image from the engine for every frame, asked for them one at a
@@ -93,6 +811,24 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- **The timeline has a new look.** The timeline and its toolbar are redesigned as a calm,
+  neutral editing surface, in both dark and light themes:
+  - **Clips.** Each kind has its own colour: teal video, blue audio, orange text, a darker
+    orange for captions, red shapes and purple effect layers. The picture or waveform fills the
+    whole clip under a thin name bar.
+  - **Selection and playhead.** The selected clip has a white ring (black in light theme). The
+    playhead is a thin line with a shield-shaped head.
+  - **Track controls.** Hide, mute, lock and solo are always visible, dimmed until you use them.
+    A new **⋯** button on every track opens the track menu, which before only opened with a
+    right-click. It also works from the keyboard.
+  - **Speed.** Sped-up, reversed, frozen and ramped clips show a badge such as `2×`.
+  - **Transitions** show a small bow-tie on the cut.
+  - **Markers** are a flag on the ruler with a faint line, so they no longer look like a second
+    playhead.
+
+  Nothing about how the timeline works has changed: every shortcut, gesture, menu and
+  screen-reader label is the same ([ADR 0198](docs/adr/0198-timeline-revamp-nle-skin.md)).
+
 - **Stock is now Elements.** The left-rail tab that searched Pexels is called **Elements** and
   sits second, right after Assets — the shelf for everything you put on or into the picture that
   you did not film. Photos and videos are its **Photos** and **Videos** sub-tabs instead of a kind
@@ -101,6 +837,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   Saved projects, credits and the agent's photo and video tools are unchanged.
 
 ### Added
+
+- **The AI restyles a text overlay it already placed.** Its words, a designed style, size, font,
+  colour or position — instead of deleting and re-adding it. A new style keeps it where it sits.
+- **The AI looks at your clips before cutting them.** It can see any clip as it was shot, whole
+  and uncropped, whether or not it is on the timeline — so it picks shots and aims vertical crops
+  from what is actually in the frame.
+- **Moving vertical reframes.** The AI can pan the 9:16 window across a wide shot, eased, instead
+  of a fixed centre crop.
+- **Named transitions in one pass.** When you name the transition for a cut (a whip pan, a light
+  leak), the AI places that one; the rest are still chosen for you.
+- **Freeze frames and reverse from the AI.** Asked to hold a moment or play a shot backwards, the
+  AI now can, as the Speed panel always could.
 
 - **Shapes, in Elements.** A new **Shapes** sub-tab adds the six callouts a screen recording or
   a product demo needs: a highlight box, a filled box, an ellipse, a translucent marker, an arrow

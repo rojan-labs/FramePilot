@@ -26,9 +26,10 @@ import type { UseEditor } from '../editor/useEditor.js';
 import type { EditMode } from '../editor/useEditMode.js';
 import {
   buildAsset,
-  assetIdFor,
+  createTaskLimiter,
+  DERIVE_CONCURRENCY,
   deriveEngineMedia,
-  materializeImportedMedia,
+  placeImportedMedia,
   probeMediaFile,
 } from '../editor/import.js';
 import {
@@ -65,6 +66,11 @@ import {
 import { useViewPreference } from '../editor/useViewPreference.js';
 import { getBridge } from '../editor/bridge.js';
 import { relinkAsset, relinkStatusMessage } from '../editor/relinkAsset.js';
+import {
+  relinkOfflineAsset,
+  useMediaStatusRefresh,
+  useOfflineMedia,
+} from '../editor/offlineMedia.js';
 
 /** Stable empty default, so an un-collapsed bin never mints a new array per render. */
 const EMPTY_IDS: readonly string[] = [];
@@ -373,6 +379,11 @@ interface AssetCardProps {
   readonly asset: Asset;
   /** Has at least one clip on the timeline (informational dot + AT wording). */
   readonly used: boolean;
+  /**
+   * The file is missing (ADR 0201): where it was last seen, or `''` for a deleted copy;
+   * `null` when the file is there.
+   */
+  readonly offlineFrom: string | null;
   /** Owns the grid's single tab stop (roving tabindex). */
   readonly tabbable: boolean;
   /**
@@ -407,6 +418,7 @@ interface AssetCardProps {
 const AssetCard = memo(function AssetCard({
   asset,
   used,
+  offlineFrom,
   tabbable,
   focusSeq,
   columns,
@@ -497,7 +509,7 @@ const AssetCard = memo(function AssetCard({
 
   return (
     <div
-      className="bin-card"
+      className={offlineFrom === null ? 'bin-card' : 'bin-card is-offline'}
       role="listitem"
       draggable
       aria-label={`asset ${asset.id}`}
@@ -525,6 +537,18 @@ const AssetCard = memo(function AssetCard({
           </span>
         )}
         {duration !== null && <span className="bin-card-dur tabular">{duration}</span>}
+        {offlineFrom !== null && (
+          <span
+            className="bin-card-offline"
+            title={
+              offlineFrom === ''
+                ? 'Media offline: the file is missing. Relink it from More actions.'
+                : `Media offline: last seen at ${offlineFrom}. Relink it from More actions.`
+            }
+          >
+            Offline
+          </span>
+        )}
         {/* What it is, not the vague "Element"; the open button's name says it too. */}
         {isElementAsset(asset) && (
           <span className="bin-card-element" aria-hidden="true">
@@ -542,7 +566,7 @@ const AssetCard = memo(function AssetCard({
           // What it is, when it is not footage: the badge on the picture is not in the name.
           aria-label={`Open ${name}${isElementAsset(asset) ? ', sticker from Elements' : ''}${
             used ? ' (on the timeline)' : ''
-          }`}
+          }${offlineFrom === null ? '' : ', media offline'}`}
           aria-keyshortcuts={
             addOverlay === undefined
               ? `Enter ${modifier}+Enter Delete Shift+F10`
@@ -787,6 +811,17 @@ export function MediaBin({
 }: MediaBinProps): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // Media linked in place goes offline when its original moves (ADR 0201).
+  useMediaStatusRefresh(editor.state.assets);
+  const offlineMedia = useOfflineMedia();
+  const offlineAssets = useMemo(
+    () => editor.state.assets.filter((asset) => offlineMedia.has(asset.path)),
+    [editor.state.assets, offlineMedia],
+  );
+  const offlineFromOf = (asset: Asset): string | null => {
+    const entry = offlineMedia.get(asset.path);
+    return entry === undefined ? null : (entry.linkedTo ?? '');
+  };
   /**
    * Which bin folders are folded shut — remembered between sessions.
    *
@@ -1042,6 +1077,29 @@ export function MediaBin({
    * placing them directly into `folderId` (the folder they were dropped on).
    * Shared by the file picker and OS drag-and-drop.
    */
+  /**
+   * Derive engine media for an asset already in the bin and attach it when it lands, at most
+   * {@link DERIVE_CONCURRENCY} at once. The asset id goes with the request so the sidecar
+   * records the import in the project brain under the same id (plan B0.4). Best-effort: when
+   * the engine is down (or in the browser) the card keeps its skeleton waveform and the
+   * preview plays the original.
+   */
+  const deriveLimiterRef = useRef(createTaskLimiter(DERIVE_CONCURRENCY));
+  const [preparing, setPreparing] = useState(0);
+  const deriveInBackground = useCallback(
+    (asset: Asset): void => {
+      setPreparing((count) => count + 1);
+      void deriveLimiterRef
+        .current(() => deriveEngineMedia(asset.path, { projectId: project.id, assetId: asset.id }))
+        .then((media) => {
+          if (media !== undefined) editor.setDerivedMedia(asset.id, asset.path, media);
+        })
+        .catch(() => undefined)
+        .finally(() => setPreparing((count) => count - 1));
+    },
+    [editor, project.id],
+  );
+
   const importFiles = useCallback(
     async (files: readonly File[], folderId: string | null = null) => {
       if (files.length === 0) return;
@@ -1059,10 +1117,10 @@ export function MediaBin({
         const pendingId = pending[index]!.id;
         try {
           const probed = await probeMediaFile(file);
-          // Copy the bytes onto disk in the desktop app so the render engine and
-          // the fp-media:// preview both resolve the same file; browser mode keeps
-          // the session object URL. Duration comes from the probe either way.
-          const media = await materializeImportedMedia(probed, file, project.id);
+          // Link the original in place in the desktop app (ADR 0201) so the render
+          // engine and the fp-media:// preview both resolve it without a copy; browser
+          // mode keeps the session object URL. Duration comes from the probe either way.
+          const media = await placeImportedMedia(probed, file, project.id);
           // Derive engine media (waveform peaks + thumbnails) for the on-disk file
           // so the timeline draws real waveforms/filmstrip frames. Best-effort:
           // when the engine is down (or in the browser) this is `undefined` and the
@@ -1070,14 +1128,13 @@ export function MediaBin({
           // asset id is computed up front so the sidecar can record the import
           // in the project brain under the same id (plan B0.4).
           const existingIds = [...assets.map((a) => a.id), ...importedIds];
-          const assetId = assetIdFor(media.fileName, existingIds);
-          const engineMedia = await deriveEngineMedia(media.path, {
-            projectId: project.id,
-            assetId,
-          });
-          const asset = buildAsset(media, existingIds, engineMedia);
+          // The card goes in now; the engine's waveform, thumbnails and proxy follow
+          // (ADR 0201). A proxy is minutes of transcode for long 4K footage, and the card
+          // used to wait for it — that wait, file after file, was most of an import.
+          const asset = buildAsset(media, existingIds);
           editor.applyPatch(addAssetPatch(folderId ? { ...asset, folderId } : asset));
           importedIds.push(asset.id);
+          deriveInBackground(asset);
         } catch (error) {
           setStatus(error instanceof Error ? error.message : String(error));
         } finally {
@@ -1111,6 +1168,7 @@ export function MediaBin({
     [
       assets,
       editor,
+      deriveInBackground,
       project.id,
       project.transcript,
       settings.transcribeOnImport,
@@ -1212,11 +1270,19 @@ export function MediaBin({
     async (asset: Asset) => {
       const bridge = getBridge();
       if (bridge === null) return;
+      // A missing file is reconnected in place (ADR 0201); a present one is replaced by
+      // another file as an undoable edit.
+      if (offlineMedia.has(asset.path) && bridge.relinkMedia !== undefined) {
+        const outcome = await relinkOfflineAsset(asset, editor.state.assets, project.id);
+        if (outcome.status !== 'cancelled') setStatus(outcome.message);
+        return;
+      }
+      if (bridge.projectChooseRelinkFile === undefined) return;
       const outcome = await relinkAsset(asset.id, { bridge, applyPatch: editor.applyPatch });
       const message = relinkStatusMessage(outcome);
       if (message !== undefined) setStatus(message);
     },
-    [editor],
+    [editor, offlineMedia, project.id],
   );
 
   const removeFromBin = useCallback(
@@ -1292,7 +1358,9 @@ export function MediaBin({
       onAdd: (asset) => addToTimeline(asset),
       onAddOverlay: (asset) => addAsOverlay(asset),
       onRemove: (asset) => removeFromBin(asset),
-      ...(getBridge()?.projectChooseRelinkFile === undefined ? {} : { onRelink: (asset: Asset) => void relinkFromBin(asset) }),
+      ...(getBridge()?.projectChooseRelinkFile === undefined && getBridge()?.relinkMedia === undefined
+        ? {}
+        : { onRelink: (asset: Asset) => void relinkFromBin(asset) }),
       onMove: (fromId, delta) => {
         const ids = orderedIdsRef.current;
         const from = ids.indexOf(fromId);
@@ -1448,6 +1516,7 @@ export function MediaBin({
       key={asset.id}
       asset={asset}
       used={usedAssetIds.has(asset.id)}
+      offlineFrom={offlineFromOf(asset)}
       // Nothing focused yet ⇒ the first card holds the tab stop, so one Tab
       // reaches the grid rather than landing on whichever card came last.
       tabbable={focus ? focus.id === asset.id : orderedIdsRef.current[0] === asset.id}
@@ -1780,6 +1849,23 @@ export function MediaBin({
         )}
       </div>
 
+      {offlineAssets.length > 0 && (
+        <div className="bin-offline-banner" role="status">
+          <span>
+            {offlineAssets.length === 1
+              ? "1 clip is offline: its file was moved, renamed, or is on a drive that isn't connected."
+              : `${String(offlineAssets.length)} clips are offline: their files were moved, renamed, or are on a drive that isn't connected.`}
+          </span>
+          <Button
+            variant="secondary"
+            type="button"
+            onClick={() => void relinkFromBin(offlineAssets[0]!)}
+          >
+            Relink…
+          </Button>
+        </div>
+      )}
+
       {/* View strip: what you are looking at (kind) beside how it is ordered.
           The kind filter is a segmented control rather than loose chips — four
           mutually exclusive options are what a segmented control is for, it is
@@ -1908,6 +1994,12 @@ export function MediaBin({
         )}
       </div>
 
+      {preparing > 0 && (
+        <p className="panel-status" role="status" aria-label="preparing previews">
+          Preparing previews for {preparing} file{preparing === 1 ? '' : 's'}… You can edit
+          meanwhile.
+        </p>
+      )}
       {status && (
         <p className="panel-status" role="status" aria-label="import status">
           {status}

@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 13194,
+      "usedTokens": 12915,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -207,7 +207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13194,
+          "estimatedInputTokensBeforeSend": 12915,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 858806,
+          "estimatedRemainingCapacity": 859085,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -265,7 +265,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -307,7 +307,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -321,7 +321,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -342,7 +342,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -350,7 +350,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13194,
+          "estimatedInputTokensBeforeSend": 12915,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871900,
           "calculationSource": "provider_reported",
@@ -393,7 +393,7 @@
       "type": "tool_call",
       "toolName": "delete_range",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 2"
     },
     {
@@ -405,7 +405,7 @@
       "toolName": "delete_range",
       "status": "completed",
       "runtimeMs": 0,
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 2"
     },
     {
@@ -415,7 +415,7 @@
       "turnId": "turn_parity",
       "type": "tool_result",
       "toolCallId": "c1",
-      "summary": "Deleted range Video 1 · 0s–2s"
+      "summary": "Deleted range V1 · 0s–2s"
     },
     {
       "id": "turn_parity:diff:5",
@@ -427,7 +427,7 @@
         "patch": {
           "patchId": "patch_bce93a18",
           "createdBy": "agent",
-          "reason": "Agent step",
+          "reason": "Deleted range V1 · 0s–2s",
           "operations": [
             {
               "type": "delete_range",
@@ -521,7 +521,7 @@
             "[video_1] ~ clip clip_a (0–6s → 2–6s)"
           ]
         },
-        "text": "Agent step"
+        "text": "Deleted range V1 · 0s–2s"
       },
       "scope": "turn",
       "turnIndex": 1,
@@ -539,7 +539,7 @@
         {
           "kind": "track",
           "id": "video_1",
-          "label": "Video 1"
+          "label": "V1"
         }
       ]
     },
@@ -679,7 +679,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 12825,
+      "usedTokens": 13204,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -691,7 +691,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -733,7 +733,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -747,28 +747,28 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 383,
+            "tokenEstimate": 422,
             "included": true
           },
           {
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 24,
+            "tokenEstimate": 22,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7943,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -776,10 +776,10 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 12825,
+          "estimatedInputTokensBeforeSend": 13204,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 859175,
-          "toolSchemaTokensRebilled": 7943,
+          "estimatedRemainingCapacity": 858796,
+          "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -798,7 +798,7 @@
           "remainingObjectives": 1,
           "nextAction": "Continue apply: an edit has landed. Make the next edit the request still needs; if the request is now met, finish — reply with a short summary and no tool call."
         },
-        "reasoningEffort": "low"
+        "reasoningEffort": "medium"
       }
     },
     {
@@ -828,7 +828,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -870,7 +870,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -884,28 +884,28 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 383,
+            "tokenEstimate": 422,
             "included": true
           },
           {
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 24,
+            "tokenEstimate": 22,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7943,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -913,10 +913,10 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 12825,
+          "estimatedInputTokensBeforeSend": 13204,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871900,
-          "toolSchemaTokensRebilled": 7943,
+          "toolSchemaTokensRebilled": 0,
           "calculationSource": "provider_reported",
           "providerReportedInputTokens": 100,
           "providerReportedOutputTokens": 20,
@@ -939,7 +939,7 @@
           "remainingObjectives": 1,
           "nextAction": "Continue apply: an edit has landed. Make the next edit the request still needs; if the request is now met, finish — reply with a short summary and no tool call."
         },
-        "reasoningEffort": "low"
+        "reasoningEffort": "medium"
       }
     },
     {
@@ -958,7 +958,7 @@
       "type": "tool_call",
       "toolName": "delete_range",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 8, end: 9"
     },
     {
@@ -970,7 +970,7 @@
       "toolName": "delete_range",
       "status": "completed",
       "runtimeMs": 0,
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 8, end: 9"
     },
     {
@@ -980,7 +980,7 @@
       "turnId": "turn_parity",
       "type": "tool_result",
       "toolCallId": "c2",
-      "summary": "Deleted range Video 1 · 8s–9s"
+      "summary": "Deleted range V1 · 8s–9s"
     },
     {
       "id": "turn_parity:diff:10",
@@ -992,7 +992,7 @@
         "patch": {
           "patchId": "patch_76c10f5b",
           "createdBy": "agent",
-          "reason": "Agent step",
+          "reason": "Deleted range V1 · 8s–9s",
           "operations": [
             {
               "type": "delete_range",
@@ -1100,7 +1100,7 @@
             "[video_1] - clip clip_b (6–10s)"
           ]
         },
-        "text": "Agent step"
+        "text": "Deleted range V1 · 8s–9s"
       },
       "scope": "turn",
       "turnIndex": 2,
@@ -1118,7 +1118,7 @@
         {
           "kind": "track",
           "id": "video_1",
-          "label": "Video 1"
+          "label": "V1"
         }
       ]
     },
@@ -1272,7 +1272,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 12871,
+      "usedTokens": 13249,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -1284,7 +1284,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -1326,7 +1326,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -1340,28 +1340,28 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 386,
+            "tokenEstimate": 425,
             "included": true
           },
           {
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 62,
+            "tokenEstimate": 59,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7943,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1369,9 +1369,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 12871,
+          "estimatedInputTokensBeforeSend": 13249,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 859129,
+          "estimatedRemainingCapacity": 858751,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1391,7 +1391,7 @@
           "remainingObjectives": 1,
           "nextAction": "Continue apply: an edit has landed. Make the next edit the request still needs; if the request is now met, finish — reply with a short summary and no tool call."
         },
-        "reasoningEffort": "low"
+        "reasoningEffort": "medium"
       }
     },
     {
@@ -1430,7 +1430,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -1472,7 +1472,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -1486,28 +1486,28 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 386,
+            "tokenEstimate": 425,
             "included": true
           },
           {
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 62,
+            "tokenEstimate": 59,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7943,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1515,7 +1515,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 12871,
+          "estimatedInputTokensBeforeSend": 13249,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871900,
           "toolSchemaTokensRebilled": 0,
@@ -1541,7 +1541,7 @@
           "remainingObjectives": 1,
           "nextAction": "Continue apply: an edit has landed. Make the next edit the request still needs; if the request is now met, finish — reply with a short summary and no tool call."
         },
-        "reasoningEffort": "low"
+        "reasoningEffort": "medium"
       }
     },
     {
@@ -1680,7 +1680,15 @@
       }
     },
     {
-      "id": "turn_parity:notice:14",
+      "id": "turn_parity:status:14",
+      "conversationId": "conv_parity",
+      "ts": 1000,
+      "turnId": "turn_parity",
+      "type": "status",
+      "status": "verifying"
+    },
+    {
+      "id": "turn_parity:notice:15",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -1689,7 +1697,7 @@
       "reason": "self_check"
     },
     {
-      "id": "turn_parity:notice:15",
+      "id": "turn_parity:notice:16",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -1812,7 +1820,7 @@
         "verifications": [
           {
             "id": "verify_1",
-            "criterion": "A validated edit landed and the run’s deterministic checks passed",
+            "criterion": "A validated edit landed on the timeline",
             "passed": true,
             "atRevision": 2,
             "detail": "Passed with 1 warning(s)."
@@ -1836,7 +1844,7 @@
       }
     },
     {
-      "id": "turn_parity:usage:16",
+      "id": "turn_parity:usage:17",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",
@@ -1854,10 +1862,10 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "assistant_message",
-      "text": "**Applied 2 edits** in 2 steps — on your timeline now; each one can be undone.\n\n- Deleted range Video 1 · 0s–2s\n- Deleted range Video 1 · 8s–9s"
+      "text": "**Applied 2 edits** in 2 steps — on your timeline now; each one can be undone.\n\n- Deleted range V1 · 0s–2s\n- Deleted range V1 · 8s–9s"
     },
     {
-      "id": "turn_parity:status:17",
+      "id": "turn_parity:status:18",
       "conversationId": "conv_parity",
       "ts": 1000,
       "turnId": "turn_parity",

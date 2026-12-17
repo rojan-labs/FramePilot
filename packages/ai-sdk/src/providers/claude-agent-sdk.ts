@@ -25,13 +25,16 @@
  *
  * So this adapter runs it in a deliberately degenerate mode, and {@link SANDBOX_OPTIONS}
  * is that contract in one object — asserted by `claude-agent-sdk.test.ts` because these
- * four fields are a security boundary, not a preference:
+ * fields are a security boundary, not a preference:
  *
  * - `tools: []` — no built-in tools. Verified: the init frame reports `tools: []`.
- * - `settingSources: []` — SDK isolation mode. Without it the user's personal
- *   `~/.claude/CLAUDE.md` is folded into the system prompt, making FramePilot's prompt a
+ * - `settingSources: []` — SDK isolation mode: no user, project or local settings files.
+ * - `verbatimPrompts: true` — no turn-start attachments. `settingSources: []` alone did NOT
+ *   keep the user's `~/.claude/CLAUDE.md` out: CLI 2.1.280 still attached it (and the
+ *   rules files) to the prompt as a `<system-reminder>`, making FramePilot's prompt a
  *   function of the developer's machine — non-deterministic input to a system whose
- *   golden manifests track prompt text byte for byte.
+ *   golden manifests track prompt text byte for byte — and spending ~4.5k tokens a call.
+ * - `persistSession: false` and a fixed `title` — no session files, no title request.
  * - `systemPrompt: {type:'custom'}` — never the `claude_code` preset.
  * - `permissionMode: 'default'` — never `bypassPermissions`.
  *
@@ -97,6 +100,7 @@
  * @see docs/adr/0171-the-login-you-already-have.md
  */
 import { createLogger } from '@framepilot/shared-types';
+import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
 import type { Usage } from '../reliability/types.js';
 import { CLAUDE_AGENT_SDK_DEFAULT_MODEL } from './provider-defaults.js';
@@ -146,6 +150,42 @@ export const SANDBOX_OPTIONS = Object.freeze({
   maxTurns: 1,
   /** Only FramePilot's own MCP server; never one discovered from the user's machine. */
   strictMcpConfig: true,
+  /**
+   * The prompt goes out as written. Without this the CLI runs its turn-start attachment
+   * pass over FramePilot's prompt: it injected the user's `~/.claude/CLAUDE.md` and rules
+   * files (an 18k-character `<system-reminder>`, measured through a logging proxy on
+   * 2026-10-03, with `settingSources: []` set) and an environment block, and it would
+   * expand `@path` mentions and dispatch slash commands found in text the model and the
+   * project supplied — a transcript line reading `@~/.ssh/config` would become a file read.
+   */
+  verbatimPrompts: true,
+  /**
+   * Nothing written to `~/.claude/projects/`. Every call is a one-turn process the
+   * orchestrator discards; persisted, each one became a session in the user's Claude Code
+   * history (~25 per agent run).
+   */
+  persistSession: false,
+  /**
+   * A fixed session title, so the CLI does not generate one. Generating it is a second
+   * model request per call that carries the WHOLE prompt (measured: a ~40k-character
+   * "naming a coding session" request beside every FramePilot call), and its tokens are
+   * folded into the call's usage.
+   */
+  title: 'FramePilot',
+  /**
+   * Inline settings (the SDK's flag-settings tier), the one place the CLI's MEMORY files
+   * are switched off. `settingSources: []` stops settings files, and `verbatimPrompts`
+   * stops per-turn attachments, but neither stops the session's instruction memory:
+   * measured through a logging proxy on 2026-10-03, the user's `~/.claude/CLAUDE.md` and
+   * rules files still reached the model as an 18k-character `<system-reminder>` until
+   * every CLAUDE.md was excluded here. Auto-memory reads
+   * `~/.claude/projects/<cwd>/memory/`, which for a FramePilot run started from a checkout
+   * is that checkout's coding-agent memory.
+   */
+  settings: Object.freeze({
+    claudeMdExcludes: Object.freeze(['**']) as readonly string[],
+    autoMemoryEnabled: false,
+  }),
 });
 
 /** How long a pre-spawned process may wait for a prompt before it is abandoned. */
@@ -607,7 +647,8 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
   ): AsyncIterable<ProviderChunk> {
     const { systemPrompt, content } = renderMessages(request.messages);
     const tools = request.tools ?? [];
-    const effort = request.reasoningEffort ?? CLAUDE_AGENT_SDK_DEFAULT_EFFORT;
+    const effort =
+      this.config.reasoningEffort ?? request.reasoningEffort ?? CLAUDE_AGENT_SDK_DEFAULT_EFFORT;
     const key = warmProcessKey(this.modelId, systemPrompt, tools, effort);
     // Everything fixed at spawn, built afresh per process: the MCP server instance is bound
     // to the process it is handed to, so a warm spawn gets its own.
@@ -793,7 +834,111 @@ export interface AgentSdkModule {
   query(params: {
     prompt: string | AsyncIterable<AgentSdkUserMessage>;
     options: Record<string, unknown>;
-  }): AsyncIterable<AgentSdkMessage>;
+  }): AgentSdkQuery;
+}
+
+/** The SDK query surface used to read its authenticated model catalog. */
+export interface AgentSdkQuery extends AsyncIterable<AgentSdkMessage> {
+  supportedModels?(): Promise<readonly AgentSdkModelInfo[]>;
+  close?(): void;
+}
+
+/** Stable subset of the Agent SDK model record used by Settings. */
+export interface AgentSdkModelInfo {
+  readonly value: string;
+  readonly resolvedModel?: string;
+  readonly displayName: string;
+}
+
+const MODEL_CATALOG_TIMEOUT_MS = 15_000;
+
+function waitForModelCatalogOnly(): AsyncIterable<AgentSdkUserMessage> {
+  // Query initializes the signed-in CLI and reports supportedModels before it receives a
+  // prompt. Keep the input pending so model discovery cannot run an inference request.
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => new Promise<IteratorResult<AgentSdkUserMessage>>(() => undefined),
+    }),
+  };
+}
+
+/** Read Claude Code's account-backed model list without running a model turn. */
+export async function listClaudeAgentSdkModels(
+  loadAgentSdk: () => Promise<AgentSdkModule> = defaultAgentSdkLoader,
+): Promise<readonly AiModelOption[]> {
+  log.action('Claude model catalog requested');
+  let sdk: AgentSdkModule;
+  try {
+    sdk = await loadAgentSdk();
+  } catch {
+    log.warn('Claude Agent SDK could not be loaded for model discovery');
+    throw new ProviderError(
+      'Could not open Claude Code model discovery. Check that Claude Code is installed and signed in.',
+      'network',
+    );
+  }
+  const controller = new AbortController();
+  const query = sdk.query({
+    prompt: waitForModelCatalogOnly(),
+    options: {
+      ...SANDBOX_OPTIONS,
+      abortController: controller,
+      systemPrompt: { type: 'custom', prompt: '' },
+    },
+  });
+  if (typeof query.supportedModels !== 'function') {
+    controller.abort();
+    query.close?.();
+    log.warn('Claude Agent SDK does not expose model discovery');
+    throw new ProviderError(
+      'The installed Claude Agent SDK cannot list available models. Update Claude Code and try again.',
+      'bad_request',
+    );
+  }
+
+  let rejectTimeout: (error: Error) => void = () => undefined;
+  const timeoutResult = new Promise<never>((_resolve, reject) => {
+    rejectTimeout = reject;
+  });
+  const timeout = setTimeout(() => {
+    controller.abort();
+    rejectTimeout(new Error('Claude model discovery timed out.'));
+  }, MODEL_CATALOG_TIMEOUT_MS);
+  timeout.unref?.();
+  try {
+    const catalog = await Promise.race([query.supportedModels(), timeoutResult]);
+    const seen = new Set<string>();
+    const options: AiModelOption[] = [];
+    for (const model of catalog) {
+      const id = model.resolvedModel?.trim() || model.value.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ id, label: model.displayName.trim() || id });
+    }
+    if (options.length === 0) {
+      throw new ProviderError('Claude Code did not return any available models.', 'bad_request');
+    }
+    log.action('Claude model catalog loaded', { modelCount: options.length });
+    return options;
+  } catch (error) {
+    if (error instanceof ProviderError) throw error;
+    if (controller.signal.aborted) {
+      log.warn('Claude model catalog request timed out');
+      throw new ProviderError(
+        'Claude model discovery timed out. Check your Claude Code login and try again.',
+        'network',
+      );
+    }
+    log.warn('Claude model catalog request failed');
+    throw new ProviderError(
+      'Could not load models from Claude Code. Run `claude login` and try again.',
+      'network',
+    );
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
+    query.close?.();
+  }
 }
 
 /** The one user message a warm process is fed (the SDK's `SDKUserMessage`). */

@@ -178,18 +178,22 @@ export function skillsByName(skills: readonly Skill[]): ReadonlyMap<string, Skil
 
 /**
  * The compact context block advertising the available skills (the manifest tier):
- * one line per skill plus the instruction to load a body on demand. Empty string
- * when there are no skills, so the tier is simply omitted.
+ * one line per skill — its name and description — plus the instruction to load a body on
+ * demand. Empty string when there are no skills, so the tier is simply omitted.
  */
 export function summarizeSkillsManifest(skills: readonly Skill[]): string {
   if (skills.length === 0) return '';
-  const lines = skills.map(
-    (s) =>
-      `- ${s.name} — ${s.description}${s.tools.length > 0 ? ` (tools: ${s.tools.join(', ')})` : ''}`,
-  );
+  // Name and description only. The line used to end "(tools: a, b, c, …)", which was 40%
+  // of the manifest (about 950 of 2,370 tokens on every turn of every agent run) and decided
+  // nothing: a skill is chosen by what its description says it is for, and loading it pins
+  // the tool domains its work needs (`tool-domains.ts#domainsForSkill`), so the model never
+  // had to find those tools itself. `load_skill` still returns the list with the body.
+  const lines = skills.map((s) => `- ${s.name} — ${s.description}`);
   return [
-    'Skills (expert playbooks). Before starting work that matches one, call load_skill',
-    'with its name and follow the returned instructions:',
+    // Reference, not instructions to follow: a run that followed a skill built the
+    // skill's recipe instead of the request (run `d8d2e445`).
+    'Skills (reference guidance from experienced editors). Before specialised work one',
+    'covers, call load_skill with its name and use it to do that part well:',
     ...lines,
   ].join('\n');
 }

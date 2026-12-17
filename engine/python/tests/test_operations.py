@@ -370,7 +370,7 @@ def test_adjust_audio_persists_only_specified_extras() -> None:
                 "fadeCurve": "equal-power",
                 "muted": True,
                 "normalize": True,
-                "duckUnderTrackId": "v",
+                "duckUnderTrackIds": ["v"],
                 "duckAmountDb": -10,
             }
         ),
@@ -380,7 +380,7 @@ def test_adjust_audio_persists_only_specified_extras() -> None:
     assert params["fadeCurve"] == "equal-power"
     assert params["muted"] is True
     assert params["normalize"] is True
-    assert params["duckUnderTrackId"] == "v"
+    assert params["duckUnderTrackIds"] == ["v"]
     assert "fadeOutSeconds" not in params  # unspecified → omitted
 
 
@@ -533,18 +533,50 @@ def test_adjust_audio_clears_an_automation_lane_with_an_empty_point_list() -> No
 
 
 def test_adjust_audio_rejects_invalid_sidechain_links() -> None:
-    with pytest.raises(OperationError, match="requires duckUnderTrackId"):
+    with pytest.raises(OperationError, match="requires duckUnderTrackIds"):
         apply_operation(_timeline(), AdjustAudio(clip_id="AU", gain_db=0, duck_amount_db=-12))
     with pytest.raises(OperationError, match="own track"):
         apply_operation(
             _timeline(),
-            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_id="a", duck_amount_db=-12),
+            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=["v", "a"]),
         )
-    with pytest.raises(OperationError, match="missing track"):
+    with pytest.raises(OperationError, match="missing track: missing"):
         apply_operation(
             _timeline(),
-            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_id="missing", duck_amount_db=-12),
+            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=["v", "missing"]),
         )
+    with pytest.raises(OperationError, match="audio-capable tracks: cap"):
+        apply_operation(
+            _timeline(),
+            AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=["cap"]),
+        )
+    with pytest.raises(OperationError, match="at least one track"):
+        apply_operation(_timeline(), AdjustAudio(clip_id="AU", gain_db=0, duck_under_track_ids=[]))
+
+
+def _two_trigger_timeline() -> Timeline:
+    base = _timeline()
+    return base.model_copy(
+        update={
+            "tracks": [
+                *base.tracks,
+                Track(id="fx", type=TrackType.AUDIO, clips=[_clip("FX", "fx", 1, 2)]),
+            ]
+        }
+    )
+
+
+def test_adjust_audio_ducks_under_several_tracks_deduplicated_and_reverts() -> None:
+    """Schema v26: one duck follows every trigger track; duplicates collapse in order."""
+    before = _two_trigger_timeline()
+    op = AdjustAudio(
+        clip_id="AU", gain_db=-4, duck_under_track_ids=["fx", "v", "fx"], duck_amount_db=-15
+    )
+    after = apply_operation(before, op)
+    params = _clips(after, "a")[0].effects[-1].params
+    assert params["duckUnderTrackIds"] == ["fx", "v"]
+    assert params["duckAmountDb"] == -15
+    _roundtrip(op, before)
 
 
 def _clean_cut_timeline() -> Timeline:
@@ -1164,6 +1196,81 @@ def test_move_layer_reorders_with_clamp() -> None:
 )
 def test_new_operation_roundtrips(op: Operation) -> None:
     _roundtrip(op)
+
+
+def test_speed_ramp_keep_duration_cuts_points_past_the_fitted_span() -> None:
+    """Points written against the slot length are cut at the fitted span (harness run 4).
+
+    Slow motion consumes less source than the slot is long, so a point written at the
+    slot's length lands past the span the fit chose and the validator refused the op.
+    Mirrors ``operations.test.ts``.
+    """
+    from framepilot_engine.timeline.operations import SetClipSpeedRamp
+
+    ramp = [
+        {"id": "p1", "sourceTime": 0.0, "rate": 1.0, "easing": "linear"},
+        {"id": "p2", "sourceTime": 1.5, "rate": 0.3, "easing": "linear"},
+        {"id": "p3", "sourceTime": 4.0, "rate": 1.0, "easing": "linear"},
+    ]
+    op = SetClipSpeedRamp.model_validate(
+        {"type": "set_clip_speed_ramp", "clipId": "A", "ramp": ramp, "keepDuration": True}
+    )
+    after = apply_operation(_timeline(), op)
+    a = next(c for c in _clips(after, "v") if c.id == "A")
+    assert (a.start, a.end) == (0.0, 4.0)
+    assert a.source_end is not None and a.speed_ramp is not None
+    span = a.source_end - a.source_start
+    assert span < 4.0
+    assert all(point.source_time <= span + 1e-9 for point in a.speed_ramp)
+
+
+def test_speed_ramp_keep_duration_follows_the_curve_past_the_old_span() -> None:
+    """Harness run 11 verbatim: the fit must follow the curve, not hold the rate at the span.
+
+    summit-view held a 1.8999999999999986 s slot (source 0.5-2.3999999999999986 s) and was
+    ramped 2.5x to 0.5x at source 2.5 s. The curve is 0.98x at the old span, so the fit held
+    0.98x from there, landed on 2.6148 s of source that really plays for 2.2414 s, and the
+    validator refused the op. Mirrors ``operations.test.ts``.
+    """
+    import math
+
+    from framepilot_engine.effects.speed_curve import clip_timeline_duration
+    from framepilot_engine.timeline.operations import SetClipSpeedRamp
+
+    clip_id = "clip__V1_asset_summit_view_42492"
+    timeline = Timeline(
+        tracks=[
+            Track(
+                id="V1",
+                type=TrackType.VIDEO,
+                clips=[
+                    _clip(clip_id, "V1", 42.5, 44.4, sourceStart=0.5, sourceEnd=2.3999999999999986)
+                ],
+            )
+        ]
+    )
+    op = SetClipSpeedRamp.model_validate(
+        {
+            "type": "set_clip_speed_ramp",
+            "clipId": clip_id,
+            "keepDuration": True,
+            "ramp": [
+                {"id": "p0", "sourceTime": 0.0, "rate": 2.5, "easing": "linear"},
+                {"id": "p1", "sourceTime": 2.5, "rate": 0.5, "easing": "linear"},
+            ],
+        }
+    )
+    fitted = next(c for c in _clips(apply_operation(timeline, op), "V1") if c.id == clip_id)
+    assert (fitted.start, fitted.end) == (42.5, 44.4)
+    duration = clip_timeline_duration(fitted)
+    assert duration is not None
+    assert duration == pytest.approx(44.4 - 42.5, abs=1e-9)
+    assert fitted.source_end is not None and fitted.speed_ramp is not None
+    span = fitted.source_end - fitted.source_start
+    # Closed form on one linear segment: ∫₀ˢ ds / (2.5 - 0.8 s) = 1.9.
+    assert span == pytest.approx(3.125 * (1 - math.exp(-0.8 * (44.4 - 42.5))), abs=1e-6)
+    assert all(point.source_time <= span + 1e-9 for point in fitted.speed_ramp)
+    _roundtrip(op, timeline)
 
 
 def test_speed_ramp_keep_duration_fits_the_curve_into_the_slot() -> None:

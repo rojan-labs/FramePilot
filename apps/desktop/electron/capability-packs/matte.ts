@@ -107,6 +107,10 @@ const JOB_TIMEOUT_PER_FRAME_MS = 30_000;
 const JOB_TIMEOUT_MAX_MS = 24 * 60 * 60 * 1_000;
 /** The frame shown at time t is the last whose pts is at or before t (engine `pts_reader`). */
 const PTS_EPSILON_SECONDS = 1e-6;
+/** The rate a single-frame source (a still image) is described at in a worker's media handle. */
+export const STILL_FRAME_RATE = 30;
+/** A still's one picture: every moment of a photo clip is this frame. */
+const STILL_FRAME_RANGE = { firstFrame: 0, frameCount: 1 } as const;
 
 export interface MattePackStore {
   list(): Promise<readonly InstalledCapabilityPack[]>;
@@ -297,6 +301,8 @@ interface ResolvedMedia {
   readonly fps: number;
   readonly displaySize?: { readonly width: number; readonly height: number };
   readonly fingerprint: string;
+  /** A photo (or any one-frame source): its single frame stands for every source second. */
+  readonly still: boolean;
 }
 
 export class CapabilityPackMatteService {
@@ -347,6 +353,8 @@ export class CapabilityPackMatteService {
   ): Promise<{ kind: 'nothing' } | { kind: 'whole_clip' } | { kind: 'ranges'; ranges: readonly MatteRecomputeRange[] }> {
     const record = await readMatteRecord(projectDir, previousKey).catch(() => undefined);
     if (record === undefined || record.needsReview.length === 0) return { kind: 'nothing' };
+    // A still has one frame: a flag on it is a flag on all of it, whatever seconds it names.
+    if (media.still) return { kind: 'whole_clip' };
     const half = frameDuration(media.timing) / 2;
     const job = media.timing.pts.slice(media.firstFrame, media.firstFrame + media.frameCount);
     const ranges: MatteRecomputeRange[] = [];
@@ -728,16 +736,22 @@ export class CapabilityPackMatteService {
       if (error instanceof MatteInspectorError && error.code === 'cancelled') return failed('cancelled', 'Background removal cancelled.', false);
       return failed('media_unreadable', 'The media file could not be read. Relink it and try again.', false);
     }
-    const range = frameRange(timing, intent.sourceStart, intent.sourceEnd);
+    // A photo shows one picture for as long as its clip lasts, and the clip's source seconds are
+    // nominal: the second half of a split photo starts seconds in, past the image's only pts. So
+    // a still always resolves to its one frame, by kind (an animated GIF imported as a photo shows
+    // its first frame) and by count (a one-frame video is the same picture).
+    const still = asset.kind === 'image' || timing.pts.length === 1;
+    const range = still ? STILL_FRAME_RANGE : frameRange(timing, intent.sourceStart, intent.sourceEnd);
     if (range === undefined) return failed('invalid_intent', 'The requested range is outside the media.', false);
     return {
       asset,
       timing,
       firstFrame: range.firstFrame,
       frameCount: range.frameCount,
-      fps: averageFps(timing),
+      fps: still ? STILL_FRAME_RATE : averageFps(timing),
       ...(displaySizeOf(asset) === undefined ? {} : { displaySize: displaySizeOf(asset)! }),
       fingerprint,
+      still,
     };
   }
 
@@ -909,8 +923,10 @@ export class CapabilityPackMatteService {
         handleId: `media:${intent.requestId}`,
         assetId: media.asset.id,
         absolutePath: media.asset.path,
-        sourceStartSeconds: intent.sourceStart,
-        sourceEndSeconds: intent.sourceEnd,
+        // A still's handle names the one frame decoded, as hover's does; the requested seconds
+        // may lie past the image's only pts. Video sends the requested range as is.
+        sourceStartSeconds: media.still ? 0 : intent.sourceStart,
+        sourceEndSeconds: media.still ? 1 / media.fps : intent.sourceEnd,
         fps: media.fps,
         firstFrame: media.firstFrame,
         lastFrameExclusive: media.firstFrame + media.frameCount,
@@ -1203,7 +1219,7 @@ function ptsToSeconds(timing: MatteVideoTiming, pts: number): number {
 }
 
 function frameDuration(timing: MatteVideoTiming): number {
-  if (timing.pts.length < 2) return 1 / 30;
+  if (timing.pts.length < 2) return 1 / STILL_FRAME_RATE;
   return relativeSeconds(timing, timing.pts.length - 1) / (timing.pts.length - 1);
 }
 
@@ -1213,7 +1229,8 @@ function averageFps(timing: MatteVideoTiming): number {
 }
 
 function ptsInRange(media: ResolvedMedia, sourceTime: number): number {
-  const index = frameAt(media.timing, sourceTime);
+  // Every instant of a still is its one frame: a click at the clip's 5 s is a click on it.
+  const index = media.still ? media.firstFrame : frameAt(media.timing, sourceTime);
   if (index === undefined || index < media.firstFrame || index >= media.firstFrame + media.frameCount) {
     throw new Error('A prompt is outside the range being processed.');
   }

@@ -45,10 +45,11 @@ import {
   Orchestrator,
   PROVIDER_NAMES,
   createAskUserGate,
+  parseModelPlanRecords,
   ReferenceProfileSchema,
 } from '@framepilot/ai-sdk';
 import { type Project, parseProject } from '@framepilot/timeline-schema';
-import type { PatchCommitLedger, ReferenceProfile } from '@framepilot/ai-sdk';
+import type { PatchCommitLedger, ProjectFrame, ReferenceProfile } from '@framepilot/ai-sdk';
 import { MAX_REFERENCES_PER_TURN, createLogger } from '@framepilot/shared-types';
 import type {
   AiProviderName,
@@ -318,7 +319,8 @@ export function parseInteraction(value: unknown): AiStreamInteractionContext | u
 
 /**
  * Validate the optional agent options. Numeric caps must be finite non-negative;
- * `targetPlatform` is allowlist-checked; unknown fields are ignored. Returns
+ * `targetPlatform` is allowlist-checked; `priorPlans` keeps only well-formed plan records;
+ * unknown fields are ignored. Returns
  * `undefined` when absent so the loop keeps its defaults.
  */
 export function parseAgentOptions(value: unknown): AiStreamAgentOptions | undefined {
@@ -354,6 +356,10 @@ export function parseAgentOptions(value: unknown): AiStreamAgentOptions | undefi
     }
     out['targetPlatform'] = platform;
   }
+  // Earlier runs' plans (AL5): validated item by item with the SDK's own reader and bounded
+  // in count, so a malformed entry costs a continuation its carried plan, never the run.
+  const priorPlans = parseModelPlanRecords(record['priorPlans']);
+  if (priorPlans.length > 0) out['priorPlans'] = priorPlans;
   return out as AiStreamAgentOptions;
 }
 
@@ -801,6 +807,16 @@ export async function runAiStream(
   carriedForwardFor?: (conversationId: string, projectId: string) => Promise<unknown>,
   /** The run's pictures in and out (EQ18) — see {@link RunMediaHooks}. */
   media: RunMediaHooks = {},
+  /**
+   * Reads the project's current frame from the authoritative host copy (see
+   * `HubOptions.projectFrameFor`). Absent ⇒ the run keeps the frame it started with.
+   */
+  projectFrameFor?: (projectId: string) => ProjectFrame | undefined,
+  /**
+   * The ids of this project's assets whose files are missing (see
+   * `HubOptions.offlineMediaFor`, ADR 0201). Best-effort like every read above.
+   */
+  offlineMediaFor?: (project: Project) => Promise<readonly string[] | undefined>,
 ): Promise<void> {
   const project = parseProject(request.project);
   if (request.interaction) assertEditorInteractionReferences(project, request.interaction);
@@ -839,23 +855,34 @@ export async function runAiStream(
   // them, and best-effort per reference like every read above.
   const references =
     request.references === undefined ? undefined : toReferenceProfiles(request.references);
-  const [visualStatus, footageMap, shotLedger, sessionContext, carriedForward, referenceImages] =
-    await Promise.all([
-      readOptionalContext(readVisualStatus, project.id, 'visual status'),
-      readContextFor(footageMapFor, project, 'footage map'),
-      readContextFor(shotLedgerFor, project, 'shot ledger'),
-      readOptionalContext(sessionContextFor, project.id, 'session context'),
-      readCarriedForward(carriedForwardFor, request.conversationId, project.id),
-      loadReferenceImages(
-        media.referenceStill,
-        references,
-        request.referenceFiles,
-        canSeeFrames,
-        signal,
-      ),
-    ]);
+  const [
+    visualStatus,
+    footageMap,
+    shotLedger,
+    sessionContext,
+    carriedForward,
+    referenceImages,
+    offlineMedia,
+  ] = await Promise.all([
+    readOptionalContext(readVisualStatus, project.id, 'visual status'),
+    readContextFor(footageMapFor, project, 'footage map'),
+    readContextFor(shotLedgerFor, project, 'shot ledger'),
+    readOptionalContext(sessionContextFor, project.id, 'session context'),
+    readCarriedForward(carriedForwardFor, request.conversationId, project.id),
+    loadReferenceImages(
+      media.referenceStill,
+      references,
+      request.referenceFiles,
+      canSeeFrames,
+      signal,
+    ),
+    // The seventh is which footage is OFFLINE (ADR 0201): only the host can see a file is
+    // gone, and a run that does not know plans an export the engine then refuses.
+    readContextFor(offlineMediaFor, project, 'offline media'),
+  ]);
   const input: ContextInput = {
     project,
+    ...(offlineMedia === undefined || offlineMedia.length === 0 ? {} : { offlineMedia }),
     ...(visualStatus === undefined ? {} : { visualStatus }),
     ...(footageMap === undefined ? {} : { footageMap }),
     ...(shotLedger === undefined ? {} : { ledger: shotLedger }),
@@ -888,18 +915,30 @@ export async function runAiStream(
   // at the hub call site because the refresh has to re-read the whole run's asset set —
   // the orchestrator replaces its snapshot with what comes back — and the project is
   // parsed here.
-  const runControls: EditorRunControls = refreshShotLedgerFor
-    ? {
-        ...controls,
-        agent: {
-          ...controls.agent,
-          refreshLedger: async (assetIds) => {
-            const wanted = [...new Set([...project.assets.map((asset) => asset.id), ...assetIds])];
-            return (await refreshShotLedgerFor(project, wanted)) ?? null;
+  // And the project's frame as the editor has it NOW, keyed by the parsed project's id for
+  // the same reason: a frame the editor switches mid-run reaches the run at its next turn.
+  const runControls: EditorRunControls =
+    refreshShotLedgerFor || projectFrameFor
+      ? {
+          ...controls,
+          agent: {
+            ...controls.agent,
+            ...(refreshShotLedgerFor
+              ? {
+                  refreshLedger: async (assetIds: readonly string[]) => {
+                    const wanted = [
+                      ...new Set([...project.assets.map((asset) => asset.id), ...assetIds]),
+                    ];
+                    return (await refreshShotLedgerFor(project, wanted)) ?? null;
+                  },
+                }
+              : {}),
+            ...(projectFrameFor
+              ? { readProjectFrame: async () => projectFrameFor(project.id) }
+              : {}),
           },
-        },
-      }
-    : controls;
+        }
+      : controls;
   const options: StreamOptions = {
     conversationId: request.conversationId,
     turnId: request.turnId,
@@ -1032,6 +1071,11 @@ interface HubOptions {
     canSeeFrames: boolean,
   ) => Promise<string | undefined>;
   /**
+   * The ids of a project's assets whose files are missing — footage linked in place whose
+   * original moved (ADR 0201). Read once per run; optional and fail-soft like the status line.
+   */
+  readonly offlineMediaFor?: (project: Project) => Promise<readonly string[] | undefined>;
+  /**
    * Reads the compact footage-map digest — the time-ordered chapters of what is IN the
    * footage — for a project. Must be a CACHE-ONLY read (`cachedOnly`): this runs before
    * every AI run, and a cache miss that reached for Pegasus would stall the run on a slow
@@ -1093,6 +1137,15 @@ interface HubOptions {
     project: Project,
     assetIds: readonly string[],
   ) => Promise<LedgerSnapshot | undefined>;
+  /**
+   * The project's frame (resolution and frame rate) as the authoritative host holds it now.
+   *
+   * A run works on the copy it was handed at start, and the frame is the one project setting
+   * the editor changes outside any patch — from the monitor's orientation menu, often because
+   * the run asked. Read at every turn boundary, so it must answer from memory. Absent ⇒ the
+   * run keeps the frame it started with.
+   */
+  readonly projectFrameFor?: (projectId: string) => ProjectFrame | undefined;
 }
 
 interface ActiveRun {
@@ -1107,6 +1160,30 @@ interface ActiveRun {
   readonly askGate: AskUserGate;
   readonly durableRunId?: string;
   abortOrigin?: 'user_stop' | 'application_shutdown' | 'internal_abort';
+}
+
+/** What the editor reads when the host could not record or commit the run's output. */
+export const PUBLISH_FAILURE_HEADLINE =
+  'The run stopped because FramePilot could not record its progress. Edits already on the timeline are kept.';
+
+/**
+ * The host could not record or commit an event the run produced (`beforePublish` threw).
+ *
+ * The headline is the editor's sentence; the cause rides on the next line, which the
+ * sidebar folds behind "Show details" (`runFailure.ts`). Without this the raw store
+ * message — "Run "f8574746…" exceeded the 67108864-character durable log limit." — was
+ * the loudest text in the panel.
+ */
+export class RunPublishError extends Error {
+  public override readonly name = 'RunPublishError';
+  public constructor(cause: unknown) {
+    super(
+      `${PUBLISH_FAILURE_HEADLINE}\n${cause instanceof Error ? cause.message : String(cause)}`,
+      {
+        cause,
+      },
+    );
+  }
 }
 
 export interface AiStreamSettlement {
@@ -1255,7 +1332,28 @@ export class AiStreamHub {
             ) {
               streamTerminalStatus = event.status;
             }
-            const prepared = await hooks.beforePublish?.(event);
+            let prepared: Awaited<ReturnType<NonNullable<AiStreamRunHooks['beforePublish']>>>;
+            try {
+              prepared = await hooks.beforePublish?.(event);
+            } catch (error) {
+              // Nothing the run produces from here can be recorded or committed either, so
+              // stop it where it stands. Abort BEFORE rethrowing: the throw unwinds through
+              // the orchestrator's stream, and that cleanup can wait on an agent graph that
+              // only stops on this signal — run f8574746 kept calling the model after its
+              // publish failed, with nothing left consuming its events and no run entry
+              // left for a Stop to reach.
+              if (!controller.signal.aborted) {
+                const run = this.runs.get(requestId);
+                if (run) run.abortOrigin = 'internal_abort';
+                controller.abort();
+              }
+              log.error('hub.start — publishing a run event failed; run stopped', {
+                requestId,
+                eventType: event.type,
+                error: error instanceof Error ? error.message : String(error),
+              });
+              throw new RunPublishError(error);
+            }
             const hookEvent =
               typeof prepared === 'object' && prepared?.event !== undefined
                 ? prepared.event
@@ -1305,6 +1403,8 @@ export class AiStreamHub {
           hooks.commitLedger,
           this.options.carriedForwardFor,
           this.options.media,
+          this.options.projectFrameFor,
+          this.options.offlineMediaFor,
         );
         if (timedOut) {
           settlement = {

@@ -49,7 +49,10 @@ import {
 } from './domain-tools/automatic-tracking.js';
 import { clipCandidates } from './domain-tools/clip-candidates.js';
 import { colorSolveNote } from './domain-tools/solved-color.js';
+import { magnificationNote } from './domain-tools/magnification-note.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
+import { fontCoverageNote } from './font-coverage.js';
+import { keepTogetherNote } from './domain-tools/captions.js';
 import { transitionsNote } from './domain-tools/transition-planning.js';
 import { tracksCoveredByPictureInFront } from './domain-tools/picture-layers.js';
 import {
@@ -61,14 +64,8 @@ import {
   type Project,
   type Track,
 } from '@framepilot/timeline-schema';
-import type { AgentOptions, AgentRun, AgentStep, ReviewResult } from './agent.js';
-import {
-  asksForPreview,
-  asksForRenderedFile,
-  asksToRememberPreference,
-  checkableAcceptance,
-  explicitCutawayCount,
-} from './acceptance.js';
+import type { AgentOptions, AgentRun, AgentStep, RequestReading, ReviewResult } from './agent.js';
+import { statedDuration } from './acceptance.js';
 import { referenceDirectives, shotLengthTolerance } from './references/directives.js';
 import { referenceImagesBlock } from './references/images.js';
 import { type EditResult, assembleEdit, describeValidationIssue } from './assemble.js';
@@ -90,9 +87,8 @@ import {
   type MeasuredSubject,
   type CritiqueReport,
   critique,
-  explicitDurationTarget,
   repairTrailingSoundOverrun,
-  standingAgainstAcceptance,
+  standingFindings,
   timelineDuration,
   reconcileInheritedFailures,
 } from './critic.js';
@@ -106,13 +102,16 @@ import {
   type ToolStatus,
   type TurnEmitter,
   type TurnRef,
+  turnKeyOf,
   createTurnEmitter,
   isTerminalStatus,
 } from './events.js';
 import {
   type CommandClassification,
+  type EarlierRequest,
   FALLBACK_CLASSIFICATION,
   buildClassifierMessages,
+  earlierRequestsFrom,
   parseClassification,
   projectHeaderOf,
 } from './kernel/command-classifier.js';
@@ -137,9 +136,6 @@ import {
   domainMembers,
   toolDomain,
   toolIsAdvertised,
-  requestedDomainsNeverLoaded,
-  DOMAIN_LABEL,
-  type NeverLoadedDomain,
 } from './tool-domains.js';
 import {
   AGENT_MAX_OPS_PER_RUN,
@@ -150,24 +146,31 @@ import {
   STALL_CONFIRM_TURNS,
   maxWallMsFor,
   type RepairOutcome,
+  runObjectiveText,
   type TurnCallFact,
   turnLearnedSomethingNew,
 } from './kernel/conductor.js';
 import { type AnalysisBudget, createAnalysisBudget } from './kernel/cost/analysis-caps.js';
 import { estimateUsd, runPricingFor } from './kernel/cost/cost-meter.js';
 import type { TierPrice } from './kernel/cost/cost-meter.js';
-import {
-  EDIT_LOOK_TOOL_NAMES,
-  agentStepReasoningEffort,
-  stageAllowsTool,
-  toolRole,
-} from './kernel/stage-policy.js';
+import { toolRole } from './kernel/stage-policy.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
 import { verificationNote } from './kernel/verification-note.js';
-import { classifyTool, isCatalogueSearch } from './tool-classification.js';
-import { deriveObjectiveText } from './kernel/continuation.js';
-import { catalogueSearchRefusal, shouldWithholdCatalogueSearch } from './kernel/loop-detector.js';
+import { classifyTool } from './tool-classification.js';
 import { buildStateBriefing, distil } from './kernel/briefing.js';
+import {
+  MODEL_PLAN_OVERFLOW_REFUSAL,
+  type ModelPlanItem,
+  describeToolDomains,
+  mergeModelPlan,
+  modelPlanEcho,
+  modelPlanObjectiveKey,
+  modelPlanSteps,
+  nextOpenItem,
+  planForContinuation,
+  planItemLabel,
+  unloadedDomainsForBlocked,
+} from './kernel/model-plan.js';
 import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
@@ -188,6 +191,9 @@ import { type ModelTier } from './kernel/proposers/types.js';
 import { type RunRecording, createRecordingEffectRuntime } from './kernel/replay/replay.js';
 import type { TemporalEvidenceAcquirer } from './temporal-evidence-client.js';
 import {
+  authoredBlackFrames,
+  describePartialTemporalReview,
+  PARTIAL_REVIEW_PREFIX,
   planTemporalEvidenceForEdit,
   reviewTemporalEvidence,
   type TemporalEvidenceRequest,
@@ -208,8 +214,6 @@ import {
   questionModeInstruction,
   agentActionsBlock,
   framesBlock,
-  agentActionRecoveryBlock,
-  agentVerifyFixBlock,
   agentModeInstruction,
   agentPlanBlock,
   agentSkillsBlock,
@@ -247,8 +251,15 @@ import {
   unknownToolNote,
   unusableHostPayload,
 } from './reliability/refusal-notes.js';
-import type { AgentRunControls, AskUser, AskUserOption } from './run-controls.js';
+import type {
+  AgentRunControls,
+  AskUser,
+  AskUserOption,
+  LateReviewControl,
+  ProjectFrame,
+} from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
+import { aspectLabel } from './state-block.js';
 import { indexFor } from './project-index.js';
 import { pictureFor } from './kernel/semantic-index/picture.js';
 import {
@@ -282,7 +293,6 @@ import { BUNDLED_SKILLS, skillsByName, skillsOnOffer } from './skills.js';
 import { rebaseEditorInteractionContext } from './editor-context/interaction-context.js';
 import { MAX_IDENTITY_KEY_CHARS, boundedKeySegment } from './stable-key.js';
 import type { ToolContext } from './tool-context.js';
-import { stockCutawayCapRefusal } from './domain-tools/timeline.js';
 import {
   flagMaskForReviewOps,
   maskingOpsFromMeasurement,
@@ -314,10 +324,39 @@ import {
 import { type HostToolExecutor, type HostToolOutcome } from './tool-executor.js';
 import { ToolRefusalError, type RefusalCause } from './tool-refusal.js';
 import { withToolInputContract } from './tool-input-contract.js';
-import { toolContract } from './tool-contract.js';
 import { concurrencySafe, getTool, toolDescriptors } from './tool-registry.js';
+import type { EditorVoice } from './editor-voice.js';
+import { editorVoiceFor } from './editor-voice-registry.js';
+import { skippedChange, tallied, whyNotApplied } from './editor-reason.js';
 import { recordToolRun } from './run-log.js';
 import { IMPLICIT_ONLY_TOOL_NAMES, QUESTION_ROUTE_PERMISSIONS, selectTools } from './tool-scope.js';
+
+/**
+ * The tool context for the next call in the same step, once a call has advanced the working
+ * project. The interaction snapshot is re-stamped with it: `toolContext` rebases it once per
+ * step, so without this a second edit in one step (run-10: `adjust_audio` took the timeline
+ * @43 -> @45 before `professional_audio` ran) left every selection-authored tool after it
+ * refusing `stale_context` against a selection that still meant the same clips.
+ *
+ * @param ctx - The context the previous call ran with.
+ * @param project - The project that call produced.
+ * @returns `ctx` on `project`, its interaction rebased when the selection is intact.
+ */
+function advanceToolContext(ctx: ToolContext, project: Project): ToolContext {
+  return {
+    ...ctx,
+    project,
+    ...(ctx.interaction
+      ? {
+          interaction: rebaseEditorInteractionContext(
+            ctx.interaction,
+            project,
+            ctx.projectRevision,
+          ),
+        }
+      : {}),
+  };
+}
 
 export type { EditResult } from './assemble.js';
 
@@ -465,13 +504,11 @@ const BUDGET_HEADROOM_TOKENS = 2000;
  * @param reservedPromptTokens - Fixed cost this route pays outside `assembleContext`.
  */
 /**
- * Which surface a turn advertises.
- *
- * `commit-only` is `agent` minus the catalogue searches — the scope a run enters once it
- * holds sourcing candidates it has not spent. See `Orchestrator.agentTools` for why it
- * withholds so little, and {@link shouldWithholdCatalogueSearch} for when it engages.
+ * Which surface a turn advertises: the agent's editing surface, or the read-only question
+ * surface. An agent turn is never narrowed further by the harness — no stage, recovery or
+ * commit-only scope withholds a tool the run has loaded (ADR 0199).
  */
-export type AgentToolScope = 'agent' | 'question' | 'action-recovery' | 'commit-only';
+export type AgentToolScope = 'agent' | 'question';
 
 export function resolveContextBudget(
   input: ContextInput,
@@ -573,10 +610,30 @@ const DEFAULT_MAX_OPS_PER_TURN = AGENT_MAX_OPS_PER_TURN;
 const DEFAULT_MAX_OPS_PER_RUN = AGENT_MAX_OPS_PER_RUN;
 const USER_WAIT_TIMEOUT_MS = 24 * 60 * 60 * 1_000;
 
-/** How many recent step notes the agent context keeps verbatim before digesting (B4). */
+/** How much of one title's words and style a `get_clip` digest carries. */
+const TITLE_DIGEST_CHARS = 400;
+
 /** The default when no executor declares anything unroutable: nothing is withheld. */
 const EMPTY_TOOL_NAMES: ReadonlySet<string> = new Set();
+/** How many recent step notes the agent context keeps verbatim before digesting (B4). */
 const AGENT_LOG_RECENT = 6;
+
+/**
+ * The `update_plan` echo's account of what a blocked item has not yet tried: the tool
+ * domains this run never loaded, each with its summary (`kernel/model-plan.ts`). Empty when
+ * nothing is blocked or every domain is loaded.
+ */
+function unloadedDomainsNote(
+  items: readonly ModelPlanItem[],
+  loaded: ReadonlySet<ToolDomain>,
+): string {
+  const unloaded = unloadedDomainsForBlocked(items, loaded);
+  if (unloaded.length === 0) return '';
+  return (
+    ` Before leaving an item blocked: you have not loaded ${describeToolDomains(unloaded)}. ` +
+    'Blocked is right only when none of these can do it — load_tools, then try.'
+  );
+}
 
 /** A tool's picture as its card carries it: the bytes and what they show, nothing else. */
 function toolResultImage(image: AiImage): ToolResultImage {
@@ -670,6 +727,18 @@ function isContentEvidenceFact(fact: { readonly key: string; readonly status: st
 const MAX_UNUSABLE_TURN_RETRIES = 1;
 
 /**
+ * How hard every agent step thinks — one value for the whole run.
+ *
+ * It used to drop to `low` once the run's derived stage reached `apply`/`enhance`, on the
+ * theory that a step executing a locked plan "has already done its deciding". In an edit the
+ * deciding IS the executing: desktop run `001be135` placed its voiceover on step two, so the
+ * step that matched a seven-minute narration to its footage — 137 picks of which shot goes
+ * under which line — ran at `low`, and laid the footage out in source order. Latency is
+ * paid for in the cost/time budget the editor sets, not by thinking less about the cut.
+ */
+const AGENT_STEP_REASONING_EFFORT = 'medium' as const;
+
+/**
  * How many times one run may re-read the shot ledger mid-run.
  *
  * Each re-read changes the prompt prefix, so it trades one cache miss for the facts about
@@ -681,20 +750,98 @@ const MAX_UNUSABLE_TURN_RETRIES = 1;
 const MAX_LEDGER_REFRESHES = 3;
 
 /**
- * Picture clips this run has actually put on the timeline.
+ * How long a run that has just said it is done waits for the review of its own edits.
  *
- * `add_clip` specifically, not "any applied operation": the captured run applied
- * seventeen operations — thirteen assets into the bin, three layers, one music clip — and
- * had nothing to show. Counting those as commitment would release the commit-only latch on
- * exactly the act it exists to distinguish from an edit.
+ * Reviews render frames through the engine, so the review of the LAST edit usually settles
+ * after the model's final reply; with no wait it could only be reported, never fixed (run
+ * d8d2e445). A minute covers a typical review batch without letting one stalled render hold
+ * a finished run open indefinitely. Anything still pending after it is reported at the end
+ * of the run exactly as before (ADR 0187). The run's Stop signal and wall-clock budget cut
+ * the wait short too.
  */
-function placementCount(ops: readonly AnyOperation[]): number {
-  return ops.filter((op) => op.type === 'add_clip').length;
+export const LATE_REVIEW_WAIT_MS = 60_000;
+
+/**
+ * Bin assets the timeline references, as ids. Synthetic clip ids (a caption, a title) that
+ * name no bin asset are left out: they can never have ledger rows.
+ */
+function placedBinAssetIds(project: Project): Set<string> {
+  const inBin = new Set(project.assets.map((asset) => asset.id));
+  const placed = new Set<string>();
+  for (const track of project.timeline.tracks) {
+    for (const clip of track.clips) {
+      if (clip.assetId && inBin.has(clip.assetId)) placed.add(clip.assetId);
+    }
+  }
+  return placed;
 }
 
-/** Evidence handles this run banked from a catalogue search. */
-function bankedSearchCount(working: RunWorkingState | undefined): number {
-  return (working?.evidence ?? []).filter((handle) => isCatalogueSearch(handle.source)).length;
+/**
+ * Which placed assets a mid-run ledger refresh should ask about (VU8).
+ *
+ * Two kinds of asset, both on the timeline and both with no rows in the current snapshot:
+ *
+ * - footage the run ACQUIRED — it may still be indexing, so it is asked about again at later
+ *   boundaries until it has rows (the refresh cap bounds that);
+ * - any other bin asset the host has never been asked about. The host reads the ledger once,
+ *   at run start, scoped to what the timeline references then — so a run that STARTS on an
+ *   empty timeline (run d8d2e445) had no picture facts for the footage it went on to place
+ *   from the bin: `apply_look` found every clip unmeasured and the model abandoned colour.
+ *   Those assets were imported before the run and are usually long measured, so one ask each
+ *   is enough; asking again every turn would spend the prompt cache on an asset whose
+ *   answer has not changed.
+ *
+ * @param placed - Bin assets the timeline references now (`placedBinAssetIds`).
+ * @param ledger - The run's current snapshot.
+ * @param acquired - Assets this run put in the bin.
+ * @param asked - Assets the host has already been asked about (seeded with the run start's).
+ * @returns The asset ids to refresh, in timeline order; empty when nothing needs a re-read.
+ */
+function ledgerRefreshCandidates(
+  placed: ReadonlySet<string>,
+  ledger: LedgerSnapshot | null | undefined,
+  acquired: ReadonlySet<string>,
+  asked: ReadonlySet<string>,
+): string[] {
+  const measured = new Set((ledger?.shots ?? []).map((shot) => shot.assetId));
+  return [...placed].filter(
+    (assetId) => !measured.has(assetId) && (acquired.has(assetId) || !asked.has(assetId)),
+  );
+}
+
+/**
+ * The frame the host reports, when it differs from the run's working copy.
+ *
+ * A reading that is not a usable frame (a non-integer or non-positive size, a non-positive
+ * rate) is ignored rather than trusted: the working copy's frame passed schema validation at
+ * run start, and a host bug must not swap it for one no render could use.
+ *
+ * @param current - The run's working copy.
+ * @param live - What the host reports now (`AgentRunControls.readProjectFrame`).
+ * @returns The new frame, or `undefined` when there is nothing to change.
+ */
+export function changedProjectFrame(
+  current: ProjectFrame,
+  live: ProjectFrame | undefined,
+): ProjectFrame | undefined {
+  if (live === undefined) return undefined;
+  const { width, height } = live.resolution;
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    return undefined;
+  }
+  if (!Number.isFinite(live.fps) || live.fps <= 0) return undefined;
+  const same =
+    width === current.resolution.width &&
+    height === current.resolution.height &&
+    live.fps === current.fps;
+  return same ? undefined : { resolution: { width, height }, fps: live.fps };
+}
+
+/** "16:9 (1920×1080, 23.976 fps)" — a frame as an editor says it. */
+export function describeProjectFrame(frame: ProjectFrame): string {
+  const { width, height } = frame.resolution;
+  const fps = Number(frame.fps.toFixed(3));
+  return `${aspectLabel(width, height)} (${String(width)}×${String(height)}, ${String(fps)} fps)`;
 }
 
 /**
@@ -1338,6 +1485,24 @@ function operationLine(op: AnyOperation, names?: ProjectNames): string {
 }
 
 /**
+ * A patch's reason when its turn said nothing: what its operations did.
+ *
+ * The fallback was the literal "Agent step" — which the editor then read on the patch card
+ * and the receipt, and which the project's memory of accepted edits kept (run `6cb12e30`
+ * stored it for four of its patches, where it told the next run nothing).
+ */
+function operationsReason(ops: readonly AnyOperation[], names: ProjectNames): string {
+  const lines = [...new Set(receiptLines(ops, names).map((line) => line.text))];
+  if (lines.length === 0) return 'Agent step';
+  const shown = lines.slice(0, OPERATIONS_REASON_LINES).join('; ');
+  const more = lines.length - OPERATIONS_REASON_LINES;
+  return more > 0 ? `${shown}; and ${String(more)} more` : shown;
+}
+
+/** How many distinct operation lines a silent turn's patch reason names. */
+const OPERATIONS_REASON_LINES = 3;
+
+/**
  * Summarize applied operations into one past-tense line for a tool-result note /
  * agent log, e.g. `Trimmed Intro.mp4 · 0s–3.2s; Added captions`. Uses `names` to
  * resolve clip/track/asset ids to friendly labels. Returns '' for no ops.
@@ -1404,9 +1569,9 @@ export function autoReframeNote(toolName: string, ops: readonly AnyOperation[]):
   if (crops === 0) return '';
   return (
     ` — ${String(crops)} clip${crops === 1 ? '' : 's'} auto-reframed with a CENTRED crop, a ` +
-    'guess made with no subject evidence. If the action sits off-centre, set_clip_crop with ' +
-    'a rect that follows it (get_frame or track_object shows where it is), and say which ' +
-    'you did.'
+    'guess made with no subject evidence. Look at each source as shot with get_frame ' +
+    '{ assetId, sourceSeconds } — the timeline only shows it through this crop — and aim it ' +
+    'with set_clip_crop, or reframe_pan for a moving window, and say which you did.'
   );
 }
 
@@ -1432,25 +1597,80 @@ export function captionStyleNote(project: Project, trackId: unknown): string {
  */
 const NOTE_OPERATION_LINES = 8;
 
+/** One receipt line and the operations it stands for. */
+interface ReceiptLine {
+  readonly text: string;
+  readonly ops: readonly AnyOperation[];
+}
+
+/**
+ * Operation lines, with the same line from DIFFERENT clips said once with a clip count.
+ *
+ * A clip is labelled by its source file, so clips cut from one file share a label. Harness
+ * run 11's `normalize_exposure` graded three different clips of `passenger.mp4` and its
+ * receipt read "Applied color grade passenger.mp4" three times — which says one clip was
+ * graded three times. "Applied color grade passenger.mp4 (3 clips)" says what happened.
+ * Two operations on the SAME clip keep their own lines: that really is the clip twice.
+ */
+function receiptLines(ops: readonly AnyOperation[], names?: ProjectNames): ReceiptLine[] {
+  const lines = ops.map((op) => ({ op, text: operationLine(op, names), clipId: clipIdOf(op) }));
+  const clipsByText = new Map<string, Set<string>>();
+  for (const line of lines) {
+    if (line.clipId === undefined) continue;
+    const clips = clipsByText.get(line.text) ?? new Set<string>();
+    clips.add(line.clipId);
+    clipsByText.set(line.text, clips);
+  }
+  const folded = new Map<string, AnyOperation[]>();
+  const receipt: ReceiptLine[] = [];
+  for (const line of lines) {
+    const clipCount = clipsByText.get(line.text)?.size ?? 0;
+    if (clipCount < 2) {
+      receipt.push({ text: line.text, ops: [line.op] });
+      continue;
+    }
+    const group = folded.get(line.text);
+    if (group !== undefined) {
+      group.push(line.op);
+      continue;
+    }
+    const ops: AnyOperation[] = [line.op];
+    folded.set(line.text, ops);
+    receipt.push({ text: `${line.text} (${String(clipCount)} clips)`, ops });
+  }
+  return receipt;
+}
+
+/** The clip an operation targets, when it names exactly one. */
+function clipIdOf(op: AnyOperation): string | undefined {
+  const clipId = (op as { clipId?: unknown }).clipId;
+  return typeof clipId === 'string' ? clipId : undefined;
+}
+
 export function summarizeOperations(
   ops: readonly AnyOperation[],
   names?: ProjectNames,
   call?: { readonly name: string; readonly arguments: unknown },
 ): string {
-  const lines = ops.map((op) => operationLine(op, names));
+  const lines = receiptLines(ops, names);
   let outcome: string;
   if (lines.length <= NOTE_OPERATION_LINES) {
-    outcome = lines.join('; ');
+    outcome = lines.map((line) => line.text).join('; ');
   } else {
     // The rest by ACTION, so a re-caption reads "Added captions ×694, Deleted range ×700"
     // rather than as a wall of cue times.
     const rest = new Map<string, number>();
-    for (const op of ops.slice(NOTE_OPERATION_LINES)) {
+    const unshown = lines.slice(NOTE_OPERATION_LINES).flatMap((line) => line.ops);
+    for (const op of unshown) {
       const action = describeOperation(op, names).action;
       rest.set(action, (rest.get(action) ?? 0) + 1);
     }
     const tally = [...rest.entries()].map(([action, n]) => `${action} ×${String(n)}`).join(', ');
-    outcome = `${lines.slice(0, NOTE_OPERATION_LINES).join('; ')}; …and ${String(ops.length - NOTE_OPERATION_LINES)} more (${tally})`;
+    const shown = lines
+      .slice(0, NOTE_OPERATION_LINES)
+      .map((line) => line.text)
+      .join('; ');
+    outcome = `${shown}; …and ${String(unshown.length)} more (${tally})`;
   }
   if (!call || outcome === '') return outcome;
   if (ops.some((op) => op.type === call.name)) return outcome;
@@ -1505,10 +1725,9 @@ const SIGNATURE_PREFIX_CHARS = MAX_IDENTITY_KEY_CHARS - IDENTITY_PREFIX_RESERVE_
  *   question forever.
  * - A MUTATION is an intent, not a question. Re-proposing the same edit turn after turn is
  *   repeating yourself whether or not earlier ones landed, and stamping the revision would
- *   make an applying-but-runaway agent look novel every turn. A rejected edit does not move
- *   the revision, so the exact-repeat guard still catches the re-proposed bad edit it was
- *   written for; and an edit that DOES land is credited by `progressedMeaningfully`, which
- *   is where "this turn achieved something" belongs.
+ *   make an applying-but-runaway agent look novel every turn to the browser loop's
+ *   exact-repeat guard. The streamed run has no such guard (ADR 0199); its repeat skip
+ *   compares the revision itself, so the same mutation after another edit still runs.
  */
 function turnSignature(calls: readonly ToolCall[], revision: number): string {
   const full = calls
@@ -1644,39 +1863,6 @@ function readVerdict(toolName: string, value: unknown): string | undefined {
  * Only the top level is sorted — a nested params object's order is the model's own and
  * has never varied in a captured run, and recursing would cost more than it buys.
  */
-/**
- * How many whole-track caption restyles one run may apply to one track. A design pass that
- * converges — a restyle, a look, one or two corrections — sits well inside it; run
- * `fb90e58d` spent ten on one track in one turn, each followed by the same frame and the
- * same complaint, because the renderer was placing the text wrongly whatever the style
- * said.
- */
-export const MAX_TRACK_RESTYLES_PER_RUN = 5;
-
-/**
- * The distinct `set_track_caption_style` calls this run has already applied to the track
- * `call` restyles, read from the run's applied-call ledger. A byte-identical repeat is one
- * entry; it is caught earlier as "already done".
- */
-function trackRestyleCount(call: ToolCall, appliedCalls: ReadonlySet<string> | undefined): number {
-  if (call.name !== 'set_track_caption_style' || appliedCalls === undefined) return 0;
-  const trackId = (call.arguments as { trackId?: unknown } | undefined)?.trackId;
-  if (typeof trackId !== 'string') return 0;
-  const prefix = 'set_track_caption_style:';
-  let count = 0;
-  for (const key of appliedCalls) {
-    if (!key.startsWith(prefix)) continue;
-    try {
-      if ((JSON.parse(key.slice(prefix.length)) as { trackId?: unknown }).trackId === trackId) {
-        count += 1;
-      }
-    } catch {
-      // A key is always `name:JSON`; one that is not cannot be a restyle of this track.
-    }
-  }
-  return count;
-}
-
 function appliedCallKey(call: ToolCall): string {
   const args = call.arguments;
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
@@ -1748,6 +1934,12 @@ export function callNoveltyKey(call: ToolCall): string {
   // and its `start`/`end` say where, not how closely to look. Dropped as tuning arguments, the
   // same emoji at two moments keyed as one call and the second placement "learned nothing".
   if (call.name === 'add_sticker') return `${call.name}:${identifyingArgs(call, NO_ARG_KEYS)}`;
+  // The model's plan tells the run nothing about the footage or the timeline — the model
+  // wrote it. Keyed on the name alone, so rewriting the plan never reads as LEARNING (only
+  // the run's first call is ever first-seen) and a run that does nothing but re-plan still
+  // reaches the stall guard. What a plan change DOES buy is decided by the conductor's
+  // done rule, which reads the plan itself (`kernel/model-plan.ts#modelPlanDigest`).
+  if (call.name === 'update_plan') return call.name;
   if (tool?.kind === 'analysis') {
     const assetId = (call.arguments as { assetId?: unknown }).assetId;
     // An asseted analysis keys on the asset alone — see the doc above: re-running
@@ -1931,6 +2123,13 @@ interface HostCallContext {
    */
   readonly loadedToolDomains: Set<ToolDomain>;
   /**
+   * The model's plan as the run holds it at this call: the conductor's list when the turn
+   * began, updated by each `update_plan` call the turn makes (they are serial). An update is
+   * merged into it rather than replacing it (`kernel/model-plan.ts#mergeModelPlan`, AL44), so
+   * the handler has to know what the plan said. Absent on surfaces that hold no plan.
+   */
+  readonly modelPlan?: { items: readonly ModelPlanItem[] | undefined };
+  /**
    * Resolves the model's own questions (P12). Optional on purpose: only a surface with a
    * live editor in front of it can answer, so the non-streaming paths leave it out and
    * `ask_user` degrades honestly rather than inventing what the editor "said".
@@ -2053,6 +2252,13 @@ interface AgentCallOutcome {
    */
   rejectedOpCount?: number;
   /**
+   * Why this call did not go through, in the EDITOR's words — the tool's own
+   * `ToolRefusalError.editorReason` when it gave one. Absent ⇒ the reason shown is the
+   * first statement of the model-facing failure (`editor-reason.ts#whyNotApplied`).
+   * Never read by the model: {@link note} is its copy.
+   */
+  editorReason?: string;
+  /**
    * How many of this call's applied ops are DERIVED fan-out rather than model-composed
    * choices, and so do not count against the blast-radius bounds. See
    * `ToolSpec.derivedFanOut`. Absent ⇒ zero.
@@ -2068,6 +2274,13 @@ interface AgentCallOutcome {
    * as real image content. Never enters `note` — see `HostToolOutcome.images`.
    */
   images?: readonly AiImage[];
+  /**
+   * The plan this `update_plan` call recorded (`kernel/model-plan.ts`). Carried out of the
+   * call rather than written to a ledger here: the plan belongs to the conductor, which
+   * decides from it whether a reply ends the run, so `executeToolCalls` shows it to the
+   * editor and hands the turn's last one to the reducer.
+   */
+  modelPlan?: readonly ModelPlanItem[];
 }
 
 /**
@@ -2080,8 +2293,16 @@ interface AgentCallOutcome {
  * silence, ~250 on a twenty-minute interview, so the bound meant to stop a runaway model
  * was again a ceiling on recording length. See `ToolSpec.derivedFanOut`.
  */
-const derivedOps = (name: string, ops: readonly unknown[]): { derivedOpCount?: number } =>
-  getTool(name)?.derivedFanOut === true ? { derivedOpCount: ops.length } : {};
+const derivedOps = (name: string, ops: readonly unknown[]): { derivedOpCount?: number } => {
+  const tool = getTool(name);
+  if (tool?.derivedFanOut === true) return { derivedOpCount: ops.length };
+  const companions = tool?.derivedOpTypes;
+  if (companions === undefined || companions.length === 0) return {};
+  const count = ops.filter((op) =>
+    companions.includes((op as { readonly type?: unknown } | null)?.type as string),
+  ).length;
+  return count > 0 ? { derivedOpCount: count } : {};
+};
 
 /** Bound a JSON value to a short single-line preview for model-facing notes. */
 function previewJson(value: unknown, max = 240): string {
@@ -2169,7 +2390,7 @@ export function arrangementLine(project: Project): string {
       // Same words `get_timeline_summary`'s `hiddenBehindPicture` flag stands for, so the
       // constraint the run reads here and the answer it gets from the tool are one rule.
       const noRoom = blocked.has(track.id)
-        ? ` — hidden behind picture 0–${round2(end)}s (a full-frame clip added here lands on a new front layer)`
+        ? ` — hidden behind picture 0–${round2(end)}s (a clip added here lands on a new front layer)`
         : '';
       // The mix role is part of the arrangement: it is what `professional_audio` ducks
       // by, and a run that cannot see it re-labels the same track every turn.
@@ -2389,44 +2610,115 @@ function catalogDigest(
   const head = `${String(obj.returned ?? entries.length)} of ${String(
     obj.matched ?? entries.length,
   )} matching ${noun}`;
+  // One line per entry, under its category: the id, its default length and what it looks
+  // like. Ids alone were not enough to choose with — run d8d2e445 spent a `recall_evidence`
+  // on each of its two discover results just to read the descriptions and lengths this
+  // digest had dropped. Params stay in the payload (and in `recall_evidence`): they are what
+  // a SECOND look is for, once an entry has been chosen.
   const byCategory = new Map<string, string[]>();
   for (const entry of entries) {
     const category = String(entry.category ?? 'other');
-    byCategory.set(category, [...(byCategory.get(category) ?? []), String(entry[idField])]);
+    byCategory.set(category, [
+      ...(byCategory.get(category) ?? []),
+      catalogEntryLine(entry, idField),
+    ]);
   }
   return [
     head,
-    ...[...byCategory.entries()].map(([category, ids]) => `${category}: ${ids.join(', ')}`),
+    ...[...byCategory.entries()].flatMap(([category, lines]) => [`${category}:`, ...lines]),
   ].join('\n');
 }
 
+/** Longest catalogue description a digest line carries; the catalogue's own run ≤ ~90. */
+const MAX_CATALOG_DESCRIPTION_CHARS = 90;
+
+/** `- id (default 2s) — description`, omitting whichever part the entry does not carry. */
+function catalogEntryLine(entry: Record<string, unknown>, idField: string): string {
+  const duration =
+    typeof entry.defaultDuration === 'number' && entry.defaultDuration > 0
+      ? ` (default ${round3(entry.defaultDuration)}s)`
+      : '';
+  const description =
+    typeof entry.description === 'string' && entry.description.trim() !== ''
+      ? ` — ${boundedDescription(entry.description.trim())}`
+      : '';
+  return `- ${String(entry[idField])}${duration}${description}`;
+}
+
+/** Cut at the last word boundary within the cap, so a line never ends mid-word. */
+function boundedDescription(text: string): string {
+  if (text.length <= MAX_CATALOG_DESCRIPTION_CHARS) return text;
+  const cut = text.slice(0, MAX_CATALOG_DESCRIPTION_CHARS - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, '')}…`;
+}
+
 /**
- * The text overlay styles as the model reads them: grouped by category, each id with its
- * one-line look. The look IS the point of the call — an id like "sticker" or "chrome" does
- * not say what lands on screen — so it is rendered here rather than left in the payload.
+ * The text overlay styles as the model reads them: grouped by category, each id with what it
+ * is for and its one-line look. Both are the point of the call — an id like "sticker" or
+ * "chrome" does not say what lands on screen or when to reach for it — so they are rendered
+ * here rather than left in the payload. Typefaces, when asked for, follow grouped the same
+ * way with their character; when not, one line says they can be (ADR 0202).
  * `undefined` for a payload of another shape (the house rule: never report an empty result
  * about something that was not a result).
  */
 function textOverlayStyleDigest(obj: Record<string, unknown>): string | undefined {
-  if (!Array.isArray(obj.styles)) return undefined;
+  const fonts = Array.isArray(obj.fonts) ? (obj.fonts as Record<string, unknown>[]) : undefined;
+  if (!Array.isArray(obj.styles)) return fonts ? fontDigest(obj, fonts).join('\n') : undefined;
   const styles = obj.styles as Record<string, unknown>[];
   const note = typeof obj.note === 'string' ? [obj.note] : [];
+  const fontLines = fonts
+    ? fontDigest(obj, fonts)
+    : typeof obj.fontCount === 'number'
+      ? [
+          `${String(obj.fontCount)} bundled typefaces are described too: pass fonts ("all" or a ` +
+            'category) to read what each is like and choose for this piece.',
+        ]
+      : [];
   if (styles.length === 0) {
     const asked = typeof obj.query === 'string' ? ` "${obj.query}"` : '';
-    return `no text overlay style matches${asked} (${String(obj.total ?? 0)} in catalog); browse a category or the whole list`;
+    return [
+      `no text overlay style matches${asked} (${String(obj.total ?? 0)} in catalog); browse a category or the whole list`,
+      ...fontLines,
+    ].join('\n');
   }
   const byCategory = new Map<string, string[]>();
   for (const style of styles) {
     const category = String(style.category ?? 'other');
     const entries = byCategory.get(category) ?? [];
-    entries.push(`${String(style.styleId)} (${String(style.look ?? '')})`);
+    const useFor = typeof style.useFor === 'string' ? ` — ${style.useFor}` : '';
+    entries.push(`${String(style.styleId)}${useFor} (${String(style.look ?? '')})`);
     byCategory.set(category, entries);
   }
   return [
     ...note,
     `${String(styles.length)} of ${String(obj.total ?? styles.length)} text overlay styles — pass the id as add_text_layer \`style\`:`,
     ...[...byCategory.entries()].map(([category, entries]) => `${category}: ${entries.join('; ')}`),
+    ...fontLines,
   ].join('\n');
+}
+
+/** Typefaces grouped by category: family, weights, character and what pairs with it. */
+function fontDigest(obj: Record<string, unknown>, fonts: readonly Record<string, unknown>[]) {
+  const note = typeof obj.fontNote === 'string' ? [obj.fontNote] : [];
+  const byCategory = new Map<string, string[]>();
+  for (const font of fonts) {
+    const category = String(font.category ?? 'other');
+    const entries = byCategory.get(category) ?? [];
+    const pairs = Array.isArray(font.pairsWith) ? font.pairsWith.map(String).join(', ') : '';
+    entries.push(
+      `${String(font.family)} ${String(font.weights ?? '')} — ${String(font.character ?? '')}` +
+        (pairs === '' ? '' : ` Pairs with ${pairs}.`),
+    );
+    byCategory.set(category, entries);
+  }
+  return [
+    ...note,
+    `${String(fonts.length)} bundled typefaces — pass the family as fontFamily, a weight in its range as fontWeight:`,
+    ...[...byCategory.entries()].map(
+      ([category, entries]) => `${category}: ${entries.join(' | ')}`,
+    ),
+  ];
 }
 
 function assetsDigest(assets: readonly Asset[]): string {
@@ -2667,6 +2959,18 @@ export function evidencePayload(toolName: string, value: unknown): unknown {
  * should not depend on that) cannot open a section from the middle of a body line.
  */
 const BIN_SUMMARY_HEADING = /^## (\S+) \(([^)]*)\)$/;
+
+/**
+ * The sentence a `load_tools` answer ends with when skills cover the loaded work, or `''`
+ * so a load no skill touches reads exactly as it did before skills were named.
+ *
+ * Run `001be135` loaded one of 25 skills in 31 calls. The manifest names them at the top of
+ * the prompt; this names them at the moment the run turns to the work (ADR 0199: inform).
+ */
+function skillsForWorkSentence(skills: readonly string[]): string {
+  if (skills.length === 0) return '';
+  return ` Skills for this work — load_skill the ones that fit before you start: ${skills.join(', ')}.`;
+}
 
 /**
  * The brain's media-bin summary, reconciled against the bin the project ACTUALLY has.
@@ -3027,7 +3331,7 @@ export function summarizeReadResult(
             // a run that read one plans against a constraint the other never mentioned.
           }${
             t.hiddenBehindPicture === true
-              ? ` — hidden behind picture 0–${duration} (a full-frame clip added here lands on a new front layer)`
+              ? ` — hidden behind picture 0–${duration} (a clip added here lands on a new front layer)`
               : ''
           }`,
         'tracks',
@@ -3047,6 +3351,23 @@ export function summarizeReadResult(
       if (effects.length > 0) {
         lines.push(`effects: ${effects.map((e) => String(e.type)).join(', ')}`);
       }
+      // A title's words and style ARE what a title is read for. Listing only the effect's
+      // type ("effects: text") sent run `6cb12e30` to recall_evidence after every one of
+      // eleven get_clip calls, just to learn what each title said.
+      for (const effect of effects) {
+        if (effect.type !== 'text') continue;
+        const { text, ...style } = (effect.params ?? {}) as Record<string, unknown>;
+        const styled = Object.entries(style)
+          .filter(([, v]) => v !== undefined && v !== null)
+          .map(([k, v]) => `${k} ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+          .join(', ');
+        lines.push(
+          `text overlay "${String(text ?? '')}" (${styled || 'default style'}) [effect ${String(effect.id)}]`.slice(
+            0,
+            TITLE_DIGEST_CHARS,
+          ),
+        );
+      }
       if (clip.captionStyle) {
         lines.push(`cue style override: ${captionStyleLine(clip.captionStyle as CaptionStyle)}`);
       }
@@ -3062,7 +3383,13 @@ export function summarizeReadResult(
       // The words carry the SEQUENCE timings every cue is built from. previewJson gave
       // back about four of them, so a run asked to caption 81 words received five.
       const words = (Array.isArray(obj.words) ? obj.words : []) as Record<string, unknown>[];
-      if (words.length === 0) return 'no mapped words — the edited timeline carries no speech';
+      if (words.length === 0) {
+        // "Carries no speech" is false when the words survive the cuts but every clip that
+        // plays them is muted; the tool says which asset and what to transcribe instead.
+        return typeof obj.note === 'string'
+          ? obj.note
+          : 'no mapped words — the edited timeline carries no speech';
+      }
       const dropped =
         typeof obj.droppedCount === 'number' && obj.droppedCount > 0
           ? `, ${obj.droppedCount} dropped by cuts`
@@ -3148,7 +3475,21 @@ export function summarizeReadResult(
       const catalog = [...byCategory.entries()].map(
         ([category, ids]) => `${category}: ${ids.join(', ')}`,
       );
-      const fontList = `fonts: ${fonts.map((f) => String(f.family)).join(', ')}`;
+      // Which writing systems a font can draw, for every font that is not Latin-only: a
+      // Devanagari word set in a Latin-only face renders as boxes in the export.
+      const fontList = `fonts (Latin unless marked): ${fonts
+        .map((f) => {
+          const scripts = Array.isArray(f.scripts)
+            ? (f.scripts as unknown[]).filter(
+                (script): script is string =>
+                  typeof script === 'string' && script !== 'latin' && script !== 'latin-ext',
+              )
+            : [];
+          return scripts.length > 0
+            ? `${String(f.family)} [${scripts.join(', ')}]`
+            : String(f.family);
+        })
+        .join(', ')}`;
       return [...note, head, ...catalog, ...units, fontList].join('\n');
     }
     case 'load_tools': {
@@ -3156,7 +3497,8 @@ export function summarizeReadResult(
       // may now reach; the default preview would render that as an escaped object.
       const loaded = Array.isArray(obj.loaded) ? obj.loaded.map(String) : [];
       const names = Array.isArray(obj.tools) ? obj.tools.map(String) : [];
-      return `${loaded.join(', ')} loaded — now available: ${names.join(', ')}`;
+      const skills = Array.isArray(obj.skills) ? obj.skills.map(String) : [];
+      return `${loaded.join(', ')} loaded — now available: ${names.join(', ')}${skillsForWorkSentence(skills)}`;
     }
     case 'load_skill': {
       // ADR 0057 §6: load_skill returns the FULL skill — the body IS the deliverable,
@@ -3428,6 +3770,7 @@ export function summarizeReadResult(
       );
     }
     case 'check_caption_legibility':
+    case 'measure_loudness':
     case 'measure_subject': {
       // Geometry the model places text by: the host already wrote it as lines (head, face
       // band, width per band, the title answer). A JSON slice would cut the band list and
@@ -3444,17 +3787,24 @@ export function summarizeReadResult(
         typeof obj.width === 'number' && typeof obj.height === 'number' && obj.width > 0
           ? ` ${obj.width}×${obj.height}`
           : '';
+      // A source frame is a moment of a FILE, uncropped — not of the edit.
+      const source = typeof obj.assetId === 'string' ? obj.assetId : undefined;
+      const span = source === undefined ? 'timeline' : 'file';
       const duration =
         typeof obj.durationSeconds === 'number'
-          ? ` of a ${round2(obj.durationSeconds)}s timeline`
+          ? ` of a ${round2(obj.durationSeconds)}s ${span}`
           : '';
       // A clamped frame is a different moment than the one asked about. Saying so is the
       // difference between "the end looks wrong" and reasoning about the wrong frame.
       const clamped =
         obj.clamped === true && typeof obj.requestedTimeSeconds === 'number'
-          ? ` — CLAMPED from the ${round2(obj.requestedTimeSeconds)}s you asked for, which is outside the timeline`
+          ? ` — CLAMPED from the ${round2(obj.requestedTimeSeconds)}s you asked for, which is outside the ${span}`
           : '';
-      return `frame at ${round2(obj.timeSeconds)}s${duration},${size} attached to this turn as an image${clamped}`;
+      const what =
+        source === undefined
+          ? 'frame'
+          : `${source} as shot (whole uncropped source frame, not the edit)`;
+      return `${what} at ${round2(obj.timeSeconds)}s${duration},${size} attached to this turn as an image${clamped}`;
     }
     case 'index_media': {
       // A progress record, not a record list — but previewJson still cut it, and "how far
@@ -3627,13 +3977,15 @@ export function requestFrame(request: TemporalEvidenceRequest): number | undefin
  */
 export function failingReviewSecond(
   requests: readonly TemporalEvidenceRequest[],
-  failing: readonly { readonly requestId: string }[],
+  failing: readonly { readonly requestId: string; readonly atFrame?: number }[],
   fps: number,
 ): number | undefined {
   if (!(Number.isFinite(fps) && fps > 0)) return undefined;
   const frameById = new Map(requests.map((request) => [request.requestId, requestFrame(request)]));
+  // The evidence's own offending frame first; the request's window start only when the
+  // evidence named none.
   const frames = failing
-    .map((check) => frameById.get(check.requestId))
+    .map((check) => check.atFrame ?? frameById.get(check.requestId))
     .filter((frame): frame is number => frame !== undefined);
   return frames.length === 0 ? undefined : Math.min(...frames) / fps;
 }
@@ -3749,6 +4101,15 @@ export class Orchestrator {
   private readonly tierProviders: Partial<Record<ModelTier, AiProvider>>;
   /** See {@link OrchestratorOptions.packagedStickers}. */
   private readonly packagedStickers: boolean;
+  /**
+   * The editor voice of each run in flight, by {@link turnKeyOf}.
+   *
+   * Held here rather than threaded, because the two places that need it share nothing else:
+   * {@link streamAssistant} projects the model's prose as it streams, and {@link spoken}
+   * projects every other event on its way out. A `TurnRef` cannot carry it — the reducer
+   * serialises that into every checkpoint.
+   */
+  private readonly voices = new Map<string, EditorVoice>();
 
   public constructor(
     private readonly provider: AiProvider,
@@ -3905,10 +4266,6 @@ export class Orchestrator {
   }
 
   private toolContext(input: ContextInput): ToolContext {
-    // The cutaway cap the brief states, so the placement tools can hold the run to it
-    // (`domain-tools/timeline.ts`). Read here, once, from the same reader the Critic uses.
-    const objective = deriveObjectiveText(input.userPrompt, input.history);
-    const cap = explicitCutawayCount(objective);
     return {
       project: input.project,
       // What the EDITOR wrote — not the model, not a tool. It is the one source two masking
@@ -3919,7 +4276,6 @@ export class Orchestrator {
       // (masking/candidate-id.ts), because the sidebar picker writes the id into one.
       userNumbers: geometryNumbersIn(input.userPrompt),
       userPickedCandidateIds: candidateIdsIn(editorWords(input)),
-      ...(cap === undefined ? {} : { stockCutawayCap: cap }),
       ...(this.packagedStickers ? { packagedStickers: true } : {}),
       ...(input.projectRevision === undefined ? {} : { projectRevision: input.projectRevision }),
       // The turn number is the conversation's own clock: the user's messages so far
@@ -4021,26 +4377,11 @@ export class Orchestrator {
      */
     evidence?: EvidenceStore,
   ): CritiqueOptions {
-    // What the run is actually being asked for, not what was typed last. "continue from
-    // here" carries no duration, no shot count and no coverage — deriving acceptance from
-    // it discarded the 50-clip brief it was nudging, so a continuation's self-check had
-    // nothing left to settle. `deriveObjectiveText` already owns this resolution for the
-    // run's objective; the Critic reads the same answer so criterion and check cannot be
-    // about two different requests.
-    const objectiveText = deriveObjectiveText(input.userPrompt, input.history);
     // A request that stated a RANGE ("20–35 seconds") also stated its own tolerance; using
     // the 2s default over the range's midpoint would fail a 34-second cut the brief allowed.
-    const stated = explicitDurationTarget(objectiveText);
-    const durationTargetSeconds = options.durationTargetSeconds ?? stated?.seconds;
-    const durationToleranceSeconds =
-      options.durationTargetSeconds === undefined ? stated?.toleranceSeconds : undefined;
-    // The conditions the request stated in checkable terms (see `acceptance.ts`). The same
-    // reading is recorded on the run's objective, so the criterion the ledger reports against
-    // and the check that settles it can never be two different things.
-    const { minShotCount, coverage, maxStockCutaways, elements } = checkableAcceptance(
-      objectiveText,
-      durationTargetSeconds,
-    );
+    const stated = statedDuration(options);
+    const durationTargetSeconds = stated?.seconds;
+    const durationToleranceSeconds = stated?.toleranceSeconds;
     // The measured half of "make it feel like this" (P3.4). The reference's numbers reach
     // the Critic WITHOUT passing through the model: a run cannot forget, round or re-derive
     // a target it never had to restate, and the check the run is graded by and the target
@@ -4051,21 +4392,14 @@ export class Orchestrator {
     const medianShotSource = directives.applied.find((c) => c.line.startsWith('Pacing:'));
     return {
       userPrompt: input.userPrompt,
-      // The resolved request, so `checkShotCount` can tell "no count was asked for" apart
-      // from "a count was asked for and the reader missed it" (see `acceptance.ts`).
-      request: objectiveText,
       ...(producedChanges !== undefined ? { producedChanges } : {}),
       ...(durationTargetSeconds !== undefined ? { durationTargetSeconds } : {}),
       ...(durationToleranceSeconds !== undefined ? { durationToleranceSeconds } : {}),
-      ...(minShotCount !== undefined ? { minShotCount } : {}),
-      ...(maxStockCutaways !== undefined ? { maxStockCutaways } : {}),
       ...(medianShotTargetSeconds !== undefined ? { medianShotTargetSeconds } : {}),
       ...(medianShotToleranceSeconds !== undefined ? { medianShotToleranceSeconds } : {}),
       ...(medianShotSource !== undefined
         ? { medianShotSource: `${medianShotSource.profileId}: ${medianShotSource.line}` }
         : {}),
-      ...(coverage !== undefined ? { coverage } : {}),
-      ...(elements !== undefined ? { requiredElements: elements } : {}),
       ...(options.targetPlatform !== undefined ? { targetPlatform: options.targetPlatform } : {}),
       ...(options.render !== undefined ? { render: options.render } : {}),
       ...(evidence ? measuredSilences(evidence) : {}),
@@ -4209,21 +4543,15 @@ export class Orchestrator {
    *   As of E5.5 the question route (`streamChat`) really sends this surface and
    *   executes its calls — including `ask_user` (P12), which pauses on the run's
    *   AskUser gate exactly as in agent mode. Out-of-scope calls are refused there.
-   * - `'action-recovery'`: a one-turn mutate/ask surface — plus `recall_evidence` and the
-   *   `sourcing` role (ADR 0147) — after the prior turn requested only memo-served
-   *   information. This makes duplicate suppression an executable constraint
-   *   rather than another ignored prompt warning. Both exceptions are load-bearing: the
-   *   turn's whole premise is that the run already HAS what it needs, which is false if
-   *   it cannot reach it (recall), and false again if the material it needs was never on
-   *   this machine to begin with (sourcing).
    *
-   * `stage` narrows any of the above further (ADR 0075 §3.6). Once the run is executing
-   * against a locked plan, analysis and guidance descriptors are withheld: the evidence
-   * those tools would gather is already stored, so the way to check a detail is
-   * `recall_evidence`. Inspection stays available, because writing a patch legitimately
-   * needs the CURRENT arrangement — ids and positions the last cut may have moved.
-   * Instruction alone was already tried here and lost: the contract told the model to
-   * inspect once and commit, throughout a run that spent eight turns not doing that.
+   * Nothing else narrows an agent turn. A stage-scoped surface (ADR 0075 §3.6), a one-turn
+   * "action recovery" surface and a commit-only surface each withheld tools the run had
+   * loaded, and each grew a list of exemptions every time it stranded a run — `get_frame`,
+   * `detect_beats`, `transcribe`, `measure_color`, `render_preview`, `add_stock`… Desktop
+   * run `001be135` placed its voiceover first, which put the run in `apply`, and was told
+   * `describe_footage` was "held back for this stage" on its second step — so it matched a
+   * seven-minute narration to footage it was not allowed to look at. ADR 0199 removed all
+   * three: what a turn can call is what the run has loaded.
    *
    * The registry itself is untouched either way: the MCP surface builds straight from
    * `TOOL_REGISTRY`. Public so hosts and tests can inspect the exact advertised surface
@@ -4244,7 +4572,6 @@ export class Orchestrator {
 
   public agentTools(
     scope: AgentToolScope = 'agent',
-    stage?: RunStage,
     /**
      * Tool domains this run has pinned (progressive disclosure — `tool-domains.ts`).
      * Absent means "advertise everything", which is what the budget reservation and the
@@ -4276,86 +4603,14 @@ export class Orchestrator {
       // job inside a run whose budget assumed it could not.
       if ((IMPLICIT_ONLY_TOOL_NAMES as readonly string[]).includes(tool.name)) return false;
       if (!sighted && tool.capabilities?.includes('vision')) return false;
-      // `recall_evidence` survives the recovery turn. Everything else read-shaped is
-      // withheld there on purpose — the run has gathered enough and must act — but this
-      // one returns what it ALREADY gathered, costs no engine work, and cannot change
-      // under it. Withholding it made the turn unsurvivable: the instruction says to
-      // recall rather than re-read, so the model looked for the tool, found it missing,
-      // and built forty-six clips on asset durations it inferred from clip-id suffixes
-      // because the media bin it had read twice was no longer reachable.
-      if (scope === 'action-recovery') {
-        // `effectClass`, not `kind`. The registry kind of `add_stock`/`add_music` is
-        // `analysis` — they are reached through a search — but each one downloads a file
-        // and places a clip through a reversible patch, which `tool-contract.ts` has
-        // always declared. Filtering on `kind` here refused the one call that could put
-        // picture into an empty project, and told the model it was "redundant": run
-        // `e30c1fe9` asked for exactly one clip it had already found, was refused, and
-        // built a reel with no footage in it. A recovery turn demands an ACTION; these
-        // are actions.
-        //
-        // `sourcing` rides alongside, which completes the same correction one step
-        // earlier. Admitting `add_stock` while withholding `search_stock` is a whole
-        // surface only for a run that has already searched. A run on an EMPTY project has
-        // nothing to add BY `remoteId`, and the only thing that mints a `remoteId` is the
-        // search it was just refused — so run `f1d5285e` was told to stop looking and make
-        // the edit, could reach nothing but `recall_evidence`, and was ended by the memo
-        // hit that answer counts as. The guard produced the outcome it exists to prevent
-        // (ADR 0147, amending ADR 0143).
-        //
-        // Reconnaissance over material the project ALREADY holds — the transcript, the
-        // footage map, silence, scenes — stays withheld, which is what the turn is for.
-        // And `state.actionRecoveryPending` is set for the whole recovery turn, so one
-        // that spends this allowance without acting falls straight through to the
-        // convergence guard rather than earning another.
-        //
-        // A look at the run's OWN edit is not reconnaissance either
-        // (`EDIT_LOOK_TOOL_NAMES`): run `cc907070` was asked for a preview, called
-        // `render_preview` on a recovery turn, and was told the turn was for acting.
-        //
-        // Progressive disclosure still holds here. This branch returned before the
-        // `loadedDomains` filter below, so a recovery turn advertised EVERY mutation in the
-        // registry — 62 tools against the 39 the run had been working with — which both
-        // re-billed the whole prompt prefix (the tool block sits above it in the cache) and
-        // handed a run that had loaded nothing the caption, colour, motion and tracking
-        // mutations it had never asked for. A domain the run has not loaded is as absent on
-        // a recovery turn as on any other, and `load_tools` rides along so a run that needs
-        // one can still ask for it — it costs no engine work and gathers nothing.
-        if (loadedDomains !== undefined && !toolIsAdvertised(tool.name, loadedDomains)) {
-          return false;
-        }
-        const effect = toolContract(tool).effectClass;
-        return (
-          effect === 'mutation' ||
-          tool.kind === 'ask' ||
-          tool.name === 'load_tools' ||
-          tool.name === 'recall_evidence' ||
-          EDIT_LOOK_TOOL_NAMES.has(tool.name) ||
-          toolRole(tool.name, tool.mutates) === 'sourcing'
-        );
-      }
-      // A run holding unspent candidates may not fetch more (05/02). Withholding is
-      // narrow on purpose, and every exclusion below is a deadlock this would otherwise
-      // cause:
-      //
-      // - `recall_evidence` is NEVER withheld. The agent log keeps payloads for two turns
-      //   (`AGENT_LOG_PAYLOAD_FRESH`) and a stock `remoteId` exists nowhere else, so
-      //   refusing a recall does not force commitment — it removes the only route to the
-      //   argument `add_stock` takes, which is the ADR 0143 failure ADR 0147 reversed.
-      // - Inspection stays open. A run whose downloads all failed, or whose placement is
-      //   refused for want of a free span, has to be able to read the timeline and say so.
-      // - Only the CATALOGUE SEARCHES go. They are what mints more candidates, and more
-      //   candidates is precisely what the run does not need.
-      //
-      // The scope is entered only when a search has already banked results (so an empty
-      // project can always search) and released by the first successful placement.
-      if (scope === 'commit-only' && isCatalogueSearch(tool.name)) return false;
       if (questionScope !== undefined && !questionScope.has(tool.name)) return false;
+      // A plan is what an agent RUN is held to: its conductor continues while an item is
+      // open. A question turn has no conductor, so the call would draw a checklist nothing
+      // honours — and bill its schema on every question.
+      if (questionScope !== undefined && tool.name === 'update_plan') return false;
       // Progressive disclosure. The core set plus whatever this run has asked for; see
-      // `tool-domains.ts` for the measurement that made this necessary. Applied last so
-      // every narrowing above still holds — a domain being loaded never re-admits a tool
-      // the stage, the recovery turn, or the commit-only scope has withheld.
-      if (loadedDomains !== undefined && !toolIsAdvertised(tool.name, loadedDomains)) return false;
-      return stage === undefined || stageAllowsTool(stage, tool.name, tool.mutates);
+      // `tool-domains.ts` for the measurement that made this necessary.
+      return loadedDomains === undefined || toolIsAdvertised(tool.name, loadedDomains);
     });
     // `load_tools` names every domain; it must not name one this host cannot offer.
     return withDomainIndexFor(unroutable, offered);
@@ -4530,7 +4785,6 @@ export class Orchestrator {
     loadedSkills: ReadonlyMap<string, string>,
     plan?: readonly string[],
     steeringMessage?: string,
-    actionRecovery = false,
     /**
      * The run's task memory (ADR 0075). When present, its briefing becomes the model's
      * memory of the run and the action log drops to a short prose tail; when absent
@@ -4555,6 +4809,12 @@ export class Orchestrator {
      * an empty block rather than a wrong one.
      */
     agentOptions: AgentOptions = {},
+    /**
+     * The plan the model wrote with `update_plan`, which the conductor holds the run to.
+     * Shown in the briefing so the model sees the list it must keep current — it replaces
+     * the whole list on every call. Absent before the model writes one.
+     */
+    modelPlan?: readonly ModelPlanItem[],
   ): {
     readonly messages: AiMessage[];
     /**
@@ -4645,31 +4905,25 @@ export class Orchestrator {
       compactAgentLog(log, AGENT_LOG_RECENT, findingsBudgetTokens(remainingCapacity)),
     );
     const steeringBlock = agentSteeringBlock(steeringMessage);
-    const recoveryBlock = agentActionRecoveryBlock(actionRecovery);
-    // P4.3: a run in the `repair` stage is on a bounded verification fix turn.
-    const fixBlock = agentVerifyFixBlock(taskMemory?.stage === 'repair');
     // The structured briefing (ADR 0075 §3.3) is the run's MEMORY; the action log that
     // follows it is only continuity of prose. That ordering matters: the log is a rolling
     // window whose payloads age out, so anything the run must not forget has to live in
     // the briefing, which is bounded by construction rather than by truncation.
-    // WHERE YOU STAND (GAP-014): the whole-cut conditions measured against the working
-    // copy as it is now. Pure and render-free — the same checks the final self-check runs,
-    // consulted while the run can still act on them. A health finding the starting project
-    // already had is left out (`input.project` is the "before"): it is not the run's to fix,
-    // and stated in flight it read as an order — see `standingAgainstAcceptance`.
+    // WHERE YOU STAND: everything the self-check would say about the working copy as it is
+    // now, for the findings this run is answerable for (`critic.ts#standingFindings`). Pure
+    // and render-free — the same checks the end of the run reports — and in front of the
+    // model after every edit, so it weighs them while it can still act instead of hearing
+    // them as orders after it has said it is done (ADR 0199).
     const briefing = taskMemory
       ? buildStateBriefing(
           taskMemory,
-          standingAgainstAcceptance(
-            working,
-            this.critiqueOptions(input, agentOptions, true),
-            input.project,
-          ),
+          standingFindings(working, this.critiqueOptions(input, agentOptions, true), input.project),
+          modelPlan,
         )
       : '';
     const turnMessage: AiMessage = {
       role: 'user',
-      content: `${volatileContext}${briefing}${steeringBlock}${recoveryBlock}${fixBlock}\n\n${history}${framesBlock(frames)}`,
+      content: `${volatileContext}${briefing}${steeringBlock}\n\n${history}${framesBlock(frames)}`,
       // Deliberately on the LAST message: it is the only one that varies per turn, so an
       // image attached here can never invalidate the cached prefix above it.
       ...(frames && frames.length > 0 ? { images: frames } : {}),
@@ -4720,13 +4974,13 @@ export class Orchestrator {
                   included: true,
                 },
               ]),
-          ...(`${steeringBlock}${recoveryBlock}${fixBlock}` === ''
+          ...(steeringBlock === ''
             ? []
             : [
                 {
                   tier: 'system' as const,
                   label: 'turn steering',
-                  tokenEstimate: estimateTokens(`${steeringBlock}${recoveryBlock}${fixBlock}`),
+                  tokenEstimate: estimateTokens(steeringBlock),
                   included: true,
                 },
               ]),
@@ -4912,9 +5166,17 @@ export class Orchestrator {
       // next run asks again — or worse, proceeds on its own guess: in the captured session
       // the editor chose the vertical framing in answer to this very question, and the
       // following run rebuilt the montage with no crop at all.
+      //
+      // The question is the ASSISTANT's words, and describes the tools as they were then —
+      // desktop run 88c8b27d read a stored "text overlays can't take a font family" (true on
+      // 2026-09-28, false a day later) as the editor's decision, and set a brief that named
+      // Playfair and Inter in the default face. Only the answer is the editor's, and it
+      // settles that question, not the next request.
       host.rememberDecision?.({
-        title: `The editor answered: ${parsed.question}`,
-        body: `They said: ${answerText}. Follow this on later turns unless they change it.`,
+        title: `The assistant asked: ${parsed.question}`,
+        body:
+          `The editor answered: ${answerText}. That settles this question until they say ` +
+          'otherwise; a later request that asks for something else is them changing it.',
       });
       return {
         ops: [],
@@ -5084,7 +5346,10 @@ export class Orchestrator {
         /* v8 ignore stop */
         // The transcript itself was just rewritten, so transcript-derived evidence is
         // genuinely stale — the one case where source-material knowledge does not survive.
-        host.evidence?.invalidate(ops.map((op) => op.type));
+        host.evidence?.invalidate(
+          ops.map((op) => op.type),
+          call.name,
+        );
         return {
           ops,
           note: outcome.summary,
@@ -5286,7 +5551,8 @@ export class Orchestrator {
           ops,
           note:
             `${outcome.summary} Placed as clip "${placed.clipId}" on ${placed.trackId} from ` +
-            `${placed.start.toFixed(1)}s to ${placed.end.toFixed(1)}s. Stickers need no credit.`,
+            `${placed.start.toFixed(1)}s to ${placed.end.toFixed(1)}s. Stickers need no credit.` +
+            (placed.safeAreaNote === undefined ? '' : ` ${placed.safeAreaNote}`),
           summary: outcome.summary,
           status: 'completed',
           project: applyProjectPatch(ctx.project, probe.patch),
@@ -5320,22 +5586,6 @@ export class Orchestrator {
             `not downloaded again. Place it with add_clip (assetId "${stockAsset.id}"), ` +
             `or search for a different one.`;
           return { ops: [], note, summary: note, status: 'warning', data: note };
-        }
-        // The brief's cutaway cap, before a download becomes a placement (the download
-        // itself is fine: it lands in the bin, where the editor can still choose it).
-        const capNote =
-          parsed.data.atSeconds === undefined ? null : stockCutawayCapRefusal(ctx, stockAsset.id);
-        if (capNote !== null) {
-          const note = `Refused "add_stock": ${capNote}`;
-          return {
-            ops: [],
-            note,
-            summary: note,
-            status: 'failed',
-            data: capNote,
-            deterministicFailure: true,
-            rejectedOpCount: 1,
-          };
         }
         const placement = stockOpsFromPayload(ctx.project, parsed.data);
         if (!placement.ok) {
@@ -5702,7 +5952,7 @@ export class Orchestrator {
             ops: [],
             note: `${desc} → ${
               alreadyLoaded
-                ? 'already loaded earlier this run — its playbook is already in the Skills section of your context; follow it now rather than loading it again.'
+                ? 'already loaded earlier this run — it is already in the Skills section of your context; use it rather than loading it again.'
                 : 'loaded — its full playbook is now in the Skills section of your context.'
             }`,
             summary: desc,
@@ -5728,13 +5978,23 @@ export class Orchestrator {
             (domain) => !host.loadedToolDomains.has(domain as ToolDomain),
           );
           for (const domain of loaded) host.loadedToolDomains.add(domain as ToolDomain);
-          const names = loaded.flatMap((domain) =>
-            domainMembers(domain as Exclude<ToolDomain, 'core'>),
+          // Only what this host will actually run: `footage` lists `index_media`, which no
+          // run is ever offered, and telling the model a tool is "available from your next
+          // turn" and then never advertising it costs it a guess.
+          const unroutable = this.unroutableToolNames();
+          const names = loaded
+            .flatMap((domain) => domainMembers(domain as Exclude<ToolDomain, 'core'>))
+            .filter((name) => !unroutable.has(name));
+          // Playbooks already pinned are left out: naming one again invites a reload the
+          // load_skill guard then has to refuse.
+          const skills = ((value as { skills?: readonly string[] }).skills ?? []).filter(
+            (name) => !host.loadedSkills.has(name),
           );
           const note =
-            fresh.length > 0
+            (fresh.length > 0
               ? `${desc} → loaded ${fresh.join(', ')} — these tools are available from your next turn: ${names.join(', ')}.`
-              : `${desc} → already loaded earlier this run; these tools are already available to you: ${names.join(', ')}. Use them now rather than loading again.`;
+              : `${desc} → already loaded earlier this run; these tools are already available to you: ${names.join(', ')}. Use them now rather than loading again.`) +
+            skillsForWorkSentence(skills);
           return {
             ops: [],
             note,
@@ -5742,6 +6002,41 @@ export class Orchestrator {
             finding: `tools loaded: ${loaded.join(', ')}`,
             status: 'completed',
             data: value,
+          };
+        }
+        // The model's plan (`kernel/model-plan.ts`). Answered here, never through the read
+        // memo, for the same reason as `load_tools` above: the call's whole purpose is to
+        // change run state, and "unchanged since you last read it" is not an answer to it.
+        // The validated list rides out on the outcome; the conductor owns it from there.
+        //
+        // The call's list is MERGED into the plan, not swapped for it (AL44): an earlier item
+        // it leaves out is kept with its last status, and the echo says which. Harness run 18
+        // sent two items over a 24-item plan and the four blocked ones vanished unreported.
+        if (call.name === 'update_plan') {
+          const sent = (value as { items: readonly ModelPlanItem[] }).items;
+          const merged = mergeModelPlan(host.modelPlan?.items, sent);
+          if (merged === undefined) {
+            return {
+              ops: [],
+              note: `${desc} → ${MODEL_PLAN_OVERFLOW_REFUSAL}`,
+              summary: MODEL_PLAN_OVERFLOW_REFUSAL,
+              status: 'failed',
+              data: MODEL_PLAN_OVERFLOW_REFUSAL,
+              deterministicFailure: true,
+            };
+          }
+          const items = merged.items;
+          if (host.modelPlan) host.modelPlan.items = items;
+          const echo =
+            modelPlanEcho(items, merged.carried) +
+            unloadedDomainsNote(items, host.loadedToolDomains);
+          return {
+            ops: [],
+            note: `${desc} → ${echo}`,
+            summary: desc,
+            status: 'completed',
+            data: echo,
+            modelPlan: items,
           };
         }
         // Read memoization (see HostCallContext.evidence): a read is a pure function of
@@ -5812,8 +6107,13 @@ export class Orchestrator {
     // `applyProjectPatch` below are not, and a throw from any of them was being
     // relabelled as the model's bad arguments AND banked as permanent.
     let ops: AnyOperation[];
+    // ONE context for the tool and for the note that explains it. The solved colour tools
+    // find their readings in the run's evidence store; the note (`colorSolveNote`) re-derives
+    // the tool's plan, and it was handed `ctx` WITHOUT the store — so it could only ever see
+    // ledger rows and called every rendered reading "nothing has measured" (AL29).
+    const toolCtx: ToolContext = host.evidence ? { ...ctx, evidence: host.evidence } : ctx;
     try {
-      ops = this.operationsFor(call, host.evidence ? { ...ctx, evidence: host.evidence } : ctx);
+      ops = this.operationsFor(call, toolCtx);
     } catch (error) {
       // `operationsForCall` only ever throws `ToolInvocationError` (unknown/unavailable/
       // invalid args/refusal) — all four are the model's to act on and all four are worth
@@ -5846,6 +6146,9 @@ export class Orchestrator {
         // The rule's name, so run memory identifies the refusal by what it IS rather than
         // by a sentence that changes with every placement (see `deterministicFailureKey`).
         ...(refusal?.refusalCause ? { refusalCause: refusal.refusalCause } : {}),
+        // The editor's half of the refusal: the tool's own reason, or the sentence's first
+        // statement. The note above is the model's half and never reaches the Skipped card.
+        ...(refusal ? { editorReason: whyNotApplied(refusal.editorSummary) } : {}),
         // A refusal loses its call's work, and until now it left NO trace in the run's
         // working state: only a landed patch's `describedActions` reach `recordOperation`,
         // so the remedy lived in a tool result and aged out of the window with it. Run
@@ -5871,8 +6174,8 @@ export class Orchestrator {
         // "nothing to change", reissued the identical call, and ended with no text at all.
         const note =
           `${desc} — nothing to change` +
-          colorSolveNote(call.name, ctx, call.arguments) +
-          transitionsNote(call.name, ctx, call.arguments);
+          colorSolveNote(call.name, toolCtx, call.arguments) +
+          transitionsNote(call.name, toolCtx, call.arguments);
         return { ops, note, summary: note, status: 'warning' };
       }
       // Validate against the working copy NOW, not at turn end: an invalid call
@@ -5964,39 +6267,17 @@ export class Orchestrator {
         });
         return { ops: [], note, summary, status: 'warning', satisfied: true };
       }
-      const restylesSoFar = trackRestyleCount(call, host.appliedCalls);
-      if (restylesSoFar >= MAX_TRACK_RESTYLES_PER_RUN) {
-        const restyledTrack = String((call.arguments as { trackId?: unknown }).trackId);
-        const trackLabel = names.track(restyledTrack);
-        const note =
-          `${desc} — refused: ${trackLabel} has already been restyled ` +
-          `${String(restylesSoFar)} times in this run. When a look after each restyle shows ` +
-          'the same problem, the style is not what causes it. Stop restyling: tell the editor ' +
-          'what the frame shows, what you changed, and what you think is wrong, and let them decide.';
-        orchestratorLog.warn('refused a caption restyle past the per-run budget', {
-          tool: call.name,
-          restyles: restylesSoFar,
-        });
-        return {
-          ops: [],
-          note,
-          summary: `${desc} — not applied: ${trackLabel} was restyled ${String(restylesSoFar)} times this run`,
-          status: 'failed',
-          data: note,
-          deterministicFailure: true,
-          // Keyed per TRACK: the budget is one track's, so the repeated-failure guard must not
-          // fold it into "set_track_caption_style already failed" and block every other
-          // caption track for the rest of the run. No refusal cause is needed to make it
-          // outlive an applied edit — the count is re-read from the applied-call ledger.
-          failureKeyText: `caption_restyle_budget:${restyledTrack}`,
-        };
-      }
       host.appliedCalls?.add(callKey);
       const outcomeLine =
         summarizeOperations(normalized, names, call) +
         (call.name === 'caption_the_edit'
           ? captionStyleNote(applied, (call.arguments as { trackId?: unknown }).trackId)
           : '') +
+        // What `keepTogether` could not protect, and the fonts that cannot draw the words they
+        // were given — both facts the operations do not show (desktop run `001be135`: a phrase
+        // that matched nothing, and a Latin-only accent font over Devanagari, five restyles).
+        keepTogetherNote(call.name, applied, call.arguments) +
+        fontCoverageNote(call.name, applied, call.arguments) +
         // How many cues the accent actually reached — read from the applied project, so a
         // second identical pass reads as the no-op it is (`caption-style-facts.ts`).
         (call.name === 'auto_emphasize_captions'
@@ -6013,8 +6294,11 @@ export class Orchestrator {
         // cannot carry them — and a silence reads as "done exactly", which sends the run
         // back to re-grade or to fill in the transitions it withheld on purpose. Computed
         // against `ctx.project`, the pre-patch working copy the tool itself decided from.
-        colorSolveNote(call.name, ctx, call.arguments) +
-        transitionsNote(call.name, ctx, call.arguments) +
+        colorSolveNote(call.name, toolCtx, call.arguments) +
+        transitionsNote(call.name, toolCtx, call.arguments) +
+        // How far a zoom magnifies the source, from the export's geometry on the applied
+        // state, so a soft upscale is a choice rather than a surprise (magnification-note.ts).
+        magnificationNote(call.name, ctx.project, applied, call.arguments) +
         // The check the model used to spend a step asking for, run on the state the edit
         // produced (`kernel/verification-note.ts`). On the card too: "verified" is the answer.
         verificationNote(call.name, applied);
@@ -6038,7 +6322,12 @@ export class Orchestrator {
       // (§3.7). This used to be a blanket `clear()`, which threw away the transcript and
       // the footage map every time a cut landed, forcing the run to buy its own
       // reconnaissance again. A ripple delete cannot change the words that were spoken.
-      host.evidence?.invalidate(normalized.map((op) => op.type));
+      // The tool's name rides along so a reading this retires can say WHAT retired it
+      // ("measured before normalize_exposure changed the picture"), not just that it is gone.
+      host.evidence?.invalidate(
+        normalized.map((op) => op.type),
+        call.name,
+      );
       return {
         ops: normalized,
         note,
@@ -6221,23 +6510,18 @@ export class Orchestrator {
         args.loadedSkills,
         undefined,
         undefined,
-        false,
         args.taskMemory,
       ).messages,
       { role: 'user' as const, content: instruction },
     ];
     const repairRequest: AiCompletionRequest = {
       messages,
-      // The repair pass is the LAST TURN OF THE SAME RUN, so it advertises the same set
-      // that run's execution turns did — the `repair` stage's, which withholds fresh
-      // analysis of the footage exactly as `apply` does. Advertising the full registry
-      // here would both hand the repair a surface no earlier turn had (a run that edited
-      // on its first turn is at `apply` from then on) and break the prompt-prefix
-      // stability the tool block's cache key depends on (E3.3).
-      tools: this.agentTools('agent', 'repair', args.loadedToolDomains),
-      // A repair step thinks like any repair step (`kernel/stage-policy.ts`); with no
-      // effort named, the Agent SDK ran it at its own `high`.
-      reasoningEffort: agentStepReasoningEffort({ stage: 'repair' }),
+      // The repair pass is the LAST TURN OF THE SAME RUN, so it advertises the same set that
+      // run's turns did — what it loaded — which also keeps the prompt-prefix stability the
+      // tool block's cache key depends on (E3.3).
+      tools: this.agentTools('agent', args.loadedToolDomains),
+      // With no effort named, the Agent SDK runs a step at its own `high`.
+      reasoningEffort: AGENT_STEP_REASONING_EFFORT,
     };
     const repairProvider = this.providerForTier('large');
     const repairCapabilities = capabilitiesFor(repairProvider.name, repairProvider.modelId);
@@ -6323,7 +6607,7 @@ export class Orchestrator {
       if (callSatisfied === true) satisfied = true;
       if (callAsked === true) askedQuestion = true;
       if (project) {
-        ctx = { ...ctx, project };
+        ctx = advanceToolContext(ctx, project);
         names = projectNames(project);
       }
     }
@@ -6477,14 +6761,13 @@ export class Orchestrator {
             loadedSkills,
             plan,
             undefined,
-            false,
             undefined,
             pendingFrames,
             options,
           ).messages,
           // Re-read every turn: `load_tools` pins a domain mid-run and the next request
           // must advertise it (progressive disclosure — `tool-domains.ts`).
-          tools: this.agentTools('agent', undefined, loadedToolDomains),
+          tools: this.agentTools('agent', loadedToolDomains),
         },
         undefined,
         effectRuntime,
@@ -6552,7 +6835,7 @@ export class Orchestrator {
           role: toolRole(call.name, getTool(call.name)?.mutates === true),
         });
         if (project) {
-          ctx = { ...ctx, project };
+          ctx = advanceToolContext(ctx, project);
           names = projectNames(project);
         }
       }
@@ -6735,6 +7018,8 @@ export class Orchestrator {
      * line is built from this field instead.
      */
     rejection?: string;
+    /** {@link rejection} for the editor: no validator, tool or id in it. */
+    rejectionLabel?: string;
     /**
      * The refusal's STABLE identity — the same refusal twice produces the same key,
      * however much of the message varies with the offending values.
@@ -6810,7 +7095,12 @@ export class Orchestrator {
 
     const turnOps = args.turnOps;
 
-    const edit = assembleEdit(working, turnOps, rationale || 'Agent step', 'agent');
+    const edit = assembleEdit(
+      working,
+      turnOps,
+      rationale || operationsReason(turnOps, projectNames(working)),
+      'agent',
+    );
     /* v8 ignore start -- defense in depth: every op in `turnOps` already passed its own
      * per-call probe (`runAgentCall`'s `assembleEdit(ctx.project, ops, …)`) against the
      * exact speculative state this whole-turn recombination replays against, so
@@ -6833,6 +7123,11 @@ export class Orchestrator {
         },
         applied: false,
         rejection: `rejected by the validator: ${problems}`,
+        // The editor's copy: the first problem, without the validator's name on it.
+        rejectionLabel: skippedChange(
+          'These changes did not fit the timeline together',
+          whyNotApplied(problems),
+        ),
         rejectionKey: `validator:${problemKey}`,
         // The number of errors left to fix: a turn that took eight overlaps down to one is
         // converging, and must not be filed as the same nothing as one that took eight to
@@ -6997,6 +7292,17 @@ export class Orchestrator {
     // reducer signatures the turn by are all the same string — there is no second, dirtier
     // copy of the message anywhere downstream.
     const narration = createNarrationFilter();
+    // The second boundary on the same stream (`editor-voice.ts`): what the narration filter
+    // lets through is then said in the editor's words, so an id or a tool name the model
+    // wrote never renders. Same reason it sits on the deltas, and same guarantee — `text`
+    // is what was shown.
+    const spokenProse = this.voices.get(emit.turnKey)?.stream();
+    /** `surfaced` and anything the voice was holding, as the editor may read it. */
+    const inEditorWords = (surfaced: string, end: boolean): string => {
+      if (spokenProse === undefined) return surfaced;
+      const shown = surfaced === '' ? '' : spokenProse.push(surfaced);
+      return end ? shown + spokenProse.flush() : shown;
+    };
     const calls: ToolCall[] = [];
     // Real usage this call reported (C1), if any — a caller (e.g. the agent loop's
     // `runTurn`) folds this into the run's cost accumulator. Never fabricated: stays
@@ -7136,7 +7442,7 @@ export class Orchestrator {
           // half-written sentence about the edit, not chatter (chatter was already dropped
           // the moment its terminator arrived), and swallowing it would make a cancelled
           // reply read as if the model said nothing at all.
-          const tail = narration.flush();
+          const tail = inEditorWords(narration.flush(), true);
           if (tail !== '') {
             text += tail;
             if (sink.kind === 'assistant') yield emit.delta(sink.id, tail);
@@ -7146,7 +7452,7 @@ export class Orchestrator {
           return { text, calls, aborted: true, ...(usage ? { usage } : {}) };
         }
         if (chunk.type === 'text-delta') {
-          const surfaced = narration.push(chunk.text);
+          const surfaced = inEditorWords(narration.push(chunk.text), false);
           if (surfaced !== '') {
             text += surfaced;
             if (sink.kind === 'assistant') {
@@ -7177,7 +7483,7 @@ export class Orchestrator {
       settled = true;
       // Release the tail the filter never got a terminator for (a message that ends without
       // punctuation). `flush` still refuses it when it is unmistakable run chatter.
-      const tail = narration.flush();
+      const tail = inEditorWords(narration.flush(), true);
       if (tail !== '') {
         text += tail;
         if (sink.kind === 'assistant') yield emit.delta(sink.id, tail);
@@ -7256,9 +7562,7 @@ export class Orchestrator {
      *
      * A model that names one of these has guessed a real tool correctly and is being
      * refused over token economy, not policy. Refusing it would cost a turn and teach it
-     * nothing, so the domain is pinned and the call runs. Every other narrowing — the
-     * stage policy, the recovery turn, the commit-only latch — is a behavioural rail and
-     * is NOT in this set, so it still refuses exactly as before.
+     * nothing, so the domain is pinned and the call runs.
      */
     domainGatedToolNames?: ReadonlySet<string>,
     /** Mutating calls this run already applied (see `HostCallContext.appliedCalls`). */
@@ -7266,27 +7570,24 @@ export class Orchestrator {
     /** Durable note sink for what the editor tells the run (see `rememberDecision`). */
     rememberDecision?: (note: { readonly title: string; readonly body: string }) => void,
     /**
-     * Banked catalogue searches, when this turn is running commit-only (02). Present ⇒ a
-     * withheld search is refused with the specific reason and the specific way out.
-     */
-    bankedSearches?: number,
-    /**
      * `name:error` keys the run has already been refused with (`ConductorState.seenFailureKeys`).
      * A call that settles to one of them is replaced by {@link repeatedFailureOutcome}
      * instead of handing the model the same sentence a second time.
      */
     seenFailureKeys?: ReadonlySet<string>,
-    /**
-     * True when {@link allowedToolNames} is the STAGE rule rather than a recovery-turn
-     * latch. The two withhold the same names and used to earn the same sentence — "it
-     * becomes available again on the next turn" — which is true of a latch and false of a
-     * stage: an analysis tool withheld in `apply` stays withheld until `verify`. Told to
-     * wait a turn, the model waits a turn and calls again (run `137d8fd0`, `measure_color`,
-     * twice). The refusal now says which it is.
-     */
-    stageWithheld?: boolean,
     /** The run's vision reviewer, for an AI mask's spot check. Absent ⇒ the check is `not_run`. */
     maskSpotCheck?: MaskSpotCheckControls,
+    /**
+     * The key the run's plan is filed under (`ConductorState.modelPlanObjectiveKey`), stamped
+     * on the plan event an `update_plan` call produces so a later run continuing the same
+     * request can pick the list up (AL5). Absent ⇒ the event carries the steps only.
+     */
+    modelPlanObjectiveKey?: string,
+    /**
+     * The model's plan as the conductor holds it when the turn begins, so an `update_plan`
+     * call is merged into it (see `HostCallContext.modelPlan`). Absent ⇒ no plan yet.
+     */
+    priorModelPlan?: readonly ModelPlanItem[],
   ): AsyncGenerator<
     AiEvent,
     {
@@ -7302,6 +7603,8 @@ export class Orchestrator {
       rejectedOpCount: number;
       derivedOpCount: number;
       rejectionNotes: string[];
+      /** The same rejections for the editor, one per note. */
+      rejectionLabels: string[];
       /** Per-call progress facts the reducer folds (see `TurnCallFact`). */
       callFacts: TurnCallFact[];
       /**
@@ -7327,9 +7630,15 @@ export class Orchestrator {
        * past tense, for clips that never reached the timeline, six times over.
        */
       proposalCards: { id: string; name: string }[];
+      /**
+       * The last plan an `update_plan` call recorded this turn (the list is replaced
+       * whole, so the last one wins). Absent when the turn did not touch the plan.
+       */
+      modelPlan?: readonly ModelPlanItem[];
     }
   > {
     const turnOps: AnyOperation[] = [];
+    let modelPlan: readonly ModelPlanItem[] | undefined;
     const notes: string[] = [];
     const turnStatuses: ToolStatus[] = [];
     /** Did any call report the timeline already matched it? See `AgentCallOutcome.satisfied`. */
@@ -7346,6 +7655,8 @@ export class Orchestrator {
     let rejectedOpCount = 0;
     let derivedOpCount = 0;
     const rejectionNotes: string[] = [];
+    /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
+    const rejectionLabels: string[] = [];
     const proposalCards: { id: string; name: string }[] = [];
     // The turn's speculative working copy: each validated mutating call advances it,
     // so the NEXT call is validated against the timeline as it will actually exist
@@ -7360,6 +7671,7 @@ export class Orchestrator {
       ...(appliedCalls ? { appliedCalls } : {}),
       loadedSkills,
       loadedToolDomains,
+      modelPlan: { items: priorModelPlan },
       ...(askUser ? { askUser } : {}),
       ...(rememberDecision ? { rememberDecision } : {}),
       ...(maskSpotCheck ? { maskSpotCheck } : {}),
@@ -7509,13 +7821,7 @@ export class Orchestrator {
         if (!inScope) withheldCallCount += 1;
         const outcome: AgentCallOutcome = inScope
           ? await this.runAgentCall(call, turnCtx, turnNames, hostContext)
-          : withheldCallOutcome(
-              call,
-              evidence,
-              bankedSearches,
-              stageWithheld === true,
-              turnCtx.project,
-            );
+          : withheldCallOutcome(call, turnCtx.project);
         settled = [{ call, outcome, runtimeMs: now() - started, announced: true }];
       }
 
@@ -7581,6 +7887,18 @@ export class Orchestrator {
             ? { images: outcome.images.map(toolResultImage) }
             : {}),
         });
+        // The model's plan becomes the editor's checklist the moment it is written, through
+        // the same `plan` event a drafted plan uses — one checklist per run, updated in
+        // place, so no host needs to know which of the two wrote it.
+        if (outcome.modelPlan !== undefined) {
+          modelPlan = outcome.modelPlan;
+          yield emit.plan(
+            modelPlanSteps(outcome.modelPlan),
+            modelPlanObjectiveKey === undefined
+              ? undefined
+              : { objectiveKey: modelPlanObjectiveKey, items: outcome.modelPlan },
+          );
+        }
         // NOTE: `timeline_action` cards are emitted only AFTER the turn's ops pass
         // the validator and are applied (by the caller) — not here. Emitting them
         // per-op at call time claimed "Trimmed clip …" for edits the validator later
@@ -7666,11 +7984,27 @@ export class Orchestrator {
         if (outcome.rejectedOpCount) {
           rejectedOpCount += outcome.rejectedOpCount;
           rejectionNotes.push(outcome.note);
+          // The same refusal for the editor: what was attempted, then why it did not
+          // happen. `data` over `note` for the reason `toolAttempts` gives above — it is
+          // the original error, where the note may be the repeat guard's wrapper.
+          rejectionLabels.push(
+            skippedChange(
+              describeToolCall(call, turnNames),
+              outcome.editorReason ??
+                whyNotApplied(
+                  typeof outcome.data === 'string' && outcome.data.trim() !== ''
+                    ? outcome.data
+                    : outcome.note,
+                ),
+            ),
+          );
         }
         if (outcome.derivedOpCount) derivedOpCount += outcome.derivedOpCount;
         if (outcome.project) {
-          turnCtx = { ...turnCtx, project: outcome.project };
+          turnCtx = advanceToolContext(turnCtx, outcome.project);
           turnNames = projectNames(outcome.project);
+          // The clips this call just made have names now; the cards that follow use them.
+          this.voices.get(emit.turnKey)?.observe(outcome.project);
         }
         // The user stopped the run while this call was in flight — don't start
         // the turn's remaining calls; the caller settles the turn as cancelled.
@@ -7693,10 +8027,12 @@ export class Orchestrator {
       rejectedOpCount,
       derivedOpCount,
       rejectionNotes,
+      rejectionLabels,
       callFacts,
       toolAttempts,
       frames,
       proposalCards,
+      ...(modelPlan === undefined ? {} : { modelPlan }),
     };
   }
 
@@ -7711,6 +8047,8 @@ export class Orchestrator {
     signal?: AbortSignal,
   ): Promise<{
     classification: CommandClassification;
+    /** The earlier messages the reader was shown; `classification.continues` indexes it. */
+    readonly earlierRequests: readonly EarlierRequest[];
     /** The classifier call's real usage (C1), if the provider reported any. */
     usage?: { readonly inputTokens?: number; readonly outputTokens?: number };
     readonly contextTokens: number;
@@ -7719,11 +8057,15 @@ export class Orchestrator {
     readonly manifest: ContextManifest;
   }> {
     const header = projectHeaderOf(input.project, input.targetPlatform);
+    // One list for the prompt and for grounding the reply: `continues` is a position in it.
+    const earlierRequests = earlierRequestsFrom(input.history);
+    const shownEarlier = earlierRequests.map((request) => request.shown);
     const messages = buildClassifierMessages({
       userText: input.userPrompt,
       header,
       ...(input.selection ? { selection: input.selection } : {}),
       hasSelection: input.selection !== undefined,
+      ...(shownEarlier.length > 0 ? { earlierRequests: shownEarlier } : {}),
     });
     // Routing is the cheapest judgement the orchestrator makes, so it is the one call
     // stamped `small`: with `FRAMEPILOT_TIER_SMALL_*` configured it runs on a cheap model
@@ -7760,14 +8102,23 @@ export class Orchestrator {
     });
     try {
       const response = await provider.complete(classifyRequest, signal);
-      const classification = parseClassification(response.text) ?? FALLBACK_CLASSIFICATION;
+      const classification =
+        parseClassification(response.text, {
+          request: input.userPrompt,
+          earlierRequests: shownEarlier,
+        }) ?? FALLBACK_CLASSIFICATION;
       orchestratorLog.action('classifyCommand ← response', {
         provider: provider.name,
         route: classification.route,
+        ...(classification.continues === undefined ? {} : { continues: classification.continues }),
+        ...(classification.deliverableLength === undefined
+          ? {}
+          : { deliverableLength: classification.deliverableLength }),
         usage: response.usage,
       });
       return {
         classification,
+        earlierRequests,
         contextTokens: response.usage?.inputTokens ?? estimatedInput,
         contextEstimated: response.usage?.inputTokens === undefined,
         manifest: response.usage ? withProviderUsage(manifest, response.usage) : manifest,
@@ -7779,10 +8130,37 @@ export class Orchestrator {
       });
       return {
         classification: FALLBACK_CLASSIFICATION,
+        earlierRequests,
         contextTokens: estimatedInput,
         contextEstimated: true,
         manifest,
       };
+    }
+  }
+
+  /**
+   * Run `stream` in the editor's voice (`editor-voice.ts`, ADR 0200): every event that
+   * leaves the SDK has its editor-visible text projected, so no internal id, tool name or
+   * parameter name reaches the person reading the sidebar.
+   *
+   * One voice per turn. The routes nest ({@link streamAuto} → {@link streamEditorRun} →
+   * {@link streamAgent}), and the innermost one must not close the voice the outermost one
+   * is still speaking in, so only the call that opened it removes it. Projecting twice is
+   * projecting once — the projection is idempotent.
+   */
+  private async *spoken(
+    ref: TurnRef,
+    project: Project,
+    stream: AsyncGenerator<AiEvent>,
+  ): AsyncGenerator<AiEvent> {
+    const key = turnKeyOf(ref);
+    const opened = !this.voices.has(key);
+    const voice = this.voices.get(key) ?? editorVoiceFor(project);
+    if (opened) this.voices.set(key, voice);
+    try {
+      for await (const event of stream) yield voice.event(event);
+    } finally {
+      if (opened) this.voices.delete(key);
     }
   }
 
@@ -7799,7 +8177,7 @@ export class Orchestrator {
    * downstream behavior (events, self-check, cost) is identical — only the *decision* is now
    * model-made instead of keyword-made.
    */
-  public async *streamAuto(
+  public streamAuto(
     input: ContextInput,
     options: StreamOptions,
     autoOptions: {
@@ -7810,12 +8188,28 @@ export class Orchestrator {
       readonly visionReview?: VisionRunReviewControls;
     } = {},
   ): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.autoRoute(input, options, autoOptions));
+  }
+
+  /** {@link streamAuto} before the editor voice is applied. */
+  private async *autoRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    autoOptions: {
+      readonly agentOptions?: AgentOptions;
+      readonly controls?: AgentRunControls;
+      readonly onLifecycleEvent?: (event: EditorRunStageEvent) => void;
+      readonly temporalEvidence?: TemporalEvidenceAcquirer;
+      readonly visionReview?: VisionRunReviewControls;
+    },
+  ): AsyncGenerator<AiEvent> {
     const emit = createTurnEmitter(options);
     // A transient "thinking" while we classify — never an editing/planning status, so a
     // chitchat/question turn never trips the sidebar's "nothing changed" editing notice.
     yield emit.status('thinking');
     const {
       classification,
+      earlierRequests,
       usage: classifierUsage,
       contextTokens,
       contextEstimated,
@@ -7880,12 +8274,31 @@ export class Orchestrator {
           classifierPricing?.tier ?? 'small',
           classifierPricing?.prices,
         );
+        // What the run is being asked for, as the reader just read it. A continuation's
+        // objective is the whole earlier request it continues, not the reader's excerpt.
+        const continued =
+          classification.continues === undefined
+            ? undefined
+            : earlierRequests[classification.continues - 1];
+        // A continuation picks up the plan the last run on that request ended with (AL5);
+        // a new request never does — `priorPlans` is read on this branch only.
+        const continuedPlan =
+          continued === undefined
+            ? undefined
+            : planForContinuation(autoOptions.agentOptions?.priorPlans, continued.full);
+        const requestReading: RequestReading = {
+          objectiveText: continued === undefined ? input.userPrompt : continued.full,
+          ...(classification.deliverableLength === undefined
+            ? {}
+            : { deliverableLength: classification.deliverableLength }),
+          ...(continuedPlan === undefined ? {} : { continuedPlan }),
+        };
         yield* this.streamEditorRun(
           input,
           options,
           {
             route: 'agent',
-            agentOptions: autoOptions.agentOptions ?? {},
+            agentOptions: { ...(autoOptions.agentOptions ?? {}), requestReading },
             initialCost: {
               tokens: classifierCost.tokens,
               usd: classifierCost.usd,
@@ -7919,10 +8332,19 @@ export class Orchestrator {
    * Mutating/render calls are refused with an honest failed card — a question turn has
    * no apply step, so executing one would edit nothing and claim otherwise.
    */
-  public async *streamChat(
+  public streamChat(
     input: ContextInput,
     options: StreamOptions,
     chatOptions: { readonly controls?: AgentRunControls } = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.chatRoute(input, options, chatOptions));
+  }
+
+  /** {@link streamChat} before the editor voice is applied. */
+  private async *chatRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    chatOptions: { readonly controls?: AgentRunControls },
   ): AsyncGenerator<AiEvent> {
     const emit = createTurnEmitter(options);
     yield emit.status('thinking');
@@ -8118,7 +8540,12 @@ export class Orchestrator {
   }
 
   /** Streaming plan (PRD §7.3): a read-only, no-mutation, numbered edit plan. */
-  public async *streamPlan(input: ContextInput, options: StreamOptions): AsyncGenerator<AiEvent> {
+  public streamPlan(input: ContextInput, options: StreamOptions): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.planRoute(input, options));
+  }
+
+  /** {@link streamPlan} before the editor voice is applied. */
+  private async *planRoute(input: ContextInput, options: StreamOptions): AsyncGenerator<AiEvent> {
     const emit = createTurnEmitter(options);
     yield emit.status('planning');
     yield emit.reasoning(['Drafting an edit plan'], false);
@@ -8171,11 +8598,25 @@ export class Orchestrator {
    * call this boundary so lifecycle, policy, and durable execution can converge without
    * browser/desktop dispatch forks or a flag day rewrite of the route internals.
    */
-  public async *streamEditorRun(
+  public streamEditorRun(
     input: ContextInput,
     options: StreamOptions,
     request: EditorRunRequest,
     controls: EditorRunControls = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(
+      options,
+      input.project,
+      this.editorRunRoute(input, options, request, controls),
+    );
+  }
+
+  /** {@link streamEditorRun} before the editor voice is applied. */
+  private async *editorRunRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    request: EditorRunRequest,
+    controls: EditorRunControls,
   ): AsyncGenerator<AiEvent> {
     const projector = controls.onLifecycleEvent
       ? new EditorRunLifecycleProjector({
@@ -8204,8 +8645,30 @@ export class Orchestrator {
     // of its own. One is created when the host wired none, so the repair path exists on
     // every route rather than only the ones with a steering-capable UI attached.
     const steering = controls.agent?.steering ?? createSteeringQueue();
+    /**
+     * Events the late-review wait produced inside the agent loop, where this generator
+     * cannot yield. Flushed ahead of the next event the loop emits.
+     */
+    const lateEvents: AiEvent[] = [];
+    // The wait the loop makes once, when the model says it is done (`LATE_REVIEW_WAIT_MS`).
+    // Declared before `steerFindings` is, but only ever called from inside the run below.
+    const lateReviews: LateReviewControl = {
+      hasPending: () => findings.hasPending,
+      settle: async (signal) => {
+        const live = await findings.drainUntil(signal);
+        const repaired = findings.takeResolved();
+        const exhausted = steerFindings(live);
+        lateEvents.push(
+          ...publishFindings(live, repaired),
+          ...exhausted.map((finding) => unfixedFindingWarning(finding)),
+        );
+        // `admitForSteering` splits `live` into steered and exhausted, so any difference
+        // is a finding that went onto the steering channel.
+        return live.length > exhausted.length;
+      },
+    };
     const effectiveControls: EditorRunControls = reviewRequested
-      ? { ...controls, agent: { ...(controls.agent ?? {}), steering } }
+      ? { ...controls, agent: { ...(controls.agent ?? {}), steering, lateReviews } }
       : controls;
     const evidenceBase = (): { conversationId: string; turnId: string; ts: number } => ({
       conversationId: options.conversationId,
@@ -8241,6 +8704,13 @@ export class Orchestrator {
      * transition model rather than by any proposal) into a run that spent its whole budget
      * being told to fix it. The cap lives in `review-findings.ts`.
      */
+    /** Said once per defect class, the moment the run stops retrying it. */
+    const unfixedFindingWarning = (finding: ReviewFinding): AiEvent => ({
+      ...evidenceBase(),
+      id: `${options.turnId}:finding-unfixed:${finding.id}`,
+      type: 'warning',
+      text: `The review still reports this after a correction attempt, so the run is not retrying it again: ${finding.detail} It is likely a render or transition-model defect rather than something this edit can fix.`,
+    });
     const steerFindings = (live: readonly ReviewFinding[]): readonly ReviewFinding[] => {
       if (live.length === 0) return [];
       const { steer, exhausted } = findings.admitForSteering(live);
@@ -8262,6 +8732,9 @@ export class Orchestrator {
       // monotonic key to compare against later edits.
       let turnOrdinal = 0;
       for await (const event of this.legacyEditorRun(input, options, request, effectiveControls)) {
+        // Anything the late-review wait found goes out before whatever the run does next —
+        // so the finding's card precedes the turn that acts on it.
+        if (lateEvents.length > 0) yield* lateEvents.splice(0);
         if (event.type === 'diff' && event.edit.validation.valid && event.edit.diff) {
           const before = event.scope === 'turn' ? workingProject : input.project;
           workingProject = applyProjectPatch(before, event.edit.patch);
@@ -8309,14 +8782,7 @@ export class Orchestrator {
             // Say it out loud the moment the run stops retrying, rather than letting the
             // editor watch the same finding reappear and assume something is still working
             // on it. Named per defect, not per frame.
-            for (const finding of exhausted) {
-              yield {
-                ...evidenceBase(),
-                id: `${options.turnId}:finding-unfixed:${finding.id}`,
-                type: 'warning',
-                text: `The review still reports this after a correction attempt, so the run is not retrying it again: ${finding.detail} It is likely a render or transition-model defect rather than something this edit can fix.`,
-              };
-            }
+            for (const finding of exhausted) yield unfixedFindingWarning(finding);
           }
           continue;
         }
@@ -8405,7 +8871,11 @@ export class Orchestrator {
               ...evidenceBase(),
               id: `${options.turnId}:review-unavailable:${String(index)}`,
               type: 'warning',
-              text: `Review could not run: ${failure} Your edits are applied and validated, but were not perceptually checked.`,
+              // A partial review DID run; it must neither be called one that could not, nor
+              // be mistaken for a whole one.
+              text: failure.startsWith(PARTIAL_REVIEW_PREFIX)
+                ? `${failure} Your edits are applied and validated; the moments not checked were not perceptually checked.`
+                : `Review could not run: ${failure} Your edits are applied and validated, but were not perceptually checked.`,
             };
             projector?.observe(notice);
             yield notice;
@@ -8414,6 +8884,7 @@ export class Orchestrator {
         projector?.observe(event);
         yield event;
       }
+      if (lateEvents.length > 0) yield* lateEvents.splice(0);
       projector?.finishWithoutTerminal('Legacy editor route ended without a terminal status.');
     } catch (error) {
       projector?.finishWithoutTerminal(error instanceof Error ? error.message : String(error));
@@ -8461,8 +8932,10 @@ export class Orchestrator {
       (check) => check.id === 'vision_review' && check.status === 'pass',
     );
     const unresolved = report.checks.filter((check) => check.status !== 'pass');
+    // What the review saw, without the request id it was filed under: the id is this
+    // module's bookkeeping (it stays in `lineage`), and the editor reads this sentence.
     const detail = unresolved
-      .map((check) => `${check.requestId}: ${check.reason}`)
+      .map((check) => check.reason)
       .join(' ')
       .slice(0, 1000);
     return {
@@ -8503,6 +8976,13 @@ export class Orchestrator {
     readonly repairable: boolean;
     readonly detail: string;
     readonly lineage: readonly string[];
+    /** How many checks the evidence actually failed (unchecked moments are not failures). */
+    readonly failedChecks: number;
+    /**
+     * The account of a review that stopped early, naming the moments it did not check (#99).
+     * Absent when the acquisition came back whole.
+     */
+    readonly partial?: string;
     /**
      * Where in the programme the earliest FAILING evidence sits, when it has a frame.
      *
@@ -8530,13 +9010,29 @@ export class Orchestrator {
     });
     if (requests.length === 0) return null;
     const acquisition = await acquire(workingProject, requests, signal);
-    const report = reviewTemporalEvidence(requests, acquisition.results);
+    const report = reviewTemporalEvidence(
+      requests,
+      acquisition.results,
+      authoredBlackFrames(workingProject),
+    );
     const passed = critique(workingProject, { temporal: report }).checks.some(
       (check) => check.id === 'temporal_evidence' && check.status === 'pass',
     );
-    const failing = report.checks.filter((check) => check.status !== 'pass');
-    const detail = failing
-      .map((check) => `${check.requestId}: ${check.issues.join(' ')}`)
+    // An acquisition that stopped early (#99) left some requests NOT CHECKED, and a moment
+    // nobody looked at is not a defect: it goes in the account, never in the findings.
+    // Without `incomplete`, a missing result is the engine's omission and fails as before.
+    const partial =
+      acquisition.incomplete === undefined
+        ? undefined
+        : describePartialTemporalReview(requests, report, acquisition.incomplete);
+    const failing = report.checks.filter((check) =>
+      partial === undefined ? check.status !== 'pass' : check.status === 'fail',
+    );
+    // The issues name the frames they were found at; the request id (`edit_range_300`,
+    // `representative_0_0`) is this module's bookkeeping and stays in `lineage`. Printed in
+    // front of each issue it reached the editor as the opening word of every finding.
+    const detail = [failing.map((check) => check.issues.join(' ')).join(' '), partial ?? '']
+      .filter((part) => part.length > 0)
       .join(' ')
       .slice(0, 1000);
     const atSeconds = failingReviewSecond(requests, failing, workingProject.fps);
@@ -8545,6 +9041,8 @@ export class Orchestrator {
       passed,
       repairable: failing.length > 0 && failing.every((check) => check.status === 'fail'),
       detail,
+      failedChecks: failing.length,
+      ...(partial === undefined ? {} : { partial }),
       ...(atSeconds === undefined ? {} : { atSeconds }),
       lineage: [
         `temporal:revision=${report.projectRevision}`,
@@ -8588,6 +9086,7 @@ export class Orchestrator {
     // The turn's location, used only when a finding cannot place itself.
     const turnSecond = earliestTouchedSecond(args.after, region);
     const found: ReviewFinding[] = [];
+    let partialOnly: string | undefined;
     const base = {
       turnIndex: args.turnIndex,
       scope,
@@ -8603,7 +9102,9 @@ export class Orchestrator {
         args.temporal,
         args.signal,
       );
-      if (review && !review.passed) {
+      if (review?.partial !== undefined && review.failedChecks === 0) {
+        partialOnly = review.partial;
+      } else if (review && !review.passed) {
         found.push({
           ...base,
           // The failing evidence places itself; `base`'s turn location is the fallback.
@@ -8636,6 +9137,12 @@ export class Orchestrator {
       }
     }
 
+    // Nothing it looked at was wrong, but it did not look at everything. That is neither a
+    // finding (nothing is known to be wrong) nor a clean review (a clean review resolves
+    // delivered findings in its region, and part of that region went unseen), so it is
+    // reported the way an unreachable reviewer is — with its own wording at the end of the
+    // run (see PARTIAL_REVIEW_PREFIX where the failures are published).
+    if (partialOnly !== undefined && found.length === 0) throw new Error(partialOnly);
     return found;
   }
 
@@ -8738,10 +9245,19 @@ export class Orchestrator {
     }
   }
 
-  public async *streamEdit(
+  public streamEdit(
     input: ContextInput,
     options: StreamOptions,
     editOptions: { readonly variations?: boolean } = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(options, input.project, this.editRoute(input, options, editOptions));
+  }
+
+  /** {@link streamEdit} before the editor voice is applied. */
+  private async *editRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    editOptions: { readonly variations?: boolean },
   ): AsyncGenerator<AiEvent> {
     if (editOptions.variations) {
       yield* this.streamEditVariations(input, options);
@@ -8869,13 +9385,29 @@ export class Orchestrator {
    * event is the whole turn's true combined cost, not just the agent loop's own calls.
    * Every other caller omits it (defaults to zero), unaffected.
    */
-  public async *streamAgent(
+  public streamAgent(
     input: ContextInput,
     options: StreamOptions,
     agentOptions: AgentOptions = {},
     controls: AgentRunControls = {},
     initialCost: RunCostSeed = { tokens: 0, usd: 0, modelCalls: 0 },
     review: AgentReviewControls = {},
+  ): AsyncGenerator<AiEvent> {
+    return this.spoken(
+      options,
+      input.project,
+      this.agentRoute(input, options, agentOptions, controls, initialCost, review),
+    );
+  }
+
+  /** {@link streamAgent} before the editor voice is applied. */
+  private async *agentRoute(
+    input: ContextInput,
+    options: StreamOptions,
+    agentOptions: AgentOptions,
+    controls: AgentRunControls,
+    initialCost: RunCostSeed,
+    review: AgentReviewControls,
   ): AsyncGenerator<AiEvent> {
     orchestratorLog.action('streamAgent start', {
       provider: this.provider.name,
@@ -9004,19 +9536,44 @@ export class Orchestrator {
     // Per-run analysis budget (B5.4) — same role as the non-streaming loop's; shared
     // across the run's turns AND its repair pass so the ceiling is truly per-run.
     const analysisBudget = createAnalysisBudget(agentOptions.analysisCaps);
+    // The same key the conductor files the run's plan under (`runObjectiveText` is shared).
+    const planObjectiveKey = modelPlanObjectiveKey(runObjectiveText(agentOptions, input));
     const appliedPatchIds = new Set<string>();
     const log: string[] = [];
     let plan: readonly string[] | undefined;
     let working: Project = input.project;
     /**
+     * The project as the run found it — what the self-check grades the run's changes
+     * against — with any frame the editor switched to since (`adoptLiveProjectFrame`).
+     * Graded against the run-start frame, the editor's own switch to 16:9 reads as
+     * pillarboxing the run caused.
+     */
+    let baselineProject: Project = input.project;
+    /** How many times the editor has changed the frame under this run (see `turnSignature`). */
+    let frameChanges = 0;
+    // The run's editor voice (`editor-voice.ts`). A route that wrapped this run in
+    // `spoken` has already opened one; the parity seam (`agentConductorHandlers`) has no
+    // route around it, so the run opens its own and `dispose` closes it.
+    const voiceKey = turnKeyOf(options);
+    const ownsVoice = !self.voices.has(voiceKey);
+    const voice = self.voices.get(voiceKey) ?? editorVoiceFor(input.project);
+    if (ownsVoice) self.voices.set(voiceKey, voice);
+    /**
      * The run's picture facts. Fixed for the run by design — it renders into the prompt
-     * prefix — except for footage the run acquires ITSELF (see `refreshRunLedger`).
+     * prefix — except for placed footage it has no rows for (see the VU8 refresh).
      */
     let ledger = input.ledger;
     /** Assets this run put in the bin, so a refresh can be scoped to them. */
     const acquiredAssetIds = new Set<string>();
+    /**
+     * Assets the host has already been asked about. Seeded with what the timeline referenced
+     * at run start, because that is exactly the set the host's initial read covered.
+     */
+    const ledgerAskedAssetIds = placedBinAssetIds(input.project);
     /** How many mid-run ledger re-reads this run has spent. */
     let ledgerRefreshes = 0;
+    /** Whether this run has spent its one wait for late reviews (see `LATE_REVIEW_WAIT_MS`). */
+    let lateReviewsAwaited = false;
     // Mirror of the reducer's cumulative applied ops; feeds the completion report and
     // keeps the closure's view of "what landed" in lockstep with the reducer.
     const cumulativeOps: AnyOperation[] = [];
@@ -9096,6 +9653,50 @@ export class Orchestrator {
       working = verdicts[firstRefused]!.patch.workingBefore;
       cumulativeOps.splice(Math.max(0, cumulativeOps.length - removedOps));
     };
+    /**
+     * Fold the host's CURRENT project frame into the working copy (see
+     * `AgentRunControls.readProjectFrame`).
+     *
+     * The frame is the one project setting the editor changes outside any patch, so nothing
+     * else carries it into a run in flight. When it moved, the working copy takes it, every
+     * reading that rested on the old frame is retired (or the next read is answered from the
+     * store with the old size), the editor is told the run saw it, and the returned line is
+     * what the model reads. The project state line follows the working copy on its own; the
+     * note is for the log above it, which still holds the old readings and, usually, the
+     * question that asked for the change.
+     *
+     * Never fails the run: a host that cannot answer leaves the frame as it was.
+     *
+     * @returns The model-facing note when the frame changed, else `undefined`.
+     */
+    async function* adoptLiveProjectFrame(
+      emit: TurnEmitter,
+    ): AsyncGenerator<AiEvent, string | undefined> {
+      if (!controls.readProjectFrame) return undefined;
+      let live: ProjectFrame | undefined;
+      try {
+        live = await controls.readProjectFrame();
+      } catch (error) {
+        orchestratorLog.warn("project frame read failed; keeping the run's frame", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return undefined;
+      }
+      const next = changedProjectFrame(working, live);
+      if (next === undefined) return undefined;
+      const before = describeProjectFrame(working);
+      const after = describeProjectFrame(next);
+      working = { ...working, resolution: next.resolution, fps: next.fps };
+      baselineProject = { ...baselineProject, resolution: next.resolution, fps: next.fps };
+      frameChanges += 1;
+      evidence.invalidateProjectFrame(`the switch to ${after}`);
+      orchestratorLog.action('project frame changed mid-run', { before, after });
+      yield emit.notification(`Now editing in ${after}.`);
+      return (
+        `The editor changed the project from ${before} to ${after}. The project state now ` +
+        'shows the new frame; readings taken before the change no longer hold.'
+      );
+    }
     // C1: the run's real, priced cost — accumulated across the classifier call (seeded
     // via `initialCost`), each turn's `streamAssistant` call (`runTurn`), and the Critic
     // repair pass (`runVerify`/`attemptRepair`'s `onUsage`). Mirrors `editVariations`'s
@@ -9135,16 +9736,6 @@ export class Orchestrator {
      * neither the tool's name nor a host failure's text.
      */
     const toolAttempts: ToolAttempt[] = [];
-    /**
-     * Did this run's request ask for a rendered FILE? The agent cannot make one — render and
-     * export have no route from the panel — so the completion account says so rather than
-     * reporting a finished job over a deliverable that was never produced.
-     */
-    const asksForFile = asksForRenderedFile(input.userPrompt);
-    /** …and did it ask to SEE a preview first? Same answer: no route from the panel. */
-    const asksToPreview = asksForPreview(input.userPrompt);
-    /** …and did it state something to remember for future edits? */
-    const asksToRemember = asksToRememberPreference(input.userPrompt);
     /**
      * Frames the LAST turn rendered, waiting to be shown to the model on the next one.
      *
@@ -9198,7 +9789,6 @@ export class Orchestrator {
       anyToolCancelled: false,
       anyToolFailed: false,
       turnOpCount: 0,
-      turnPlacementCount: 0,
       rejectedOpCount: 0,
       rejectionNotes: [],
       applied: false,
@@ -9220,31 +9810,30 @@ export class Orchestrator {
     });
 
     /**
-     * What the request asked for that the timeline does not yet deliver.
+     * Wait, once per run and for at most `LATE_REVIEW_WAIT_MS`, for the reviews of this
+     * run's edits when the model says it is done, so the last edit's finding can steer.
      *
-     * Only the checks that can FAIL — the ones read deterministically off the request by
-     * `acceptance.ts` and measured off the timeline by `critique`. Warnings are advisory by
-     * contract and must never hold a run open; a `fail` is an unmet condition the editor
-     * stated, and the run has no business calling itself finished while one stands.
+     * Bounded three ways: the budget timer, the editor's Stop, and the run's wall-clock
+     * deadline (both carried by `runSignal`). A run that was stopped does not steer, even if
+     * a finding arrived during the wait — the editor ended it. Status `verifying` is what the
+     * panel shows while the reply is written and the run checks it (`AiSidebar`).
      *
-     * Cheap by construction: pure, render-free, and computed once, on the single turn where
-     * the model says it is done.
-     *
-     * Judged as a DELTA, exactly as the verify pass judges it (`reconcileInheritedFailures`):
-     * a health finding the starting project already had is not a shortfall of this run.
-     * Unreconciled, every `s9-live-reorder` run that finished correctly after one
-     * `reorder_clips` was told "The request is not met yet — continuing. 5 of 5 picture
-     * clips use a landscape source … Crop each to fill the frame." and cropped all five on
-     * a request that named none of them. A request-derived check is never excused.
+     * @returns True when findings are now queued for the model's next turn.
      */
-    const acceptanceShortfall = (producedChanges: boolean): string[] => {
-      const options = self.critiqueOptions(input, agentOptions, producedChanges, evidence);
-      return reconcileInheritedFailures(
-        critique(input.project, options),
-        critique(working, options),
-      )
-        .checks.filter((check) => check.status === 'fail')
-        .map((check) => check.detail);
+    const awaitLateReviews = async function* (emit: TurnEmitter): AsyncGenerator<AiEvent, boolean> {
+      const reviews = controls?.lateReviews;
+      if (reviews === undefined || lateReviewsAwaited) return false;
+      lateReviewsAwaited = true;
+      if (reviews.hasPending()) yield emit.status('verifying');
+      // A second deadline, armed on the wait alone: the same timer-plus-cancel pairing the
+      // run's own clock uses, combined with `runSignal` so either end stops it.
+      const budget = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
+      try {
+        const steered = await reviews.settle(budget.signal);
+        return steered && !runSignal.aborted;
+      } finally {
+        budget.dispose();
+      }
     };
 
     const stepHandlers: ConductorHandlers = {
@@ -9290,6 +9879,8 @@ export class Orchestrator {
         );
         if (replay.validation.valid) {
           working = applyProjectPatch(input.project, replay.patch);
+          // A resumed run's clips exist from its first event on; name them now.
+          voice.observe(working);
           cumulativeOps.push(...checkpoint.ops);
           appliedPatchIds.add(replay.patch.patchId);
           log.push(...checkpoint.log);
@@ -9424,6 +10015,11 @@ export class Orchestrator {
         // turn's patch. Collect the verdict BEFORE this turn reads the project, so a turn
         // is never planned against edits the authority refused.
         await reconcileHostVerdicts();
+        // The editor may have changed the project's frame since the last turn — typically
+        // because the run asked them to. Read AFTER the verdicts: a refusal rewinds `working`
+        // to a copy that predates the change, and this puts the change back on top of it.
+        const frameNotice = yield* adoptLiveProjectFrame(emit);
+        if (frameNotice) log.push(frameNotice);
         // A router alias is not a model. `openrouter/auto` normalises to the id `auto`,
         // which matches no capability entry: the run assumes a 128k window and withholds
         // `get_frame`, because it cannot know the routed model can see an image. Run
@@ -9477,27 +10073,12 @@ export class Orchestrator {
           // reaches them.
           return turnBase(index, emit.seq(), {
             done: true,
+            unanswered: true,
             note: 'Run paused because its objective or committed plan could not be recovered.',
           });
         }
         /* v8 ignore next -- see the guard above: `effect.working` is always defined on the live path, so `invariants` is always defined too once we reach here, and the `?? effect.working` fallback never runs. */
         const taskMemory = invariants?.state ?? briefedWorking;
-        // 02 — a run holding unspent sourcing candidates and nothing on the timeline loses
-        // the catalogue searches for this turn. Recomputed per turn from live state (not
-        // latched in a variable) so the first successful placement releases it immediately,
-        // and so a run that never searched is never affected.
-        const bankedSearches = bankedSearchCount(taskMemory);
-        const withholdSearch = shouldWithholdCatalogueSearch({
-          bankedSearches,
-          placementsApplied: placementCount(state.cumulativeOps),
-        });
-        const turnScope: AgentToolScope = withholdSearch ? 'commit-only' : 'agent';
-        if (withholdSearch) {
-          orchestratorLog.action('commit-only turn — catalogue search withheld', {
-            bankedSearches,
-            stage: effect.stage,
-          });
-        }
         // C2: the turn's assistant text is about to stream, before its tool calls (if
         // any) are even known — `generating` is the specific, honest status for that
         // phase (vs. the generic `editing` the caller set for the whole run).
@@ -9507,34 +10088,27 @@ export class Orchestrator {
         // rather than falling back to one row per message (GAP-020).
         const built = () =>
           self.agentMessages(
-            input,
+            // The self-check's "before" (`standingFindings`) is the baseline, so it carries a
+            // frame the editor switched to; `working` is passed separately for everything else.
+            baselineProject === input.project ? input : { ...input, project: baselineProject },
             working,
             log,
             loadedSkills,
             plan,
             steeringMessage,
-            effect.actionRecovery,
             taskMemory,
             pendingFrames,
             agentOptions,
+            effect.modelPlan,
           );
         const streamOnce = (attempt: number, prompt = built()) =>
           self.streamAssistant(
             emit,
             {
               messages: prompt.messages,
-              // Stage-scoped surface (ADR 0075 §3.6): action recovery still wins when it
-              // fires, but an executing run is closed to fresh reconnaissance regardless.
-              tools: effect.actionRecovery
-                ? self.agentTools('action-recovery', undefined, loadedToolDomains)
-                : self.agentTools(turnScope, effect.stage, loadedToolDomains),
-              // Thinking is the step's latency (TRACKING.md §U1: apply steps spent 16k–25k
-              // hidden tokens, ≈190–330 s, at `medium`), so a step executing a locked plan
-              // thinks at `low`; planning, repair and any recovery step keep `medium`.
-              reasoningEffort: agentStepReasoningEffort({
-                stage: effect.stage,
-                actionRecovery: effect.actionRecovery,
-              }),
+              // Everything the run has loaded, every turn (ADR 0199).
+              tools: self.agentTools('agent', loadedToolDomains),
+              reasoningEffort: AGENT_STEP_REASONING_EFFORT,
             },
             runSignal,
             // Per-step thinking (U3, redesign §12): each step captures the model's
@@ -9646,6 +10220,7 @@ export class Orchestrator {
           );
           return turnBase(index, emit.seq(), {
             done: true,
+            unanswered: true,
             note: applied
               ? 'The model response was truncated; the run stopped early with the earlier edits kept.'
               : 'The model response was truncated before it proposed anything.',
@@ -9687,7 +10262,7 @@ export class Orchestrator {
             if (state.cumulativeOps.length > 0) {
               log.push(`Step ${index}: empty model response — keeping the edits already applied.`);
               yield emit.warning(`${detail} The edits from earlier steps are kept.`);
-              return turnBase(index, emit.seq(), { done: true, note: detail });
+              return turnBase(index, emit.seq(), { done: true, unanswered: true, note: detail });
             }
             log.push(`Step ${index}: empty model response — nothing to apply.`);
             // `detail` is already the editor's sentence (it names the cause and the next
@@ -9696,13 +10271,17 @@ export class Orchestrator {
           }
           log.push(`Step ${index}: ${turn.text}`);
           yield emit.assistant(segmentId, turn.text);
-          // The model has declared itself finished. Measure the conditions the REQUEST
-          // stated against the timeline as it actually is, so the reducer can tell a run
-          // that is done from one that has stopped. See `AgentTurnResult.acceptanceShortfall`.
-          const shortfall = acceptanceShortfall(state.cumulativeOps.length > 0);
+          // The model has declared itself finished. If nothing in its plan is open, the run is
+          // about to verify, so this is the last moment a review of its edits can still change
+          // anything: wait for them (bounded, once per run), and a finding buys one turn. That
+          // is evidence the model has not seen; nothing else re-opens a finished reply
+          // (ADR 0199 — the deterministic checks were in front of it every turn).
+          const lateReviewSteering =
+            !(effect.modelPlan && nextOpenItem(effect.modelPlan)) &&
+            (yield* awaitLateReviews(emit));
           return turnBase(index, emit.seq(), {
             done: true,
-            ...(shortfall.length > 0 ? { acceptanceShortfall: shortfall } : {}),
+            ...(lateReviewSteering ? { lateReviewSteering: true } : {}),
           });
         }
 
@@ -9712,8 +10291,8 @@ export class Orchestrator {
         const ctx = self.toolContext({
           ...input,
           project: working,
-          // The run-scoped snapshot, which is `input.ledger` until the run acquires
-          // footage of its own (see the refresh below).
+          // The run-scoped snapshot, which is `input.ledger` until the run places
+          // footage the snapshot has no rows for (see the refresh below).
           ...(ledger === undefined ? {} : { ledger }),
         });
         // U2: turns map positionally onto the seeded ledger; past it — or with none —
@@ -9730,14 +10309,24 @@ export class Orchestrator {
         // agent runs keep `planSteps` in reducer state (below, for status/threshold logic)
         // but emit NO plan node — otherwise the ledger grows one pinned row per step for
         // the whole run. The step's own reasoning + tool cards are the visible activity.
-        if (effect.ledgerLength > 0) yield emit.plan([...planSteps]);
+        //
+        // Nor once the MODEL owns the plan (`update_plan`): the checklist is one node per
+        // run, so a positional ledger row would overwrite the model's list on screen.
+        if (effect.ledgerLength > 0 && effect.modelPlan === undefined) {
+          yield emit.plan([...planSteps]);
+        }
 
         // C2: the turn's calls are now known — announce the specific, honest status for
         // what they're about to do before running them (never per-call, just once here).
         yield emit.status(statusForToolCalls(turn.calls));
         // The run's own applied-work counter, read BEFORE this turn's calls run — the
         // signature describes "these calls, asked against this arrangement".
-        const signature = turnSignature(turn.calls, taskMemory?.currentProjectRevision ?? 0);
+        // A frame change is not an applied edit, so the revision does not move with it; the
+        // count does, so an identical edit re-sent after the switch (a reframe for the new
+        // shape) is a new edit rather than "already landed".
+        const signature =
+          turnSignature(turn.calls, taskMemory?.currentProjectRevision ?? 0) +
+          (frameChanges > 0 ? `#frame${String(frameChanges)}` : '');
         /* v8 ignore next 5 -- taskMemory is always defined on the live path (see the effect.working guard above), so the `undefined` side never runs. */
         const decisionId = taskMemory
           ? taskMemory.plan.decisionIds[Math.min(stepIdx, taskMemory.plan.decisionIds.length - 1)]
@@ -9753,26 +10342,31 @@ export class Orchestrator {
           taskMemory.operations.some(
             (operation) =>
               operation.status === 'succeeded' &&
-              operation.idempotencyKey.startsWith(idempotencyPrefix),
+              operation.idempotencyKey.startsWith(idempotencyPrefix) &&
+              // Only while the timeline is still exactly as that call left it. A mutation's
+              // arguments resolve against the CURRENT timeline, so the same call after any
+              // other edit is a different edit: re-captioning after a recut has to rebuild
+              // the cues for the new cut. The signature leaves the revision out of a
+              // mutation (see `turnSignature`), so the revision is checked here, against the
+              // run's applied-work counter the row recorded when it landed.
+              operation.projectRevisionAfter === taskMemory.currentProjectRevision,
           )
         ) {
-          // A turn that repeats, byte for byte, a turn that already landed is a repeat —
-          // not the end of the request. This path used to settle the run (`done: true`):
-          // run `df81d58e` (2026-09-08) ended at turn 31 with b-roll, music, colour and the
-          // report never attempted, and run `1603cd9c` the next hour ended at turn 10 —
-          // right after verify_captions had reported 202 problems and the model had said
-          // "I'm tightening the caption system first" — because its next batch of markers
-          // was the batch it had just placed. The right answer is the one an applied
-          // no-op already gets (`AgentTurnResult.satisfied`): nothing landed, nothing
-          // failed, and the no-progress guard decides whether the run is actually stuck.
+          // The same calls re-sent with nothing landed since would only repeat that edit:
+          // run `1603cd9c` re-sent the batch of markers it had just placed. This used to
+          // settle the run (`done: true`, runs `df81d58e` and `1603cd9c`, 2026-09-08); it
+          // answers as an applied no-op does (`AgentTurnResult.satisfied`), and the stall
+          // streak decides whether the run is stuck. It used to skip the call whatever had
+          // changed since, and told the editor "moving on to what the request still needs"
+          // — a promise, repeated under a caption regeneration in run `001be135`.
           const repeatNote =
-            'Those exact calls already landed earlier in this run, so they were not run ' +
-            'again. Do the NEXT part of the request — something the timeline does not ' +
-            'have yet — or, if every part is done, finish with a short summary and no tool call.';
+            'Not run: these exact calls already landed earlier in this run and no edit has ' +
+            'landed since, so the timeline already holds their result — running them again ' +
+            'would only repeat that edit.';
           log.push(`Step ${index}: repeated an already-applied turn — skipped. ${repeatNote}`);
           yield emit.notification(
-            'That set of edits already landed earlier in this run, so it was not applied ' +
-              'again — moving on to what the request still needs.',
+            'Not run again: the same edits already landed earlier in this run, and nothing ' +
+              'has changed since.',
           );
           return turnBase(index, emit.seq(), {
             satisfied: true,
@@ -9790,10 +10384,12 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectionLabels,
           callFacts,
           toolAttempts: turnToolAttempts,
           frames,
           proposalCards,
+          modelPlan: turnModelPlan,
         } = yield* self.executeToolCalls(
           emit,
           turn.calls,
@@ -9807,38 +10403,23 @@ export class Orchestrator {
           runSignal,
           now,
           analysisBudget,
-          // Enforced, not merely advertised. `allowedToolNames` used to be passed only on
-          // the recovery path, so a stage-narrowed tool called anyway executed normally —
-          // the narrowing was a suggestion. A withholding scope that the model can step
-          // around is the same advisory lever that has now failed four times.
-          new Set(
-            (effect.actionRecovery
-              ? self.agentTools('action-recovery', undefined, loadedToolDomains)
-              : self.agentTools(turnScope, effect.stage, loadedToolDomains)
-            ).map((tool) => tool.name),
-          ),
-          // The same set with every domain pinned, minus the set above: the names this
-          // turn withholds for token economy alone. `admitCall` loads their domain and
-          // runs them rather than spending a turn refusing a correct guess.
-          new Set(
-            (effect.actionRecovery
-              ? self.agentTools('action-recovery')
-              : self.agentTools(turnScope, effect.stage)
-            ).map((tool) => tool.name),
-          ),
+          // What this run has loaded — the surface the model was shown.
+          new Set(self.agentTools('agent', loadedToolDomains).map((tool) => tool.name)),
+          // The same set with every domain pinned: the names this turn withholds for token
+          // economy alone. `admitCall` loads their domain and runs them rather than spending
+          // a turn refusing a correct guess.
+          new Set(self.agentTools('agent').map((tool) => tool.name)),
           appliedCalls,
           controls.rememberDecision,
-          withholdSearch ? bankedSearches : undefined,
           // The run's proven-refusal memory, so a call that settles to a refusal this run
           // has already had is answered with "that cannot work" instead of the same
           // sentence again (see `ConductorState.seenFailureKeys`).
           effect.seenFailureKeys ? new Set(effect.seenFailureKeys) : undefined,
-          // A recovery turn is a latch (next turn is different); anything else narrowed here
-          // is the stage rule, and stays narrowed until the stage changes.
-          !effect.actionRecovery,
           // The same reviewer picture verification uses; a mask's spot check is one more
           // bounded question to it, never a second reviewer.
           review.visionReview,
+          planObjectiveKey,
+          effect.modelPlan,
         );
         // Some calls survived the stream and some did not. The survivors already ran, so the
         // turn is usable — but the model must be told which of its asks never arrived, or it
@@ -9874,9 +10455,12 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectionLabels,
           // E4.1: the turn's real reported usage, so the reducer can measure the
           // output-token delta this turn actually produced (diminishing-returns stop).
           ...(turn.usage ? { usage: turn.usage } : {}),
+          // The plan the model wrote this turn, for the reducer to hold the run to.
+          ...(turnModelPlan === undefined ? {} : { modelPlan: turnModelPlan }),
         };
 
         // Stop mid-turn: the interrupted turn is not applied; its step says why.
@@ -9887,7 +10471,6 @@ export class Orchestrator {
             anyToolCancelled: true,
             anyToolFailed,
             turnOpCount: turnOps.length,
-            turnPlacementCount: placementCount(turnOps),
           });
         }
 
@@ -9911,13 +10494,15 @@ export class Orchestrator {
             anyToolFailed,
             note: overCap,
             rejection: overCap,
+            rejectionLabel:
+              `Too many changes were proposed in one step (${String(turnOps.length - derivedOpCount)}; ` +
+              `a step takes up to ${String(maxOpsPerTurn)})`,
             // The cap message names the op count, which changes every attempt.
             rejectionKey: 'over-cap',
             // …and the overage IS the measurement of how far over it still is, so a turn
             // that halves its batch is credited as converging rather than as a repeat.
             rejectionScale: turnOps.length - derivedOpCount - maxOpsPerTurn,
             turnOpCount: turnOps.length,
-            turnPlacementCount: placementCount(turnOps),
           });
         }
 
@@ -9988,27 +10573,29 @@ export class Orchestrator {
             });
           }
         }
-        // VU8 — the run's own footage becomes visible to the run.
+        // VU8 — footage placed mid-run becomes visible to the run.
         //
         // The ledger is read once per `runAiStream` call, which in agent mode is the whole
-        // multi-turn run: an asset the agent sources at minute six is measured about ninety
-        // seconds later and still carries no picture facts for the remaining half hour, so
-        // `match_color` and `add_transitions` decline on it and its row has no shot words.
-        // Re-reading every turn would spend the prompt cache the fixed snapshot exists to
-        // protect, so this asks only about assets THIS RUN acquired that the timeline
-        // references and that the current snapshot has no rows for, at a turn boundary, at
-        // most `MAX_LEDGER_REFRESHES` times. A host with no reader (the browser build)
-        // leaves the snapshot exactly as it was.
+        // multi-turn run, and the host scopes that read to what the timeline references AT
+        // START. So two kinds of footage carry no picture facts for the rest of the run: an
+        // asset the agent sources at minute six (measured about ninety seconds later), and —
+        // on a run that starts from an empty timeline — every bin asset it places at all.
+        // Without them `match_color`, `apply_look` and `add_transitions` decline and rows
+        // have no shot words. Re-reading every turn would spend the prompt cache the fixed
+        // snapshot exists to protect, so this asks only about placed assets the snapshot has
+        // no rows for (see `ledgerRefreshCandidates`), in ONE request, at a turn boundary, at
+        // most `MAX_LEDGER_REFRESHES` times. A host with no reader (the browser build) leaves
+        // the snapshot exactly as it was.
         if (applied.applied && controls?.refreshLedger && ledgerRefreshes < MAX_LEDGER_REFRESHES) {
-          const placed = new Set(
-            working.timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.assetId)),
-          );
-          const unmeasured = [...acquiredAssetIds].filter(
-            (assetId) =>
-              placed.has(assetId) && !(ledger?.shots ?? []).some((s) => s.assetId === assetId),
+          const unmeasured = ledgerRefreshCandidates(
+            placedBinAssetIds(working),
+            ledger,
+            acquiredAssetIds,
+            ledgerAskedAssetIds,
           );
           if (unmeasured.length > 0) {
             ledgerRefreshes += 1;
+            for (const assetId of unmeasured) ledgerAskedAssetIds.add(assetId);
             const refreshed = await controls.refreshLedger(unmeasured, runSignal);
             if (refreshed) {
               orchestratorLog.action('mid-run ledger refresh', {
@@ -10043,7 +10630,6 @@ export class Orchestrator {
           ...common,
           anyToolFailed,
           turnOpCount: turnOps.length,
-          turnPlacementCount: placementCount(turnOps),
           applied: applied.applied,
           appliedOps: applied.applied ? [...turnOps] : [],
           // Which banked refusals this edit clears (`tool-refusal.ts`). Computed here
@@ -10064,6 +10650,9 @@ export class Orchestrator {
           note: applied.record.note,
           ...(applied.edit ? { patchId: applied.edit.patch.patchId } : {}),
           ...(applied.rejection === undefined ? {} : { rejection: applied.rejection }),
+          ...(applied.rejectionLabel === undefined
+            ? {}
+            : { rejectionLabel: applied.rejectionLabel }),
           ...(applied.rejectionKey === undefined ? {} : { rejectionKey: applied.rejectionKey }),
           ...(applied.rejectionScale === undefined
             ? {}
@@ -10073,22 +10662,22 @@ export class Orchestrator {
         });
       },
 
-      // Self-check + one bounded repair pass (R3 C3). Repair's applied ops surface as
-      // action cards + a notice + their own turn-scoped diff here (ADR 0056); the
-      // reducer emits the Self-check notices from the returned (post-repair) report.
+      // The deterministic self-check, reported by the reducer as notices (ADR 0199).
       runVerify: async function* (
         _effect: RunVerifyEffect,
         state: ConductorState,
       ): AsyncGenerator<AiEvent, ConductorResult> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
         activeEmit = emit;
+        // The critique re-reads the whole cut (on a long timeline, seconds); the sidebar
+        // says "Checking the edit" for this status instead of a silent spinner.
+        yield emit.status('verifying');
         // The backstop for the LAST turn's patch, which no later turn boundary will reach.
         // Critiquing a timeline the authoritative project never received would grade the
         // run's private copy and report the verdict as if it were the user's.
         await reconcileHostVerdicts();
-        // P4.3: the run's evidence, so the critic reviews with what the run learned
-        // rather than with a thinner view than its own planner had. Held in a variable so
-        // the repair pass settles against the SAME reading the checks were run with.
+        // P4.3: the run's evidence, so the critic reviews with what the run learned rather
+        // than with a thinner view than its own planner had.
         const verifyOptions = self.critiqueOptions(
           input,
           agentOptions,
@@ -10097,84 +10686,12 @@ export class Orchestrator {
         );
         // The self-check grades what the run CHANGED. A defect the footage already had —
         // measured on the project the run started from, with the same reading — is said as
-        // an advisory and does not fail a correct edit (`reconcileInheritedFailures`).
-        const inheritedFrom = critique(input.project, verifyOptions);
-        let report = reconcileInheritedFailures(inheritedFrom, critique(working, verifyOptions));
-        const repairOps: AnyOperation[] = [];
-        let repairOutcome: RepairOutcome | undefined;
-        // The repair call's context account, collected while `attemptRepair` runs and
-        // yielded the moment it returns — an awaited call cannot yield on its own.
-        const repairUsage: AiEvent[] = [];
-        if ((agentOptions.autoRepair ?? true) && !report.ok) {
-          const repair = await self.attemptRepair({
-            onContextUsage: (payload) => {
-              repairUsage.push(emit.contextUsage(payload));
-            },
-            input,
-            working,
-            log,
-            report,
-            critiqueOptions: verifyOptions,
-            stepIndex: state.planSteps.length + 1,
-            appliedPatchIds,
-            appliedCalls,
-            maxOpsPerTurn,
-            effectRuntime,
-            loadedSkills,
-            loadedToolDomains,
-            analysisBudget,
-            // A repair is the last turn of the SAME run, so it is briefed with what that
-            // run established rather than fixing against context it has to re-derive.
-            taskMemory: state.working,
-            ...(signal ? { signal } : {}),
-            // C1: fold the repair pass's real model-call usage into the run's cost
-            // accumulator (the same closure `runTurn` above folds each turn's into).
-            onUsage: (usage) => {
-              modelCalls += 1;
-              // Priced by the model that served the repair (M5), not by the `large` label:
-              // with no `large` provider configured, the repair runs on the run's own model.
-              const repairPricing = self.pricingForCall('large');
-              if (repairPricing === undefined) unpricedSpend = true;
-              const cost = costFromUsage(
-                usage,
-                repairPricing?.tier ?? 'large',
-                repairPricing?.prices,
-              );
-              usageTokens += cost.tokens;
-              usageUsd += cost.usd;
-              usageCacheRead += cost.cacheRead;
-              usageCacheWrite += cost.cacheCreation;
-            },
-          });
-          for (const event of repairUsage) yield event;
-          // Carried whether or not anything landed: a repair that RAN and produced nothing
-          // is a different fact from one that never ran, and it cost a large-model call.
-          repairOutcome = repair?.outcome;
-          if (repair && repair.ops.length > 0) {
-            // Assemble the repair patch against the PRE-repair working project — that is
-            // the timeline state its ops were validated against inside attemptRepair.
-            const repairEdit = assembleEdit(working, [...repair.ops], 'Repair pass', 'agent');
-            working = repair.working;
-            repairOps.push(...repair.ops);
-            cumulativeOps.push(...repair.ops);
-            const names = projectNames(working);
-            for (const op of repair.ops) {
-              const d = describeOperation(op, names);
-              yield emit.timelineAction(d.action, d.detail, d.refs);
-            }
-            // The repair pass is one more applied turn (ADR 0056) — surface its patch
-            // like any other turn so auto mode applies it and manual mode can review it.
-            yield emit.diff(repairEdit, undefined, {
-              scope: 'turn',
-              turnIndex: state.planSteps.length + 1,
-              runId: analysisRunId,
-            });
-            report = reconcileInheritedFailures(
-              inheritedFrom,
-              critique(working, self.critiqueOptions(input, agentOptions, true, evidence)),
-            );
-          }
-        }
+        // an advisory (`reconcileInheritedFailures`). It REPORTS: no repair pass edits behind
+        // the model's back, and no finding re-opens or fails the run (ADR 0199).
+        const report = reconcileInheritedFailures(
+          critique(baselineProject, verifyOptions),
+          critique(working, verifyOptions),
+        );
         const named = (status: 'fail' | 'warn'): { label: string; detail: string }[] =>
           report.checks
             .filter((c) => c.status === status)
@@ -10187,8 +10704,6 @@ export class Orchestrator {
           // Advisory checks reached the editor as a COUNT and nothing else. See
           // `VerifyResult.warnedChecks`.
           warnedChecks: named('warn'),
-          repairOps,
-          ...(repairOutcome ? { repairOutcome } : {}),
           endSeq: emit.seq(),
         };
       },
@@ -10272,13 +10787,10 @@ export class Orchestrator {
               // What the run announced and never delivered, and what it never got working.
               // Both are free: the plan ledger and the settled tool cards already exist.
               planSteps: effect.planSteps,
+              ...(effect.modelPlan ? { modelPlan: effect.modelPlan } : {}),
               neverSucceeded: neverSucceededTools(toolAttempts),
-              neverLoaded: requestedDomainsNeverLoaded(input.userPrompt ?? '', loadedToolDomains),
               ...(effect.cancelled ? { cancelled: true } : {}),
               ...(effect.failed && !effect.cancelled ? { failed: true } : {}),
-              ...(asksForFile ? { deliverableFileRequested: true } : {}),
-              ...(asksToPreview ? { previewRequested: true } : {}),
-              ...(asksToRemember ? { preferenceRequested: true } : {}),
             }),
           );
         }
@@ -10378,7 +10890,16 @@ export class Orchestrator {
       finishEffects();
     };
 
-    return { command, handlers, settle, dispose: () => deadline.dispose() };
+    return {
+      command,
+      // Every event of the run is said in the editor's voice, whoever drives the handlers.
+      handlers: { ...handlers, present: (event) => voice.event(event) },
+      settle,
+      dispose: () => {
+        deadline.dispose();
+        if (ownsVoice) self.voices.delete(voiceKey);
+      },
+    };
   }
 
   /**
@@ -10464,55 +10985,21 @@ function unknownAssetRefusal(
 /**
  * The outcome for a call this turn does not offer.
  *
- * Two different things used to share one sentence, and the wrong one was said far more
- * often. A recovery turn withholds the READING tools because the run has gathered
- * enough — so a read it refuses really is redundant, and saying so is useful. But the
- * same branch also caught calls the run had never made: in run e30c1fe9 the single
- * `add_stock` — a valid remoteId the run had found itself, for a file that had never
- * been downloaded — came back as "Skipped redundant add_stock call", and the model,
- * told the result was already in hand, moved on and built a reel with no footage.
- *
- * So the reason is derived from the run's own memo rather than assumed: if the result is
- * genuinely stored, name the handle that returns it; if it is not, say plainly that the
- * tool is unavailable on this turn and what the turn is for. A refusal a run can act on
- * beats a checkmark it cannot — and a false refusal is worse than either.
+ * Nothing narrows an agent turn any more (ADR 0199), so a call lands here only when the tool
+ * does not exist, the call names an asset the project does not hold, or the tool cannot run
+ * in this host (no route for it here, or it needs a model that can see images). Each gets
+ * the true reason, as a failure — never "not available on this turn", which used to send a
+ * model back a turn later to call the same thing again.
  */
 function withheldCallOutcome(
   call: ToolCall,
-  evidence: EvidenceStore,
-  /**
-   * Banked catalogue searches, when this refusal is the commit-only latch (02) rather than
-   * the recovery turn. Given, the refusal names the specific reason and the specific way
-   * out instead of the generic one — a run refused with no legal move named is how ADR 0143
-   * stranded a run on an empty project.
-   */
-  bankedSearches?: number,
-  /** The narrowing is the stage rule, not a one-turn latch — see `executeToolCalls`. */
-  stageWithheld = false,
-  /**
-   * The working copy at the moment of refusal, so a call that names an asset the project
-   * does not hold is refused for THAT reason rather than for the stage. Optional only so
-   * the question route, which never withholds by stage, can keep passing nothing.
-   */
+  /** The working copy, so a call naming a missing asset is refused for THAT reason. */
   project?: Project,
 ): AgentCallOutcome {
-  // A name the registry has never heard of is not "withheld this turn" — it is not a tool.
-  //
-  // Every branch below explains a REAL tool that this turn is not offering, and each ends
-  // by telling the model to try again later or reach for the stored answer instead. Told
-  // that about a hallucinated name, a model does exactly what it is told: it waits a turn
-  // and calls the same non-existent tool again. Worse, the outcome settled as `warning`,
-  // which `callAnswered` reads as "this call answered" — so inventing a tool CREDITED the
-  // turn with having learned something, resetting the guards that exist to stop it.
-  //
-  // The one honest thing to say is that the name is wrong, and to say it as a failure.
-  // `runAgentCall` answers this way on the serial path too, in the SAME words —
-  // `unknownToolNote` — because it is the same verdict for the path that never reaches it.
+  // A name the registry has never heard of is not "withheld" — it is not a tool. Settled as
+  // a failure with data, so `deterministicFailureKey` banks it and the run is told once.
   if (!getTool(call.name)) {
     const note = unknownToolNote(call.name);
-    // `data` + the flag, or `deterministicFailureKey` banks nothing and the sentence above
-    // is all this branch achieves — the model waits a turn and calls the same invented name
-    // again, which is precisely the loop described in the comment at the top of this branch.
     return {
       ops: [],
       note,
@@ -10522,15 +11009,9 @@ function withheldCallOutcome(
       deterministicFailure: true,
     };
   }
-  // THE MOST SPECIFIC TRUE REASON WINS. The stage refusal below is generic by design —
-  // "this turn is for acting on what has been gathered" — and it used to be reached before
-  // the call's arguments were looked at. Run `137d8fd0`, turn 7: fresh from `search_stock`,
-  // the model called `describe_footage` on five `stock_pexels_<id>` asset ids it had
-  // CONSTRUCTED from catalogue results not yet downloaded (the first `add_stock` came at
-  // turn 17). The true answer was "no such asset — add it first". It was told "unavailable
-  // this turn" five times, never learned its ids were invented, and described no stock
-  // footage at all in a 153-step run. A refusal that hides the fixable cause behind a
-  // generic one costs exactly what a missing refusal does.
+  // THE MOST SPECIFIC TRUE REASON WINS: run `137d8fd0` called `describe_footage` on five
+  // asset ids it had constructed from catalogue results never downloaded, and a generic
+  // refusal hid that its ids were invented.
   const namedAsset = (call.arguments as { assetId?: unknown } | undefined)?.assetId;
   if (
     project &&
@@ -10540,50 +11021,17 @@ function withheldCallOutcome(
   ) {
     return unknownAssetRefusal(call.name, namedAsset, project);
   }
-  if (bankedSearches !== undefined && isCatalogueSearch(call.name)) {
-    return {
-      ops: [],
-      note: catalogueSearchRefusal(bankedSearches),
-      summary: `${call.name} withheld — place what this run already found`,
-      status: 'warning',
-      withheld: true,
-    };
-  }
-  const stored = evidence.lookup(callMemoKey(call));
-  if (stored) {
-    return {
-      ops: [],
-      note:
-        `Refused redundant "${call.name}" — its result is already in this run as ` +
-        `${stored.id}. Recall that handle, or make the edit it supports.`,
-      summary: `Skipped redundant ${call.name} call`,
-      status: 'failed',
-    };
-  }
-  // WHICH kind of withholding this is decides the last sentence, and getting it wrong is
-  // not cosmetic. A recovery-turn latch really does lift next turn. The stage rule does
-  // not: an analysis tool withheld in `apply` stays withheld until the run reaches
-  // `verify`. Run `137d8fd0` was told "available again on the next turn" about a
-  // stage-withheld `measure_color`, did exactly as told — waited a turn, called again —
-  // and was refused identically. A refusal has to name the real way out.
-  const wayOut = stageWithheld
-    ? `It stays held for the rest of this stage. If the run already measured this, ` +
-      `recall_evidence returns it; if it has not, finish the edit and check it in verify.`
-    : 'It becomes available again on the next turn.';
+  const note =
+    `"${call.name}" cannot run in this editor session — this host has no route for it, or ` +
+    'it needs a model that can see images. Use another tool for the same result, or tell ' +
+    'the editor what you could not do.';
   return {
     ops: [],
-    note:
-      `"${call.name}" is not available on this turn. This turn is for acting on what ` +
-      'the run has already gathered: make the edit, recall_evidence for a detail you ' +
-      `need, or ask_user. ${wayOut}`,
-    // The MODEL gets the paragraph above; the editor gets this row, and "unavailable this
-    // turn" told them nothing about why or for how long. Run `137d8fd0` showed five of
-    // them in a stack with no reason attached to any.
-    summary: stageWithheld
-      ? `${call.name} held back for this stage — this stage is for acting on what has been gathered`
-      : `${call.name} held back — this turn is for acting on what has been gathered`,
-    status: 'warning',
-    withheld: true,
+    note,
+    summary: `${call.name} is not available in this session`,
+    status: 'failed',
+    data: note,
+    deterministicFailure: true,
   };
 }
 
@@ -10655,14 +11103,20 @@ async function maskingOutcomeFromMeasurement(
         ? {}
         : { spotCheck: { verdict: looked.verdict, reason: looked.reason, frames: looked.frames } }),
     };
-    const note = `${outcome.summary} ${maskReviewSentence(report)}`;
+    // An edit that made no mask (`reframe_to_subject`) says what it did instead of a review.
+    const note = edit.result?.note ?? `${outcome.summary} ${maskReviewSentence(report)}`;
     return {
       ops: operations,
       note,
       summary: outcome.summary,
       status: 'completed',
       project: reviewOps.length === 0 ? masked : applyProjectPatch(ctx.project, final.patch),
-      data: { kind: 'mask_review', tool: call.name, clipId: edit.clipId, ...report },
+      data: edit.result?.data ?? {
+        kind: 'mask_review',
+        tool: call.name,
+        clipId: edit.clipId,
+        ...report,
+      },
     };
   } catch (cause) {
     if (cause instanceof UnusableMaskingPayloadError) {
@@ -10717,6 +11171,7 @@ const MASKING_PATCH_REASON: Readonly<Record<string, string>> = {
   remove_background: 'Remove background',
   track_mask: 'Track mask',
   create_shape_mask: 'Create shape mask',
+  reframe_to_subject: 'Reframe to follow the subject',
 };
 
 /**
@@ -10933,18 +11388,29 @@ function repeatedFailureOutcome(call: ToolCall, error: string): AgentCallOutcome
 /** How many "Not done" lines the report prints before collapsing the rest into a count. */
 const NOT_DONE_MAX_LINES = 6;
 
-/**
- * How much of a failure reason survives into the report. The reason is a tool result
- * written for the MODEL — a paragraph, sometimes — and this block is a list, not the
- * error card. Enough to recognise the wall; not enough to bury the other five lines.
- */
-const NOT_DONE_REASON_MAX_CHARS = 160;
+/** How many Skipped lines the report prints before collapsing the rest into a count. */
+const SKIPPED_MAX_LINES = 6;
 
-/** One-line failure reason: first sentence's worth, ellipsised, never a paragraph. */
-function trimFailureReason(reason: string): string {
-  const flat = reason.replace(/\s+/g, ' ').trim();
-  if (flat.length <= NOT_DONE_REASON_MAX_CHARS) return flat;
-  return `${flat.slice(0, NOT_DONE_REASON_MAX_CHARS).trimEnd()}…`;
+/**
+ * The Skipped card: the changes the run proposed that were not applied, and why.
+ *
+ * It stays in every report that has one (maintainer, 2026-10-04: "skipped card could be
+ * there, don't gate that, that is needed") — what changed is what it says. It used to
+ * quote the refusals as the MODEL was given them, so the editor read a tool name, a clip
+ * id, two parameter names and an instruction to restyle "only with a value different from
+ * what it has" (desktop run `b1bfc5b9`). Each line is now what was attempted and why it
+ * did not happen, in editing words (`editor-reason.ts`), said once with a count when the
+ * same thing was refused repeatedly.
+ */
+function skippedBlock(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
+  if (rejectedOpCount <= 0) return '';
+  const head = `**Skipped:** ${String(rejectedOpCount)} proposed change${rejectedOpCount === 1 ? '' : 's'} did not go through`;
+  const lines = tallied(rejectionReasons.filter((reason) => reason.trim() !== ''));
+  if (lines.length === 0) return `\n\n${head}.`;
+  const shown = lines.slice(0, SKIPPED_MAX_LINES).map((line) => `- ${line}`);
+  const more = lines.length - SKIPPED_MAX_LINES;
+  if (more > 0) shown.push(`- …and ${String(more)} more`);
+  return `\n\n${head}:\n${shown.join('\n')}`;
 }
 
 /**
@@ -10958,40 +11424,34 @@ function trimFailureReason(reason: string): string {
  *
  * Empty when there is nothing to say, so an ordinary clean run is unchanged.
  */
-/**
- * What the request asked for that the run never had the tools for (run `df81d58e`).
- *
- * The brief said "stock", "b-roll" and "music"; `load_tools` was never called for
- * `sourcing`; `search_stock`/`add_stock` were never on the model's list; the report said
- * "Applied 106 edits" and the model's prose blamed a missing visual index. Naming the
- * domain is the one sentence that makes the omission visible to the editor.
- */
-function neverLoadedBlock(neverLoaded: readonly NeverLoadedDomain[]): string {
-  if (neverLoaded.length === 0) return '';
-  // Written to the editor: what was asked for, in their words, and that the run never had
-  // the tools for it — not "load_tools was never called, so search_stock … were never
-  // offered", which is the harness talking to itself.
-  const lines = neverLoaded.map(
-    (entry) =>
-      `- ${DOMAIN_LABEL[entry.domain]} — you asked for ${entry.mentions.map((m) => `"${m}"`).join(', ')}, ` +
-      'but this run never opened those tools, so none of that was done. Ask for it again.',
-  );
-  return `\n\n**Not attempted:**\n${lines.join('\n')}`;
-}
-
 function notDoneBlock(
   planSteps: readonly PlanStep[],
   neverSucceeded: readonly NeverSucceededTool[],
+  modelPlan: readonly ModelPlanItem[] = [],
 ): string {
   const lines: string[] = [];
+  // The model's own plan first, in its own words: it is the account of the request the
+  // editor watched being worked through. An item left open is unfinished work, stated as
+  // such; a blocked one carries the reason the model gave for why no tool could do it.
+  for (const item of modelPlan) {
+    if (item.status === 'done') continue;
+    const label = planItemLabel(item);
+    lines.push(
+      item.status === 'blocked'
+        ? `- ${label} — blocked${item.note ? `: ${item.note}` : ''}`
+        : `- ${label} — not done`,
+    );
+  }
   for (const step of planSteps) {
     if (step.status === 'completed') continue;
     lines.push(`- ${step.label} — ${step.status}`);
   }
   for (const { tool, reason } of neverSucceeded) {
     const label = describeToolCall({ name: tool, arguments: {} });
-    const why = reason === '' ? '' : `: ${trimFailureReason(reason)}`;
-    lines.push(`- ${label} — never succeeded${why}`);
+    // The reason is a tool result written for the model. The editor gets its first
+    // statement, with the wrapper and the remedy taken off (`editor-reason.ts`).
+    const why = whyNotApplied(reason);
+    lines.push(`- ${label} — never succeeded${why === '' ? '' : `: ${why}`}`);
   }
   if (lines.length === 0) return '';
   const shown = lines.slice(0, NOT_DONE_MAX_LINES);
@@ -11105,22 +11565,6 @@ export function agentCompletionReport(args: {
    */
   contentEvidence?: boolean;
   /**
-   * True when the request asked for a rendered/exported file. The panel cannot produce one, so
-   * the report says where to get it instead of leaving the editor to notice the absence.
-   */
-  deliverableFileRequested?: boolean;
-  /**
-   * True when the request asked to be shown a preview before rendering. `render_preview`
-   * has no route from the panel, so the report says where the preview actually is.
-   */
-  previewRequested?: boolean;
-  /**
-   * True when the request stated a preference to remember for future edits. Checked against
-   * the applied ops: a run that never wrote memory is told so, in the report, instead of the
-   * instruction vanishing (run `cc907070` never called `remember_preference`).
-   */
-  preferenceRequested?: boolean;
-  /**
    * True when the editor stopped the run. The edits still landed and still need
    * accounting for; only the claim that the work is finished changes.
    */
@@ -11137,14 +11581,15 @@ export function agentCompletionReport(args: {
    * steps are NOT this.
    */
   planSteps?: readonly PlanStep[];
+  /**
+   * The plan the MODEL wrote with `update_plan`, as the run ended. Every item that is not
+   * `done` is listed under "Not done" in the model's own words — an open item as unfinished,
+   * a blocked one with the reason it gave. When present it replaces {@link planSteps}: the
+   * model owns the plan, so a drafted ledger it superseded is not a second account.
+   */
+  modelPlan?: readonly ModelPlanItem[];
   /** Tools the run called, failed, and never got an answer out of. See `neverSucceededTools`. */
   neverSucceeded?: readonly NeverSucceededTool[];
-  /**
-   * Tool domains the request asked for by name and the run never loaded — so the tools
-   * that would have done that part were never on the model's list. See
-   * `tool-domains.ts#requestedDomainsNeverLoaded`.
-   */
-  neverLoaded?: readonly NeverLoadedDomain[];
   /**
    * The project's caption tracks, so a rebuilt cue range reads as one edit rather than
    * two hundred (see {@link operationLines}). Absent ⇒ nothing folds.
@@ -11183,14 +11628,14 @@ export function agentCompletionReport(args: {
       : // Present tense, no "proposed": the edits are on the timeline by the time this
         // renders (edits apply as they land; the receipt card already says "Edited").
         `${applied} — on your timeline now; each one can be undone.`;
-  const skipped =
-    args.rejectedOpCount > 0
-      ? `\n\n**Skipped:** ${args.rejectedOpCount} proposed change${args.rejectedOpCount === 1 ? '' : 's'} did not validate (${args.rejectionReasons.join('; ')}).`
-      : '';
+  const skipped = skippedBlock(args.rejectedOpCount, args.rejectionReasons);
   // After "Skipped" (work that was attempted and refused) and before the caveats: what was
   // never delivered at all. A cancelled run keeps it — that is the run that needs it most.
-  const notDone = notDoneBlock(args.planSteps ?? [], args.neverSucceeded ?? []);
-  const neverLoaded = neverLoadedBlock(args.neverLoaded ?? []);
+  const notDone = notDoneBlock(
+    args.modelPlan ? [] : (args.planSteps ?? []),
+    args.neverSucceeded ?? [],
+    args.modelPlan ?? [],
+  );
   // An honest receipt for a montage chosen blind. The captured run picked nine spans out of
   // 575 seconds having read nothing about the content, and told the editor the choices came
   // from a footage map it never asked for. The edit still stands — the editor may well have
@@ -11200,30 +11645,7 @@ export function agentCompletionReport(args: {
     args.contentEvidence === false && placedShots >= UNEVIDENCED_SHOT_CAVEAT_THRESHOLD
       ? `\n\nHeads up: these ${String(placedShots)} shots were chosen from timings alone — nothing was read about what is actually in the footage. Ask for a footage map, or for specific moments, if you want the selection grounded in content.`
       : '';
-  // The deliverable the panel cannot make. Run 2's brief closed with "One final rendered 30s
-  // vertical MP4"; the run never attempted it, never mentioned it, and reported completed.
-  const deliverable =
-    args.deliverableFileRequested === true
-      ? '\n\nThis asks for a rendered file, which the AI panel cannot produce — the edits are ' +
-        'on your timeline; use the Export dialog to render them out.'
-      : '';
-  // The preview the brief asked to see. Run `cc907070` asked for one before the render,
-  // the one `render_preview` call was withheld, and the report never mentioned it.
-  const preview =
-    args.previewRequested === true
-      ? '\n\nThis also asks to see a preview first. The panel cannot render one — the ' +
-        'timeline monitor plays the current cut, and the Export dialog renders it.'
-      : '';
-  // "Remember this for future edits" is an instruction the run can drop without anyone
-  // noticing; the memory write is an ordinary op, so its absence is checkable here.
-  const remembered = args.ops.some((op) => op.type === 'set_ai_memory');
-  const memory =
-    args.preferenceRequested === true && !remembered
-      ? '\n\nYou asked for something to be remembered for future edits, and nothing was saved ' +
-        'to project memory this run. Tell the AI the preference again on its own, or set it ' +
-        'in the AI settings.'
-      : '';
-  return `${head}\n\n${lines.join('\n')}${skipped}${notDone}${neverLoaded}${unevidenced}${deliverable}${preview}${memory}`;
+  return `${head}\n\n${lines.join('\n')}${skipped}${notDone}${unevidenced}`;
 }
 
 /** Render a {@link CritiqueReport} as a compact human-readable block. */

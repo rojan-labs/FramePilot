@@ -5,9 +5,11 @@ import {
   MEDIA_IMPORT_CHUNK_BYTES,
   assetIdFor,
   buildAsset,
+  createTaskLimiter,
   deriveEngineMedia,
   kindOf,
   materializeImportedMedia,
+  placeImportedMedia,
   type ImportedMedia,
 } from './import.js';
 
@@ -225,5 +227,99 @@ describe('assetIdFor', () => {
     const predicted = assetIdFor('My Clip.MP4');
     expect(predicted).toBe('asset_my_clip');
     expect(assetIdFor('My Clip.MP4', [predicted])).toBe('asset_my_clip_2');
+  });
+});
+
+describe('placeImportedMedia (ADR 0201)', () => {
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+    vi.restoreAllMocks();
+  });
+
+  const probed: ImportedMedia = {
+    path: 'blob:session-1',
+    fileName: 'A001.mov',
+    durationSeconds: 600,
+    kind: 'video',
+  };
+  const file = new File(['x'], 'A001.mov', { type: 'video/quicktime' });
+
+  const install = (bridge: Partial<FramePilotBridge>): void => {
+    (globalThis as { window?: { framepilot?: FramePilotBridge } }).window = {
+      framepilot: bridge as FramePilotBridge,
+    };
+  };
+
+  it('links the original by its path on disk and sends no bytes', async () => {
+    const linkMedia = vi.fn(async () => ({
+      ok: true as const,
+      path: 'media/p1/A001.mov',
+      placement: 'linked' as const,
+    }));
+    const importMediaChunk = vi.fn();
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    install({ pathForFile: () => '/Volumes/SSD/DAY1/A001.mov', linkMedia, importMediaChunk } as Partial<FramePilotBridge>);
+
+    const placed = await placeImportedMedia(probed, file, 'p1');
+
+    expect(linkMedia).toHaveBeenCalledWith({ projectId: 'p1', sourcePath: '/Volumes/SSD/DAY1/A001.mov' });
+    expect(importMediaChunk).not.toHaveBeenCalled();
+    expect(placed).toEqual({ ...probed, path: 'media/p1/A001.mov' });
+  });
+
+  it('copies when the file has no path on disk', async () => {
+    const linkMedia = vi.fn();
+    const importMediaChunk = vi.fn(async () => ({ ok: true as const, path: 'media/p1/A001.mov' }));
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    install({ pathForFile: () => '', linkMedia, importMediaChunk } as Partial<FramePilotBridge>);
+
+    const placed = await placeImportedMedia(probed, file, 'p1');
+
+    expect(linkMedia).not.toHaveBeenCalled();
+    expect(importMediaChunk).toHaveBeenCalled();
+    expect(placed.path).toBe('media/p1/A001.mov');
+  });
+
+  it('copies when the host declines to link', async () => {
+    const importMediaChunk = vi.fn(async () => ({ ok: true as const, path: 'media/p1/A001.mov' }));
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    install({
+      pathForFile: () => '/Users/me/A001.mov',
+      linkMedia: async () => ({ ok: false as const, error: 'nope' }),
+      importMediaChunk,
+    } as Partial<FramePilotBridge>);
+
+    await placeImportedMedia(probed, file, 'p1');
+
+    expect(importMediaChunk).toHaveBeenCalled();
+  });
+});
+
+describe('createTaskLimiter', () => {
+  it('runs at most `limit` tasks at once, in order, and frees a slot when one fails', async () => {
+    const run = createTaskLimiter(2);
+    const started: string[] = [];
+    const releases = new Map<string, (ok: boolean) => void>();
+    const task = (name: string) => () =>
+      new Promise<string>((resolve, reject) => {
+        started.push(name);
+        releases.set(name, (ok) => (ok ? resolve(name) : reject(new Error(name))));
+      });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const a = run(task('a'));
+    const b = run(task('b'));
+    const c = run(task('c'));
+    await settle();
+    expect(started).toEqual(['a', 'b']);
+
+    releases.get('a')!(false);
+    await expect(a).rejects.toThrow('a');
+    await settle();
+    expect(started).toEqual(['a', 'b', 'c']);
+
+    releases.get('b')!(true);
+    releases.get('c')!(true);
+    await expect(Promise.all([b, c])).resolves.toEqual(['b', 'c']);
   });
 });

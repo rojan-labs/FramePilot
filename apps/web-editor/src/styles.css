@@ -68,16 +68,18 @@
    jump-to-latest) and contain overscroll so a nested pane never chains into —
    and yanks — its parent. The timeline lane scroller is deliberately excluded:
    auto-follow writes scrollLeft every frame, and `smooth` there would make the
-   playhead follow rubber-band. Reduced-motion zeroes smooth scrolling above. */
-.ai-stream,
+   playhead follow rubber-band. The AI stream is excluded for the same reason: it
+   follows a streaming reply, and a smooth follow is still animating when the next
+   token lands, so the view trails the latest line instead of sitting on it.
+   Reduced-motion zeroes smooth scrolling above. */
 .settings-panel,
 .transcript,
 .inspector,
-.media-bin,
-.home-recent-list {
+.media-bin {
   scroll-behavior: smooth;
   overscroll-behavior: contain;
 }
+.ai-stream,
 .lane-scroll,
 .timeline-vscroll {
   overscroll-behavior: contain; /* no scroll chaining; NEVER smooth (see above) */
@@ -694,6 +696,60 @@ input[type='checkbox']:focus-visible {
 
 .export-btn {
   border-radius: var(--radius-lg);
+}
+
+/* The render, on the button, while the dialog is closed (or open). The fill is the
+   engine's reported progress — never a timer (no-fake-progress invariant) — drawn as a
+   background so it needs no extra element inside the Button primitive. */
+/* Each state also names its :hover form: the primary variant's hover rule is more
+   specific and uses the `background` shorthand, which would wipe the fill on hover. */
+.export-btn[data-export-state='running'],
+.export-btn[data-export-state='running']:hover:not(:disabled) {
+  background-image: linear-gradient(
+    to right,
+    rgb(255 255 255 / 0.24) var(--export-progress, 0%),
+    transparent var(--export-progress, 0%)
+  );
+}
+
+/* Queued, cancelling, or running with no figure yet: something is happening, how much
+   is unknown — a moving sheen, not a bar that pretends to know. */
+.export-btn[data-export-state='queued'],
+.export-btn[data-export-state='queued']:hover:not(:disabled),
+.export-btn[data-export-state='cancelling'],
+.export-btn[data-export-state='cancelling']:hover:not(:disabled),
+.export-btn[data-export-state='running']:not([style*='--export-progress']),
+.export-btn[data-export-state='running']:not([style*='--export-progress']):hover:not(:disabled) {
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.22) 50%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  animation: export-btn-sheen 1.4s linear infinite;
+}
+
+@keyframes export-btn-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* A changing percentage must not change the button's width. */
+.export-btn[data-export-state='running'] .export-btn-label {
+  min-width: 9ch;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.export-btn[data-export-state='error'],
+.export-btn[data-export-state='error']:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
 }
 
 .theme-toggle-btn {
@@ -2077,6 +2133,24 @@ g.mask-canvas-draft circle {
   opacity: 0.85;
 }
 
+/* A tab's live count (Jobs): visible from any tab, so a long job running elsewhere is never
+   out of sight. Quiet while jobs only wait; the accent while one is running. */
+.rail-tab-count {
+  min-width: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.125rem;
+  text-align: center;
+}
+.rail-tab-count[data-highlighted='true'] {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
 .rail-body {
   flex: 1;
   min-height: 0;
@@ -2622,8 +2696,9 @@ g.mask-canvas-draft circle {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-/* A stand-in for footage, the same in both themes: a template is judged against a picture, and
-   white letters on the light theme's panel would be invisible (as on the shape tiles). */
+/* A photograph per category (set inline, `tilePhotoUrl`), the same in both themes: a template is
+   judged against a picture, and white letters on the light theme's panel would be invisible.
+   The dark fill shows while the photograph loads. */
 .text-tile-preview {
   display: grid;
   place-items: center;
@@ -2631,9 +2706,9 @@ g.mask-canvas-draft circle {
   aspect-ratio: 4 / 3;
   container-type: size;
   overflow: hidden;
-  background:
-    radial-gradient(120% 90% at 20% 15%, rgba(255, 255, 255, 0.16), transparent 60%),
-    linear-gradient(160deg, #4a5160 0%, #2b2f38 55%, #1c1e24 100%);
+  background-color: #1c1e24;
+  background-position: center;
+  background-size: cover;
 }
 .text-tile-sample {
   display: inline-block;
@@ -2831,7 +2906,10 @@ g.mask-canvas-draft circle {
   border: 1px solid var(--accent);
   border-radius: var(--radius-xs);
   color: var(--text-primary);
+  font: inherit;
   font-size: 0.8rem;
+  line-height: 1.3;
+  resize: none;
 }
 
 .ov-row-del {
@@ -3295,6 +3373,52 @@ g.mask-canvas-draft circle {
   font-size: var(--font-size-xs);
   line-height: 1.4;
   pointer-events: none;
+}
+
+/* Media offline (ADR 0201): the file behind the card is missing. Top-left, where nothing
+   else sits, in the warning colour; the picture dims so the state reads at a glance even at
+   the smallest density. Inert, like the other badges. */
+.bin-card-offline {
+  position: absolute;
+  left: var(--space-1);
+  top: var(--space-1);
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--warning);
+  color: #111;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.bin-card.is-offline .bin-card-thumb img,
+.bin-card.is-offline .bin-card-thumb video {
+  opacity: 0.45;
+}
+
+/* One line under the search: how many clips are offline, and the way back. */
+.bin-offline-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--bin-gutter) var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--warning-subtle, var(--bg-active));
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.bin-offline-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.bin-offline-banner > button {
+  flex: none;
 }
 
 /* A sticker in the bin says it is an element, not footage (plan/elements EL6a), in the graphic
@@ -3881,6 +4005,71 @@ g.mask-canvas-draft circle {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* Fullscreen is for watching the cut, so it looks like a player, not the editor
+   blown up: the picture edge to edge on black, no stage inset or rounded surround,
+   and the transport as the one band of chrome (it carries the exit control — see
+   ExitFullscreenButton). Without a background here the UA's black backdrop showed
+   through wherever the stage had none of its own. */
+.stage-monitor:fullscreen {
+  background: #000;
+}
+
+.stage-monitor:fullscreen .preview,
+.stage-monitor:fullscreen .preview-stage {
+  background: #000;
+}
+
+.stage-monitor:fullscreen .preview-stage {
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Editing chrome stays in the editor: a selected clip's bounding box over a
+   fullscreen playback is a box drawn across the film. */
+.stage-monitor:fullscreen .transform-chrome {
+  display: none;
+}
+
+/* The frame's hairline and scrim tell the frame from the editor's stage surround;
+   fullscreen has no surround to tell it from, only black. */
+.stage-monitor:fullscreen .preview-frame {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* "Press Esc to exit full screen" — up for a moment on entry (FullscreenEscHint),
+   then gone; the transport keeps the permanent way out. */
+.fullscreen-esc-hint {
+  position: absolute;
+  top: var(--space-4);
+  left: 50%;
+  z-index: var(--z-menu);
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  pointer-events: none;
+  animation: fullscreen-esc-hint-in var(--dur-fast) var(--ease) both;
+}
+
+.fullscreen-esc-hint kbd {
+  margin: 0 2px;
+  padding: 0 5px;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: var(--radius-xs);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+}
+
+@keyframes fullscreen-esc-hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
 }
 
 /* THE PICTURE IS THE HERO (revamp Phase 1). Chrome around the canvas used to eat
@@ -4777,7 +4966,10 @@ g.mask-canvas-draft circle {
 }
 
 /* Loop + volume, right-aligned opposite the timecode. Playback-adjacent controls
-   belong with play — not with the grid and the safe-area guides. */
+   belong with play — not with the grid and the safe-area guides. The bare
+   `.transport` arm is the legacy monitor's one-row band, where this group holds
+   only the fullscreen exit. */
+.transport .transport-playback-opts,
 .preview-transport .transport-playback-opts {
   grid-column: 3;
   justify-self: end;
@@ -5520,10 +5712,19 @@ g.mask-canvas-draft circle {
   color: var(--text-secondary);
 }
 
-.timeline-vscroll .ruler-spacer,
-.timeline-vscroll .ruler {
+/* The header gutter's top cell sticks to `.timeline-vscroll`. The ruler cannot:
+   it lives inside `.lane-scroll`, whose `overflow-x: auto` makes it the ruler's
+   nearest scroll container on both axes, so `sticky` there pinned it to a box that
+   never scrolls vertically. `pinToVerticalScroll` holds it (and the playhead's
+   head) at the top instead; this only gives it the surface the lanes pass under. */
+.timeline-vscroll .ruler-spacer {
   position: sticky;
   top: 0;
+  z-index: 5;
+  background: var(--bg-panel);
+}
+
+.timeline-vscroll .ruler {
   z-index: 5;
   background: var(--bg-panel);
 }
@@ -5654,11 +5855,6 @@ g.mask-canvas-draft circle {
   background: var(--accent-hover);
 }
 
-.playhead-head:focus-visible::after {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
 /* Live time bubble beside the head — revealed while hovering/scrubbing the knob.
    Offset from the button's CENTRE (where the marker is), not its left edge, which
    is now 12px further out than the marker it holds. */
@@ -5681,6 +5877,21 @@ g.mask-canvas-draft circle {
 .playhead-head:hover .playhead-bubble,
 .playhead-head:active .playhead-bubble {
   opacity: 1;
+}
+
+/* No focus rings anywhere in the timeline (maintainer call, 2026-09-30). The ring
+   landed on whatever was last clicked — the playhead's head, a clip, a lane
+   control — and stayed there as soon as a key was pressed, framing the playhead in
+   a box it does not have. The timeline shows where the user is with its own state
+   instead: the selected clip's ring, the playhead, the hovered lane header. The
+   `section` raises this above every `.x:focus-visible` rule in the timeline. */
+section.timeline :focus-visible,
+section.timeline :focus-visible::after {
+  outline: none;
+}
+
+section.timeline .timeline-tool:focus-visible {
+  box-shadow: none;
 }
 
 /* Snap + razor guides — crisp, single-purpose lines shown only mid-gesture. */
@@ -5825,6 +6036,11 @@ g.mask-canvas-draft circle {
   padding: 0;
   /* Anchor the ephemeral marquee rectangle, which is positioned relative to it. */
   position: relative;
+  /* One stacking context for everything on the lanes. Clip parts carry their own
+     z-indexes (a transition pill is 6, a dragged clip higher still); without this
+     they competed with the ruler and the playhead head pinned over the lanes, and
+     a clip scrolled up under the ruler drew through it. */
+  z-index: 0;
 }
 
 /* Empty timeline: names the thing and both ways to make one. */
@@ -5928,6 +6144,13 @@ g.mask-canvas-draft circle {
      sit BELOW the clips instead of over their waveforms; it is 0 on every track
      with nothing expanded, so clips are unchanged in the common case. */
   bottom: calc(1px + var(--kf-lanes-h, 0px));
+  /* The clip is a <button>, and the UA gives buttons 6px of side padding. With
+     `border-box`, a box cannot be narrower than its padding plus border, so every
+     clip shorter than ~13px on screen was drawn 13px wide: zoomed out, a run of
+     short clips overlapped, each hid the cut hairline of the one before it, and
+     forty clips read as one block. Every child is absolutely positioned, so the
+     padding never laid anything out — it only set that floor. */
+  padding: 0;
   overflow: hidden;
   /* Horizontal culling (H6): clips scrolled out of the lane viewport skip
      layout/paint of their internals (filmstrip images, waveform canvas), so a
@@ -7086,6 +7309,19 @@ g.mask-canvas-draft circle {
 
 .inspector-select-caption {
   flex: none;
+}
+
+/* The duck's trigger tracks: one checkbox per candidate, since a bed can follow several. */
+.inspector-duck-triggers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0.3rem 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
 
 /*
@@ -9084,8 +9320,10 @@ details.inspector-panel[open] > .inspector-section-head::before {
   z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
-  width: min(380px, 92vw);
-  max-height: min(620px, 78vh);
+  /* 420 fits a 1080p summary line, a recent export's name + date and the footer's
+     two buttons without wrapping; the 16px each side keeps it off the window edge. */
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(640px, 80vh);
   overflow: hidden;
   background: var(--bg-elevated);
   border: 1px solid var(--border-default);
@@ -9257,29 +9495,45 @@ details.inspector-panel[open] > .inspector-section-head::before {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
 }
 
+/* Name over details, Reveal on the right. One line each: the old single row put the
+   name, "1080p · MP4 · 9/30/2026, 11:32:04 AM" and Reveal side by side, which left the
+   name three letters wide. */
 .export-history-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-2);
-  font-size: 0.8rem;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.export-history-row + .export-history-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.export-history-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .export-history-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 0.82rem;
   color: var(--text-primary);
 }
 
 .export-history-meta {
-  font-size: 0.74rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .export-field {
@@ -9330,6 +9584,60 @@ details.inspector-panel[open] > .inspector-section-head::before {
 .export-status--ok code,
 .export-status code {
   word-break: break-all;
+}
+
+/* A finished export: check, "Export complete", the file, then where it went. The path
+   used to be one green monospace string broken at any character across the footer;
+   now the name leads and the folder sits under it on one line, the whole path on hover. */
+.export-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+}
+
+.export-result-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--good) 18%, transparent);
+  color: var(--good);
+}
+
+.export-result-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-result-text p {
+  margin: 0;
+}
+
+.export-result-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.export-result-file,
+.export-result-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-result-file {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.export-result-folder {
+  font-size: 0.72rem;
+  color: var(--text-tertiary);
 }
 .export-status--error {
   color: var(--danger);
@@ -9550,11 +9858,15 @@ details.inspector-panel[open] > .inspector-section-head::before {
   padding-top: var(--space-3);
   border-top: 1px solid var(--line);
 }
+/* Same voice as every other section head in the popover (FORMAT, AUDIO, RECENT
+   EXPORTS); a bold title-case "Credits" read as a different dialog's heading. */
 .export-credits h3 {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.68rem;
   font-weight: 600;
-  color: var(--text);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
 }
 .export-credits-note,
 .export-credits-empty {
@@ -9617,155 +9929,6 @@ a.export-credits-license {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-
-/* ---- Home / launch screen ------------------------------------------------ */
-.home-screen {
-  grid-row: 1 / -1; /* span topbar + body + statusbar rows */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg);
-  padding: var(--space-6, 3rem);
-}
-
-.home-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2.5rem;
-  width: min(560px, 100%);
-}
-
-.home-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  text-align: center;
-}
-
-.home-logo {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 1.4rem;
-  font-weight: 700;
-  flex: none;
-}
-
-/* When the real logo (logo.png) is used, it carries its own field — drop the
-   accent tile and let the mark fill the 48px rounded footprint. Shared with the
-   marketing site's nav lockup so the brand never differs across surfaces. */
-.home-logo--image {
-  background: transparent;
-}
-.home-logo--image img {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius);
-  display: block;
-}
-
-.home-brand h1 {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
-
-.home-brand p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.home-actions {
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.home-recents {
-  width: 100%;
-}
-
-.home-recents h2 {
-  margin: 0 0 var(--space-3);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-}
-
-.home-recent-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.home-recent-item {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-rows: auto auto;
-  align-items: center;
-  gap: 2px var(--space-3);
-  width: 100%;
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  text-align: left;
-  transition:
-    border-color 0.12s ease,
-    background 0.12s ease;
-}
-
-.home-recent-item:hover {
-  border-color: var(--border-strong);
-  background: var(--panel-2);
-}
-
-.home-recent-name {
-  font-size: 0.88rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.home-recent-path {
-  grid-row: 2;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  direction: rtl; /* show filename end, not beginning */
-}
-
-.home-recent-date {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.home-empty {
-  color: var(--muted);
-  font-size: 0.85rem;
-  text-align: center;
-  padding: var(--space-4);
 }
 
 /* ---- New project dialog ------------------------------------------------- */
@@ -13919,6 +14082,40 @@ a.export-credits-license {
   font-size: var(--font-size-sm, 13px);
   line-height: 1.55;
 }
+/* The clips whose last read failed: name, then the reason, left-aligned so a long
+   sentence reads as prose inside the centered empty state. */
+.understanding-failures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 40ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.understanding-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, var(--radius-sm));
+}
+.understanding-failure-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm, 13px);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.understanding-failure-reason {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  line-height: 1.45;
+}
 
 .understanding-summary {
   margin: 0 0 var(--space-4);
@@ -16512,46 +16709,93 @@ button.stock-present:hover {
   background: color-mix(in srgb, currentColor 18%, transparent);
 }
 
-/* ---------------------------------------------------------------------------
- * Why a project would not open.
- *
- * Persistent, not a toast: it is the answer to a click the user just made, and a
- * notice that disappears on its own is how "the button does nothing" happened in
- * the first place. Dismissed explicitly, or cleared by the next open attempt.
- * ------------------------------------------------------------------------- */
-.launch-open-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3, 12px);
-  width: 100%;
-  max-width: 640px;
-  margin: 0 auto var(--space-4, 16px);
-  padding: var(--space-3, 12px) var(--space-3, 12px) var(--space-3, 12px) var(--space-4, 16px);
-  border: 1px solid color-mix(in srgb, var(--danger, #d92d20) 45%, var(--border-subtle));
-  border-radius: var(--radius-md, 8px);
-  background: color-mix(in srgb, var(--danger, #d92d20) 8%, var(--bg-elevated));
-  color: var(--text-primary);
-}
-.launch-open-error-text {
-  min-width: 0;
-  font-size: var(--text-sm, 13px);
-}
-
 /* ---- Jobs panel (background removal and other pack jobs, BR4.9) ------------ */
+/* The rail body is unpadded (the AI sidebar and Inspector draw their own gutter), so the
+   panel takes its own. */
+.jobs-panel {
+  display: grid;
+  /* minmax(0, 1fr) on every grid in the panel: a grid item's default min-width is its
+     content, so one long nowrap name would otherwise widen the rail past its edge. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-3);
+}
+.jobs-panel > .panel-head {
+  margin-bottom: 0;
+}
+/* Empty: under the heading, not centred in the rail's empty height, so the explanation
+   is where the eye already is. */
+.jobs-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-3);
+  text-align: center;
+}
+.jobs-empty-icon {
+  margin-bottom: var(--space-1);
+  color: var(--text-tertiary);
+}
+.jobs-empty-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+.jobs-empty-text,
+.jobs-empty-hint {
+  max-width: 34ch;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.jobs-empty-text {
+  color: var(--text-secondary);
+}
+.jobs-empty-hint {
+  color: var(--text-tertiary);
+}
+.jobs-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+.jobs-group-title {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
 .jobs-list {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .jobs-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
+  min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+}
+/* Finished work is quiet: no frame competing with the jobs still running. */
+.jobs-row[data-state='completed'],
+.jobs-row[data-state='cancelled'] {
+  border-color: var(--border-subtle);
+}
+.jobs-row[data-state='failed'] {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
 }
 .jobs-row-head {
   display: flex;
@@ -16559,9 +16803,25 @@ button.stock-present:hover {
   align-items: baseline;
   min-width: 0;
 }
+/* The job's name keeps its width until it would crowd the clip out; the clip's file name
+   takes the rest. Both ellipsize, and both carry the full text in a title. */
 .jobs-row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 65%;
+  overflow: hidden;
   font-weight: 600;
   color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jobs-row[data-state='completed'] .jobs-row-name,
+.jobs-row[data-state='cancelled'] .jobs-row-name {
+  color: var(--muted);
+}
+.jobs-row-clip {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .jobs-row-clip,
 .jobs-row-status {
@@ -16571,11 +16831,41 @@ button.stock-present:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.jobs-status-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--space-2);
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+}
+.jobs-row[data-state='running'] .jobs-status-dot {
+  background: var(--accent);
+}
+.jobs-row[data-state='completed'] .jobs-status-dot {
+  background: var(--success);
+}
+.jobs-row[data-state='failed'] .jobs-status-dot {
+  background: var(--danger);
+}
+.jobs-row[data-state='cancelled'] .jobs-status-dot {
+  background: var(--text-tertiary);
+}
+.jobs-row[data-state='failed'] .jobs-row-status {
+  color: var(--danger);
+}
+/* The reason a job failed is the one thing on the row worth reading in full. */
+.jobs-row-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
 .jobs-row-resumed {
   color: var(--text-tertiary);
 }
 .jobs-step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   margin-top: var(--space-1);
 }
@@ -16588,6 +16878,8 @@ button.stock-present:hover {
   font-size: 0.8rem;
 }
 .jobs-step-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
   text-overflow: ellipsis;
@@ -16636,6 +16928,29 @@ button.stock-present:hover {
   }
 }
 .jobs-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
+/* Cancel's inline confirm takes the whole actions row: the question, then Stop and Keep. */
+.jobs-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 100%;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--danger-subtle);
+}
+.jobs-confirm-text {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+.jobs-confirm-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);

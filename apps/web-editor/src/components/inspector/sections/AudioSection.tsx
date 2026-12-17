@@ -6,7 +6,6 @@ import type { UseEditor } from '../../../editor/useEditor.js';
 import { type AudioSettings, audioSettings, duckTrackOptions } from '../../../editor/selectors.js';
 import { setAudioPatch } from '../../../editor/patch-builders.js';
 import { ScrubNumber } from '../../ScrubNumber.js';
-import { Select } from '../../Select.js';
 import { Checkbox } from '../../Checkbox.js';
 
 const FADE_MAX_SECONDS = 5;
@@ -26,6 +25,16 @@ export function AudioPanel({
   const duckable = duckTrackOptions(editor.state.timeline, track.id);
   const set = <K extends keyof AudioSettings>(key: K, value: AudioSettings[K]): void =>
     setAudio((prev) => ({ ...prev, [key]: value }));
+  // A duck follows SEVERAL trigger tracks (schema v26): one checkbox per candidate. A trigger
+  // that is not offered here (authored by the agent on another kind of track) stays in the
+  // list untouched, so an unrelated edit in this panel never drops it.
+  const toggleDuck = (trackId: string, on: boolean): void =>
+    setAudio((prev) => ({
+      ...prev,
+      duckUnderTrackIds: on
+        ? [...prev.duckUnderTrackIds.filter((id) => id !== trackId), trackId]
+        : prev.duckUnderTrackIds.filter((id) => id !== trackId),
+    }));
 
   const apply = (): void => {
     const patch = setAudioPatch(editor.state.timeline, clip.id, audio);
@@ -84,21 +93,19 @@ export function AudioPanel({
           Normalize loudness
         </Checkbox>
         {duckable.length > 0 && (
-          <div className="inspector-select-row">
+          <fieldset className="inspector-duck-triggers" aria-label="duck under tracks">
             <span className="inspector-select-caption">Duck under</span>
-            <Select
-              label="duck under track"
-              value={audio.duckUnderTrackId ?? ''}
-              onChange={(value) => set('duckUnderTrackId', value || null)}
-              options={[
-                { value: '', label: 'None' },
-                ...duckable.map((option) => ({
-                  value: option.id,
-                  label: `${option.id} (${option.type})`,
-                })),
-              ]}
-            />
-          </div>
+            {duckable.map((option) => (
+              <Checkbox
+                key={option.id}
+                ariaLabel={`duck under ${option.id}`}
+                checked={audio.duckUnderTrackIds.includes(option.id)}
+                onChange={(value) => toggleDuck(option.id, value)}
+              >
+                {`${option.id} (${option.type})`}
+              </Checkbox>
+            ))}
+          </fieldset>
         )}
       </div>
 

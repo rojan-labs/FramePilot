@@ -66,3 +66,27 @@ describe('telemetryEnabledFromEnv', () => {
     expect(telemetryEnabledFromEnv({ FRAMEPILOT_TELEMETRY: '0' })).toBe(false);
   });
 });
+
+describe('LocalTelemetry runtime switch', () => {
+  it('starts writing when enabled mid-run, and stops when disabled', () => {
+    const lines: string[] = [];
+    const telemetry = new LocalTelemetry({
+      enabled: false,
+      now: () => 1,
+      sink: (l) => lines.push(l),
+    });
+
+    telemetry.recordEvent('before');
+    expect(lines).toEqual([]);
+    expect(telemetry.isEnabled()).toBe(false);
+
+    telemetry.setEnabled(true);
+    telemetry.recordEvent('after');
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({ type: 'event', name: 'after', at: 1 });
+
+    telemetry.setEnabled(false);
+    telemetry.recordCrash(new Error('ignored'));
+    expect(lines).toHaveLength(1);
+  });
+});

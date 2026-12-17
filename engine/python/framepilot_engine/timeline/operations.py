@@ -29,6 +29,7 @@ from framepilot_engine.effects.speed_curve import (
     clip_timeline_duration,
     has_speed_ramp,
     integrate_rate,
+    normalize_ramp,
     rate_at,
     source_time_at,
 )
@@ -325,7 +326,9 @@ class AdjustAudio(_Operation):
     )
     muted: bool | None = None
     normalize: bool | None = None
-    duck_under_track_id: str | None = Field(default=None, alias="duckUnderTrackId")
+    # Every trigger track the clip ducks under (schema v26): the duck applies while ANY of
+    # them has a clip. Duplicates collapse on apply; an empty list is refused (omit it).
+    duck_under_track_ids: list[str] | None = Field(default=None, alias="duckUnderTrackIds")
     duck_amount_db: float | None = Field(default=None, alias="duckAmountDb")
     eq: AudioEq | None = None
     dynamics: AudioDynamics | None = None
@@ -1426,26 +1429,43 @@ def _validate_audio_chain(op: AdjustAudio, clip_duration: float) -> None:
             previous = point.time_seconds
 
 
-def _apply_adjust_audio(timeline: Timeline, op: AdjustAudio) -> Timeline:
-    loc = _find_clip(timeline, op.clip_id)
-    _validate_audio_chain(op, loc.clip.end - loc.clip.start)
-    if op.duck_amount_db is not None and op.duck_under_track_id is None:
-        raise OperationError("broken_audio_link", "duckAmountDb requires duckUnderTrackId")
-    if op.duck_under_track_id is not None:
-        sidechain = next(
-            (track for track in timeline.tracks if track.id == op.duck_under_track_id), None
+def _validated_duck_tracks(timeline: Timeline, op: AdjustAudio, own_track_id: str) -> list[str]:
+    """The op's trigger tracks, deduplicated in order, after the same checks as TS.
+
+    Mirrors ``duckTriggerContractIssue`` in ``editor-core/src/operation-contract.ts``: each id
+    must name an existing, audio-capable track other than the clip's own.
+    """
+    if op.duck_under_track_ids is None:
+        if op.duck_amount_db is not None:
+            raise OperationError("broken_audio_link", "duckAmountDb requires duckUnderTrackIds")
+        return []
+    if not op.duck_under_track_ids:
+        raise OperationError(
+            "broken_audio_link",
+            "duckUnderTrackIds needs at least one track; omit it to remove the duck",
         )
+    tracks = {track.id: track for track in timeline.tracks}
+    unique = list(dict.fromkeys(op.duck_under_track_ids))
+    for track_id in unique:
+        sidechain = tracks.get(track_id)
         if sidechain is None:
             raise OperationError(
-                "broken_audio_link",
-                f"duckUnderTrackId references missing track: {op.duck_under_track_id}",
+                "broken_audio_link", f"duckUnderTrackIds references missing track: {track_id}"
             )
-        if sidechain.id == loc.track.id:
+        if sidechain.id == own_track_id:
             raise OperationError("broken_audio_link", "Audio cannot duck under its own track")
         if sidechain.type in (TrackType.CAPTION, TrackType.EFFECT):
             raise OperationError(
-                "broken_audio_link", "duckUnderTrackId must reference an audio-capable track"
+                "broken_audio_link",
+                f"duckUnderTrackIds must reference audio-capable tracks: {track_id}",
             )
+    return unique
+
+
+def _apply_adjust_audio(timeline: Timeline, op: AdjustAudio) -> Timeline:
+    loc = _find_clip(timeline, op.clip_id)
+    _validate_audio_chain(op, loc.clip.end - loc.clip.start)
+    duck_track_ids = _validated_duck_tracks(timeline, op, loc.track.id)
     effects = [e for e in loc.clip.effects if e.type != "audio_gain"]
     # Only persist specified params, so a gain-only adjust stays minimal (mirrors TS).
     params: dict[str, object] = {"gainDb": op.gain_db}
@@ -1459,8 +1479,8 @@ def _apply_adjust_audio(timeline: Timeline, op: AdjustAudio) -> Timeline:
         params["muted"] = op.muted
     if op.normalize is not None:
         params["normalize"] = op.normalize
-    if op.duck_under_track_id is not None:
-        params["duckUnderTrackId"] = op.duck_under_track_id
+    if duck_track_ids:
+        params["duckUnderTrackIds"] = duck_track_ids
     if op.duck_amount_db is not None:
         params["duckAmountDb"] = op.duck_amount_db
     # EQ, compression, and the lane are carried forward when the op omits them
@@ -1658,6 +1678,24 @@ def _apply_set_clip_speed(
     return _replace_clip_at(timeline, loc, next_clip)
 
 
+def _fitted_source_span(points: list[SpeedPoint], slot: float, span: float) -> float:
+    """Mirror of ``operations.ts#fittedSourceSpan``: the ``s`` where
+    ``integrate_rate(points, 0, s) == slot``.
+
+    The solve follows the written curve to its last point or the current span, whichever
+    is later, and holds the rate only past both. Holding it from the current span was
+    wrong whenever the curve kept changing past it (harness run 11, 2026-09-29: 2.5x to
+    0.5x at 2.5 s over a 1.9 s slot overshot to 2.61 s of source that plays for 2.24 s).
+    """
+    ordered = normalize_ramp(points)
+    last_point = ordered[-1].source_time if ordered else 0.0
+    horizon = max(span, last_point)
+    whole = integrate_rate(points, 0.0, horizon)
+    if whole >= slot:
+        return source_time_at(points, 0.0, slot, horizon)
+    return horizon + (slot - whole) * rate_at(points, horizon)
+
+
 def _apply_set_clip_speed_ramp(
     timeline: Timeline, op: SetClipSpeedRamp, *, fps: float | None = None
 ) -> Timeline:
@@ -1686,19 +1724,16 @@ def _apply_set_clip_speed_ramp(
     next_clip = _clone_clip(clip).model_copy(update=update)
     if op.keep_duration and points and clip.source_end is not None:
         # Fit the curve into the slot the clip occupies: the source span becomes what the
-        # curve consumes over the current length — inverted while the footage suffices,
-        # extended at the held tail rate past it. ``end`` is untouched.
-        slot = clip.end - clip.start
-        span = clip.source_end - clip.source_start
-        whole = integrate_rate(points, 0.0, span)
-        consumed = (
-            source_time_at(points, 0.0, slot, span)
-            if whole >= slot
-            else span + (slot - whole) * rate_at(points, span)
+        # curve consumes over the current length, solved along the whole written curve
+        # (``_fitted_source_span``). ``end`` is untouched.
+        consumed = _fitted_source_span(
+            points, clip.end - clip.start, clip.source_end - clip.source_start
         )
-        return _replace_clip_at(
-            timeline, loc, next_clip.model_copy(update={"source_end": clip.source_start + consumed})
-        )
+        # Points past the fitted span are never played and the fit never read them; cut
+        # them as a split cuts a piece (mirrors operations.ts, harness run 4, 2026-09-28).
+        fitted = next_clip.model_copy(update={"source_end": clip.source_start + consumed})
+        fitted = fitted.model_copy(update={"speed_ramp": _rebase_speed_ramp(fitted, 0.0, consumed)})
+        return _replace_clip_at(timeline, loc, fitted)
     duration = clip_timeline_duration(next_clip)
     if duration is not None:
         exact_end = clip.start + duration

@@ -142,6 +142,43 @@ describe('professional_audio domain tool', () => {
     ]);
   });
 
+  it('fades a clip it names by id, with nothing selected and several clips under the playhead', () => {
+    // Run 6cb12e30: an agent run has no selection, the playhead sat over three clips, and
+    // "target: this" came back target_ambiguous — so the run asked the editor to select
+    // the music bed. Naming the clip is how an agent points at it.
+    const base = project();
+    const edited = dispatch(base, context(base, [], ''), {
+      intent: 'level',
+      clipIds: ['bed'],
+      fadeOutFrames: 60,
+      fadeCurve: 'equal-power',
+    });
+    expect(edited.tracks[0]!.clips[0]!.effects[0]!.params).toMatchObject({
+      fadeOutSeconds: 2,
+      fadeCurve: 'equal-power',
+    });
+    // Only the named clip changed.
+    expect(edited.tracks[1]!.clips[0]!.effects).toEqual([]);
+  });
+
+  it('says how to settle an ambiguous playhead: name the clip', () => {
+    const base = project();
+    expect(() =>
+      dispatch(base, context(base, [], ''), { intent: 'level', fadeOutFrames: 60 }),
+    ).toThrow(/target_ambiguous: .*name the clip\(s\) you mean with clipIds/);
+  });
+
+  it('refuses an id the project does not hold rather than guessing', () => {
+    const base = project();
+    expect(() =>
+      dispatch(base, context(base, [], ''), {
+        intent: 'level',
+        clipIds: ['music_bed'],
+        fadeOutFrames: 60,
+      }),
+    ).toThrow(/missing_explicit_target/);
+  });
+
   it('ducks the primary selected bed under the one other selected track', () => {
     const base = project();
     const edited = dispatch(base, context(base, ['voice', 'bed'], 'bed'), {
@@ -151,7 +188,7 @@ describe('professional_audio domain tool', () => {
     expect(edited.tracks[0]!.clips[0]!.effects[0]!.params).toMatchObject({
       gainDb: -3,
       normalize: true,
-      duckUnderTrackId: 'dialogue',
+      duckUnderTrackIds: ['dialogue'],
       duckAmountDb: -14,
     });
   });
@@ -302,16 +339,37 @@ describe('professional_audio domain tool', () => {
     expect(() => AudioObjectiveSchema.parse(args)).toThrow(message);
   });
 
-  it('rejects ambiguous sidechains instead of guessing a role', () => {
+  it('ducks under every other selected track, not just one of them', () => {
+    // Selecting the voice AND the ambience lane means "make way for both" (schema v26): the
+    // bed carries both triggers and the renderer ducks under the union of their clips.
+    const base = project();
+    const objective = AudioObjectiveSchema.parse({ intent: 'duck_selection' });
+    const resolution = resolveAudioObjective({
+      project: base,
+      interaction: context(base, ['voice', 'amb', 'bed'], 'bed').interaction!,
+      objective,
+    });
+    expect(resolution.status).toBe('resolved');
+    if (resolution.status !== 'resolved') return;
+    const triggers = (resolution.commands[0]!.settings.duckUnderTrackIds ?? []).slice().sort();
+    expect(triggers).toEqual(['ambience', 'dialogue']);
+    const edited = dispatch(base, context(base, ['voice', 'amb', 'bed'], 'bed'), {
+      intent: 'duck_selection',
+    });
+    const params = edited.tracks[0]!.clips[0]!.effects[0]!.params;
+    expect([...(params.duckUnderTrackIds as string[])].sort()).toEqual(triggers);
+  });
+
+  it('still refuses a selection with no trigger track besides the bed', () => {
     const base = project();
     const objective = AudioObjectiveSchema.parse({ intent: 'duck_selection' });
     expect(
       resolveAudioObjective({
         project: base,
-        interaction: context(base, ['voice', 'amb', 'bed'], 'bed').interaction!,
+        interaction: context(base, ['bed'], 'bed').interaction!,
         objective,
       }),
-    ).toMatchObject({ status: 'rejected', code: 'sidechain_ambiguous' });
+    ).toMatchObject({ status: 'rejected', code: 'sidechain_unresolved' });
   });
 
   it('requires live interaction and exposes a host-only schema', () => {
@@ -373,7 +431,7 @@ describe('professional_audio role-authored ducking', () => {
       id: 'bed__gain',
       type: 'audio_gain',
       // Positive reduction becomes the renderer's negative dB, under the dialogue track.
-      params: { duckUnderTrackId: 'dialogue', duckAmountDb: -9 },
+      params: { duckUnderTrackIds: ['dialogue'], duckAmountDb: -9 },
     });
   });
 
@@ -559,7 +617,7 @@ describe('professional_audio role-authored ducking', () => {
     expect(resolution.commands[0]).toMatchObject({
       type: 'mix_clip_audio',
       clipId: 'bed',
-      settings: { duckUnderTrackId: 'v_main', duckAmountDb: -18 },
+      settings: { duckUnderTrackIds: ['v_main'], duckAmountDb: -18 },
     });
     // End to end through the tool: the compiler and the operation contract accept a video
     // track as the trigger, and the bed clip carries the duck.
@@ -572,11 +630,13 @@ describe('professional_audio role-authored ducking', () => {
     const bed = edited.tracks.flatMap((t) => t.clips).find((c) => c.id === 'bed')!;
     expect(bed.effects[0]).toMatchObject({
       type: 'audio_gain',
-      params: { duckUnderTrackId: 'v_main', duckAmountDb: -18 },
+      params: { duckUnderTrackIds: ['v_main'], duckAmountDb: -18 },
     });
   });
 
-  it('refuses when two tracks claim the trigger role rather than picking one', () => {
+  it('ducks the bed under every track that carries the trigger role', () => {
+    // A Nike spot run was refused here: seven tracks were labelled sfx, and the old single
+    // trigger could follow only one. Every one of them is a trigger now (schema v26).
     const base = roledProject();
     const withTwoDialogue = parseProject({
       ...base,
@@ -601,7 +661,22 @@ describe('professional_audio role-authored ducking', () => {
         sidechainRole: 'dialogue',
       }),
     });
-    expect(resolution).toMatchObject({ status: 'rejected', code: 'sidechain_ambiguous' });
+    expect(resolution.status).toBe('resolved');
+    if (resolution.status !== 'resolved') return;
+    expect(resolution.commands[0]).toMatchObject({
+      settings: { duckUnderTrackIds: ['dialogue', 'ambience'], duckAmountDb: -12 },
+    });
+    // End to end: the compiler and the operation contract accept both, and the bed stores both.
+    const edited = dispatch(withTwoDialogue, context(withTwoDialogue), {
+      intent: 'duck_roles',
+      bedRole: 'music',
+      sidechainRole: 'dialogue',
+    });
+    const bed = edited.tracks.flatMap((t) => t.clips).find((c) => c.id === 'bed')!;
+    expect(bed.effects[0]).toMatchObject({
+      type: 'audio_gain',
+      params: { duckUnderTrackIds: ['dialogue', 'ambience'], duckAmountDb: -12 },
+    });
   });
 
   it('rejects ducking a role under itself', () => {
@@ -646,7 +721,8 @@ describe('professional_audio target is a referent, not an id', () => {
       const message = messageFor({ intent, target: 'music_1', gainDb: -6 });
       expect(message).toContain('never a clip or track id');
       expect(message).toContain('music_1');
-      expect(message).toContain('adjust_audio');
+      // The way to name a clip is on this very tool now (run 6cb12e30).
+      expect(message).toContain('clipIds');
     });
   }
 
@@ -657,7 +733,7 @@ describe('professional_audio target is a referent, not an id', () => {
       reductionDb: 12,
     });
     expect(message).toContain('never a clip or track id');
-    expect(message).toContain('adjust_audio');
+    expect(message).toContain('clipIds (level, eq, compress, automate_gain)');
   });
 
   it('still accepts the referents themselves', () => {

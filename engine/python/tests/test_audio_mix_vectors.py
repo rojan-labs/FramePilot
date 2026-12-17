@@ -47,7 +47,8 @@ def test_the_cases_cover_every_part_of_the_envelope() -> None:
         "equal-power",
         "smooth",
     }
-    assert any(p.get("duckUnderTrackId") == "speech" for p in params)
+    assert any(p.get("duckUnderTrackIds") == ["speech"] for p in params)
+    assert any(len(p.get("duckUnderTrackIds", [])) > 1 for p in params)
     easings = {k["easing"] for effect in effects for k in effect["keyframes"]}
     assert easings == {"linear", "ease-in", "ease-out", "ease-in-out", "hold", "bezier"}
     assert any("handles" in k for effect in effects for k in effect["keyframes"])
@@ -60,3 +61,19 @@ def test_a_duck_and_a_fade_really_move_the_gain() -> None:
     assert len(set(by_name["duck-under-speech"]["expected"])) > 3
     assert min(by_name["fades-linear"]["expected"]) == 0.0
     assert set(by_name["muted"]["expected"]) == {0.0}
+
+
+def test_several_triggers_duck_under_their_union_without_double_ducking() -> None:
+    """Schema v26: the bed dips wherever ANY trigger plays, and only once where two overlap."""
+    doc = vectors.document()
+    case = next(c for c in doc["cases"] if c["name"] == "duck-under-speech-and-sfx")
+    gain_at = dict(zip(case["times"], case["expected"], strict=True))
+    reduced = 10.0 ** (-12.0 / 20.0)
+    # 2.0-2.5 s: speech AND sfx play. One duck depth, not two (reduced**2 would be ~0.063).
+    assert math.isclose(gain_at[2.5], reduced, abs_tol=1e-9)
+    # 2.75 s: speech has ended, only sfx holds the bed down.
+    assert math.isclose(gain_at[2.75], reduced, abs_tol=1e-9)
+    # 5.0 s: only the lone sfx clip plays; a single-trigger duck on speech would be at unity.
+    assert math.isclose(gain_at[min(gain_at, key=lambda t: abs(t - 5.0))], reduced, abs_tol=1e-9)
+    # 0.5 s: nothing plays.
+    assert math.isclose(gain_at[0.0], 1.0, abs_tol=1e-9)

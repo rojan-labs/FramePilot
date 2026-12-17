@@ -16,19 +16,14 @@ import {
   LOADABLE_DOMAINS,
   domainMembers,
   domainsForSkill,
+  skillsForDomains,
   toolDomain,
   toolIsAdvertised,
   type ToolDomain,
-requestedDomainsNeverLoaded,
 } from './tool-domains.js';
 import { BUNDLED_SKILLS } from './skills.js';
 import { toolSchemaCost } from './kernel/context/manifest.js';
 import { AGENT_MAX_OPS_PER_TURN } from './kernel/conductor.js';
-import {
-  PRECONDITION_TOOL_NAMES,
-  EXECUTION_MEASUREMENT_TOOL_NAMES,
-  VERIFICATION_LOOK_TOOL_NAMES,
-} from './kernel/stage-policy.js';
 
 const NONE = new Set<ToolDomain>();
 
@@ -186,17 +181,21 @@ describe('derived fan-out is a short, justified list', () => {
  * not good enough for `get_frame` in particular: an agent checks its own work only if the
  * means to is in front of it, so hiding it turns the self-check into an opt-in.
  */
-describe('a tool the stage policy always allows is always advertised', () => {
+describe('the looks and measurements every edit reaches for are always advertised', () => {
+  // The edit-look and mid-run measurement tools: how the agent sees its own edit
+  // (`get_frame`), measures the picture (`measure_color`, `measure_subject`) and the music
+  // it places (`detect_beats`), and what a caption tool's precondition names (`transcribe`).
   const alwaysReachable = [
-    ...VERIFICATION_LOOK_TOOL_NAMES,
-    ...EXECUTION_MEASUREMENT_TOOL_NAMES,
-    ...PRECONDITION_TOOL_NAMES,
+    'get_frame',
+    'measure_color',
+    'measure_subject',
+    'detect_beats',
+    'transcribe',
   ];
 
-  it('keeps every stage-policy exemption in the core set', () => {
-    expect(alwaysReachable.length).toBeGreaterThan(0);
+  it('keeps every one of them in the core set', () => {
     for (const name of alwaysReachable) {
-      expect(toolDomain(name), `${name} is exempt from stage narrowing but not core`).toBe('core');
+      expect(toolDomain(name), `${name} must be core`).toBe('core');
     }
   });
 
@@ -238,42 +237,42 @@ describe('domainsForSkill — a playbook arrives with the tools it names', () =>
   });
 });
 
-describe('requestedDomainsNeverLoaded — the brief named it, the run never loaded it', () => {
-  // Run `df81d58e`: stock, b-roll and music in the brief; `sourcing` never loaded.
-  const brief =
-    'Build a premium vertical short. Phase 3 - B-roll: download stock footages, search_stock by subject. ' +
-    'Phase 5: search_music / add_music for a music bed, duck it under speech. Colour is SOLVED: apply_look, match_color.';
+/**
+ * The reverse of `domainsForSkill`. Run 001be135 loaded `footage` and never loaded a footage
+ * playbook: the `load_tools` result named the tools and no skill, and the manifest that does
+ * name them sits 13k tokens up the prompt.
+ */
+describe('skillsForDomains', () => {
+  const skill = (name: string, tools: string[]) => ({ name, tools });
 
-  it('names the domain, the words that asked for it, and the tools never offered', () => {
-    const missing = requestedDomainsNeverLoaded(brief, new Set(['captions', 'audio', 'motion', 'effects']));
-    const sourcing = missing.find((m) => m.domain === 'sourcing');
-    // "B-roll" as a phase heading and "a music bed" do not ask for material on their own;
-    // "download stock footages" does.
-    expect(sourcing?.mentions.map((m) => m.toLowerCase())).toEqual(['stock footages']);
-    expect(sourcing?.tools).toEqual(expect.arrayContaining(['search_stock', 'add_stock', 'search_music', 'add_music']));
-    expect(missing.find((m) => m.domain === 'color')?.mentions.map((m) => m.toLowerCase())).toContain('colour');
+  it('names every bundled footage playbook when footage is loaded', () => {
+    const names = skillsForDomains(['footage'], BUNDLED_SKILLS);
+    expect(names).toContain('footage-intelligence');
+    expect(names).toContain('broll-and-layering');
+    expect(names).toContain('story-structure');
+    expect(names).not.toContain('caption-design');
   });
 
-  it('does not read b-roll or music already on the timeline as a request for more', () => {
-    // Run 0e12b96e: a retime of existing cutaways was reported as "sourcing never loaded".
-    expect(
-      requestedDomainsNeverLoaded('no need bg on captions and also synchronize the broll with the video', new Set()).map(
-        (m) => m.domain,
-      ),
-    ).not.toContain('sourcing');
-    expect(requestedDomainsNeverLoaded('cut the b-roll to the beat of the music', new Set()).map((m) => m.domain)).not.toContain(
-      'sourcing',
-    );
+  it('puts the skill that covers more of the loaded domains first, else keeps manifest order', () => {
+    const skills = [
+      skill('colour-only', ['apply_color_grade']),
+      skill('captions-only', ['caption_the_edit']),
+      skill('both', ['caption_the_edit', 'apply_color_grade']),
+      skill('unrelated', ['trim_clip']),
+    ];
+    expect(skillsForDomains(['captions', 'color'], skills)).toEqual([
+      'both',
+      'colour-only',
+      'captions-only',
+    ]);
   });
 
-  it('still hears a request for new b-roll or music', () => {
-    for (const request of ['add some b-roll over the intro', 'can you add more broll', 'put background music under it']) {
-      expect(requestedDomainsNeverLoaded(request, new Set()).map((m) => m.domain)).toContain('sourcing');
-    }
+  it('counts the hand-written SKILL_DOMAINS extras', () => {
+    // caption-design names no audio tool; SKILL_DOMAINS gives it audio.
+    expect(skillsForDomains(['audio'], [skill('caption-design', [])])).toEqual(['caption-design']);
   });
 
-  it('is empty when the request loaded what it named, or named nothing', () => {
-    expect(requestedDomainsNeverLoaded(brief, new Set(['sourcing', 'color', 'captions', 'audio']))).toEqual([]);
-    expect(requestedDomainsNeverLoaded('trim the first clip to 4 seconds', new Set())).toEqual([]);
+  it('returns nothing for a domain no skill touches', () => {
+    expect(skillsForDomains(['tracking'], BUNDLED_SKILLS)).toEqual([]);
   });
 });

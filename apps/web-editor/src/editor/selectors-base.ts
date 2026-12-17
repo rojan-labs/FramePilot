@@ -1612,7 +1612,8 @@ export interface AudioSettings {
   fadeOutSeconds: number;
   muted: boolean;
   normalize: boolean;
-  duckUnderTrackId: string | null;
+  /** Every trigger track the clip ducks under (schema v26); empty means no duck. */
+  duckUnderTrackIds: readonly string[];
   duckAmountDb: number;
   /** Shape of the fade ramps — the engine's `fadeCurve` param. */
   fadeCurve: FadeCurve;
@@ -1628,7 +1629,7 @@ export const DEFAULT_AUDIO: AudioSettings = {
   fadeOutSeconds: 0,
   muted: false,
   normalize: false,
-  duckUnderTrackId: null,
+  duckUnderTrackIds: [],
   duckAmountDb: -12,
   fadeCurve: 'linear',
 };
@@ -1642,14 +1643,14 @@ export function audioSettings(clip: Clip): AudioSettings {
     const value = Number(p[key]);
     return Number.isFinite(value) ? value : fallback;
   };
-  const duck = p.duckUnderTrackId;
+  const duck = Array.isArray(p.duckUnderTrackIds) ? p.duckUnderTrackIds : [];
   return {
     gainDb: num('gainDb', 0),
     fadeInSeconds: num('fadeInSeconds', 0),
     fadeOutSeconds: num('fadeOutSeconds', 0),
     muted: Boolean(p.muted),
     normalize: Boolean(p.normalize),
-    duckUnderTrackId: typeof duck === 'string' && duck ? duck : null,
+    duckUnderTrackIds: duck.filter((id): id is string => typeof id === 'string' && id !== ''),
     duckAmountDb: num('duckAmountDb', -12),
     fadeCurve: p.fadeCurve === 'equal-power' || p.fadeCurve === 'smooth' ? p.fadeCurve : 'linear',
   };

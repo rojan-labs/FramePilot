@@ -335,11 +335,15 @@ export function summarizeMemory(memory: ProjectMemory): string {
     MAX_REMEMBERED_REJECTED,
   );
   if (rejected) lines.push(rejected);
-  const accepted = renderEdits(
-    'Previously accepted edits',
-    memory.acceptedEdits,
-    MAX_REMEMBERED_ACCEPTED,
-  );
+  // Only edits the EDITOR reviewed are preferences. An auto-applied edit's reason is an
+  // earlier AI run describing its own work — the editor never read it, and the timeline
+  // already shows what it did. Labelled "not the editor's words" (run 6cb12e30's fix), it was
+  // still read as a decision: run d8d2e445's successors planned "Typography … (default face,
+  // per earlier decision)" from a line saying "since the default face is the only one
+  // available" — a stale capability claim from before titles took a font — against a brief
+  // that named its fonts. The model's own old narration is not memory; it stays out.
+  const reviewed = memory.acceptedEdits.filter((edit) => edit.origin !== 'auto_applied');
+  const accepted = renderEdits('Previously accepted edits', reviewed, MAX_REMEMBERED_ACCEPTED);
   if (accepted) lines.push(accepted);
   return lines.join('\n');
 }

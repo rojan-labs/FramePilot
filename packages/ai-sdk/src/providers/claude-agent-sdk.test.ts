@@ -21,6 +21,7 @@ import {
   warmProcessKey,
   buildToolServer,
   classifyAgentSdkError,
+  listClaudeAgentSdkModels,
   renderMessages,
   stripToolPrefix,
   usageFromModelUsage,
@@ -90,6 +91,22 @@ describe('SANDBOX_OPTIONS — the non-agentic security contract', () => {
     expect(SANDBOX_OPTIONS.strictMcpConfig).toBe(true);
   });
 
+  it('sends the prompt verbatim: no CLAUDE.md, rules or @path expansion attached by the CLI', () => {
+    expect(SANDBOX_OPTIONS.verbatimPrompts).toBe(true);
+  });
+
+  it('loads no CLAUDE.md or auto-memory, the instruction memory settingSources does not cover', () => {
+    expect(SANDBOX_OPTIONS.settings).toEqual({
+      claudeMdExcludes: ['**'],
+      autoMemoryEnabled: false,
+    });
+  });
+
+  it('persists no session and asks for no generated title', () => {
+    expect(SANDBOX_OPTIONS.persistSession).toBe(false);
+    expect(SANDBOX_OPTIONS.title).toBe('FramePilot');
+  });
+
   it('is frozen, so a caller cannot loosen it in place', () => {
     expect(Object.isFrozen(SANDBOX_OPTIONS)).toBe(true);
   });
@@ -108,6 +125,10 @@ describe('the options actually sent to the SDK', () => {
     expect(options['settingSources']).toEqual([]);
     expect(options['permissionMode']).toBe('default');
     expect(options['strictMcpConfig']).toBe(true);
+    expect(options['verbatimPrompts']).toBe(true);
+    expect(options['persistSession']).toBe(false);
+    expect(options['title']).toBe('FramePilot');
+    expect(options['settings']).toEqual({ claudeMdExcludes: ['**'], autoMemoryEnabled: false });
     // Never the `claude_code` preset — that is the prompt that makes it a coding agent.
     expect(options['systemPrompt']).toEqual({ type: 'custom', prompt: '' });
   });
@@ -963,6 +984,16 @@ describe('reasoning effort', () => {
     expect(calls[0]?.options['effort']).toBe('low');
   });
 
+  it('uses the saved reasoning choice ahead of the orchestrator effort', async () => {
+    const { module, calls } = fakeSdk(textFrames);
+    const p = new ConcreteClaudeAgentSdkProvider(
+      { name: 'claude-agent-sdk', reasoningEffort: 'high' },
+      async () => Promise.resolve(module),
+    );
+    await p.complete({ messages: [{ role: 'user', content: 'hi' }], reasoningEffort: 'low' });
+    expect(calls[0]?.options['effort']).toBe('high');
+  });
+
   it("sends medium, not the SDK's high, when the request names none", async () => {
     const { module, calls } = fakeSdk(textFrames);
     const p = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
@@ -971,5 +1002,36 @@ describe('reasoning effort', () => {
     await p.complete({ messages: [{ role: 'user', content: 'route this' }] });
     expect(calls[0]?.options['effort']).toBe(CLAUDE_AGENT_SDK_DEFAULT_EFFORT);
     expect(CLAUDE_AGENT_SDK_DEFAULT_EFFORT).toBe('medium');
+  });
+});
+
+describe('Claude Agent SDK model catalog', () => {
+  it('maps the signed-in SDK catalog to selectable ids and closes the idle query', async () => {
+    const query = {
+      supportedModels: vi.fn(async () => [
+        { value: 'sonnet', resolvedModel: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
+        { value: 'opus', resolvedModel: 'claude-opus-5', displayName: 'Claude Opus 5' },
+        { value: 'opus-alias', resolvedModel: 'claude-opus-5', displayName: 'Claude Opus 5' },
+      ]),
+      close: vi.fn(),
+      async *[Symbol.asyncIterator]() {},
+    };
+    const sdk = { query: vi.fn(() => query) } as unknown as AgentSdkModule;
+
+    await expect(listClaudeAgentSdkModels(async () => sdk)).resolves.toEqual([
+      { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+      { id: 'claude-opus-5', label: 'Claude Opus 5' },
+    ]);
+    expect(sdk.query).toHaveBeenCalledWith(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          tools: [],
+          settingSources: [],
+          permissionMode: 'default',
+          systemPrompt: { type: 'custom', prompt: '' },
+        }),
+      }),
+    );
+    expect(query.close).toHaveBeenCalledOnce();
   });
 });

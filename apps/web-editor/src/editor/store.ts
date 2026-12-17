@@ -13,6 +13,7 @@
  */
 import type {
   Asset,
+  AssetMedia,
   Folder,
   Marker,
   Project,
@@ -248,7 +249,7 @@ export function applyUserPatch(
   // operation is idempotent, so the second pass changes nothing — but validating an
   // unquantized patch and committing a quantized one is exactly the kind of divergence
   // that makes a preview and an export disagree.
-  const patch = quantizePatch(rawPatch, EDITOR_FPS);
+  const patch = quantizePatch(rawPatch, EDITOR_FPS, state.assets);
   const result = validatePatch(state.timeline, patch, {
     assetIds: state.assetIds,
     assets: state.assets,
@@ -424,6 +425,37 @@ export function clearSelection(state: EditorState): EditorState {
  * Register newly imported asset ids so subsequent `add_clip` patches that
  * reference them pass validation. Idempotent — already-known ids are ignored.
  */
+/**
+ * Attach engine-derived media (waveform peaks, thumbnails, proxy, pixel size) to an asset that
+ * is already in the bin, OUTSIDE the undo history (ADR 0201).
+ *
+ * WHY not a patch: import now puts the card in the bin as soon as the file is linked, and the
+ * engine's derivation — a proxy transcode is minutes for long 4K footage — lands afterwards.
+ * Its arrival is not an edit the editor made: an undo step called "proxy ready" would be
+ * nonsense, and undoing it would silently swap the preview back to the original.
+ *
+ * `path` must still match: the derivation was asked for one file, and by the time it answers
+ * the asset may have been relinked, removed, or a different project opened whose asset reuses
+ * the id. In every such case the result is dropped.
+ *
+ * Known edge: the add_asset in the history carries the asset as imported, so a redo after
+ * undoing the import brings the card back without this media (the preview then plays the
+ * original). Rewriting committed patches to fix it would change what a patch id stands for.
+ */
+export function setDerivedAssetMedia(
+  state: EditorState,
+  assetId: string,
+  path: string,
+  media: AssetMedia,
+): EditorState {
+  const index = state.assets.findIndex((asset) => asset.id === assetId && asset.path === path);
+  if (index < 0) return state;
+  const assets = [...state.assets];
+  const current = assets[index]!;
+  assets[index] = { ...current, media: { ...current.media, ...media } };
+  return { ...state, assets };
+}
+
 export function registerAssets(state: EditorState, ids: readonly string[]): EditorState {
   const merged = new Set([...state.assetIds, ...ids]);
   if (merged.size === state.assetIds.length) {

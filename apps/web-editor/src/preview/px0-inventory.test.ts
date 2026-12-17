@@ -14,7 +14,7 @@
  * the inventory cannot go stale as the gates change (PX2/PX3 will make it shrink). The pixel
  * column is read from the PX4.3 baseline the CI oracle run produced, never typed by hand.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { framePlanAt, type FramePlan } from '@framepilot/editor-core';
@@ -325,6 +325,14 @@ function documentedTable(): string {
   return doc.slice(start + START_MARKER.length, end).trim();
 }
 
+/** Replace the table between the markers in PX0-INVENTORY.md. */
+function writeInventoryTable(table: string): void {
+  const doc = readFileSync(INVENTORY_DOC, 'utf8');
+  const start = doc.indexOf(START_MARKER) + START_MARKER.length;
+  const end = doc.indexOf(END_MARKER);
+  writeFileSync(INVENTORY_DOC, `${doc.slice(0, start)}\n${table}\n${doc.slice(end)}`);
+}
+
 describe('PX0 inventory', () => {
   const rows = loadInventory();
 
@@ -339,7 +347,9 @@ describe('PX0 inventory', () => {
   });
 
   it('matches the committed table in PX0-INVENTORY.md', () => {
-    // On a mismatch the diff below IS the new table: paste it between the markers.
+    // On a mismatch the diff below IS the new table: paste it between the markers, or
+    // rerun with FRAMEPILOT_GOLDEN_UPDATE=1 to rewrite it in place.
+    if (process.env['FRAMEPILOT_GOLDEN_UPDATE'] === '1') writeInventoryTable(renderTable(rows));
     expect(normalizeTable(documentedTable())).toBe(normalizeTable(renderTable(rows)));
   });
 });

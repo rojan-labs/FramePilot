@@ -115,16 +115,103 @@ describe('audio command compiler', () => {
 
   it('adds deterministic sidechain ducking without discarding the existing mix', () => {
     const result = compiled(
-      command({ settings: { duckUnderTrackId: 'dialogue', duckAmountDb: -14 } }),
+      command({ settings: { duckUnderTrackIds: ['dialogue'], duckAmountDb: -14 } }),
     );
     expect(result.patch.operations[0]).toMatchObject({
       type: 'adjust_audio',
       clipId: 'bed',
       gainDb: -3,
       normalize: true,
-      duckUnderTrackId: 'dialogue',
+      duckUnderTrackIds: ['dialogue'],
       duckAmountDb: -14,
     });
+  });
+
+  /** The base timeline plus an effects lane, so a duck can follow two triggers. */
+  function withSfxLane(): Timeline {
+    const base = timeline();
+    return {
+      ...base,
+      tracks: [
+        ...base.tracks,
+        {
+          id: 'sfx',
+          type: 'audio',
+          clips: [
+            {
+              id: 'whoosh',
+              assetId: 'voice_asset',
+              trackId: 'sfx',
+              start: 2,
+              end: 3,
+              sourceStart: 0,
+              sourceEnd: 1,
+              effects: [],
+              keyframes: [],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it('ducks under several trigger tracks, deduplicated, reversibly', () => {
+    const base = withSfxLane();
+    const result = compileAudioCommand({
+      timeline: base,
+      assets,
+      command: command({ settings: { duckUnderTrackIds: ['dialogue', 'sfx', 'dialogue'] } }),
+    });
+    if (result.status !== 'compiled') throw new Error(`expected compiled, got ${result.code}`);
+    expect(result.patch.operations[0]).toMatchObject({
+      duckUnderTrackIds: ['dialogue', 'sfx'],
+      duckAmountDb: -12,
+    });
+    const edited = applyPatch(base, result.patch);
+    expect(edited.tracks[0]!.clips[0]!.effects[0]!.params).toMatchObject({
+      duckUnderTrackIds: ['dialogue', 'sfx'],
+    });
+    const restored = applyPatch(edited, result.inversePatch);
+    expect({ ...restored, revision: base.revision }).toEqual(base);
+  });
+
+  it('keeps every trigger on a level-only change and clears them with an empty list', () => {
+    const base = withSfxLane();
+    const ducked = compileAudioCommand({
+      timeline: base,
+      assets,
+      command: command({ settings: { duckUnderTrackIds: ['dialogue', 'sfx'] } }),
+    });
+    if (ducked.status !== 'compiled') throw new Error('expected compiled');
+    const edited = { ...applyPatch(base, ducked.patch), revision: 4 };
+    const levelled = compileAudioCommand({
+      timeline: edited,
+      assets,
+      command: command({ settings: { gainDb: -9 } }),
+    });
+    if (levelled.status !== 'compiled') throw new Error('expected compiled');
+    expect(levelled.patch.operations[0]).toMatchObject({
+      gainDb: -9,
+      duckUnderTrackIds: ['dialogue', 'sfx'],
+    });
+    const cleared = compileAudioCommand({
+      timeline: edited,
+      assets,
+      command: command({ settings: { duckUnderTrackIds: [] } }),
+    });
+    if (cleared.status !== 'compiled') throw new Error('expected compiled');
+    expect(cleared.patch.operations[0]).not.toHaveProperty('duckUnderTrackIds');
+    expect(cleared.patch.operations[0]).not.toHaveProperty('duckAmountDb');
+  });
+
+  it('refuses a trigger list naming one bad track, and says which', () => {
+    const result = compileAudioCommand({
+      timeline: withSfxLane(),
+      assets,
+      command: command({ settings: { duckUnderTrackIds: ['sfx', 'gone'] } }),
+    });
+    expect(result).toMatchObject({ status: 'rejected', code: 'invalid_duck' });
+    expect(result.status === 'rejected' && result.detail).toMatch(/"gone"/);
   });
 
   it('writes an EQ curve and a compressor onto the canonical mix effect', () => {
@@ -317,7 +404,8 @@ describe('audio command compiler', () => {
     [command({ settings: {} }), 'empty_settings'],
     [command({ settings: { gainDb: 25 } }), 'invalid_gain'],
     [command({ settings: { fadeInFrames: 301 } }), 'invalid_fade'],
-    [command({ settings: { duckUnderTrackId: 'music', duckAmountDb: -12 } }), 'invalid_duck'],
+    [command({ settings: { duckUnderTrackIds: ['music'], duckAmountDb: -12 } }), 'invalid_duck'],
+    [command({ settings: { duckUnderTrackIds: [], duckAmountDb: -12 } }), 'invalid_duck'],
     [
       command({ settings: { eq: { bands: [{ kind: 'peaking', frequencyHz: 1000 }] } } }),
       'invalid_eq',

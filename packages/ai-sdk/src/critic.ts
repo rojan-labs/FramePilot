@@ -20,6 +20,7 @@
 import {
   STICKER_SOFT_ENLARGEMENT,
   buildTimelineMap,
+  clipIsAudible,
   clipLoop,
   elementClips,
   elementRectAt,
@@ -35,21 +36,20 @@ import {
   speechAssetIdsFor,
 } from '@framepilot/editor-core';
 import type { Clip, Effect, Project, Timeline, TranscriptWord } from '@framepilot/timeline-schema';
-import type { AnyOperation } from '@framepilot/editor-core';
+import { framePlanAt, type AnyOperation } from '@framepilot/editor-core';
 import { verifyCaptions } from './verify.js';
-import {
-  COVERAGE_LABEL,
-  mentionsUnreadableShotCount,
-  type CoverageTreatment,
-  type RequestedElement,
-} from './acceptance.js';
 import type { TargetPlatform } from './context-builder.js';
 import { detectTranscriptLoop, type TranscriptLoop } from './transcript-loop.js';
 import type { TemporalReviewReport } from './temporal-review.js';
-import { hiddenPictureClips } from './domain-tools/picture-layers.js';
+import { backedByFullFramePicture, hiddenPictureClips } from './domain-tools/picture-layers.js';
 import { frameToSeconds, secondsToFrame } from './frame-time.js';
-import { overflowingWords } from './overlay-fit.js';
+import { audibleFrames, type FrameWindow } from './audible-sound.js';
+import { DEAD_AIR_PEAK_FLOOR_DBFS } from './perceptual-thresholds.js';
+import { drawnTextRects, overflowingWords, type PixelRect } from './overlay-fit.js';
 import type { VisionReviewReport } from './vision-review.js';
+import { createLogger } from '@framepilot/shared-types';
+
+const criticLog = createLogger('ai-sdk:critic');
 
 // The detector lives in its own module so the context builder can share it without
 // importing the whole Critic; re-exported here for the callers that always found it here.
@@ -65,14 +65,13 @@ export type CheckId =
   | 'picture_coverage'
   | 'hidden_picture'
   | 'duration_target'
-  | 'shot_count'
-  | 'cutaway_count'
   | 'tracker_motion'
   | 'shot_length_target'
   | 'reframe_coverage'
-  | 'treatment_coverage'
   | 'caption_alignment'
   | 'safe_area'
+  /** No two text overlays on screen together draw over each other (AL41). */
+  | 'text_collision'
   | 'audio_clipping'
   | 'black_frames'
   | 'temporal_evidence'
@@ -102,9 +101,7 @@ export type CheckId =
   /** No more than three elements on screen at once. */
   | 'element_busy_frame'
   /** No sticker drawn beyond its sharp size at the export resolution. */
-  | 'sticker_sharp'
-  /** A request that asked for a sticker or a callout finishes with one on the timeline. */
-  | 'elements_placed';
+  | 'sticker_sharp';
 
 /** One check's verdict + a human-readable explanation. */
 export interface CriticCheck {
@@ -145,25 +142,6 @@ export interface CritiqueOptions {
   /** Allowed deviation from {@link durationTargetSeconds}. Defaults to 2s. */
   readonly durationToleranceSeconds?: number;
   /**
-   * Fewest distinct shots the request asked for ("use at least 20 moments"), if it named a
-   * number. Read deterministically from the prompt by `acceptance.ts`.
-   */
-  readonly minShotCount?: number;
-  /**
-   * The most stock cutaways the request asked for, when it named a number — see
-   * `acceptance.ts#explicitCutawayCount`. The tool surface refuses the placement past this
-   * (`domain-tools/timeline.ts`); this check is the same rule read back off the timeline.
-   */
-  readonly maxStockCutaways?: number;
-  /**
-   * The editor's request, verbatim, when the caller has it.
-   *
-   * Used only to tell "the brief asked for no shot count" apart from "the brief asked for one
-   * and the reader could not see it" — a distinction that was invisible in the run record and
-   * hid a reader bug through four rounds of gap analysis.
-   */
-  readonly request?: string;
-  /**
    * Median picture-clip length, in seconds, that the cut is expected to hold.
    *
    * Not read from the prompt: nobody types "median shot 1.2 seconds". It comes from a
@@ -176,11 +154,6 @@ export interface CritiqueOptions {
   readonly medianShotToleranceSeconds?: number;
   /** Which reference set the target, so the check names it rather than asserting a number. */
   readonly medianShotSource?: string;
-  /**
-   * Treatments the request demanded of EVERY clip ("every clip reframed", "grade across
-   * clips"), read deterministically from the prompt by `acceptance.ts`.
-   */
-  readonly coverage?: readonly CoverageTreatment[];
   /** Target platform, used to sanity-check export aspect ratio/orientation. */
   readonly targetPlatform?: TargetPlatform;
   /** Results of an auto preview render's validation, if one was run. */
@@ -212,11 +185,6 @@ export interface CritiqueOptions {
    * Absent, that check says it had nothing to go on rather than guessing.
    */
   readonly subjects?: readonly MeasuredSubject[];
-  /**
-   * Elements the request asked to have placed (`acceptance.ts` `explicitElements`): a run that
-   * finishes without one of each fails `elements_placed` (ADR 0153).
-   */
-  readonly requiredElements?: readonly RequestedElement[];
 }
 
 /** One measured subject's face, over the timeline span it was measured for. */
@@ -257,175 +225,16 @@ const PLATFORM_CHROME: Partial<Record<TargetPlatform, readonly FrameRect[]>> = {
   ],
 };
 
-/** Safe-area inset (fraction of frame) overlays/captions should stay within. */
-const SAFE_AREA_INSET = 0.1;
+/**
+ * Safe-area inset (fraction of frame) overlays/captions should stay within. Exported so a tool
+ * that places an element can say so at placement, by the same margin this review applies.
+ */
+export const SAFE_AREA_INSET = 0.1;
 
 /** Platforms whose deliverable is vertical 9:16 (portrait). */
 const VERTICAL_PLATFORMS: ReadonlySet<TargetPlatform> = new Set(['reels', 'tiktok', 'shorts']);
 
 const round = (n: number): string => (Math.round(n * 1000) / 1000).toString();
-
-/**
- * A figure that is explicitly PER-UNIT is a pacing spec, never a deliverable length.
- *
- * "0.3–0.6s per clip" is the shape every montage brief uses to describe cutting rhythm,
- * and reading it as the length of the finished video is not a near miss — it is off by
- * two orders of magnitude. Matched immediately after the number's unit.
- */
-const PER_UNIT_QUALIFIER = /^\s*(?:\/|per\b|each\b|a |an )\s*(?:clip|shot|cut|frame|image|photo)/;
-
-/**
- * Is the number that starts at `index` the far end of a RANGE ("0.3–0.6s")?
- *
- * A range states a spread the editor may work within; it does not name a target. Checked
- * by looking backwards for a dash of any flavour — ASCII hyphen, en dash, em dash — with
- * a number before it.
- */
-function endsARange(text: string, index: number): boolean {
-  return /\d\s*[-–—]\s*$/.test(text.slice(0, index));
-}
-
-/**
- * Read an explicit deliverable length from ordinary creator language.
- *
- * Deliberately conservative: a bare timestamp such as "cut at 30 seconds" is not a
- * duration target. A match must connect the number to a deliverable word (video,
- * montage, reel, short, timeline), an explicit length phrase ("make it … long"), or
- * the whole-output qualifiers "full"/"complete"/"entire".
- *
- * It was not conservative ENOUGH, and the gap failed a real run. The anchor list contains
- * verbs — `build`, `create`, `produce` — because that is how people ask ("build me a
- * 30-second reel"). But `build` is also a PACING PHASE, and a montage brief that wrote
- *
- *     ### BUILD
- *     Approximately:
- *     **0.3–0.6s per clip**
- *
- * matched the heading, skipped lazily past `0.3–`, and returned **0.6** as the length of a
- * fifty-clip montage. Run `f014f3ac` was then told "Timeline is 203.068s but the target is
- * 0.6s (off by 202.468s)" and reported itself failed for hitting a number nobody asked
- * for. Two structural guards close it, both of which read what the text actually says
- * rather than adding another anchor word: a per-unit figure is pacing
- * ({@link PER_UNIT_QUALIFIER}), and the far end of a range is not a target
- * ({@link endsARange}). Both generalise past this brief — every montage request describes
- * its rhythm this way.
- */
-export function explicitDurationTargetSeconds(prompt: string): number | undefined {
-  return explicitDurationTarget(prompt)?.seconds;
-}
-
-/**
- * A stated deliverable length, with the slack the request itself allowed.
- *
- * A brief that says "20–35 seconds" has not named one number and a tolerance nobody chose;
- * it has named an interval, and the honest target is its midpoint with the half-width as
- * the tolerance, so anything inside the stated range passes and nothing outside it does.
- */
-export interface DurationTarget {
-  readonly seconds: number;
-  /** Half-width of a stated range. Absent when the request named a single length. */
-  readonly toleranceSeconds?: number;
-}
-
-/**
- * Read an explicit deliverable length — a single length or a stated range.
- *
- * Ranges used to be dropped whole. {@link endsARange} exists to stop "0.3–0.6s per clip"
- * being read as a 0.6-second deliverable, and it did that by refusing the FAR end; the
- * near end was never matched in the first place, because in `20–35 seconds` only the far
- * number carries the unit. So a brief that stated its length as plainly as
- *
- *     **Duration:** Approximately 20–35 seconds
- *
- * yielded nothing at all. Run 4c9b5f82 delivered 10.0 seconds against it and
- * `duration_target` reported `skipped — no duration target was set`.
- *
- * Reading the range as an interval keeps the guard's actual intent (the far end alone is
- * never the target) while stopping the range from being silently discarded. `duration` and
- * `length` join the lead anchors for the same reason: that is the word the brief used, and
- * the deliverable noun sat ninety characters upstream under a `# FORMAT` heading.
- */
-export function explicitDurationTarget(prompt: string): DurationTarget | undefined {
-  const normalized = prompt.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!normalized) return undefined;
-  const unitValue = (value: string, unit: string): number => {
-    const amount = Number(value);
-    return /^m(?:in(?:ute)?s?)?$/.test(unit) ? amount * 60 : amount;
-  };
-  const units = '(s|sec|secs|second|seconds|m|min|mins|minute|minutes)';
-  // `highlight`, `supercut`, `teaser` and `trailer` are deliverable nouns exactly as
-  // `montage` and `reel` are — a request naming one has named the thing being made.
-  // `best` carries the commonest idiom of all ("the best 60 seconds of this"), where the
-  // deliverable is named by the length itself and no other anchor appears anywhere.
-  const deliverables = 'video|montage|reel|short|timeline|highlight|supercut|teaser|trailer';
-  const anchors =
-    `full|complete|entire|${deliverables}|duration|length|runtime|run time|` +
-    'make it|create|build|produce|export|best|' +
-    // "Cut this down to 45 seconds" states a target as plainly as any phrasing here, and
-    // was read as nothing. The OBJECT is what makes it safe to read: `this`, `it` or the
-    // sequence itself is the whole deliverable, whereas "trim the first clip down to 5s"
-    // is about one clip and must stay unread — which is why the bare preposition is not an
-    // anchor on its own.
-    `(?:cut|trim|shorten|tighten|bring|get)\\s+(?:this|it|the (?:${deliverables}))\\s+down to`;
-  // A candidate survives only if it is neither the far end of a range nor qualified
-  // per-clip. Scanning rather than taking the first hit: the brief that broke this had a
-  // dozen pacing figures before any real length, and stopping at the first match would
-  // still read one of them.
-  const firstDeliverableLength = (
-    pattern: RegExp,
-    /** Index of the capture group holding the range's far end, when the pattern has one. */
-    farGroup?: number,
-  ): DurationTarget | undefined => {
-    for (const match of normalized.matchAll(pattern)) {
-      const value = match[1];
-      const far = farGroup === undefined ? undefined : match[farGroup];
-      const unit = match[farGroup === undefined ? 2 : farGroup + 1];
-      if (value === undefined || unit === undefined) continue;
-      // The capture's own offset, not a search for its text: an anchor phrase can contain
-      // the same digits ("1080 x 1920 ... duration: 20-35 seconds"), and either a first- or
-      // a last-match search picks the wrong one on some brief.
-      const numberAt = match.indices?.[1]?.[0] ?? match.index + match[0].lastIndexOf(value);
-      if (endsARange(normalized, numberAt)) continue;
-      if (PER_UNIT_QUALIFIER.test(normalized.slice(match.index + match[0].length))) continue;
-      const near = unitValue(value, unit);
-      if (far === undefined) return { seconds: near };
-      const end = unitValue(far, unit);
-      // A malformed or degenerate range is one number stated twice; take it as one.
-      if (!(end > near)) return { seconds: near };
-      return { seconds: (near + end) / 2, toleranceSeconds: (end - near) / 2 };
-    }
-    return undefined;
-  };
-  // Ranges first: `20-35 seconds` also matches the single-length pattern at `35`, and that
-  // match is the far end — the one reading the guard exists to refuse.
-  const leadingRange = firstDeliverableLength(
-    new RegExp(
-      `\\b(?:${anchors})\\b.{0,40}?\\b(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*${units}\\b`,
-      'gd',
-    ),
-    2,
-  );
-  if (leadingRange !== undefined) return leadingRange;
-  const leading = firstDeliverableLength(
-    new RegExp(`\\b(?:${anchors})\\b.{0,40}?\\b(\\d+(?:\\.\\d+)?)\\s*${units}\\b`, 'gd'),
-  );
-  if (leading !== undefined) return leading;
-  const trailingRange = firstDeliverableLength(
-    new RegExp(
-      `\\b(\\d+(?:\\.\\d+)?)\\s*(?:-|–|—|to)\\s*(\\d+(?:\\.\\d+)?)\\s*[- ]?${units}\\b` +
-        `.{0,28}?\\b(?:${deliverables}|long)\\b`,
-      'gd',
-    ),
-    2,
-  );
-  if (trailingRange !== undefined) return trailingRange;
-  return firstDeliverableLength(
-    new RegExp(
-      `\\b(\\d+(?:\\.\\d+)?)\\s*[- ]?${units}\\b.{0,28}?\\b(?:${deliverables}|long)\\b`,
-      'gd',
-    ),
-  );
-}
 
 const allClips = (timeline: Timeline): readonly Clip[] =>
   timeline.tracks.flatMap((track) => track.clips);
@@ -456,8 +265,9 @@ const overlayOrCaptionClips = (timeline: Timeline): readonly Clip[] =>
  * timeline — the track it had just downloaded — and `picture_present`, the check written
  * for precisely this failure (ADR 0144), reported **pass: 1 picture clip on the
  * timeline**. The one check that exists to say "there is no film here" was satisfied by a
- * sound file. `treatment_coverage` then told the run its audio clip was missing its
- * reframe ("own reframe: 0 of 1 clips"), which is not a sentence about anything.
+ * sound file. `treatment_coverage` (since retired, issue #136) then told the run its audio
+ * clip was missing its reframe ("own reframe: 0 of 1 clips"), which is not a sentence about
+ * anything.
  *
  * An asset the project does not list is treated as picture: a missing asset is
  * `checkMissingAssets`'s finding to report, and guessing "audio" here would hide a broken
@@ -582,16 +392,13 @@ function checkPicturePresent(project: Project, options: CritiqueOptions): Critic
 /**
  * Did someone ask for a film, as opposed to an audio-only or caption-only pass?
  *
- * A visual target — a platform, a duration, a shot count — means they did. Without one,
- * the picture checks warn rather than fail: an audio pass is a legitimate thing to ask
- * for and must not be failed for having no picture.
+ * A visual target — a platform or a finished length — means they did. Without one, the
+ * picture checks warn rather than fail: an audio pass is a legitimate thing to ask for and
+ * must not be failed for having no picture. (A shot count read out of the request's words
+ * used to count too; that reader is gone, issue #136.)
  */
 function requestWantsPicture(options: CritiqueOptions): boolean {
-  return (
-    options.targetPlatform !== undefined ||
-    options.durationTargetSeconds !== undefined ||
-    options.minShotCount !== undefined
-  );
+  return options.targetPlatform !== undefined || options.durationTargetSeconds !== undefined;
 }
 
 /**
@@ -657,31 +464,6 @@ function aspectMismatchClipIds(project: Project, picture: readonly Clip[]): read
       return aspect !== undefined && Math.abs(aspect - target) > 1e-3;
     })
     .map((clip) => clip.id);
-}
-
-/**
- * Picture clips whose MEASURED source is already no wider than the frame, so they fill it
- * with no crop at all. Unmeasured sources are deliberately absent: "we cannot see the
- * shape" is not "the shape is fine".
- */
-function fillsFrameUncroppedClipIds(
-  project: Project,
-  picture: readonly Clip[],
-): ReadonlySet<string> {
-  const target = project.resolution.width / project.resolution.height;
-  const aspects = new Map<string, number>();
-  for (const asset of project.assets) {
-    const { width, height } = asset.media ?? {};
-    if (typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0) {
-      aspects.set(asset.id, width / height);
-    }
-  }
-  const ids = new Set<string>();
-  for (const clip of picture) {
-    const aspect = aspects.get(clip.assetId);
-    if (aspect !== undefined && aspect - target <= 1e-3) ids.add(clip.id);
-  }
-  return ids;
 }
 
 /**
@@ -1028,101 +810,6 @@ function checkDurationTarget(timeline: Timeline, options: CritiqueOptions): Crit
 }
 
 /**
- * Did the cut use as many shots as the request asked for?
- *
- * The captured run was asked for "20+ different best moments" and delivered eight, and
- * nothing noticed: the run's only acceptance criterion was the request's own text, so no
- * check could be derived from it. Counted as picture clips — text/caption overlays are not
- * shots — because that is what an editor means by a shot count.
- */
-function checkShotCount(project: Project, options: CritiqueOptions): CriticCheck {
-  const target = options.minShotCount;
-  if (target === undefined) {
-    // A brief long enough to be a spec that names a number beside a clip noun, and still
-    // yields no floor, is a READER failure worth surfacing — `skipped` alone is
-    // indistinguishable from a brief that asked for nothing. Warn, never fail: `critique`
-    // counts only `fail` toward `ok`, so a false alarm here cannot block a run that did the
-    // work. See `acceptance.ts#mentionsUnreadableShotCount`.
-    if (options.request !== undefined && mentionsUnreadableShotCount(options.request)) {
-      return check(
-        'shot_count',
-        'Shot count on target',
-        'warn',
-        'The request mentions a clip count, but it could not be read as a requirement, so ' +
-          'no shot-count check ran. Restate it as "at least N clips" to have it checked.',
-      );
-    }
-    return check('shot_count', 'Shot count on target', 'skipped', 'No shot count was asked for.');
-  }
-  // Picture only. Counting `allClips` minus overlays let the music bed count as a shot —
-  // the same derivation that made `picture_present` report "pass: 1 picture clip" on a
-  // fifty-clip montage request whose timeline held nothing but its soundtrack.
-  const shots = pictureClips(project).length;
-  if (shots >= target) {
-    return check(
-      'shot_count',
-      'Shot count on target',
-      'pass',
-      `The cut uses ${String(shots)} shots (at least ${String(target)} asked for).`,
-    );
-  }
-  return check(
-    'shot_count',
-    'Shot count on target',
-    'fail',
-    `The cut uses ${String(shots)} shots but at least ${String(target)} were asked for.`,
-  );
-}
-
-/**
- * Picture clips whose asset came from a stock library — the cutaways a run sourced.
- *
- * Stock is what `Asset.source` records (schema v20, the credit); the editor's own footage
- * has none. Music is sourced the same way and is not picture, so it is not counted.
- */
-export function stockPictureClips(project: Project): readonly Clip[] {
-  const stock = new Set(
-    project.assets.filter((asset) => asset.source?.provider !== undefined).map((a) => a.id),
-  );
-  return pictureClips(project).filter((clip) => stock.has(clip.assetId));
-}
-
-/**
- * Did the run place more stock cutaways than the brief asked for?
- *
- * Run `4a8e` asked for "two cutaways I never shot" and delivered eight stock clips over 50
- * of 60 seconds, burying six whole shots of the editor's own footage. Every placement was
- * legal on its own; the count was the defect, and the count was in the brief.
- */
-function checkCutawayCount(project: Project, options: CritiqueOptions): CriticCheck {
-  const cap = options.maxStockCutaways;
-  if (cap === undefined) {
-    return check('cutaway_count', 'Cutaways as asked', 'skipped', 'No cutaway count was asked for.');
-  }
-  const placed = stockPictureClips(project);
-  if (placed.length <= cap) {
-    return check(
-      'cutaway_count',
-      'Cutaways as asked',
-      'pass',
-      `${String(placed.length)} stock cutaway(s) on the timeline (at most ${String(cap)} asked for).`,
-    );
-  }
-  const named = placed
-    .slice(0, 4)
-    .map((clip) => `${clip.id} (${round(clip.start)}–${round(clip.end)}s)`)
-    .join(', ');
-  return check(
-    'cutaway_count',
-    'Cutaways as asked',
-    'fail',
-    `${String(placed.length)} stock cutaways are on the timeline but the request asked for ` +
-      `${String(cap)}: ${named}${placed.length > 4 ? ', …' : ''}. The editor's own footage is ` +
-      'the picture; delete_clip the extra stock so only the shots they named remain.',
-  );
-}
-
-/**
  * Does every tracker actually carry motion?
  *
  * `track_object` attaches an `object_track` effect; unless keyframes were supplied it holds
@@ -1144,7 +831,12 @@ function checkTrackerMotion(project: Project): CriticCheck {
     }
   }
   if (trackers === 0) {
-    return check('tracker_motion', 'Trackers carry motion', 'skipped', 'No trackers on the timeline.');
+    return check(
+      'tracker_motion',
+      'Trackers carry motion',
+      'skipped',
+      'No trackers on the timeline.',
+    );
   }
   if (empty.length === 0) {
     return check(
@@ -1160,8 +852,12 @@ function checkTrackerMotion(project: Project): CriticCheck {
     'warn',
     `${String(empty.length)} of ${String(trackers)} tracker(s) hold no motion at all — a ` +
       `highlight on them will not follow anything: ${[...new Set(empty)].slice(0, 4).join(', ')}. ` +
-      'The AI cannot compute the track by itself: draw a mask around the subject on that clip ' +
-      'in the editor and run automatic tracking, or remove the tracker.',
+      // track_object attaches an empty tracker; the path that measures motion is a mask.
+      // This used to say the AI could not track at all, which was false on the desktop
+      // wherever the masking tools are on (run 6cb12e30 audit).
+      'An object tracker attaches no motion by itself: find the subject with find_mask_targets ' +
+      'and create a mask on it with track:true (or track_mask an existing one), or remove the ' +
+      'tracker.',
   );
 }
 
@@ -1225,77 +921,6 @@ function checkShotLengthTarget(project: Project, options: CritiqueOptions): Crit
   );
 }
 
-/** Does one clip carry the treatment the request demanded of every clip? */
-function clipCarries(clip: Clip, treatment: CoverageTreatment): boolean {
-  switch (treatment) {
-    case 'crop':
-      return clip.crop !== undefined;
-    case 'grade':
-      return clip.effects.some((effect) => effect.type === 'color_grade');
-    case 'motion':
-      return clip.keyframes.length > 0;
-    case 'speed':
-      return clip.speed !== undefined || (clip.speedRamp?.length ?? 0) > 0;
-  }
-}
-
-/**
- * Did every clip get the treatment the request asked for every clip to have?
- *
- * The defect this closes: a brief demanding a reframe, a grade and a Ken Burns move on EVERY
- * clip was answered with one graded clip and one moved clip out of forty-seven, and every
- * criterion the run had — a duration and a shot count, both counts of the whole — was
- * satisfied. "All checks passed" over a cut that had been polished for two seconds and
- * abandoned. Coverage is the question those counts cannot ask.
- */
-function checkTreatmentCoverage(project: Project, options: CritiqueOptions): CriticCheck {
-  const wanted = options.coverage ?? [];
-  if (wanted.length === 0) {
-    return check(
-      'treatment_coverage',
-      'Per-clip work is complete',
-      'skipped',
-      'The request asked for nothing of every clip.',
-    );
-  }
-  const picture = pictureClips(project);
-  if (picture.length === 0) {
-    return check('treatment_coverage', 'Per-clip work is complete', 'skipped', 'No picture clips.');
-  }
-  // A `crop` demand is the "fill the frame / no black bars" requirement (see the treatment
-  // readers in `acceptance.ts`), not a creative punch-in — so a clip whose source is already
-  // no wider than the frame SATISFIES it while carrying no crop, exactly as `add_clip`'s
-  // placer intends. Counting the crop rather than the framing failed mixed-source cuts for
-  // the one clip that needed nothing done to it. Unmeasured sources still need a crop: the
-  // request was explicit, and an unverifiable shape is not a satisfied one.
-  const alreadyFills = fillsFrameUncroppedClipIds(project, picture);
-  const shortfalls: string[] = [];
-  for (const treatment of wanted) {
-    const carried = picture.filter(
-      (clip) => clipCarries(clip, treatment) || (treatment === 'crop' && alreadyFills.has(clip.id)),
-    ).length;
-    if (carried < picture.length) {
-      shortfalls.push(
-        `${COVERAGE_LABEL[treatment]}: ${String(carried)} of ${String(picture.length)} clips`,
-      );
-    }
-  }
-  if (shortfalls.length === 0) {
-    return check(
-      'treatment_coverage',
-      'Per-clip work is complete',
-      'pass',
-      `All ${String(picture.length)} picture clips carry every treatment the request asked for.`,
-    );
-  }
-  return check(
-    'treatment_coverage',
-    'Per-clip work is complete',
-    'fail',
-    `The request asked for this on every clip, and it is not there yet — ${shortfalls.join('; ')}.`,
-  );
-}
-
 /**
  * Is the reframing CONSISTENT across the picture — or is half the cut full-bleed and half of
  * it letterboxed?
@@ -1324,12 +949,52 @@ function checkTreatmentCoverage(project: Project, options: CritiqueOptions): Cri
  * found the framing acceptable, which is how a pillarboxed talking head shipped under
  * `"passed": true` with one advisory line at the end of the run.
  */
+/** Pixels of slack when asking whether a placed picture covers the frame. */
+const COVER_SLACK_PX = 0.5;
+
+/**
+ * Whether a clip's picture covers the whole frame by its own zoom — a pan's cover scale
+ * (`reframe_pan`), a punch-in — at its start, middle and end, read off the same frame plan
+ * the export composites. A crop is one way to fill the frame; a zoom is the other, and a
+ * check that knew only crops told harness run 7 that 30 panned clips "render with black
+ * bars", so the run put a crop over every one of its own pans.
+ */
+function coversFrameByZoom(project: Project, clip: Clip): boolean {
+  // Only a clip that zooms: a source that already matches the frame fills it by fitting, and
+  // the branches below say so in their own words.
+  if (!(clip.keyframes ?? []).some((keyframe) => keyframe.property === 'scale')) return false;
+  const { width, height } = project.resolution;
+  const span = clip.end - clip.start;
+  const instants = [clip.start + span * 0.02, clip.start + span / 2, clip.end - span * 0.02];
+  return instants.every((time) => {
+    const plan = framePlanAt(project.timeline, project.assets, time, project.resolution);
+    const layer = plan.layers.find((candidate) => candidate.clipId === clip.id);
+    const box = layer?.geometry;
+    if (!box) return false;
+    const { left, top, width: w, height: h } = box;
+    if (left == null || top == null || w == null || h == null) return false;
+    return (
+      left <= COVER_SLACK_PX &&
+      top <= COVER_SLACK_PX &&
+      left + w >= width - COVER_SLACK_PX &&
+      top + h >= height - COVER_SLACK_PX
+    );
+  });
+}
+
 function checkReframeCoverage(project: Project): CriticCheck {
-  const picture = pictureClips(project);
+  // A clip with frame-filling picture behind it cannot show black bars — its bars show that
+  // picture. A blurred-fill foreground is the whole 16:9 shot fitted uncropped over a
+  // cover-cropped copy of itself, and counting it here failed the recipe that answers "fill
+  // the vertical frame without upscaling" as "renders with black bars". Coverage is a
+  // relation (ADR 0170): the clip behind is still judged, on its own.
+  const picture = pictureClips(project).filter((clip) => !backedByFullFramePicture(project, clip));
   if (picture.length === 0) {
     return check('reframe_coverage', 'Reframing is consistent', 'skipped', 'No picture clips.');
   }
-  const reframed = picture.filter((clip) => clip.crop !== undefined);
+  const fills = (clip: Clip): boolean =>
+    clip.crop !== undefined || coversFrameByZoom(project, clip);
+  const reframed = picture.filter(fills);
   const { width, height } = project.resolution;
   if (reframed.length === 0) {
     if (height <= width) {
@@ -1394,12 +1059,16 @@ function checkReframeCoverage(project: Project): CriticCheck {
         `${String(width)}x${String(height)} frame.`,
     );
   }
+  // The pass details say "cropped to fill", not "reframed": this check measures whether the
+  // picture FILLS the frame, and the automatic centred crop `add_clip` gives every landscape
+  // clip in a portrait frame fills it without anyone having aimed it. Run `d8d2e445` read
+  // "reframed" off exactly those crops, for 25 of 29 clips nobody had framed.
   if (reframed.length === picture.length) {
     return check(
       'reframe_coverage',
       'Reframing is consistent',
       'pass',
-      `All ${String(picture.length)} picture clips are reframed.`,
+      `All ${String(picture.length)} picture clips are cropped or zoomed to fill the frame.`,
     );
   }
   // A clip with no crop is only MISSING one for one of two reasons, and "some clips carry a
@@ -1409,7 +1078,7 @@ function checkReframeCoverage(project: Project): CriticCheck {
   // correct. Reading "reframed" as "has a crop" failed exactly that montage over the one
   // clip that already filled the frame — thirty correct edits reported to the editor as a
   // run that could not finish.
-  const uncropped = picture.filter((clip) => clip.crop === undefined);
+  const uncropped = picture.filter((clip) => !fills(clip));
   // 1. Measured wider than the frame: it will letterbox, whatever else is on the timeline.
   const needsCrop = new Set(needsCoverCropClipIds(project, picture));
   // 2. Unmeasured, but a SIBLING clip off the same asset is cropped. Nobody can measure the
@@ -1427,8 +1096,8 @@ function checkReframeCoverage(project: Project): CriticCheck {
       'reframe_coverage',
       'Reframing is consistent',
       'pass',
-      `${String(reframed.length)} of ${String(picture.length)} picture clips are reframed; ` +
-        `the rest already fill the ${String(width)}x${String(height)} frame.`,
+      `${String(reframed.length)} of ${String(picture.length)} picture clips are cropped or ` +
+        `zoomed to fill the frame; the rest already fill the ${String(width)}x${String(height)} frame.`,
     );
   }
   // The count named is the number of clips that are WRONG, not the number already right:
@@ -1561,6 +1230,11 @@ function checkSafeArea(
   const unwrappable: string[] = [];
   let positioned = 0;
   for (const clip of overlayClips) {
+    // A shape is an element, judged by `element_safe_area` from the frame plan's own rect. Its
+    // params are x/y in PERCENT, which `overlayCentre` read as the legacy 0–1 keys: every
+    // positioned shape, even one centred at (47, 46), came out "outside the safe area" in all
+    // three #148 harness runs (#150).
+    if (syntheticClipKind(clip.assetId) === 'shape') continue;
     for (const effect of clip.effects) {
       // Fit is independent of position, so it is judged before the centre test bails out
       // on a default-placed overlay. `overflowingWords` has no opinion unless the size and
@@ -1601,14 +1275,17 @@ function checkSafeArea(
   // a house style. Reported together when both are true, worst first.
   if (clipped.length > 0 || outside.length > 0 || unwrappable.length > 0) {
     const parts: string[] = [];
-    if (clipped.length > 0) parts.push(`Off the frame — part of this will not be seen: ${clipped.join('; ')}.`);
+    if (clipped.length > 0)
+      parts.push(`Off the frame — part of this will not be seen: ${clipped.join('; ')}.`);
     if (unwrappable.length > 0)
       parts.push(
         `Too wide for its box — this runs out the sides in the preview and the export ` +
           `alike: ${unwrappable.join('; ')}. Widen boxWidthPercent or reduce sizePercent.`,
       );
     if (outside.length > 0)
-      parts.push(`Outside the ${Math.round(SAFE_AREA_INSET * 100)}% safe area: ${outside.join(', ')}.`);
+      parts.push(
+        `Outside the ${Math.round(SAFE_AREA_INSET * 100)}% safe area: ${outside.join(', ')}.`,
+      );
     return check('safe_area', 'Overlays in safe area', 'warn', parts.join(' '));
   }
   return check(
@@ -1616,6 +1293,134 @@ function checkSafeArea(
     'Overlays in safe area',
     'pass',
     `${positioned} positioned overlay(s)/caption(s) are inside the safe area.`,
+  );
+}
+
+/**
+ * How far two overlays' drawn text must run into each other, in em of the SMALLER text, before
+ * it is reported. The widths are summed advances (no kerning) and every size, stroke and
+ * baseline is rounded to a whole pixel, so the geometry moves by a pixel or two; a tenth of the
+ * smaller size is past that, and far short of the overlap a viewer would call two lines
+ * running into each other.
+ */
+const TEXT_COLLISION_TOLERANCE_EM = 0.1;
+/** Keyframed properties that leave an overlay where its params put it. */
+const PLACEMENT_NEUTRAL_KEYFRAMES: ReadonlySet<string> = new Set(['opacity']);
+/** How much of an overlay's words its finding quotes: enough to recognise it. */
+const QUOTED_TEXT_CHARS = 40;
+
+/** A text overlay on a visible track, placed by its params, and what it draws. */
+interface PlacedText {
+  readonly clip: Clip;
+  readonly text: string;
+  readonly rects: readonly PixelRect[];
+  readonly fontPx: number;
+}
+
+/**
+ * Every text overlay whose drawn geometry its params decide: on a visible track, with words,
+ * and not moved or scaled by keyframes (an animated overlay is somewhere else at every frame,
+ * and its static params are not where it is).
+ */
+function placedTexts(project: Project): PlacedText[] {
+  const placed: PlacedText[] = [];
+  for (const track of project.timeline.tracks) {
+    if (track.hidden === true) continue;
+    for (const clip of track.clips) {
+      if (syntheticClipKind(clip.assetId) !== 'text') continue;
+      const effect = clip.effects.find((candidate) => candidate.type === 'text');
+      if (effect === undefined || typeof effect.params.text !== 'string') continue;
+      const animated = [...clip.keyframes, ...effect.keyframes].some(
+        (keyframe) => !PLACEMENT_NEUTRAL_KEYFRAMES.has(keyframe.property),
+      );
+      if (animated) continue;
+      const drawn = drawnTextRects(effect.params, project.resolution);
+      if (drawn === undefined) continue;
+      placed.push({ clip, text: effect.params.text, ...drawn });
+    }
+  }
+  return placed;
+}
+
+/** Whether any of `a`'s rectangles runs into any of `b`'s by more than `tolerance` each way. */
+function drawnRectsCollide(
+  a: readonly PixelRect[],
+  b: readonly PixelRect[],
+  tolerance: number,
+): boolean {
+  return a.some((one) =>
+    b.some((other) => {
+      const across = Math.min(one.x + one.width, other.x + other.width) - Math.max(one.x, other.x);
+      const down = Math.min(one.y + one.height, other.y + other.height) - Math.max(one.y, other.y);
+      return across > tolerance && down > tolerance;
+    }),
+  );
+}
+
+/** An overlay's words as a finding quotes them: one line, cut short. */
+function quotedText(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return JSON.stringify(
+    flat.length > QUOTED_TEXT_CHARS ? `${flat.slice(0, QUOTED_TEXT_CHARS - 1)}…` : flat,
+  );
+}
+
+/**
+ * Two text overlays on screen at the same moment must not draw over each other (AL41).
+ *
+ * Harness run 16 closed on "Until next weekend." — two italic lines centred at 42 % — with
+ * "SEPT 2026" at 48 % for the same three seconds, and the date drew straight across the second
+ * line. Nothing checked it: `safe_area` judges each overlay against the frame, and the
+ * elements checks only stickers and shapes. So each overlay's drawn text is laid out as the
+ * export lays it out (`overlay-fit.ts` `drawnTextRects`: wrapped, stacked, centred on its
+ * xPercent/yPercent) and any two that share the screen for a frame or more are compared.
+ *
+ * Each line is judged by the band its letters certainly ink (baseline to x-height), not by
+ * its whole line box, so a subtitle tucked under a title's descender room — the same run's
+ * "Weekend" over "TRIP" — is not reported: nothing is drawn there.
+ *
+ * A warning: two overlays placed together on purpose (a date stamped over a word) are the
+ * editor's to keep. Captions are not compared: a caption's place is its track style's.
+ */
+function checkTextCollision(project: Project, fps: number): CriticCheck {
+  const label = 'Text overlays clear of each other';
+  const texts = placedTexts(project);
+  if (texts.length < 2) {
+    return check('text_collision', label, 'skipped', 'Fewer than two placed text overlays.');
+  }
+  const frame = 1 / fps;
+  const findings: string[] = [];
+  texts.forEach((one, index) => {
+    for (const other of texts.slice(index + 1)) {
+      const from = Math.max(one.clip.start, other.clip.start);
+      const to = Math.min(one.clip.end, other.clip.end);
+      // Less than a frame together is two overlays meeting at a cut, not sharing the screen.
+      if (to - from < frame - 1e-9) continue;
+      const tolerance = TEXT_COLLISION_TOLERANCE_EM * Math.min(one.fontPx, other.fontPx);
+      if (!drawnRectsCollide(one.rects, other.rects, tolerance)) continue;
+      findings.push(
+        `"${one.clip.id}" (${quotedText(one.text)}) and "${other.clip.id}" ` +
+          `(${quotedText(other.text)}) draw over each other while both are on screen ` +
+          `("${round(from)}s–${round(to)}s")`,
+      );
+    }
+  });
+  if (findings.length === 0) {
+    return check(
+      'text_collision',
+      label,
+      'pass',
+      'No two text overlays on screen together draw over each other.',
+    );
+  }
+  return check(
+    'text_collision',
+    label,
+    'warn',
+    `${findings.join('; ')}. Overlapping words cannot be read. Move one clear of the other ` +
+      'with set_text_style (a yPercent above or below the other’s lines), shorten one with ' +
+      'trim_clip so they no longer share the screen, or put both on one overlay: set_text_style ' +
+      'the words of both, a line break between them, and delete_clip the other.',
   );
 }
 
@@ -1686,7 +1491,7 @@ function checkTemporalEvidence(options: CritiqueOptions): CriticCheck {
       'Temporal evidence',
       'fail',
       `${failed.length} temporal check(s) failed and ${skipped.length} lack evidence. ` +
-        `${first.requestId}: ${first.issues[0] ?? 'No evidence.'}`,
+        (first.issues[0] ?? 'No evidence.'),
     );
   }
   return check(
@@ -1926,10 +1731,42 @@ const MARKER_LABEL_WINDOW_SECONDS = 2;
  * Words a marker label uses to describe a beat rather than quote it — never evidence.
  */
 const MARKER_LABEL_STOPWORDS: ReadonlySet<string> = new Set([
-  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'then',
-  'hook', 'beat', 'intro', 'outro', 'open', 'opening', 'close', 'closing', 'payoff',
-  'proof', 'contrast', 'pivot', 'turn', 'setup', 'stats', 'part', 'section', 'chapter',
-  'why', 'who', 'what', 'when', 'how', 'now', 'here', 'there',
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'that',
+  'this',
+  'into',
+  'over',
+  'then',
+  'hook',
+  'beat',
+  'intro',
+  'outro',
+  'open',
+  'opening',
+  'close',
+  'closing',
+  'payoff',
+  'proof',
+  'contrast',
+  'pivot',
+  'turn',
+  'setup',
+  'stats',
+  'part',
+  'section',
+  'chapter',
+  'why',
+  'who',
+  'what',
+  'when',
+  'how',
+  'now',
+  'here',
+  'there',
 ]);
 
 /** A label or transcript token in the form the two are compared in. */
@@ -1937,7 +1774,7 @@ function markerToken(raw: string): string {
   const bare = raw
     .normalize('NFKC')
     .toLocaleLowerCase()
-    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    .replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
   // "1,50,000" and "150,000" are one number to a listener.
   return /^[\d,.]+$/.test(bare) ? bare.replace(/[,.]/g, '') : bare;
 }
@@ -2113,43 +1950,6 @@ function checkStickerSharp(project: Project): CriticCheck {
       );
 }
 
-/** What each requested element needs on the timeline, and how the run can place one. */
-const REQUESTED_ELEMENT: Record<RequestedElement, { kind: string; how: string }> = {
-  sticker: { kind: 'sticker', how: 'Find one with search_elements and place it with add_sticker.' },
-  callout: {
-    kind: 'shape',
-    how: 'Place a box, an arrow, a circle or an underline with add_shape.',
-  },
-};
-
-function checkElementsPlaced(project: Project, options: CritiqueOptions): CriticCheck {
-  const label = 'The elements the request asked for are placed';
-  const wanted = options.requiredElements ?? [];
-  if (wanted.length === 0) {
-    return check('elements_placed', label, 'skipped', 'The request asked for no element.');
-  }
-  const kinds = new Set(elementClips(project).map(({ kind }) => kind as string));
-  const missing = wanted.filter((element) => !kinds.has(REQUESTED_ELEMENT[element].kind));
-  return missing.length === 0
-    ? check(
-        'elements_placed',
-        label,
-        'pass',
-        'Each element the request asked for is on the timeline.',
-      )
-    : check(
-        'elements_placed',
-        label,
-        'fail',
-        missing
-          .map(
-            (element) =>
-              `The request asked for a ${element}, and none is on the timeline. ${REQUESTED_ELEMENT[element].how}`,
-          )
-          .join(' '),
-      );
-}
-
 function checkLoopCoverage(project: Project): CriticCheck {
   const label = 'Element loops run the length of their clips';
   const loops = project.timeline.tracks
@@ -2176,7 +1976,12 @@ function checkMarkerLabels(project: Project, loop: TranscriptLoop | undefined): 
       typeof marker.label === 'string' && marker.label.trim() !== '',
   );
   if (labelled.length === 0) {
-    return check('marker_labels', 'Markers sit where their words are spoken', 'skipped', 'No labelled markers.');
+    return check(
+      'marker_labels',
+      'Markers sit where their words are spoken',
+      'skipped',
+      'No labelled markers.',
+    );
   }
   if (loop !== undefined) {
     return check(
@@ -2276,18 +2081,34 @@ function checkJumpCut(project: Project, fps: number): CriticCheck {
       `No cut joins one shot to itself (${boundaries.length} cut(s) checked).`,
     );
   }
+  // Each cut names both clips and where each reads the source, because the fix depends on
+  // which of two things the cut is. Run `88c8b27d`: a speed ramp fitted to its slot stopped
+  // reading summit-view at 2.287 s while the next clip resumed at 2.5 s — a skip nobody
+  // meant, whose fix is to make the source continuous. The old remedy ("extend one side past
+  // the match") pointed the other way, at making a deliberate jump more visible.
   const where = offenders
     .slice(0, 4)
-    .map((b) => `frame ${secondsToFrame(b.at, fps)} (${round(b.at)}s)`)
+    .map((b) => {
+      const from = byId.get(b.fromClipId)!;
+      const to = byId.get(b.toClipId)!;
+      return (
+        `frame ${secondsToFrame(b.at, fps)} (${round(b.at)}s: "${b.fromClipId}" stops at source ` +
+        `${round(from.sourceEnd)}s, "${b.toClipId}" resumes at ${round(to.sourceStart)}s)`
+      );
+    })
     .join(', ');
   return check(
     'jump_cut',
     'No jump cuts',
     'warn',
     `${offenders.length} cut(s) join the same shot to itself within ${JUMP_CUT_SOURCE_FRAMES} ` +
-      `source frames — at ${where}${offenders.length > 4 ? ', …' : ''}. Cover one with a ` +
-      'cutaway (add_stock), or extend one side past the match (trim_clip) so the framing ' +
-      'has visibly changed across the cut.',
+      `source frames — at ${where}${offenders.length > 4 ? ', …' : ''}. If nothing was meant ` +
+      'to be removed there (a ramp or trim that stopped short), make the source continuous: ' +
+      'the incoming clip resumes where the outgoing one stops (delete_clip it and add_clip ' +
+      'the same span with that sourceStart; a speed ramp sets how much source its clip ' +
+      "reads, so take the ramped side's source end as given). If material was cut out on " +
+      'purpose (a pause, a fluff), cover the cut with a cutaway (add_stock), or trim one side ' +
+      '(trim_clip) until the framing visibly changes.',
   );
 }
 
@@ -2384,6 +2205,15 @@ function checkWordSevered(
     );
   }
   const byId = new Map(pictureClipsInOrder(project.timeline).map((clip) => [clip.id, clip]));
+  // A cut severs a word only where that word is HEARD. A clip on a muted track — the
+  // footage under a separate voiceover, desktop run `001be135` — carries no speech into the
+  // mix however its edges fall, and judging its picture cuts against its own silent
+  // soundtrack re-opened that run five times and failed it with 162 changes applied.
+  const audible = new Set(
+    project.timeline.tracks.flatMap((track) =>
+      track.clips.filter((clip) => clipIsAudible(track, clip)).map((clip) => clip.id),
+    ),
+  );
   const speechAssets = unattributedSpeechAssets(project);
   // Word frame spans are computed ONCE and searched, not recomputed per boundary. The
   // naive nested loop is O(boundaries x words) with a rate conversion inside it — on an
@@ -2422,7 +2252,7 @@ function checkWordSevered(
 
   /** The word a source instant falls strictly inside, for this clip's asset. */
   const severedWordAt = (clip: Clip | undefined, sourceSeconds: number): string | undefined => {
-    if (!clip) return undefined;
+    if (!clip || !audible.has(clip.id)) return undefined;
     const frame = secondsToFrame(sourceSeconds, fps);
     // Binary search to the first word starting at or after `frame`…
     let low = 0;
@@ -2450,8 +2280,7 @@ function checkWordSevered(
     return undefined;
   };
 
-  const severed: { readonly frame: number; readonly word: string; readonly seconds: number }[] =
-    [];
+  const severed: { readonly frame: number; readonly word: string; readonly seconds: number }[] = [];
   for (const boundary of boundaries) {
     const from = byId.get(boundary.fromClipId);
     const to = byId.get(boundary.toClipId);
@@ -2506,7 +2335,7 @@ function checkWordSevered(
     'No words cut through',
     'fail',
     `${severed.length} cut(s) land inside a word: ${where}${severed.length > 4 ? ', …' : ''}. ` +
-      'Move each boundary to the nearest word edge: read the word\'s startFrame/endFrame ' +
+      "Move each boundary to the nearest word edge: read the word's startFrame/endFrame " +
       'from get_mapped_transcript, then pass that frame DIVIDED BY the project frame rate ' +
       `(${String(fps)}) to trim_clip or split_clip — those take SECONDS, and a second ` +
       'between two frames is rounded to the nearest one, which is how a cut aimed at a ' +
@@ -2514,13 +2343,77 @@ function checkWordSevered(
   );
 }
 
+/** A run of dead air, in frames: `[startFrame, endFrame)`. */
+interface DeadAirRun {
+  readonly startFrame: number;
+  readonly endFrame: number;
+}
+
+/** What a head or tail stretch with no words holds. */
+interface StretchReading {
+  /** Runs at least {@link DEAD_AIR_FRAMES} long with no word and nothing audible. */
+  readonly runs: readonly DeadAirRun[];
+  /** Whether any clip there had waveform peaks; `false` means the dialogue alone decided. */
+  readonly measured: boolean;
+}
+
+/**
+ * The dead air inside one wordless stretch: the runs of at least {@link DEAD_AIR_FRAMES}
+ * where nothing reaches {@link DEAD_AIR_PEAK_FLOOR_DBFS}.
+ *
+ * With no clip there carrying peaks (media never probed), the whole stretch counts, as it did
+ * when this check counted words alone. The detail says so.
+ */
+function readStretch(project: Project, window: FrameWindow, fps: number): StretchReading {
+  if (window.endFrame - window.startFrame < DEAD_AIR_FRAMES) return { runs: [], measured: true };
+  const sound = audibleFrames(project, window, fps, DEAD_AIR_PEAK_FLOOR_DBFS);
+  if (!sound.measured) return { runs: [window], measured: false };
+  const runs: DeadAirRun[] = [];
+  let runStart: number | undefined;
+  for (let offset = 0; offset <= sound.audible.length; offset += 1) {
+    const silent = offset < sound.audible.length && !sound.audible[offset];
+    if (silent && runStart === undefined) runStart = offset;
+    if (!silent && runStart !== undefined) {
+      if (offset - runStart >= DEAD_AIR_FRAMES) {
+        runs.push({
+          startFrame: window.startFrame + runStart,
+          endFrame: window.startFrame + offset,
+        });
+      }
+      runStart = undefined;
+    }
+  }
+  return { runs, measured: true };
+}
+
+/** "72 frames (0–2.4s)", one per run. */
+function describeRuns(runs: readonly DeadAirRun[], fps: number): string {
+  return runs
+    .map(
+      (run) =>
+        `${String(run.endFrame - run.startFrame)} frames (${round(frameToSeconds(run.startFrame, fps))}–` +
+        `${round(frameToSeconds(run.endFrame, fps))}s)`,
+    )
+    .join(', ');
+}
+
 /**
  * Is there dead air at the head or the tail?
  *
- * Measured against the DIALOGUE, not against silence detection: the mapped transcript is
- * already on the timeline and needs no analysis pass, so this check costs nothing and can
- * never be `skipped` for want of a render. A run that also gathered `analyze_silence`
- * evidence gets a sharper answer through {@link CritiqueOptions.silences}.
+ * Dead air is a stretch with no WORD and no SOUND. The words come from the mapped transcript.
+ * The sound comes from each heard clip's waveform peaks through its fader (`audible-sound.ts`).
+ * Both are already in the project, so this check still needs no render and is never `skipped`
+ * for want of one.
+ *
+ * It used to count words alone. That is right for a talking head, where the tail after the
+ * last word is room tone. It is wrong for a film with music or natural sound: on run x59-1 it
+ * told the model to ripple_delete 7.54 s of music bed and crowd (-22 to -12 dBFS) after the
+ * last radio call, which is the ending. Room tone peaks under
+ * {@link DEAD_AIR_PEAK_FLOOR_DBFS} (speech-9min's pauses: -30 to -38 dBFS), so a talking
+ * head's quiet tail is still dead air.
+ *
+ * A run that gathered `analyze_silence` evidence has it cited (`CritiqueOptions.silences`).
+ * Its ranges are in one asset's source time, so they are named, not used to measure the cut.
  */
 function checkDeadAir(
   project: Project,
@@ -2556,21 +2449,50 @@ function checkDeadAir(
   const first = Math.min(...mapped.words.map((w) => w.start));
   const last = Math.max(...mapped.words.map((w) => w.end));
   const headFrames = secondsToFrame(first, fps);
+  const lastWordFrame = Math.min(secondsToFrame(last, fps), secondsToFrame(duration, fps));
   const tailFrames = secondsToFrame(Math.max(0, duration - last), fps);
+  const head = readStretch(project, { startFrame: 0, endFrame: headFrames }, fps);
+  const tail = readStretch(
+    project,
+    { startFrame: lastWordFrame, endFrame: lastWordFrame + tailFrames },
+    fps,
+  );
   const problems: string[] = [];
-  if (headFrames >= DEAD_AIR_FRAMES) {
-    problems.push(`${headFrames} frames (${round(first)}s) before the first word`);
+  if (head.runs.length > 0) {
+    problems.push(
+      head.measured
+        ? `${describeRuns(head.runs, fps)} before the first word`
+        : `${headFrames} frames (${round(first)}s) before the first word`,
+    );
   }
-  if (tailFrames >= DEAD_AIR_FRAMES) {
-    problems.push(`${tailFrames} frames (${round(duration - last)}s) after the last word`);
+  if (tail.runs.length > 0) {
+    problems.push(
+      tail.measured
+        ? `${describeRuns(tail.runs, fps)} after the last word`
+        : `${tailFrames} frames (${round(duration - last)}s) after the last word`,
+    );
   }
   const cited = options.silences?.handle ? ` (from ${options.silences.handle})` : '';
+  const unmeasured =
+    (head.runs.length > 0 && !head.measured) || (tail.runs.length > 0 && !tail.measured)
+      ? ' No clip there has waveform peaks, so that stretch is measured against the dialogue ' +
+        'alone; anything it plays was not heard by this check.'
+      : '';
   if (problems.length === 0) {
+    const sounding = [
+      headFrames >= DEAD_AIR_FRAMES ? `the ${round(first)}s before the first word` : '',
+      tailFrames >= DEAD_AIR_FRAMES ? `the ${round(duration - last)}s after the last word` : '',
+    ].filter((part) => part.length > 0);
+    const heard =
+      sounding.length === 0
+        ? ''
+        : ` No words in ${sounding.join(' or ')}, but sound above ` +
+          `${String(DEAD_AIR_PEAK_FLOOR_DBFS)} dBFS plays there, which is not dead air.`;
     return check(
       'dead_air',
       'No dead air at head or tail',
       'pass',
-      `Speech starts at frame ${headFrames} and runs to ${round(last)}s of ${round(duration)}s${cited}.`,
+      `Speech starts at frame ${headFrames} and runs to ${round(last)}s of ${round(duration)}s${cited}.${heard}`,
     );
   }
   return check(
@@ -2579,9 +2501,10 @@ function checkDeadAir(
     // `warn`, not `fail`: a hold at the tail can be a deliberate button, and this check has
     // not been watched on real runs yet. Promotion is a one-line change once it has.
     'warn',
-    `Dead air: ${problems.join(' and ')}${cited}. The threshold is ${DEAD_AIR_FRAMES} frames — ` +
-      'a second at 30fps, past which an opening reads as a mistake rather than a breath. ' +
-      'ripple_delete the head/tail range.',
+    `Dead air: ${problems.join(' and ')}${cited}. Dead air is no word and no sound above ` +
+      `${String(DEAD_AIR_PEAK_FLOOR_DBFS)} dBFS (the level silence detection cuts at) for at ` +
+      `least ${DEAD_AIR_FRAMES} frames — a second at 30fps, past which an opening reads as a ` +
+      `mistake rather than a breath. ripple_delete those ranges.${unmeasured}`,
   );
 }
 
@@ -2774,13 +2697,12 @@ function checkShotRhythm(project: Project, fps: number): CriticCheck {
  */
 /**
  * The acceptance checks that count the WHOLE cut — `picture_coverage`, `duration_target`,
- * `shot_count`, `shot_length_target`, `reframe_coverage`, `treatment_coverage` — run on
- * their own.
+ * `tracker_motion`, `shot_length_target`, `reframe_coverage` — run on their own.
  *
  * Not every check belongs here. A jump cut or a severed word is a local defect the model
- * finds by looking at the seam; these five are properties of the finished thing that the
- * model cannot see from any one edit — how long it is, how many shots it has, whether
- * anything is under the sound, whether the treatment reached every clip. That is what
+ * finds by looking at the seam; these are properties of the finished thing that the model
+ * cannot see from any one edit — how long it is, how fast it cuts against a reference,
+ * whether anything is under the sound, whether the picture fills the frame. That is what
  * makes them worth telling a run about while it can still act on them.
  *
  * `standingAgainstAcceptance` is called on every prompt build — once per turn AND once per
@@ -2797,12 +2719,9 @@ function wholeCutChecks(project: Project, options: CritiqueOptions): CriticCheck
   return [
     checkPictureCoverage(project, options),
     checkDurationTarget(project.timeline, options),
-    checkShotCount(project, options),
-    checkCutawayCount(project, options),
     checkTrackerMotion(project),
     checkShotLengthTarget(project, options),
     checkReframeCoverage(project),
-    checkTreatmentCoverage(project, options),
   ];
 }
 
@@ -2864,6 +2783,109 @@ export function standingAgainstAcceptance(
     .map((c) => c.detail);
 }
 
+/** How many findings the in-flight block names before counting the rest. */
+export const STANDING_FINDINGS_SHOWN = 8;
+/** Characters of one finding's detail in the in-flight block — a line, not a report. */
+const STANDING_FINDING_CHARS = 320;
+
+/**
+ * The starting project's own findings, measured once per run rather than on every prompt
+ * build. Keyed by the project object (a run's starting project is one object for the whole
+ * run) and the options' JSON, so a different reading is never served a stale verdict.
+ */
+const beforeFindingsCache = new WeakMap<Project, Map<string, CritiqueReport>>();
+
+function critiqueBefore(before: Project, options: CritiqueOptions): CritiqueReport {
+  const key = JSON.stringify(options);
+  let byOptions = beforeFindingsCache.get(before);
+  if (byOptions === undefined) {
+    byOptions = new Map();
+    beforeFindingsCache.set(before, byOptions);
+  }
+  const cached = byOptions.get(key);
+  if (cached !== undefined) return cached;
+  const report = critique(before, options);
+  byOptions.set(key, report);
+  return report;
+}
+
+/**
+ * Everything the self-check would say about the cut RIGHT NOW that this run is answerable
+ * for — the whole battery, not only the whole-cut checks — as one short line each.
+ *
+ * ## Why the model is shown all of it, every turn
+ *
+ * The final self-check used to be the only place most findings were said, and it said them
+ * as orders: a failed check re-opened a finished run ("The request is not met yet —
+ * continuing"), bought a fix turn, and failed the run if it survived. Desktop run
+ * `001be135` was re-opened five times by "N cut(s) land inside a word" and ended `failed`
+ * with 162 changes applied — and the model had worked out, correctly, that the check was
+ * measuring a muted soundtrack. ADR 0199 inverts that: the findings are measurements the
+ * model weighs while it works, in front of it after every edit, and the end of the run only
+ * reports them. A model that has seen "this cut severs a word" can fix it or say why not;
+ * one that first hears it after it said it was done can only be argued with.
+ *
+ * Same reconciliation as the end-of-run report: a finding the starting project already had
+ * (same check, same detail with ids blanked) is left out, because it is not this run's; a
+ * request-derived check ({@link REQUEST_CHECKS}) never is.
+ *
+ * @param project - The working copy after the last applied patch.
+ * @param options - The same critique options the final self-check uses.
+ * @param before - The project the run started from.
+ * @returns Failures first, then advisories; empty when the checks have nothing to say.
+ */
+export function standingFindings(
+  project: Project,
+  options: CritiqueOptions = {},
+  before?: Project,
+): readonly string[] {
+  // Information must never be able to end a run. These checks now run on every prompt build,
+  // over whatever project state the run holds, so a check that throws on some shape of data
+  // costs the turn its findings — said in the log — not the run its edit.
+  try {
+    return standingFindingsOf(project, options, before);
+  } catch (error) {
+    criticLog.warn('standing findings unavailable this turn', { error: String(error) });
+    return [];
+  }
+}
+
+function standingFindingsOf(
+  project: Project,
+  options: CritiqueOptions,
+  before: Project | undefined,
+): readonly string[] {
+  const standing = critique(project, options).checks.filter(
+    (c) => c.status === 'fail' || c.status === 'warn',
+  );
+  if (standing.length === 0) return [];
+  const inherited =
+    before === undefined
+      ? new Map<CheckId, string>()
+      : new Map(
+          critiqueBefore(before, options)
+            .checks.filter((c) => c.status === 'fail' || c.status === 'warn')
+            .map((c) => [c.id, inheritedKey(c.detail)] as const),
+        );
+  const own = standing.filter(
+    (c) => REQUEST_CHECKS.has(c.id) || inherited.get(c.id) !== inheritedKey(c.detail),
+  );
+  const ordered = [
+    ...own.filter((c) => c.status === 'fail'),
+    ...own.filter((c) => c.status === 'warn'),
+  ];
+  const lines = ordered.slice(0, STANDING_FINDINGS_SHOWN).map((c) => {
+    const detail =
+      c.detail.length > STANDING_FINDING_CHARS
+        ? `${c.detail.slice(0, STANDING_FINDING_CHARS).trimEnd()}…`
+        : c.detail;
+    return `${c.status === 'fail' ? '[fails]' : '[note]'} ${c.label}: ${detail}`;
+  });
+  const rest = ordered.length - lines.length;
+  if (rest > 0) lines.push(`…and ${String(rest)} more`);
+  return lines;
+}
+
 /**
  * A finding's detail with the ids it names blanked, so the SAME finding survives a
  * reorder. `checkReframeCoverage` lists the offending clips in timeline order — "clip_005,
@@ -2885,9 +2907,7 @@ function inheritedKey(detail: string): string {
 const REQUEST_CHECKS: ReadonlySet<CheckId> = new Set<CheckId>([
   'request_match',
   'duration_target',
-  'shot_count',
   'shot_length_target',
-  'treatment_coverage',
   'temporal_evidence',
   'vision_review',
   'export_settings',
@@ -3012,6 +3032,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkHiddenPicture(project),
     checkCaptionAlignment(timeline),
     checkSafeArea(timeline, project.resolution),
+    checkTextCollision(project, fps),
     checkAudioClipping(options),
     checkBlackFrames(options),
     ...(options.temporal === undefined ? [] : [checkTemporalEvidence(options)]),
@@ -3033,7 +3054,6 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkElementSafeArea(project, options),
     checkElementBusyFrame(project),
     checkStickerSharp(project),
-    checkElementsPlaced(project, options),
   ];
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;

@@ -1,8 +1,10 @@
 import {
   AUDIO_PARAMETER_CONTRACTS,
+  CLIP_BLUR_EFFECT_TYPE,
   CLIP_STRETCH_PROPERTIES,
   CLIP_TRANSFORM_PROPERTIES,
   COLOR_GRADE_PARAMETER_CONTRACTS,
+  MAX_CLIP_BLUR_AMOUNT,
   transitionEligibility,
 } from '@framepilot/editor-core';
 import { findEffect } from '@framepilot/timeline-schema/effect-catalog';
@@ -128,14 +130,18 @@ function assertKeyframes(value: Record<string, unknown>): void {
 
 function assertColorGrade(value: Record<string, unknown>): void {
   const type = typeof value.type === 'string' ? value.type : 'color_grade';
-  if (type !== 'color_grade' && type !== 'lut') {
+  if (type !== 'color_grade' && type !== 'lut' && type !== CLIP_BLUR_EFFECT_TYPE) {
     throw new ToolInputContractError(
       'apply_color_grade',
-      `Unsupported color effect type "${type}". Use color_grade or lut. Position, scale ` +
-        'and rotation are not grades — they come from keyframes (add_keyframes, punch_in).',
+      `Unsupported color effect type "${type}". Use color_grade, lut or blur. Position, ` +
+        'scale and rotation are not grades — they come from keyframes (add_keyframes, punch_in).',
     );
   }
   const params = record(value.params) ?? {};
+  if (type === CLIP_BLUR_EFFECT_TYPE) {
+    assertClipBlur(params);
+    return;
+  }
   if (type === 'lut') {
     const path = params.path;
     if (typeof path !== 'string' || path.trim() === '') {
@@ -160,6 +166,35 @@ function assertColorGrade(value: Record<string, unknown>): void {
         `${name} must be within ${String(contract.min)}..${String(contract.max)}.`,
       );
     }
+  }
+}
+
+/**
+ * A whole-clip blur takes exactly one parameter, `amount`, inside the range both renderers
+ * clamp to (`editor-core/clip-blur.ts`, `render/clip_blur.py`). Refused rather than clamped:
+ * a model that sent 0.5 meant something the renderer would silently halve.
+ */
+function assertClipBlur(params: Record<string, unknown>): void {
+  for (const name of Object.keys(params)) {
+    if (name !== 'amount') {
+      throw new ToolInputContractError(
+        'apply_color_grade',
+        `Unknown blur parameter "${name}". A blur takes params.amount only.`,
+      );
+    }
+  }
+  const amount = params.amount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) {
+    throw new ToolInputContractError(
+      'apply_color_grade',
+      'A blur requires params.amount, a finite number.',
+    );
+  }
+  if (amount < 0 || amount > MAX_CLIP_BLUR_AMOUNT) {
+    throw new ToolInputContractError(
+      'apply_color_grade',
+      `params.amount must be within 0..${String(MAX_CLIP_BLUR_AMOUNT)}.`,
+    );
   }
 }
 
@@ -297,17 +332,11 @@ function mapTimeParameters(): ToolParameterSchema {
   return {
     type: 'object',
     description:
-      'Map one time domain at a time. Provide sourceTime (+ optional assetId) to convert source time to sequence time, or sequenceTime to convert sequence time to source time, or no arguments to get the full mapping. Never provide both sourceTime and sequenceTime, and only provide assetId alongside sourceTime.',
+      'Give sourceTime (with assetId) or sequenceTime, never both; neither returns the whole map.',
     properties: {
-      sourceTime: {
-        ...time,
-        description: 'Source-domain time in seconds. Mutually exclusive with sequenceTime.',
-      },
-      assetId: { type: 'string', description: 'Only valid together with sourceTime.' },
-      sequenceTime: {
-        ...time,
-        description: 'Sequence-domain time in seconds. Mutually exclusive with sourceTime.',
-      },
+      sourceTime: { ...time, description: 'Seconds into the source file.' },
+      assetId: { type: 'string', description: 'The source file; only with sourceTime.' },
+      sequenceTime: { ...time, description: 'Seconds on the timeline.' },
     },
     additionalProperties: false,
   };
@@ -344,7 +373,7 @@ function keyframeParameters(parameters: ToolParameterSchema): ToolParameterSchem
 
 function colorGradeParameters(parameters: ToolParameterSchema): ToolParameterSchema {
   const properties = objectProperties(parameters);
-  properties.type = { type: 'string', enum: ['color_grade', 'lut'] };
+  properties.type = { type: 'string', enum: ['color_grade', 'lut', CLIP_BLUR_EFFECT_TYPE] };
   return { ...parameters, properties };
 }
 
@@ -370,25 +399,112 @@ function trackerParameters(parameters: ToolParameterSchema): ToolParameterSchema
   return { ...parameters, properties };
 }
 
+/**
+ * `set_caption_style` takes the same style object as `set_track_caption_style`, and the two
+ * are always loaded together (the captions domain). The object is about 820 tokens; listing
+ * it in both was 820 tokens of every captions turn spent saying the same thing twice. The
+ * track tool is the one a caption pass actually styles with, so it keeps the fields and the
+ * per-cue override points at it. Validation is unchanged — it runs off the Zod schema.
+ */
+function captionCueStyleParameters(parameters: ToolParameterSchema): ToolParameterSchema {
+  const properties = objectProperties(parameters);
+  properties.captionStyle = {
+    anyOf: [
+      {
+        type: 'object',
+        description:
+          "The same fields as set_track_caption_style's captionStyle; send only what this " +
+          'cue overrides.',
+      },
+      { type: 'null' },
+    ],
+  };
+  return { ...parameters, properties };
+}
+
+/** One long closed list of names that a tool takes but another tool lists. */
+interface NamesListedElsewhere {
+  /** Property path from the tool's arguments to the enum (`['style', 'fontFamily']`). */
+  readonly path: readonly string[];
+  /** What a name is, in the words the description uses. */
+  readonly what: string;
+  /** The tool whose schema lists the names. */
+  readonly listedBy: string;
+}
+
+/**
+ * Long closed lists that are ADVERTISED once, by the tool that draws with them.
+ *
+ * The 92 bundled font families are about 300 tokens and the 74 designed text styles about
+ * 220. Four tools carried the fonts and two the styles — `measure_subject` among them,
+ * which is in the always-on set, so every turn of every run paid for a font list it almost
+ * never used. Each tool here is only ever used beside the one it points at
+ * (`set_text_style` restyles what `add_text_layer` made, in the same domain;
+ * `measure_subject` takes a font only to plan `put_text_behind_subject`), so the names are
+ * on the model's screen exactly when it needs them, once.
+ *
+ * Only the advertisement changes. The Zod schema still holds the enum, so a name outside
+ * the list is refused and the refusal lists the valid names — and the cross-language
+ * parity fixture, which reads the Zod-derived schema, is untouched.
+ */
+const NAMES_LISTED_ELSEWHERE: Readonly<Record<string, readonly NamesListedElsewhere[]>> = {
+  set_text_style: [
+    { path: ['style'], what: 'designed text overlay style id', listedBy: 'add_text_layer' },
+    { path: ['fontFamily'], what: 'bundled font family', listedBy: 'add_text_layer' },
+  ],
+  measure_subject: [
+    {
+      path: ['style', 'fontFamily'],
+      what: 'bundled font family',
+      listedBy: 'put_text_behind_subject',
+    },
+  ],
+};
+
+/** `node` with the property at `path` replaced by `replacement`; untouched when absent. */
+function withProperty(
+  node: ToolParameterSchema,
+  path: readonly string[],
+  replacement: Record<string, unknown>,
+): ToolParameterSchema {
+  const [head, ...rest] = path;
+  if (head === undefined) return node;
+  const properties = objectProperties(node);
+  const child = record(properties[head]);
+  if (!child) return node;
+  properties[head] =
+    rest.length === 0 ? replacement : withProperty(child as ToolParameterSchema, rest, replacement);
+  return { ...node, properties };
+}
+
+function withNamesListedElsewhere(tool: ToolSpec): ToolParameterSchema {
+  const references = NAMES_LISTED_ELSEWHERE[tool.name] ?? [];
+  return references.reduce<ToolParameterSchema>(
+    (parameters, { path, what, listedBy }) =>
+      withProperty(parameters, path, {
+        type: 'string',
+        description: `A ${what}; ${listedBy} lists them.`,
+      }),
+    tool.parameters,
+  );
+}
+
 export function contractedToolParameters(tool: ToolSpec): ToolParameterSchema {
+  const parameters = withNamesListedElsewhere(tool);
   if (tool.name === 'map_time') return mapTimeParameters();
-  if (tool.name === 'add_keyframes') return keyframeParameters(tool.parameters);
-  if (tool.name === 'apply_color_grade') return colorGradeParameters(tool.parameters);
-  if (tool.name === 'adjust_audio') return audioParameters(tool.parameters);
-  if (tool.name === 'track_object') return trackerParameters(tool.parameters);
+  if (tool.name === 'set_caption_style') return captionCueStyleParameters(parameters);
+  if (tool.name === 'add_keyframes') return keyframeParameters(parameters);
+  if (tool.name === 'apply_color_grade') return colorGradeParameters(parameters);
+  if (tool.name === 'adjust_audio') return audioParameters(parameters);
+  if (tool.name === 'track_object') return trackerParameters(parameters);
   if (ORDERED_WINDOW_TOOLS.has(tool.name) || ORDERED_START_END_TOOLS.has(tool.name)) {
-    return withDescription(
-      tool.parameters,
-      `${tool.name}: when both start and end are provided, end must be strictly greater than start.`,
-    );
+    // Short on purpose: it rides in the schema of a dozen tools, most of them always loaded.
+    return withDescription(parameters, 'end must be greater than start.');
   }
   if (tool.name === 'apply_effect' || tool.name === 'punch_in') {
-    return withDescription(
-      tool.parameters,
-      `${tool.name}: when both startTime and endTime are provided, endTime must be strictly greater than startTime.`,
-    );
+    return withDescription(parameters, 'endTime must be greater than startTime.');
   }
-  return tool.parameters;
+  return parameters;
 }
 
 function assertNoTransitionClamp(

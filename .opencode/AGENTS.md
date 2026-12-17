@@ -9,7 +9,7 @@
 - Root `/AGENTS.md` — mission, architecture, commands, coverage, safety, Definition of Done.
 - `.agents/rules/*.mdc` — project conventions (security & correctness are PRIORITY rules).
 - `plan/PLAN.md` — live build plan (read before work, update after).
-- `PRD.md` — full product spec.
+- `docs/PRD.md` — full product spec.
 
 ## Skills (`.agents/skills/<name>/SKILL.md`)
 

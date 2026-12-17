@@ -72,7 +72,9 @@ export class CapabilityPackStorageManager {
     };
   }
 
-  async impact(identity: CapabilityPackInstallIdentity): Promise<CapabilityPackRemovalImpact | undefined> {
+  async impact(
+    identity: CapabilityPackInstallIdentity,
+  ): Promise<CapabilityPackRemovalImpact | undefined> {
     const record = (await this.store.list()).find(
       (candidate) => identityKey(candidate.identity) === identityKey(identity),
     );
@@ -108,6 +110,47 @@ export class CapabilityPackStorageManager {
       reclaimableBytes,
       sufficient: reclaimableBytes >= requestedBytes,
       candidates: selected,
+    };
+  }
+
+  /**
+   * Plan removing exactly the packs the user picked (the "Remove" button on one add-on),
+   * in the same shape `executeEviction` accepts, so one approval path serves both.
+   * A pack a project pins, or one in use right now, is refused rather than silently skipped.
+   */
+  async planRemoval(identityKeys: readonly string[]): Promise<CapabilityPackEvictionPlan> {
+    if (identityKeys.length === 0 || new Set(identityKeys).size !== identityKeys.length) {
+      throw new RangeError('Choose at least one pack, each once.');
+    }
+    const records = await this.store.list();
+    const candidates = identityKeys.map((key) => {
+      const record = records.find(
+        (candidate) =>
+          candidate.state !== 'pending_removal' && identityKey(candidate.identity) === key,
+      );
+      if (record === undefined) throw new Error(`Pack ${key} is not installed.`);
+      const impact = removalImpact(record);
+      if (impact.affectedProjectIds.length > 0) {
+        throw new Error(
+          `${record.identity.id} ${record.identity.version} is used by ${impact.affectedProjectIds.length} project(s); remove it from those projects first.`,
+        );
+      }
+      if (impact.activeLeaseCount > 0) {
+        throw new Error(
+          `${record.identity.id} ${record.identity.version} is running; try again when it finishes.`,
+        );
+      }
+      return impact;
+    });
+    const reclaimableBytes = candidates.reduce(
+      (total, candidate) => total + candidate.installedBytes,
+      0,
+    );
+    return {
+      requestedBytes: Math.max(reclaimableBytes, 1),
+      reclaimableBytes,
+      sufficient: true,
+      candidates,
     };
   }
 
@@ -149,11 +192,7 @@ function removalImpact(record: InstalledCapabilityPack): CapabilityPackRemovalIm
 }
 
 function identityKey(identity: CapabilityPackInstallIdentity): string {
-  return [
-    identity.id,
-    identity.version,
-    identity.os,
-    identity.arch,
-    identity.artifactDigest,
-  ].join('/');
+  return [identity.id, identity.version, identity.os, identity.arch, identity.artifactDigest].join(
+    '/',
+  );
 }

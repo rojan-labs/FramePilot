@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { pageMetadata } from '@/lib/seo';
 import { DownloadOptions } from '@/components/DownloadOptions';
 import { PageHeader } from '@/components/PageHeader';
-import { OutPoint, Ruler } from '@/components/timeline/Ruler';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Download',
@@ -15,34 +14,36 @@ export const metadata: Metadata = pageMetadata({
 
 export default function DownloadPage() {
   return (
-    <section className="bg-canvas pb-24 pt-12 sm:pb-28 sm:pt-16">
+    <section className="pb-24 pt-12 sm:pb-28 sm:pt-16">
       <div className="container-x">
-        <PageHeader
-          tc="D 00:00"
-          eyebrow="Download"
-          title="FramePilot on your desktop."
-          description="Grab the latest pre-release build for your platform. It runs locally, and your footage stays where it already is."
-        />
+        <PageHeader eyebrow="Download" title="Pick yours." description="Latest pre-release build. Runs locally." />
 
-        <div className="mt-10 sm:mt-12">
+        <div className="mt-12 sm:mt-14">
           <DownloadOptions />
         </div>
 
-        <Ruler variant="axis" className="mt-10" />
-        <div className="flex flex-col gap-4 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="flex items-center gap-2.5">
-            <OutPoint />
-            <span className="tc text-fg-tertiary">
-              You&rsquo;ll need your license key to activate
-            </span>
-          </p>
-          <div className="flex gap-6">
-            <Link href="/pricing" className="text-[12.5px] font-medium text-fg hover:text-accent">
-              Pricing
-            </Link>
-            <Link href="/changelog" className="text-[12.5px] font-medium text-fg hover:text-accent">
-              Changelog
-            </Link>
+        <div className="mt-12 flex flex-col gap-10 sm:flex-row sm:gap-16">
+          <div className="max-w-[440px]">
+            <h2 className="font-sans text-[14px] font-medium text-fg">First launch</h2>
+            <p className="mt-2 text-[13.5px] leading-6 text-fg-tertiary">
+              The app is not code-signed yet, so your system asks once. macOS: System Settings, Privacy
+              &amp; Security, <span className="text-fg">Open Anyway</span>. Windows:{' '}
+              <span className="text-fg">More info</span>, then <span className="text-fg">Run anyway</span>.
+            </p>
+          </div>
+          <div>
+            <h2 className="font-sans text-[14px] font-medium text-fg">You will need a license key</h2>
+            <p className="mt-2 flex gap-5 text-[13.5px]">
+              <Link href="/pricing" className="link-mark">
+                Get one
+              </Link>
+              <Link href="/docs/getting-started" className="link-mark">
+                Setup guide
+              </Link>
+              <Link href="/changelog" className="link-mark">
+                What is new
+              </Link>
+            </p>
           </div>
         </div>
       </div>

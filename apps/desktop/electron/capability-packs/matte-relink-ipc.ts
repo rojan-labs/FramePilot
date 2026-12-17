@@ -37,6 +37,13 @@ export interface RelinkIpcDependencies {
   readonly readProject: (projectPath: string) => Promise<Project>;
   /** Native open-file dialog; resolves `undefined` when the editor cancels. */
   readonly chooseFile: (assetName: string) => Promise<string | undefined>;
+  /**
+   * Bring the chosen file into the project's media folder and return the absolute path the
+   * asset should point at (ADR 0201). A file outside the projects folder cannot be read by the
+   * preview or the engine, so without this a relink to it previewed black and failed to export.
+   * Absent: the chosen path is used as-is.
+   */
+  readonly placeChosenFile?: (projectId: string, file: string) => Promise<string>;
   readonly inspector: () => Promise<MatteMediaInspector>;
 }
 
@@ -62,9 +69,17 @@ export function registerRelinkIpc(dependencies: RelinkIpcDependencies): void {
     } catch {
       return { ok: false, code: 'not_a_file', error: 'Choose a media file, not a folder or link.' };
     }
-    chosen.set(`${projectPath}\0${asset.id}`, file);
+    let placed = file;
+    if (dependencies.placeChosenFile !== undefined) {
+      try {
+        placed = await dependencies.placeChosenFile(project.id, file);
+      } catch (error) {
+        return { ok: false, code: 'not_a_file', error: error instanceof Error ? error.message : 'Choose a media file.' };
+      }
+    }
+    chosen.set(`${projectPath}\0${asset.id}`, placed);
     log.action('relinkFileChosen', {});
-    return { ok: true, assetId: asset.id, path: file };
+    return { ok: true, assetId: asset.id, path: placed };
   });
 
   ipcMain.handle(IpcChannels.matteRecheckMedia, async (_event, input: unknown): Promise<MatteRecheckResultWire> => {

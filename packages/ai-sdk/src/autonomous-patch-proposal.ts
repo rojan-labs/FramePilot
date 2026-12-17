@@ -129,6 +129,13 @@ function nonEmptyString(tool: string, field: string, value: unknown): string {
   return value;
 }
 
+function nonEmptyStringList(tool: string, field: string, value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`${tool} requires ${field} to be a non-empty list of track ids.`);
+  }
+  return value.map((item) => nonEmptyString(tool, field, item));
+}
+
 function finiteNumber(tool: string, field: string, value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new Error(`${tool} requires ${field} to be a finite number.`);
@@ -242,7 +249,7 @@ function virtualAutonomousOperations(call: AutonomousOperationCall): AnyOperatio
       'fadeCurve',
       'muted',
       'normalize',
-      'duckUnderTrackId',
+      'duckUnderTrackIds',
       'duckAmountDb',
     ]);
     const clipId = nonEmptyString(call.tool, 'clipId', a.clipId);
@@ -266,10 +273,10 @@ function virtualAutonomousOperations(call: AutonomousOperationCall): AnyOperatio
     if (a.normalize !== undefined && typeof a.normalize !== 'boolean') {
       throw new Error(`${call.tool} normalize must be boolean.`);
     }
-    const duckUnderTrackId =
-      a.duckUnderTrackId === undefined
+    const duckUnderTrackIds =
+      a.duckUnderTrackIds === undefined
         ? undefined
-        : nonEmptyString(call.tool, 'duckUnderTrackId', a.duckUnderTrackId);
+        : nonEmptyStringList(call.tool, 'duckUnderTrackIds', a.duckUnderTrackIds);
     const duckAmountDb = optionalFiniteNumber(call.tool, 'duckAmountDb', a.duckAmountDb);
     return [
       {
@@ -281,7 +288,7 @@ function virtualAutonomousOperations(call: AutonomousOperationCall): AnyOperatio
         ...(fadeCurve !== undefined ? { fadeCurve } : {}),
         ...(a.muted !== undefined ? { muted: a.muted } : {}),
         ...(a.normalize !== undefined ? { normalize: a.normalize } : {}),
-        ...(duckUnderTrackId !== undefined ? { duckUnderTrackId } : {}),
+        ...(duckUnderTrackIds !== undefined ? { duckUnderTrackIds } : {}),
         ...(duckAmountDb !== undefined ? { duckAmountDb } : {}),
       },
     ];

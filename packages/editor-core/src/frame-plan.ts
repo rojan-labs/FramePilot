@@ -40,7 +40,12 @@ import { TRANSITION_EXIT_BY_MASK } from '@framepilot/timeline-schema/transition-
 import { resolveCaptionCue } from './captions/cue.js';
 import { assetDisplaySize } from './mask-geometry.js';
 import { applyEasing, evaluateSortedCurve } from './keyframes.js';
-import { clipRenderKind, syntheticClipKind, type ClipRenderKind } from './synthetic-assets.js';
+import {
+  clipRenderKind,
+  isDrawnClipKind,
+  syntheticClipKind,
+  type ClipRenderKind,
+} from './synthetic-assets.js';
 import { shapeBounds, shapeClipParams, type ShapeBounds } from './shape-geometry.js';
 import { hasSpeedRamp, sourceTimeAt } from './speed-curve.js';
 import {
@@ -231,6 +236,12 @@ export interface FramePlanOptions {
     ReadonlyMap<string, readonly number[]> | Readonly<Record<string, readonly number[]>>;
   /** Project transcript, for caption clips without their own cue. */
   readonly transcript?: readonly TranscriptWord[];
+  /**
+   * The project's frame, which keyframed `x`/`y` are authored in (`authored_offset_scale`).
+   * Planning at another `resolution` (a smaller canvas, a review render) converts them to that
+   * frame's pixels so the plan is the project-size plan scaled. Defaults to `resolution`.
+   */
+  readonly projectResolution?: { readonly width: number; readonly height: number };
 }
 
 /** A frame plan could not be derived. */
@@ -733,6 +744,18 @@ function transitionUnderlays(
   return found;
 }
 
+/**
+ * The neighbour's own clip-local time at an under-layer's local time (`underlay_clip_time`).
+ *
+ * An under-layer is the neighbour carried past its out-point (`in`) or before its in-point
+ * (`out`), so its keyframes read the neighbour's clock extended across the cut: past its last
+ * keyframe they hold the last value, before its first they hold the first.
+ */
+function underlayClipTime(underlay: Underlay, local: number): number {
+  // Offset first, then added, exactly as the engine adds `underlay_clock_offset`.
+  return local + (underlay.window[0] - underlay.neighbour.start);
+}
+
 /** Which source second an under-layer shows at its local time (`underlay_material`). */
 function underlaySourceTime(underlay: Underlay, local: number, sourceDuration: number): number {
   const { neighbour, role, window } = underlay;
@@ -821,6 +844,9 @@ interface Context {
   readonly t: number;
   readonly width: number;
   readonly height: number;
+  /** Frame pixels per project pixel, per axis: what a keyframed `x`/`y` is multiplied by. */
+  readonly offsetScaleX: number;
+  readonly offsetScaleY: number;
   readonly assetSizes: ReadonlyMap<string, readonly [number, number]>;
   readonly assetDurations: ReadonlyMap<string, number>;
   readonly sourceFps: ReadonlyMap<string, number>;
@@ -889,8 +915,8 @@ function pictureGeometry(
     tr !== null && GEOMETRY_KINDS.has(tr.kind)
       ? transitionOffsetAt(tr, local, ctx.width, ctx.height)
       : [0, 0];
-  const left = ctx.width / 2 - width / 2 + transform.x + dx;
-  const top = ctx.height / 2 - height / 2 + transform.y + dy;
+  const left = ctx.width / 2 - width / 2 + transform.x * ctx.offsetScaleX + dx;
+  const top = ctx.height / 2 - height / 2 + transform.y * ctx.offsetScaleY + dy;
   return {
     baseScale: base,
     scale,
@@ -915,8 +941,14 @@ function cropJson(clip: Clip): FramePlanLayer['crop'] {
 function effectsJson(clip: Clip): FramePlanLayer['effects'] {
   const found: { type: string; params: Record<string, unknown> }[] = [];
   for (const type of PICTURE_EFFECT_ORDER) {
-    const effect = effectOfType(clip, type);
-    if (effect !== undefined) found.push({ type: effect.type, params: { ...effect.params } });
+    // Every grade applies, in the clip's order (`frame_plan.picture_effects`): editor-core
+    // appends a grade with a new id, and the Inspector, the agent and the colour solver each
+    // write their own. Only the first used to draw, so the others were dropped silently.
+    const effects =
+      type === 'color_grade'
+        ? clip.effects.filter((effect) => effect.type === type)
+        : [effectOfType(clip, type)].filter((effect) => effect !== undefined);
+    for (const effect of effects) found.push({ type: effect.type, params: { ...effect.params } });
   }
   return found;
 }
@@ -1148,8 +1180,17 @@ function underlayLayer(ctx: Context, track: Track, clip: Clip, underlay: Underla
       frame: sourceFrameIndex(time, fps, ctx.sourceFrameTimes.get(neighbour.assetId)),
     },
     crop: cropJson(neighbour),
-    // Plain picture: the neighbour's framing without its keyframes or its own transition.
-    geometry: pictureGeometry(ctx, neighbour, [], local, true, null),
+    // The neighbour as it draws itself, without its own transition: its keyframed reframe on
+    // its own clip clock (`underlayClipTime`). Dropping the keyframes letterboxed a reframed
+    // 16:9 shot under a portrait dissolve (AL40).
+    geometry: pictureGeometry(
+      ctx,
+      neighbour,
+      neighbour.keyframes,
+      underlayClipTime(underlay, local),
+      true,
+      null,
+    ),
     blendMode: neighbour.blendMode ?? 'normal',
     effects: effectsJson(neighbour),
   };
@@ -1191,8 +1232,12 @@ function textLayer(ctx: Context, track: Track, clip: Clip): FramePlanLayer | nul
     geometry: {
       baseScale: 1,
       scale,
-      anchorX: (ctx.width * textPercent(params.xPercent, 50)) / 100 + transform.x + dx,
-      anchorY: (ctx.height * textPercent(params.yPercent, 50)) / 100 + transform.y + offsetY,
+      anchorX:
+        (ctx.width * textPercent(params.xPercent, 50)) / 100 + transform.x * ctx.offsetScaleX + dx,
+      anchorY:
+        (ctx.height * textPercent(params.yPercent, 50)) / 100 +
+        transform.y * ctx.offsetScaleY +
+        offsetY,
       rotation: transform.rotation,
       left: null,
       top: null,
@@ -1230,8 +1275,8 @@ function shapeLayer(ctx: Context, track: Track, clip: Clip): FramePlanLayer | nu
   // `layer_scale_at`'s operation order, so the floats agree to the bit.
   let scale = transform.scale * titleEnvelopeAt(clip, local).scale;
   if (geometric) scale *= transitionScaleAt(tr, local);
-  const anchorX = centreX + transform.x + dx;
-  const anchorY = centreY + transform.y + dy;
+  const anchorX = centreX + transform.x * ctx.offsetScaleX + dx;
+  const anchorY = centreY + transform.y * ctx.offsetScaleY + dy;
   const width = bounds.width * (scale * transform.scaleX);
   const height = bounds.height * (scale * transform.scaleY);
   return {
@@ -1442,7 +1487,6 @@ interface TimelineIndex {
 }
 
 const NO_UNDERLAYS: readonly Underlay[] = [];
-const DRAWN_KINDS: ReadonlySet<ClipRenderKind> = new Set(['image', 'video', 'text', 'shape']);
 
 function indexTrack(track: Track, assetKinds: ReadonlyMap<string, string>): TrackIndex {
   if (track.hidden === true) return { track, placed: [], spans: NO_SPANS };
@@ -1458,7 +1502,7 @@ function indexTrack(track: Track, assetKinds: ReadonlyMap<string, string>): Trac
   });
   const spans = activitySpans(
     placed.map(({ clip, kind, underlays }) =>
-      DRAWN_KINDS.has(kind)
+      isDrawnClipKind(kind)
         ? [...underlays.map((underlay) => underlay.window), [clip.start, clip.end] as const]
         : [],
     ),
@@ -1583,6 +1627,15 @@ function toMap<T>(
 }
 
 /**
+ * Frame pixels per project pixel on one axis (`frame_plan.authored_offset_scale`): keyframed
+ * `x`/`y` are project pixels, and everything else a layer is placed by is already relative to
+ * the frame it is drawn on. A non-positive project dimension leaves the axis unscaled.
+ */
+function authoredOffsetScale(frame: number, project: number): number {
+  return project > 0 ? frame / project : 1;
+}
+
+/**
  * Describe the exported frame at `projectTime`, back to front.
  *
  * What does not depend on the time is indexed once per `timeline` object and `assets` array
@@ -1593,7 +1646,8 @@ function toMap<T>(
  * @param assets - Project assets; probed `media.width/height` drive picture geometry.
  * @param projectTime - Sequence seconds.
  * @param resolution - The output frame (the project resolution for the preview).
- * @param options - Caption burn-in, probed source fps, transcript.
+ * @param options - Caption burn-in, probed source fps, transcript, and the project's frame when
+ *   `resolution` is not it.
  * @returns The plan; never mutates its inputs.
  * @throws FramePlanError when `projectTime` is not finite.
  */
@@ -1609,10 +1663,13 @@ export function framePlanAt(
   }
   const assetTables = assetTablesFor(assets);
   const index = timelineIndexFor(timeline, assetTables.kinds);
+  const project = options.projectResolution ?? resolution;
   const ctx: Context = {
     t: projectTime,
     width: resolution.width,
     height: resolution.height,
+    offsetScaleX: authoredOffsetScale(resolution.width, project.width),
+    offsetScaleY: authoredOffsetScale(resolution.height, project.height),
     assetSizes: assetTables.sizes,
     assetDurations: assetTables.durations,
     sourceFps: toMap(options.sourceFps),

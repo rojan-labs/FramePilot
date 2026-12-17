@@ -20,7 +20,7 @@ describe('pageMetadata', () => {
 
   it('uses the brand title on the home page', () => {
     expect(pageMetadata({ title: 'Home', path: '/' }).title).toEqual({
-      absolute: 'FramePilot — Your timeline, with an agent.',
+      absolute: 'FramePilot · Your timeline, with an agent.',
     });
   });
 });

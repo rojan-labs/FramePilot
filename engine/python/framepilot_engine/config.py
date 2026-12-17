@@ -63,10 +63,13 @@ DEFAULT_ASSET_MEDIA_CONCURRENCY = 2
 # that wait; 1 restores the old strictly-serial behaviour exactly.
 DEFAULT_VISUAL_INDEX_CONCURRENCY = 4
 # Preview-proxy derivation (H3): transcodes are far slower than probes, so they
-# get their own budget; sources longer than the cap are skipped synchronously
-# (a background proxy queue is the follow-up for feature-length footage).
+# get their own budget. The timeout is a FLOOR: the service scales it with the source's
+# length (see `PROXY_TIMEOUT_PER_SOURCE_SECOND`), or a 30-minute 4K original could never
+# finish. The cap was 15 minutes while the bin waited on the proxy; since ADR 0201 the
+# bin shows the card first and derives behind it, so long footage gets a proxy too
+# instead of playing its original (and, past 256 MB, playing silent — PB10.1).
 DEFAULT_PROXY_TIMEOUT_SECONDS = 300
-DEFAULT_PROXY_MAX_DURATION_SECONDS = 900
+DEFAULT_PROXY_MAX_DURATION_SECONDS = 4 * 60 * 60
 DEFAULT_AI_MAX_TOKENS = 8192
 DEFAULT_LOG_LEVEL = "info"
 
@@ -86,6 +89,7 @@ class AIProvider(StrEnum):
 
     ANTHROPIC = "anthropic"
     CLAUDE_AGENT_SDK = "claude-agent-sdk"
+    OPENAI_CODEX = "openai-codex"
     NVIDIA = "nvidia"
     OPENROUTER = "openrouter"
     VERCEL_GATEWAY = "vercel-gateway"

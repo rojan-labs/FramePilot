@@ -31,6 +31,8 @@ export {
   // Element animation (In, Out, Loop): motion, not the AI rail's wand.
   Orbit,
   SlidersHorizontal,
+  // Settings → Privacy: the local diagnostics log.
+  ShieldCheck,
   FileText,
   SkipBack,
   SkipForward,
@@ -55,6 +57,7 @@ export {
   ZoomIn,
   ZoomOut,
   Maximize2,
+  Minimize2,
   Undo2,
   Redo2,
   Download,

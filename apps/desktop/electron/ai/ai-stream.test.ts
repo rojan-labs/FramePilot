@@ -16,6 +16,7 @@ import {
 import type { AiStreamEventMessage, AiStreamMode, AiStreamRequest } from '../ipc/contract.js';
 import {
   AiStreamHub,
+  PUBLISH_FAILURE_HEADLINE,
   type StreamSender,
   parseAgentOptions,
   parseAiStreamAnswer,
@@ -420,6 +421,24 @@ describe('parseAgentOptions', () => {
     expect(() => parseAgentOptions({ autoRepair: 'yes' })).toThrow('autoRepair');
     expect(() => parseAgentOptions({ targetPlatform: 'myspace' })).toThrow('targetPlatform');
   });
+
+  it('keeps only well-formed earlier plans from the renderer (AL5)', () => {
+    const record = {
+      objectiveKey: '42:deadbeef',
+      items: [
+        { task: 'Warm grade', status: 'pending' },
+        { task: 'Montage', status: 'done', note: 'add_clip ×24' },
+      ],
+    };
+    expect(
+      parseAgentOptions({
+        priorPlans: [record, { objectiveKey: 'k', items: [{ task: 'x', status: 'finished' }] }, 3],
+      }),
+    ).toEqual({ priorPlans: [record] });
+    // Nothing usable is no field at all, never a refused run.
+    expect(parseAgentOptions({ priorPlans: 'plans' })).toEqual({});
+    expect(parseAgentOptions({ priorPlans: [{ objectiveKey: 'k', items: [] }] })).toEqual({});
+  });
 });
 
 describe('runAiStream', () => {
@@ -442,6 +461,45 @@ describe('runAiStream', () => {
     },
   );
 
+  it("hands an agent run the host's current project frame, for the run's own project", async () => {
+    // The editor switched a running agent's project from 9:16 to 16:9 and the run kept
+    // reading 1080×1920: it only ever saw the copy it was started with. The frame comes
+    // from the authority by the run's project id, at every turn.
+    const frame = { resolution: { width: 1920, height: 1080 }, fps: 23.976 };
+    const asked: string[] = [];
+    let readFrame: (() => Promise<unknown>) | undefined;
+    class CapturingOrchestrator extends Orchestrator {
+      public override async *streamEditorRun(
+        ...args: Parameters<Orchestrator['streamEditorRun']>
+      ): AsyncGenerator<AiEvent> {
+        readFrame = args[3]?.agent?.readProjectFrame;
+        yield* super.streamEditorRun(...args);
+      }
+    }
+    await runAiStream(
+      new CapturingOrchestrator(new MockProvider()),
+      request('agent'),
+      () => undefined,
+      new AbortController().signal,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (projectId) => {
+        asked.push(projectId);
+        return frame;
+      },
+    );
+    asked.length = 0;
+    expect(await readFrame?.()).toEqual(frame);
+    expect(asked).toEqual([project.id]);
+  });
+
   it('reads the visual-index status once per run and passes the project id', async () => {
     // The gap this closes: `ContextInput.visualStatus` existed in the SDK and no host
     // ever filled it, so every run started with no idea whether it could search this
@@ -460,6 +518,51 @@ describe('runAiStream', () => {
       },
     );
     expect(seen).toEqual([project.id]);
+  });
+
+  it('tells the run which footage is offline (ADR 0201)', async () => {
+    // Only main can see a linked original has moved; the project still names its path. A
+    // run that is not told plans an export or a transcript the engine then cannot read.
+    const prompts: string[] = [];
+    const capturing: AiProvider = {
+      name: 'mock',
+      modelId: 'mock',
+      complete: async () => ({ text: 'ok' }),
+      async *stream(req: AiCompletionRequest): AsyncIterable<ProviderChunk> {
+        prompts.push(
+          req.messages
+            .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+            .join('\n'),
+        );
+        yield { type: 'done', text: 'ok' };
+      },
+    };
+    const asked: string[] = [];
+    const offlineId = project.assets[0]!.id;
+
+    await runAiStream(
+      new Orchestrator(capturing),
+      request('chat'),
+      () => undefined,
+      new AbortController().signal,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {},
+      undefined,
+      async (doc) => {
+        asked.push(doc.id);
+        return [offlineId];
+      },
+    );
+
+    expect(asked).toEqual([project.id]);
+    expect(prompts.join('\n')).toContain(`(${offlineId}). Their files were moved`);
   });
 
   it('reads the footage map alongside the status, and both fail soft', async () => {
@@ -669,7 +772,7 @@ describe('runAiStream', () => {
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
-  it('maps acceptance targets through agentOptions and fails when duration remains unmet', async () => {
+  it('maps acceptance targets through agentOptions and reports an unmet duration', async () => {
     const events: AiEvent[] = [];
     await runAiStream(
       new Orchestrator(new MockProvider()),
@@ -677,7 +780,14 @@ describe('runAiStream', () => {
       (event) => events.push(event),
       new AbortController().signal,
     );
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+    // Both targets reach the self-check, which reports them. The run made its edit, so it
+    // completes; a finding no longer fails it (ADR 0199).
+    const texts = events.flatMap((e) =>
+      e.type === 'warning' || e.type === 'notification' ? [e.text] : [],
+    );
+    expect(texts.some((text) => text.includes('the target is 45s'))).toBe(true);
+    expect(texts.some((text) => text.includes('reels expects a vertical 9:16 frame'))).toBe(true);
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
   it('threads history + selection without error and completes', async () => {
@@ -1124,6 +1234,56 @@ describe('AiStreamHub', () => {
     await flush();
     await flush();
     expect(settlements).toEqual([expect.objectContaining({ status: 'completed' })]);
+  });
+
+  it('stops the run and pushes ONE plain error when publishing an event fails', async () => {
+    // Run f8574746: the host's durable log refused an event, the throw unwound out of the
+    // stream, the hub forgot the run — and the agent graph, which only stops on the run's
+    // signal, kept calling the model with nothing consuming its events.
+    let graphStopped = false;
+    class DetachedGraphOrchestrator extends Orchestrator {
+      public override async *streamChat(
+        _input: Parameters<Orchestrator['streamChat']>[0],
+        options: Parameters<Orchestrator['streamChat']>[1],
+      ): AsyncGenerator<AiEvent> {
+        // Work the stream does not own, like `graph.invoke`: only the signal stops it.
+        options.signal?.addEventListener('abort', () => {
+          graphStopped = true;
+        });
+        const base = { conversationId: options.conversationId, turnId: options.turnId, ts: 1 };
+        yield { ...base, id: 'thinking', type: 'status', status: 'thinking' };
+        yield { ...base, id: 'reply', type: 'assistant_message', text: 'never published' };
+      }
+    }
+    const sender = new FakeSender(1);
+    const settlements: { status: string; kind: string }[] = [];
+    const hub = new AiStreamHub(() => new DetachedGraphOrchestrator(new MockProvider()), {
+      eventChannel: 'evt',
+    });
+    hub.start(sender, request('chat'), {
+      beforePublish: () => {
+        throw new Error('Run "r1" exceeded the 67108864-character durable log limit.');
+      },
+      onSettled: (settlement) => {
+        settlements.push(settlement);
+      },
+    });
+    await flush();
+    await flush();
+
+    expect(graphStopped).toBe(true);
+    const errors = sender.messages.flatMap((message) =>
+      typeof message.error === 'string' ? [message.error] : [],
+    );
+    expect(errors).toHaveLength(1);
+    // The editor's sentence first; the store's own words only behind "Show details".
+    expect(errors[0]?.split('\n')[0]).toBe(PUBLISH_FAILURE_HEADLINE);
+    expect(errors[0]).toContain('durable log limit');
+    expect(sender.has((message) => message.event !== undefined)).toBe(false);
+    expect(settlements).toEqual([
+      expect.objectContaining({ status: 'failed', kind: 'interrupted' }),
+    ]);
+    expect(hub.activeCount()).toBe(0);
   });
 
   it('still settles a run stopped before it completed as cancelled', async () => {

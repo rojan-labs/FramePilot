@@ -15,6 +15,14 @@ composites through :func:`compile_timeline` — the same function the export use
 by default for exactly that reason: soft captions are invisible in a frame, and
 "do the captions look right?" is the single most common thing worth looking at.
 
+WHY it compiles only the clips on screen: compiling the whole timeline opened a reader for
+every clip to show the two or three playing at one instant — 26s cold for a 60s, 26-clip
+edit, 24-45s per look in a desktop run. The same compiler is asked for the clips that can be
+playing at that instant (:mod:`framepilot_engine.render.picture_window`), and a layer that is
+not playing contributes nothing to a composited frame, so the frame is the export's to the
+pixel. Projects the window cannot reproduce exactly (blend modes) and instants where no
+picture plays still composite everything.
+
 WHY it is downscaled and JPEG by default: the frame is sent to a model as base64
 inside a prompt. A 1080x1920 PNG is megabytes of context for a question a
 512-pixel-wide JPEG answers just as well, and the token cost of an image scales
@@ -36,11 +44,25 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from framepilot_engine.media.assets import index_assets
-from framepilot_engine.render.compiler import compile_timeline, timeline_duration
-from framepilot_engine.render.composition_cache import COMPOSITION_CACHE, composition_key
+from framepilot_engine.media.assets import AssetIndex, index_assets
+from framepilot_engine.render.compiler import (
+    PREVIEW_DECODER_THREADS,
+    PictureWindowMiss,
+    compile_timeline,
+    timeline_duration,
+    window_answers,
+)
+from framepilot_engine.render.composition_cache import (
+    COMPOSITION_CACHE,
+    FRAME_WINDOW_CACHE,
+    HEAVY_BUILD_GATE,
+    composition_key,
+    read_frame,
+)
+from framepilot_engine.render.picture_window import PictureWindow, picture_window_at
 from framepilot_engine.render.presets import ExportPreset
-from framepilot_engine.timeline.models import Project
+from framepilot_engine.render.resources import close_clip_tree
+from framepilot_engine.timeline.models import Clip, Project, Resolution, Timeline, Track
 
 _log = logging.getLogger(__name__)
 
@@ -113,6 +135,293 @@ def _fit_within(width: int, height: int, max_dimension: int) -> tuple[int, int]:
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
+def _windowed_frame(
+    project: Project,
+    base_dir: Path,
+    asset_index: AssetIndex,
+    preset: ExportPreset,
+    window: PictureWindow,
+    *,
+    burn_captions: bool,
+    decode_budget: int | None,
+) -> Any | None:
+    """The frame at ``window.time`` composited from the clips in ``window`` alone.
+
+    ``None`` when the window cannot give the full compile's frame (it built no picture
+    layer, or its picture ends at or before this instant); the caller composites the whole
+    timeline instead. The composite is cached by the clips it holds, so every instant of the
+    same shot reuses it — and is kept apart from whole-timeline composites
+    (``FRAME_WINDOW_CACHE``), so a grab does not evict a background review's build. Its build
+    takes a slot of the process-wide ``HEAVY_BUILD_GATE``, which leaves one free beside a
+    review's (reviews run one batch at a time).
+    """
+
+    def build() -> Any:
+        try:
+            return compile_timeline(
+                project,
+                asset_index,
+                preset,
+                burn_captions=burn_captions,
+                max_decode_dimension=decode_budget,
+                decoder_threads=PREVIEW_DECODER_THREADS,
+                window=window,
+            )
+        except PictureWindowMiss:
+            raise
+        except Exception as exc:
+            raise FrameGrabError(f"Could not compile the timeline for a frame: {exc}") from exc
+
+    at = window.time
+    key = composition_key(
+        project,
+        base_dir,
+        preset,
+        burn_captions=burn_captions,
+        max_decode_dimension=decode_budget,
+        window=window.clip_ids,
+    )
+    try:
+        with FRAME_WINDOW_CACHE.borrow(key, build) as composition:
+            # A composite cached for another instant of these clips may not answer this one:
+            # its picture may end before it, or a blend may take in layers it left out.
+            if not window_answers(composition, at):
+                _log.info("frame grab: the window cannot give %.3fs; compositing everything", at)
+                return None
+            _log.debug("frame grab: %d clip(s) in the window at %.3fs", len(window.clip_ids), at)
+            # The decode takes a slot like the build did: concurrent grabs must not all decode
+            # at once (AL33, `composition_cache.read_frame`).
+            return read_frame(composition, at, gate=HEAVY_BUILD_GATE)
+    except PictureWindowMiss as exc:
+        _log.info("frame grab: %s", exc)
+        return None
+    except FrameGrabError:
+        raise
+    except Exception as exc:
+        raise FrameGrabError(f"Could not read the frame at {at:.3f}s: {exc}") from exc
+
+
+def _whole_timeline_frame(
+    project: Project,
+    base_dir: Path,
+    asset_index: AssetIndex,
+    preset: ExportPreset,
+    at: float,
+    *,
+    burn_captions: bool,
+    decode_budget: int | None,
+) -> Any:
+    """The frame at ``at`` from the whole timeline's composite, the export's own graph."""
+
+    def build() -> Any:
+        try:
+            return compile_timeline(
+                project,
+                asset_index,
+                preset,
+                burn_captions=burn_captions,
+                max_decode_dimension=decode_budget,
+                decoder_threads=PREVIEW_DECODER_THREADS,
+            )
+        except Exception as exc:
+            raise FrameGrabError(f"Could not compile the timeline for a frame: {exc}") from exc
+
+    # Borrowed, not built-and-destroyed: a later grab of the same revision reads the cached
+    # composite. The cache owns the teardown (readers are closed on eviction, never
+    # mid-borrow).
+    key = composition_key(
+        project,
+        base_dir,
+        preset,
+        burn_captions=burn_captions,
+        max_decode_dimension=decode_budget,
+    )
+    try:
+        with COMPOSITION_CACHE.borrow(key, build) as composition:
+            return read_frame(composition, at, gate=HEAVY_BUILD_GATE)
+    except FrameGrabError:
+        raise
+    except Exception as exc:
+        raise FrameGrabError(f"Could not read the frame at {at:.3f}s: {exc}") from exc
+
+
+#: A still has no length of its own; this is how long its one-clip view holds it.
+_STILL_VIEW_SECONDS = 5.0
+
+#: The frame a view falls back to for a source whose size was never probed.
+_UNPROBED_VIEW_SIZE = (1920, 1080)
+
+
+def source_view_project(project: Project, asset_id: str) -> tuple[Project, float]:
+    """A timeline that plays one asset as shot — its own frame size, uncropped, nothing over it.
+
+    WHY: ``get_frame`` renders the EDIT, so it can only show a clip after it is placed, and
+    then only through its crop. Run ``6cb12e30`` was told to look at every clip before
+    cutting, could not (the visual index had not reached them), placed 26 clips on a blind
+    centre crop, and re-cropped the passenger shot from the one cropped timeline frame it
+    could see — the wrong way, onto a dark silhouette, because the passenger sat on the
+    other side of the full 16:9 frame it never saw.
+
+    Rendered through the same compiler as everything else rather than a second decoder, so
+    rotation, anamorphic pixels, variable frame rates and stills are read the way the export
+    reads them, and the windowed grab keeps it to one reader.
+
+    :returns: The one-clip project and the asset's length in seconds.
+    :raises FrameGrabError: For an unknown asset or one with no picture.
+    """
+    asset = next((candidate for candidate in project.assets if candidate.id == asset_id), None)
+    if asset is None:
+        raise FrameGrabError(
+            f"Asset not found: {asset_id}. Use an id from list_assets or the media bin."
+        )
+    if asset.kind not in ("video", "image"):
+        raise FrameGrabError(f"{asset_id} is {asset.kind}, which has no picture to show.")
+    size = asset.media.display_size() if asset.media is not None else None
+    width, height = (round(size[0]), round(size[1])) if size else _UNPROBED_VIEW_SIZE
+    duration = (
+        _STILL_VIEW_SECONDS
+        if asset.kind == "image"
+        else float(asset.duration_seconds or 0.0) or _STILL_VIEW_SECONDS
+    )
+    clip = Clip(
+        id="source_view",
+        asset_id=asset.id,
+        track_id="source_view",
+        start=0.0,
+        end=duration,
+        source_start=0.0,
+        source_end=duration,
+    )
+    view = project.model_copy(
+        update={
+            "resolution": Resolution(width=max(2, width), height=max(2, height)),
+            "timeline": Timeline(tracks=[Track(id="source_view", type="video", clips=[clip])]),
+            "transcript": [],
+            "markers": [],
+            "history": [],
+        }
+    )
+    return view, duration
+
+
+def _clamped_time(project: Project, time_seconds: float) -> tuple[float, float]:
+    """``(at, duration)``: ``time_seconds`` clamped just inside the timeline, and its length.
+
+    :raises FrameGrabError: For an empty timeline.
+    """
+    duration = timeline_duration(project.timeline)
+    if duration <= 0:
+        raise FrameGrabError("The timeline is empty — there is no frame to render.")
+    # Clamp, and step just inside the end: `get_frame(duration)` is past the last
+    # frame and MoviePy raises rather than returning the final picture.
+    fps = float(project.fps or 30)
+    last_frame_time = max(0.0, duration - (1.0 / fps))
+    return min(max(0.0, float(time_seconds)), last_frame_time), duration
+
+
+def _composite_pixels(
+    project: Project,
+    base_dir: Path,
+    at: float,
+    preset: ExportPreset,
+    *,
+    burn_captions: bool,
+    lossless: bool,
+) -> tuple[Any, str]:
+    """The composited RGB(A) pixels at ``at`` and which composite answered (for the ACT line)."""
+    asset_index = index_assets([asset.model_dump() for asset in project.assets], base_dir=base_dir)
+    # No source is decoded larger than the frame it is being composited into. The
+    # export path deliberately reads camera masters; a picture for a model to look
+    # at has no such requirement, and decoding UHD for a 512px JPEG is the single
+    # most expensive thing this module used to do.
+    # A lossless frame is the export's, so it reads sources the way the export does: unbudgeted.
+    decode_budget: int | None = None if lossless else max(preset.width, preset.height)
+
+    # Only the clips that can be on screen at `at` (see `render/picture_window.py`). A
+    # lossless frame is the parity oracle's reference, so it keeps compositing the whole
+    # timeline exactly as the export does rather than trusting the window it is there to check.
+    window = (
+        None
+        if lossless
+        else picture_window_at(
+            project, at, {entry.asset_id: entry.kind for entry in asset_index.entries}
+        )
+    )
+    pixels = (
+        None
+        if window is None
+        else _windowed_frame(
+            project,
+            base_dir,
+            asset_index,
+            preset,
+            window,
+            burn_captions=burn_captions,
+            decode_budget=decode_budget,
+        )
+    )
+    # Which composite answered: a grab that silently fell back to the whole timeline is the
+    # slow case worth spotting in a run log.
+    if pixels is not None and window is not None:
+        return pixels, f"{len(window.clip_ids)} clips"
+    pixels = _whole_timeline_frame(
+        project,
+        base_dir,
+        asset_index,
+        preset,
+        at,
+        burn_captions=burn_captions,
+        decode_budget=decode_budget,
+    )
+    return pixels, "timeline"
+
+
+def render_frame_pixels_uncached(
+    project: Project,
+    base_dir: Path,
+    time_seconds: float,
+    *,
+    max_dimension: int,
+    burn_captions: bool,
+) -> tuple[Any, float, float]:
+    """The model-facing frame as raw pixels, composited once and closed: ``(pixels, at, duration)``.
+
+    The same compile :func:`grab_frame` runs (clamped time, the decode budget, the export's
+    compiler), for a caller that lays several frames out itself — the multi-source sheet in
+    :mod:`framepilot_engine.render.source_sheet` — and would otherwise decode a JPEG it had just
+    encoded. NOT through the composition caches, on purpose: a sheet's twelve one-clip source
+    views are each looked at once, and borrowing them would evict the timeline windows the agent
+    keeps returning to (four slots). Each tile still takes a slot of the process-wide
+    :data:`~framepilot_engine.render.composition_cache.HEAVY_BUILD_GATE` for its whole life.
+    A source view is one clip, so the picture window would hold exactly that clip anyway.
+    """
+    at, duration = _clamped_time(project, time_seconds)
+    requested = min(max(1, int(max_dimension)), MAX_ALLOWED_DIMENSION)
+    preset = _resolve_preset(project, requested)
+    asset_index = index_assets([asset.model_dump() for asset in project.assets], base_dir=base_dir)
+    # One slot of the process-wide gate for the composite's whole life, not just its compile:
+    # nothing outlives this call, so compile-to-close is exactly when its readers are resident,
+    # and a sheet's parallel tiles must not stack readers on top of a review's or a grab's.
+    with HEAVY_BUILD_GATE.slot():
+        try:
+            composition = compile_timeline(
+                project,
+                asset_index,
+                preset,
+                burn_captions=burn_captions,
+                max_decode_dimension=max(preset.width, preset.height),
+                decoder_threads=PREVIEW_DECODER_THREADS,
+            )
+        except Exception as exc:
+            raise FrameGrabError(f"Could not compile the timeline for a frame: {exc}") from exc
+        try:
+            return composition.get_frame(at), at, duration
+        except Exception as exc:
+            raise FrameGrabError(f"Could not read the frame at {at:.3f}s: {exc}") from exc
+        finally:
+            close_clip_tree(composition)
+
+
 def grab_frame(
     project: Project,
     base_dir: Path,
@@ -169,14 +478,7 @@ def grab_frame(
             "a lossy encode would defeat the pixel comparison it exists for."
         )
 
-    duration = timeline_duration(project.timeline)
-    if duration <= 0:
-        raise FrameGrabError("The timeline is empty — there is no frame to render.")
-    # Clamp, and step just inside the end: `get_frame(duration)` is past the last
-    # frame and MoviePy raises rather than returning the final picture.
-    fps = float(project.fps or 30)
-    last_frame_time = max(0.0, duration - (1.0 / fps))
-    at = min(max(0.0, float(time_seconds)), last_frame_time)
+    at, duration = _clamped_time(project, time_seconds)
 
     if lossless_size is not None and not lossless:
         raise FrameGrabError("lossless_size only applies to a lossless frame.")
@@ -199,46 +501,9 @@ def grab_frame(
         else:
             requested_dimension = min(max(1, int(max_dimension)), MAX_ALLOWED_DIMENSION)
         preset = _resolve_preset(project, requested_dimension)
-    asset_index = index_assets([asset.model_dump() for asset in project.assets], base_dir=base_dir)
-    # No source is decoded larger than the frame it is being composited into. The
-    # export path deliberately reads camera masters; a picture for a model to look
-    # at has no such requirement, and decoding UHD for a 512px JPEG is the single
-    # most expensive thing this module used to do.
-    # A lossless frame is the export's, so it reads sources the way the export does: unbudgeted.
-    decode_budget: int | None = None if lossless else max(preset.width, preset.height)
-
-    def build() -> Any:
-        try:
-            return compile_timeline(
-                project,
-                asset_index,
-                preset,
-                burn_captions=burn_captions,
-                max_decode_dimension=decode_budget,
-            )
-        except Exception as exc:
-            raise FrameGrabError(f"Could not compile the timeline for a frame: {exc}") from exc
-
-    # Borrowed, not built-and-destroyed. Compiling costs ~0.8s per clip and the
-    # frame itself ~0.4s, so grabbing several frames of one revision — which is
-    # exactly what a model inspecting its own edit does — used to recompile the
-    # entire timeline for each one. The cache owns the teardown now (readers are
-    # closed on eviction, never mid-borrow); the previous unconditional
-    # close_clip_tree here is what made every grab pay full price.
-    key = composition_key(
-        project,
-        base_dir,
-        preset,
-        burn_captions=burn_captions,
-        max_decode_dimension=decode_budget,
+    pixels, composited = _composite_pixels(
+        project, base_dir, at, preset, burn_captions=burn_captions, lossless=lossless
     )
-    try:
-        with COMPOSITION_CACHE.borrow(key, build) as composition:
-            pixels = composition.get_frame(at)
-    except FrameGrabError:
-        raise
-    except Exception as exc:
-        raise FrameGrabError(f"Could not read the frame at {at:.3f}s: {exc}") from exc
 
     # Encoding is guarded for the same reason the compile above it is: everything this
     # function raises should be a `FrameGrabError`, which the route answers as a 422 with
@@ -273,13 +538,14 @@ def grab_frame(
 
     data = buffer.getvalue()
     _log.info(
-        "ACT frame grab: t=%.3fs size=%dx%d format=%s lossless=%s bytes=%d",
+        "ACT frame grab: t=%.3fs size=%dx%d format=%s lossless=%s bytes=%d composited=%s",
         at,
         image.width,
         image.height,
         fmt,
         lossless,
         len(data),
+        composited,
     )
     return GrabbedFrame(
         data=data,

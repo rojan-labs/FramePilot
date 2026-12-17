@@ -710,7 +710,8 @@ export interface AudioSettingsInput {
   readonly fadeOutSeconds?: number;
   readonly muted?: boolean;
   readonly normalize?: boolean;
-  readonly duckUnderTrackId?: string | null;
+  /** Trigger tracks to duck under (schema v26); empty or absent removes the duck. */
+  readonly duckUnderTrackIds?: readonly string[];
   readonly duckAmountDb?: number;
 }
 
@@ -736,8 +737,11 @@ export function setAudioPatch(
     ...(settings.fadeOutSeconds ? { fadeOutSeconds: settings.fadeOutSeconds } : {}),
     ...(settings.muted ? { muted: true } : {}),
     ...(settings.normalize ? { normalize: true } : {}),
-    ...(settings.duckUnderTrackId
-      ? { duckUnderTrackId: settings.duckUnderTrackId, duckAmountDb: settings.duckAmountDb ?? -12 }
+    ...(settings.duckUnderTrackIds && settings.duckUnderTrackIds.length > 0
+      ? {
+          duckUnderTrackIds: [...settings.duckUnderTrackIds],
+          duckAmountDb: settings.duckAmountDb ?? -12,
+        }
       : {}),
   };
   return {
@@ -1800,7 +1804,7 @@ export function addAssetPatch(asset: Asset): Patch {
  * the asset can be re-placed from the bin.
  *
  * The layer is labelled `role: 'music'` at creation so `adjust_audio`'s
- * `duckUnderTrackId` and the role-based ducking controller can see the bed. The
+ * `duckUnderTrackIds` and the role-based ducking controller can see the bed. The
  * role is only ever set here because this caller *knows* — it is never inferred
  * from a track name (ADR 0112).
  *

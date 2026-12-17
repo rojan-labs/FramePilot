@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   TemporalEvidenceRequestSchema,
+  authoredBlackFrames,
+  describePartialTemporalReview,
   planTemporalEvidence,
   planTemporalEvidenceForEdit,
   reviewTemporalEvidence,
   type TemporalEvidenceRequest,
   type TemporalEvidenceResult,
 } from './temporal-review.js';
+import { applyProjectPatch } from '@framepilot/editor-core';
 import { makeProject } from './__fixtures__/project.js';
 import type { EditResult } from './assemble.js';
 
@@ -279,6 +282,78 @@ describe('planTemporalEvidenceForEdit', () => {
     expect(audio.map((request) => request.boundaryFrame)).toEqual(
       expect.arrayContaining([60, 180]),
     );
+  });
+
+  it('names the spliced track and the clip entering or leaving, so only that source is measured', () => {
+    // Run x59-1: the mix was measured at the music bed's first frame, and a radio call starting
+    // inside the picture track's continuous clip read as the bed's 21.7 dB discontinuity.
+    const before = makeProject();
+    const audioTrack = before.timeline.tracks[1]!;
+    const bed = {
+      ...before.timeline.tracks[0]!.clips[0]!,
+      id: 'music_bed',
+      trackId: audioTrack.id,
+      start: 2,
+      end: 6,
+    };
+    const after = {
+      ...before.timeline,
+      revision: 1,
+      tracks: [before.timeline.tracks[0]!, { ...audioTrack, clips: [bed] }],
+    };
+    const audio = planTemporalEvidenceForEdit({
+      projectRevision: 1,
+      edit: editWith(after),
+      sequenceFps: 30,
+      durationFrames: 300,
+    }).filter((request) => request.kind === 'audio');
+    const byId = new Map(audio.map((request) => [request.requestId, request]));
+    expect(byId.get('edit_audio_60')).toMatchObject({
+      boundaryFrame: 60,
+      channels: 'mix',
+      splice: { trackIds: ['audio_1'], fromClipIds: [], toClipIds: ['music_bed'] },
+    });
+    expect(byId.get('edit_audio_180')).toMatchObject({
+      boundaryFrame: 180,
+      splice: { trackIds: ['audio_1'], fromClipIds: ['music_bed'], toClipIds: [] },
+    });
+    // Every planned request is one the engine contract accepts.
+    for (const request of audio)
+      expect(() => TemporalEvidenceRequestSchema.parse(request)).not.toThrow();
+  });
+
+  it('names both clips of a cut made on one audio track, and no splice at a level-only window', () => {
+    const before = makeProject();
+    const audioTrack = before.timeline.tracks[1]!;
+    const source = before.timeline.tracks[0]!.clips[0]!;
+    const after = {
+      ...before.timeline,
+      revision: 1,
+      tracks: [
+        before.timeline.tracks[0]!,
+        {
+          ...audioTrack,
+          clips: [
+            { ...source, id: 'vo_1', trackId: audioTrack.id, start: 1, end: 4 },
+            { ...source, id: 'vo_2', trackId: audioTrack.id, start: 4, end: 8 },
+          ],
+        },
+      ],
+    };
+    const audio = planTemporalEvidenceForEdit({
+      projectRevision: 1,
+      edit: editWith(after),
+      sequenceFps: 30,
+      durationFrames: 300,
+    }).filter((request) => request.kind === 'audio');
+    expect(audio.find((request) => request.requestId === 'edit_audio_120')).toMatchObject({
+      splice: { trackIds: ['audio_1'], fromClipIds: ['vo_1'], toClipIds: ['vo_2'] },
+    });
+    expect(
+      audio.every(
+        (request) => (request.splice === undefined) === (request.boundaryFrame === undefined),
+      ),
+    ).toBe(true);
   });
 
   it('plans mix windows without visual frames for an audio-only change', () => {
@@ -566,6 +641,8 @@ describe('reviewTemporalEvidence', () => {
     );
     // A real flash at a real cut keeps its own numbers — that is a defect an edit can fix.
     expect(report.checks[0]?.issues.join(' ')).toMatch(/Unexpected black frame\(s\): 0/);
+    // And the finding sits on that frame, not on its window's start.
+    expect(report.checks[0]?.atFrame).toBe(0);
   });
 
   it('checks comparison continuity and legal scopes', () => {
@@ -706,8 +783,97 @@ describe('reviewTemporalEvidence', () => {
       samples: [{ startFrame: 0, endFrame: 3, peakDbfs: 0, rmsDbfs: -10, boundaryJumpDb: 18 }],
     };
     expect(reviewTemporalEvidence([request], [result]).checks[0]?.issues.join(' ')).toMatch(
-      /peak.*discontinuity/i,
+      /peak.*steps 18\.0 dB across the cut at frame 1/i,
     );
+  });
+
+  describe('a boundary jump names its source, the kind of boundary, and the fix', () => {
+    const spliced = (splice: Record<string, unknown> = {}) => ({
+      ...requestBase,
+      kind: 'audio',
+      startFrame: 538,
+      endFrame: 543,
+      boundaryFrame: 540,
+      channels: 'mix',
+      maxPeakDbfs: -0.1,
+      maxBoundaryJumpDb: 12,
+      splice: { trackIds: ['music_1'], fromClipIds: [], toClipIds: ['bed'], ...splice },
+    });
+    const measured = (before: number | null, after: number | null, jump: number) => ({
+      ...resultBase,
+      kind: 'audio',
+      samples: [
+        {
+          startFrame: 538,
+          endFrame: 543,
+          peakDbfs: -12,
+          rmsDbfs: -30,
+          boundaryJumpDb: jump,
+          boundaryBeforeDbfs: before,
+          boundaryAfterDbfs: after,
+        },
+      ],
+    });
+    const issue = (request: unknown, result: unknown): string =>
+      reviewTemporalEvidence([request], [result]).checks[0]?.issues.join(' ') ?? '';
+
+    it('an entry: the track, the clip, its first 10 ms as heard, and fade it in', () => {
+      const text = issue(spliced(), measured(-60, -12, 48));
+      expect(text).toContain('Audio enters abruptly at frame 540 on track music_1 (bed)');
+      expect(text).toContain('48.0 dB up in its first 10 ms, -60.0 → -12.0 dBFS as heard');
+      expect(text).toContain('(limit 12 dB)');
+      expect(text).toContain('fadeInFrames');
+    });
+
+    it('an exit: the clip that stops and fade it out, also over a quiet background', () => {
+      const exit = spliced({ fromClipIds: ['bed'], toClipIds: [] });
+      const text = issue(exit, measured(-15, -60, 45));
+      expect(text).toContain('Audio stops abruptly at frame 540 on track music_1 (bed)');
+      expect(text).toContain('fadeOutFrames');
+      // Heard over a -45 dBFS bed the stop lands above the floor, and is still a stop.
+      expect(issue(exit, measured(-24, -45, 21))).toContain('Audio stops abruptly');
+    });
+
+    it('without clip names, a side at the floor still reads as an entry or exit', () => {
+      const unnamed = spliced({ fromClipIds: [], toClipIds: [] });
+      expect(issue(unnamed, measured(-60, -12, 48))).toContain('Audio enters abruptly');
+      expect(issue(unnamed, measured(-12, -60, 48))).toContain('Audio stops abruptly');
+    });
+
+    it('a cut between two sounds: both clips, both levels, crossfade or match gain', () => {
+      const text = issue(
+        spliced({ fromClipIds: ['vo_1'], toClipIds: ['vo_2'] }),
+        measured(-40, -20, 20),
+      );
+      expect(text).toContain(
+        'steps 20.0 dB across the cut at frame 540 on track music_1 (vo_1, vo_2)',
+      );
+      expect(text).toContain('-40.0 → -20.0 dBFS');
+      expect(text).toContain('adjust_audio');
+    });
+
+    it('a fade-in measured at the floor on both sides passes', () => {
+      // The engine's answer on x59-1 frame 540 with the music track alone.
+      expect(reviewTemporalEvidence([spliced()], [measured(-60, -60, 0)]).checks[0]).toMatchObject({
+        status: 'pass',
+      });
+    });
+
+    it('an old request without a splice, and an engine without levels, still read', () => {
+      const { splice: _splice, ...old } = spliced();
+      expect(TemporalEvidenceRequestSchema.parse(old)).not.toHaveProperty('splice');
+      const text = issue(old, measured(null, null, 21.7));
+      expect(text).toContain('steps 21.7 dB across the cut at frame 540 in the mix (limit 12 dB)');
+    });
+
+    it('refuses a splice with no boundary, or on a role', () => {
+      const { boundaryFrame: _boundary, ...noBoundary } = spliced();
+      expect(() => TemporalEvidenceRequestSchema.parse(noBoundary)).toThrow(/needs boundaryFrame/);
+      expect(() =>
+        TemporalEvidenceRequestSchema.parse({ ...spliced(), channels: 'music' }),
+      ).toThrow(/channels must be 'mix'/);
+      expect(() => TemporalEvidenceRequestSchema.parse(spliced({ trackIds: [] }))).toThrow();
+    });
   });
 
   it('judges continuity only where the request named a splice', () => {
@@ -871,6 +1037,165 @@ describe('representative frames assert what they measure', () => {
     expect(report.checks[2]?.issues.join(' ')).toBe('Program ending is black (frame 1083).');
   });
 
+  describe('a black frame the edit itself authored is not a defect', () => {
+    // Run 6cb12e30: briefed "fade to black with the music", the model faded beach-sunset's
+    // opacity 1 → 0 over the last 1.5 s; the review said "Program ending is black" and
+    // "Fix only these", and the model ended the fade at 0.35 instead — undoing the brief.
+    const fadingOut = (keyframes: unknown[], extra: Record<string, unknown> = {}) =>
+      makeProject({
+        fps: 30,
+        timeline: {
+          revision: 7,
+          tracks: [
+            {
+              id: 'v1',
+              type: 'video',
+              clips: [
+                {
+                  id: 'sunset',
+                  assetId: 'asset_1',
+                  trackId: 'v1',
+                  start: 0,
+                  end: 10,
+                  sourceStart: 0,
+                  sourceEnd: 10,
+                  effects: [],
+                  keyframes,
+                  ...extra,
+                },
+              ],
+            },
+          ],
+        },
+      } as never);
+    const opacity = (time: number, value: number) => ({
+      id: `kf_${String(time)}`,
+      time,
+      property: 'opacity',
+      value,
+      easing: 'linear',
+    });
+
+    it('excuses an ending the picture fades out to', () => {
+      const authored = authoredBlackFrames(fadingOut([opacity(8.5, 1), opacity(9.9, 0)]));
+      expect(authored(299)).toBe(true);
+      const report = reviewTemporalEvidence(
+        [requestAt(299, 'Program ending')],
+        [frameAt(299, 1)],
+        authored,
+      );
+      expect(report.ok).toBe(true);
+    });
+
+    it('still reports black where the picture is authored visible', () => {
+      const authored = authoredBlackFrames(fadingOut([opacity(8.5, 1), opacity(9.9, 0)]));
+      // Mid-programme the clip is at full opacity: black there is a rendering defect.
+      expect(authored(150)).toBe(false);
+      const report = reviewTemporalEvidence(
+        [requestAt(150, 'Program midpoint')],
+        [frameAt(150, 1)],
+        authored,
+      );
+      expect(report.checks[0]?.issues.join(' ')).toBe('Program midpoint is black (frame 150).');
+    });
+
+    it('excuses the last rendered frames of a fade that reaches black on the final, unrendered frame', () => {
+      // Run d8d2e445: beach-sunset's opacity ran 1 → 0 ending exactly at the sequence end, so
+      // the frames the review rendered sat at 0.110 / 0.074 / 0.037 — black on screen by the
+      // engine's own 0.10 luma level, but above the old 0.02 cut-off, and flagged as
+      // "Program ending is black" + "Unexpected black frames 1797–1799".
+      const authored = authoredBlackFrames(fadingOut([opacity(8.2, 1), opacity(10, 0)]));
+      for (const frame of [297, 298, 299]) expect(authored(frame)).toBe(true);
+      const report = reviewTemporalEvidence(
+        [requestAt(299, 'Program ending')],
+        [frameAt(299, 1)],
+        authored,
+      );
+      expect(report.ok).toBe(true);
+    });
+
+    it('excuses the black start of a fade in from black', () => {
+      const authored = authoredBlackFrames(fadingOut([opacity(0, 0), opacity(1, 1)]));
+      expect(authored(0)).toBe(true);
+      expect(authored(2)).toBe(true);
+    });
+
+    it('does not excuse black under a picture held at a visible opacity', () => {
+      // A layer held at 0.5 with no ramp towards black is authored visible: black there is
+      // the footage or the renderer, not the edit.
+      const authored = authoredBlackFrames(fadingOut([opacity(0, 0.5), opacity(10, 0.5)]));
+      expect(authored(150)).toBe(false);
+    });
+
+    it('never excuses a frame with no picture at all — that is a gap', () => {
+      const authored = authoredBlackFrames(fadingOut([]));
+      // 12 s is past the only clip's end: nothing is on the timeline there.
+      expect(authored(360)).toBe(false);
+    });
+
+    it('excuses the black point of a Fade to Black transition', () => {
+      const cut = makeProject({
+        fps: 30,
+        timeline: {
+          revision: 7,
+          tracks: [
+            {
+              id: 'v1',
+              type: 'video',
+              clips: [
+                {
+                  id: 'a',
+                  assetId: 'asset_1',
+                  trackId: 'v1',
+                  start: 0,
+                  end: 5,
+                  sourceStart: 0,
+                  sourceEnd: 5,
+                  effects: [],
+                  keyframes: [],
+                },
+                {
+                  id: 'b',
+                  assetId: 'asset_1',
+                  trackId: 'v1',
+                  start: 5,
+                  end: 10,
+                  sourceStart: 1,
+                  sourceEnd: 6,
+                  effects: [],
+                  keyframes: [],
+                },
+              ],
+            },
+          ],
+        },
+      } as never);
+      // Built by the real operation, so the fixture is the shape the timeline really holds.
+      const project = applyProjectPatch(cut, {
+        patchId: 'p' as never,
+        createdBy: 'agent',
+        reason: 'dip',
+        operations: [
+          {
+            type: 'add_transition',
+            trackId: 'v1',
+            fromClipId: 'a',
+            toClipId: 'b',
+            kind: 'fade-to-black',
+            durationSeconds: 0.8,
+          },
+        ],
+      } as never);
+      const authored = authoredBlackFrames(project);
+      // The dip runs 5.0–5.8s on the incoming shot (start-aligned), through black.
+      expect(authored(150)).toBe(true);
+      expect(authored(160)).toBe(true);
+      // Outside it both shots are plain picture.
+      expect(authored(60)).toBe(false);
+      expect(authored(200)).toBe(false);
+    });
+  });
+
   it('a frame request without checks still only measures', () => {
     const { checks: _checks, ...measureOnly } = requestAt(541, 'Program midpoint');
     const report = reviewTemporalEvidence([measureOnly], [frameAt(541, 1)]);
@@ -904,5 +1229,62 @@ describe('representative frames assert what they measure', () => {
     for (const request of representative) {
       expect(request).toMatchObject({ kind: 'frame', checks: ['black_frames'] });
     }
+  });
+});
+
+/**
+ * Issue #99: a review over the moments that came back before the deadline is strictly better
+ * than none — but only if it says which moments it did NOT look at, and never reads as whole.
+ */
+describe('a review over partial evidence', () => {
+  const frame = (requestId: string, atFrame: number): TemporalEvidenceRequest => ({
+    ...requestBase,
+    requestId,
+    kind: 'frame',
+    atFrame,
+    metrics: ['luma', 'black_ratio'],
+    checks: ['black_frames'],
+  });
+  const opening = frame('opening', 0);
+  const ending = frame('ending', 3299);
+  const cut = { ...rangeRequest, requestId: 'edit_range_1491', startFrame: 1489, endFrame: 1494 };
+  const clean = (request: TemporalEvidenceRequest): TemporalEvidenceResult => ({
+    ...resultBase,
+    requestId: request.requestId,
+    kind: 'frame',
+    sample: { frame: request.kind === 'frame' ? request.atFrame : 0, luma: 0.4, blackRatio: 0 },
+  });
+
+  it('marks what did not come back as not checked, naming where it is', () => {
+    const report = reviewTemporalEvidence([opening, cut, ending], [clean(opening)]);
+    expect(report.ok).toBe(false);
+    expect(report.checks.map((check) => check.status)).toEqual(['pass', 'skipped', 'skipped']);
+    expect(report.checks[1]?.issues).toEqual(['Evidence was not returned for frames 1489–1494.']);
+    expect(report.checks[2]?.issues).toEqual(['Evidence was not returned for frame 3299.']);
+  });
+
+  it('names every unchecked moment and does not claim a full review', () => {
+    const requests = [opening, cut, ending];
+    const report = reviewTemporalEvidence(requests, [clean(opening)]);
+    const account = describePartialTemporalReview(requests, report, 'The deadline passed.');
+    expect(account).toBe(
+      'Partial review: checked 1 of 3 requested moments and found nothing wrong there; ' +
+        'not checked: frames 1489–1494, frame 3299. The deadline passed.',
+    );
+  });
+
+  it('does not say the checked moments were clean when one of them failed', () => {
+    const requests = [opening, ending];
+    const black = { ...clean(opening), sample: { frame: 0, luma: 0, blackRatio: 1 } };
+    const report = reviewTemporalEvidence(requests, [black]);
+    const account = describePartialTemporalReview(requests, report, 'x');
+    expect(account).toMatch(
+      /^Partial review: checked 1 of 2 requested moments; not checked: frame 3299/,
+    );
+  });
+
+  it('has nothing to say when every moment was checked', () => {
+    const report = reviewTemporalEvidence([opening], [clean(opening)]);
+    expect(describePartialTemporalReview([opening], report, 'x')).toBeUndefined();
   });
 });

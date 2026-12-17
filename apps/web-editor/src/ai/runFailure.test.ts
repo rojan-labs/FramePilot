@@ -10,6 +10,12 @@ describe('explainRunFailure (P8.2 "failed")', () => {
     expect(result.detail).toContain('authentication_error');
   });
 
+  it('asks users to reconnect ChatGPT when Codex login authorization expires', () => {
+    const result = explainRunFailure('openai-codex API error 401: invalid access token');
+    expect(result.text).toContain('Reconnect it in Settings → AI');
+    expect(result.detail).toContain('invalid access token');
+  });
+
   it('tells the user to wait on a rate limit rather than showing the 429 body', () => {
     const result = explainRunFailure('429 Too Many Requests — rate_limit_error');
     expect(result.text).toContain('Wait a moment');

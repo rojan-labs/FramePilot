@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13197,
+      "usedTokens": 12918,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -130,7 +130,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -172,7 +172,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -207,7 +207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13197,
+          "estimatedInputTokensBeforeSend": 12918,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178611,
+          "estimatedRemainingCapacity": 178890,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -301,9 +301,11 @@
           "footage-intelligence",
           "hook-crafting",
           "keyframe-animation",
+          "long-to-short",
           "masking-and-compositing",
           "motion-design",
           "podcast-editing",
+          "screen-recording-demos",
           "short-form-pacing",
           "silence-and-filler-cutting",
           "speed-ramping",
@@ -444,7 +446,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13407,
+      "usedTokens": 13138,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -456,7 +458,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -498,7 +500,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -512,7 +514,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
@@ -526,14 +528,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 133,
+            "tokenEstimate": 143,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8564,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -541,9 +543,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13407,
+          "estimatedInputTokensBeforeSend": 13138,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178401,
+          "estimatedRemainingCapacity": 178670,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -591,7 +593,7 @@
       "type": "tool_call",
       "toolName": "delete_range",
       "status": "running",
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 3"
     },
     {
@@ -603,7 +605,7 @@
       "toolName": "delete_range",
       "status": "completed",
       "runtimeMs": 0,
-      "title": "Deleting a range on Video 1",
+      "title": "Deleting a range on V1",
       "argsSummary": "trackId: \"video_1\", start: 0, end: 3"
     },
     {
@@ -613,7 +615,7 @@
       "turnId": "turn_golden",
       "type": "tool_result",
       "toolCallId": "c1",
-      "summary": "Deleted range Video 1 · 0s–3s"
+      "summary": "Deleted range V1 · 0s–3s"
     },
     {
       "id": "turn_golden:diff:8",
@@ -625,7 +627,7 @@
         "patch": {
           "patchId": "patch_bce93659",
           "createdBy": "agent",
-          "reason": "Agent step",
+          "reason": "Deleted range V1 · 0s–3s",
           "operations": [
             {
               "type": "delete_range",
@@ -719,7 +721,7 @@
             "[video_1] ~ clip clip_a (0–6s → 3–6s)"
           ]
         },
-        "text": "Agent step"
+        "text": "Deleted range V1 · 0s–3s"
       },
       "scope": "turn",
       "turnIndex": 2,
@@ -737,7 +739,7 @@
         {
           "kind": "track",
           "id": "video_1",
-          "label": "Video 1"
+          "label": "V1"
         }
       ]
     },
@@ -896,7 +898,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13005,
+      "usedTokens": 13394,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -908,7 +910,7 @@
             "id": "s1",
             "type": "system",
             "label": "system contract",
-            "tokenEstimate": 150,
+            "tokenEstimate": 193,
             "included": true
           },
           {
@@ -950,7 +952,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1993,
+            "tokenEstimate": 1883,
             "included": true
           },
           {
@@ -964,28 +966,28 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2166,
+            "tokenEstimate": 2606,
             "included": true
           },
           {
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 431,
+            "tokenEstimate": 469,
             "included": true
           },
           {
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 153,
+            "tokenEstimate": 162,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7943,
+            "tokenEstimate": 7912,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -993,10 +995,10 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13005,
+          "estimatedInputTokensBeforeSend": 13394,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178803,
-          "toolSchemaTokensRebilled": 7943,
+          "estimatedRemainingCapacity": 178414,
+          "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -1015,7 +1017,7 @@
           "remainingObjectives": 1,
           "nextAction": "Continue apply: an edit has landed. Make the next edit the request still needs; if the request is now met, finish — reply with a short summary and no tool call."
         },
-        "reasoningEffort": "low"
+        "reasoningEffort": "medium"
       }
     },
     {
@@ -1177,7 +1179,15 @@
       }
     },
     {
-      "id": "turn_golden:notice:12",
+      "id": "turn_golden:status:12",
+      "conversationId": "conv_golden",
+      "ts": 1000,
+      "turnId": "turn_golden",
+      "type": "status",
+      "status": "verifying"
+    },
+    {
+      "id": "turn_golden:notice:13",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",
@@ -1186,7 +1196,7 @@
       "reason": "self_check"
     },
     {
-      "id": "turn_golden:notice:13",
+      "id": "turn_golden:notice:14",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",
@@ -1314,7 +1324,7 @@
         "verifications": [
           {
             "id": "verify_1",
-            "criterion": "A validated edit landed and the run’s deterministic checks passed",
+            "criterion": "A validated edit landed on the timeline",
             "passed": true,
             "atRevision": 1,
             "detail": "Passed with 1 warning(s)."
@@ -1338,7 +1348,7 @@
       }
     },
     {
-      "id": "turn_golden:usage:14",
+      "id": "turn_golden:usage:15",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",
@@ -1356,10 +1366,10 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "assistant_message",
-      "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.\n\n- Deleted range Video 1 · 0s–3s"
+      "text": "**Applied 1 edit** in 1 step — on your timeline now; each one can be undone.\n\n- Deleted range V1 · 0s–3s"
     },
     {
-      "id": "turn_golden:status:15",
+      "id": "turn_golden:status:16",
       "conversationId": "conv_golden",
       "ts": 1000,
       "turnId": "turn_golden",

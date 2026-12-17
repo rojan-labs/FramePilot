@@ -57,12 +57,30 @@ import { PROJECT_TOOLS } from './domain-tools/project.js';
 import { VERIFICATION_TOOLS } from './domain-tools/verification.js';
 import { TRACKING_MASK_TOOLS } from './domain-tools/tracking-mask.js';
 import { MASKING_TOOLS } from './domain-tools/masking.js';
-import { boolean, filterString, numeric, seconds } from './domain-tools/tool-args.js';
+import {
+  blankToUndefined,
+  boolean,
+  filterString,
+  numeric,
+  seconds,
+} from './domain-tools/tool-args.js';
+import {
+  MODEL_PLAN_MAX_ITEMS,
+  MODEL_PLAN_NOTE_CHARS,
+  MODEL_PLAN_STATUSES,
+  MODEL_PLAN_TASK_CHARS,
+} from './kernel/model-plan.js';
 import { analysisTool, askTool, noArgs, readTool } from './domain-tools/tool-factories.js';
 // `tool-input-contract.ts` only imports the `ToolSpec`/`ToolParameterSchema` *types* from
 // this module (also erased at runtime), so importing its runtime export here is safe.
 import { withToolInputContract } from './tool-input-contract.js';
-import { DOMAIN_INDEX, LOADABLE_DOMAINS, domainMembers, type ToolDomain } from './tool-domains.js';
+import {
+  DOMAIN_INDEX,
+  LOADABLE_DOMAINS,
+  domainMembers,
+  skillsForDomains,
+  type ToolDomain,
+} from './tool-domains.js';
 import { PROFESSIONAL_EDIT_TOOL } from './domain-tools/professional-edit.js';
 import { PROFESSIONAL_MOTION_TOOL } from './domain-tools/professional-motion.js';
 import { PROFESSIONAL_COLOR_TOOL } from './domain-tools/professional-color.js';
@@ -171,6 +189,14 @@ export interface ToolSpec {
    * they are simply not evidence that the model is running away.
    */
   readonly derivedFanOut?: boolean;
+  /**
+   * Operation types this tool attaches ON ITS OWN to each placement it makes — a companion
+   * the model did not compose — so they do not count against the blast-radius bounds the
+   * way {@link derivedFanOut} ops do not. `add_clip`/`add_clips` fill-crop a landscape
+   * source for a portrait frame, which made every clip count twice: a 111-clip rebuild was
+   * refused as 222 operations.
+   */
+  readonly derivedOpTypes?: readonly string[];
   /** Validate untrusted tool arguments. Throws `ZodError` on mismatch. */
   parse(rawArgs: unknown): unknown;
   /**
@@ -208,6 +234,51 @@ const recallEvidenceSchema = z
     // than EVIDENCE_RECALL_CHARS was unreachable by any argument, so a run that needed
     // the end of a catalog or a clip list could only re-read the same head forever.
     offset: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+/** A model-written string with its surrounding whitespace dropped before it is measured. */
+const trimmed = (value: unknown): unknown => (typeof value === 'string' ? value.trim() : value);
+
+/**
+ * One deliverable of the model's plan (`kernel/model-plan.ts`). `blocked` without a note is
+ * refused: an item the run gives up on must say why no tool can do it, or "blocked" is just
+ * a way to end the run early with the work unexplained.
+ */
+const planItemSchema = z
+  .object({
+    task: z.preprocess(trimmed, z.string().min(1).max(MODEL_PLAN_TASK_CHARS)),
+    status: z.enum(MODEL_PLAN_STATUSES),
+    // The limit and the fix in one sentence: "Too big: expected string to have <=240
+    // characters" cost harness runs 8, 10, 13 and 18 a turn each without saying what to cut.
+    note: z.preprocess(
+      blankToUndefined,
+      z
+        .string()
+        .max(
+          MODEL_PLAN_NOTE_CHARS,
+          `A note is at most ${String(MODEL_PLAN_NOTE_CHARS)} characters — shorten it to the ` +
+            'edit that delivered the item, or why no tool can do it.',
+        )
+        .optional(),
+    ),
+  })
+  .strict()
+  .refine((item) => item.status !== 'blocked' || item.note !== undefined, {
+    message: 'A blocked item needs a note saying why no available tool can do it.',
+    path: ['note'],
+  })
+  // Harness run 7 marked "Sound: … SFX layer" done with no effect ever searched for or
+  // placed. A done item names the edit that delivered it; with nothing delivered there is
+  // nothing honest to write, which is the point.
+  .refine((item) => item.status !== 'done' || item.note !== undefined, {
+    message: 'A done item needs a note naming the edit that delivered it (e.g. "add_music ×3").',
+    path: ['note'],
+  });
+
+const updatePlanSchema = z
+  .object({
+    items: z.array(planItemSchema).min(1).max(MODEL_PLAN_MAX_ITEMS),
   })
   .strict();
 
@@ -293,12 +364,11 @@ const readTools: ToolSpec[] = [
     {
       name: 'get_project_state',
       description:
-        'Return the current editable project state — settings, timeline, markers, ' +
-        'memory — without editor-only undo history. This is the live state for ' +
-        'the active session: read it here, not from project.fp.json on disk. The media ' +
-        'bin and the transcript come back as TALLIES, not listings; call list_assets ' +
-        'for the asset ids, and get_mapped_transcript for the words as they play after ' +
-        'your edits.',
+        'The live project: settings, timeline, markers and memory. Read it here, ' +
+        'not from the project file on disk. The media bin and the transcript come ' +
+        'back as counts only — list_assets has the asset ids, get_mapped_transcript ' +
+        'the words as they play after your edits. On a long project prefer ' +
+        'get_timeline_summary or get_clips.',
     },
     noArgs,
     // The bin is summarised rather than listed, and the reason is measured. `list_assets`
@@ -322,13 +392,12 @@ const readTools: ToolSpec[] = [
     {
       name: 'recall_evidence',
       description:
-        'Re-open something you already read. Every read you make this run is filed under ' +
-        'a short handle like [ev_3] shown next to it in your action log; pass that handle ' +
-        'to get the full result back, optionally narrowed by a word or phrase. Use this ' +
-        'instead of re-running the read — it is free, it cannot change under you, and it ' +
-        'returns more of the payload than the log preview shows. A query matches on any ' +
-        'of its words, so several keywords are fine. When a result says it was truncated ' +
-        'at N characters, call again with offset N to read on from there.',
+        'Re-open something you already read this run. Every read is filed under a ' +
+        'handle like [ev_3], shown beside it in your action log; pass the handle to ' +
+        'get the full result back — more than the log preview shows, at no cost, ' +
+        'and unchanged since you read it. query narrows it to the parts matching ' +
+        'any of its words. When a result says it was truncated at N characters, ' +
+        'call again with offset N to read on.',
     },
     recallEvidenceSchema,
     // The store lives on the run's HostCallContext, not the ToolContext, so the agent
@@ -355,10 +424,9 @@ const readTools: ToolSpec[] = [
     {
       name: 'load_skill',
       description:
-        'Load the full instructions of a skill from the skills manifest in your ' +
-        'context. Call it BEFORE starting work the skill covers, then follow the ' +
-        'returned playbook. Returns { name, description, tools, body } or the list ' +
-        'of valid names when the skill is unknown.',
+        'Load a skill named in the skills manifest: an experienced editor\'s notes ' +
+        'on a kind of work. Load it before that work. Returns { name, description, ' +
+        'tools, body }, or the valid names when the name is unknown.',
       capabilities: ['skills'],
       // E1: pins into the run's ordered, bounded skill ledger — see ToolSpec.serialOnly.
       serialOnly: true,
@@ -376,19 +444,17 @@ const readTools: ToolSpec[] = [
   readTool(
     {
       name: 'load_tools',
+      // The cap is stated because the model cannot see the schema's bound and a call that
+      // breaches it fails whole. Run `e8cb2636` opened by asking for more domains than
+      // that, was refused "Too big: expected array to have <=4 items", and recovered with
+      // two calls covering seven — so the cap restrained nothing and cost a call on the
+      // very first turn, learning a number this sentence could have told it.
       description:
-        'Load the tools for a kind of work. Only the tools every edit needs are advertised ' +
-        'up front; the specialised ones arrive when you ask for them, and stay for the rest ' +
-        'of the run. Call this BEFORE the work, in the same turn as the reads that set it ' +
-        // The cap is stated because the model cannot see the schema's bound and a call that
-        // breaches it fails whole. Run `e8cb2636` opened by asking for more domains than
-        // that, was refused "Too big: expected array to have <=4 items", and recovered with
-        // two calls covering seven — so the cap restrained nothing and cost a call on the
-        // very first turn, learning a number this sentence could have told it.
-        'up — one call can load up to FOUR domains; make a second call for the rest. ' +
-        'Domains — ' +
+        'Load the specialised tools for a kind of work; they stay for the rest of the run. ' +
+        'Call it before that work, in the same step as the reads that set it up. Up to 4 ' +
+        'domains per call; make a second call for more. Domains — ' +
         DOMAIN_INDEX +
-        '. Returns the tool names now available to you.',
+        '. Returns the tool names now loaded.',
       capabilities: ['skills'],
       // Pins into the run's tool ledger, so ordering is stateful — see load_skill above
       // and `ToolSpec.serialOnly`.
@@ -413,12 +479,42 @@ const readTools: ToolSpec[] = [
       .strict(),
     // The pin itself happens in the orchestrator (it owns the run-scoped ledger, exactly
     // as it does for `load_skill`); this returns what the pin will make reachable.
-    (a) => ({
+    (a, ctx) => ({
       loaded: a.domains,
       tools: a.domains.flatMap((domain) => [
         ...domainMembers(domain as Exclude<ToolDomain, 'core'>),
       ]),
+      skills: skillsForDomains(a.domains, ctx.skills?.values() ?? []),
     }),
+  ),
+  readTool(
+    {
+      name: 'update_plan',
+      description:
+        'Write your plan for this request and keep it current. Send the full list ' +
+        'every call (an earlier item you leave out is kept as it was — an item ' +
+        'leaves the plan only as done or blocked): one item per deliverable the ' +
+        'request asks for, in the request\'s own terms and order. A section that ' +
+        'names several treatments is one item per treatment, so blocking one never ' +
+        'hides the rest. Status is pending, in_progress, done or blocked. done ' +
+        'needs a note naming the edit that delivered it (a part you skipped is not ' +
+        'done); blocked needs a note saying why no tool can do it. Returns the ' +
+        'counts and the next open item. Does not edit the timeline.',
+      capabilities: ['planning'],
+      // The plan is run-scoped state whose order matters (the last list wins), so two
+      // calls in one turn must land in the order the model wrote them.
+      serialOnly: true,
+      // Same reason as `load_tools`: the plan lives in a TS orchestrator RUN — the
+      // conductor holds it and decides from it whether a reply ends the run. The Python
+      // sidecar runs no loop and an external MCP client brings its own agent, so for both
+      // this call would record a plan nothing honours. Deliberately NOT in
+      // `UI_INDEPENDENT_HOST_TOOLS` either.
+      hostUiOnly: true,
+    },
+    updatePlanSchema,
+    // Recording the plan happens in the orchestrator (it owns the run, as it does for
+    // `load_tools`); this returns the validated list it records.
+    (a) => ({ items: a.items }),
   ),
 ];
 
@@ -437,11 +533,50 @@ const readTools: ToolSpec[] = [
 // engine/python/.../ai_tools/registry.py (AnalyzeSilenceArgs / DetectScenesArgs)
 // — same field names, all optional, so the schema-parity guard stays green.
 
+/** Most sources one `get_frame { sources }` sheet shows (engine `MAX_SHEET_SOURCES`). */
+export const GET_FRAME_MAX_SOURCES = 12;
+
 const getFrameSchema = z
   .object({
     // Timeline time, not source time: the model reasons about the edit, and every other
     // timing tool in this registry is timeline-relative too.
-    timeSeconds: seconds,
+    timeSeconds: seconds
+      .optional()
+      .describe('A moment of the EDIT, in timeline seconds. Omit when you pass assetId.'),
+    // A source file as shot — the whole uncropped frame, before it is placed or cropped.
+    // Run `6cb12e30` could only see clips through the timeline (after placing them, through
+    // their crop), put 26 of them on a blind centre crop, and re-cropped the passenger shot
+    // the wrong way because the passenger sat in the part of the 16:9 frame it never saw.
+    assetId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Look at this media file as shot instead of the edit. Omit timeSeconds.'),
+    sourceSeconds: seconds
+      .optional()
+      .describe('With assetId: the moment in the SOURCE file (default its start).'),
+    // Many sources as shot on ONE labelled sheet. Run `d8d2e445` was told to look at every
+    // clip before cutting, had 20 sources, looked at 3 (one picture per call) and put 29
+    // clips on blind centre crops. The engine tiles each source view into one grid
+    // (`render/source_sheet.py`), numbered in this order.
+    sources: z
+      .array(
+        z
+          .object({
+            assetId: z.string().min(1),
+            sourceSeconds: seconds
+              .optional()
+              .describe('The moment in this source (default: its middle).'),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(GET_FRAME_MAX_SOURCES)
+      .optional()
+      .describe(
+        `Up to ${String(GET_FRAME_MAX_SOURCES)} media files as shot, tiled into ONE ` +
+          'labelled image (tile 1 = the first entry). Omit timeSeconds and assetId.',
+      ),
     // Small default (see the engine's DEFAULT_MAX_DIMENSION): an image costs input
     // tokens in proportion to its pixels, and most framing/legibility questions are
     // answered at 512px. Raised only when the question is genuinely about fine detail.
@@ -450,21 +585,39 @@ const getFrameSchema = z
     // "do the captions look right?" is the most common reason to look at one.
     burnCaptions: boolean().optional(),
   })
-  .strict();
+  .strict()
+  // Top-level exclusivity is enforced here rather than as a schema `oneOf`, which the
+  // Anthropic API refuses under `input_schema` (see `tool-input-contract.ts#mapTimeParameters`);
+  // the field descriptions carry the rule to the model.
+  .refine(
+    (a) =>
+      [a.timeSeconds, a.assetId, a.sources].filter((value) => value !== undefined).length === 1,
+    {
+      message:
+        'get_frame takes timeSeconds (a moment of the edit), assetId (a source file as shot) ' +
+        'or sources (several source files on one sheet), exactly one of them.',
+    },
+  )
+  .refine((a) => a.sourceSeconds === undefined || a.assetId !== undefined, {
+    message: 'sourceSeconds is a time in a source file, so it needs assetId.',
+  });
 const sessionContextSchema = z.object({}).strict();
 const analysisTools: ToolSpec[] = [
   analysisTool(
     {
       name: 'get_frame',
       description:
-        'LOOK at the edit: render one frame of the timeline at a given time and see it as ' +
-        'an image. Use it to CHECK your own work visually — caption placement and ' +
-        'legibility, framing after a punch-in or reframe, whether a text overlay collides with ' +
-        'the footage, whether a grade reads as intended. Prefer it over guessing from ' +
-        'numbers whenever the question is about how something LOOKS. It renders through ' +
-        'the same engine as the final export, so what you see is what will be delivered. ' +
-        'One frame per call, and each costs real context — grab the few moments that ' +
-        'actually settle the question, not a sweep of the timeline.',
+        'Look at the picture. With timeSeconds: one frame of the timeline, rendered ' +
+        'by the export engine, so what you see is what will be delivered — use it ' +
+        'to check anything about how the edit looks: caption placement and ' +
+        'legibility, framing after a punch-in or reframe, a text overlay against ' +
+        'the footage, a grade. With assetId (and sourceSeconds): a media file as ' +
+        'shot, whole and uncropped — look before you choose a shot or set a crop. ' +
+        'With sources: [{ assetId, sourceSeconds? }] (up to 12): one numbered ' +
+        'contact sheet of sources as shot, for surveying footage or choosing ' +
+        'between takes; follow with a single look at the one that matters. Every ' +
+        'look costs context: take the few frames that settle the question, not a ' +
+        'sweep of the timeline.',
       capabilities: ['vision'],
     },
     getFrameSchema,
@@ -473,11 +626,12 @@ const analysisTools: ToolSpec[] = [
     {
       name: 'session_context',
       description:
-        "Read what's already known about this project before doing anything else: the " +
-        'media bin digest, what happened in the last session, the edits this user ' +
-        'rejected (do not repeat them) and accepted, plus their cross-project working ' +
-        'style. Use at the start of a session, or when you need to know what the user ' +
-        'has already told us. Does not edit the timeline.',
+        'What is already known about this project and editor: the media bin digest, ' +
+        'what happened last session, the edits they accepted and the ones they ' +
+        'rejected (do not repeat those), and their working style across projects. ' +
+        'Read it at the start of a session. A remembered decision answers only the ' +
+        'question asked then, with the tools of that day; the current request ' +
+        'outranks it.',
     },
     sessionContextSchema,
   ),
@@ -515,16 +669,15 @@ const askTools: ToolSpec[] = [
     {
       name: 'ask_user',
       description:
-        'Ask the editor a question and wait for their answer. Use it when only they can ' +
-        'settle something: the request is ambiguous, a capability you need does not exist ' +
-        'so you must offer alternatives, or the answer depends on taste or on what they ' +
-        'know about the footage. Write your own question and, when it is a choice, 2-5 ' +
-        'concrete options (a short label each, plus a description when the consequence is ' +
-        'not obvious); omit options to invite a free-text answer. Their answer comes back ' +
-        'as the result and you continue from it. This tool is the ONLY way to ask: a ' +
-        'question written into your reply text cannot be clicked or answered — this call ' +
-        'renders your options as selectable choices and pauses until the editor picks. ' +
-        'Does not edit the timeline.',
+        'Ask the editor a question and wait for the answer, when only they can ' +
+        'settle it: the request is ambiguous, what they want cannot be done and you ' +
+        'are offering alternatives, or it turns on taste or on what they know about ' +
+        'the footage. Write the question and, when it is a choice, 2–5 concrete ' +
+        'options (a short label each, plus a description when the consequence is ' +
+        'not obvious); leave options out to invite a typed answer. The run pauses, ' +
+        'the options are shown as choices, and their answer comes back as the ' +
+        'result. This is the only way to ask: a question written in your reply ' +
+        'cannot be answered. Does not edit the timeline.',
     },
     askUserSchema,
   ),

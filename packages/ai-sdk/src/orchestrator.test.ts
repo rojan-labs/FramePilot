@@ -35,8 +35,6 @@ import type { AiCompletionRequest, AiProvider, AiResponse, ToolCall } from './pr
 import { type ContextInput, estimateTokens } from './context-builder.js';
 import { TOOL_REGISTRY, getTool } from './tool-registry.js';
 import { classifyTool } from './tool-classification.js';
-import { toolContract } from './tool-contract.js';
-import { EDIT_LOOK_TOOL_NAMES, toolRole } from './kernel/stage-policy.js';
 import { distil } from './kernel/briefing.js';
 import { makeProject } from './__fixtures__/project.js';
 import { describeTransportFailure } from './sidecar-executor.js';
@@ -247,9 +245,11 @@ describe('agent mode', () => {
       run.steps.some((s) => /already in place|already done, and doing it again/.test(s.note)),
     ).toBe(true);
     expect(run.log.length).toBeGreaterThan(0);
-    // 32 since the five element checks joined the battery. `critic.test.ts` is what pins the
-    // set itself, by id and in order; this line only asserts the run carries a full report.
-    expect(run.critique.checks.length).toBe(32);
+    // 29: the five element checks joined the battery (32), issue #136 retired the four
+    // checks only request-word readers could trigger (shot_count, treatment_coverage,
+    // cutaway_count, elements_placed), and AL41 added text_collision. `critic.test.ts` is what pins the set itself, by id
+    // and in order; this line only asserts the run carries a full report.
+    expect(run.critique.checks.length).toBe(29);
   });
 
   it('interleaves asset management and timeline editing in one project-scoped run', async () => {
@@ -600,7 +600,11 @@ describe('agent mode', () => {
     const run = await new Orchestrator(provider).agent({ project: makeProject(), userPrompt: '' });
     expect(run.steps.filter((s) => s.applied)).toHaveLength(1);
     expect(run.result.patch.reason).toBe('Agent edit'); // empty goal → fallback
-    expect(run.steps.find((s) => s.applied)?.patch?.reason).toBe('Agent step'); // empty rationale → fallback
+    // A silent turn's patch says what it did, never the placeholder "Agent step" (run
+    // 6cb12e30 stored that in the project's memory of accepted edits four times).
+    const reason = run.steps.find((s) => s.applied)?.patch?.reason ?? '';
+    expect(reason).not.toBe('Agent step');
+    expect(reason).toMatch(/audio/i);
   });
 
   it('recovers from an invalid-args tool call (operationsFor throws)', async () => {
@@ -992,7 +996,7 @@ describe('agent auto-repair (C3) and plan ledger (C4)', () => {
       const line = arrangementLine(stacked(5));
       expect(line).toContain(
         'b_roll [video] empty — hidden behind picture 0–10s ' +
-          '(a full-frame clip added here lands on a new front layer)',
+          '(a clip added here lands on a new front layer)',
       );
       // The track doing the covering is in FRONT of it, so it says nothing extra.
       expect(line).toContain('v_main [video] 2 clips 0–10s;');
@@ -2020,7 +2024,38 @@ describe('summarizeReadResult carries a verification report the run can act on',
       ],
     });
     expect(note.split('\n')[0]).toBe('2 of 78 matching effects');
-    expect(note).toContain('stylize: vhs-tape, film-grain');
+    expect(note).toContain('stylize:\n- vhs-tape\n- film-grain');
+  });
+
+  it('says what each effect looks like and how long it runs by default', () => {
+    // Run d8d2e445 called `recall_evidence` on BOTH of its discover results only to read
+    // the descriptions and default lengths this digest dropped. Choosing between a grain
+    // and a leak needs the look and the length; the params can wait for the chosen one.
+    const long =
+      'A very long description that keeps going well past what one digest line should ever carry for a single catalogue entry.';
+    const note = summarizeReadResult('discover_effects', {
+      matched: 2,
+      returned: 2,
+      effects: [
+        {
+          effectId: 'golden-leak',
+          category: 'light',
+          description: 'Warm light spilling in from the frame edge.',
+          defaultDuration: 2,
+          params: [{ name: 'strength', min: 0, max: 1, default: 0.6 }],
+        },
+        { effectId: 'wordy', category: 'light', description: long, defaultDuration: 1.25 },
+      ],
+    });
+    expect(note).toContain(
+      'light:\n- golden-leak (default 2s) — Warm light spilling in from the frame edge.',
+    );
+    const wordy = note.split('\n').find((line) => line.startsWith('- wordy'))!;
+    expect(wordy.startsWith('- wordy (default 1.25s) — A very long description')).toBe(true);
+    expect(wordy.endsWith('…')).toBe(true);
+    expect(wordy.length).toBeLessThan(long.length);
+    // Params are not repeated in the digest; the payload keeps them for a recall.
+    expect(note).not.toContain('strength');
   });
 
   it('falls back to the JSON preview when a payload is not the shape it expects', () => {
@@ -2129,7 +2164,7 @@ describe('summarizeReadResult carries a verification report the run can act on',
       'no effects match (0 in catalog)',
     );
     expect(summarizeReadResult('discover_effects', { effects: [{ effectId: 'vhs' }] })).toBe(
-      '1 of 1 matching effects\nother: vhs',
+      '1 of 1 matching effects\nother:\n- vhs',
     );
     expect(
       summarizeReadResult('list_edit_boundaries', [
@@ -2259,7 +2294,7 @@ describe('summarizeReadResult (agent must never invent ids)', () => {
     });
     for (const t of templates) expect(note).toContain(t.templateId);
     expect(note).toContain('51 of 51 matching templates, 1 bundled fonts');
-    expect(note).toContain('fonts: Inter');
+    expect(note).toContain('fonts (Latin unless marked): Inter');
   });
 
   it('discover_caption_styles: reports an empty match instead of an empty list', () => {
@@ -2409,6 +2444,31 @@ describe('summarizeReadResult (agent must never invent ids)', () => {
       },
     });
     expect(note).toContain('cue (0 words, from revision ?): hello');
+  });
+
+  it("get_clip: shows a title's words and style, which are what a title is read for", () => {
+    // Run 6cb12e30 read eleven titles and then recalled every one, because the digest
+    // said only "effects: text".
+    const note = summarizeReadResult('get_clip', {
+      trackId: 'titles',
+      clip: {
+        id: 'text__titles_6133',
+        assetId: '__text__',
+        trackId: 'titles',
+        start: 6.133,
+        end: 7.533,
+        effects: [
+          {
+            id: 'text__titles_6133__text',
+            type: 'text',
+            params: { text: 'Alarm at 5. No regrets.', fontSizePercent: 2.8, color: '#F5EFE6' },
+          },
+        ],
+      },
+    });
+    expect(note).toContain(
+      'text overlay "Alarm at 5. No regrets." (fontSizePercent 2.8, color #F5EFE6) [effect text__titles_6133__text]',
+    );
   });
 
   it('get_mapped_transcript: treats a payload with no word list as no speech', () => {
@@ -2956,7 +3016,8 @@ describe('summarizeReadResult (agent must never invent ids)', () => {
 describe('review mode', () => {
   it('returns a deterministic critic report + readable text', async () => {
     const review = await new Orchestrator(new MockProvider()).review(input);
-    expect(review.report.checks.length).toBe(32);
+    // The full battery; see the agent-mode count above for why it is 28.
+    expect(review.report.checks.length).toBe(29);
     expect(review.text).toContain(review.report.summary);
     expect(review.text).toMatch(/\[(PASS|WARN|FAIL|SKIPPED)\]/);
   });
@@ -3089,59 +3150,20 @@ describe('route-scoped tool surface (E5)', () => {
     expect(names).toContain('get_timeline');
   });
 
-  it('action recovery advertises mutation, ask, and recall — never a fresh read', () => {
-    const names = orchestrator.agentTools('action-recovery').map((tool) => tool.name);
-    expect(names).toContain('add_clip');
-    expect(names).toContain('ask_user');
-    // The turn asserts the run already has its evidence; that is only true if it can
-    // reach it. A real montage run was told to recall rather than re-read, found no
-    // recall tool, and placed forty-six clips on asset durations it had inferred from
-    // clip-id suffixes because the media bin it had read twice was unreachable.
-    expect(names).toContain('recall_evidence');
-    // A download IS the action this turn demands. These two read as analysis by registry
-    // kind and were filtered out on that basis, so a run that had already found its
-    // footage was refused the only call that could fetch it — and told the call was
-    // redundant. This assertion is why the filter reads `effectClass` now.
-    expect(names).toContain('add_stock');
-    expect(names).toContain('add_music');
-    // …and the search that mints the `remoteId` those two require comes with them. The
-    // previous rule let `add_stock` through while withholding `search_stock`, which is a
-    // complete surface only for a run that had already searched. A run on an EMPTY
-    // project had no legal move at all: it could reach `recall_evidence` (a memo hit,
-    // scored as no progress) and nothing else, so the recovery turn ended the run it was
-    // meant to rescue.
-    expect(names).toContain('search_stock');
-    expect(names).toContain('search_music');
-    // A look at the run's OWN edit is not reconnaissance: the preview the editor asked
-    // for, the transition check, the word-boundary read a Critic remedy names. Run
-    // `cc907070` called render_preview once, on a recovery turn, and was refused.
-    expect(names).toContain('render_preview');
-    expect(names).toContain('verify_transitions');
-    expect(names).toContain('get_mapped_transcript');
-    expect(names).toContain('get_frame');
-    // Reconnaissance over the project the run already has stays out — that is what the
-    // turn exists to stop.
-    expect(names).not.toContain('get_timeline');
-    expect(names).not.toContain('list_assets');
-    expect(names).not.toContain('detect_beats');
-    expect(names).not.toContain('get_transcript');
-    expect(names).not.toContain('map_footage');
-    // `load_tools` rides along: the recovery turn keeps progressive disclosure (a domain
-    // the run never loaded is as absent here as anywhere), so the one way to reach a
-    // withheld mutation has to stay open. It gathers nothing about the footage.
-    expect(names).toContain('load_tools');
-    for (const name of names) {
-      if (name === 'recall_evidence' || name === 'load_tools' || EDIT_LOOK_TOOL_NAMES.has(name))
-        continue;
-      const tool = getTool(name)!;
-      // The contract and the sourcing role, not the registry kind — that is the whole
-      // correction, in its two halves (ADR 0143, then ADR 0147).
-      expect(
-        toolContract(tool).effectClass === 'mutation' ||
-          tool.kind === 'ask' ||
-          toolRole(tool.name, tool.mutates) === 'sourcing',
-        `${name} is neither a mutation, an ask, nor sourcing`,
-      ).toBe(true);
+  it('an agent turn advertises its reads alongside its edits — no recovery surface (ADR 0199)', () => {
+    // The one-turn "action recovery" surface withheld every read once the harness decided a
+    // run had looked enough, and grew exemptions each time that stranded a run (recall,
+    // add_stock, search_stock, render_preview, get_mapped_transcript…). It is gone: the
+    // agent surface is the same on every turn.
+    const names = orchestrator.agentTools('agent').map((tool) => tool.name);
+    for (const name of ['add_clip', 'ask_user', 'recall_evidence', 'get_timeline']) {
+      expect(names).toContain(name);
+    }
+    for (const name of ['list_assets', 'get_transcript', 'get_mapped_transcript', 'get_frame']) {
+      expect(names).toContain(name);
+    }
+    for (const name of ['detect_beats', 'map_footage', 'search_stock', 'add_stock']) {
+      expect(names).toContain(name);
     }
   });
 

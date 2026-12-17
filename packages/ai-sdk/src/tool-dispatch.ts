@@ -39,6 +39,12 @@ interface ArgIssue {
    * arguments instead of off the issue.
    */
   readonly values?: readonly unknown[];
+  /**
+   * For Zod 4's `invalid_union`: each branch's own issues, paths relative to the union's
+   * value. The union's message alone is `Invalid input` for every wrong shape; these are
+   * what {@link unionHint} reads to say which one arrived.
+   */
+  readonly errors?: readonly (readonly ArgIssue[])[];
 }
 
 /**
@@ -210,7 +216,9 @@ function receivedValueHint(issue: ArgIssue, args: unknown): string {
   const received = valueAtPath(args, issue.path);
   if (received === undefined || typeof received === 'object') return '';
   const shown = typeof received === 'string' ? `"${received}"` : String(received);
-  const options = (issue.values ?? []).filter((value): value is string => typeof value === 'string');
+  const options = (issue.values ?? []).filter(
+    (value): value is string => typeof value === 'string',
+  );
   if (typeof received === 'string') {
     const target = normalizedOption(received);
     const near = options.find((option) => normalizedOption(option) === target);
@@ -219,6 +227,67 @@ function receivedValueHint(issue: ArgIssue, args: unknown): string {
     }
   }
   return ` — received ${shown}.`;
+}
+
+/** The longest received string a union refusal quotes back; past it, the start and an ellipsis. */
+const UNION_QUOTE_MAX_CHARS = 40;
+
+/** Whether `text` is a JSON object or array — an argument sent as a string of its own JSON. */
+function isJsonStructure(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return false;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return parsed !== null && typeof parsed === 'object';
+  } catch {
+    return false;
+  }
+}
+
+/** A branch rejected the value's KIND (wrong type or literal), not what was inside it. */
+function rejectedTheKind(branch: readonly ArgIssue[]): boolean {
+  return branch.some(
+    (inner) =>
+      inner.path.length === 0 && (inner.code === 'invalid_type' || inner.code === 'invalid_value'),
+  );
+}
+
+/**
+ * ` — received …` for a union that took none of its branches.
+ *
+ * WHY: Zod 4 reports a union miss as `Invalid input` whatever arrived, so an extra key, a
+ * missing key, an out-of-range number, `null`, `"soft"` and an object sent as a string of its
+ * own JSON all read the same. Run `v2-run-15` was refused `set_text_style` sixteen times on
+ * `shadow: Invalid input` and could not tell which. This says which: the value when it is a
+ * scalar, "a string holding JSON" when an object was stringified, and — when an object
+ * reached the object branch — that branch's own issues, so the field and its bound are named.
+ *
+ * Deterministic in the arguments: the same wrong value yields the same clause, so the
+ * repeated-failure guard keys on it as before.
+ */
+function unionHint(issue: ArgIssue, args: unknown): string {
+  if (issue.code !== 'invalid_union' || args === undefined) return '';
+  const received = valueAtPath(args, issue.path);
+  if (received === undefined) return '';
+  if (received === null) return ' — received null.';
+  if (typeof received === 'string') {
+    if (isJsonStructure(received)) {
+      return ' — received a string holding JSON; send the object itself, not a string.';
+    }
+    const quoted =
+      received.length > UNION_QUOTE_MAX_CHARS
+        ? `${received.slice(0, UNION_QUOTE_MAX_CHARS)}…`
+        : received;
+    return ` — received "${quoted}".`;
+  }
+  if (typeof received !== 'object') return ` — received ${String(received)}.`;
+  const reached = (issue.errors ?? []).find((branch) => !rejectedTheKind(branch));
+  if (!reached || reached.length === 0) return '';
+  const inner = reached.map((each) => {
+    const where = each.path.join('.');
+    return where ? `${where}: ${each.message}` : each.message;
+  });
+  return ` — in what was sent, ${inner.join('; ')}.`;
 }
 
 /** The "…which belong to X" clause for an unrecognized-keys issue, or ''. */
@@ -251,7 +320,8 @@ export function describeArgValidationError(
   return (cause as { issues: ArgIssue[] }).issues
     .map((issue) => {
       const path = issue.path.join('.');
-      const hint = ownerHint(issue, calledTool) || receivedValueHint(issue, args);
+      const hint =
+        ownerHint(issue, calledTool) || receivedValueHint(issue, args) || unionHint(issue, args);
       return path ? `${path}: ${issue.message}${hint}` : `${issue.message}${hint}`;
     })
     .join('; ');
@@ -369,9 +439,10 @@ export function operationsForCall(call: ToolCall, ctx: ToolContext): AnyOperatio
       log.warn('operationsForCall → refused', { tool: call.name, reason: cause.message });
       throw new ToolInvocationError('refusal', call.name, cause.message, {
         cause,
-        // Refusals are written in plain language for the model, which is the same
-        // language the editor needs. No second string.
-        editorSummary: cause.message,
+        // The editor's reason when the tool gave one; else the sentence, which the
+        // orchestrator reduces to its first statement before showing it
+        // (`editor-reason.ts#whyNotApplied`).
+        editorSummary: cause.editorReason ?? cause.message,
         // …and the rule's own name alongside it, because the sentence is too specific to
         // be an identity: run `369e8c82` was refused the same picture-over-picture rule
         // four times and banked four different keys off four different sentences.

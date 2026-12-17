@@ -196,3 +196,33 @@ export async function importAssetViaSidecar(
     media,
   };
 }
+
+/**
+ * A media file's duration through the sidecar's `/inspect-media` probe (ffprobe), or `null`
+ * when the engine cannot read it. The relink uses it to prove a chosen file is the clip it
+ * replaces before anything is repointed (ADR 0201).
+ *
+ * @param baseUrl - Sidecar base URL.
+ * @param inputPath - Absolute path inside the projects root (a link there is fine).
+ * @param fetchFn - Injectable `fetch` for tests.
+ */
+export async function inspectMediaDurationViaSidecar(
+  baseUrl: string,
+  inputPath: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<number | null> {
+  try {
+    const response = await fetchFn(`${baseUrl}/inspect-media`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input_path: inputPath }),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { duration_seconds?: unknown };
+    return typeof body.duration_seconds === 'number' && Number.isFinite(body.duration_seconds)
+      ? body.duration_seconds
+      : null;
+  } catch {
+    return null;
+  }
+}

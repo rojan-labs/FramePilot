@@ -114,12 +114,13 @@ describe('panel', () => {
     ).toBe(true);
   });
 
-  it('offers no background removal on a still or a title: it is measured on video (EL2b)', () => {
+  it('offers background removal on footage and a photo, and none on a title', () => {
     const { unmount } = render(<Host initial={timeline([], 'a1')} />);
     expect(screen.queryByLabelText('Background removal')).not.toBeNull();
     unmount();
+    // A photo's removal is its one frame, held for the whole clip.
     const still = render(<Host initial={timeline([], 'photo')} />);
-    expect(screen.queryByLabelText('Background removal')).toBeNull();
+    expect(screen.queryByLabelText('Background removal')).not.toBeNull();
     still.unmount();
     render(<Host initial={timeline([], '__text__')} />);
     expect(screen.queryByLabelText('Background removal')).toBeNull();
