@@ -462,14 +462,14 @@ jobs:
           pnpm --filter '@framepilot/capability-packs...' run build
       - name: Download the darwin-arm64 platform record (required)
         id: download-darwin
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: capability-pack-platform-${{ matrix.pack }}-darwin-arm64
           path: platforms/darwin-arm64
       - name: Download the win32-x64 platform record (present only when that job built one)
         id: download-windows
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: capability-pack-platform-${{ matrix.pack }}-win32-x64
@@ -548,7 +548,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter '@framepilot/capability-packs...' run build
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: capability-pack-record-*
           path: records
@@ -676,17 +676,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: capability-pack-catalog-merged
           path: catalog
       - name: Download every darwin-arm64 archive
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: capability-pack-*-darwin-arm64
           path: built
       - name: Download every win32-x64 archive
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         continue-on-error: true # absent whenever build-windows-x64 produced none
         with:
           pattern: capability-pack-*-win32-x64
