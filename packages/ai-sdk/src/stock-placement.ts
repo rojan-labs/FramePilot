@@ -15,7 +15,7 @@
  *
  * The mirror of `music-placement.ts`, for picture.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import type { Asset, Project } from '@framepilot/timeline-schema';
 import {
   type AnyOperation,

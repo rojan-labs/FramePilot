@@ -17,7 +17,7 @@
  * host never mutates a timeline (AGENTS.md invariant 5). This module is the
  * boundary where a side effect becomes an edit.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 // Re-exported so existing importers (the orchestrator, the desktop main process)
 // reach the shared builder through this module's stable surface.

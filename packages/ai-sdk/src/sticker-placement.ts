@@ -5,7 +5,7 @@
  * the agent placed and one placed by hand are the same data. It never takes the stock cutaway
  * path, which would cover-crop a sticker to the full frame.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import {
   applyProjectPatch,
   buildAddStickerOps,

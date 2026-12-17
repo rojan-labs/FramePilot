@@ -41,9 +41,31 @@ export const jsonSchema = (schema: z.ZodType): ToolParameterSchema => {
   // directly, never this JSON. Since these descriptors are re-sent on EVERY agent turn,
   // that URI is pure per-turn token waste (~14 tok × 26 tools ≈ 360 tok/turn) with no
   // effect on behaviour — strip it.
-  const { $schema: _dialect, ...rest } = z.toJSONSchema(schema) as ToolParameterSchema;
+  const { $schema: _dialect, ...rest } = z.toJSONSchema(schema, {
+    override: advertiseExclusiveUnionAsAnyOf,
+  }) as ToolParameterSchema;
   return withoutSafeIntegerBounds(rest) as ToolParameterSchema;
 };
+
+/**
+ * Advertise a `z.xor` as `anyOf`, the way a `z.union` has always been advertised.
+ *
+ * Tool args use `z.xor` only over disjoint shapes, for its refusal text (see the text tools'
+ * `shadow`), so "exactly one" and "at least one" admit the same values. `oneOf` would change
+ * what every provider reads for no gain, and Gemini's function-declaration schema has no
+ * `oneOf`. Validation is untouched: it runs off the Zod schema, which stays exclusive.
+ */
+function advertiseExclusiveUnionAsAnyOf(context: {
+  readonly zodSchema: z.core.$ZodTypes;
+  readonly jsonSchema: z.core.JSONSchema.BaseSchema;
+}): void {
+  const def = context.zodSchema._zod.def;
+  if (def.type !== 'union' || def.inclusive !== false) return;
+  const { oneOf } = context.jsonSchema;
+  if (oneOf === undefined) return;
+  delete context.jsonSchema.oneOf;
+  context.jsonSchema.anyOf = oneOf;
+}
 
 /**
  * Drop the bounds Zod stamps on every integer: `"maximum": 9007199254740991`.

@@ -29,7 +29,7 @@
  * note in `plan/3rd-party-sourcing/PHASE-2-search-and-audition.md`. The in-main
  * search cache is what keeps a typing user inside the anonymous budget.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import { createLogger } from '@framepilot/shared-types';
 import {
   MUSIC_SEARCH_MAX_LIMIT,

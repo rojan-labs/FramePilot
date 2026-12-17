@@ -323,6 +323,11 @@ const MAX_TEXT_OUTLINE_WIDTH = 8;
  * by Zod as a bare `Invalid input` whatever the shape was (run `v2-run-15`: sixteen refusals,
  * none saying what to send), so the union carries its contract as its message. Fixed bounds
  * only — the text is a repeated-failure guard key.
+ *
+ * The union is a `z.xor` (the two shapes are disjoint, so "exactly one" is the same set as
+ * "at least one"): since zod 4.6 a plain `z.union` reports a near miss — an object shadow
+ * with one bad field — as that field's issue alone, dropping this contract. `z.xor` still
+ * reports every miss as the union's, with the contract and each branch's reason.
  */
 const SHADOW_ARG_CONTRACT =
   `expected {color, blur, offsetX, offsetY} — color as #rrggbb or #rrggbbaa, blur ` +
@@ -350,7 +355,7 @@ const TYPOGRAPHY_ARGS = {
   outlineColor: z.string().min(1).optional(),
   outlineWidth: numeric(z.number().min(0).max(MAX_TEXT_OUTLINE_WIDTH)).optional(),
   shadow: z
-    .union(
+    .xor(
       [
         z
           .object({
