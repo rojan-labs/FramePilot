@@ -6,6 +6,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-17
+
+First public release. Unsigned installers for macOS (arm64, x64), Windows x64 and Linux x64
+(AppImage, deb) on this repository's GitHub Releases.
+
 ### Added
 
 - **Add-ons you can install from Settings.** Settings → Storage now lists the add-ons (Capability
