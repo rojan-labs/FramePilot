@@ -130,13 +130,9 @@
                     ]
                   },
                   "proxyPath": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "peaks": {
@@ -205,56 +201,36 @@
                     "minLength": 1
                   },
                   "licenseUrl": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "attributionRequired": {
                     "type": "boolean"
                   },
                   "attribution": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "creator": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "creatorUrl": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "sourceUrl": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "fetchedAt": {
@@ -298,13 +274,9 @@
           },
           "parentId": {
             "default": null,
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
@@ -434,7 +406,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     },
                                     "in": {
                                       "type": "array",
@@ -447,7 +422,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "required": [
@@ -522,7 +500,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               },
                               "in": {
                                 "type": "array",
@@ -535,7 +516,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "required": [
@@ -904,13 +888,9 @@
                                 "minimum": 0
                               },
                               "assetId": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                                "type": [
+                                  "string",
+                                  "null"
                                 ]
                               },
                               "confidence": {
@@ -926,13 +906,9 @@
                                 ]
                               },
                               "speaker": {
-                                "anyOf": [
-                                  {
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
+                                "type": [
+                                  "string",
+                                  "null"
                                 ]
                               }
                             },
@@ -1071,7 +1047,7 @@
                     "masks": {
                       "type": "array",
                       "items": {
-                        "anyOf": [
+                        "oneOf": [
                           {
                             "type": "object",
                             "properties": {
@@ -1100,7 +1076,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -1269,7 +1245,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -1282,7 +1261,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -1463,7 +1445,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -1593,7 +1578,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -1762,7 +1747,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -1775,7 +1763,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -1956,7 +1947,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -2079,7 +2073,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -2248,7 +2242,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -2261,7 +2258,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -2442,7 +2442,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -2537,7 +2540,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -2550,7 +2556,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -2643,7 +2652,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -2812,7 +2821,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -2825,7 +2837,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -3006,7 +3021,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -3151,7 +3169,7 @@
                                 "default": [],
                                 "type": "array",
                                 "items": {
-                                  "anyOf": [
+                                  "oneOf": [
                                     {
                                       "type": "object",
                                       "properties": {
@@ -3530,7 +3548,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -3699,7 +3717,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -3712,7 +3733,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -3893,7 +3917,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -4016,7 +4043,10 @@
                                       "minimum": 0,
                                       "maximum": 1
                                     }
-                                  ]
+                                  ],
+                                  "items": false,
+                                  "minItems": 3,
+                                  "maxItems": 3
                                 }
                               },
                               "softness": {
@@ -4166,7 +4196,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -4335,7 +4365,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -4348,7 +4381,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -4529,7 +4565,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -4648,7 +4687,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -4817,7 +4856,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -4830,7 +4872,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -5011,7 +5056,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -5135,7 +5183,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -5304,7 +5352,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -5317,7 +5368,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -5498,7 +5552,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -5632,7 +5689,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -5801,7 +5858,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -5814,7 +5874,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -5995,7 +6058,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -6046,7 +6112,7 @@
                                 "const": "layer"
                               },
                               "source": {
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -6677,7 +6743,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               },
                               "in": {
                                 "type": "array",
@@ -6690,7 +6759,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "required": [
@@ -6713,7 +6785,7 @@
                     "masks": {
                       "type": "array",
                       "items": {
-                        "anyOf": [
+                        "oneOf": [
                           {
                             "type": "object",
                             "properties": {
@@ -6742,7 +6814,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -6911,7 +6983,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -6924,7 +6999,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -7105,7 +7183,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -7235,7 +7316,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -7404,7 +7485,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -7417,7 +7501,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -7598,7 +7685,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -7721,7 +7811,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -7890,7 +7980,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -7903,7 +7996,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -8084,7 +8180,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -8179,7 +8278,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -8192,7 +8294,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -8285,7 +8390,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -8454,7 +8559,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -8467,7 +8575,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -8648,7 +8759,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -8793,7 +8907,7 @@
                                 "default": [],
                                 "type": "array",
                                 "items": {
-                                  "anyOf": [
+                                  "oneOf": [
                                     {
                                       "type": "object",
                                       "properties": {
@@ -9172,7 +9286,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -9341,7 +9455,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -9354,7 +9471,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -9535,7 +9655,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -9658,7 +9781,10 @@
                                       "minimum": 0,
                                       "maximum": 1
                                     }
-                                  ]
+                                  ],
+                                  "items": false,
+                                  "minItems": 3,
+                                  "maxItems": 3
                                 }
                               },
                               "softness": {
@@ -9808,7 +9934,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -9977,7 +10103,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -9990,7 +10119,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -10171,7 +10303,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -10290,7 +10425,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -10459,7 +10594,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -10472,7 +10610,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -10653,7 +10794,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -10777,7 +10921,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -10946,7 +11090,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -10959,7 +11106,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -11140,7 +11290,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -11274,7 +11427,7 @@
                                 "default": {
                                   "kind": "alpha"
                                 },
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -11443,7 +11596,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         },
                                         "in": {
                                           "type": "array",
@@ -11456,7 +11612,10 @@
                                             {
                                               "type": "number"
                                             }
-                                          ]
+                                          ],
+                                          "items": false,
+                                          "minItems": 2,
+                                          "maxItems": 2
                                         }
                                       },
                                       "required": [
@@ -11637,7 +11796,10 @@
                                         {
                                           "type": "number"
                                         }
-                                      ]
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2
                                     }
                                   },
                                   "keyframes": {
@@ -11688,7 +11850,7 @@
                                 "const": "layer"
                               },
                               "source": {
-                                "anyOf": [
+                                "oneOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -11891,7 +12053,7 @@
                 "minItems": 1,
                 "type": "array",
                 "items": {
-                  "anyOf": [
+                  "oneOf": [
                     {
                       "type": "object",
                       "properties": {
@@ -11920,7 +12082,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -12089,7 +12251,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -12102,7 +12267,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -12283,7 +12451,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -12413,7 +12584,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -12582,7 +12753,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -12595,7 +12769,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -12776,7 +12953,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -12899,7 +13079,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -13068,7 +13248,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -13081,7 +13264,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -13262,7 +13448,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -13357,7 +13546,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -13370,7 +13562,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -13463,7 +13658,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -13632,7 +13827,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -13645,7 +13843,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -13826,7 +14027,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -13971,7 +14175,7 @@
                           "default": [],
                           "type": "array",
                           "items": {
-                            "anyOf": [
+                            "oneOf": [
                               {
                                 "type": "object",
                                 "properties": {
@@ -14350,7 +14554,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -14519,7 +14723,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -14532,7 +14739,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -14713,7 +14923,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -14836,7 +15049,10 @@
                                 "minimum": 0,
                                 "maximum": 1
                               }
-                            ]
+                            ],
+                            "items": false,
+                            "minItems": 3,
+                            "maxItems": 3
                           }
                         },
                         "softness": {
@@ -14986,7 +15202,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -15155,7 +15371,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -15168,7 +15387,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -15349,7 +15571,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -15468,7 +15693,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -15637,7 +15862,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -15650,7 +15878,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -15831,7 +16062,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -15955,7 +16189,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -16124,7 +16358,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -16137,7 +16374,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -16318,7 +16558,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -16452,7 +16695,7 @@
                           "default": {
                             "kind": "alpha"
                           },
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -16621,7 +16864,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   },
                                   "in": {
                                     "type": "array",
@@ -16634,7 +16880,10 @@
                                       {
                                         "type": "number"
                                       }
-                                    ]
+                                    ],
+                                    "items": false,
+                                    "minItems": 2,
+                                    "maxItems": 2
                                   }
                                 },
                                 "required": [
@@ -16815,7 +17064,10 @@
                                   {
                                     "type": "number"
                                   }
-                                ]
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
                               }
                             },
                             "keyframes": {
@@ -16866,7 +17118,7 @@
                           "const": "layer"
                         },
                         "source": {
-                          "anyOf": [
+                          "oneOf": [
                             {
                               "type": "object",
                               "properties": {
@@ -17048,13 +17300,9 @@
             "minimum": 0
           },
           "assetId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
             ]
           },
           "confidence": {
@@ -17070,13 +17318,9 @@
             ]
           },
           "speaker": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
@@ -17418,13 +17662,9 @@
           ]
         },
         "label": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+          "type": [
+            "string",
+            "null"
           ]
         },
         "labelColor": {
