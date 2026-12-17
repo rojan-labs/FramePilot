@@ -23,7 +23,7 @@
  * markup; every URL is scheme-checked before the main process fetches it; every
  * dimension and duration is range-checked before it can reach the timeline.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 // One scheme check for both provider families. `music-types` owns it because it
 // shipped first; duplicating it would give the two adapters two ideas of what a
 // safe URL is, which is exactly one idea too many.

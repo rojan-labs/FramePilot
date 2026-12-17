@@ -39,7 +39,7 @@
  * a 429 is surfaced as its own error rather than reconciled against a
  * healthy-looking remaining count.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import { createLogger } from '@framepilot/shared-types';
 import {
   STOCK_SEARCH_MAX_LIMIT,

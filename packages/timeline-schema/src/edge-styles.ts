@@ -28,7 +28,7 @@
  * Lengths are display-corrected SOURCE pixels, like a mask's, scaled onto the raster by the
  * mask's own distance scale, so an outline keeps its look at any decode size.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 import type { EffectParamDescriptor } from './effect-params.js';
 
 /** The `Effect.type` an edge style is stored under on a clip. */

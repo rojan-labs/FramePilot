@@ -41,9 +41,68 @@ export const jsonSchema = (schema: z.ZodType): ToolParameterSchema => {
   // directly, never this JSON. Since these descriptors are re-sent on EVERY agent turn,
   // that URI is pure per-turn token waste (~14 tok × 26 tools ≈ 360 tok/turn) with no
   // effect on behaviour — strip it.
-  const { $schema: _dialect, ...rest } = z.toJSONSchema(schema) as ToolParameterSchema;
-  return withoutSafeIntegerBounds(rest) as ToolParameterSchema;
+  const { $schema: _dialect, ...rest } = z.toJSONSchema(schema, {
+    override: advertiseExclusiveUnionAsAnyOf,
+  }) as ToolParameterSchema;
+  return withZod325Shapes(withoutSafeIntegerBounds(rest)) as ToolParameterSchema;
 };
+
+/**
+ * Write the two shapes zod 4.6 changed back the way zod 3.25 wrote them, so the schemas the
+ * model reads did not move with the upgrade (PR #224):
+ *
+ * - a nullable scalar, `type: ["string", "null"]`, as `anyOf: [{type: "string"}, {type: "null"}]`;
+ * - a tuple's `items: false` plus `minItems`/`maxItems` equal to its `prefixItems` length,
+ *   which 3.25 left out (`prefixItems` alone).
+ *
+ * Both are the same constraint in either spelling, but every provider re-reads these on every
+ * turn, and Gemini's function-declaration schema takes a single `type` and no boolean `items`.
+ * Validation is untouched: it runs off the Zod schema, where the tuple length still applies.
+ * Key order is left as 4.6 writes it: it carries no meaning and costs no tokens.
+ */
+function withZod325Shapes(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withZod325Shapes);
+  if (node === null || typeof node !== 'object') return node;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'type' && Array.isArray(value)) {
+      out.anyOf = value.map((member: unknown) => ({ type: member }));
+    } else {
+      out[key] = withZod325Shapes(value);
+    }
+  }
+  return Array.isArray(out.prefixItems) ? withoutTupleLength(out, out.prefixItems.length) : out;
+}
+
+/** Drop the closed-tuple keys zod 4.6 adds when they only restate the `prefixItems` length. */
+function withoutTupleLength(
+  node: Record<string, unknown>,
+  length: number,
+): Record<string, unknown> {
+  const { items, minItems, maxItems, ...rest } = node;
+  if (items !== false || minItems !== length || maxItems !== length) return node;
+  return rest;
+}
+
+/**
+ * Advertise a `z.xor` as `anyOf`, the way a `z.union` has always been advertised.
+ *
+ * Tool args use `z.xor` only over disjoint shapes, for its refusal text (see the text tools'
+ * `shadow`), so "exactly one" and "at least one" admit the same values. `oneOf` would change
+ * what every provider reads for no gain, and Gemini's function-declaration schema has no
+ * `oneOf`. Validation is untouched: it runs off the Zod schema, which stays exclusive.
+ */
+function advertiseExclusiveUnionAsAnyOf(context: {
+  readonly zodSchema: z.core.$ZodTypes;
+  readonly jsonSchema: z.core.JSONSchema.BaseSchema;
+}): void {
+  const def = context.zodSchema._zod.def;
+  if (def.type !== 'union' || def.inclusive !== false) return;
+  const { oneOf } = context.jsonSchema;
+  if (oneOf === undefined) return;
+  delete context.jsonSchema.oneOf;
+  context.jsonSchema.anyOf = oneOf;
+}
 
 /**
  * Drop the bounds Zod stamps on every integer: `"maximum": 9007199254740991`.

@@ -27,16 +27,15 @@ export const coerceNumericString = (value: unknown): unknown =>
     : value;
 
 /** Wrap a numeric schema so a string-encoded number is accepted (see above). */
-export const numeric = <S extends z.ZodType>(
-  schema: S,
-): z.ZodPipe<z.ZodTransform<unknown, unknown>, S> => z.preprocess(coerceNumericString, schema);
+export const numeric = <S extends z.ZodType>(schema: S): z.ZodPreprocess<S> =>
+  z.preprocess(coerceNumericString, schema);
 
 /** Coerce the common `"true"`/`"false"` string booleans some models emit. */
 export const coerceBooleanString = (value: unknown): unknown =>
   value === 'true' ? true : value === 'false' ? false : value;
 
 /** A boolean that also accepts the string forms `"true"`/`"false"`. */
-export const boolean = (): z.ZodPipe<z.ZodTransform<unknown, unknown>, z.ZodBoolean> =>
+export const boolean = (): z.ZodPreprocess<z.ZodBoolean> =>
   z.preprocess(coerceBooleanString, z.boolean());
 
 /**
@@ -61,10 +60,8 @@ export const blankToUndefined = (value: unknown): unknown => {
 };
 
 /** An optional string selector where a blank value means "not provided" (see above). */
-export const filterString = (): z.ZodPipe<
-  z.ZodTransform<unknown, unknown>,
-  z.ZodOptional<z.ZodString>
-> => z.preprocess(blankToUndefined, z.string().optional());
+export const filterString = (): z.ZodPreprocess<z.ZodOptional<z.ZodString>> =>
+  z.preprocess(blankToUndefined, z.string().optional());
 
 /**
  * Drop blank entries from a model-supplied string list, and read a list left empty by
@@ -83,7 +80,7 @@ export const blankEntriesToUndefined = (value: unknown): unknown => {
 /** An optional list of string selectors, at most `max` entries (see above). */
 export const filterStringList = (
   max: number,
-): z.ZodPipe<z.ZodTransform<unknown, unknown>, z.ZodOptional<z.ZodArray<z.ZodString>>> =>
+): z.ZodPreprocess<z.ZodOptional<z.ZodArray<z.ZodString>>> =>
   z.preprocess(blankEntriesToUndefined, z.array(z.string()).max(max).optional());
 
 export const seconds = numeric(z.number().nonnegative());

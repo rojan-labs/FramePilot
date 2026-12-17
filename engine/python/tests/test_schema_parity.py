@@ -406,7 +406,11 @@ def _accepts_null(node: dict[str, Any]) -> bool:
     ``{"type": "null"}`` branch. A ``.optional()`` field exports without one: it
     accepts the key being ABSENT and rejects the key being present-and-null.
     """
-    if node.get("type") == "null":
+    node_type = node.get("type")
+    if node_type == "null":
+        return True
+    # zod >= 4.6 collapses a nullable scalar into a type list (``["string", "null"]``).
+    if isinstance(node_type, list) and "null" in node_type:
         return True
     return any(variant.get("type") == "null" for variant in node.get("anyOf", []))
 
@@ -419,7 +423,7 @@ def _assert_nulls_are_entitled(document: Any, node: dict[str, Any], path: str) -
             node = next(
                 (
                     variant
-                    for variant in cast(list[dict[str, Any]], node.get("anyOf", []))
+                    for variant in _union_variants(node)
                     if variant.get("properties", {}).get("kind", {}).get("const")
                     == document["kind"]
                 ),
@@ -441,8 +445,10 @@ def _assert_nulls_are_entitled(document: Any, node: dict[str, Any], path: str) -
                 continue
             _assert_nulls_are_entitled(value, _unwrap_nullable(prop), where)
     elif isinstance(document, list):
-        items = cast(dict[str, Any] | None, node.get("items"))
-        if items is None:
+        items = node.get("items")
+        # A tuple carries ``prefixItems`` plus ``items: false`` (zod >= 4.6) or no ``items``;
+        # either way there is no single item schema to walk, as before.
+        if not isinstance(items, dict):
             return
         item_node = _unwrap_nullable(items)
         for index, value in enumerate(document):
@@ -575,17 +581,21 @@ def test_the_written_project_round_trips_back_through_the_engine(tmp_path: Path)
 
 # --- Mask stack (schema v22, ADR 0178) ------------------------------------------------
 #
-# The mask stack is a discriminated union, which the JSON Schema exports as an ``anyOf`` of
-# object variants keyed by a ``const`` ``kind``. The helpers below pick a variant by that
-# constant so every kind — and every nested shape a kind carries — is compared field by
-# field. A dropped field here is not a crash; it is a mask that renders differently in the
-# export than it does in the editor.
+# The mask stack is a discriminated union, which the JSON Schema exports as a ``oneOf`` (zod
+# >= 4.6; ``anyOf`` before) of object variants keyed by a ``const`` ``kind``. The helpers
+# below pick a variant by that constant so every kind — and every nested shape a kind
+# carries — is compared field by field. A dropped field here is not a crash; it is a mask
+# that renders differently in the export than it does in the editor.
+
+
+def _union_variants(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """The object variants of a discriminated union (``oneOf`` since zod 4.6, else ``anyOf``)."""
+    return cast(list[dict[str, Any]], node.get("oneOf") or node.get("anyOf") or [])
 
 
 def _union_variant(node: dict[str, Any], kind: str) -> dict[str, Any]:
-    """The ``anyOf`` object variant whose ``kind`` property is the constant ``kind``."""
-    variants = cast(list[dict[str, Any]], node.get("anyOf", []))
-    for variant in variants:
+    """The union variant whose ``kind`` property is the constant ``kind``."""
+    for variant in _union_variants(node):
         if variant.get("properties", {}).get("kind", {}).get("const") == kind:
             return variant
     raise AssertionError(f"no union variant with kind={kind!r}")
@@ -607,7 +617,7 @@ def test_mask_stack_is_declared_on_clips_and_effect_layers(project_schema: dict[
     assert "masks" in _schema_property_names(effect_layer)
     kinds = {
         variant["properties"]["kind"]["const"]
-        for variant in _clip_masks_node(project_schema)["anyOf"]
+        for variant in _union_variants(_clip_masks_node(project_schema))
     }
     assert kinds == {model.model_fields["kind"].default for model in MASK_LAYER_MODELS}
 

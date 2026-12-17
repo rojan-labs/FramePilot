@@ -19,7 +19,7 @@
  * main process fetches it; a duration is range-checked before it can reach the
  * timeline.
  */
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 /** User-facing provider roster. Settings and new requests derive from this tuple. */
 export const MUSIC_PROVIDER_NAMES = ['openverse'] as const;

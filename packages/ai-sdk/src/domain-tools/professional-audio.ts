@@ -10,7 +10,7 @@ import type { ToolSpec } from '../tool-registry.js';
 import { validateProfessionalOperationBatch } from './professional-batch.js';
 import { AUDIO_SPECIALIST, runSpecialist, sliceOf } from '../specialists/index.js';
 
-/** One variant's JSON Schema, as `z.toJSONSchema` emits it inside `anyOf`. */
+/** One variant's JSON Schema, as `z.toJSONSchema` emits it inside `oneOf` (`anyOf` before zod 4.6). */
 interface ObjectiveVariantSchema {
   readonly properties?: Record<string, { readonly const?: string }>;
 }
@@ -61,8 +61,12 @@ function intentEnum(variants: readonly ObjectiveVariantSchema[]): string[] {
  * shape got less strict, never the actual validation.
  */
 function jsonSchema(schema: z.ZodDiscriminatedUnion): Record<string, unknown> {
-  const generated = z.toJSONSchema(schema) as { anyOf?: ObjectiveVariantSchema[] };
-  const variants = generated.anyOf ?? [];
+  // zod >= 4.6 exports a discriminated union as `oneOf`; earlier versions used `anyOf`.
+  const generated = z.toJSONSchema(schema) as {
+    oneOf?: ObjectiveVariantSchema[];
+    anyOf?: ObjectiveVariantSchema[];
+  };
+  const variants = generated.oneOf ?? generated.anyOf ?? [];
   return {
     type: 'object',
     properties: {

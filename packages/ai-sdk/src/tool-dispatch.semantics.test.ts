@@ -274,8 +274,10 @@ describe('a rejected value is quoted back', () => {
 
   it('says which wrong shape a union refused, even without a message of its own', () => {
     // Zod 4 says `Invalid input` for every union miss; the clause after it is the difference.
+    // A `z.xor`, as the tool args use: since zod 4.6 a plain `z.union` reports the near miss
+    // `{ width: 2 }` as `edge.width`'s own issue, never as a union miss.
     const unionSchema = z.object({
-      edge: z.union([z.object({ width: z.number().max(1) }).strict(), z.literal('none')]),
+      edge: z.xor([z.object({ width: z.number().max(1) }).strict(), z.literal('none')]),
     });
     expect(reasonFor(unionSchema, { edge: { width: 2 } })).toBe(
       'edge: Invalid input — in what was sent, width: Too big: expected number to be <=1.',
