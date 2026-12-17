@@ -139,7 +139,7 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
       `check:elements`) → electron-builder; ADR 0062/0063/0191) and stages them
       on a **draft GitHub Release**.
 - [ ] **Installer within budget**: `pnpm release:check-installer --dir
-    apps/desktop/release` passes on each platform (400 MiB; no Capability
+    apps/desktop/release` passes on each platform (450 MiB; no Capability
       Pack payload). The packaged stickers are 32 MiB of it: a local unsigned
       macOS arm64 DMG measured 374.0 MiB on 2026-09-26.
 - [ ] **Every sticker placeable in the installer**: in the installed app,

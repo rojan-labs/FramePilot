@@ -18,6 +18,9 @@ A security and maintenance release. No editing behaviour changes.
   GitHub Actions), and pnpm overrides pin patched versions of vulnerable transitive packages.
   zod moves to 4.6 (tool schemas sent to the model keep their 3.25 shape), vitest to 4.1, and
   the export engine and smart-mask worker to Pillow 13.
+- **Installer size budget 400 → 450 MiB.** The Intel macOS installer is 433 MiB, up from 375 MiB:
+  the Claude Agent SDK's bundled CLI grew by 69 MB (0.3.280 → 0.3.346) and Electron 42 adds the
+  rest. The check that refuses Capability Pack payload in the base installer is unchanged.
 
 ### Fixed
 
