@@ -52,7 +52,8 @@ export interface CheckoutOptions {
  * env (not `window.location`) so the URL is identical during static export and
  * after hydration — a differing href would be a hydration mismatch.
  */
-const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://framepilot.app';
+// Empty, not just unset, falls back too — see the note on SITE_URL in `site.ts`.
+const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.app';
 
 /**
  * Build the Dodo hosted-checkout URL for a subscription product.

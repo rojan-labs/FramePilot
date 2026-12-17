@@ -7,7 +7,7 @@
 ## Context
 
 ADR 0028 retuned the design tokens and did a deliberately conservative restyle.
-The product owner's definitive spec (`ui_revamp/framepilot-revamp-master-prompt.md`)
+The product owner's definitive spec (`docs/prompts/ui-revamp/framepilot-revamp-master-prompt.md`)
 asks for **panel-by-panel rebuilds** (not a recolor) plus a set of explicitly
 owner-requested interaction changes that the 0028 pass had deferred (folder
 creation flow, CapCut-style effects browser, Cursor-style AI composer, overlay/

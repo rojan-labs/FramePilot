@@ -23,7 +23,7 @@ toolbar's copy was in fact already dead (`Editor.tsx` never wired its
 
 **Brand identity.** The product had a real logo asset for the first time (an
 orange/white filmstrip "F" mark, supplied as
-`ui_revamp/logo/framepilot logo-clean.png`), replacing the placeholder violet→
+`docs/prompts/ui-revamp/logo/framepilot logo-clean.png`), replacing the placeholder violet→
 blue mark the indigo accent above was matched to.
 
 ## Decision 1 — group toolbar controls by scope, lift shared state to `Editor.tsx`

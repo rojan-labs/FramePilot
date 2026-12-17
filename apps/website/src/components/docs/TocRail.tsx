@@ -5,8 +5,7 @@ import type { TocEntry } from '@/lib/markdown';
 
 /**
  * On-page table of contents with scroll-spy. A single IntersectionObserver tracks
- * every heading and highlights the one currently in view — the small touch that
- * makes docs feel considered rather than generated.
+ * every heading and highlights the one currently in view.
  */
 export function TocRail({ items }: { items: TocEntry[] }) {
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
@@ -35,7 +34,7 @@ export function TocRail({ items }: { items: TocEntry[] }) {
 
   return (
     <nav aria-label="On this page" className="text-[12.5px]">
-      <p className="tc mb-3 text-fg-muted">On this page</p>
+      <p className="label mb-3">On this page</p>
       <ul className="space-y-1.5 border-l border-line">
         {items.map((item) => (
           <li key={item.id} style={{ paddingLeft: item.depth === 3 ? 20 : 12 }}>

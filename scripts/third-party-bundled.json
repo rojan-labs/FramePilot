@@ -1,0 +1,35 @@
+{
+  "$comment": "Software a FramePilot installer carries that is NOT an npm production dependency, so scripts/generate-third-party-notices.mjs cannot derive it from any manifest. Hand-maintained: add an entry whenever the packaging step starts shipping another component (apps/desktop/electron-builder.yml, apps/desktop/scripts/package-engine.mjs, engine/python/framepilot-engine.spec).",
+  "components": [
+    {
+      "name": "Electron",
+      "license": "MIT (Electron itself); the bundled Chromium and Node.js carry their own licenses",
+      "homepage": "https://github.com/electron/electron",
+      "notice": "The runtime's full license set is in the installed application's LICENSES.chromium.html and LICENSE files, which electron-builder ships beside the executable."
+    },
+    {
+      "name": "CPython",
+      "license": "PSF-2.0",
+      "homepage": "https://docs.python.org/3/license.html",
+      "notice": "Frozen into the engine bundle by PyInstaller (engine/python/framepilot-engine.spec). PyInstaller itself is a build-time tool under GPL-2.0 WITH the bootloader exception, which places no license requirement on the bundle it produces."
+    },
+    {
+      "name": "FFmpeg (ffmpeg)",
+      "license": "LGPL-2.1-or-later or GPL-2.0-or-later, depending on the build's configuration",
+      "homepage": "https://ffmpeg.org/legal.html",
+      "notice": "Shipped inside the engine bundle by imageio-ffmpeg, which vendors a prebuilt binary. The exact configuration and therefore the exact license of that binary is the one imageio-ffmpeg publishes for the pinned version; run `ffmpeg -L` on the installed copy to print it."
+    },
+    {
+      "name": "FFprobe (ffprobe)",
+      "license": "LGPL-2.1-or-later or GPL-2.0-or-later, depending on the build's configuration",
+      "homepage": "https://ffmpeg.org/legal.html",
+      "notice": "Staged next to the engine binary from @ffprobe-installer/ffprobe (apps/desktop/scripts/package-engine.mjs). Run `ffprobe -L` on the installed copy to print the build's own notice."
+    },
+    {
+      "name": "Fluent Emoji",
+      "license": "MIT",
+      "homepage": "https://github.com/microsoft/fluentui-emoji",
+      "notice": "The packaged sticker set is encoded from a pinned Fluent Emoji commit by apps/desktop/scripts (build:elements); its license file is shipped alongside the stickers and checked by check:elements."
+    }
+  ]
+}

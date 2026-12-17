@@ -13,7 +13,7 @@ Read these first:
 - `AGENTS.md`
 - `.agents/rules/product-discipline.mdc`
 - `plan/PLAN.md`
-- the relevant section of `PRD.md`
+- the relevant section of `docs/PRD.md`
 - the files/plan/ADR that define the proposed work
 
 Use the first niche as the default lens: SaaS demos, screen recordings, product videos,

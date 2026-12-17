@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Project } from '@framepilot/timeline-schema';
 import type {
@@ -28,9 +28,13 @@ import {
   stockAssetId,
   stockErrorText,
   tileVariant,
+  type PexelsBrowserProps,
 } from './PexelsBrowser.js';
 import { ELEMENT_DND_TYPE, decodeElementDrag } from './element-dnd.js';
 import { resetDownloadRegistriesForTests, stockDownloads } from '../../editor/download-registry.js';
+
+/** The two placement callbacks share one signature; typing the mock keeps `toHaveBeenCalledWith` checked. */
+type AddStockMock = Mock<PexelsBrowserProps['onAddStock']>;
 
 const bridge = vi.hoisted(() => ({
   search: vi.fn(),
@@ -130,8 +134,8 @@ interface RenderOptions {
 
 function panel(
   options: RenderOptions,
-  onAddStock: ReturnType<typeof vi.fn>,
-  onAddStockOverlay: ReturnType<typeof vi.fn>,
+  onAddStock: AddStockMock,
+  onAddStockOverlay: AddStockMock,
 ): JSX.Element {
   return (
     <PexelsBrowser
@@ -147,13 +151,13 @@ function panel(
 }
 
 function renderPanel(options: RenderOptions = {}): {
-  onAddStock: ReturnType<typeof vi.fn>;
-  onAddStockOverlay: ReturnType<typeof vi.fn>;
+  onAddStock: AddStockMock;
+  onAddStockOverlay: AddStockMock;
   unmount: () => void;
   rerender: (next: RenderOptions) => void;
 } {
-  const onAddStock = vi.fn().mockReturnValue(null);
-  const onAddStockOverlay = vi.fn().mockReturnValue(null);
+  const onAddStock = vi.fn<PexelsBrowserProps['onAddStock']>().mockReturnValue(null);
+  const onAddStockOverlay = vi.fn<PexelsBrowserProps['onAddStock']>().mockReturnValue(null);
   const { unmount, rerender } = render(panel(options, onAddStock, onAddStockOverlay));
   return {
     onAddStock,

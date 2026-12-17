@@ -16,9 +16,10 @@ name: Preview performance — full export row (PX5.11)
 # The `pull_request` trigger exists only so GitHub registers this file while it lives on a
 # branch (a workflow_dispatch workflow is not dispatchable until GitHub has seen it); the job's
 # `if:` skips every pull_request run, so a PR push never starts the two-hour export.
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/preview-perf-full.yml'
   workflow_dispatch:
     inputs:
       window_seconds:
@@ -64,7 +65,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install ffmpeg

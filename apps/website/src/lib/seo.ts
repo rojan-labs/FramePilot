@@ -26,12 +26,12 @@ export function pageMetadata({
 }: PageSeo): Metadata {
   const url = `${SITE_URL}${path === '/' ? '' : path}`;
   const ogImage = image ? (image.startsWith('http') ? image : `${SITE_URL}${image}`) : site.ogImage;
-  const fullTitle = path === '/' ? `${site.name} — ${site.tagline}` : `${title} · ${site.name}`;
+  const fullTitle = path === '/' ? `${site.name} · ${site.tagline}` : `${title} · ${site.name}`;
 
   return {
     /*
      * Absolute, so the root layout's `%s · FramePilot` template does not apply
-     * on top of a title that already ends in the brand name — which is how
+     * on top of a title that already ends in the brand name, which is how
      * every route came to be served as "Pricing · FramePilot · FramePilot".
      */
     title: { absolute: fullTitle },

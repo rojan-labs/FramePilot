@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AiConfigStore } from './ai-config.js';
+import type { SecretCrypto } from '../secret-crypto.js';
 
 describe('AiConfigStore', () => {
   let dir: string;
@@ -32,6 +33,57 @@ describe('AiConfigStore', () => {
     // The mock is a test/dev-only backend — never surfaced in the picker.
     expect(config.providers.find((p) => p.name === 'mock')).toBeUndefined();
     expect(config.providers.find((p) => p.name === 'nvidia')?.ready).toBe(false);
+  });
+
+  it('keeps Codex login readiness and token access separate from plaintext API-key config', async () => {
+    writeFileSync(
+      file,
+      JSON.stringify({ activeProvider: 'openai-codex', 'openai-codex': { apiKey: 'legacy-secret' } }),
+      'utf8',
+    );
+    const auth = {
+      hasCredentials: () => true,
+      accessToken: async () => 'access-token',
+    };
+    const store = new AiConfigStore(file, auth);
+
+    expect(store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex')).toMatchObject({
+      label: 'Codex (your ChatGPT login)',
+      model: 'gpt-6-luna',
+      ready: true,
+    });
+    const resolved = store.resolveConfig('openai-codex');
+    expect(resolved.apiKey).toBeUndefined();
+    expect(resolved.getAccessToken).toBeDefined();
+    await expect(resolved.getAccessToken?.()).resolves.toBe('access-token');
+
+    store.applyUpdate({
+      models: { 'openai-codex': 'gpt-5.2-codex' },
+      reasoningEfforts: { 'openai-codex': 'high', 'claude-agent-sdk': 'low' },
+    });
+    store.flush();
+    expect(
+      store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex'),
+    ).toMatchObject({ model: 'gpt-5.2-codex', reasoningEffort: 'high' });
+    expect(
+      store.toAiConfig().providers.find((provider) => provider.name === 'claude-agent-sdk'),
+    ).toMatchObject({ reasoningEffort: 'low' });
+    expect(store.resolveConfig('openai-codex').reasoningEffort).toBe('high');
+    expect(store.resolveConfig('claude-agent-sdk').reasoningEffort).toBe('low');
+    expect(readFileSync(file, 'utf8')).not.toContain('legacy-secret');
+    expect(JSON.stringify(store.toAiConfig())).not.toContain('access-token');
+
+    const restored = new AiConfigStore(file, auth);
+    expect(restored.resolveConfig('openai-codex').reasoningEffort).toBe('high');
+    expect(restored.resolveConfig('claude-agent-sdk').reasoningEffort).toBe('low');
+  });
+
+  it('does not report Codex ready before ChatGPT credentials exist', () => {
+    const store = new AiConfigStore(file, {
+      hasCredentials: () => false,
+      accessToken: async () => 'unused',
+    });
+    expect(store.toAiConfig().providers.find((provider) => provider.name === 'openai-codex')?.ready).toBe(false);
   });
 
   it('saves a key + model and reports the provider ready without leaking the key', () => {
@@ -420,5 +472,101 @@ describe('AiConfigStore', () => {
       expect(store.applyUpdate({ pexelsApiKey: null }).pexelsReady).toBe(true);
       expect(store.resolvePexelsApiKey()).toBe('env-pexels-key');
     });
+  });
+});
+
+/**
+ * Encryption at rest for the stored credentials (ADR 0205). A fake adapter stands in for
+ * Electron `safeStorage`: reversible, obviously not real cryptography, and enough to prove the
+ * file never holds a readable key and that the store reads back what it wrote.
+ */
+describe('AiConfigStore credential encryption', () => {
+  let dir: string;
+  let file: string;
+
+  const fakeCrypto: SecretCrypto = {
+    available: () => true,
+    encrypt: (plain) => Buffer.from(plain, 'utf8').toString('base64'),
+    decrypt: (token) => Buffer.from(token, 'base64').toString('utf8'),
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fp-aicfg-enc-'));
+    file = join(dir, 'ai-config.json');
+    delete process.env['ANTHROPIC_API_KEY'];
+    delete process.env['PEXELS_API_KEY'];
+    delete process.env['TWELVELABS_API_KEY'];
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('writes no credential in cleartext and reads every one of them back', () => {
+    const store = new AiConfigStore(file, undefined, fakeCrypto);
+    store.applyUpdate({
+      activeProvider: 'anthropic',
+      keys: { anthropic: 'sk-ant-secret' },
+      twelveLabs: 'tl-secret',
+      asrApiKey: 'asr-secret',
+      pexelsApiKey: 'pexels-secret',
+      models: { anthropic: 'claude-opus-4-8' },
+    });
+
+    const raw = readFileSync(file, 'utf8');
+    for (const secret of ['sk-ant-secret', 'tl-secret', 'asr-secret', 'pexels-secret']) {
+      expect(raw).not.toContain(secret);
+    }
+    // The model is not a credential: it stays readable, so a user can still inspect the file.
+    expect(raw).toContain('claude-opus-4-8');
+
+    const reopened = new AiConfigStore(file, undefined, fakeCrypto);
+    expect(reopened.resolveConfig('anthropic').apiKey).toBe('sk-ant-secret');
+    expect(reopened.resolveTwelveLabsKey()).toBe('tl-secret');
+    expect(reopened.resolveAsrApiKey()).toBe('asr-secret');
+    expect(reopened.resolvePexelsApiKey()).toBe('pexels-secret');
+  });
+
+  it('re-encrypts a pre-encryption plaintext file on first read, keeping the keys', () => {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        activeProvider: 'anthropic',
+        anthropic: { apiKey: 'sk-ant-legacy' },
+        pexelsApiKey: 'pexels-legacy',
+      }),
+      'utf8',
+    );
+
+    const store = new AiConfigStore(file, undefined, fakeCrypto);
+    expect(store.resolveConfig('anthropic').apiKey).toBe('sk-ant-legacy');
+
+    const raw = readFileSync(file, 'utf8');
+    expect(raw).not.toContain('sk-ant-legacy');
+    expect(raw).not.toContain('pexels-legacy');
+    expect(new AiConfigStore(file, undefined, fakeCrypto).resolvePexelsApiKey()).toBe(
+      'pexels-legacy',
+    );
+  });
+
+  it('reports no key, rather than ciphertext, when it cannot decrypt', () => {
+    new AiConfigStore(file, undefined, fakeCrypto).applyUpdate({
+      keys: { anthropic: 'sk-ant-secret' },
+    });
+
+    // No OS-backed decryption: the headless harnesses under `scripts/`, or a keyring-less box.
+    const blind = new AiConfigStore(file);
+    expect(blind.resolveConfig('anthropic').apiKey).toBeUndefined();
+    expect(blind.toAiConfig().providers.find((p) => p.name === 'anthropic')?.ready).toBe(false);
+
+    // A key that cannot be decrypted is not a key that was lost: the file is untouched, so the
+    // desktop app still reads it after the harness has run.
+    expect(new AiConfigStore(file, undefined, fakeCrypto).resolveConfig('anthropic').apiKey).toBe(
+      'sk-ant-secret',
+    );
+  });
+
+  it('leaves the file plaintext where the OS offers no encryption', () => {
+    const store = new AiConfigStore(file);
+    store.applyUpdate({ keys: { anthropic: 'sk-ant-secret' } });
+    expect(readFileSync(file, 'utf8')).toContain('sk-ant-secret');
+    expect(new AiConfigStore(file).resolveConfig('anthropic').apiKey).toBe('sk-ant-secret');
   });
 });

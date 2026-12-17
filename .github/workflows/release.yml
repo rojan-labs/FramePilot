@@ -6,28 +6,49 @@
 # DRAFT GitHub Release for that tag — a human reviews, smoke-tests per the
 # release checklist (docs/guides/release-checklist-v1.md), and publishes.
 #
-# Signing/notarization secrets (all optional — builds are unsigned without them):
+# Unsigned releases (ADR 0204, amended by ADR 0205): every run RESOLVES its signing mode from the
+# credentials that are actually configured on the runner. With them the build is signed (and
+# notarized on macOS); without them — or with `unsigned: true` — it ships unsigned: the macOS app
+# is ad-hoc signed (it must carry a valid signature to launch on Apple Silicon) and not notarized,
+# and the Windows installer is not Authenticode-signed. Users clear Gatekeeper / SmartScreen once;
+# the release notes (.github/release-notes-unsigned.md) say how. A tag push therefore produces a
+# release rather than failing for want of a certificate.
+#
+# Signing/notarization secrets (a run without them is unsigned, never a failure):
 #   macOS:  MAC_CERT_P12 (base64 .p12), MAC_CERT_PASSWORD, CSC_NAME
 #           (identity name; also drives scripts/sign-engine.mjs deep-signing),
 #           APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (notarytool)
 #   Windows: WIN_CSC_LINK (base64 .pfx), WIN_CSC_KEY_PASSWORD
 #
-# Update feed publishing (optional — artifacts still reach the draft release
-# without it). The client reads the `generic` feed URL baked into
-# electron-builder.yml, so the storage backend is decoupled from the client:
-# point the feed hostname at whichever bucket these credentials address.
-#   DIST_BUCKET      target bucket, e.g. framepilot-updates
-#   DIST_ENDPOINT    S3-compatible endpoint (Cloudflare R2, Spaces, Backblaze);
-#                    omit for AWS S3 itself
-#   DIST_PREFIX      key prefix matching the feed URL path, default "desktop"
-#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_DEFAULT_REGION
+# Where releases go (this repository is public, so installed apps read its feed anonymously):
+#   vars.RELEASE_REPO          owner/name the draft release is created in and the app's update
+#                              feed points at; defaults to THIS repository (ADR 0205). Set it only
+#                              to publish a fork's builds somewhere else.
+#   secrets.RELEASE_REPO_TOKEN fine-grained token with Contents: read & write on RELEASE_REPO;
+#                              needed ONLY when RELEASE_REPO is not this repository — publishing
+#                              here uses the workflow's own token.
+#   vars.FRAMEPILOT_DODO_PRODUCT_ID / FRAMEPILOT_DODO_ENVIRONMENT  baked into the app; without
+#                              the id the release runs with no license check.
+#   vars.CAPABILITY_PACK_ROOT_KEYS  the PUBLIC root-key JSON from `framepilot-pack
+#                              generate-root-key`; without it the app installs no packs.
+#   vars.CAPABILITY_PACK_CATALOG_URL  public read URL of the signed pack catalog, baked into the
+#                              build. Optional: unset, it defaults to the catalog that
+#                              capability-pack-release.yml publishes on this repository's
+#                              `capability-packs-catalog` release (ADR 0206).
 name: Release
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
-# For a release, pick the tag under "Use workflow from" so GITHUB_REF is the tag.
+# A pushed v* tag builds a release signed with whatever credentials are configured, and an
+# unsigned one when none are. Dispatch with `unsigned: true` to force an unsigned build even
+# where certificates exist (pick the tag under "Use workflow from").
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      unsigned:
+        description: 'Force an unsigned build even where signing credentials exist (ADR 0204/0205)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write # create the draft release + upload assets
@@ -45,7 +66,7 @@ jobs:
       matrix:
         include:
           - name: macOS arm64
-            os: macos-14
+            os: macos-15
           - name: macOS x64
             # GitHub retired the macos-13 image; a job on it queues forever. macos-15-intel is the
             # Intel image, and the frozen engine is native, so x64 needs an x64 machine.
@@ -61,19 +82,21 @@ jobs:
       # so these must live here, not in the steps that used to declare them.
       # Only whether a certificate is configured, not the certificate: the base64 .p12 goes to the
       # import step alone, so no other step (an install script, a build) can read it.
-      HAS_MAC_CERT: ${{ secrets.MAC_CERT_P12 != '' }}
-      DIST_BUCKET: ${{ secrets.DIST_BUCKET }}
+      HAS_MAC_CERT: ${{ secrets.MAC_CERT_P12 != '' && !inputs.unsigned }}
+      UNSIGNED: ${{ inputs.unsigned }}
+      # This repository by default: it is public, so its own releases page is the feed (ADR 0205).
+      RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -112,6 +135,22 @@ jobs:
         if: runner.os == 'macOS'
         run: echo "PYTHON_PATH=$(which python3)" >> "$GITHUB_ENV"
 
+      # Public keys only (the private root key stays offline), so a repository variable is enough.
+      # electron-builder ships the file when it exists; without it every pack proposal fails closed.
+      - name: Stage Capability Pack root keys
+        shell: bash
+        env:
+          ROOT_KEYS: ${{ vars.CAPABILITY_PACK_ROOT_KEYS }}
+        run: |
+          if [ -z "${ROOT_KEYS:-}" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::warning::CAPABILITY_PACK_ROOT_KEYS is not set: this release can install no Capability Packs."
+            fi
+            exit 0
+          fi
+          printf '%s' "$ROOT_KEYS" > apps/desktop/build/capability-pack-root-keys.json
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' apps/desktop/build/capability-pack-root-keys.json
+
       - name: Build installers
         shell: bash
         # An unset secret still reaches the step as an empty variable, and electron-builder reads
@@ -119,24 +158,66 @@ jobs:
         # file") and failed every unsigned macOS build. Unset the empty ones, so a build without
         # signing secrets is simply unsigned, and keep an unsigned Mac build from picking up an
         # identity from the runner's keychain.
-        # A tagged release is published to the update feed, so it must be signed (and notarised on
-        # macOS): without its secrets it fails here rather than building an unsigned installer.
+        # The signing mode is RESOLVED here from the credentials this runner actually has, and
+        # published as SIGN_MODE for the verification steps below (ADR 0205). A tag push without
+        # certificates ships unsigned instead of failing: the maintainer has none, and a release
+        # nobody can download is worse than one macOS asks about once.
         run: |
+          builder_args=(--publish never --config.publish.url="https://github.com/${RELEASE_REPO}/releases/latest/download")
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            # The tag is the version: package.json stays 0.0.0 and the feed check below holds the
+            # built version to the tag.
+            builder_args+=(--config.extraMetadata.version="${GITHUB_REF_NAME#v}")
+          fi
+          # The paywall. A packaged app reads its Dodo product id from its own package.json and
+          # never from the user's environment (license-config.ts); no id means no enforcement.
+          if [ -n "${DODO_PRODUCT_ID:-}" ]; then
+            builder_args+=(--config.extraMetadata.framepilotLicense.productId="$DODO_PRODUCT_ID")
+            builder_args+=(--config.extraMetadata.framepilotLicense.environment="${DODO_ENVIRONMENT:-live}")
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::warning::FRAMEPILOT_DODO_PRODUCT_ID is not set: this release runs without a license check."
+          fi
+          # Where the app looks for the signed Capability Pack catalog. Baked for the same reason
+          # as the product id above: a packaged app has none of the user's environment, so a
+          # release built without this installs no pack even with root keys aboard.
+          # Unset, it is the free GitHub Releases home capability-pack-release.yml publishes to
+          # (ADR 0206): a fixed asset name on a fixed tag of THIS repository.
+          PACK_CATALOG_URL="${PACK_CATALOG_URL:-https://github.com/${GITHUB_REPOSITORY}/releases/download/capability-packs-catalog/catalog.json}"
+          builder_args+=(--config.extraMetadata.framepilotCapabilityPacks.catalogUrl="$PACK_CATALOG_URL")
+          # Linux installers are not signed at all, so they have no mode to resolve.
+          sign_mode=unsupported
+          if [ "$RUNNER_OS" = "macOS" ] || [ "$RUNNER_OS" = "Windows" ]; then
+            sign_mode=signed
             missing=()
             if [ "$RUNNER_OS" = "macOS" ]; then
               for var in CSC_NAME APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
                 if [ -z "${!var:-}" ]; then missing+=("$var"); fi
               done
               if [ "$HAS_MAC_CERT" != "true" ]; then missing+=("MAC_CERT_P12"); fi
-            elif [ "$RUNNER_OS" = "Windows" ]; then
+            else
               for var in CSC_LINK CSC_KEY_PASSWORD; do
                 if [ -z "${!var:-}" ]; then missing+=("$var"); fi
               done
             fi
-            if [ "${#missing[@]}" -gt 0 ]; then
-              echo "::error::A tagged release must be signed. Set these secrets (docs/guides/release-checklist-v1.md): ${missing[*]}"
-              exit 1
+            if [ "$UNSIGNED" = "true" ]; then
+              sign_mode=unsigned
+              echo "::notice::Building UNSIGNED: the workflow was dispatched with unsigned: true."
+            elif [ "${#missing[@]}" -gt 0 ]; then
+              sign_mode=unsigned
+              if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+                echo "::warning::Building an UNSIGNED release: no signing credentials on this runner (${missing[*]}). Users clear Gatekeeper/SmartScreen once; see docs/guides/release-checklist-v1.md to sign."
+              fi
+            fi
+          fi
+          echo "SIGN_MODE=$sign_mode" >> "$GITHUB_ENV"
+          if [ "$sign_mode" = "unsigned" ]; then
+            unset CSC_NAME CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            if [ "$RUNNER_OS" = "macOS" ]; then
+              # Ad-hoc ("-"): Apple Silicon refuses to run code whose signature the packaging broke.
+              # Notarization skips itself: the Apple credentials it needs were just unset (a
+              # --config.mac.notarize=false flag would arrive as the truthy string "false").
+              export CSC_IDENTITY_AUTO_DISCOVERY=false
+              builder_args+=(--config.mac.identity=-)
             fi
           fi
           for var in CSC_NAME CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
@@ -145,8 +226,18 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ] && [ -z "${CSC_NAME:-}" ] && [ "$HAS_MAC_CERT" != "true" ]; then
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
-          pnpm desktop:dist
+          # desktop:dist without its last step, so the electron-builder flags reach electron-builder
+          # rather than pnpm (which reads --config.* as its own settings).
+          pnpm build
+          pnpm --filter @framepilot/desktop dist:prepare
+          (cd apps/desktop && pnpm exec electron-builder "${builder_args[@]}")
         env:
+          # Public product id (Dodo's license endpoints authenticate with the customer's key).
+          DODO_PRODUCT_ID: ${{ vars.FRAMEPILOT_DODO_PRODUCT_ID }}
+          DODO_ENVIRONMENT: ${{ vars.FRAMEPILOT_DODO_ENVIRONMENT }}
+          # Public read URL of the signed pack catalog; the Ed25519 root keys are what make it
+          # trustworthy, so the URL itself carries no secret.
+          PACK_CATALOG_URL: ${{ vars.CAPABILITY_PACK_CATALOG_URL }}
           # macOS deep-sign + electron-builder identity (unsigned when unset).
           CSC_NAME: ${{ secrets.CSC_NAME }}
           # macOS notarization (skipped by electron-builder when unset).
@@ -159,8 +250,8 @@ jobs:
 
       # What reaches the feed must carry a valid signature: checked on the built app, not assumed
       # from the secrets being set.
-      - name: A tagged release is signed
-        if: startsWith(github.ref, 'refs/tags/') && runner.os == 'macOS'
+      - name: A signed release really is signed
+        if: runner.os == 'macOS' && env.SIGN_MODE == 'signed'
         shell: bash
         run: |
           shopt -s nullglob
@@ -170,8 +261,19 @@ jobs:
             codesign --verify --deep --strict --verbose=2 "$app"
             spctl --assess --type execute --verbose "$app"
           done
-      - name: A tagged release is signed (Windows)
-        if: startsWith(github.ref, 'refs/tags/') && runner.os == 'Windows'
+      # An ad-hoc signature still has to be intact: a broken seal is the "FramePilot is damaged"
+      # dialog, which no Gatekeeper workaround clears on Apple Silicon.
+      - name: An unsigned macOS app still carries an intact ad-hoc signature
+        if: runner.os == 'macOS' && env.SIGN_MODE == 'unsigned'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apps=(apps/desktop/release/mac*/*.app)
+          [ "${#apps[@]}" -gt 0 ] || { echo "::error::No built .app to verify."; exit 1; }
+          for app in "${apps[@]}"; do codesign --verify --deep --strict --verbose=2 "$app"; done
+
+      - name: A signed release really is signed (Windows)
+        if: runner.os == 'Windows' && env.SIGN_MODE == 'signed'
         shell: pwsh
         run: |
           $installers = Get-ChildItem apps/desktop/release -Filter *.exe | Where-Object { $_.Name -like '*Setup*' }
@@ -223,52 +325,36 @@ jobs:
             node scripts/verify-update-feed.mjs --dir apps/desktop/release
           fi
 
+      # One file per runner: the four jobs upload into the same release, and a shared name would
+      # leave only the last runner's sums.
+      - name: Write SHA-256 checksums
+        shell: bash
+        run: |
+          shopt -s nullglob
+          cd apps/desktop/release
+          files=(*.dmg *.zip *.exe *.AppImage *.deb)
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::No installers to checksum."; exit 1; }
+          if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+          "${sum[@]}" "${files[@]}" > "SHA256SUMS-${RUNNER_OS}-${RUNNER_ARCH}.txt"
+          cat "SHA256SUMS-${RUNNER_OS}-${RUNNER_ARCH}.txt"
+
+      # A DRAFT in RELEASE_REPO: nothing reaches installed apps until a human publishes it, because
+      # the feed URL resolves against the latest PUBLISHED release only.
       - name: Upload artifacts to draft release
         if: startsWith(github.ref, 'refs/tags/')
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || github.token }}
         shell: bash
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          gh release create "$TAG" --draft --title "$TAG" --notes "Draft — see CHANGELOG.md" 2>/dev/null || true
+          # The Gatekeeper/SmartScreen instructions belong on any release that is not signed,
+          # however it came to be unsigned — a forced dispatch or simply no certificate.
+          NOTES=.github/release-notes-unsigned.md
+          [ "$SIGN_MODE" = "unsigned" ] || NOTES=/dev/null
+          gh release create "$TAG" --repo "$RELEASE_REPO" --draft --title "FramePilot $TAG" --notes-file "$NOTES" 2>/dev/null || true
           shopt -s nullglob
-          FILES=(apps/desktop/release/*.dmg apps/desktop/release/*.zip apps/desktop/release/*.exe apps/desktop/release/*.AppImage apps/desktop/release/*.deb apps/desktop/release/*.blockmap apps/desktop/release/stable*.yml)
-          gh release upload "$TAG" "${FILES[@]}" --clobber
-
-      # Publishing to the feed host is what actually reaches existing users; the
-      # draft release above is for humans. Ordered deliberately: installers go up
-      # first and the feed last (stable*.yml: electron-builder.yml publishes the
-      # `stable` channel), so the feed never points at a file that has not
-      # finished uploading. Skipped entirely when unconfigured.
-      - name: Publish to the update feed host
-        if: startsWith(github.ref, 'refs/tags/') && env.DIST_BUCKET != ''
-        shell: bash
-        env:
-          DIST_ENDPOINT: ${{ secrets.DIST_ENDPOINT }}
-          DIST_PREFIX: ${{ secrets.DIST_PREFIX }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION || 'auto' }}
-        run: |
-          set -euo pipefail
-          PREFIX="${DIST_PREFIX:-desktop}"
-          ENDPOINT_ARG=""
-          if [[ -n "${DIST_ENDPOINT:-}" ]]; then ENDPOINT_ARG="--endpoint-url ${DIST_ENDPOINT}"; fi
-          cd apps/desktop/release
-          # shellcheck disable=SC2086
-          aws s3 sync . "s3://${DIST_BUCKET}/${PREFIX}/" $ENDPOINT_ARG \
-            --exclude '*' \
-            --include '*.dmg' --include '*.zip' --include '*.exe' \
-            --include '*.AppImage' --include '*.deb' --include '*.blockmap' \
-            --cache-control 'public, max-age=31536000, immutable'
-          # The feed is a moving pointer, so it must never be cached long.
-          for feed in stable*.yml; do
-            [[ -e "$feed" ]] || continue
-            # shellcheck disable=SC2086
-            aws s3 cp "$feed" "s3://${DIST_BUCKET}/${PREFIX}/${feed}" $ENDPOINT_ARG \
-              --cache-control 'public, max-age=60, must-revalidate' \
-              --content-type 'text/yaml'
-          done
+          FILES=(apps/desktop/release/*.dmg apps/desktop/release/*.zip apps/desktop/release/*.exe apps/desktop/release/*.AppImage apps/desktop/release/*.deb apps/desktop/release/*.blockmap apps/desktop/release/stable*.yml apps/desktop/release/SHA256SUMS-*.txt)
+          gh release upload "$TAG" --repo "$RELEASE_REPO" "${FILES[@]}" --clobber
 
       - name: Upload artifacts (manual run)
         if: "!startsWith(github.ref, 'refs/tags/')"
@@ -282,4 +368,5 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
             apps/desktop/release/stable*.yml
+            apps/desktop/release/SHA256SUMS-*.txt
           if-no-files-found: error

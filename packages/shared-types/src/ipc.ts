@@ -323,8 +323,7 @@ export type MediaPlacement = 'linked' | 'copied' | 'in-place';
 
 /** `path` is project-relative POSIX (`media/<projectId>/<file>`), stored in `asset.path`. */
 export type MediaLinkResult =
-  | { ok: true; path: string; placement: MediaPlacement }
-  | { ok: false; error: string };
+  { ok: true; path: string; placement: MediaPlacement } | { ok: false; error: string };
 
 /** Ask which of the open project's media files are reachable (ADR 0201). */
 export interface MediaStatusRequest {
@@ -343,8 +342,7 @@ export interface MediaStatusEntry {
 }
 
 export type MediaStatusResult =
-  | { ok: true; entries: MediaStatusEntry[] }
-  | { ok: false; error: string };
+  { ok: true; entries: MediaStatusEntry[] } | { ok: false; error: string };
 
 /** An offline clip the relink may reconnect. */
 export interface MediaRelinkCandidate {
@@ -369,8 +367,7 @@ export interface MediaRelinkRequest {
 }
 
 export type MediaRelinkResult =
-  | { ok: true; relinked: string[] }
-  | { ok: false; cancelled?: true; error: string };
+  { ok: true; relinked: string[] } | { ok: false; cancelled?: true; error: string };
 
 /** Speech-to-text engines selectable in Settings → AI → Speech-to-text. */
 export type AsrProviderName = 'whisper-cli' | 'twelvelabs' | 'groq' | 'nvidia';
@@ -567,6 +564,7 @@ export type AiProviderName =
   | 'mock'
   | 'anthropic'
   | 'claude-agent-sdk'
+  | 'openai-codex'
   | 'nvidia'
   | 'openrouter'
   | 'vercel-gateway'
@@ -575,6 +573,18 @@ export type AiProviderName =
   | 'ollama'
   | 'deepseek'
   | 'openai-compatible';
+
+/** Per-call reasoning levels accepted by both desktop login providers. */
+export type AiReasoningEffort = 'low' | 'medium' | 'high';
+
+/** A model returned by a signed-in provider's account-specific catalog. */
+export interface AiModelOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** Login providers whose model catalogs are loaded by the desktop main process. */
+export type AiLoginProviderName = 'claude-agent-sdk' | 'openai-codex';
 
 /**
  * A provider the user can select in the sidebar model picker (Phase 11 clarity
@@ -587,6 +597,8 @@ export interface AiProviderInfo {
   readonly label: string;
   /** The model id that will be used, e.g. "claude-opus-4-8". */
   readonly model: string;
+  /** Optional login-provider override; absent keeps provider/orchestrator defaults. */
+  readonly reasoningEffort?: AiReasoningEffort;
   /** True when the provider can run now (mock is always ready; others need a key). */
   readonly ready: boolean;
   /**
@@ -682,6 +694,8 @@ export interface AiConfigUpdate {
   readonly keys?: Partial<Record<AiProviderName, string | null>>;
   /** Per-provider model id override. */
   readonly models?: Partial<Record<AiProviderName, string>>;
+  /** Login-provider reasoning override; `null` restores automatic behavior. */
+  readonly reasoningEfforts?: Partial<Record<AiLoginProviderName, AiReasoningEffort | null>>;
   /**
    * Per-provider OpenAI-compatible base URL (Ollama, NVIDIA): a string saves it, `null`
    * clears it (revert to the provider default). Non-secret, so it round-trips to the UI.
@@ -952,7 +966,11 @@ export interface PreviewTextRasterRequest {
   /** The cue's own style override. */
   readonly clipStyle?: Readonly<Record<string, unknown>>;
   /** The cue's timed words, in timeline seconds. */
-  readonly words?: readonly { readonly word: string; readonly start: number; readonly end: number }[];
+  readonly words?: readonly {
+    readonly word: string;
+    readonly start: number;
+    readonly end: number;
+  }[];
   /** The cue's span on the timeline, in seconds. */
   readonly clipStart?: number;
   readonly clipEnd?: number;
@@ -1330,6 +1348,18 @@ export interface CapabilityPackStorageSnapshotWire {
   readonly items: readonly CapabilityPackStorageItemWire[];
 }
 
+/**
+ * The local crash/event log's state, for Settings → Privacy.
+ *
+ * `logPath` is shown so the user can find, read or delete the file themselves — the records
+ * never leave their machine, and a privacy control that cannot say where the data is asks for
+ * trust it has not earned.
+ */
+export interface TelemetryPreferenceWire {
+  readonly enabled: boolean;
+  readonly logPath: string;
+}
+
 /** Facts main verified from the signed catalog and the renderer must show before approval. */
 export interface CapabilityPackInstallProposalWire {
   readonly proposalId: string;
@@ -1349,7 +1379,45 @@ export interface CapabilityPackInstallProposalWire {
     readonly mediaLeavesDevice: boolean;
     readonly disclosure: string;
   };
+  /**
+   * False when the pack's program has no Developer ID / Authenticode signature and is
+   * trusted through the digest the signed catalog pins instead (ADR 0206).
+   */
+  readonly codeSigned?: boolean;
 }
+
+/** One add-on the signed catalog offers this platform, with what is already installed. */
+export interface CapabilityPackCatalogEntryWire {
+  readonly id: string;
+  readonly displayName: string;
+  readonly description: string;
+  /** The version an install or update would get now. */
+  readonly version: string;
+  readonly channel: 'stable' | 'beta' | 'nightly';
+  readonly capabilities: readonly string[];
+  readonly downloadBytes: number;
+  readonly installedBytes: number;
+  readonly privacy: CapabilityPackInstallProposalWire['privacy'];
+  readonly codeSigned: boolean;
+  readonly status: 'available' | 'installed' | 'update_available';
+  /** Installed copies of this pack, newest first; `identityKey` is what removal plans take. */
+  readonly installed: readonly {
+    readonly identity: CapabilityPackIdentityWire;
+    readonly identityKey: string;
+    readonly state: 'installed' | 'quarantined' | 'pending_removal';
+    readonly installedBytes: number;
+    readonly removable: boolean;
+    readonly pinnedProjectCount: number;
+  }[];
+}
+
+export type CapabilityPackCatalogResultWire =
+  | {
+      readonly ok: true;
+      readonly entries: readonly CapabilityPackCatalogEntryWire[];
+      readonly catalogGeneratedAt: string;
+    }
+  | { readonly ok: false; readonly code: string; readonly error: string };
 
 export interface CapabilityPackInstallApprovalWire {
   readonly proposalId: string;
@@ -2336,11 +2404,7 @@ export interface StockDownloadRequest {
 
 /** Why a sticker could not be put into the project; each has one user sentence (02 §8). */
 export type ElementErrorCodeWire =
-  | 'unknown_element'
-  | 'library_missing'
-  | 'integrity_failed'
-  | 'disk_full'
-  | 'io_failed';
+  'unknown_element' | 'library_missing' | 'integrity_failed' | 'disk_full' | 'io_failed';
 
 /**
  * `framepilot:elements:thumbnail` (plan/elements EL6b): tiles of packaged stickers, which live in
@@ -2413,12 +2477,20 @@ export interface FramePilotBridge {
   /** Remove the local license (deactivate); returns the new status. */
   licenseDeactivate(): Promise<LicenseStatus>;
   sidecarStatus(): Promise<SidecarStatus>;
+  /** Read whether the local telemetry log is on, and where it is written. */
+  telemetryPreference?(): Promise<TelemetryPreferenceWire>;
+  /** Turn the local telemetry log on or off; returns the state now in force. */
+  setTelemetryPreference?(enabled: boolean): Promise<TelemetryPreferenceWire>;
   /** Read installed/quarantined pack state from the main-process storage authority. */
   capabilityPackStorage?(): Promise<CapabilityPackStorageSnapshotWire>;
   /** Choose an empty folder in a native dialog and transactionally move pack storage. */
   capabilityPackRelocate?(): Promise<CapabilityPackRelocationResultWire>;
   /** Resolve one capability through the root-verified catalog; never accepts a renderer URL. */
   capabilityPackPropose?(capabilityId: string): Promise<CapabilityPackProposalResultWire>;
+  /** Every add-on the root-verified catalog offers this platform, with install/update state. */
+  capabilityPackCatalog?(): Promise<CapabilityPackCatalogResultWire>;
+  /** Propose installing (or updating to) the newest compatible release of one pack. */
+  capabilityPackProposePack?(packId: string): Promise<CapabilityPackProposalResultWire>;
   /** Resolve the active project's exact immutable dependency; main rereads the project authority. */
   capabilityPackProposeProjectDependency?(
     projectId: string,
@@ -2493,6 +2565,8 @@ export interface FramePilotBridge {
   capabilityPackPlanEviction?(
     requestedBytes: number,
   ): Promise<CapabilityPackEvictionPlanResultWire>;
+  /** Plan removing exactly one installed pack; approve it with `capabilityPackExecuteEviction`. */
+  capabilityPackPlanRemoval?(identityKey: string): Promise<CapabilityPackEvictionPlanResultWire>;
   /** Execute only an unexpired plan and exact identity list previously displayed. */
   capabilityPackExecuteEviction?(
     approval: CapabilityPackEvictionApprovalWire,
@@ -2642,6 +2716,14 @@ export interface FramePilotBridge {
    * return the new config. Keys flow renderer→main only; the file stays in main.
    */
   aiConfigSet(update: AiConfigUpdate): Promise<AiConfig>;
+  /** Load the selectable account-specific models for a desktop login provider. */
+  aiModelCatalog?(provider: AiLoginProviderName): Promise<readonly AiModelOption[]>;
+  /** Open ChatGPT authorization in the system browser; tokens remain in desktop main. */
+  chatGptLoginStart?(): Promise<AiConfig>;
+  /** Cancel the pending system-browser ChatGPT authorization attempt. */
+  chatGptLoginCancel?(): Promise<void>;
+  /** Remove encrypted ChatGPT credentials and return the updated safe config. */
+  chatGptLogout?(): Promise<AiConfig>;
   /** Index through desktop so caption-provider credentials never enter the renderer. */
   visualIndex?(request: VisualIndexRequest): Promise<VisualIndexResult | undefined>;
   /**

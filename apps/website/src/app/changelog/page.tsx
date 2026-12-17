@@ -16,10 +16,6 @@ export const metadata: Metadata = pageMetadata({
   ],
 });
 
-/**
- * Releases as clips on a date track: the slate on the left carries the date,
- * the version, and the tags; the clip beside it carries what shipped.
- */
 export default async function ChangelogPage() {
   const entries = getChangelogEntries();
   const rendered = await Promise.all(
@@ -27,50 +23,32 @@ export default async function ChangelogPage() {
   );
 
   return (
-    <section className="bg-canvas pb-24 pt-12 sm:pb-28 sm:pt-16">
+    <section className="pb-24 pt-12 sm:pb-28 sm:pt-16">
       <div className="container-x">
-        <PageHeader
-          tc="REL 00:00"
-          eyebrow="Changelog"
-          title="What changed in FramePilot."
-          description="What shipped, when it shipped, and what it changes for you."
-          meta={
-            <span className="tc tabular text-fg-muted">
-              {String(rendered.length).padStart(2, '0')} releases
-            </span>
-          }
-        />
+        <PageHeader eyebrow="Changelog" title="What shipped." meta={`${rendered.length} ${rendered.length === 1 ? 'release' : 'releases'}`} />
 
         {rendered.length === 0 ? (
-          <p className="mt-10 text-[13px] text-fg-tertiary">No updates yet.</p>
+          <p className="mt-12 text-[14px] text-fg-tertiary">No updates yet.</p>
         ) : (
-          <ol className="mt-2">
+          <ol className="mt-12 sm:mt-14">
             {rendered.map(({ entry, html }) => (
               <li
                 key={entry.slug}
                 id={entry.version ?? entry.slug}
-                className="grid scroll-mt-24 gap-6 py-10 md:grid-cols-[180px_minmax(0,700px)] md:gap-12"
+                className="flex scroll-mt-24 flex-col gap-4 border-t border-line py-10 md:flex-row md:gap-12 md:py-14"
               >
-                <div className="md:sticky md:top-24 md:self-start">
-                  <time dateTime={entry.date} className="tc block text-accent">
+                <div className="label shrink-0 md:sticky md:top-24 md:w-[170px] md:self-start">
+                  <time dateTime={entry.date} className="block text-fg">
                     {formatChangelogDate(entry.date)}
                   </time>
-                  {entry.version && (
-                    <p className="tc tabular mt-1.5 text-fg-tertiary">v{entry.version}</p>
-                  )}
+                  {entry.version && <p className="mt-1.5">v{entry.version}</p>}
                   {(entry.tags ?? []).length > 0 && (
-                    <p className="tc mt-4 leading-4 text-fg-muted">{entry.tags?.join(' · ')}</p>
+                    <p className="mt-3 leading-4 text-fg-muted">{entry.tags?.join(' · ')}</p>
                   )}
                 </div>
-                <article className="min-w-0">
-                  <div className="lane p-1.5">
-                    <h2 className="rounded-[3px] bg-fg px-4 py-3 font-display text-[clamp(1.5rem,3vw,2.1rem)] font-semibold leading-[1.1] tracking-[-0.035em] text-canvas">
-                      {entry.title}
-                    </h2>
-                  </div>
-                  <p className="mt-4 max-w-2xl text-[14px] leading-6 text-fg-secondary">
-                    {entry.summary}
-                  </p>
+                <article className="min-w-0 max-w-[680px]">
+                  <h2 className="display-md">{entry.title}</h2>
+                  <p className="lede mt-4">{entry.summary}</p>
                   <div className="prose-fp mt-6" dangerouslySetInnerHTML={{ __html: html }} />
                 </article>
               </li>

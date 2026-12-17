@@ -119,6 +119,8 @@ function anthropicTier(modelId: string): ModelTier | undefined {
  *   user's Claude Code **subscription** — they are not billed per token at all — so a
  *   per-token dollar figure is not a estimate of anything, and stopping their run at
  *   "$5 spent" would stop it for money nobody spends.
+ * - `openai-codex`, which uses ChatGPT plan access rather than API-key billing. The API's
+ *   token counts are real, but API list prices do not describe a separate bill for this path.
  * - Any Claude model whose class this cannot read, rather than falling back to a middle
  *   guess. A wrong tier is how the under-billing above happened.
  */

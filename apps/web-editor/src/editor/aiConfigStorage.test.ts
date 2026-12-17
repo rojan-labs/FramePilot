@@ -20,6 +20,16 @@ describe('aiConfigStorage', () => {
     expect(config.providers.find((provider) => provider.name === 'anthropic')?.ready).toBe(false);
   });
 
+  it('does not offer desktop ChatGPT OAuth in browser storage or the browser provider roster', () => {
+    const config = toAiConfig(loadBrowserAiConfig());
+    expect(config.providers.some((provider) => provider.name === 'openai-codex')).toBe(false);
+    localStorage.setItem(
+      'framepilot.aiConfig',
+      JSON.stringify({ activeProvider: 'openai-codex', keys: {}, models: {}, baseUrls: {} }),
+    );
+    expect(loadBrowserAiConfig().activeProvider).toBe('mock');
+  });
+
   it('saves and clears a key and reflects ready state', () => {
     applyBrowserUpdate({ activeProvider: 'anthropic', keys: { anthropic: 'sk-1' } });
     let config = toAiConfig(loadBrowserAiConfig());

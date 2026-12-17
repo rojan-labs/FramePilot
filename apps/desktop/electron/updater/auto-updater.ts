@@ -6,8 +6,8 @@
  * imported at module load, so this logic is unit-testable without the dependency
  * (and the test graph never resolves an Electron-only module). `main.ts` performs
  * the real dynamic `import('electron-updater')` in packaged builds and passes its
- * `autoUpdater` here. The update feed + signing are configured in
- * `electron-builder.yml`; see docs/guides/release-checklist-v1.md for the secrets.
+ * `autoUpdater` here. The update feed is configured in `electron-builder.yml`;
+ * see docs/guides/release-checklist-v1.md.
  */
 import type { UpdateChannel, UpdateCheckResult, UpdateProvider } from './channel.js';
 
@@ -15,20 +15,32 @@ import type { UpdateChannel, UpdateCheckResult, UpdateProvider } from './channel
 export interface AutoUpdaterLike {
   channel: string | null;
   autoDownload: boolean;
-  checkForUpdates(): Promise<{ updateInfo?: { version?: string } } | null>;
+  allowDowngrade: boolean;
+  checkForUpdates(): Promise<{
+    isUpdateAvailable?: boolean;
+    updateInfo?: { version?: string };
+  } | null>;
 }
 
 /**
  * Wrap an electron-updater `autoUpdater` as an {@link UpdateProvider}. Sets the
- * release channel and disables silent auto-download (the user approves installs).
+ * release channel and disables silent auto-download: builds ship unsigned, and an
+ * unsigned macOS app cannot install an update in place, so the user is sent to the
+ * release page instead (see `update-notice.ts`).
  */
 export function createAutoUpdaterProvider(updater: AutoUpdaterLike): UpdateProvider {
   updater.autoDownload = false;
   return {
     async checkForUpdates(channel: UpdateChannel): Promise<UpdateCheckResult> {
       updater.channel = channel;
+      // electron-updater's `channel` setter turns downgrades on, which would offer an OLDER
+      // feed version as an update. Only a newer version is one.
+      updater.allowDowngrade = false;
       const result = await updater.checkForUpdates();
-      const version = result?.updateInfo?.version ?? null;
+      // `updateInfo` names the feed's version whether or not it is newer than this build;
+      // `isUpdateAvailable` is electron-updater's own comparison.
+      const version =
+        result?.isUpdateAvailable === true ? (result.updateInfo?.version ?? null) : null;
       return { channel, updateAvailable: version !== null, version };
     },
   };

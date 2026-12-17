@@ -43,3 +43,9 @@ packages/ai-sdk/src/providers/elements/sticker-catalog.generated.ts
 scripts/elements/fluent.lock.json
 packages/timeline-schema/schema/shape-icons.json
 packages/timeline-schema/src/shape-icon-names.ts
+
+# Generated attribution for everything the installer redistributes
+# (scripts/generate-third-party-notices.mjs). Prettier would rewrap its tables and license texts,
+# and `pnpm notices:check` compares the file byte for byte against what the generator produces.
+THIRD-PARTY-NOTICES.md
+apps/desktop/build/THIRD-PARTY-NOTICES.md

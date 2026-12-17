@@ -1,9 +1,6 @@
 name: Dependabot auto-merge
 
-# Manual only (2026-10-05): the repo is private, so nothing runs on push, PR or a
-# schedule. Run it from the Actions tab when needed.
-on:
-  workflow_dispatch:
+on: pull_request_target
 
 permissions:
   contents: write
@@ -16,7 +13,7 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 

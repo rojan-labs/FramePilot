@@ -2,10 +2,9 @@ import type { Metadata } from 'next';
 import { pageMetadata, faqJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/JsonLd';
 import { getPlans } from '@/lib/pricing';
-import { PricingCards } from '@/components/PricingCards';
 import { PageHeader } from '@/components/PageHeader';
-import { Ruler } from '@/components/timeline/Ruler';
-import { Faq } from '@/components/sections/Faq';
+import { Ticket } from '@/components/Ticket';
+import { Faq } from '@/components/Faq';
 import { FAQ } from '@/content/faq';
 
 export const metadata: Metadata = pageMetadata({
@@ -17,47 +16,47 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const TERMS = [
-  ['Local-first', 'Editing and rendering happen on your machine. Hosted AI runs only if you set it up.'],
-  ['Dodo Payments checkout', 'Dodo Payments handles the payment and sends your license key.'],
-  ['14-day guarantee', 'Use it on real work. Want your money back inside 14 days, just ask.'],
+  ['Runs on your machine', 'Editing and rendering stay local.'],
+  ['Checkout by Dodo Payments', 'You get a license key by email.'],
+  ['14-day refund', 'Ask and it is done.'],
 ] as const;
 
 export default function PricingPage() {
   const plans = getPlans();
+  const pro = plans.find((plan) => plan.id === 'pro');
+  const studio = plans.find((plan) => plan.id === 'studio');
 
   return (
     <>
       <JsonLd data={faqJsonLd(FAQ)} />
-      <section className="bg-canvas pb-20 pt-12 sm:pb-24 sm:pt-16">
+      <section className="pb-16 pt-12 sm:pb-20 sm:pt-16">
         <div className="container-x">
-          <PageHeader
-            tc="P 00:00"
-            eyebrow="Pricing"
-            title={
-              <>
-                Pay for the editor.
-                <br />
-                That&rsquo;s the whole model.
-              </>
-            }
-            description="One desktop app, one subscription, monthly or annual. Nothing meters your exports. FramePilot is pre-release software and still changing quickly, which is worth knowing before you subscribe."
-          />
+          <PageHeader eyebrow="Pricing" title="One price." description="The whole editor. Nothing meters your exports." />
 
-          <div className="mt-10 sm:mt-12">
-            <PricingCards plans={plans} />
-          </div>
+          {pro && (
+            <div className="mt-14 sm:mt-16">
+              <Ticket plan={pro} />
+            </div>
+          )}
 
-          <dl className="mt-12 grid gap-x-10 sm:grid-cols-3">
+          <dl className="mx-auto mt-16 flex max-w-[820px] flex-col gap-6 sm:flex-row sm:gap-10">
             {TERMS.map(([term, value]) => (
-              <div key={term}>
-                <Ruler />
-                <div className="pt-3">
-                  <dt className="tc text-fg-muted">{term}</dt>
-                  <dd className="mt-2 text-[12.5px] leading-5 text-fg-secondary">{value}</dd>
-                </div>
+              <div key={term} className="flex-1 border-t border-line pt-4">
+                <dt className="text-[14px] font-medium text-fg">{term}</dt>
+                <dd className="mt-1 text-[13.5px] leading-6 text-fg-tertiary">{value}</dd>
               </div>
             ))}
           </dl>
+
+          {studio?.cta.href && (
+            <p className="mx-auto mt-10 max-w-[820px] text-[14.5px] text-fg-secondary">
+              A team of editors?{' '}
+              <a href={studio.cta.href} className="link-mark">
+                Ask about volume licensing
+              </a>
+              .
+            </p>
+          )}
         </div>
       </section>
       <Faq />

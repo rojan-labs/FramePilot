@@ -29,38 +29,22 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { LicenseStatus } from '@framepilot/shared-types';
+import {
+  isSecretEnvelope as isEnvelope,
+  PLAINTEXT_CRYPTO,
+  type SecretCrypto,
+  type SecretEnvelope,
+} from '../secret-crypto.js';
 import { deriveStatus, DEFAULT_GRACE_MS, type StoredLicense } from './license-gate.js';
 
 /**
- * OS-backed encryption adapter. In the packaged app this wraps Electron
- * `safeStorage`; in tests/off-Electron it is the {@link PLAINTEXT_CRYPTO}
- * identity (encryption disabled), which preserves the legacy plaintext behavior.
+ * OS-backed encryption adapter, shared with the AI config store — see
+ * `../secret-crypto.ts`. Re-exported under its original name because this store's callers and
+ * tests have always known it as `LicenseCrypto`.
  */
-export interface LicenseCrypto {
-  /** Whether OS-backed encryption is actually usable on this machine. */
-  available(): boolean;
-  /** Encrypt a UTF-8 string to a storable token (base64). */
-  encrypt(plain: string): string;
-  /** Decrypt a token from {@link encrypt}; throws if it isn't valid ciphertext. */
-  decrypt(token: string): string;
-}
+export type LicenseCrypto = SecretCrypto;
 
-/** Identity adapter: encryption disabled (legacy plaintext). */
-export const PLAINTEXT_CRYPTO: LicenseCrypto = {
-  available: () => false,
-  encrypt: (plain) => plain,
-  decrypt: (token) => token,
-};
-
-/** On-disk envelope for an encrypted record. `enc` is the ciphertext of the JSON. */
-interface EncryptedEnvelope {
-  v: 1;
-  enc: string;
-}
-
-function isEnvelope(value: unknown): value is EncryptedEnvelope {
-  return typeof (value as EncryptedEnvelope | null)?.enc === 'string';
-}
+export { PLAINTEXT_CRYPTO };
 
 /** Stable device identifier: 32-char hex (randomUUID with its hyphens removed). */
 function deviceId(): string {
@@ -131,11 +115,7 @@ export class LicenseStore {
     mkdirSync(dirname(this.filePath), { recursive: true });
     const json = JSON.stringify(state, null, 2);
     const body = this.crypto.available()
-      ? JSON.stringify(
-          { v: 1, enc: this.crypto.encrypt(json) } satisfies EncryptedEnvelope,
-          null,
-          2,
-        )
+      ? JSON.stringify({ v: 1, enc: this.crypto.encrypt(json) } satisfies SecretEnvelope, null, 2)
       : json;
     writeFileSync(this.filePath, body, 'utf8');
   }

@@ -69,6 +69,14 @@ layout.
 - **Memory** stores cross-project audience, brand, caption, pacing, and platform
   preferences, plus saved workflow recipes. Project memory can override these
   defaults for an individual edit.
+- **Privacy** owns the local diagnostics log: a crash and app-event record written to
+  `telemetry.log` in the app data dir. It is **off** by default, FramePilot never uploads it —
+  there is no network path out of that log at all — and the section names the file so it can be
+  read or deleted. Turning it on takes effect immediately rather than at the next launch; turning
+  it off stops the recording and leaves the existing file alone. `FRAMEPILOT_TELEMETRY=1` is only
+  the default for a machine whose user has never touched the switch; once set here, the stored
+  choice wins over the variable. The browser build keeps no log and says so instead of showing a
+  switch that would do nothing.
 - **Shortcuts** is the searchable view of the same canonical shortcut registry
   used by the editor, so the help surface cannot drift from actual commands.
 
@@ -86,7 +94,12 @@ project state.
 ## Privacy and safety
 
 Provider keys are stored through the existing AI configuration boundary and are
-never displayed back by the desktop main process. Local transcription stays on
+never displayed back by the desktop main process. They are also **encrypted at rest** (ADR 0205):
+`ai-config.json` holds ciphertext bound to your OS user through the system keychain — Keychain on
+macOS, DPAPI on Windows, the Secret Service on Linux — the same protection as the license record.
+Where a machine offers no keyring the file stays readable rather than the app refusing to save
+anything, and a key that cannot be decrypted reads as "no key saved" instead of being sent to a
+provider as gibberish. Local transcription stays on
 this device. Configuring TwelveLabs allows selected media to be sent to its hosted
 service for transcription or semantic media understanding and may use provider
 credits. See the [Media Intelligence guide](./media-intelligence.md) for the

@@ -140,6 +140,11 @@ The header of the script lists every substitution. In short:
 1. **Fetch.** Node's `fetch` stands in for `electronFetch`.
 2. **Where state is written.** Writes that would go to `userData` land in `<out>/state/`.
    `ai-config.json` is read in place, read-only. The stock-quota file is copied in.
+   **Provider keys saved in the desktop app are not readable here:** they are encrypted with the
+   OS keychain (ADR 0205) and this harness runs under plain Node, with no `safeStorage`. Each
+   such key reads as absent — logged as "a stored credential is encrypted and this process cannot
+   decrypt it" — and the provider falls back to its environment variable, e.g.
+   `ANTHROPIC_API_KEY`, which is how CI configures it anyway. The file itself is untouched.
 3. **Projects root.** It is `<out>/projects/`. The media folder, the project's brain dir and
    the proxy/thumbnail dirs its assets reference are **APFS-cloned**, not symlinked. The
    engine's `resolve_within` resolves symlinks with realpath, so a symlink that points out

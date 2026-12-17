@@ -330,7 +330,10 @@ def test_still_without_an_on_device_key_is_reported_and_never_blocks(
     client = _client(tmp_path, monkeypatch, tl, embedder=None)
 
     last = _run_to_completion(client)
-    assert last["done"] is True and last["cursor"] == 2
+    # The cursor walks past the still; a job that ends with any failed asset is FAILED,
+    # not done, so the enroller retries it once an on-device key exists (333ecaf9).
+    assert last["cursor"] == 2 and last["done"] is False
+    assert "1 of 2 assets failed to index" in last["reason"]
     still = next(i for i in last["items"] if i["assetId"] == "img1")
     assert still["ok"] is False
     assert "still images are not indexable by TwelveLabs" in still["reason"]
@@ -355,8 +358,11 @@ def test_one_refused_asset_advances_the_cursor(
     client = _client(tmp_path, monkeypatch, tl, embedder=_FakeEmbedder())
 
     last = _run_to_completion(client)
-    assert last["done"] is True, last
-    assert last["cursor"] == 2
+    # The refusal does not stop the walk; the job then ends FAILED, not done, so the
+    # enroller hands vid1 back for a retry (333ecaf9).
+    assert last["cursor"] == 2, last
+    assert last["done"] is False
+    assert "1 of 2 assets failed to index" in last["reason"]
     refused = next(i for i in last["items"] if i["assetId"] == "vid1")
     assert refused["ok"] is False and "resource_not_exists" in refused["reason"]
     # A slice prepares its assets concurrently, so upload ORDER is not a property worth
@@ -367,7 +373,7 @@ def test_one_refused_asset_advances_the_cursor(
 
     status = client.get("/brain/visual/status", params={"projectId": "p1"}).json()
     assert status["indexedAssets"] == 1  # only the asset that really indexed
-    assert status["lastJob"]["state"] == "done"
+    assert status["lastJob"]["state"] == "failed"
 
 
 def test_a_run_of_refusals_stops_the_slice_and_fails_the_job(

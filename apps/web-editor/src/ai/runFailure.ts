@@ -49,6 +49,10 @@ const FAMILIES: readonly FailureFamily[] = [
     text: 'FramePilot is not signed in to Claude. Run `claude login` in a terminal, then start the run again — this provider uses your Claude subscription, not an API key.',
   },
   {
+    match: /openai-codex.*\b(401|403)\b|chatgpt.*(sign.?in|login|token)|codex.*sign.?in/i,
+    text: 'FramePilot could not use your ChatGPT login for Codex. Reconnect it in Settings → AI, then try again.',
+  },
+  {
     match: /\b(401|403)\b|unauthori[sz]ed|invalid[ _-]?api[ _-]?key|authentication[ _-]?error/i,
     text: 'The AI provider rejected FramePilot’s key. Check the key in Settings → AI, then try again.',
   },

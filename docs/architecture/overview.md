@@ -251,5 +251,5 @@ operational checklist and relevant ADRs for decision history.
 - [`../../plan/PLAN.md`](../../plan/PLAN.md) records detailed implementation progress and
   remaining work.
 - [`../../CHANGELOG.md`](../../CHANGELOG.md) describes user-visible changes.
-- [`../../PRD.md`](../../PRD.md) describes long-term product intent.
+- [`../PRD.md`](../PRD.md) describes long-term product intent.
 - [`../adr/`](../adr) preserves architectural decisions and supersession history.

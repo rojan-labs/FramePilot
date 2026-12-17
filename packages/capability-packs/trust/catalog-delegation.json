@@ -1,0 +1,14 @@
+{
+  "purpose": "framepilot.capability-pack.catalog-delegation.v1",
+  "key": {
+    "keyId": "framepilot.ci.2026",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAjoE4r2cxh8IQCvzkt1mv4kyzBF2AZZBEJHZ2U/BLqOk=\n-----END PUBLIC KEY-----\n",
+    "validFrom": "2026-12-17T04:07:23.870Z",
+    "validUntil": "2027-12-17T04:07:23.870Z"
+  },
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "framepilot.root.2026",
+    "value": "Zd/N5mY56nDeKvdN8hVG9MimGfJXLYfK886i7FMPTHJKUBDeY4DNUMDTipJyBhqnRVCJK94IPeKnVeEn2fsrAA=="
+  }
+}

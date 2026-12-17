@@ -44,6 +44,7 @@ describe('classifyBilling — the rule that stops a fabricated bill', () => {
     // so this run arrives carrying dollars that were never billed. ADR 0171 left the gap
     // open rather than filling it with a fabricated zero; this is where it closes.
     expect(classifyBilling('claude-agent-sdk', 5000, 3)).toBe('subscription');
+    expect(classifyBilling('openai-codex', 5000, 3)).toBe('subscription');
   });
 
   it('calls a run with model calls but no tokens unreported, not free', () => {

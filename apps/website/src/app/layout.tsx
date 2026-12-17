@@ -6,16 +6,24 @@ import './globals.css';
 import { site, SITE_URL } from '@/lib/site';
 import { softwareApplicationJsonLd } from '@/lib/seo';
 import { getPlans } from '@/lib/pricing';
+import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { JsonLd } from '@/components/JsonLd';
 import { Nav } from '@/components/Nav';
 import { Footer } from '@/components/Footer';
-import { IntroProvider } from '@/components/intro/IntroProvider';
-import { INTRO_BOOT_SCRIPT } from '@/lib/intro-machine';
+import { WaxFilter } from '@/components/hand/Marks';
 
 const bricolage = localFont({
   src: '../fonts/BricolageGrotesque-Variable.woff2',
   variable: '--font-bricolage',
   weight: '200 800',
+  display: 'swap',
+});
+
+/* The grease pencil. One weight, used only for margin notes. */
+const hand = localFont({
+  src: '../fonts/CoveredByYourGrace-Regular.woff2',
+  variable: '--font-hand-face',
+  weight: '400',
   display: 'swap',
 });
 
@@ -47,8 +55,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#fbfaf7',
-  colorScheme: 'light',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#fbfaf7' },
+    { media: '(prefers-color-scheme: dark)', color: '#121110' },
+  ],
+  colorScheme: 'light dark',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -57,40 +68,32 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      /* The boot script stamps `data-intro` before React hydrates. */
+      /* The boot script stamps `data-theme` before React hydrates. */
       suppressHydrationWarning
-      className={`${GeistSans.variable} ${GeistMono.variable} ${bricolage.variable}`}
+      className={`${GeistSans.variable} ${GeistMono.variable} ${bricolage.variable} ${hand.variable}`}
     >
       <head>
-        {/*
-          Runs before first paint. It marks the document only when the intro is
-          really about to play, so CSS can hide the navbar's logo mark for
-          exactly that case and nothing flashes into position.
-        */}
-        <script dangerouslySetInnerHTML={{ __html: INTRO_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         {/*
           Without JavaScript, framer-motion's server-rendered `initial` styles
-          would leave section content hidden forever. Force every reveal open.
+          would leave reveals hidden forever. Force them open.
         */}
         <noscript>
-          <style>{
-            '[data-clip-reveal]{opacity:1!important;transform:none!important;clip-path:none!important}'
-          }</style>
+          <style>{'[data-reveal]{opacity:1!important;transform:none!important}'}</style>
         </noscript>
       </head>
       <body className="min-h-screen bg-canvas text-fg antialiased">
         <JsonLd data={softwareApplicationJsonLd(pro?.price ?? undefined)} />
+        <WaxFilter />
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-accent focus:px-4 focus:py-2 focus:text-[13px] focus:font-medium focus:text-accent-ink"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-fg focus:px-4 focus:py-2 focus:text-[13px] focus:font-medium focus:text-canvas"
         >
           Skip to content
         </a>
-        <IntroProvider>
-          <Nav />
-          <main id="main">{children}</main>
-          <Footer />
-        </IntroProvider>
+        <Nav />
+        <main id="main" className="overflow-x-clip">{children}</main>
+        <Footer />
       </body>
     </html>
   );
