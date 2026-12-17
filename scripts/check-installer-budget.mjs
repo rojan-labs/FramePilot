@@ -13,7 +13,7 @@
  * So this checks the built application tree for things that must not be there,
  * and reports installer sizes against a recorded budget.
  *
- *   node scripts/check-installer-budget.mjs [--dir apps/desktop/release] [--budget-mib 400]
+ *   node scripts/check-installer-budget.mjs [--dir apps/desktop/release] [--budget-mib 450]
  *
  * Dependency-free, matching the other scripts in this directory.
  */
@@ -33,7 +33,10 @@ function option(name, fallback) {
 }
 
 const directory = option('dir', join('apps', 'desktop', 'release'));
-const budgetMib = Number(option('budget-mib', '400'));
+// 450 MiB since 0.0.2 (maintainer's call): the Intel macOS installer reached 433 MiB once the
+// Claude Agent SDK's bundled CLI grew from 216 to 285 MB (0.3.280 -> 0.3.346) and Electron moved
+// to 42. Neither is pack payload, which the name scan below still refuses at any size.
+const budgetMib = Number(option('budget-mib', '450'));
 const MIB = 1024 * 1024;
 
 /**
