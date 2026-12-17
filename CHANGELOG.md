@@ -6,6 +6,26 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-17
+
+A security and maintenance release. No editing behaviour changes.
+
+### Changed
+
+- **Electron 42.** The desktop app moves from Electron 39 to 42, with that line's Chromium
+  security fixes.
+- **Dependency security fixes.** Every open Dependabot pull request was merged (npm, uv and
+  GitHub Actions), and pnpm overrides pin patched versions of vulnerable transitive packages.
+  zod moves to 4.6 (tool schemas sent to the model keep their 3.25 shape), vitest to 4.1, and
+  the export engine and smart-mask worker to Pillow 13.
+
+### Fixed
+
+- **Releases get their notes.** The release workflow now creates the draft once, in its own job,
+  with the notes from `.github/release-notes/<tag>.md` plus the unsigned install steps. The four
+  build jobs used to race to create it, which left empty duplicate drafts and published v0.0.1
+  with no notes.
+
 ## [0.0.1] - 2026-12-17
 
 First public release. Unsigned installers for macOS (arm64, x64), Windows x64 and Linux x64

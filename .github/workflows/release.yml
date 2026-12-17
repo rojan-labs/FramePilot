@@ -14,6 +14,9 @@
 # the release notes (.github/release-notes-unsigned.md) say how. A tag push therefore produces a
 # release rather than failing for want of a certificate.
 #
+# Release notes: the draft job writes .github/release-notes/<tag>.md (what changed, for users) and,
+# unless both platforms can sign, the unsigned install steps. Add that file before pushing the tag.
+#
 # Signing/notarization secrets (a run without them is unsigned, never a failure):
 #   macOS:  MAC_CERT_P12 (base64 .p12), MAC_CERT_PASSWORD, CSC_NAME
 #           (identity name; also drives scripts/sign-engine.mjs deep-signing),
@@ -59,8 +62,48 @@ env:
   PYTHON_VERSION: '3.11'
 
 jobs:
+  # The draft is created ONCE, before any installer is built. When each build job created it, the
+  # four jobs raced: every loser of the race made its own empty duplicate draft, and the release
+  # the assets landed on could end up with no notes at all (v0.0.1 did).
+  draft:
+    name: Create the draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+      GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || github.token }}
+      # The install instructions for unsigned builds go on the release unless BOTH platforms can sign.
+      SIGNABLE: ${{ secrets.MAC_CERT_P12 != '' && secrets.WIN_CSC_LINK != '' && !inputs.unsigned }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create the draft with its release notes
+        shell: bash
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          # `gh release view <tag>` cannot see drafts, so a re-run looks the tag up in the list.
+          existing=$(gh api "repos/$RELEASE_REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          if [ -n "$existing" ]; then
+            echo "::notice::A release for $TAG already exists; the builds upload into it."
+            exit 0
+          fi
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          : > "$NOTES"
+          # What changed, written for users, in .github/release-notes/<tag>.md.
+          WHATS_NEW=".github/release-notes/$TAG.md"
+          if [ -f "$WHATS_NEW" ]; then
+            cat "$WHATS_NEW" >> "$NOTES"
+            echo >> "$NOTES"
+          else
+            echo "::warning::$WHATS_NEW does not exist: the release has install notes but no 'What's new'."
+          fi
+          if [ "$SIGNABLE" != "true" ]; then cat .github/release-notes-unsigned.md >> "$NOTES"; fi
+          gh release create "$TAG" --repo "$RELEASE_REPO" --draft --title "FramePilot $TAG" --notes-file "$NOTES"
+
   build:
     name: ${{ matrix.name }}
+    needs: draft
+    # A manual run has no tag and skips the draft job; it still builds.
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -347,11 +390,7 @@ jobs:
         shell: bash
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          # The Gatekeeper/SmartScreen instructions belong on any release that is not signed,
-          # however it came to be unsigned — a forced dispatch or simply no certificate.
-          NOTES=.github/release-notes-unsigned.md
-          [ "$SIGN_MODE" = "unsigned" ] || NOTES=/dev/null
-          gh release create "$TAG" --repo "$RELEASE_REPO" --draft --title "FramePilot $TAG" --notes-file "$NOTES" 2>/dev/null || true
+          # The draft job created the release and its notes; this job only adds its own files.
           shopt -s nullglob
           FILES=(apps/desktop/release/*.dmg apps/desktop/release/*.zip apps/desktop/release/*.exe apps/desktop/release/*.AppImage apps/desktop/release/*.deb apps/desktop/release/*.blockmap apps/desktop/release/stable*.yml apps/desktop/release/SHA256SUMS-*.txt)
           gh release upload "$TAG" --repo "$RELEASE_REPO" "${FILES[@]}" --clobber

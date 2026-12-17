@@ -14,6 +14,11 @@ describe('changelog', () => {
     expect(entries[0].content.length).toBeGreaterThan(0);
   });
 
+  it('puts the later of two same-day releases first', () => {
+    const versions = getChangelogEntries().map((entry) => entry.version);
+    expect(versions.indexOf('0.0.2')).toBeLessThan(versions.indexOf('0.0.1'));
+  });
+
   it('only uses known change tags', () => {
     for (const entry of getChangelogEntries()) {
       for (const tag of entry.tags ?? []) {
