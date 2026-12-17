@@ -66,7 +66,14 @@ export function getChangelogEntries(): ChangelogEntry[] {
   return files
     .map((f) => parse(f.replace(/\.mdx$/, '')))
     .filter((e) => !e.draft)
-    .sort((a, b) => (a.date < b.date ? 1 : -1));
+    .sort(newestFirst);
+}
+
+// Two releases can ship on the same day, so the date alone does not order them: the slug breaks
+// the tie, compared numerically so 0-0-10 sorts after 0-0-9.
+function newestFirst(a: ChangelogEntryMeta, b: ChangelogEntryMeta): number {
+  if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+  return b.slug.localeCompare(a.slug, 'en', { numeric: true });
 }
 
 /** Human-friendly date, e.g. "July 4, 2026". */
