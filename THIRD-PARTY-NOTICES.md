@@ -41,7 +41,7 @@ the frozen Python engine's dependencies.
 - Home: https://github.com/microsoft/fluentui-emoji
 - The packaged sticker set is encoded from a pinned Fluent Emoji commit by apps/desktop/scripts (build:elements); its license file is shipped alongside the stickers and checked by check:elements.
 
-## npm packages (265)
+## npm packages (262)
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -66,11 +66,10 @@ the frozen Python engine's dependencies.
 | @opentelemetry/api | 1.10.0 | Apache-2.0 |
 | @stablelib/base64 | 1.0.1 | MIT |
 | @standard-schema/spec | 1.1.0 | MIT |
-| @tanstack/react-virtual | 3.14.34 | MIT |
-| @tanstack/virtual-core | 3.20.0 | MIT |
+| @tanstack/react-virtual | 3.15.3 | MIT |
+| @tanstack/virtual-core | 3.22.1 | MIT |
 | @types/debug | 4.1.13 | MIT |
 | @types/estree | 1.0.9 | MIT |
-| @types/estree | 1.0.11 | MIT |
 | @types/estree-jsx | 1.0.5 | MIT |
 | @types/hast | 3.0.4 | MIT |
 | @types/hast | 3.0.5 | MIT |
@@ -97,7 +96,7 @@ the frozen Python engine's dependencies.
 | character-entities-legacy | 3.0.0 | MIT |
 | character-reference-invalid | 2.0.1 | MIT |
 | comma-separated-tokens | 2.0.3 | MIT |
-| content-disposition | 2.0.1 | MIT |
+| content-disposition | 1.1.0 | MIT |
 | content-type | 1.0.5 | MIT |
 | content-type | 2.1.0 | MIT |
 | cookie | 0.7.2 | MIT |
@@ -112,7 +111,7 @@ the frozen Python engine's dependencies.
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
 | electron-updater | 6.8.11 | MIT |
-| encodeurl | 2.0.3 | MIT |
+| encodeurl | 2.0.0 | MIT |
 | es-define-property | 1.0.1 | MIT |
 | es-errors | 1.3.0 | MIT |
 | es-object-atoms | 1.1.2 | MIT |
@@ -124,8 +123,8 @@ the frozen Python engine's dependencies.
 | eventemitter3 | 5.0.4 | MIT |
 | eventsource | 3.0.7 | MIT |
 | eventsource-parser | 3.1.1 | MIT |
-| express | 5.3.0 | MIT |
-| express-rate-limit | 8.7.6 | MIT |
+| express | 5.2.1 | MIT |
+| express-rate-limit | 8.7.0 | MIT |
 | extend | 3.0.2 | MIT |
 | fast-deep-equal | 3.1.3 | MIT |
 | fast-sha256 | 1.3.0 | Unlicense |
@@ -161,10 +160,10 @@ the frozen Python engine's dependencies.
 | is-plain-obj | 4.1.0 | MIT |
 | is-promise | 4.0.0 | MIT |
 | isexe | 2.0.0 | ISC |
-| jose | 6.3.1 | MIT |
+| jose | 6.2.11 | MIT |
 | js-tiktoken | 1.0.21 | MIT |
 | js-tokens | 4.0.0 | MIT |
-| js-yaml | 4.3.3 | MIT |
+| js-yaml | 4.3.2 | MIT |
 | json-schema-to-ts | 3.1.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | json-schema-typed | 8.0.2 | BSD-2-Clause |
@@ -232,14 +231,14 @@ the frozen Python engine's dependencies.
 | mustache | 4.2.0 | MIT |
 | negotiator | 1.1.0 | MIT |
 | object-assign | 4.1.1 | MIT |
-| object-inspect | 1.14.0 | MIT |
+| object-inspect | 1.13.4 | MIT |
 | ollama | 0.6.4 | MIT |
-| on-finished | 2.4.2 | MIT |
+| on-finished | 2.4.1 | MIT |
 | once | 1.4.0 | ISC |
 | openai | 7.77.0 | Apache-2.0 |
 | p-finally | 1.0.0 | MIT |
 | p-queue | 6.6.2 | MIT |
-| p-queue | 9.3.5 | MIT |
+| p-queue | 9.3.3 | MIT |
 | p-retry | 7.1.1 | MIT |
 | p-timeout | 3.2.0 | MIT |
 | p-timeout | 7.0.2 | MIT |
@@ -248,7 +247,7 @@ the frozen Python engine's dependencies.
 | path-key | 3.1.1 | MIT |
 | path-to-regexp | 8.4.2 | MIT |
 | pend | 1.2.0 | MIT |
-| pkce-challenge | 5.0.2 | MIT |
+| pkce-challenge | 5.0.1 | MIT |
 | property-information | 7.2.0 | MIT |
 | proxy-addr | 2.0.8 | MIT |
 | qs | 6.17.2 | BSD-3-Clause |
@@ -262,9 +261,9 @@ the frozen Python engine's dependencies.
 | remark-rehype | 11.1.2 | MIT |
 | remark-stringify | 11.0.0 | MIT |
 | require-from-string | 2.0.2 | MIT |
-| router | 2.3.0 | MIT |
+| router | 2.2.0 | MIT |
 | safer-buffer | 2.1.2 | MIT |
-| sax | 1.8.1 | BlueOak-1.0.0 |
+| sax | 1.6.0 | BlueOak-1.0.0 |
 | scheduler | 0.23.2 | MIT |
 | semver | 7.8.6 | ISC |
 | send | 1.2.1 | MIT |
@@ -277,7 +276,7 @@ the frozen Python engine's dependencies.
 | side-channel-map | 1.0.1 | MIT |
 | side-channel-weakmap | 1.0.2 | MIT |
 | space-separated-tokens | 2.0.2 | MIT |
-| standardwebhooks | 1.3.0 | MIT |
+| standardwebhooks | 1.1.1 | MIT |
 | statuses | 2.0.2 | MIT |
 | stringify-entities | 4.0.4 | MIT |
 | style-to-js | 1.1.21 | MIT |
@@ -293,9 +292,7 @@ the frozen Python engine's dependencies.
 | unist-util-is | 6.0.1 | MIT |
 | unist-util-position | 5.0.0 | MIT |
 | unist-util-stringify-position | 4.0.0 | MIT |
-| unist-util-visit | 5.2.0 | MIT |
 | unist-util-visit | 5.1.0 | MIT |
-| unist-util-visit-parents | 6.1.0 | MIT |
 | unist-util-visit-parents | 6.0.2 | MIT |
 | universalify | 2.0.1 | MIT |
 | unpipe | 1.0.0 | MIT |
@@ -333,7 +330,7 @@ Each is distributed under the license published with that exact version on PyPI
 | docstring-parser | 0.18.0 |
 | execnet | 2.1.2 |
 | fastapi | 0.137.2 |
-| filelock | 3.29.7 |
+| filelock | 4.3.0 |
 | flatbuffers | 25.12.19 |
 | fsspec | 2026.6.0 |
 | h11 | 0.16.0 |
@@ -1442,7 +1439,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/react-virtual@3.14.34
+### @tanstack/react-virtual@3.15.3
 
 ```text
 MIT License
@@ -1468,7 +1465,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/virtual-core@3.20.0
+### @tanstack/virtual-core@3.22.1
 
 ```text
 MIT License
@@ -1521,32 +1518,6 @@ MIT License
 ```
 
 ### @types/estree@1.0.9
-
-```text
-MIT License
-
-    Copyright (c) Microsoft Corporation.
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE
-```
-
-### @types/estree@1.0.11
 
 ```text
 MIT License
@@ -2488,7 +2459,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### content-disposition@2.0.1
+### content-disposition@1.1.0
 
 ```text
 (The MIT License)
@@ -2886,7 +2857,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### encodeurl@2.0.3
+### encodeurl@2.0.0
 
 ```text
 (The MIT License)
@@ -3193,7 +3164,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### express@5.3.0
+### express@5.2.1
 
 ```text
 (The MIT License)
@@ -3222,7 +3193,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### express-rate-limit@8.7.6
+### express-rate-limit@8.7.0
 
 ```text
 MIT License
@@ -4333,7 +4304,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### jose@6.3.1
+### jose@6.2.11
 
 ```text
 The MIT License (MIT)
@@ -4385,7 +4356,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### js-yaml@4.3.3
+### js-yaml@4.3.2
 
 ```text
 (The MIT License)
@@ -6250,7 +6221,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### object-inspect@1.14.0
+### object-inspect@1.13.4
 
 ```text
 MIT License
@@ -6302,7 +6273,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### on-finished@2.4.2
+### on-finished@2.4.1
 
 ```text
 (The MIT License)
@@ -6596,7 +6567,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### p-queue@9.3.5
+### p-queue@9.3.3
 
 ```text
 MIT License
@@ -6775,7 +6746,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pkce-challenge@5.0.2
+### pkce-challenge@5.0.1
 
 ```text
 MIT License
@@ -7154,7 +7125,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### router@2.3.0
+### router@2.2.0
 
 ```text
 (The MIT License)
@@ -7208,7 +7179,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### sax@1.8.1
+### sax@1.6.0
 
 ```text
 # Blue Oak Model License
@@ -7940,66 +7911,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### unist-util-visit@5.2.0
-
-```text
-(The MIT License)
-
-Copyright (c) Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
 ### unist-util-visit@5.1.0
 
 ```text
 (The MIT License)
 
 Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-'Software'), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
-TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
-SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### unist-util-visit-parents@6.1.0
-
-```text
-(The MIT License)
-
-Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
