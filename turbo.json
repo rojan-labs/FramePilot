@@ -151,6 +151,34 @@
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []
+    },
+    "@framepilot/ai-sdk#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
+    },
+    "@framepilot/capability-packs#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
+    },
+    "@framepilot/editor-core#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
+    },
+    "@framepilot/mcp-server#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
+    },
+    "@framepilot/shared-types#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
+    },
+    "@framepilot/timeline-schema#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
+    },
+    "@framepilot/ui#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": []
     }
   }
 }

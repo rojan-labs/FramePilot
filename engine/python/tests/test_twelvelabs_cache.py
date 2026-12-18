@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -293,6 +294,13 @@ def test_get_or_compute_collapses_provider_calls_and_does_not_cache_errors() -> 
         owner = pool.submit(cache.get_or_compute, "asset", cache_key, compute)
         assert started.wait(timeout=2)
         waiter = pool.submit(cache.get_or_compute, "asset", cache_key, compute)
+        # Hold the owner until the waiter has missed the persistent layer (the owner made
+        # the first two reads). Releasing earlier lets a slow thread start find the owner's
+        # stored row and report "persistent-hit", which is a race in the test, not a bug.
+        deadline = time.monotonic() + 2
+        while store.get_calls < 3:
+            assert time.monotonic() < deadline, "the waiter never reached the cache"
+            time.sleep(0.001)
         release.set()
         results = [owner.result(timeout=2), waiter.result(timeout=2)]
 
