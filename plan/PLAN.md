@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-20
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -5296,6 +5296,15 @@ workspace typecheck/lint clean, dist rebuilt.
       change; every existing shortcut/menu/panel still works. web-editor 1144 + ui tests green,
       typecheck + lint green; e2e smoke green (pre-existing, unrelated AI-mode-picker test in
       `visual.spec.ts` — "Edit" tab — was already stale before this pass). `CHANGELOG.md` updated.
+- [x] **Design-eng premium overhaul (2026-12-20, branch `feat/premium-ui-overhaul`, ADR 0207).**
+      New `apps/web-editor/src/premium.css`, loaded last: Geist for all UI text, ink for
+      actions and orange for state in both themes (the stray blue accents retired, including
+      the timeline skin's tool blue and the transform box), layered elevation, one press /
+      hover / focus system for every control, ease-out enter motion for menus, selects,
+      dialogs and toasts, thin scrollbars. AI composer: thinking-orbs orb names the run phase
+      and a border-beam runs while an agent run lasts (both MIT, Libraries.dev). Fixes: bin
+      kind filter clipping, empty "Recent projects" bin with one project. Presentation only:
+      no schema, IPC or engine change.
 
 ---
 

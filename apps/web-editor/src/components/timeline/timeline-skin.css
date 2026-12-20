@@ -17,7 +17,8 @@
  *
  * State colours split by meaning (ADR 0198 §4):
  *   - white (dark) / near-black (light) = what is selected and where "now" is;
- *   - blue = what a tool is doing (engaged tool, snap guide, marquee, drop targets, focus);
+ *   - orange = what a tool is doing (engaged tool, snap guide, marquee, drop targets, focus);
+ *     ADR 0207 repoints `--tls-tool` from blue to the brand orange in premium.css;
  *   - the blade line keeps the danger colour.
  */
 

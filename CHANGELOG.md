@@ -8,6 +8,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Editor: a full visual pass. One typeface (Geist) for all interface text, layered shadows that make menus and dialogs float, and one press, hover and focus behaviour for every button. Menus grow out of the control that opened them, dialogs rise into place, and notifications settle in. Scrollbars are thin and stay out of the way.
+- Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
+
 - Website: the download page links each installer directly (macOS Apple Silicon and Intel, Windows, Linux .deb and AppImage), so downloading no longer goes through GitHub. Download buttons across the site fetch the right installer for Mac and Windows visitors.
 - Website: one-line terminal installers, `curl -fsSL <site>/install.sh | sh` for macOS and Linux and `irm <site>/install.ps1 | iex` for Windows. Both verify the download against the release's SHA-256 sums.
 - Website: every page picks up the motion layer. Page headers rise in, the nav highlight slides between links, docs code blocks have copy keys, blog posts show reading progress, the changelog marks the latest release, and pricing and thank-you get drawn ticks.
@@ -15,6 +18,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Editor: the media bin's Video, Audio and Images filters no longer cut off their labels.
+- Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.
 - Website: a build without `NEXT_PUBLIC_SITE_URL` now defaults to framepilot.rojanacharya.com instead of framepilot.app, which belongs to another product.
 
@@ -24,6 +29,7 @@ A security and maintenance release. No editing behaviour changes.
 
 ### Changed
 
+- Editor: one colour now means "on" everywhere. Switches, focus rings, engaged tools, the current time and on-screen selection handles are FramePilot orange in both themes, and the main action buttons are solid black or white. The dark theme no longer mixes in blue.
 - **Electron 42.** The desktop app moves from Electron 39 to 42, with that line's Chromium
   security fixes.
 - **Dependency security fixes.** Every open Dependabot pull request was merged (npm, uv and
