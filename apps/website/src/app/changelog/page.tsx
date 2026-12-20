@@ -3,6 +3,7 @@ import { pageMetadata } from '@/lib/seo';
 import { renderMarkdown } from '@/lib/markdown';
 import { getChangelogEntries, formatChangelogDate } from '@/lib/changelog';
 import { PageHeader } from '@/components/PageHeader';
+import { Prose } from '@/components/Prose';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Changelog',
@@ -31,7 +32,7 @@ export default async function ChangelogPage() {
           <p className="mt-12 text-[14px] text-fg-tertiary">No updates yet.</p>
         ) : (
           <ol className="mt-12 sm:mt-14">
-            {rendered.map(({ entry, html }) => (
+            {rendered.map(({ entry, html }, index) => (
               <li
                 key={entry.slug}
                 id={entry.version ?? entry.slug}
@@ -42,6 +43,12 @@ export default async function ChangelogPage() {
                     {formatChangelogDate(entry.date)}
                   </time>
                   {entry.version && <p className="mt-1.5">v{entry.version}</p>}
+                  {index === 0 && (
+                    <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-line px-2.5 py-1 text-accent">
+                      <span aria-hidden className="live-dot" />
+                      Latest
+                    </p>
+                  )}
                   {(entry.tags ?? []).length > 0 && (
                     <p className="mt-3 leading-4 text-fg-muted">{entry.tags?.join(' · ')}</p>
                   )}
@@ -49,7 +56,7 @@ export default async function ChangelogPage() {
                 <article className="min-w-0 max-w-[680px]">
                   <h2 className="display-md">{entry.title}</h2>
                   <p className="lede mt-4">{entry.summary}</p>
-                  <div className="prose-fp mt-6" dangerouslySetInnerHTML={{ __html: html }} />
+                  <Prose html={html} className="mt-6" />
                 </article>
               </li>
             ))}
