@@ -36,15 +36,29 @@ interface CommonProps {
 }
 
 type ButtonAsButton = CommonProps & ComponentPropsWithoutRef<'button'> & { href?: undefined };
-type ButtonAsLink = CommonProps & { href: string; external?: boolean; onClick?: () => void };
+type ButtonAsLink = CommonProps & {
+  href: string;
+  external?: boolean;
+  /** Save the link instead of opening it, for an installer file. Implies the same tab. */
+  download?: string;
+  onClick?: () => void;
+};
 
 export function Button(props: ButtonAsButton | ButtonAsLink) {
   const { variant = 'primary', size = 'md', className = '', children } = props;
   const cls = `${base} ${variants[variant]} ${sizes[size]} ${className}`;
 
   if ('href' in props && props.href) {
-    const { href, external, onClick } = props;
+    const { href, external, download, onClick } = props;
     const isExternal = external ?? /^(https?:|mailto:)/.test(href);
+
+    if (download) {
+      return (
+        <a href={href} download={download} className={cls} onClick={onClick}>
+          {children}
+        </a>
+      );
+    }
 
     if (isExternal) {
       return (

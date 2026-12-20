@@ -40,7 +40,6 @@ export const site = {
   githubRepo: GITHUB_REPO,
   discord: 'https://discord.gg/framepilot',
   x: 'https://x.com/framepilot',
-  releasesUrl: `https://github.com/${RELEASES_REPO}/releases/latest`,
 } as const;
 
 export const NAV_LINKS = [

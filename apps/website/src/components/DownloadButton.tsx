@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { site } from '@/lib/site';
-import { detectCurrentPlatform, type DesktopPlatform } from '@/lib/platform';
+import { detectCurrentPlatform, detectMacBuild, readGpuRenderer, type DesktopPlatform } from '@/lib/platform';
+import type { BuildId } from '@/lib/releases';
+import { useLatestRelease } from '@/lib/useLatestRelease';
 import { Button } from './Button';
 
 const LABELS: Record<DesktopPlatform, string> = {
@@ -12,7 +13,12 @@ const LABELS: Record<DesktopPlatform, string> = {
   other: 'Download FramePilot',
 };
 
-/** Primary download CTA. Names the visitor's OS and resolves to the latest release. */
+const DOWNLOAD_PAGE = '/download';
+
+/**
+ * Primary download CTA. Names the visitor's OS and downloads that installer directly. Linux has
+ * two packages and phones have no build, so those visitors go to the download page to choose.
+ */
 export function DownloadButton({
   size = 'lg',
   variant = 'primary',
@@ -22,11 +28,27 @@ export function DownloadButton({
   variant?: 'primary' | 'secondary';
   className?: string;
 }) {
+  const release = useLatestRelease();
   const [os, setOs] = useState<DesktopPlatform>('other');
-  useEffect(() => setOs(detectCurrentPlatform()), []);
+  const [build, setBuild] = useState<BuildId | null>(null);
+
+  useEffect(() => {
+    const platform = detectCurrentPlatform();
+    setOs(platform);
+    if (platform === 'mac') setBuild(detectMacBuild(readGpuRenderer()));
+    if (platform === 'windows') setBuild('windows-x64');
+  }, []);
+
+  const asset = build ? release?.builds[build] : undefined;
 
   return (
-    <Button href={site.releasesUrl} external size={size} variant={variant} className={className}>
+    <Button
+      href={asset?.url ?? DOWNLOAD_PAGE}
+      download={asset?.name}
+      size={size}
+      variant={variant}
+      className={className}
+    >
       {LABELS[os]}
       <svg
         viewBox="0 0 16 16"
