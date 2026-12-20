@@ -508,7 +508,7 @@ button:active > .keycap {
 
 /* The ticket: two bites out of the edge where the stub tears off. */
 .ticket {
-  --cut: 70%;
+  --cut: 66%;
   --bite: 11px;
   -webkit-mask-image:
     radial-gradient(circle var(--bite) at var(--cut) 0, #0000 98%, #000),
