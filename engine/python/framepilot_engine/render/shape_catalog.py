@@ -308,7 +308,7 @@ def shape_params_problem(params: Mapping[str, Any]) -> str | None:
             "Set a stroke colour."
         )
     if params.get("fill") is None and params.get("stroke") is None:
-        return "A shape needs a fill or a stroke — with both off it draws nothing."
+        return "A shape needs a fill or a stroke. With both off it draws nothing."
     return None
 
 

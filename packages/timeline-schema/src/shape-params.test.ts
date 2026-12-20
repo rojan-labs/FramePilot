@@ -172,7 +172,7 @@ describe('shapeParamsProblem', () => {
 
   it('refuses a shape that would draw nothing', () => {
     expect(shapeParamsProblem({ ...box, fill: null, stroke: null })).toBe(
-      'A shape needs a fill or a stroke — with both off it draws nothing.',
+      'A shape needs a fill or a stroke. With both off it draws nothing.',
     );
     expect(shapeParamsProblem({ ...arrow, stroke: null })).toBe(
       "'line-arrow' is drawn by its stroke — with the stroke off it draws nothing. Set a stroke colour.",

@@ -110,7 +110,7 @@ describe('add_shape', () => {
         { shape: 'rounded-rect/highlight', start: 0, end: 2, stroke: 'none' },
         project(),
       ),
-    ).toThrow('A shape needs a fill or a stroke — with both off it draws nothing.');
+    ).toThrow('A shape needs a fill or a stroke. With both off it draws nothing.');
   });
 
   it('refuses a colour it cannot read, and an unknown shape at the schema', () => {
@@ -449,7 +449,7 @@ describe('set_shape_style', () => {
       /is not a shape/,
     );
     expect(() => run('set_shape_style', { clipId: shapeId(on), stroke: 'none' }, on)).toThrow(
-      'A shape needs a fill or a stroke — with both off it draws nothing.',
+      'A shape needs a fill or a stroke. With both off it draws nothing.',
     );
     expect(() => run('set_shape_style', { clipId: shapeId(on) }, on)).toThrow(/Nothing to change/);
   });

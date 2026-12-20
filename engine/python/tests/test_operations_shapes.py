@@ -71,7 +71,7 @@ def test_refuses_an_undrawable_shape_in_the_typescript_words() -> None:
         apply_operation(_timeline(), _add({**BOX, "stroke": None}))
     assert refused.value.code == "invalid_style"
     assert (
-        str(refused.value) == "A shape needs a fill or a stroke — with both off it draws nothing."
+        str(refused.value) == "A shape needs a fill or a stroke. With both off it draws nothing."
     )
 
 

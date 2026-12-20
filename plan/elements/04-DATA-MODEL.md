@@ -108,7 +108,7 @@ and box, resets knobs to the new shape's defaults, drops knobs it does not decla
 | `shape` exists in the catalogue                                 | "There is no shape called '{shape}'. Pick one with search_elements (kind: shape) or from the Shapes tab."                   |
 | frame keys match the shape's frame (`box` vs `segment`)         | "'{shape}' is placed by its two ends (x1, y1, x2, y2), not a box."                                                          |
 | knobs within the descriptor's range                             | "cornerRadius must be between 0 and 50."                                                                                    |
-| **fill or stroke present**                                      | "A shape needs a fill or a stroke — with both off it draws nothing." (ADR 0144: an edit that renders as nothing is refused) |
+| **fill or stroke present**                                      | "A shape needs a fill or a stroke. With both off it draws nothing." (ADR 0144: an edit that renders as nothing is refused) |
 | a shape clip carries exactly one `shape` effect                 | "A shape clip has exactly one shape effect."                                                                                |
 | `__shape__` never names a real asset                            | refused on `add_asset` / `relink`                                                                                           |
 
