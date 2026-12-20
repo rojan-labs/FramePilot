@@ -9,7 +9,7 @@ export function Faq({ items = FAQ }: { items?: FaqItem[] }) {
 
           <div className="min-w-0 flex-1 border-b border-line">
             {items.map((item) => (
-              <details key={item.q} className="group border-t border-line">
+              <details key={item.q} className="faq-item group border-t border-line">
                 <summary className="flex cursor-pointer list-none items-center gap-4 py-5 text-left [&::-webkit-details-marker]:hidden">
                   <span className="flex-1 text-[16px] font-medium tracking-[-0.01em] text-fg sm:text-[17px]">
                     {item.q}
@@ -27,7 +27,7 @@ export function Faq({ items = FAQ }: { items?: FaqItem[] }) {
                     <path d="M8 2.5v11M2.5 8h11" />
                   </svg>
                 </summary>
-                <p className="max-w-[58ch] pb-6 pr-8 text-[15px] leading-7 text-fg-secondary">{item.a}</p>
+                <p className="faq-answer max-w-[58ch] pb-6 pr-8 text-[15px] leading-7 text-fg-secondary">{item.a}</p>
               </details>
             ))}
           </div>
