@@ -69,7 +69,7 @@ export function Prose({ html, className = '' }: { html: string; className?: stri
           <CopyButton
             text={block.text}
             label="Copy code"
-            className="size-8 rounded-[7px] text-white/55 transition-colors duration-150 hover:bg-white/10 hover:text-white"
+            className="press-icon size-8 rounded-[7px] text-white/55 hover:bg-white/10 hover:text-white active:bg-white/15"
           />,
           block.host,
           index,

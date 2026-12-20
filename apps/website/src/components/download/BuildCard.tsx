@@ -58,7 +58,7 @@ export function BuildCard({
       download={fileName}
       onClick={onClick}
       {...(fileName ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
-      className="group flex min-w-0 items-center gap-3 rounded-[var(--radius-lg)] border border-line bg-elevated px-4 py-4 shadow-[0_1px_0_var(--color-line-subtle)] transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-snap)] hover:-translate-y-px hover:border-line-strong hover:shadow-[var(--shadow-object)] active:translate-y-0 sm:gap-4 sm:px-5"
+      className="group flex min-w-0 items-center gap-3 rounded-[var(--radius-lg)] border border-line bg-elevated px-4 py-4 shadow-[0_1px_0_var(--color-line-subtle)] press press-card hover:-translate-y-px hover:border-line-strong hover:shadow-[var(--shadow-object)] active:translate-y-0 active:shadow-[0_1px_0_var(--color-line-subtle)] sm:gap-4 sm:px-5"
     >
       <LogoMark size={36} />
       <span className="min-w-0 flex-1">

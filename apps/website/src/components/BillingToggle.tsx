@@ -22,7 +22,7 @@ export function BillingToggle({
     >
       <span
         aria-hidden
-        className="absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-fg transition-transform duration-300 ease-[var(--ease-snap)]"
+        className="absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_1px_2px_rgba(23,20,15,0.3)] transition-transform duration-250 ease-[var(--ease-press)]"
         style={{ transform: cycle === 'annual' ? 'translateX(100%)' : 'none' }}
       />
       {CYCLES.map(({ id, label }) => (
@@ -32,7 +32,7 @@ export function BillingToggle({
           role="radio"
           aria-checked={cycle === id}
           onClick={() => onChange(id)}
-          className={`relative z-10 rounded-full px-4 py-1.5 font-medium transition-colors duration-200 ${
+          className={`press relative z-10 rounded-full px-4 py-1.5 font-medium ${
             cycle === id ? 'text-canvas' : 'text-fg-secondary hover:text-fg'
           }`}
         >

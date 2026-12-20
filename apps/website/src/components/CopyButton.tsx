@@ -76,7 +76,7 @@ export function CopyButton({
       onClick={copy}
       aria-label={label}
       data-copied={copied}
-      className={`inline-flex items-center justify-center gap-2 ${className}`}
+      className={`press inline-flex items-center justify-center gap-2 ${className}`}
     >
       <span className={`grid place-items-center ${copied ? 'text-success' : ''}`}>
         <AnimatePresence initial={false}>

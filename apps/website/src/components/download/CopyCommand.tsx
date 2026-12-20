@@ -17,7 +17,7 @@ export function CopyCommand({ label, command }: { label: string; command: string
           text={command}
           label={`Copy the ${label} command`}
           caption
-          className="w-12 shrink-0 border-l border-line text-[13px] font-medium text-fg-secondary transition-colors duration-150 hover:bg-panel hover:text-fg sm:w-auto sm:px-4"
+          className="w-12 shrink-0 border-l border-line text-[13px] font-medium text-fg-secondary hover:bg-panel hover:text-fg active:bg-panel sm:w-auto sm:px-4"
         />
       </div>
     </div>

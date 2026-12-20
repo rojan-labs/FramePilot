@@ -115,7 +115,7 @@ export function Nav() {
                   onMouseEnter={() => setHovered(link.href)}
                   onFocus={() => setHovered(link.href)}
                   onBlur={() => setHovered(null)}
-                  className={`relative isolate rounded-md px-3 py-2 text-[13.5px] transition-colors ${
+                  className={`press relative isolate rounded-md px-3 py-2 text-[13.5px] ${
                     active ? 'text-fg' : 'text-fg-secondary hover:text-fg'
                   }`}
                 >
@@ -153,7 +153,7 @@ export function Nav() {
               aria-controls={panelId}
               aria-label={open ? 'Close menu' : 'Open menu'}
               onClick={() => setOpen((value) => !value)}
-              className="grid size-9 place-items-center rounded-full text-fg transition-colors hover:bg-panel md:hidden"
+              className="press press-icon grid size-11 place-items-center rounded-full text-fg hover:bg-panel active:bg-panel md:hidden"
             >
               <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
                 <path
@@ -190,7 +190,7 @@ export function Nav() {
           role="dialog"
           aria-modal="true"
           aria-label="Menu"
-          className="fixed inset-x-0 bottom-0 top-[var(--nav-h)] z-40 overflow-y-auto bg-canvas md:hidden"
+          className="fixed inset-x-0 bottom-0 top-[var(--nav-h)] z-40 overflow-y-auto overscroll-contain bg-canvas md:hidden"
         >
           <nav aria-label="Mobile" className="container-x flex flex-col pb-10 pt-6">
             {[...NAV_LINKS, { label: 'Changelog', href: '/changelog' }].map((link, index) => (
@@ -198,7 +198,7 @@ export function Nav() {
                 key={link.href}
                 href={link.href}
                 onClick={close}
-                className="rise border-b border-line py-4 font-display text-[34px] font-semibold tracking-[-0.045em] text-fg"
+                className="rise press origin-left border-b border-line py-4 font-display text-[34px] font-semibold tracking-[-0.045em] text-fg active:text-fg-secondary"
                 style={{ animationDelay: `${index * 45}ms` }}
               >
                 {link.label}

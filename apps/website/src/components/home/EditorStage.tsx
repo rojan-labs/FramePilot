@@ -344,10 +344,10 @@ export function EditorStage() {
               type="button"
               onClick={() => ask(prompt)}
               aria-pressed={active}
-              className={`rounded-full border px-3.5 py-1.5 font-mono text-[12.5px] transition-[background,color,border-color,transform] duration-150 active:translate-y-px ${
+              className={`rounded-full border px-3.5 py-1.5 font-mono text-[12.5px] press ${
                 active
                   ? 'border-fg bg-fg text-canvas'
-                  : 'border-line-strong text-fg-secondary hover:border-fg hover:text-fg'
+                  : 'border-line-strong text-fg-secondary hover:border-fg hover:bg-panel/50 hover:text-fg'
               }`}
             >
               {prompt.text}
