@@ -98,7 +98,7 @@ describe('ContextDebugger', () => {
 
   it('says so plainly when there is nothing to compare against yet', () => {
     render(<ContextDebugger debug={{ conversationId: 'c', latest: manifest() }} />);
-    expect(screen.getByText(/nothing to compare against yet/)).toBeTruthy();
+    expect(screen.getByText(/nothing to compare against yet/i)).toBeTruthy();
   });
 
   it('flags a model switch, which changes the capacity as well as the usage', () => {
