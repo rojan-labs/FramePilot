@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { Cross, Note, Tick } from '@/components/hand/Marks';
+import { ScrollReveal } from '@/components/ScrollReveal';
 
 /*
  * Two promises with a strip of film running between them. The strip is the
@@ -79,8 +80,12 @@ export function ProofSection() {
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:gap-10">
           <Cloud />
           <div>
-            <h2 className="display-lg">Nothing uploads.</h2>
-            <p className="lede mt-4 max-w-[34ch]">Footage, projects and renders stay on your machine.</p>
+            <ScrollReveal>
+              <h2 className="display-lg">Nothing uploads.</h2>
+            </ScrollReveal>
+            <ScrollReveal step={1}>
+              <p className="lede mt-4 max-w-[34ch]">Footage, projects and renders stay on your machine.</p>
+            </ScrollReveal>
           </div>
         </div>
       </div>
@@ -89,10 +94,14 @@ export function ProofSection() {
 
       <div className="container-x">
         <div className="relative sm:ml-auto sm:w-fit sm:text-right">
-          <h2 className="display-lg">Exports check themselves.</h2>
-          <p className="lede mt-4 max-w-[36ch] sm:ml-auto">
-            Wrong length, missing audio, black frames. Caught before you see the file.
-          </p>
+          <ScrollReveal>
+            <h2 className="display-lg">Exports check themselves.</h2>
+          </ScrollReveal>
+          <ScrollReveal step={1}>
+            <p className="lede mt-4 max-w-[36ch] sm:ml-auto">
+              Wrong length, missing audio, black frames. Caught before you see the file.
+            </p>
+          </ScrollReveal>
           <div className="absolute -top-12 left-0 hidden sm:block">
             <Note className="text-[26px]" rotate={-5}>
               every single one

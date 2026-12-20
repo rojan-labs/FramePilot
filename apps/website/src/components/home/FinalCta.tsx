@@ -1,5 +1,6 @@
 import { DownloadButton } from '@/components/DownloadButton';
 import { Note } from '@/components/hand/Marks';
+import { ScrollReveal } from '@/components/ScrollReveal';
 
 /** The film leader: the countdown that runs before the picture starts. */
 function Leader() {
@@ -24,7 +25,9 @@ export function FinalCta() {
     <section className="relative py-24 sm:py-32">
       <div className="container-x flex flex-col items-start gap-12 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="display-xl">Roll it.</h2>
+          <ScrollReveal>
+            <h2 className="display-xl">Roll it.</h2>
+          </ScrollReveal>
           <div className="mt-9 flex flex-wrap items-center gap-x-6 gap-y-4">
             <DownloadButton size="lg" />
             <Note className="text-[26px]" rotate={-3}>

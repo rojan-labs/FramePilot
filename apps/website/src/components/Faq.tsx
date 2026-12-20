@@ -1,11 +1,14 @@
 import { FAQ, type FaqItem } from '@/content/faq';
+import { ScrollReveal } from '@/components/ScrollReveal';
 
 export function Faq({ items = FAQ }: { items?: FaqItem[] }) {
   return (
     <section id="faq" className="scroll-mt-24 py-20 sm:py-28">
       <div className="container-x">
         <div className="flex flex-col gap-10 lg:flex-row lg:gap-20">
-          <h2 className="display-lg shrink-0 lg:sticky lg:top-28 lg:w-[300px] lg:self-start">Asked.</h2>
+          <ScrollReveal className="shrink-0 lg:sticky lg:top-28 lg:w-[300px] lg:self-start">
+            <h2 className="display-lg">Asked.</h2>
+          </ScrollReveal>
 
           <div className="min-w-0 flex-1 border-b border-line">
             {items.map((item) => (
