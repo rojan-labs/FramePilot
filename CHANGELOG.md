@@ -29,7 +29,7 @@ A security and maintenance release. No editing behaviour changes.
 
 ### Changed
 
-- Editor: one colour now means "on" everywhere. Switches, focus rings, engaged tools, the current time and on-screen selection handles are FramePilot orange in both themes, and the main action buttons are solid black or white. The dark theme no longer mixes in blue.
+- Editor: one colour now means "on" everywhere. Switches, focus rings, engaged tools and the current time are FramePilot orange in both themes, and the main action buttons are solid black or white. The dark theme no longer mixes in blue.
 - **Electron 42.** The desktop app moves from Electron 39 to 42, with that line's Chromium
   security fixes.
 - **Dependency security fixes.** Every open Dependabot pull request was merged (npm, uv and

@@ -31,18 +31,21 @@ One rule in both themes:
   the theme's ink: near-black on light, near-white on dark (`--accent`).
 - **Orange for state.** Anything that says "this is on" or "this is now" is the brand orange:
   switches, focus rings, engaged tools (toolbar and timeline skin), the current timecode, the
-  playhead, on-canvas transform and mask-picking hovers, and text selection.
-- Blue remains only where it is content: the video clip kind colour.
+  playhead and text selection.
+- Blue remains where it is content (the video clip kind colour) and in one deliberate
+  exception: on-canvas selection in the program monitor (the transform box and mask-picking
+  hovers) keeps the maintainer's selection blue `#0066ff` (spec of 2026-09-28, pinned by the
+  P3 preview e2e), the convention design tools use for a bounding box over pictures.
 
 The rule is applied in `apps/web-editor/src/premium.css`, which loads last, by redefining
-tokens (`--accent`, `--focus-ring`, `--tls-tool`, `--tb-accent`) rather than restyling
+tokens (`--accent`, `--focus-ring`, `--tls-tool`) rather than restyling
 components, so every existing rule that reads those tokens follows without being edited.
 
 ## Consequences
 
 - Dark and light themes now look like the same product.
 - `--accent` no longer implies "blue" anywhere; code that used it for a tint over footage
-  (the hovered-object mask tint) was moved to the orange explicitly.
+  (the hovered-object mask tint) now names the selection blue explicitly.
 - ADR 0198's split "white = selected, blue = tool" becomes "white/ink = selected, orange = tool".
   Snap guides, marquee and drop targets in the timeline are orange.
 - Reverting is a token change in one file.

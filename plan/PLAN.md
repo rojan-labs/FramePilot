@@ -5299,7 +5299,8 @@ workspace typecheck/lint clean, dist rebuilt.
 - [x] **Design-eng premium overhaul (2026-12-20, branch `feat/premium-ui-overhaul`, ADR 0207).**
       New `apps/web-editor/src/premium.css`, loaded last: Geist for all UI text, ink for
       actions and orange for state in both themes (the stray blue accents retired, including
-      the timeline skin's tool blue and the transform box), layered elevation, one press /
+      the timeline skin's tool blue; on-canvas selection keeps the maintainer's #0066ff),
+      layered elevation, one press /
       hover / focus system for every control, ease-out enter motion for menus, selects,
       dialogs and toasts, thin scrollbars. AI composer: thinking-orbs orb names the run phase
       and a border-beam runs while an agent run lasts (both MIT, Libraries.dev). Fixes: bin

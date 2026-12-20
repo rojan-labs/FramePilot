@@ -575,22 +575,11 @@ textarea:not(.ai-composer-input) {
 }
 
 /* ── 9. Program monitor overlays ───────────────────────────────────────────
-   On-canvas selection is state, so it takes the state colour too. The transform
-   box was a fourth blue (#0066ff); mask-picking hovers were the shared blue, and
-   the hovered-object tint used `--accent`, which is ink now and would wash a
-   subject white. Orange separates from skin and sky better than blue does. */
-.transform-box {
-  --tb-accent: var(--fp-orange);
-}
-
-.mask-canvas-subject-hover {
-  fill: rgb(239 100 39 / 0.2);
-}
-
+   The one deliberate exception to "orange for state": on-canvas selection keeps
+   the maintainer's selection blue (#0066ff, spec of 2026-09-28, pinned by the
+   P3 e2e), the colour design tools use for a bounding box over pictures. The
+   hovered-object mask tint used `--accent`, which is ink now and would wash a
+   subject white, so it takes that same selection blue explicitly. */
 .mask-canvas-hover-object {
-  fill: var(--fp-orange);
-}
-
-.mask-canvas-subject-point {
-  fill: rgb(239 100 39 / 0.4);
+  fill: #0066ff;
 }
