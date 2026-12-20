@@ -1319,7 +1319,7 @@ export function WebCodecsPreviewPlayer({
               directly because there is no keyboard equivalent of double-click. */}
             {/* Shapes: a transparent target per shape at the playhead (double-click or Enter
               selects it, like a text object), and the selected one's handles. */}
-            <div className="preview-shapes" aria-label="preview shapes">
+            <div className="preview-shapes" role="group" aria-label="preview shapes">
               {activeShapes.map((clip) => {
                 const params = shapeClipParams(clip)!;
                 const local = editor.state.playhead - clip.start;
