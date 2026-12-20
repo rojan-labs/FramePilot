@@ -6,6 +6,8 @@ import { renderMarkdown, extractToc } from '@/lib/markdown';
 import { pageMetadata } from '@/lib/seo';
 import { TocRail } from '@/components/docs/TocRail';
 import { PageHeader } from '@/components/PageHeader';
+import { LearnArrow } from '@/components/LearnArrow';
+import { Prose } from '@/components/Prose';
 
 export function generateStaticParams() {
   return getDocSlugs().map((slug) => ({ slug }));
@@ -41,12 +43,15 @@ export default async function DocPage({ params }: { params: Promise<{ slug: stri
           description={doc.description}
         />
 
-        <div className="prose-fp mt-10 border-t border-line pt-8" dangerouslySetInnerHTML={{ __html: html }} />
+        <Prose html={html} className="mt-10 border-t border-line pt-8" />
 
         <nav className="mt-16 flex flex-col justify-between gap-6 border-t border-line pt-6 sm:flex-row">
           {prev ? (
-            <Link href={`/docs/${prev.slug}`} className="group text-left">
-              <span className="label">← Previous</span>
+            <Link href={`/docs/${prev.slug}`} className="t-learn t-learn-back group text-left">
+              <span className="label inline-flex items-center gap-1">
+                <LearnArrow className="text-[12px]" />
+                Previous
+              </span>
               <p className="mt-1.5 text-[13px] font-medium text-fg group-hover:text-accent">
                 {prev.title}
               </p>
@@ -55,8 +60,11 @@ export default async function DocPage({ params }: { params: Promise<{ slug: stri
             <span />
           )}
           {next && (
-            <Link href={`/docs/${next.slug}`} className="group text-left sm:text-right">
-              <span className="label">Next →</span>
+            <Link href={`/docs/${next.slug}`} className="t-learn group text-left sm:text-right">
+              <span className="label inline-flex items-center gap-1">
+                Next
+                <LearnArrow className="text-[12px]" />
+              </span>
               <p className="mt-1.5 text-[13px] font-medium text-fg group-hover:text-accent">
                 {next.title}
               </p>

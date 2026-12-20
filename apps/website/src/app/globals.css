@@ -751,3 +751,60 @@ button:active > .keycap {
   animation: fp-reveal 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: calc(var(--i, 0) * 70ms);
 }
+
+/* Learn-more hover (transitions.dev): the chevron slides and its arms spread into an arrow. */
+.t-learn-chevron {
+  display: inline-flex;
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.t-learn-arm {
+  transform-box: view-box;
+  transform-origin: 10px 8px;
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.t-learn:hover .t-learn-chevron,
+.t-learn:focus-visible .t-learn-chevron {
+  transform: translateX(3px);
+}
+.t-learn:hover .t-learn-arm-top,
+.t-learn:focus-visible .t-learn-arm-top {
+  transform: rotate(8deg);
+}
+.t-learn:hover .t-learn-arm-bot,
+.t-learn:focus-visible .t-learn-arm-bot {
+  transform: rotate(-8deg);
+}
+.t-learn-back .t-learn-chevron {
+  transform: scaleX(-1);
+}
+.t-learn-back:hover .t-learn-chevron,
+.t-learn-back:focus-visible .t-learn-chevron {
+  transform: scaleX(-1) translateX(3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-learn-chevron,
+  .t-learn-arm {
+    transition: none;
+  }
+}
+
+/* Copy key on markdown code blocks: shown on hover or focus, always shown where nothing hovers. */
+.prose-fp .code-block {
+  position: relative;
+}
+.prose-fp .code-block-copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.prose-fp .code-block:hover .code-block-copy,
+.prose-fp .code-block-copy:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .prose-fp .code-block-copy {
+    opacity: 1;
+  }
+}
