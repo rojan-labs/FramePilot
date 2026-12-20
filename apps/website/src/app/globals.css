@@ -812,32 +812,3 @@ button:active > .keycap {
     opacity: 1;
   }
 }
-
-/* A small lit dot whose ring keeps breathing outwards: "this is the current one". */
-.live-dot {
-  position: relative;
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-accent);
-}
-.live-dot::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--color-accent);
-  animation: fp-live 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-@keyframes fp-live {
-  from {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  70%,
-  to {
-    transform: scale(3);
-    opacity: 0;
-  }
-}

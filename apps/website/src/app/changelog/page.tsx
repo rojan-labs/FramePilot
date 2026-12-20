@@ -44,8 +44,7 @@ export default async function ChangelogPage() {
                   </time>
                   {entry.version && <p className="mt-1.5">v{entry.version}</p>}
                   {index === 0 && (
-                    <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-line px-2.5 py-1 text-accent">
-                      <span aria-hidden className="live-dot" />
+                    <p className="mt-3 inline-flex h-6 items-center rounded-full border border-accent/40 px-2.5 text-accent">
                       Latest
                     </p>
                   )}
