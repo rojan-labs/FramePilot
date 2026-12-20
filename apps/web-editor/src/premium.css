@@ -638,3 +638,15 @@ textarea:not(.ai-composer-input) {
     display: none;
   }
 }
+
+/* A disabled primary used to keep its ink fill at reduced opacity, which in
+   the light theme reads as a solid grey slab and still shouts "press me".
+   Disabled drops to the quiet surface every other disabled control uses. */
+[data-variant='primary']:disabled,
+[data-variant='primary'][aria-disabled='true'] {
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 1;
+}
