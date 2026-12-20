@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { pageMetadata } from '@/lib/seo';
 import { DownloadOptions } from '@/components/DownloadOptions';
-import { PageHeader } from '@/components/PageHeader';
+import { LogoMark } from '@/components/Logo';
+import { ReleaseTag } from '@/components/download/ReleaseTag';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Download',
@@ -16,22 +17,21 @@ export default function DownloadPage() {
   return (
     <section className="pb-24 pt-12 sm:pb-28 sm:pt-16">
       <div className="container-x">
-        <PageHeader eyebrow="Download" title="Pick yours." description="Latest pre-release build. Runs locally." />
-
-        <div className="mt-12 sm:mt-14">
-          <DownloadOptions />
-        </div>
-
-        <div className="mt-12 flex flex-col gap-10 sm:flex-row sm:gap-16">
-          <div className="max-w-[440px]">
-            <h2 className="font-sans text-[14px] font-medium text-fg">First launch</h2>
-            <p className="mt-2 text-[13.5px] leading-6 text-fg-tertiary">
-              The app is not code-signed yet, so your system asks once. macOS: System Settings, Privacy
-              &amp; Security, <span className="text-fg">Open Anyway</span>. Windows:{' '}
-              <span className="text-fg">More info</span>, then <span className="text-fg">Run anyway</span>.
-            </p>
+        <header className="flex flex-col items-center text-center">
+          <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-5">
+            <LogoMark size={52} className="shadow-[var(--shadow-object)]" />
+            <h1 className="display-md">Download FramePilot</h1>
           </div>
-          <div>
+          <p className="lede mt-5 max-w-[46ch]">Runs on your machine. Pick your system and the installer downloads straight away.</p>
+          <div className="mt-5">
+            <ReleaseTag />
+          </div>
+        </header>
+
+        <div className="mx-auto mt-14 max-w-[880px] sm:mt-16">
+          <DownloadOptions />
+
+          <div className="mt-14 border-t border-line pt-8">
             <h2 className="font-sans text-[14px] font-medium text-fg">You will need a license key</h2>
             <p className="mt-2 flex gap-5 text-[13.5px]">
               <Link href="/pricing" className="link-mark">

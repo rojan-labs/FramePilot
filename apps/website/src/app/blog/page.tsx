@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { pageMetadata } from '@/lib/seo';
 import { getAllPosts, formatDate } from '@/lib/blog';
 import { PageHeader } from '@/components/PageHeader';
+import { LearnArrow } from '@/components/LearnArrow';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Blog',
@@ -28,7 +29,7 @@ export default function BlogIndexPage() {
               <li key={post.slug} className="border-t border-line">
                 <Link
                   href={`/blog/${post.slug}`}
-                  className="group flex flex-col gap-3 py-8 sm:flex-row sm:items-baseline sm:gap-10 sm:py-10"
+                  className="t-learn group flex flex-col gap-3 py-8 sm:flex-row sm:items-baseline sm:gap-10 sm:py-10"
                 >
                   <div className="label shrink-0 sm:w-[150px]">
                     <time dateTime={post.date}>{formatDate(post.date)}</time>
@@ -39,6 +40,10 @@ export default function BlogIndexPage() {
                       {post.title}
                     </h2>
                     <p className="mt-3 max-w-[60ch] text-[15px] leading-7 text-fg-secondary">{post.description}</p>
+                    <span className="mt-4 inline-flex items-center gap-1 text-[13.5px] font-medium text-fg">
+                      Read the note
+                      <LearnArrow className="text-accent" />
+                    </span>
                   </div>
                 </Link>
               </li>

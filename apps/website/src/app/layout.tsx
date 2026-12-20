@@ -79,7 +79,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           would leave reveals hidden forever. Force them open.
         */}
         <noscript>
-          <style>{'[data-reveal]{opacity:1!important;transform:none!important}'}</style>
+          <style>{'[data-reveal]{opacity:1!important;transform:none!important;filter:none!important}'}</style>
         </noscript>
       </head>
       <body className="min-h-screen bg-canvas text-fg antialiased">

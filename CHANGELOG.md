@@ -6,6 +6,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- Website: the download page links each installer directly (macOS Apple Silicon and Intel, Windows, Linux .deb and AppImage), so downloading no longer goes through GitHub. Download buttons across the site fetch the right installer for Mac and Windows visitors.
+- Website: one-line terminal installers, `curl -fsSL <site>/install.sh | sh` for macOS and Linux and `irm <site>/install.ps1 | iex` for Windows. Both verify the download against the release's SHA-256 sums.
+- Website: every page picks up the motion layer. Page headers rise in, the nav highlight slides between links, docs code blocks have copy keys, blog posts show reading progress, the changelog marks the latest release, and pricing and thank-you get drawn ticks.
+- Website: every button, toggle, card and chip responds the same way. Each lifts on hover, gives a little when pressed, and has a visible keyboard focus. The hero download button glows softly from inside.
+
+### Fixed
+
+- Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.
+- Website: a build without `NEXT_PUBLIC_SITE_URL` now defaults to framepilot.rojanacharya.com instead of framepilot.app, which belongs to another product.
+
 ## [0.0.2] - 2026-12-17
 
 A security and maintenance release. No editing behaviour changes.

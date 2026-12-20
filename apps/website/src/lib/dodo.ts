@@ -53,7 +53,7 @@ export interface CheckoutOptions {
  * after hydration — a differing href would be a hydration mismatch.
  */
 // Empty, not just unset, falls back too — see the note on SITE_URL in `site.ts`.
-const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.app';
+const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.rojanacharya.com';
 
 /**
  * Build the Dodo hosted-checkout URL for a subscription product.

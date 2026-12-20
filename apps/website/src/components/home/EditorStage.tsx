@@ -66,6 +66,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Arrow, Note } from '@/components/hand/Marks';
+import { Beam } from '@/components/Beam';
+import { ThinkingOrb } from 'thinking-orbs';
 import {
   applyPrompt,
   cueAt,
@@ -342,10 +344,10 @@ export function EditorStage() {
               type="button"
               onClick={() => ask(prompt)}
               aria-pressed={active}
-              className={`rounded-full border px-3.5 py-1.5 font-mono text-[12.5px] transition-[background,color,border-color,transform] duration-150 active:translate-y-px ${
+              className={`rounded-full border px-3.5 py-1.5 font-mono text-[12.5px] press ${
                 active
                   ? 'border-fg bg-fg text-canvas'
-                  : 'border-line-strong text-fg-secondary hover:border-fg hover:text-fg'
+                  : 'border-line-strong text-fg-secondary hover:border-fg hover:bg-panel/50 hover:text-fg'
               }`}
             >
               {prompt.text}
@@ -1196,8 +1198,9 @@ function RightRail({ run, history }: { run: Run | null; history: PromptId[] }) {
           )}
         </div>
 
-        {/* Composer */}
-        <div className="mx-[10px] mb-[10px] shrink-0 rounded-[14px] border border-[var(--a-line-soft)] bg-[var(--a-surface)] p-[6px] shadow-[0_0_0_1px_var(--a-line-soft),0_8px_24px_-12px_rgba(0,0,0,0.12)]">
+        {/* Composer. The beam runs while the agent works, the way the real composer shows a run. */}
+        <Beam active={busy} strength={0.85} className="mx-[10px] mb-[10px] shrink-0 rounded-[14px]">
+          <div className="rounded-[14px] border border-[var(--a-line-soft)] bg-[var(--a-surface)] p-[6px] shadow-[0_0_0_1px_var(--a-line-soft),0_8px_24px_-12px_rgba(0,0,0,0.12)]">
           <div className="flex flex-wrap gap-[5px] px-[1px] pb-[5px]">
             {['Current Timeline', 'Project: Launch update', 'Transcript', 'Open Assets (2)', 'Playhead 0:00'].map((chip) => (
               <span
@@ -1235,7 +1238,8 @@ function RightRail({ run, history }: { run: Run | null; history: PromptId[] }) {
               <Icon icon={Send} color={typing ? 'var(--a-accent-ink)' : 'var(--a-t3)'} />
             </span>
           </div>
-        </div>
+          </div>
+        </Beam>
       </div>
     </div>
   );
@@ -1324,15 +1328,11 @@ function PlanDock({ run }: { run: Run }) {
           const current = index === run.steps;
           return (
             <li key={step} className="flex h-[30px] items-center gap-[8px] rounded-[7px] px-[6px]">
-              <span className="grid w-[16px] place-items-center">
+              <span className="grid w-[20px] place-items-center">
                 {done ? (
                   <Icon icon={Check} size={14} color="var(--a-ok)" />
                 ) : current ? (
-                  <motion.span
-                    className="block size-[11px] rounded-full border-[1.5px] border-[var(--a-line)] border-t-[var(--a-tool)]"
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 0.7, ease: 'linear', repeat: Infinity }}
-                  />
+                  <ThinkingOrb state="working" size={20} />
                 ) : (
                   <span className="h-[1.5px] w-[10px] bg-[var(--a-t3)]" />
                 )}
@@ -1358,12 +1358,8 @@ function ActiveRun({ run }: { run: Run }) {
     >
       <UserBubble text={run.prompt.text} />
       {!done && (
-        <p className="flex items-center gap-[8px] px-[2px] text-[13px] text-[var(--a-t3)]">
-          <motion.span
-            className="block size-[11px] rounded-full border-[1.5px] border-[var(--a-line)] border-t-[var(--a-tool)]"
-            animate={{ rotate: 360 }}
-            transition={{ duration: 0.7, ease: 'linear', repeat: Infinity }}
-          />
+        <p className="flex items-center gap-[6px] px-[2px] text-[13px] text-[var(--a-t3)]">
+          <ThinkingOrb state="breathing" size={20} />
           Working on it…
         </p>
       )}

@@ -1,8 +1,9 @@
+import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import { pageMetadata } from '@/lib/seo';
 import { DownloadButton } from '@/components/DownloadButton';
 import { PageHeader } from '@/components/PageHeader';
-import { Note } from '@/components/hand/Marks';
+import { Note, Tick } from '@/components/hand/Marks';
 
 export const metadata: Metadata = {
   ...pageMetadata({
@@ -22,11 +23,24 @@ const STEPS = [
 export default function ThankYouPage() {
   return (
     <section className="container-x max-w-[820px] py-14 sm:py-20">
-      <PageHeader eyebrow="Thank you" title="You're in." description="Three steps and you are editing." />
+      <PageHeader
+        eyebrow="Thank you"
+        title={
+          <span className="relative inline-block pr-[0.9em]">
+            You&rsquo;re in.
+            <Tick eager delay={0.45} weight={4.5} className="absolute right-0 top-[0.05em] size-[0.8em]" />
+          </span>
+        }
+        description="Three steps and you are editing."
+      />
 
       <ol className="mt-12 border-b border-line">
         {STEPS.map(([title, body], index) => (
-          <li key={title} className="flex items-start gap-6 border-t border-line py-6">
+          <li
+            key={title}
+            className="reveal flex items-start gap-6 border-t border-line py-6"
+            style={{ '--i': 3 + index } as CSSProperties}
+          >
             <Note className="w-8 shrink-0 text-[40px]" rotate={-6}>
               {index + 1}
             </Note>
@@ -38,7 +52,7 @@ export default function ThankYouPage() {
         ))}
       </ol>
 
-      <div className="mt-10">
+      <div className="reveal mt-10" style={{ '--i': 6 } as CSSProperties}>
         <DownloadButton size="lg" />
       </div>
     </section>

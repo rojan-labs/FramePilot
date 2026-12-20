@@ -33,3 +33,24 @@ export function detectCurrentPlatform(): DesktopPlatform {
   if (typeof navigator === 'undefined') return 'other';
   return detectPlatform(navigator.userAgent, navigator.platform ?? '', navigator.maxTouchPoints ?? 0);
 }
+
+/**
+ * Which macOS build to hand a Mac. Every Mac browser reports "Intel Mac OS X", Apple Silicon
+ * included, so the user agent cannot tell. The GPU name can: an Intel Mac renders on Intel, AMD or
+ * NVIDIA graphics. Apple Silicon is the default because it is every Mac sold since 2023, and the
+ * download page links the Intel build for anyone this misses.
+ */
+export function detectMacBuild(gpuRenderer: string): 'mac-arm64' | 'mac-x64' {
+  return /intel|amd|radeon|nvidia/i.test(gpuRenderer) ? 'mac-x64' : 'mac-arm64';
+}
+
+/** The GPU name WebGL reports, or '' where WebGL or the debug extension is unavailable. */
+export function readGpuRenderer(): string {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return info && gl ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+  } catch {
+    return '';
+  }
+}

@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { site } from '@/lib/site';
-import { detectCurrentPlatform, type DesktopPlatform } from '@/lib/platform';
+import { detectCurrentPlatform, detectMacBuild, readGpuRenderer, type DesktopPlatform } from '@/lib/platform';
+import type { BuildId } from '@/lib/releases';
+import { useLatestRelease } from '@/lib/useLatestRelease';
+import { Beam } from './Beam';
 import { Button } from './Button';
 
 const LABELS: Record<DesktopPlatform, string> = {
@@ -12,21 +14,48 @@ const LABELS: Record<DesktopPlatform, string> = {
   other: 'Download FramePilot',
 };
 
-/** Primary download CTA. Names the visitor's OS and resolves to the latest release. */
+const DOWNLOAD_PAGE = '/download';
+
+/**
+ * Primary download CTA. Names the visitor's OS and downloads that installer directly. Linux has
+ * two packages and phones have no build, so those visitors go to the download page to choose.
+ */
 export function DownloadButton({
   size = 'lg',
   variant = 'primary',
   className = '',
+  highlight = false,
 }: {
   size?: 'sm' | 'md' | 'lg';
   variant?: 'primary' | 'secondary';
   className?: string;
+  /**
+   * The page's one call to action: the glow breathes inside the key (Libraries.dev border beam,
+   * `pulse-inner`, the author's rule for a highlighted CTA button). Use it once per page.
+   */
+  highlight?: boolean;
 }) {
+  const release = useLatestRelease();
   const [os, setOs] = useState<DesktopPlatform>('other');
-  useEffect(() => setOs(detectCurrentPlatform()), []);
+  const [build, setBuild] = useState<BuildId | null>(null);
 
-  return (
-    <Button href={site.releasesUrl} external size={size} variant={variant} className={className}>
+  useEffect(() => {
+    const platform = detectCurrentPlatform();
+    setOs(platform);
+    if (platform === 'mac') setBuild(detectMacBuild(readGpuRenderer()));
+    if (platform === 'windows') setBuild('windows-x64');
+  }, []);
+
+  const asset = build ? release?.builds[build] : undefined;
+
+  const button = (
+    <Button
+      href={asset?.url ?? DOWNLOAD_PAGE}
+      download={asset?.name}
+      size={size}
+      variant={variant}
+      className={className}
+    >
       {LABELS[os]}
       <svg
         viewBox="0 0 16 16"
@@ -43,5 +72,12 @@ export function DownloadButton({
         <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" />
       </svg>
     </Button>
+  );
+
+  if (!highlight) return button;
+  return (
+    <Beam size="pulse-inner" strength={0.75} className="inline-block rounded-[12px]">
+      {button}
+    </Beam>
   );
 }

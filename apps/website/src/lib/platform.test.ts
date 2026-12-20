@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPlatform } from './platform';
+import { detectMacBuild, detectPlatform } from './platform';
 
 const MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36';
@@ -39,5 +39,18 @@ describe('detectPlatform', () => {
   it('falls back to the neutral label for anything unrecognised', () => {
     expect(detectPlatform('', '')).toBe('other');
     expect(detectPlatform('Mozilla/5.0 (PlayStation 5)')).toBe('other');
+  });
+});
+
+describe('detectMacBuild', () => {
+  it('hands Intel, AMD and NVIDIA graphics the Intel build', () => {
+    expect(detectMacBuild('ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics 655, OpenGL 4.1)')).toBe('mac-x64');
+    expect(detectMacBuild('ANGLE (ATI Technologies Inc., AMD Radeon Pro 5500M OpenGL Engine)')).toBe('mac-x64');
+  });
+
+  it('defaults to Apple Silicon, including when the GPU is masked', () => {
+    expect(detectMacBuild('ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Pro, Unspecified Version)')).toBe('mac-arm64');
+    expect(detectMacBuild('Apple GPU')).toBe('mac-arm64');
+    expect(detectMacBuild('')).toBe('mac-arm64');
   });
 });

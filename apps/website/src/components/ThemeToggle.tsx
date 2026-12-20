@@ -63,7 +63,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       onClick={toggle}
       aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
       title={dark ? 'Lights on' : 'Lights off'}
-      className={`group grid size-9 place-items-center rounded-full text-fg-secondary transition-colors hover:bg-panel hover:text-fg ${className}`}
+      className={`press press-icon group grid size-9 place-items-center rounded-full text-fg-secondary hover:bg-panel hover:text-fg active:bg-panel ${className}`}
     >
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden className="overflow-visible">
         <mask id="fp-moon-mask">

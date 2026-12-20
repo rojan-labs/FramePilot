@@ -46,6 +46,8 @@
   --radius-xl: 18px;
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-snap: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Press feedback (Emil Kowalski): a strong ease-out, so the control answers the finger at once. */
+  --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 :root {
@@ -252,8 +254,10 @@
     text-underline-offset: 4px;
     transition: text-decoration-thickness 120ms;
   }
-  .link-mark:hover {
-    text-decoration-thickness: 2.5px;
+  @media (hover: hover) {
+    .link-mark:hover {
+      text-decoration-thickness: 2.5px;
+    }
   }
 
   /* Rubber stamp. */
@@ -693,4 +697,161 @@ button:active > .keycap {
   --a-caption-bar: #3d2615;
   --a-window-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 50px 90px -30px rgba(0, 0, 0, 0.9),
     0 14px 28px -12px rgba(0, 0, 0, 0.6);
+}
+
+/*
+ * FAQ disclosure (transitions.dev accordion timings: 250ms, ease 0.22/1/0.36/1). Native <details>
+ * keeps the page a server component and works without JS; browsers without ::details-content
+ * simply open it instantly, as before.
+ */
+@supports selector(::details-content) {
+  .faq-item {
+    interpolate-size: allow-keywords;
+  }
+  .faq-item::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      content-visibility 250ms allow-discrete;
+  }
+  .faq-item[open]::details-content {
+    height: auto;
+  }
+  .faq-item .faq-answer {
+    opacity: 0;
+    filter: blur(2px);
+    translate: 0 -4px;
+    transition:
+      opacity 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      filter 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      translate 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .faq-item[open] .faq-answer {
+    opacity: 1;
+    filter: none;
+    translate: 0 0;
+  }
+}
+
+/*
+ * Texts reveal (transitions.dev): stacked header lines rise in with a soft blur, each held back by
+ * one stagger step via --i. CSS only, so server-rendered headers animate before hydration; the
+ * global reduced-motion rule above collapses it to an instant show.
+ */
+@keyframes fp-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.reveal {
+  animation: fp-reveal 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+/* Learn-more hover (transitions.dev): the chevron slides and its arms spread into an arrow. */
+.t-learn-chevron {
+  display: inline-flex;
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.t-learn-arm {
+  transform-box: view-box;
+  transform-origin: 10px 8px;
+  transition: transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.t-learn:focus-visible .t-learn-chevron {
+  transform: translateX(3px);
+}
+.t-learn:focus-visible .t-learn-arm-top {
+  transform: rotate(8deg);
+}
+.t-learn:focus-visible .t-learn-arm-bot {
+  transform: rotate(-8deg);
+}
+.t-learn-back .t-learn-chevron {
+  transform: scaleX(-1);
+}
+.t-learn-back:focus-visible .t-learn-chevron {
+  transform: scaleX(-1) translateX(3px);
+}
+@media (hover: hover) {
+  .t-learn:hover .t-learn-chevron {
+    transform: translateX(3px);
+  }
+  .t-learn:hover .t-learn-arm-top {
+    transform: rotate(8deg);
+  }
+  .t-learn:hover .t-learn-arm-bot {
+    transform: rotate(-8deg);
+  }
+  .t-learn-back:hover .t-learn-chevron {
+    transform: scaleX(-1) translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-learn-chevron,
+  .t-learn-arm {
+    transition: none;
+  }
+}
+
+/* Copy key on markdown code blocks: shown on hover or focus, always shown where nothing hovers. */
+.prose-fp .code-block {
+  position: relative;
+}
+.prose-fp .code-block-copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.prose-fp .code-block-copy:focus-within {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .prose-fp .code-block:hover .code-block-copy {
+    opacity: 1;
+  }
+}
+/* Code blocks stay dark in both themes, so the check uses the light-on-dark green. */
+.prose-fp .code-block-copy .text-success {
+  color: #7be3a4;
+}
+@media (hover: none) {
+  .prose-fp .code-block-copy {
+    opacity: 1;
+  }
+}
+
+/*
+ * Press feedback, one system for every control (Emil Kowalski / premium UI part 12): colours
+ * shift in 150ms, transforms answer in 160ms on a strong ease-out, and a press scales the control
+ * down a touch. Tailwind 4 moves things with the `translate` and `scale` properties, not
+ * `transform`, so those are what transition. Small round icon keys press deeper, wide cards
+ * barely at all, so every control reads the same size of push.
+ */
+@layer components {
+  .press {
+    -webkit-tap-highlight-color: transparent;
+    transition-property: color, background-color, border-color, box-shadow, opacity, translate, scale;
+    transition-duration: 150ms, 150ms, 150ms, 150ms, 150ms, 160ms, 160ms;
+    transition-timing-function: ease, ease, ease, ease, ease, var(--ease-press), var(--ease-press);
+  }
+  .press:active:not(:disabled) {
+    scale: 0.97;
+  }
+  .press.press-icon:active:not(:disabled) {
+    scale: 0.92;
+  }
+  .press.press-card:active {
+    scale: 0.99;
+  }
 }

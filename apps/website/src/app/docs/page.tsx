@@ -4,6 +4,7 @@ import { pageMetadata } from '@/lib/seo';
 import { getDocNav } from '@/lib/docs';
 import { site } from '@/lib/site';
 import { PageHeader } from '@/components/PageHeader';
+import { LearnArrow } from '@/components/LearnArrow';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Docs',
@@ -20,8 +21,9 @@ export default function DocsHome() {
     <div className="pb-10">
       <PageHeader eyebrow="Docs" size="md" title="Learn FramePilot.">
         {first && (
-          <Link href={`/docs/${first.slug}`} className="link-mark mt-6 inline-block text-[14px] font-medium">
-            Start with {first.title} →
+          <Link href={`/docs/${first.slug}`} className="t-learn mt-6 inline-flex items-center gap-1 text-[14px] font-medium">
+            <span className="link-mark">Start with {first.title}</span>
+            <LearnArrow className="text-accent" />
           </Link>
         )}
       </PageHeader>

@@ -26,7 +26,7 @@ export function Hero({ monthly }: { monthly: string | null }) {
               A desktop video editor with an agent on the timeline. Ask for the cut. Keep every clip.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-              <DownloadButton size="lg" />
+              <DownloadButton size="lg" highlight />
               {monthly && (
                 <Link href="/pricing" className="link-mark text-[14px]">
                   {monthly} a month
