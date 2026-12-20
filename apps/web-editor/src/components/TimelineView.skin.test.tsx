@@ -141,6 +141,20 @@ describe('track options button', () => {
   });
 });
 
+describe('track header list', () => {
+  // axe list/listitem: the virtualizer's positioning box must not sit between a list
+  // and its items, so both the outer list and the windowed rows hold only <li>s.
+  it('holds only list items at every level', () => {
+    const { container } = render(<Host timeline={twoLanes} />);
+    const lists = container.querySelectorAll('.track-heads, .track-heads-rows');
+    expect(lists).toHaveLength(2);
+    for (const list of lists) {
+      for (const child of list.children) expect(child.tagName).toBe('LI');
+    }
+    expect(container.querySelectorAll('.track-heads-rows > li[data-track-head]')).toHaveLength(2);
+  });
+});
+
 describe('speed badge', () => {
   const speedTimeline = (speed: number | undefined, end = 2): Timeline => ({
     tracks: [

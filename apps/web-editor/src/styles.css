@@ -5365,7 +5365,8 @@ g.mask-canvas-draft circle {
   min-height: 0;
 }
 
-.track-heads {
+.track-heads,
+.track-heads-rows {
   list-style: none;
   margin: 0;
   padding: 0;
