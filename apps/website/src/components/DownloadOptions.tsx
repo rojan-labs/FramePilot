@@ -20,9 +20,22 @@ function detailFor(release: LatestRelease | null, id: BuildId, parts: string[]):
   return [...parts, ...(size ? [size] : [])].join(' · ');
 }
 
-function Card({ release, id, title, parts }: { release: LatestRelease | null; id: BuildId; title: string; parts: string[] }) {
+function Card({
+  release,
+  id,
+  title,
+  parts,
+  recommended = false,
+}: {
+  release: LatestRelease | null;
+  id: BuildId;
+  title: string;
+  parts: string[];
+  recommended?: boolean;
+}) {
   return (
     <BuildCard
+      recommended={recommended}
       title={title}
       detail={detailFor(release, id, parts)}
       href={buildHref(release, id)}
@@ -91,7 +104,7 @@ export function DownloadOptions() {
     <div className="flex flex-col gap-14">
       <Section glyph="mac" title="macOS" mine={os === 'mac'}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Card release={release} id="mac-arm64" title="Apple Silicon" parts={['.dmg', 'arm64']} />
+          <Card release={release} id="mac-arm64" title="Apple Silicon" parts={['.dmg', 'arm64']} recommended={os === 'mac'} />
         </div>
         <Aside>
           On an Intel Mac?{' '}
@@ -105,7 +118,7 @@ export function DownloadOptions() {
 
       <Section glyph="windows" title="Windows" mine={os === 'windows'}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Card release={release} id="windows-x64" title="Windows 10, 11" parts={['.exe', 'x64']} />
+          <Card release={release} id="windows-x64" title="Windows 10, 11" parts={['.exe', 'x64']} recommended={os === 'windows'} />
         </div>
         <Aside>
           If SmartScreen stops the installer, choose <span className="text-fg">More info</span>, then{' '}
@@ -116,7 +129,7 @@ export function DownloadOptions() {
       <Section glyph="linux" title="Linux" mine={os === 'linux'}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Card release={release} id="linux-deb" title="Ubuntu, Debian" parts={['.deb', 'x86_64']} />
-          <Card release={release} id="linux-appimage" title="AppImage" parts={['x86_64']} />
+          <Card release={release} id="linux-appimage" title="AppImage" parts={['x86_64']} recommended={os === 'linux'} />
         </div>
         <Aside>
           The AppImage needs FUSE 2. On Ubuntu 24.04 and later: <code className="font-mono text-[12.5px] text-fg">sudo apt install libfuse2t64</code>.

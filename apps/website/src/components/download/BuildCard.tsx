@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
+import { Beam } from '@/components/Beam';
 import { LogoMark } from '@/components/Logo';
 
 /** How long the card says "Download started" before it settles back. */
@@ -17,6 +18,7 @@ export function BuildCard({
   detail,
   href,
   fileName,
+  recommended = false,
 }: {
   title: string;
   /** File type, architecture and size, e.g. ".dmg · 426 MB". */
@@ -24,6 +26,8 @@ export function BuildCard({
   href: string;
   /** The installer's file name, when the link is to a file rather than the releases page. */
   fileName?: string;
+  /** The build for the visitor's own machine: it gets a slow outward glow. */
+  recommended?: boolean;
 }) {
   const [started, setStarted] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,7 +52,7 @@ export function BuildCard({
         exit: { opacity: 0, y: -6, filter: 'blur(2px)' },
       };
 
-  return (
+  const card = (
     <a
       href={href}
       download={fileName}
@@ -90,5 +94,12 @@ export function BuildCard({
         </svg>
       </span>
     </a>
+  );
+
+  if (!recommended) return card;
+  return (
+    <Beam size="pulse-outside" strength={0.6} className="min-w-0">
+      {card}
+    </Beam>
   );
 }
