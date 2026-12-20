@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { PricingPlan } from '@/lib/pricing-types';
-import { PricePanel } from '@/components/PricePanel';
+import { Ticket } from '@/components/Ticket';
 
 export function PricingSection({ plan }: { plan: PricingPlan | null }) {
   if (!plan?.price) return null;
@@ -14,7 +14,7 @@ export function PricingSection({ plan }: { plan: PricingPlan | null }) {
           </Link>
         </div>
         <div className="mt-14 sm:mt-16">
-          <PricePanel plan={plan} />
+          <Ticket plan={plan} />
         </div>
       </div>
     </section>

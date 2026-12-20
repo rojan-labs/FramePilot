@@ -4,7 +4,7 @@
  * FramePilot marketing design system: "the cutting bench".
  *
  * The page is an editor's bench. Type is set in ink, and the things on the bench
- * (the editor window, a receipt, a strip of film, a wire bin) are
+ * (the editor window, a receipt, a ticket, a strip of film, a wire bin) are
  * objects with weight and shadow. Orange is a grease pencil: it marks, circles
  * and underlines, and it is the playhead. It is never a fill for chrome.
  *
@@ -483,7 +483,7 @@ button:active > .keycap {
 }
 
 /*
- * Paper objects (the receipt) are physical: they stay light in the
+ * Paper objects (the ticket, the receipt) are physical: they stay light in the
  * dark theme. Re-scoping the tokens means every utility inside just works.
  */
 .on-paper {
@@ -506,6 +506,26 @@ button:active > .keycap {
   background-color: var(--color-paper);
 }
 
+/* The ticket: two bites out of the edge where the stub tears off. */
+.ticket {
+  --cut: 70%;
+  --bite: 11px;
+  -webkit-mask-image:
+    radial-gradient(circle var(--bite) at var(--cut) 0, #0000 98%, #000),
+    radial-gradient(circle var(--bite) at var(--cut) 100%, #0000 98%, #000);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle var(--bite) at var(--cut) 0, #0000 98%, #000),
+    radial-gradient(circle var(--bite) at var(--cut) 100%, #0000 98%, #000);
+  mask-composite: intersect;
+}
+/* Stacked on a phone, the stub tears off the bottom and the bites move to the sides. */
+@media (max-width: 767px) {
+  .ticket {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
 .ticket-shadow {
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.12)) drop-shadow(0 18px 26px rgba(0, 0, 0, 0.2));
 }
