@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
 import type { BillingCycle, PricingPlan } from '@/lib/pricing-types';
 import { annualSavingsPercent, effectiveMonthly, formatUsd } from '@/lib/pricing';
 import { BillingToggle } from './BillingToggle';
@@ -17,69 +16,9 @@ const INCLUDED = [
   'Every update',
 ];
 
-const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
-
-/**
- * The billing year drawn as an editor track: yearly is one long clip, monthly is
- * twelve short ones. It shows what the toggle changes instead of describing it.
- */
-function YearTrack({
-  cycle,
-  clipLabel,
-  caption,
-}: {
-  cycle: BillingCycle;
-  /** Printed on each clip: what that clip costs. */
-  clipLabel: string;
-  caption: string;
-}) {
-  const reduce = useReducedMotion();
-  const clips = cycle === 'annual' ? [12] : MONTHS.map(() => 1);
-
-  return (
-    <div className="mt-7">
-      <div aria-hidden>
-        <div className="grid grid-cols-12 font-mono text-[9.5px] tabular text-fg-muted">
-          {MONTHS.map((month) => (
-            <span key={month} className="border-l border-line-strong pb-1.5 pl-2.5 leading-none">
-              {month}
-            </span>
-          ))}
-        </div>
-        <div className="relative rounded-[7px] bg-[color-mix(in_srgb,var(--color-fg)_8%,transparent)] p-[3px]">
-          <div className="grid h-9 grid-cols-12 gap-[3px]">
-            {clips.map((span, index) => (
-              <motion.span
-                key={`${cycle}-${index}`}
-                className="flex items-center overflow-hidden rounded-[5px] border border-line-strong bg-elevated pl-2.5 font-mono text-[11px] tabular text-fg shadow-[inset_3px_0_0_var(--color-fg)]"
-                style={{ gridColumn: `span ${span}`, transformOrigin: 'left' }}
-                initial={reduce ? false : { opacity: 0, scaleX: 0.6 }}
-                animate={{ opacity: 1, scaleX: 1 }}
-                transition={{
-                  duration: 0.28,
-                  delay: reduce ? 0 : index * 0.022,
-                  ease: [0.23, 1, 0.32, 1],
-                }}
-              >
-                <span className={span === 1 ? 'hidden md:inline' : undefined}>{clipLabel}</span>
-              </motion.span>
-            ))}
-          </div>
-          {/* The playhead: you start at month one. */}
-          <span className="absolute -top-1.5 bottom-0 left-[3px] w-[2px] rounded-full bg-accent">
-            <span className="absolute -left-[4px] top-0 size-[10px] rounded-[3px] bg-accent" />
-          </span>
-        </div>
-      </div>
-      <p className="mt-3 text-[13px] text-fg-secondary">{caption}</p>
-    </div>
-  );
-}
-
 /**
  * Pricing as a ticket: one thing to buy, with a stub. It is drawn as flat UI in
- * the site's own theme, not as a photographed prop, and the year runs across it
- * as a timeline.
+ * the site's own theme, not as a photographed prop.
  */
 export function Ticket({ plan }: { plan: PricingPlan }) {
   const [cycle, setCycle] = useState<BillingCycle>('annual');
@@ -117,19 +56,11 @@ export function Ticket({ plan }: { plan: PricingPlan }) {
                 <span className="mt-1.5 text-[13px] text-fg-tertiary">a month</span>
               </span>
             </div>
-            <YearTrack
-              cycle={cycle}
-              clipLabel={
-                cycle === 'annual'
-                  ? `12 months, ${formatUsd(plan.price.annual)}`
-                  : formatUsd(plan.price.monthly)
-              }
-              caption={
-                cycle === 'annual'
-                  ? `One clip, ${formatUsd(plan.price.annual)} for the year.`
-                  : `Twelve clips, ${formatUsd(plan.price.monthly)} each. Cancel anytime.`
-              }
-            />
+            <p className="mt-4 text-[13px] text-fg-secondary">
+              {cycle === 'annual'
+                ? `${formatUsd(plan.price.annual)} billed yearly.`
+                : 'Billed monthly. Cancel anytime.'}
+            </p>
 
             <ul className="mt-7 grid gap-x-6 gap-y-2.5 border-t border-dashed border-line-strong pt-6 sm:grid-cols-2">
               {INCLUDED.map((item, index) => (
