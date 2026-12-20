@@ -74,7 +74,7 @@
   /* #EDEDED-ish, never pure white: pure white on near-black glares. */
   --text-primary: rgb(255 255 255 / 0.92);
   --text-secondary: rgb(255 255 255 / 0.62);
-  --text-tertiary: rgb(255 255 255 / 0.46);
+  --text-tertiary: rgb(255 255 255 / 0.5);
 
   /* INK for actions (mirrors the light theme's near-black). */
   --accent: #ececea;
@@ -590,4 +590,51 @@ textarea:not(.ai-composer-input) {
    contrast-safe shade: raw --fp-orange is 3.2:1 on the light panel. */
 .rail-tabs button[aria-selected='true'] {
   color: var(--fp-orange-text);
+}
+
+/* The side columns of the transport row are sized from the leftover space, so
+   on a narrow monitor (1024px window) the timecode overran the larger play
+   disc's row by a few pixels. Never let a side column shrink below what it
+   holds; the centre stays centred whenever there is room for it. */
+.preview-transport {
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+}
+
+/* Narrow windows (the desktop minimum is 900px). The monitor band is pinned to
+   the monitor column's measured edges, and below about 1100px that column is
+   wider than the header span it may use, so the view controls slid under the
+   window buttons and took their clicks. When the span is tight, lay the band
+   out inside the span instead, and drop the grid and safe-area toggles, which
+   Settings → Preview also controls. `!important` beats the measured inline
+   insets. */
+.topbar-monitor {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .topbar-monitor .monitor-header {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    justify-content: space-between;
+  }
+
+  .topbar-monitor [aria-label='composition grid'],
+  .topbar-monitor [aria-label='safe-area guides'] {
+    display: none;
+  }
+}
+
+/* At the 900px window minimum the monitor is ~316px wide, too narrow for the
+   timecode, seven transport buttons and loop/volume. Previous/next edit point
+   go first: both keep their keyboard shortcuts (shown in their tooltips). */
+.preview-transport {
+  container-type: inline-size;
+}
+
+@container (max-width: 380px) {
+  .preview-transport [aria-label='previous edit point'],
+  .preview-transport [aria-label='next edit point'] {
+    display: none;
+  }
 }
