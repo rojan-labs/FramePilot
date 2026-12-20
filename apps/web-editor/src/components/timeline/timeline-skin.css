@@ -709,6 +709,9 @@
 
 .timeline-dock .clip-menu-btn {
   color: var(--clip-bar-ink-dim);
+  /* The dock's bar has no vertical padding and 3px on the right (above). */
+  --clip-menu-pad-y: 0px;
+  --clip-menu-pad-x: 3px;
 }
 
 .timeline-dock .clip-menu-btn:hover {
@@ -719,7 +722,9 @@
 /* Text clips have no bar (their label sits on the body, as in the mock), so their dim
    ink steps up to keep the duration ≥ 4.5:1. Captions keep a bar: it is half of what
    tells a caption from a text overlay at a glance. */
-.timeline-dock .clip-block.is-overlay {
+.timeline-dock .clip-block.is-overlay,
+.timeline-dock .clip-block.is-overlay + .clip-menu-btn {
+  /* The ⋯ button is the clip's sibling, so it does not inherit the clip's ink. */
   --clip-bar-ink-dim: var(--tls-barless-ink-dim);
 }
 

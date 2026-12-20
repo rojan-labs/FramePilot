@@ -105,7 +105,8 @@ describe('timeline keyboard reachability', () => {
   it('keeps every control inside a clip out of the tab ring', () => {
     render(<Host />);
     const c1 = clip('c1');
-    expect((c1.querySelector('.clip-menu-btn') as HTMLElement).tabIndex).toBe(-1);
+    expect((c1.nextElementSibling as HTMLElement).getAttribute('aria-label')).toBe('Clip actions');
+    expect((c1.nextElementSibling as HTMLElement).tabIndex).toBe(-1);
     expect((c1.querySelector('.clip-lanes-toggle') as HTMLElement).tabIndex).toBe(-1);
   });
 

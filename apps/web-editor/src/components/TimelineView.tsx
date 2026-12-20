@@ -1115,248 +1115,264 @@ const TimelineClip = memo(function TimelineClip({
   };
 
   return (
-    <button
-      ref={blockRef}
-      type="button"
-      className={`clip-block ${KIND_META[kind].cls} ${isGhost && ghostKind ? `is-${ghostKind}` : ''}${
-        isGhost && ghostDuplicate ? ' is-duplicate' : ''
-      }${isGhost && ghostRoll ? ' is-roll' : ''}${joinLeft ? ' is-join-l' : ''}${
-        joinRight ? ' is-join-r' : ''
-      }`}
-      // The id, not the name: every test in the repo and both e2e suites address
-      // clips by it, and Playwright substring-matches where RTL exact-matches, so
-      // changing this text breaks one suite or the other. The human name reaches
-      // assistive technology through `aria-describedby` on the visible label below.
-      aria-label={`clip ${clip.id}`}
-      aria-describedby={density.showHeader ? `${clip.id}-label` : undefined}
-      aria-pressed={selected}
-      aria-keyshortcuts={keyShortcuts === '' ? undefined : keyShortcuts}
-      tabIndex={tabbable ? 0 : -1}
-      data-selected={selected}
-      data-pulse={pulseKind ?? undefined}
-      onKeyDown={onClipKeyDown}
-      onPointerDown={(event) => beginGesture(event, 'move', clip, track)}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onClick={(event) => onSelectClip(event, clip, track)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        openClipMenu(clip.id, event.clientX, event.clientY);
-      }}
-      style={{
-        left: `${secondsToPx(start, pxPerSecond)}px`,
-        width: `${secondsToPx(end - start, pxPerSecond)}px`,
-      }}
-    >
-      <span
-        className="clip-trim clip-trim-l"
-        aria-hidden="true"
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          beginGesture(event, 'trim-l', clip, track);
-        }}
+    <>
+      <button
+        ref={blockRef}
+        type="button"
+        className={`clip-block ${KIND_META[kind].cls} ${isGhost && ghostKind ? `is-${ghostKind}` : ''}${
+          isGhost && ghostDuplicate ? ' is-duplicate' : ''
+        }${isGhost && ghostRoll ? ' is-roll' : ''}${joinLeft ? ' is-join-l' : ''}${
+          joinRight ? ' is-join-r' : ''
+        }`}
+        // The id, not the name: every test in the repo and both e2e suites address
+        // clips by it, and Playwright substring-matches where RTL exact-matches, so
+        // changing this text breaks one suite or the other. The human name reaches
+        // assistive technology through `aria-describedby` on the visible label below.
+        aria-label={`clip ${clip.id}`}
+        aria-describedby={density.showHeader ? `${clip.id}-label` : undefined}
+        aria-pressed={selected}
+        aria-keyshortcuts={keyShortcuts === '' ? undefined : keyShortcuts}
+        tabIndex={tabbable ? 0 : -1}
+        data-selected={selected}
+        data-pulse={pulseKind ?? undefined}
+        onKeyDown={onClipKeyDown}
+        onPointerDown={(event) => beginGesture(event, 'move', clip, track)}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-      />
-      {pulseKind && (
-        <motion.span
-          key={pulseToken}
-          className={`clip-pulse is-${pulseKind}${pulseAgent ? ' is-agent' : ''}`}
+        onClick={(event) => onSelectClip(event, clip, track)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openClipMenu(clip.id, event.clientX, event.clientY);
+        }}
+        style={{
+          left: `${secondsToPx(start, pxPerSecond)}px`,
+          width: `${secondsToPx(end - start, pxPerSecond)}px`,
+        }}
+      >
+        <span
+          className="clip-trim clip-trim-l"
           aria-hidden="true"
-          initial={reducedMotion ? { opacity: 0.7 } : { opacity: 0.9, scale: 1.02 }}
-          animate={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1 }}
-          transition={{ duration: 1.2, ease: 'easeOut' }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            beginGesture(event, 'trim-l', clip, track);
+          }}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
         />
-      )}
-      {/* BR6.8: the part of this clip whose background removal has not been processed yet.
+        {pulseKind && (
+          <motion.span
+            key={pulseToken}
+            className={`clip-pulse is-${pulseKind}${pulseAgent ? ' is-agent' : ''}`}
+            aria-hidden="true"
+            initial={reducedMotion ? { opacity: 0.7 } : { opacity: 0.9, scale: 1.02 }}
+            animate={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1 }}
+            transition={{ duration: 1.2, ease: 'easeOut' }}
+          />
+        )}
+        {/* BR6.8: the part of this clip whose background removal has not been processed yet.
           Finished windows already show matted in the monitor, so without this band a
           partly processed clip is indistinguishable from a finished one. */}
-      <ClipProcessingBand clipId={clip.id} />
-      {/* The filmstrip has no sliver cutoff: when thumbnails are on, even a very
+        <ClipProcessingBand clipId={clip.id} />
+        {/* The filmstrip has no sliver cutoff: when thumbnails are on, even a very
           narrow clip shows at least one frame (filmstripSlots bottoms out at 1). */}
-      {showThumbnails && (kind === 'video' || kind === 'image') && clipWidthPx > 0 && (
-        <ClipFilmstrip
-          asset={asset}
-          sourceStart={clip.sourceStart}
-          sourceEnd={clip.sourceEnd}
-          slots={filmstripSlots(clipWidthPx)}
-        />
-      )}
-      {showPicture && kind === 'video' && (
-        <ClipWaveform
-          assetId={clip.assetId}
-          media={asset?.media ?? undefined}
-          assetPath={asset?.path}
-          sourceStart={clip.sourceStart}
-          sourceEnd={clip.sourceEnd}
-          variant="band"
-        />
-      )}
-      {kind === 'audio' && (
-        <ClipWaveform
-          assetId={clip.assetId}
-          media={asset?.media ?? undefined}
-          assetPath={asset?.path}
-          sourceStart={clip.sourceStart}
-          sourceEnd={clip.sourceEnd}
-        />
-      )}
-      {kind === 'audio' && clipWidthPx >= FADE_HANDLE_MIN_CLIP_PX && (
-        <>
-          <span
-            className="clip-fade-overlay clip-fade-overlay-in"
-            aria-hidden="true"
-            style={{ width: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
+        {showThumbnails && (kind === 'video' || kind === 'image') && clipWidthPx > 0 && (
+          <ClipFilmstrip
+            asset={asset}
+            sourceStart={clip.sourceStart}
+            sourceEnd={clip.sourceEnd}
+            slots={filmstripSlots(clipWidthPx)}
           />
-          <span
-            ref={fadeInRef}
-            className="clip-fade-handle clip-fade-handle-in"
-            role="slider"
-            aria-label="Fade in duration"
-            aria-valuemin={0}
-            aria-valuemax={FADE_MAX_SECONDS}
-            aria-valuenow={Math.round(fadeInSeconds * 100) / 100}
-            tabIndex={-1}
-            style={{ left: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
-            onPointerDown={(event) => beginFadeDrag(event, 'in')}
-            onPointerMove={onFadePointerMove}
-            onPointerUp={onFadePointerUp}
-            onKeyDown={(event) => onFadeKeyDown(event, 'in')}
+        )}
+        {showPicture && kind === 'video' && (
+          <ClipWaveform
+            assetId={clip.assetId}
+            media={asset?.media ?? undefined}
+            assetPath={asset?.path}
+            sourceStart={clip.sourceStart}
+            sourceEnd={clip.sourceEnd}
+            variant="band"
           />
-          <span
-            className="clip-fade-overlay clip-fade-overlay-out"
-            aria-hidden="true"
-            style={{ width: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
+        )}
+        {kind === 'audio' && (
+          <ClipWaveform
+            assetId={clip.assetId}
+            media={asset?.media ?? undefined}
+            assetPath={asset?.path}
+            sourceStart={clip.sourceStart}
+            sourceEnd={clip.sourceEnd}
           />
-          <span
-            ref={fadeOutRef}
-            className="clip-fade-handle clip-fade-handle-out"
-            role="slider"
-            aria-label="Fade out duration"
-            aria-valuemin={0}
-            aria-valuemax={FADE_MAX_SECONDS}
-            aria-valuenow={Math.round(fadeOutSeconds * 100) / 100}
-            tabIndex={-1}
-            style={{ right: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
-            onPointerDown={(event) => beginFadeDrag(event, 'out')}
-            onPointerMove={onFadePointerMove}
-            onPointerUp={onFadePointerUp}
-            onKeyDown={(event) => onFadeKeyDown(event, 'out')}
-          />
-        </>
-      )}
-      {effectBadges.length > 0 && (
-        <span className="clip-badges" aria-hidden="true">
-          {effectBadges.map((badge) => {
-            const BadgeIcon = badge.icon;
-            return (
-              <span key={badge.key} className="clip-badge" title={badge.label}>
-                <BadgeIcon size={ICON_SIZE.sm} aria-hidden="true" />
-              </span>
-            );
-          })}
-        </span>
-      )}
-      {/* Display only (ADR 0198 §6): the rate lives in the Inspector's Speed section.
+        )}
+        {kind === 'audio' && clipWidthPx >= FADE_HANDLE_MIN_CLIP_PX && (
+          <>
+            <span
+              className="clip-fade-overlay clip-fade-overlay-in"
+              aria-hidden="true"
+              style={{ width: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
+            />
+            <span
+              ref={fadeInRef}
+              className="clip-fade-handle clip-fade-handle-in"
+              role="slider"
+              aria-label="Fade in duration"
+              aria-valuemin={0}
+              aria-valuemax={FADE_MAX_SECONDS}
+              aria-valuenow={Math.round(fadeInSeconds * 100) / 100}
+              tabIndex={-1}
+              style={{ left: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
+              onPointerDown={(event) => beginFadeDrag(event, 'in')}
+              onPointerMove={onFadePointerMove}
+              onPointerUp={onFadePointerUp}
+              onKeyDown={(event) => onFadeKeyDown(event, 'in')}
+            />
+            <span
+              className="clip-fade-overlay clip-fade-overlay-out"
+              aria-hidden="true"
+              style={{ width: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
+            />
+            <span
+              ref={fadeOutRef}
+              className="clip-fade-handle clip-fade-handle-out"
+              role="slider"
+              aria-label="Fade out duration"
+              aria-valuemin={0}
+              aria-valuemax={FADE_MAX_SECONDS}
+              aria-valuenow={Math.round(fadeOutSeconds * 100) / 100}
+              tabIndex={-1}
+              style={{ right: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
+              onPointerDown={(event) => beginFadeDrag(event, 'out')}
+              onPointerMove={onFadePointerMove}
+              onPointerUp={onFadePointerUp}
+              onKeyDown={(event) => onFadeKeyDown(event, 'out')}
+            />
+          </>
+        )}
+        {effectBadges.length > 0 && (
+          <span className="clip-badges" aria-hidden="true">
+            {effectBadges.map((badge) => {
+              const BadgeIcon = badge.icon;
+              return (
+                <span key={badge.key} className="clip-badge" title={badge.label}>
+                  <BadgeIcon size={ICON_SIZE.sm} aria-hidden="true" />
+                </span>
+              );
+            })}
+          </span>
+        )}
+        {/* Display only (ADR 0198 §6): the rate lives in the Inspector's Speed section.
           aria-hidden like the effect badges — the clip's name and the Inspector
           already carry it for assistive technology. */}
-      {speedBadge && (
-        <span className="clip-speed-badge tabular" aria-hidden="true" title={speedBadge.title}>
-          {speedBadge.text}
-        </span>
-      )}
-      {density.showHeader && (
-        <div className="clip-header">
-          {kind === 'shape' && <ShapeClipGlyph clip={clip} />}
-          <span className="clip-label" id={`${clip.id}-label`} title={name}>
-            {name}
+        {speedBadge && (
+          <span className="clip-speed-badge tabular" aria-hidden="true" title={speedBadge.title}>
+            {speedBadge.text}
           </span>
-          {density.showTime && (
-            <span className="clip-time tabular">{clipDurationLabel(clip, fps, timeDisplay)}</span>
-          )}
-          {density.showMenu && (
-            // A span, not a <button>: the clip itself is a <button>, and nested
-            // buttons are invalid HTML. Out of the tab ring (roving tabindex, G2) —
-            // 200 clips would otherwise be 200 extra stops; from the keyboard the
-            // menu opens with Shift+F10 on the clip, the platform convention.
-            <span
-              role="button"
-              tabIndex={-1}
-              className="clip-menu-btn"
-              aria-label="Clip actions"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                openClipMenu(clip.id, event.clientX, event.clientY);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                event.stopPropagation();
-                const rect = event.currentTarget.getBoundingClientRect();
-                openClipMenu(clip.id, rect.left, rect.bottom);
-              }}
-            >
-              <MoreHorizontal size={ICON_SIZE.sm} aria-hidden="true" />
+        )}
+        {density.showHeader && (
+          <div className="clip-header">
+            {kind === 'shape' && <ShapeClipGlyph clip={clip} />}
+            <span className="clip-label" id={`${clip.id}-label`} title={name}>
+              {name}
             </span>
-          )}
-        </div>
-      )}
-      {/*
+            {density.showTime && (
+              <span className="clip-time tabular">{clipDurationLabel(clip, fps, timeDisplay)}</span>
+            )}
+            {/* Holds the ⋯ button's place in the bar; the button itself is the clip's
+              sibling (see after the clip), because a control inside a <button> is
+              nested-interactive. */}
+            {density.showMenu && <span className="clip-menu-slot" aria-hidden="true" />}
+          </div>
+        )}
+        {/*
         The at-a-glance "this clip is animated" strip. Still decorative and
         aria-hidden — it is a summary, and the REAL keyframe objects (selectable,
         draggable, deletable, announced) live in the lanes below the clip. Duplicating
         them in the accessibility tree would make a screen reader read every keyframe
         twice, once as noise and once as a control.
       */}
-      {keyframeMarkers.length > 0 && (
-        <span className="clip-keyframes" aria-hidden="true">
-          {keyframeMarkers.map((kf) => (
-            <span
-              key={kf.key}
-              className="clip-keyframe"
-              title={kf.label}
-              style={{ left: `${secondsToPx(kf.time, pxPerSecond)}px` }}
-            />
-          ))}
-        </span>
-      )}
-      {/*
+        {keyframeMarkers.length > 0 && (
+          <span className="clip-keyframes" aria-hidden="true">
+            {keyframeMarkers.map((kf) => (
+              <span
+                key={kf.key}
+                className="clip-keyframe"
+                title={kf.label}
+                style={{ left: `${secondsToPx(kf.time, pxPerSecond)}px` }}
+              />
+            ))}
+          </span>
+        )}
+        {/*
         Expand the per-property lanes. Only on animated clips — an expander that opens
         an empty drawer is a promise the clip cannot keep — and only when the clip is
         wide enough to have shown its header, since below that there is no room for a
         control the user could hit.
       */}
-      {onToggleLanes !== undefined && isAnimated(clip) && density.showHeader && (
-        <button
-          type="button"
-          className="clip-lanes-toggle"
-          // Out of the tab ring for the same reason as the ⋯ span; D on the focused
-          // clip toggles the lanes.
+        {onToggleLanes !== undefined && isAnimated(clip) && density.showHeader && (
+          <button
+            type="button"
+            className="clip-lanes-toggle"
+            // Out of the tab ring for the same reason as the ⋯ span; D on the focused
+            // clip toggles the lanes.
+            tabIndex={-1}
+            aria-label={`${lanesOpen ? 'Hide' : 'Show'} keyframes for ${name}`}
+            aria-expanded={lanesOpen}
+            title={lanesOpen ? 'Hide keyframe lanes' : 'Show keyframe lanes'}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleLanes(clip.id);
+            }}
+          >
+            <Diamond size={10} aria-hidden="true" />
+          </button>
+        )}
+        <span
+          className="clip-trim clip-trim-r"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            beginGesture(event, 'trim-r', clip, track);
+          }}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+        />
+      </button>
+      {density.showMenu && (
+        // A sibling of the clip, not a child: a control inside the clip's <button>
+        // is nested-interactive (axe), and assistive tech cannot reach it. It is
+        // placed over the slot the bar keeps for it (`.clip-menu-slot`) by its
+        // `left` at the clip's end edge. A span with role="button" rather than a
+        // <button> so Enter/Space open the menu at the button, not at (0, 0). Out
+        // of the tab ring (roving tabindex, G2) — 200 clips would otherwise be 200
+        // extra stops; from the keyboard the menu opens with Shift+F10 on the clip.
+        <span
+          role="button"
           tabIndex={-1}
-          aria-label={`${lanesOpen ? 'Hide' : 'Show'} keyframes for ${name}`}
-          aria-expanded={lanesOpen}
-          title={lanesOpen ? 'Hide keyframe lanes' : 'Show keyframe lanes'}
+          className="clip-menu-btn"
+          aria-label="Clip actions"
+          data-clip-menu-for={clip.id}
+          style={{ left: `${secondsToPx(end, pxPerSecond)}px` }}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onToggleLanes(clip.id);
+            openClipMenu(clip.id, event.clientX, event.clientY);
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openClipMenu(clip.id, event.clientX, event.clientY);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            openClipMenu(clip.id, rect.left, rect.bottom);
           }}
         >
-          <Diamond size={10} aria-hidden="true" />
-        </button>
+          <MoreHorizontal size={ICON_SIZE.sm} aria-hidden="true" />
+        </span>
       )}
-      <span
-        className="clip-trim clip-trim-r"
-        aria-hidden="true"
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          beginGesture(event, 'trim-r', clip, track);
-        }}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-      />
-    </button>
+    </>
   );
 });
 
