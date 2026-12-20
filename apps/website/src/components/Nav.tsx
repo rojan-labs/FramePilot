@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
 import { NAV_LINKS, site } from '@/lib/site';
 import { LogoMark } from './Logo';
 import { Button } from './Button';
@@ -21,6 +22,8 @@ export function Nav() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const reduceMotion = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -96,7 +99,12 @@ export function Nav() {
             </span>
           </Link>
 
-          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
+          {/* One highlight slides between the links you point at (transitions.dev sliding tabs). */}
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-1 md:flex"
+            onMouseLeave={() => setHovered(null)}
+          >
             {NAV_LINKS.map((link) => {
               const active = isActive(pathname, link.href);
               return (
@@ -104,10 +112,23 @@ export function Nav() {
                   key={link.href}
                   href={link.href}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative rounded-md px-3 py-2 text-[13.5px] transition-colors ${
+                  onMouseEnter={() => setHovered(link.href)}
+                  onFocus={() => setHovered(link.href)}
+                  onBlur={() => setHovered(null)}
+                  className={`relative isolate rounded-md px-3 py-2 text-[13.5px] transition-colors ${
                     active ? 'text-fg' : 'text-fg-secondary hover:text-fg'
                   }`}
                 >
+                  {hovered === link.href && (
+                    <motion.span
+                      layoutId="nav-hover"
+                      aria-hidden
+                      className="absolute inset-0 -z-10 rounded-md bg-panel"
+                      transition={
+                        reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40, mass: 0.8 }
+                      }
+                    />
+                  )}
                   {link.label}
                   {active && (
                     <Underline eager className="absolute inset-x-2.5 -bottom-0.5 h-[7px] w-[calc(100%-20px)]" />
