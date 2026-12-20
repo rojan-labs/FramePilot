@@ -33,10 +33,10 @@ const scan = (page: Page): AxeBuilder => new AxeBuilder({ page }).withTags(['wca
  *
  * Each needs a different owner, and two of them explicitly need a human at the
  * app rather than an agent:
- *  - `color-contrast` (the bulk of them) — the app currently carries TWO
- *    unreconciled accent systems (ADR 0054's orange and the July UI-clone blue,
- *    see `plan/system-mission/08-UI-UX-AUDIT.md`). Repainting tokens to pass
- *    contrast before that is decided would encode the wrong palette.
+ *  - `color-contrast` (the bulk of them) — the two accent systems this entry
+ *    waited on (ADR 0054's orange and the July UI-clone blue) are reconciled by
+ *    ADR 0207 (ink for actions, orange for state). The remaining hits need a
+ *    per-surface contrast pass against that palette before this entry can go.
  *  - `nested-interactive` / `no-focusable-content` — a timeline clip is a
  *    `<button>` carrying a `role="button"` menu affordance and two
  *    `role="slider"` fade handles. Unnesting them means re-architecting the clip
