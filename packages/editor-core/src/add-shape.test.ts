@@ -77,7 +77,7 @@ describe('add_shape', () => {
     const bad = { ...add, params: { ...box, fill: null, stroke: null } } as Operation;
     expect(() => applyOperation(timeline, bad)).toThrow(OperationError);
     expect(() => applyOperation(timeline, bad)).toThrow(
-      'A shape needs a fill or a stroke — with both off it draws nothing.',
+      'A shape needs a fill or a stroke. With both off it draws nothing.',
     );
   });
 
@@ -138,7 +138,7 @@ describe('set_effect_params on a shape', () => {
     };
     // The box has no fill, so turning its stroke off would leave nothing.
     expect(() => applyOperation(withShape, op)).toThrow(
-      'A shape needs a fill or a stroke — with both off it draws nothing.',
+      'A shape needs a fill or a stroke. With both off it draws nothing.',
     );
   });
 

@@ -241,7 +241,7 @@ export function ContextWindowIndicator({
   const readout =
     value.contextWindow > 0
       ? `${compactTokens(value.usedTokens)}/${compactTokens(value.contextWindow)}`
-      : '—';
+      : '-';
 
   const ratio =
     value.contextWindow > 0

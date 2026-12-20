@@ -1317,8 +1317,10 @@
   background: var(--ai-inset);
   color: var(--ai-ink-2);
   box-shadow: var(--ai-shadow-hairline);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  /* Body face, not mono: these are names ("Project: Demo"), not code or ids. */
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .ai-chip:hover,
@@ -1509,20 +1511,29 @@
   padding: 0 4px;
 }
 
-.ai-pixel-loader {
+/* The thinking orb (thinking-orbs, 20px preset). Its canvas backing store is sized
+   from the preset, so the box is pinned to exactly 20px: any CSS resize blurs it. */
+.ai-activity-orb {
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: repeat(3, 4px);
-  gap: 1.5px;
+  width: 20px;
+  height: 20px;
 }
 
-.ai-loader-pixel {
-  width: 4px;
-  height: 4px;
-  border-radius: 1px;
-  background: var(--ai-ink);
-  opacity: 0.15;
-  animation: ai-beautiful-pixel-on 650ms ease-in-out infinite;
+/* The run beam (border-beam) is an overlay sibling of the shell's content, laid
+   exactly over the shell's border box so the travelling light rides its edge. The
+   inner edge element only exists to hand the beam the shell's corner radius. */
+.ai-composer-beam {
+  position: absolute !important;
+  inset: -1px;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ai-composer-beam-edge {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }
 
 .ai-activity-label {
@@ -2065,18 +2076,6 @@
   }
 }
 
-@keyframes ai-beautiful-pixel-on {
-  0%,
-  100% {
-    opacity: 0.12;
-    transform: scale(0.88);
-  }
-  48% {
-    opacity: 0.95;
-    transform: scale(1);
-  }
-}
-
 @keyframes ai-beautiful-fade-up {
   from {
     opacity: 0;
@@ -2106,10 +2105,6 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
-  }
-
-  .ai-loader-pixel {
-    opacity: 0.28;
   }
 }
 

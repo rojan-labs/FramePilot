@@ -272,7 +272,10 @@ export function Topbar({
           <button
             type="button"
             className="topbar-title"
-            aria-label="project name"
+            // The visible name leads (WCAG 2.5.3: the accessible name contains the
+            // visible text); "project name" stays as a suffix because both test
+            // suites find this button by that phrase.
+            aria-label={`${projectName}, project name`}
             title="Rename project (F2)"
             onClick={startEditingTitle}
             onKeyDown={(event) => {

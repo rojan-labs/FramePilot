@@ -111,7 +111,7 @@ export function TransitionsPanel({
         fromClipId: '',
         toClipId: '',
         ok: false,
-        note: 'Nothing to transition between yet — a transition treats a cut, so put two clips end to end first.',
+        note: 'Nothing to transition between yet. A transition treats a cut, so put two clips end to end first.',
       };
     }
     const chosen =
@@ -129,7 +129,7 @@ export function TransitionsPanel({
         fromClipId: '',
         toClipId: '',
         ok: false,
-        note: 'No cut here yet — a transition treats the boundary between two clips.',
+        note: 'No cut here yet. A transition treats the boundary between two clips.',
       };
     }
     const clip = findClip(timeline, chosen.toClipId);
@@ -411,7 +411,7 @@ function EmptyState({
   if (reason === 'no-favourites') {
     return (
       <p className="panel-empty">
-        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> No favourites yet — tap the star on any
+        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> No favourites yet. Tap the star on any
         transition to keep it here.
       </p>
     );
@@ -419,7 +419,7 @@ function EmptyState({
   if (reason === 'no-recents') {
     return (
       <p className="panel-empty">
-        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> Nothing here yet — the transitions you
+        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> Nothing here yet. The transitions you
         apply collect on this shelf.
       </p>
     );
@@ -427,7 +427,7 @@ function EmptyState({
   if (reason === 'no-presets') {
     return (
       <p className="panel-empty">
-        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> No presets yet — tune a transition in
+        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> No presets yet. Tune a transition in
         the inspector and choose “Save as preset”.
       </p>
     );

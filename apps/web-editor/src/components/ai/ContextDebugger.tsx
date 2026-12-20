@@ -90,11 +90,11 @@ export function ContextDebugger({ debug }: { readonly debug: ContextDebugInfo })
         </div>
         <div className="ai-context-row">
           <dt>Run</dt>
-          <dd>{latest.memory?.runId ?? '—'}</dd>
+          <dd>{latest.memory?.runId ?? 'None'}</dd>
         </div>
         <div className="ai-context-row">
           <dt>Revision</dt>
-          <dd>{latest.memory ? String(latest.memory.projectRevision) : '—'}</dd>
+          <dd>{latest.memory ? String(latest.memory.projectRevision) : 'None'}</dd>
         </div>
         <div className="ai-context-row">
           <dt>Provider · model</dt>
@@ -116,7 +116,7 @@ export function ContextDebugger({ debug }: { readonly debug: ContextDebugInfo })
           <dt>Cached in</dt>
           <dd>
             {latest.usage.cachedInputTokens === undefined
-              ? '—'
+              ? 'None'
               : compact(latest.usage.cachedInputTokens)}
           </dd>
         </div>
@@ -150,14 +150,14 @@ export function ContextDebugger({ debug }: { readonly debug: ContextDebugInfo })
         </div>
         <div className="ai-context-row">
           <dt>Decisions</dt>
-          <dd>{working ? String(working.plan.decisionIds.length) : '—'}</dd>
+          <dd>{working ? String(working.plan.decisionIds.length) : 'None'}</dd>
         </div>
         <div className="ai-context-row">
           <dt>Operations</dt>
           <dd>
             {working
               ? `${working.operations.filter((operation) => operation.status === 'succeeded').length} succeeded`
-              : '—'}
+              : 'None'}
           </dd>
         </div>
         <div className="ai-context-row">
@@ -167,12 +167,12 @@ export function ContextDebugger({ debug }: { readonly debug: ContextDebugInfo })
               ? String(
                   working.operations.filter((operation) => operation.status === 'orphaned').length,
                 )
-              : '—'}
+              : 'None'}
           </dd>
         </div>
         <div className="ai-context-row">
           <dt>Verification</dt>
-          <dd>{working ? `${working.verifications.length} recorded` : '—'}</dd>
+          <dd>{working ? `${working.verifications.length} recorded` : 'None'}</dd>
         </div>
         <div className="ai-context-row">
           <dt>Integrity</dt>
@@ -185,7 +185,7 @@ export function ContextDebugger({ debug }: { readonly debug: ContextDebugInfo })
               ? String(
                   working.integrity.diagnostics.filter((diagnostic) => diagnostic.blocking).length,
                 )
-              : '—'}
+              : 'None'}
           </dd>
         </div>
       </dl>
@@ -211,13 +211,13 @@ export function ContextDebugger({ debug }: { readonly debug: ContextDebugInfo })
           </ul>
           {diff.sections.every((section) => section.change === 'unchanged') ? (
             <p className="ai-context-debug-total">
-              Every section is identical — the change, if any, is outside the itemised breakdown.
+              Every section is identical. The change, if any, is outside the itemised breakdown.
             </p>
           ) : null}
         </>
       ) : (
         <p className="ai-context-debug-total">
-          First accounted request in this conversation — nothing to compare against yet.
+          First accounted request in this conversation. Nothing to compare against yet.
         </p>
       )}
     </div>

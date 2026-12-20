@@ -87,7 +87,7 @@ export function describeFrameFit(
     label: kind === 'letterboxed' ? 'Letterboxed' : 'Pillarboxed',
     detail:
       kind === 'letterboxed'
-        ? `${sourceRatio} footage in a ${frameRatio} frame — the export has bars above and below. Crop the clip to fill it.`
-        : `${sourceRatio} footage in a ${frameRatio} frame — the export has bars at the sides. Crop the clip to fill it.`,
+        ? `${sourceRatio} footage in a ${frameRatio} frame. The export has bars above and below. Crop the clip to fill it.`
+        : `${sourceRatio} footage in a ${frameRatio} frame. The export has bars at the sides. Crop the clip to fill it.`,
   };
 }

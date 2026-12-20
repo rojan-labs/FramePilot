@@ -61,7 +61,7 @@ export function useProposalInstall(): {
                   JSON.stringify(fresh.proposal.licenses.map((l) => l.spdx)) ===
                     JSON.stringify(proposal.licenses.map((l) => l.spdx));
                 if (!same) {
-                  reject(new Error('The install offer changed — review it again.'));
+                  reject(new Error('The install offer changed. Review it again.'));
                   return;
                 }
                 void bridge.capabilityPackInstall!({

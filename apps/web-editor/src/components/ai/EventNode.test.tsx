@@ -482,7 +482,7 @@ describe('EventNode', () => {
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     // Opened, it is still bounded — with the remainder accounted for, not dropped.
     const body = screen.getByText(/"assetId": "a1"/);
-    expect(body.textContent).toMatch(/more lines — Copy for the full output/);
+    expect(body.textContent).toMatch(/more lines. Copy for the full output/);
     expect(body.textContent!.split('\n').length).toBeLessThan(220);
   });
 

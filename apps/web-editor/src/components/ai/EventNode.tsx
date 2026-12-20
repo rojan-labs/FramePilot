@@ -663,7 +663,7 @@ function boundedOutput(text: string): string {
   const lines = text.split('\n');
   if (lines.length <= OPEN_OUTPUT_MAX_LINES) return text;
   const hidden = lines.length - OPEN_OUTPUT_MAX_LINES;
-  return `${lines.slice(0, OPEN_OUTPUT_MAX_LINES).join('\n')}\n\n… ${hidden.toLocaleString()} more lines — Copy for the full output`;
+  return `${lines.slice(0, OPEN_OUTPUT_MAX_LINES).join('\n')}\n\n… ${hidden.toLocaleString()} more lines. Copy for the full output`;
 }
 
 /**
@@ -1495,7 +1495,7 @@ function DiffCard({
           */}
           <span className="ai-decision-note">
             {node.commit?.reason ??
-              'The timeline changed since this was worked out — ask again for a fresh edit.'}
+              'The timeline changed since this was worked out. Ask again for a fresh edit.'}
           </span>
         </p>
       )}
@@ -1531,7 +1531,7 @@ function DiffCard({
               // A bare `title` on a disabled button is effectively invisible: Firefox and
               // Safari never fire hover/focus on a natively-disabled element, so the only
               // channel for "why can't I click this" disappears there.
-              <Tooltip label="Preview renders through the engine — coming to this surface">
+              <Tooltip label="Preview renders through the engine, coming to this surface">
                 <span tabIndex={0}>
                   <button type="button" className="ai-btn ai-btn--quiet" disabled>
                     Preview
@@ -1712,7 +1712,7 @@ function ReviewFinding({
         </StepSlot>
         <div className="ai-step-body ai-finding-body">
           <span className="ai-finding-detail">
-            Checked{where} — {node.detail}
+            Checked{where}: {node.detail}
           </span>
         </div>
       </div>

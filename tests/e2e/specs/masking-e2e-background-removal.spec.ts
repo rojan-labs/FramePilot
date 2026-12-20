@@ -200,7 +200,7 @@ test('E2E.1 background removal: install, remove, review and fix, verify, text be
   // --- review: the flagged moment, fixed with the Keep brush, re-run from the previous matte -----
   const review = page.getByLabel('Review', { exact: true });
   await expect(review.getByRole('status').first()).toContainText('1 moment needs a look.');
-  await review.getByRole('button', { name: /^1\.00s – 1\.50s/ }).click();
+  await review.getByRole('button', { name: /^1\.00s to 1\.50s/ }).click();
   await review.getByRole('button', { name: 'Keep brush', exact: true }).click();
   await dragOnCanvas(page, canvas, [0.3, 0.4], [0.5, 0.6]);
   await clickInInspector(review.getByRole('button', { name: 'Apply fix', exact: true }));

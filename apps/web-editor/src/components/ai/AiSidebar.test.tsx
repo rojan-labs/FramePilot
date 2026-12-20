@@ -902,7 +902,7 @@ describe('AiSidebar', () => {
     // The chip renders with a label derived from the selection (composerActions.ts);
     // clicking its remove button is the same affordance every other context/attachment
     // chip uses.
-    const chipLabel = 'Selected: 1 clip, 0–3s';
+    const chipLabel = 'Selected: 1 clip, 0 to 3s';
     expect(screen.getByText(chipLabel)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(`Remove ${chipLabel}`));
     expect(screen.queryByText(chipLabel)).toBeNull();

@@ -179,7 +179,7 @@ describe('the tracking panel', () => {
     await track();
     // The shared review panel (BR6.5), the same one background removal uses.
     await waitFor(() => expect(screen.getByLabelText('Review')).toBeTruthy());
-    expect(screen.getByRole('button', { name: /1\.00s – 1\.50s/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1\.00s to 1\.50s/ })).toBeTruthy();
     expect(screen.getAllByText(/1 moment needs? a look/).length).toBeGreaterThan(0);
   });
 

@@ -91,7 +91,7 @@ function splitClip(clipId: string, atSeconds: number): void {
 const splitIntroClip = (): void => splitClip('clip_intro', 3);
 
 const renameProject = (name: string): void => {
-  fireEvent.click(screen.getByLabelText('project name'));
+  fireEvent.click(screen.getByLabelText(/project name$/));
   const input = screen.getByLabelText('rename project');
   fireEvent.change(input, { target: { value: name } });
   fireEvent.keyDown(input, { key: 'Enter' });

@@ -152,7 +152,7 @@ export function Toolbar({
         <Tooltip
           label={
             <TooltipInfo term="Selection tool">
-              Click and drag clips to select, move, or trim them — the default way to work on the
+              Click and drag clips to select, move, or trim them. It's the default way to work on the
               timeline.
             </TooltipInfo>
           }
@@ -173,7 +173,7 @@ export function Toolbar({
         <Tooltip
           label={
             <TooltipInfo term="Blade tool">
-              Click any point on a clip to cut it into two separate clips right there — stays on
+              Click any point on a clip to cut it into two separate clips right there. Stays on
               until you switch back to Selection.
             </TooltipInfo>
           }
@@ -292,7 +292,7 @@ export function Toolbar({
             <Tooltip
               label={
                 <TooltipInfo term="Delete clip">
-                  Removes the selected clip and leaves a gap behind — clips after it don't move. Use
+                  Removes the selected clip and leaves a gap behind. Clips after it don't move. Use
                   Ripple delete if you want the gap closed automatically.
                 </TooltipInfo>
               }
@@ -375,7 +375,7 @@ export function Toolbar({
               <Tooltip
                 label={
                   <TooltipInfo term="Add marker">
-                    Drops a marker at the playhead position — a bookmark you can jump back to later,
+                    Drops a marker at the playhead position: a bookmark you can jump back to later,
                     useful for flagging a spot to revisit.
                   </TooltipInfo>
                 }
@@ -403,7 +403,7 @@ export function Toolbar({
               type="button"
               className={editMode === 'overwrite' ? 'is-active' : ''}
               aria-pressed={editMode === 'overwrite'}
-              title="Overwrite — dropped clips land where they fall"
+              title="Overwrite: dropped clips land where they fall"
               onClick={() => onSetEditMode('overwrite')}
             >
               Overwrite
@@ -412,7 +412,7 @@ export function Toolbar({
               type="button"
               className={editMode === 'insert' ? 'is-active' : ''}
               aria-pressed={editMode === 'insert'}
-              title="Insert — dropped clips push downstream clips right"
+              title="Insert: dropped clips push downstream clips right"
               onClick={() => onSetEditMode('insert')}
             >
               Insert
@@ -421,7 +421,7 @@ export function Toolbar({
           {onToggleRippleOnDelete && (
             <Tooltip
               label={
-                <TooltipInfo term="Ripple on delete — Delete closes the gap (Shift inverts)">
+                <TooltipInfo term="Ripple on delete: Delete closes the gap (Shift inverts)">
                   When this is on, deleting a clip automatically shifts everything after it backward
                   to close the gap. Hold Shift while deleting to do the opposite just for that one
                   action.
@@ -484,7 +484,7 @@ export function Toolbar({
         {onToggleSnapping && (
           <Tooltip
             label={
-              <TooltipInfo term="Snapping — clips and the playhead snap to nearby edges">
+              <TooltipInfo term="Snapping: clips and the playhead snap to nearby edges">
                 While on, dragging or trimming snaps to nearby clip edges, markers, and the
                 playhead. Hold Alt to invert this for one gesture.
               </TooltipInfo>
@@ -505,7 +505,7 @@ export function Toolbar({
         <Tooltip
           label={
             <TooltipInfo term="Zoom to fit">
-              Resizes the timeline view so your whole project — first clip to last — fits on screen
+              Resizes the timeline view so your whole project (first clip to last) fits on screen
               at once.
             </TooltipInfo>
           }

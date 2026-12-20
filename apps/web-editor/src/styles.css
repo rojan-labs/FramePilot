@@ -5365,7 +5365,8 @@ g.mask-canvas-draft circle {
   min-height: 0;
 }
 
-.track-heads {
+.track-heads,
+.track-heads-rows {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -6412,8 +6413,27 @@ section.timeline .timeline-tool:focus-visible {
   border: 0;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  /* Re-enable interaction inside the pointer-events:none header. */
-  pointer-events: auto;
+  /* The button is the clip's SIBLING in the lane (a control inside the clip's
+     <button> is nested-interactive), so it is placed over the header's
+     .clip-menu-slot: `left` (inline) is the clip's end edge, and these offsets
+     are the clip's 1px top inset + 1px border + the header's padding. z-index 1
+     matches the header and, later in the DOM, draws over it; the trim handles
+     (z-index 2) still win at the very edge. */
+  position: absolute;
+  top: calc(2px + var(--clip-menu-pad-y, 2px));
+  transform: translateX(calc(-100% - 1px - var(--clip-menu-pad-x, 6px)));
+  z-index: 1;
+}
+.clip-menu-slot {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+.track-lane.is-collapsed .clip-menu-btn {
+  display: none;
+}
+.timeline.is-edit-pulse .clip-menu-btn {
+  transition: left 0.32s cubic-bezier(0.22, 0.9, 0.26, 1);
 }
 .clip-menu-btn:hover {
   color: var(--text);

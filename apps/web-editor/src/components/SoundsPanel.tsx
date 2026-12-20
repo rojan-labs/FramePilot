@@ -82,7 +82,7 @@ function errorMessage(code: MusicErrorCodeWire, detail?: string): string {
       return 'The music provider rejected this request.';
     case 'rate_limited':
       return detail
-        ? `Too many searches in a row — try again shortly (${detail}).`
+        ? `Too many searches in a row. Try again shortly (${detail}).`
         : 'Too many searches in a row. Try again in a moment.';
     case 'provider_unavailable':
       return 'The music provider is not responding. Try again shortly.';
@@ -464,7 +464,7 @@ export function SoundsPanel({ project, onAddMusic }: SoundsPanelProps): JSX.Elem
         <p className="sounds-hint">
           {search.query === ''
             ? 'The music provider returned no tracks. Search by mood or instrument instead.'
-            : `No tracks matched “${search.query}”. Try a broader word — a mood rather than a title.`}
+            : `No tracks matched “${search.query}”. Try a broader word, a mood rather than a title.`}
         </p>
       )}
 

@@ -133,8 +133,9 @@ test.describe('AI sidebar: notice card layout', () => {
     expect(probe.errDetail.y).toBeGreaterThan(probe.errActions.y);
     expect(probe.errDetail.w).toBeGreaterThan(probe.errText.w);
 
-    // 5. A failed run looks failed. The stripe is an inset shadow so it follows the
-    //    card's radius; an info notice gets the hairline ring and nothing more.
+    // 5. A failed run looks failed: a status-tinted fill and an inset ring in the same
+    //    hue (ADR 0207 retired the one-sided stripe); an info notice gets the hairline
+    //    ring and nothing more.
     expect(probe.errShadow).toContain('inset');
     expect(probe.infoShadow).not.toContain('inset');
   });

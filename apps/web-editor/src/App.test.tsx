@@ -99,7 +99,7 @@ describe('App shell', () => {
 
     // Now the full editor shell is shown.
     expect(screen.getByLabelText('application bar')).toBeDefined();
-    expect(screen.getByLabelText('project name').textContent).toBe('Demo Project');
+    expect(screen.getByLabelText(/project name$/).textContent).toBe('Demo Project');
     expect(screen.getByLabelText('timeline')).toBeDefined();
     expect(screen.getByRole('region', { name: 'preview' })).toBeDefined();
   });
@@ -117,7 +117,7 @@ describe('App shell', () => {
       target: { value: 'My New Film' },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
-    expect(screen.getByLabelText('project name').textContent).toBe('My New Film');
+    expect(screen.getByLabelText(/project name$/).textContent).toBe('My New Film');
   });
 
   it('renames the project inline from the header title', () => {
@@ -125,12 +125,12 @@ describe('App shell', () => {
     render(<App />);
     navigateToEditor('Original Name');
 
-    fireEvent.click(screen.getByLabelText('project name'));
+    fireEvent.click(screen.getByLabelText(/project name$/));
     const input = screen.getByLabelText('rename project');
     fireEvent.change(input, { target: { value: 'Renamed Project' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(screen.getByLabelText('project name').textContent).toBe('Renamed Project');
+    expect(screen.getByLabelText(/project name$/).textContent).toBe('Renamed Project');
   });
 
   it('does not crash when opening without the desktop bridge (browser mode)', async () => {
@@ -144,7 +144,7 @@ describe('App shell', () => {
     // No desktop bridge is installed, so the open fails gracefully — the editor
     // stays on the current project instead of crashing or losing state.
     await waitFor(() =>
-      expect(screen.getByLabelText('project name').textContent).toBe('Browser Project'),
+      expect(screen.getByLabelText(/project name$/).textContent).toBe('Browser Project'),
     );
   });
 
@@ -174,7 +174,7 @@ describe('App shell', () => {
     openFileMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open…' }));
     await waitFor(() =>
-      expect(screen.getByLabelText('project name').textContent).toBe('Opened Project'),
+      expect(screen.getByLabelText(/project name$/).textContent).toBe('Opened Project'),
     );
 
     openFileMenu();
@@ -204,7 +204,7 @@ describe('App shell', () => {
     // Navigate to editor (push callback is already wired on mount).
     navigateToEditor('Current Project');
     await waitFor(() => expect(createdId).not.toBeNull());
-    expect(screen.getByLabelText('project name').textContent).toBe('Current Project');
+    expect(screen.getByLabelText(/project name$/).textContent).toBe('Current Project');
     fireEvent.click(screen.getByRole('tab', { name: 'Captions' }));
     expect(screen.getByRole('tab', { name: 'Captions' }).getAttribute('aria-selected')).toBe(
       'true',
@@ -227,7 +227,7 @@ describe('App shell', () => {
 
     act(() => push!({ path: '/projects/demo.fp.json', project: external }));
 
-    expect(screen.getByLabelText('project name').textContent).toBe('Reorganized by AI');
+    expect(screen.getByLabelText(/project name$/).textContent).toBe('Reorganized by AI');
     expect(screen.getByRole('tab', { name: 'Captions' }).getAttribute('aria-selected')).toBe(
       'true',
     );
@@ -335,7 +335,7 @@ describe('App shell', () => {
   });
 
   it('shows a matte main found broken on open in the export dialog at once (BR4.15)', async () => {
-    const remedy = 'Background removal data is missing — run Remove background again.';
+    const remedy = 'Background removal data is missing. Run Remove background again.';
     const key = 'a'.repeat(64);
     const base = newProjectFromVideo('Broken matte', { path: '/media/a1.mp4', durationSeconds: 4 });
     const matte = MaskLayerSchema.parse({
@@ -385,7 +385,7 @@ describe('App shell', () => {
     openFileMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open…' }));
     await waitFor(() =>
-      expect(screen.getByLabelText('project name').textContent).toBe('Broken matte'),
+      expect(screen.getByLabelText(/project name$/).textContent).toBe('Broken matte'),
     );
 
     // This bridge has no `matteRecheckMedia`: the only source is what main said on open.

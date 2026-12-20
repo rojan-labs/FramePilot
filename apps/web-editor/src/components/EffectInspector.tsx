@@ -83,7 +83,7 @@ export function EffectInspector({
           {entry !== undefined && <p className="fx-inspector-blurb">{entry.description}</p>}
         </div>
         <span className="fx-inspector-range">
-          {layer.start.toFixed(2)}s – {layer.end.toFixed(2)}s
+          {layer.start.toFixed(2)}s to {layer.end.toFixed(2)}s
         </span>
       </header>
 

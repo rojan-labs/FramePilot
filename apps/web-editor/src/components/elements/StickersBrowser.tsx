@@ -458,7 +458,7 @@ export function StickersBrowser({
         data-size="sm"
         aria-label="Search stickers"
         aria-describedby={replaceTarget !== null ? replaceNoteId : undefined}
-        placeholder="Search stickers — try 🔥 or “party”"
+        placeholder="Search stickers, try 🔥 or “party”"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -502,7 +502,7 @@ export function StickersBrowser({
         <p className="stock-note">
           {query.trim() === ''
             ? 'No stickers here yet.'
-            : `Nothing matched “${query.trim()}”. Try a simpler word — “fire”, “party”, “check”.`}
+            : `Nothing matched “${query.trim()}”. Try a simpler word: “fire”, “party”, “check”.`}
         </p>
       ) : (
         <div

@@ -767,7 +767,12 @@ describe('TimelineView direct manipulation', () => {
       expect(header).not.toBeNull();
       expect(header!.querySelector('.clip-label')).not.toBeNull();
       expect(header!.querySelector('.clip-time')).not.toBeNull();
-      expect(header!.querySelector('.clip-menu-btn')).not.toBeNull();
+      // The bar keeps the ⋯ button's place; the button itself is the clip's sibling,
+      // because a control inside the clip's <button> is nested-interactive.
+      expect(header!.querySelector('.clip-menu-slot')).not.toBeNull();
+      expect(clip().querySelector('[role="button"], button')).toBeNull();
+      expect(clip().nextElementSibling?.getAttribute('aria-label')).toBe('Clip actions');
+      expect(clip().nextElementSibling?.getAttribute('data-clip-menu-for')).toBe('c1');
     });
 
     it('opens the clip menu (with the right clipId) from the ⋯ button', () => {
@@ -818,7 +823,7 @@ describe('TimelineView direct manipulation', () => {
       render(<HeaderHost end={2} />);
       expect(clip().querySelector('.clip-label')).not.toBeNull();
       expect(clip().querySelector('.clip-time')).not.toBeNull();
-      expect(clip().querySelector('.clip-menu-btn')).toBeNull();
+      expect(screen.queryByLabelText('Clip actions')).toBeNull();
     });
 
     it('narrow tier: shows the title only (no duration, no ⋯)', () => {
@@ -827,7 +832,7 @@ describe('TimelineView direct manipulation', () => {
       expect(clip().querySelector('.clip-header')).not.toBeNull();
       expect(clip().querySelector('.clip-label')).not.toBeNull();
       expect(clip().querySelector('.clip-time')).toBeNull();
-      expect(clip().querySelector('.clip-menu-btn')).toBeNull();
+      expect(screen.queryByLabelText('Clip actions')).toBeNull();
     });
 
     it('sliver tier: renders no header at all (just the color block)', () => {

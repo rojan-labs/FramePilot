@@ -116,7 +116,7 @@ export function MaskTracking({
   if (!TRACKABLE.has(mask.kind)) {
     return (
       <p className="inspector-empty inspector-empty-inline">
-        Only shape masks can be tracked — a matte or a key follows its own pixels.
+        Only shape masks can be tracked. A matte or a key follows its own pixels.
       </p>
     );
   }
@@ -243,7 +243,7 @@ export function MaskTracking({
       {job.proposal !== null && (
         <div role="dialog" aria-label="capability pack install">
           <p>
-            <strong>{job.proposal.displayName}</strong> —{' '}
+            <strong>{job.proposal.displayName}</strong>:{' '}
             {(job.proposal.downloadBytes / 1_000_000).toFixed(1)} MB. Licenses:{' '}
             {job.proposal.licenses.map((license: { spdx: string }) => license.spdx).join(', ')}.
             Media never leaves this machine.

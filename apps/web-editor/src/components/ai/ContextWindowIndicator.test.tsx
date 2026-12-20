@@ -194,7 +194,7 @@ describe('ContextWindowIndicator', () => {
 
   it('renders an empty state without inventing a capacity', () => {
     hover({ usedTokens: 0, contextWindow: 0, estimated: true, limitAssumed: false });
-    expect(screen.getByRole('button').textContent).toBe('—');
+    expect(screen.getByRole('button').textContent).toBe('-');
     expect(screen.getByText('No request accounted for yet')).toBeTruthy();
   });
 

@@ -430,7 +430,7 @@
         "strokeStyle": "solid",
         "cornerRadius": 12
       },
-      "problem": "A shape needs a fill or a stroke — with both off it draws nothing."
+      "problem": "A shape needs a fill or a stroke. With both off it draws nothing."
     },
     {
       "name": "a segment without a stroke",

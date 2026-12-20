@@ -109,7 +109,7 @@ describe('CreditsSection', () => {
       attributionRequired: true,
       fetchedAt: '2026-08-23T12:00:00.000Z',
     });
-    expect(creditsText([noLine])).toBe('"mystery.mp3" by Unknown creator — cc-by');
+    expect(creditsText([noLine])).toBe('"mystery.mp3" by Unknown creator (cc-by)');
   });
 
   // ---------------------------------------------------------------------------

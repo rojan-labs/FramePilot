@@ -75,7 +75,7 @@ describe('ShapesBrowser', () => {
     fireEvent.change(search, { target: { value: 'zzzz' } });
     // The same phrasing as the other sub-tabs, with a hint of its own.
     expect(
-      screen.getByText('Nothing matched “zzzz”. Try a simpler word — “arrow”, “box”, “star”.'),
+      screen.getByText('Nothing matched “zzzz”. Try a simpler word: “arrow”, “box”, “star”.'),
     ).toBeDefined();
   });
 

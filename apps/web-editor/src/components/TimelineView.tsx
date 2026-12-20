@@ -517,7 +517,7 @@ const CONTROL_INFO: Record<TrackFlag, { readonly off: string; readonly on: strin
     on: 'This track is hidden from the preview and export right now. Click to make it visible again.',
   },
   muted: {
-    off: "Silences this track's audio only — the rest of your project keeps playing normally.",
+    off: "Silences this track's audio only. The rest of your project keeps playing normally.",
     on: "This track's audio is silenced right now. Click to hear it again.",
   },
   locked: {
@@ -1115,248 +1115,264 @@ const TimelineClip = memo(function TimelineClip({
   };
 
   return (
-    <button
-      ref={blockRef}
-      type="button"
-      className={`clip-block ${KIND_META[kind].cls} ${isGhost && ghostKind ? `is-${ghostKind}` : ''}${
-        isGhost && ghostDuplicate ? ' is-duplicate' : ''
-      }${isGhost && ghostRoll ? ' is-roll' : ''}${joinLeft ? ' is-join-l' : ''}${
-        joinRight ? ' is-join-r' : ''
-      }`}
-      // The id, not the name: every test in the repo and both e2e suites address
-      // clips by it, and Playwright substring-matches where RTL exact-matches, so
-      // changing this text breaks one suite or the other. The human name reaches
-      // assistive technology through `aria-describedby` on the visible label below.
-      aria-label={`clip ${clip.id}`}
-      aria-describedby={density.showHeader ? `${clip.id}-label` : undefined}
-      aria-pressed={selected}
-      aria-keyshortcuts={keyShortcuts === '' ? undefined : keyShortcuts}
-      tabIndex={tabbable ? 0 : -1}
-      data-selected={selected}
-      data-pulse={pulseKind ?? undefined}
-      onKeyDown={onClipKeyDown}
-      onPointerDown={(event) => beginGesture(event, 'move', clip, track)}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onClick={(event) => onSelectClip(event, clip, track)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        openClipMenu(clip.id, event.clientX, event.clientY);
-      }}
-      style={{
-        left: `${secondsToPx(start, pxPerSecond)}px`,
-        width: `${secondsToPx(end - start, pxPerSecond)}px`,
-      }}
-    >
-      <span
-        className="clip-trim clip-trim-l"
-        aria-hidden="true"
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          beginGesture(event, 'trim-l', clip, track);
-        }}
+    <>
+      <button
+        ref={blockRef}
+        type="button"
+        className={`clip-block ${KIND_META[kind].cls} ${isGhost && ghostKind ? `is-${ghostKind}` : ''}${
+          isGhost && ghostDuplicate ? ' is-duplicate' : ''
+        }${isGhost && ghostRoll ? ' is-roll' : ''}${joinLeft ? ' is-join-l' : ''}${
+          joinRight ? ' is-join-r' : ''
+        }`}
+        // The id, not the name: every test in the repo and both e2e suites address
+        // clips by it, and Playwright substring-matches where RTL exact-matches, so
+        // changing this text breaks one suite or the other. The human name reaches
+        // assistive technology through `aria-describedby` on the visible label below.
+        aria-label={`clip ${clip.id}`}
+        aria-describedby={density.showHeader ? `${clip.id}-label` : undefined}
+        aria-pressed={selected}
+        aria-keyshortcuts={keyShortcuts === '' ? undefined : keyShortcuts}
+        tabIndex={tabbable ? 0 : -1}
+        data-selected={selected}
+        data-pulse={pulseKind ?? undefined}
+        onKeyDown={onClipKeyDown}
+        onPointerDown={(event) => beginGesture(event, 'move', clip, track)}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-      />
-      {pulseKind && (
-        <motion.span
-          key={pulseToken}
-          className={`clip-pulse is-${pulseKind}${pulseAgent ? ' is-agent' : ''}`}
+        onClick={(event) => onSelectClip(event, clip, track)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openClipMenu(clip.id, event.clientX, event.clientY);
+        }}
+        style={{
+          left: `${secondsToPx(start, pxPerSecond)}px`,
+          width: `${secondsToPx(end - start, pxPerSecond)}px`,
+        }}
+      >
+        <span
+          className="clip-trim clip-trim-l"
           aria-hidden="true"
-          initial={reducedMotion ? { opacity: 0.7 } : { opacity: 0.9, scale: 1.02 }}
-          animate={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1 }}
-          transition={{ duration: 1.2, ease: 'easeOut' }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            beginGesture(event, 'trim-l', clip, track);
+          }}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
         />
-      )}
-      {/* BR6.8: the part of this clip whose background removal has not been processed yet.
+        {pulseKind && (
+          <motion.span
+            key={pulseToken}
+            className={`clip-pulse is-${pulseKind}${pulseAgent ? ' is-agent' : ''}`}
+            aria-hidden="true"
+            initial={reducedMotion ? { opacity: 0.7 } : { opacity: 0.9, scale: 1.02 }}
+            animate={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1 }}
+            transition={{ duration: 1.2, ease: 'easeOut' }}
+          />
+        )}
+        {/* BR6.8: the part of this clip whose background removal has not been processed yet.
           Finished windows already show matted in the monitor, so without this band a
           partly processed clip is indistinguishable from a finished one. */}
-      <ClipProcessingBand clipId={clip.id} />
-      {/* The filmstrip has no sliver cutoff: when thumbnails are on, even a very
+        <ClipProcessingBand clipId={clip.id} />
+        {/* The filmstrip has no sliver cutoff: when thumbnails are on, even a very
           narrow clip shows at least one frame (filmstripSlots bottoms out at 1). */}
-      {showThumbnails && (kind === 'video' || kind === 'image') && clipWidthPx > 0 && (
-        <ClipFilmstrip
-          asset={asset}
-          sourceStart={clip.sourceStart}
-          sourceEnd={clip.sourceEnd}
-          slots={filmstripSlots(clipWidthPx)}
-        />
-      )}
-      {showPicture && kind === 'video' && (
-        <ClipWaveform
-          assetId={clip.assetId}
-          media={asset?.media ?? undefined}
-          assetPath={asset?.path}
-          sourceStart={clip.sourceStart}
-          sourceEnd={clip.sourceEnd}
-          variant="band"
-        />
-      )}
-      {kind === 'audio' && (
-        <ClipWaveform
-          assetId={clip.assetId}
-          media={asset?.media ?? undefined}
-          assetPath={asset?.path}
-          sourceStart={clip.sourceStart}
-          sourceEnd={clip.sourceEnd}
-        />
-      )}
-      {kind === 'audio' && clipWidthPx >= FADE_HANDLE_MIN_CLIP_PX && (
-        <>
-          <span
-            className="clip-fade-overlay clip-fade-overlay-in"
-            aria-hidden="true"
-            style={{ width: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
+        {showThumbnails && (kind === 'video' || kind === 'image') && clipWidthPx > 0 && (
+          <ClipFilmstrip
+            asset={asset}
+            sourceStart={clip.sourceStart}
+            sourceEnd={clip.sourceEnd}
+            slots={filmstripSlots(clipWidthPx)}
           />
-          <span
-            ref={fadeInRef}
-            className="clip-fade-handle clip-fade-handle-in"
-            role="slider"
-            aria-label="Fade in duration"
-            aria-valuemin={0}
-            aria-valuemax={FADE_MAX_SECONDS}
-            aria-valuenow={Math.round(fadeInSeconds * 100) / 100}
-            tabIndex={-1}
-            style={{ left: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
-            onPointerDown={(event) => beginFadeDrag(event, 'in')}
-            onPointerMove={onFadePointerMove}
-            onPointerUp={onFadePointerUp}
-            onKeyDown={(event) => onFadeKeyDown(event, 'in')}
+        )}
+        {showPicture && kind === 'video' && (
+          <ClipWaveform
+            assetId={clip.assetId}
+            media={asset?.media ?? undefined}
+            assetPath={asset?.path}
+            sourceStart={clip.sourceStart}
+            sourceEnd={clip.sourceEnd}
+            variant="band"
           />
-          <span
-            className="clip-fade-overlay clip-fade-overlay-out"
-            aria-hidden="true"
-            style={{ width: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
+        )}
+        {kind === 'audio' && (
+          <ClipWaveform
+            assetId={clip.assetId}
+            media={asset?.media ?? undefined}
+            assetPath={asset?.path}
+            sourceStart={clip.sourceStart}
+            sourceEnd={clip.sourceEnd}
           />
-          <span
-            ref={fadeOutRef}
-            className="clip-fade-handle clip-fade-handle-out"
-            role="slider"
-            aria-label="Fade out duration"
-            aria-valuemin={0}
-            aria-valuemax={FADE_MAX_SECONDS}
-            aria-valuenow={Math.round(fadeOutSeconds * 100) / 100}
-            tabIndex={-1}
-            style={{ right: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
-            onPointerDown={(event) => beginFadeDrag(event, 'out')}
-            onPointerMove={onFadePointerMove}
-            onPointerUp={onFadePointerUp}
-            onKeyDown={(event) => onFadeKeyDown(event, 'out')}
-          />
-        </>
-      )}
-      {effectBadges.length > 0 && (
-        <span className="clip-badges" aria-hidden="true">
-          {effectBadges.map((badge) => {
-            const BadgeIcon = badge.icon;
-            return (
-              <span key={badge.key} className="clip-badge" title={badge.label}>
-                <BadgeIcon size={ICON_SIZE.sm} aria-hidden="true" />
-              </span>
-            );
-          })}
-        </span>
-      )}
-      {/* Display only (ADR 0198 §6): the rate lives in the Inspector's Speed section.
+        )}
+        {kind === 'audio' && clipWidthPx >= FADE_HANDLE_MIN_CLIP_PX && (
+          <>
+            <span
+              className="clip-fade-overlay clip-fade-overlay-in"
+              aria-hidden="true"
+              style={{ width: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
+            />
+            <span
+              ref={fadeInRef}
+              className="clip-fade-handle clip-fade-handle-in"
+              role="slider"
+              aria-label="Fade in duration"
+              aria-valuemin={0}
+              aria-valuemax={FADE_MAX_SECONDS}
+              aria-valuenow={Math.round(fadeInSeconds * 100) / 100}
+              tabIndex={-1}
+              style={{ left: `${secondsToPx(fadeInSeconds, pxPerSecond)}px` }}
+              onPointerDown={(event) => beginFadeDrag(event, 'in')}
+              onPointerMove={onFadePointerMove}
+              onPointerUp={onFadePointerUp}
+              onKeyDown={(event) => onFadeKeyDown(event, 'in')}
+            />
+            <span
+              className="clip-fade-overlay clip-fade-overlay-out"
+              aria-hidden="true"
+              style={{ width: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
+            />
+            <span
+              ref={fadeOutRef}
+              className="clip-fade-handle clip-fade-handle-out"
+              role="slider"
+              aria-label="Fade out duration"
+              aria-valuemin={0}
+              aria-valuemax={FADE_MAX_SECONDS}
+              aria-valuenow={Math.round(fadeOutSeconds * 100) / 100}
+              tabIndex={-1}
+              style={{ right: `${secondsToPx(fadeOutSeconds, pxPerSecond)}px` }}
+              onPointerDown={(event) => beginFadeDrag(event, 'out')}
+              onPointerMove={onFadePointerMove}
+              onPointerUp={onFadePointerUp}
+              onKeyDown={(event) => onFadeKeyDown(event, 'out')}
+            />
+          </>
+        )}
+        {effectBadges.length > 0 && (
+          <span className="clip-badges" aria-hidden="true">
+            {effectBadges.map((badge) => {
+              const BadgeIcon = badge.icon;
+              return (
+                <span key={badge.key} className="clip-badge" title={badge.label}>
+                  <BadgeIcon size={ICON_SIZE.sm} aria-hidden="true" />
+                </span>
+              );
+            })}
+          </span>
+        )}
+        {/* Display only (ADR 0198 §6): the rate lives in the Inspector's Speed section.
           aria-hidden like the effect badges — the clip's name and the Inspector
           already carry it for assistive technology. */}
-      {speedBadge && (
-        <span className="clip-speed-badge tabular" aria-hidden="true" title={speedBadge.title}>
-          {speedBadge.text}
-        </span>
-      )}
-      {density.showHeader && (
-        <div className="clip-header">
-          {kind === 'shape' && <ShapeClipGlyph clip={clip} />}
-          <span className="clip-label" id={`${clip.id}-label`} title={name}>
-            {name}
+        {speedBadge && (
+          <span className="clip-speed-badge tabular" aria-hidden="true" title={speedBadge.title}>
+            {speedBadge.text}
           </span>
-          {density.showTime && (
-            <span className="clip-time tabular">{clipDurationLabel(clip, fps, timeDisplay)}</span>
-          )}
-          {density.showMenu && (
-            // A span, not a <button>: the clip itself is a <button>, and nested
-            // buttons are invalid HTML. Out of the tab ring (roving tabindex, G2) —
-            // 200 clips would otherwise be 200 extra stops; from the keyboard the
-            // menu opens with Shift+F10 on the clip, the platform convention.
-            <span
-              role="button"
-              tabIndex={-1}
-              className="clip-menu-btn"
-              aria-label="Clip actions"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                openClipMenu(clip.id, event.clientX, event.clientY);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                event.stopPropagation();
-                const rect = event.currentTarget.getBoundingClientRect();
-                openClipMenu(clip.id, rect.left, rect.bottom);
-              }}
-            >
-              <MoreHorizontal size={ICON_SIZE.sm} aria-hidden="true" />
+        )}
+        {density.showHeader && (
+          <div className="clip-header">
+            {kind === 'shape' && <ShapeClipGlyph clip={clip} />}
+            <span className="clip-label" id={`${clip.id}-label`} title={name}>
+              {name}
             </span>
-          )}
-        </div>
-      )}
-      {/*
+            {density.showTime && (
+              <span className="clip-time tabular">{clipDurationLabel(clip, fps, timeDisplay)}</span>
+            )}
+            {/* Holds the ⋯ button's place in the bar; the button itself is the clip's
+              sibling (see after the clip), because a control inside a <button> is
+              nested-interactive. */}
+            {density.showMenu && <span className="clip-menu-slot" aria-hidden="true" />}
+          </div>
+        )}
+        {/*
         The at-a-glance "this clip is animated" strip. Still decorative and
         aria-hidden — it is a summary, and the REAL keyframe objects (selectable,
         draggable, deletable, announced) live in the lanes below the clip. Duplicating
         them in the accessibility tree would make a screen reader read every keyframe
         twice, once as noise and once as a control.
       */}
-      {keyframeMarkers.length > 0 && (
-        <span className="clip-keyframes" aria-hidden="true">
-          {keyframeMarkers.map((kf) => (
-            <span
-              key={kf.key}
-              className="clip-keyframe"
-              title={kf.label}
-              style={{ left: `${secondsToPx(kf.time, pxPerSecond)}px` }}
-            />
-          ))}
-        </span>
-      )}
-      {/*
+        {keyframeMarkers.length > 0 && (
+          <span className="clip-keyframes" aria-hidden="true">
+            {keyframeMarkers.map((kf) => (
+              <span
+                key={kf.key}
+                className="clip-keyframe"
+                title={kf.label}
+                style={{ left: `${secondsToPx(kf.time, pxPerSecond)}px` }}
+              />
+            ))}
+          </span>
+        )}
+        {/*
         Expand the per-property lanes. Only on animated clips — an expander that opens
         an empty drawer is a promise the clip cannot keep — and only when the clip is
         wide enough to have shown its header, since below that there is no room for a
         control the user could hit.
       */}
-      {onToggleLanes !== undefined && isAnimated(clip) && density.showHeader && (
-        <button
-          type="button"
-          className="clip-lanes-toggle"
-          // Out of the tab ring for the same reason as the ⋯ span; D on the focused
-          // clip toggles the lanes.
+        {onToggleLanes !== undefined && isAnimated(clip) && density.showHeader && (
+          <button
+            type="button"
+            className="clip-lanes-toggle"
+            // Out of the tab ring for the same reason as the ⋯ span; D on the focused
+            // clip toggles the lanes.
+            tabIndex={-1}
+            aria-label={`${lanesOpen ? 'Hide' : 'Show'} keyframes for ${name}`}
+            aria-expanded={lanesOpen}
+            title={lanesOpen ? 'Hide keyframe lanes' : 'Show keyframe lanes'}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleLanes(clip.id);
+            }}
+          >
+            <Diamond size={10} aria-hidden="true" />
+          </button>
+        )}
+        <span
+          className="clip-trim clip-trim-r"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            beginGesture(event, 'trim-r', clip, track);
+          }}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+        />
+      </button>
+      {density.showMenu && (
+        // A sibling of the clip, not a child: a control inside the clip's <button>
+        // is nested-interactive (axe), and assistive tech cannot reach it. It is
+        // placed over the slot the bar keeps for it (`.clip-menu-slot`) by its
+        // `left` at the clip's end edge. A span with role="button" rather than a
+        // <button> so Enter/Space open the menu at the button, not at (0, 0). Out
+        // of the tab ring (roving tabindex, G2) — 200 clips would otherwise be 200
+        // extra stops; from the keyboard the menu opens with Shift+F10 on the clip.
+        <span
+          role="button"
           tabIndex={-1}
-          aria-label={`${lanesOpen ? 'Hide' : 'Show'} keyframes for ${name}`}
-          aria-expanded={lanesOpen}
-          title={lanesOpen ? 'Hide keyframe lanes' : 'Show keyframe lanes'}
+          className="clip-menu-btn"
+          aria-label="Clip actions"
+          data-clip-menu-for={clip.id}
+          style={{ left: `${secondsToPx(end, pxPerSecond)}px` }}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onToggleLanes(clip.id);
+            openClipMenu(clip.id, event.clientX, event.clientY);
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openClipMenu(clip.id, event.clientX, event.clientY);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            openClipMenu(clip.id, rect.left, rect.bottom);
           }}
         >
-          <Diamond size={10} aria-hidden="true" />
-        </button>
+          <MoreHorizontal size={ICON_SIZE.sm} aria-hidden="true" />
+        </span>
       )}
-      <span
-        className="clip-trim clip-trim-r"
-        aria-hidden="true"
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          beginGesture(event, 'trim-r', clip, track);
-        }}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-      />
-    </button>
+    </>
   );
 });
 
@@ -3442,121 +3458,124 @@ export function TimelineView({
             {visibleTracks.length === 0 && <li className="track-head-empty" />}
             {/* Windowed header rows, absolutely positioned at the same virtualizer
               offsets as the lanes so the two grid columns stay row-aligned. The
-              container reserves the full stack height. */}
-            <div
+              container reserves the full stack height. It is an <li> holding its own
+              <ol> so every child of both lists is a list item (axe list/listitem);
+              the inner list is static, so the rows still position against the <li>. */}
+            <li
               className="track-heads-window"
               style={{ position: 'relative', height: `${totalLaneHeight}px` }}
             >
-              {virtualRows.map((row) => {
-                const track = visibleTracks[row.index];
-                if (!track) return null;
-                const meta = layerMeta(track, assetById);
-                const view = trackViews.get(track.id) ?? {
-                  heightPx: TRACK_HEIGHT_BOUNDS.default,
-                  collapsed: false,
-                  soloed: false,
-                };
-                // Same height as the lane body — INCLUDING any expanded keyframe
-                // lanes — so the header strip spans exactly its lane's band. Only
-                // counting the clip height left the header divider stopping short
-                // under an expanded track, which read as a broken row boundary.
-                // The keyframe strip is added as bottom padding instead of extra
-                // content space so the glyph/controls stay centred on the clip
-                // body, where they belong, rather than drifting down the row.
-                const headKeyframeLanesPx = trackKeyframeLanesHeight(track, keyframes.expanded);
-                const headHeight = effectiveTrackHeight(view, track.type) + headKeyframeLanesPx;
-                const soloMuted = soloMutedIds.has(track.id);
-                return (
-                  <li
-                    key={track.id}
-                    draggable
-                    // NOT `data-track-id`: that attribute is how the lane column
-                    // identifies a drop target — `elementFromPoint(...).closest(
-                    // '[data-track-id]')` is the cross-lane move hit test — and the
-                    // header column comes first in the DOM, so sharing the name
-                    // would let a header answer for its lane and make a clip
-                    // "move" onto a lane by hovering its title.
-                    data-track-head={track.id}
-                    className={`track-head ${meta.cls}${track.locked ? ' is-locked' : ''}${
-                      track.hidden ? ' is-hidden' : ''
-                    }${track.muted || soloMuted ? ' is-muted' : ''}${
-                      view.collapsed ? ' is-collapsed' : ''
-                    }${view.soloed ? ' is-soloed' : ''}${
-                      dragTrackId === track.id ? ' is-dragging' : ''
-                    }${
-                      dropTarget?.overId === track.id
-                        ? dropTarget.after
-                          ? ' is-drop-after'
-                          : ' is-drop-before'
-                        : ''
-                    }`}
-                    style={{
-                      position: 'absolute',
-                      top: `${TRACK_ROW_INSET}px`,
-                      left: 0,
-                      right: 0,
-                      transform: `translateY(${row.start}px)`,
-                      height: `${headHeight}px`,
-                      paddingBottom: `${headKeyframeLanesPx}px`,
-                      margin: 0,
-                    }}
-                    // Track-scope actions live on the header, which is the only
-                    // part of the row that IS the track rather than its contents
-                    // (right-clicking the lane opens the clip menu instead).
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      setTrackMenu({ trackId: track.id, x: event.clientX, y: event.clientY });
-                    }}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(TRACK_DND_TYPE, track.id);
-                      event.dataTransfer.effectAllowed = 'move';
-                      setDragTrackId(track.id);
-                    }}
-                    onDragOver={(event) => {
-                      if (!event.dataTransfer.types.includes(TRACK_DND_TYPE)) return;
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = 'move';
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      const after = event.clientY > rect.top + rect.height / 2;
-                      setDropTarget({ overId: track.id, after });
-                    }}
-                    onDrop={(event) => {
-                      const draggedId = event.dataTransfer.getData(TRACK_DND_TYPE);
-                      if (!draggedId) return;
-                      event.preventDefault();
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      const after = event.clientY > rect.top + rect.height / 2;
-                      reorderTrackTo(draggedId, track.id, after);
-                      clearTrackDrag();
-                    }}
-                    onDragEnd={clearTrackDrag}
-                  >
-                    <button
-                      type="button"
-                      className="track-collapse"
-                      // Named by the LANE, not the raw track id: "Collapse track
-                      // t_video_1" announces a database key. The lane name is what
-                      // the header shows and what the user calls it.
-                      aria-label={
-                        view.collapsed
-                          ? `Expand lane ${trackNames.get(track.id) ?? track.id}`
-                          : `Collapse lane ${trackNames.get(track.id) ?? track.id}`
-                      }
-                      aria-expanded={!view.collapsed}
-                      title={view.collapsed ? 'Expand lane' : 'Collapse lane'}
-                      onClick={() => trackLayout.toggleCollapsed(track.id)}
+              <ol className="track-heads-rows">
+                {virtualRows.map((row) => {
+                  const track = visibleTracks[row.index];
+                  if (!track) return null;
+                  const meta = layerMeta(track, assetById);
+                  const view = trackViews.get(track.id) ?? {
+                    heightPx: TRACK_HEIGHT_BOUNDS.default,
+                    collapsed: false,
+                    soloed: false,
+                  };
+                  // Same height as the lane body — INCLUDING any expanded keyframe
+                  // lanes — so the header strip spans exactly its lane's band. Only
+                  // counting the clip height left the header divider stopping short
+                  // under an expanded track, which read as a broken row boundary.
+                  // The keyframe strip is added as bottom padding instead of extra
+                  // content space so the glyph/controls stay centred on the clip
+                  // body, where they belong, rather than drifting down the row.
+                  const headKeyframeLanesPx = trackKeyframeLanesHeight(track, keyframes.expanded);
+                  const headHeight = effectiveTrackHeight(view, track.type) + headKeyframeLanesPx;
+                  const soloMuted = soloMutedIds.has(track.id);
+                  return (
+                    <li
+                      key={track.id}
+                      draggable
+                      // NOT `data-track-id`: that attribute is how the lane column
+                      // identifies a drop target — `elementFromPoint(...).closest(
+                      // '[data-track-id]')` is the cross-lane move hit test — and the
+                      // header column comes first in the DOM, so sharing the name
+                      // would let a header answer for its lane and make a clip
+                      // "move" onto a lane by hovering its title.
+                      data-track-head={track.id}
+                      className={`track-head ${meta.cls}${track.locked ? ' is-locked' : ''}${
+                        track.hidden ? ' is-hidden' : ''
+                      }${track.muted || soloMuted ? ' is-muted' : ''}${
+                        view.collapsed ? ' is-collapsed' : ''
+                      }${view.soloed ? ' is-soloed' : ''}${
+                        dragTrackId === track.id ? ' is-dragging' : ''
+                      }${
+                        dropTarget?.overId === track.id
+                          ? dropTarget.after
+                            ? ' is-drop-after'
+                            : ' is-drop-before'
+                          : ''
+                      }`}
+                      style={{
+                        position: 'absolute',
+                        top: `${TRACK_ROW_INSET}px`,
+                        left: 0,
+                        right: 0,
+                        transform: `translateY(${row.start}px)`,
+                        height: `${headHeight}px`,
+                        paddingBottom: `${headKeyframeLanesPx}px`,
+                        margin: 0,
+                      }}
+                      // Track-scope actions live on the header, which is the only
+                      // part of the row that IS the track rather than its contents
+                      // (right-clicking the lane opens the clip menu instead).
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setTrackMenu({ trackId: track.id, x: event.clientX, y: event.clientY });
+                      }}
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData(TRACK_DND_TYPE, track.id);
+                        event.dataTransfer.effectAllowed = 'move';
+                        setDragTrackId(track.id);
+                      }}
+                      onDragOver={(event) => {
+                        if (!event.dataTransfer.types.includes(TRACK_DND_TYPE)) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const after = event.clientY > rect.top + rect.height / 2;
+                        setDropTarget({ overId: track.id, after });
+                      }}
+                      onDrop={(event) => {
+                        const draggedId = event.dataTransfer.getData(TRACK_DND_TYPE);
+                        if (!draggedId) return;
+                        event.preventDefault();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const after = event.clientY > rect.top + rect.height / 2;
+                        reorderTrackTo(draggedId, track.id, after);
+                        clearTrackDrag();
+                      }}
+                      onDragEnd={clearTrackDrag}
                     >
-                      {view.collapsed ? (
-                        <ChevronRight size={12} aria-hidden="true" />
-                      ) : (
-                        <ChevronDown size={12} aria-hidden="true" />
-                      )}
-                    </button>
-                    {/* Type glyph — coloured icon showing the dominant clip kind */}
-                    <span className="track-glyph" aria-hidden="true">
-                      <meta.icon size={14} />
-                    </span>
-                    {/*
+                      <button
+                        type="button"
+                        className="track-collapse"
+                        // Named by the LANE, not the raw track id: "Collapse track
+                        // t_video_1" announces a database key. The lane name is what
+                        // the header shows and what the user calls it.
+                        aria-label={
+                          view.collapsed
+                            ? `Expand lane ${trackNames.get(track.id) ?? track.id}`
+                            : `Collapse lane ${trackNames.get(track.id) ?? track.id}`
+                        }
+                        aria-expanded={!view.collapsed}
+                        title={view.collapsed ? 'Expand lane' : 'Collapse lane'}
+                        onClick={() => trackLayout.toggleCollapsed(track.id)}
+                      >
+                        {view.collapsed ? (
+                          <ChevronRight size={12} aria-hidden="true" />
+                        ) : (
+                          <ChevronDown size={12} aria-hidden="true" />
+                        )}
+                      </button>
+                      {/* Type glyph — coloured icon showing the dominant clip kind */}
+                      <span className="track-glyph" aria-hidden="true">
+                        <meta.icon size={14} />
+                      </span>
+                      {/*
                       The lane's name (`V1`, `A2`). Not decoration: it is what the
                       user, the shortcuts and the AI all call this lane, and it is
                       the only thing left in the header once the flag controls
@@ -3564,104 +3583,107 @@ export function TimelineView({
                       the full accessible name; a screen reader reading "V1" after
                       "track V1" is noise.
                     */}
-                    <span className="track-name tabular" aria-hidden="true">
-                      {trackNames.get(track.id) ?? ''}
-                    </span>
-                    <span className="track-controls">
-                      {LAYER_CONTROLS.map((control) => {
-                        const active = Boolean(track[control.flag]);
-                        const ControlIcon = active ? control.onIcon : control.offIcon;
-                        const label = active ? control.onLabel : control.offLabel;
-                        // Surface the derived solo-mute on the mute control without
-                        // touching the schema flag: a solo elsewhere shows this lane as
-                        // (preview) muted even when its real `muted` flag is off.
-                        const showMuted = control.flag === 'muted' ? active || soloMuted : active;
-                        const MutedAwareIcon =
-                          control.flag === 'muted' && showMuted ? control.onIcon : ControlIcon;
-                        const isSoloMuted = control.flag === 'muted' && soloMuted && !active;
-                        return (
-                          <Tooltip
-                            key={control.flag}
-                            label={
-                              <TooltipInfo term={isSoloMuted ? 'Muted by solo' : label}>
-                                {isSoloMuted
-                                  ? SOLO_MUTED_INFO
-                                  : CONTROL_INFO[control.flag][active ? 'on' : 'off']}
-                              </TooltipInfo>
-                            }
-                          >
-                            <button
-                              type="button"
-                              className={`track-control${showMuted ? ' is-active' : ''}${
-                                isSoloMuted ? ' is-solo-muted' : ''
-                              }`}
-                              aria-label={label}
-                              aria-pressed={active}
-                              onClick={() => toggleFlag(track, control.flag)}
+                      <span className="track-name tabular" aria-hidden="true">
+                        {trackNames.get(track.id) ?? ''}
+                      </span>
+                      <span className="track-controls">
+                        {LAYER_CONTROLS.map((control) => {
+                          const active = Boolean(track[control.flag]);
+                          const ControlIcon = active ? control.onIcon : control.offIcon;
+                          const label = active ? control.onLabel : control.offLabel;
+                          // Surface the derived solo-mute on the mute control without
+                          // touching the schema flag: a solo elsewhere shows this lane as
+                          // (preview) muted even when its real `muted` flag is off.
+                          const showMuted = control.flag === 'muted' ? active || soloMuted : active;
+                          const MutedAwareIcon =
+                            control.flag === 'muted' && showMuted ? control.onIcon : ControlIcon;
+                          const isSoloMuted = control.flag === 'muted' && soloMuted && !active;
+                          return (
+                            <Tooltip
+                              key={control.flag}
+                              label={
+                                <TooltipInfo term={isSoloMuted ? 'Muted by solo' : label}>
+                                  {isSoloMuted
+                                    ? SOLO_MUTED_INFO
+                                    : CONTROL_INFO[control.flag][active ? 'on' : 'off']}
+                                </TooltipInfo>
+                              }
                             >
-                              <MutedAwareIcon size={14} aria-hidden="true" />
-                            </button>
-                          </Tooltip>
-                        );
-                      })}
-                      {/* Solo (audio) — derived PREVIEW monitoring state, not a patch
+                              <button
+                                type="button"
+                                className={`track-control${showMuted ? ' is-active' : ''}${
+                                  isSoloMuted ? ' is-solo-muted' : ''
+                                }`}
+                                aria-label={label}
+                                aria-pressed={active}
+                                onClick={() => toggleFlag(track, control.flag)}
+                              >
+                                <MutedAwareIcon size={14} aria-hidden="true" />
+                              </button>
+                            </Tooltip>
+                          );
+                        })}
+                        {/* Solo (audio) — derived PREVIEW monitoring state, not a patch
                       (invariant 5). Toggling it solo-mutes the other audio lanes. */}
-                      <Tooltip
-                        label={
-                          <TooltipInfo term={view.soloed ? 'Unsolo track' : 'Solo track (preview)'}>
-                            {view.soloed
-                              ? 'Turns off solo so every track plays back normally again.'
-                              : "Plays only this track's audio in preview, muting every other track temporarily — a quick way to check how just this one sounds. It doesn't change your actual mix or export."}
-                          </TooltipInfo>
-                        }
-                      >
-                        <button
-                          type="button"
-                          className={`track-control track-solo${view.soloed ? ' is-active' : ''}`}
-                          aria-label={view.soloed ? 'Unsolo track' : 'Solo track'}
-                          aria-pressed={view.soloed}
-                          onClick={() => trackLayout.toggleSolo(track.id)}
+                        <Tooltip
+                          label={
+                            <TooltipInfo
+                              term={view.soloed ? 'Unsolo track' : 'Solo track (preview)'}
+                            >
+                              {view.soloed
+                                ? 'Turns off solo so every track plays back normally again.'
+                                : "Plays only this track's audio in preview, muting every other track temporarily. It's a quick way to check how just this one sounds. It doesn't change your actual mix or export."}
+                            </TooltipInfo>
+                          }
                         >
-                          <Headphones size={14} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
-                      {/* Track options (ADR 0198 §6): the SAME menu as right-clicking the
+                          <button
+                            type="button"
+                            className={`track-control track-solo${view.soloed ? ' is-active' : ''}`}
+                            aria-label={view.soloed ? 'Unsolo track' : 'Solo track'}
+                            aria-pressed={view.soloed}
+                            onClick={() => trackLayout.toggleSolo(track.id)}
+                          >
+                            <Headphones size={14} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                        {/* Track options (ADR 0198 §6): the SAME menu as right-clicking the
                           header, made reachable by keyboard and by a plain click. Named
                           by the lane, like the collapse button, never by the raw id. */}
-                      <Tooltip label="Track options">
-                        <button
-                          type="button"
-                          className="track-options"
-                          aria-label={`Track options for ${trackNames.get(track.id) ?? track.id}`}
-                          aria-haspopup="menu"
-                          aria-expanded={trackMenu?.trackId === track.id}
-                          // Keep the press on the button: the header row is the lane's
-                          // drag handle and must not start a reorder from here.
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            setTrackMenu({ trackId: track.id, x: rect.left, y: rect.bottom });
-                          }}
-                          // Handled here, not left to the native button: Space is the
-                          // editor's global play/pause shortcut, which would otherwise
-                          // swallow the keystroke before the button could activate.
-                          onKeyDown={(event) => {
-                            if (event.key !== 'Enter' && event.key !== ' ') return;
-                            event.preventDefault();
-                            event.stopPropagation();
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            setTrackMenu({ trackId: track.id, x: rect.left, y: rect.bottom });
-                          }}
-                        >
-                          <MoreHorizontal size={14} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
-                    </span>
-                  </li>
-                );
-              })}
-            </div>
+                        <Tooltip label="Track options">
+                          <button
+                            type="button"
+                            className="track-options"
+                            aria-label={`Track options for ${trackNames.get(track.id) ?? track.id}`}
+                            aria-haspopup="menu"
+                            aria-expanded={trackMenu?.trackId === track.id}
+                            // Keep the press on the button: the header row is the lane's
+                            // drag handle and must not start a reorder from here.
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              setTrackMenu({ trackId: track.id, x: rect.left, y: rect.bottom });
+                            }}
+                            // Handled here, not left to the native button: Space is the
+                            // editor's global play/pause shortcut, which would otherwise
+                            // swallow the keystroke before the button could activate.
+                            onKeyDown={(event) => {
+                              if (event.key !== 'Enter' && event.key !== ' ') return;
+                              event.preventDefault();
+                              event.stopPropagation();
+                              const rect = event.currentTarget.getBoundingClientRect();
+                              setTrackMenu({ trackId: track.id, x: rect.left, y: rect.bottom });
+                            }}
+                          >
+                            <MoreHorizontal size={14} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </li>
           </ol>
 
           {/* Lane area — scrolls horizontally; playhead/markers share its origin.

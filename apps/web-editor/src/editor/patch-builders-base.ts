@@ -190,7 +190,7 @@ export function trimClipPatch(
   return {
     patchId: patchId(`trim_${clipId}_${ms(start)}_${ms(end)}`),
     createdBy: 'user',
-    reason: `Trim "${clipId}" to ${start}s–${end}s`,
+    reason: `Trim "${clipId}" to ${start}s to ${end}s`,
     operations: [{ type: 'trim_clip', clipId, start, end }],
   };
 }

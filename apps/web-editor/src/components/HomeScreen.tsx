@@ -616,97 +616,109 @@ export function HomeScreen({
                 />
               )}
 
-              <section className="home-bin" aria-labelledby={headingId}>
-                <div className="home-bin-head">
-                  <h1 id={headingId} className="home-bin-title">
-                    {listsAllProjects ? 'Projects' : 'Recent projects'}
-                    <span className="home-count tabular" aria-label={`${total} projects`}>
-                      {total}
-                    </span>
-                  </h1>
-                  <label className="home-search">
-                    <Search className="home-search-icon" size={14} aria-hidden="true" />
-                    <input
-                      ref={searchRef}
-                      className="home-search-input"
-                      type="search"
-                      name="project-search"
-                      aria-label="Search projects"
-                      placeholder="Search projects…"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      onKeyDown={onSearchKeyDown}
-                    />
-                    <kbd className="home-kbd home-search-kbd" aria-hidden="true">
-                      /
-                    </kbd>
-                  </label>
-                </div>
-
-                <div ref={binRef} onKeyDown={onBinKeyDown}>
-                  {searching ? (
-                    matches.length === 0 ? (
-                      <div className="home-no-match" role="status">
-                        <p>
-                          No projects match <q>{query.trim()}</q>
-                          {projects.loadingMore ? ' yet…' : '.'}
-                        </p>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          type="button"
-                          onClick={() => setQuery('')}
-                        >
-                          Clear search
-                        </Button>
-                      </div>
-                    ) : (
-                      <>
-                        <TileGrid entries={matches} {...gridProps} />
-                        <p className="sr-only" role="status">
-                          {matches.length}{' '}
-                          {matches.length === 1 ? 'project matches' : 'projects match'}
-                        </p>
-                      </>
-                    )
-                  ) : (
-                    groups.map((group) => {
-                      const groupId = `${headingId}-${group.label.replace(/\s+/g, '-')}`;
-                      return (
-                        <section key={group.label} className="home-group" aria-labelledby={groupId}>
-                          <h2
-                            id={groupId}
-                            className={showGroupTitles ? 'home-group-title' : 'sr-only'}
-                          >
-                            {group.label}
-                            <span className="home-group-count tabular">{group.items.length}</span>
-                          </h2>
-                          <TileGrid entries={group.items} {...gridProps} />
-                        </section>
-                      );
-                    })
-                  )}
-                </div>
-
-                {!searching && projects.hasMore && projects.total !== null && (
-                  <div className="home-more">
-                    <span className="home-more-count tabular">
-                      {projects.entries.length} of {projects.total}
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      loading={projects.loadingMore}
-                      onClick={projects.loadMore}
-                    >
-                      Show {Math.min(remaining, HOME_PROJECT_PAGE_SIZE)} more
-                    </Button>
+              {/* With one project, the resume card IS the whole list: an empty
+                  "Recent projects" header and a search box over nothing read as a
+                  broken load. The bin appears from the second project on. */}
+              {(total > 1 || searching) && (
+                <section className="home-bin" aria-labelledby={headingId}>
+                  <div className="home-bin-head">
+                    <h1 id={headingId} className="home-bin-title">
+                      {listsAllProjects ? 'Projects' : 'Recent projects'}
+                      <span
+                        className="home-count tabular"
+                        aria-label={`${total} ${total === 1 ? 'project' : 'projects'}`}
+                      >
+                        {total}
+                      </span>
+                    </h1>
+                    <label className="home-search">
+                      <Search className="home-search-icon" size={14} aria-hidden="true" />
+                      <input
+                        ref={searchRef}
+                        className="home-search-input"
+                        type="search"
+                        name="project-search"
+                        aria-label="Search projects"
+                        placeholder="Search projects…"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        onKeyDown={onSearchKeyDown}
+                      />
+                      <kbd className="home-kbd home-search-kbd" aria-hidden="true">
+                        /
+                      </kbd>
+                    </label>
                   </div>
-                )}
-              </section>
+
+                  <div ref={binRef} onKeyDown={onBinKeyDown}>
+                    {searching ? (
+                      matches.length === 0 ? (
+                        <div className="home-no-match" role="status">
+                          <p>
+                            No projects match <q>{query.trim()}</q>
+                            {projects.loadingMore ? ' yet…' : '.'}
+                          </p>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            type="button"
+                            onClick={() => setQuery('')}
+                          >
+                            Clear search
+                          </Button>
+                        </div>
+                      ) : (
+                        <>
+                          <TileGrid entries={matches} {...gridProps} />
+                          <p className="sr-only" role="status">
+                            {matches.length}{' '}
+                            {matches.length === 1 ? 'project matches' : 'projects match'}
+                          </p>
+                        </>
+                      )
+                    ) : (
+                      groups.map((group) => {
+                        const groupId = `${headingId}-${group.label.replace(/\s+/g, '-')}`;
+                        return (
+                          <section
+                            key={group.label}
+                            className="home-group"
+                            aria-labelledby={groupId}
+                          >
+                            <h2
+                              id={groupId}
+                              className={showGroupTitles ? 'home-group-title' : 'sr-only'}
+                            >
+                              {group.label}
+                              <span className="home-group-count tabular">{group.items.length}</span>
+                            </h2>
+                            <TileGrid entries={group.items} {...gridProps} />
+                          </section>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {!searching && projects.hasMore && projects.total !== null && (
+                    <div className="home-more">
+                      <span className="home-more-count tabular">
+                        {projects.entries.length} of {projects.total}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        loading={projects.loadingMore}
+                        onClick={projects.loadMore}
+                      >
+                        Show {Math.min(remaining, HOME_PROJECT_PAGE_SIZE)} more
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              )}
             </>
           )}
         </div>

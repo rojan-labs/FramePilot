@@ -129,19 +129,19 @@ const LEARN_CARDS: readonly LearnCard[] = [
     id: 'chapters',
     icon: Layers,
     title: 'Chapters',
-    body: 'Your footage split into time-ordered scenes. Click one to jump the playhead there — whenever that clip is on your timeline.',
+    body: 'Your footage split into time-ordered scenes. Click one to jump the playhead there, whenever that clip is on your timeline.',
   },
   {
     id: 'highlights',
     icon: Sparkles,
     title: 'Highlights',
-    body: 'The moments worth keeping — reveals, punchlines, peak action — ranked by how much they stand out from the rest.',
+    body: 'The moments worth keeping (reveals, punchlines, peak action), ranked by how much they stand out from the rest.',
   },
   {
     id: 'how',
     icon: Zap,
     title: 'How it’s read',
-    body: 'The AI maps what’s IN the footage, not your current cut — so editing never changes it. It’s read once and cached, so reopening is instant. Rebuild re-reads from scratch.',
+    body: 'The AI maps what’s IN the footage, not your current cut, so editing never changes it. It’s read once and cached, so reopening is instant. Rebuild re-reads from scratch.',
   },
 ];
 
@@ -316,8 +316,8 @@ function span(t0: number, t1: number): string {
 const LOADING_STAGES: readonly { readonly after: number; readonly text: string }[] = [
   { after: 0, text: 'Reading the footage…' },
   { after: 3, text: 'Mapping chapters and highlights…' },
-  { after: 8, text: 'Longer clip — building the full map…' },
-  { after: 20, text: 'Still analyzing the footage — this can take a minute…' },
+  { after: 8, text: 'Longer clip. Building the full map…' },
+  { after: 20, text: 'Still analyzing the footage. This can take a minute…' },
 ];
 
 function useLoadingStage(active: boolean): { readonly show: boolean; readonly text: string } {
@@ -510,7 +510,7 @@ function ChapterSpine({
                         </span>
                       </span>
                       <span className="understanding-time">
-                        {clock(chapter.t0)}–{clock(chapter.t1)}
+                        {clock(chapter.t0)} to {clock(chapter.t1)}
                       </span>
                       {chapter.summary.trim() !== '' && (
                         <span className="understanding-chapter-summary">{chapter.summary}</span>
@@ -789,7 +789,7 @@ export function FootageUnderstandingPanel({
             <div className="understanding-empty" role="status">
               <AlertTriangle size={20} aria-hidden="true" className="understanding-empty-icon" />
               <p className="understanding-empty-text">
-                Can’t reach the engine — start the sidecar and try again.
+                Can’t reach the engine. Start the sidecar and try again.
               </p>
               <Button variant="secondary" type="button" onClick={() => void load(false)}>
                 Try again

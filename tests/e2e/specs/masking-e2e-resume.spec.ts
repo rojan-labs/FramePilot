@@ -76,7 +76,7 @@ const subjectVideo = (path: string, gray: number): VideoRequest => ({
   secondary: [220, 30, 30],
 });
 /** `MATTE_REMEDIES['matte_media_changed']` in the engine (`render/mattes.py`), verbatim. */
-const STALE_REMEDY = 'Media changed since background removal ran — run Remove background again.';
+const STALE_REMEDY = 'Media changed since background removal ran. Run Remove background again.';
 /** Files a resumed run must reproduce bit for bit (`report.json` carries timings). */
 const COMPARED = ['matte.mkv', 'frames.json', 'preview.webm'];
 

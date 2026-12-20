@@ -61,7 +61,7 @@ export function PackInstallInlineCard({
   return (
     <div className="ai-pack-install" role="dialog" aria-label="capability pack install">
       <p>
-        <strong>{proposal.displayName}</strong> — {sizeMb} MB download. Licenses: {licenses}.
+        <strong>{proposal.displayName}</strong>: {sizeMb} MB download. Licenses: {licenses}.
         {proposal.privacy.mediaLeavesDevice ? '' : ' Media never leaves this machine.'}
       </p>
       <span className="ai-pack-install__actions">

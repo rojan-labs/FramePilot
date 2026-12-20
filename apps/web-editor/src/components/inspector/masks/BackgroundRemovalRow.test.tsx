@@ -613,7 +613,7 @@ describe('BackgroundRemovalRow', () => {
   });
 
   it('shows STALE right after a relink, before main’s own re-check can see the saved file (E2E.6)', async () => {
-    const remedy = 'Media changed since background removal ran — run Remove background again.';
+    const remedy = 'Media changed since background removal ran. Run Remove background again.';
     // The relink's re-check found it stale for the file the asset now points at …
     await relinkAsset('a1', {
       bridge: {
@@ -651,7 +651,7 @@ describe('BackgroundRemovalRow', () => {
           artifactKey: 'f'.repeat(64),
           code: 'matte_media_changed',
           status: 'stale',
-          remedy: 'Media changed since background removal ran — run Remove background again.',
+          remedy: 'Media changed since background removal ran. Run Remove background again.',
         },
       ],
     });
@@ -671,14 +671,14 @@ describe('BackgroundRemovalRow', () => {
           artifactKey: 'a'.repeat(64),
           code: 'matte_media_changed',
           status: 'stale',
-          remedy: 'Media changed since background removal ran — run Remove background again.',
+          remedy: 'Media changed since background removal ran. Run Remove background again.',
         },
       ],
     });
     render(<Harness jobs={jobs} withMatte />);
     expect(
       await screen.findByText(
-        'Media changed since background removal ran — run Remove background again.',
+        'Media changed since background removal ran. Run Remove background again.',
       ),
     ).toBeTruthy();
   });
@@ -775,7 +775,7 @@ describe('BackgroundRemovalRow', () => {
   });
 
   describe('mattes main found broken when the project opened (BR4.15)', () => {
-    const MISSING_REMEDY = 'Background removal data is missing — run Remove background again.';
+    const MISSING_REMEDY = 'Background removal data is missing. Run Remove background again.';
     const broken = (artifactKey = 'a'.repeat(64)): MatteValidationIssueWire => ({
       clipId: 'c1',
       maskId: 'c1__mask',

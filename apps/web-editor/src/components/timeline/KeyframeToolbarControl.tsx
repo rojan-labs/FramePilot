@@ -109,7 +109,7 @@ export function KeyframeToolbarButton({
         <TooltipInfo term={removing ? 'Remove keyframe' : 'Add keyframe at playhead'}>
           {removing
             ? 'Removes the keyframe sitting under the playhead, so the clip stops holding a pose there.'
-            : 'Records how the clip looks right now — position, scale, rotation and opacity — at the playhead, so it can change between here and the next keyframe. It does not move the picture; it pins what is already on screen. Once a clip is animated, this only touches the properties it already animates.'}
+            : 'Records how the clip looks right now (position, scale, rotation and opacity) at the playhead, so it can change between here and the next keyframe. It does not move the picture; it pins what is already on screen. Once a clip is animated, this only touches the properties it already animates.'}
         </TooltipInfo>
       }
     >

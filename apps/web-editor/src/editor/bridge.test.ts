@@ -248,7 +248,7 @@ describe('openProject', () => {
         artifactKey: 'a'.repeat(64),
         code: 'matte_missing',
         status: 'broken' as const,
-        remedy: 'Background removal data is missing — run Remove background again.',
+        remedy: 'Background removal data is missing. Run Remove background again.',
       },
     ];
     const opened = { ok: true as const, path: '/m.fp.json', project, mattes };

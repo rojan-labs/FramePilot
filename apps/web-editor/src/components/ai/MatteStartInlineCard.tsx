@@ -70,7 +70,7 @@ export function MatteStartInlineCard({
   return (
     <div className="ai-pack-install" role="dialog" aria-label="start background removal">
       <p>
-        <strong>Remove the background</strong> on this clip — about{' '}
+        <strong>Remove the background</strong> on this clip. It takes about{' '}
         {formatDuration(proposal.estimateSeconds)}. It runs in the background while you keep
         editing.
       </p>

@@ -244,7 +244,7 @@ export function TransitionPanel({
           carry 0.80s" is the same limit with the reason attached.
         */}
         <p className="inspector-hint">
-          This cut can carry up to {maxDuration.toFixed(2)}s — half the shorter of the two shots.
+          This cut can carry up to {maxDuration.toFixed(2)}s, half the shorter of the two shots.
         </p>
 
         <InspectorRow label="Alignment" name="transition alignment">

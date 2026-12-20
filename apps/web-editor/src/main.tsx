@@ -15,6 +15,8 @@ import './components/ai/AiSidebar.beautiful.css';
 import './components/ai/AiSidebar.polish.css';
 // Timeline dock skin (ADR 0198) — LAST, so its dock-scoped tokens and overrides win.
 import './components/timeline/timeline-skin.css';
+// Premium layer (design-eng overhaul): the editor-wide finish, after every other sheet.
+import './premium.css';
 
 const container = document.getElementById('root');
 if (!container) {

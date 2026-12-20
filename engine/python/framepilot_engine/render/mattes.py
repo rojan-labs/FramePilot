@@ -116,15 +116,15 @@ class MatteRefusalCode(StrEnum):
 MATTE_REMEDIES: dict[MatteRefusalCode, tuple[MatteStatus, str]] = {
     MatteRefusalCode.MISSING: (
         MatteStatus.BROKEN,
-        "Background removal data is missing — run Remove background again.",
+        "Background removal data is missing. Run Remove background again.",
     ),
     MatteRefusalCode.DIGEST_MISMATCH: (
         MatteStatus.BROKEN,
-        "Background removal data was changed outside FramePilot — run Remove background again.",
+        "Background removal data was changed outside FramePilot. Run Remove background again.",
     ),
     MatteRefusalCode.UNREADABLE: (
         MatteStatus.BROKEN,
-        "Background removal data is damaged — run Remove background again.",
+        "Background removal data is damaged. Run Remove background again.",
     ),
     MatteRefusalCode.UNSUPPORTED_PIXEL_FORMAT: (
         MatteStatus.BROKEN,
@@ -133,7 +133,7 @@ MATTE_REMEDIES: dict[MatteRefusalCode, tuple[MatteStatus, str]] = {
     ),
     MatteRefusalCode.SIZE_MISMATCH: (
         MatteStatus.STALE,
-        "Media changed since background removal ran — run Remove background again.",
+        "Media changed since background removal ran. Run Remove background again.",
     ),
     MatteRefusalCode.OUT_OF_COVERAGE: (
         MatteStatus.STALE,
@@ -142,13 +142,13 @@ MATTE_REMEDIES: dict[MatteRefusalCode, tuple[MatteStatus, str]] = {
     ),
     MatteRefusalCode.FRAME_MISALIGNED: (
         MatteStatus.STALE,
-        "Background removal frames do not line up with the media — run Remove background again.",
+        "Background removal frames do not line up with the media. Run Remove background again.",
     ),
     # Relinked or replaced media that decodes to different frames (BR4.14). Same sentence as a
     # size change: to the editor both are "the media changed".
     MatteRefusalCode.MEDIA_CHANGED: (
         MatteStatus.STALE,
-        "Media changed since background removal ran — run Remove background again.",
+        "Media changed since background removal ran. Run Remove background again.",
     ),
 }
 

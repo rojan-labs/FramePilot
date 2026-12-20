@@ -55,7 +55,7 @@ describe('ShapeInspector', () => {
     fireEvent.click(screen.getByLabelText('shape stroke'));
     expect(applyPatch).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toBe(
-      'A shape needs a fill or a stroke — with both off it draws nothing.',
+      'A shape needs a fill or a stroke. With both off it draws nothing.',
     );
   });
 

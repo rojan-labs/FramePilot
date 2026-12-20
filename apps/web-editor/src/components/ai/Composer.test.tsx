@@ -92,20 +92,58 @@ function renderComposer(overrides: Partial<ComposerProps> = {}): {
 }
 
 describe('Composer', () => {
+  function stubMatchMedia(reduced: boolean): () => void {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: reduced && query.includes('reduce'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    return () => {
+      window.matchMedia = original;
+    };
+  }
+
+  it('traces the message box with a beam only while a run is live', () => {
+    const restore = stubMatchMedia(false);
+    try {
+      const view = renderComposer({ running: true, runStatus: 'generating' });
+      expect(document.querySelector('.ai-composer-beam')?.getAttribute('aria-hidden')).toBe('true');
+      view.rerender({ running: false, runStatus: 'idle' });
+      expect(document.querySelector('.ai-composer-beam')).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it('drops the beam when the system asks for reduced motion', () => {
+    const restore = stubMatchMedia(true);
+    try {
+      setup({ running: true, runStatus: 'generating' });
+      expect(document.querySelector('.ai-composer-beam')).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
   it('surfaces BeautifulUI-style live run activity beside the message box', () => {
     setup({ running: true, runStatus: 'generating' });
     expect(screen.getByRole('status').textContent).toContain('Generating');
 
-    const loader = document.querySelector('.ai-pixel-loader');
-    expect(loader).toBeTruthy();
-    expect(loader?.querySelectorAll('.ai-loader-pixel')).toHaveLength(9);
+    // The run indicator is one thinking orb whose animation names the phase.
+    expect(document.querySelector('canvas.ai-activity-orb')).toBeTruthy();
+    expect(document.querySelector('.ai-pixel-loader')).toBeNull();
     expect(document.querySelector('.ai-activity-elapsed')?.getAttribute('aria-hidden')).toBe(
       'true',
     );
 
     expect(document.querySelector('.ai-activity-mark')).toBeNull();
     expect(document.querySelector('.ai-activity-dots')).toBeNull();
-    expect(document.querySelector('.ai-activity-orb')).toBeNull();
   });
 
   it('ports context usage to the AI header as a circular progress control', () => {

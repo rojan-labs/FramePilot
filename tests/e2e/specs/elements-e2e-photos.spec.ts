@@ -174,7 +174,7 @@ async function openCityVideos(page: Page): Promise<Locator> {
     .getByRole('group', { name: 'Video categories', exact: true })
     .getByRole('button', { name: 'City', exact: true })
     .click();
-  const results = page.getByRole('list', { name: 'City — video', exact: true });
+  const results = page.getByRole('list', { name: 'City: video', exact: true });
   await expect(results).toBeVisible();
   // A re-search dims the previous results (`is-stale`, half opacity) until the new ones land;
   // anything measured before then — colour contrast above all — measures the dimmed grid.

@@ -90,7 +90,7 @@ export class AudioMasterClock {
     }
     if (this.ctx.state !== ('running' as AudioContextState)) {
       throw new Error(
-        `AudioContext did not reach "running" (state=${this.ctx.state}) — likely blocked by the autoplay policy; resume() must be called from a user gesture.`,
+        `AudioContext did not reach "running" (state=${this.ctx.state}). It was likely blocked by the autoplay policy; resume() must be called from a user gesture.`,
       );
     }
   }

@@ -573,7 +573,7 @@ describe('EffectInspector', () => {
 
   it('shows the layer’s time range', () => {
     renderInspector();
-    expect(screen.getByText('1.00s – 3.00s')).toBeDefined();
+    expect(screen.getByText('1.00s to 3.00s')).toBeDefined();
   });
 });
 

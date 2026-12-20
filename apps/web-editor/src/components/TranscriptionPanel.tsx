@@ -122,7 +122,7 @@ const LEARN_CARDS: readonly LearnCard[] = [
     id: 'per-clip',
     icon: AudioLines,
     title: 'Grouped by clip',
-    body: 'The words are split by the footage they play over, in timeline order — so you can read one take at a time instead of one long wall of text.',
+    body: 'The words are split by the footage they play over, in timeline order, so you can read one take at a time instead of one long wall of text.',
   },
   {
     id: 'seek',
@@ -134,7 +134,7 @@ const LEARN_CARDS: readonly LearnCard[] = [
     id: 'how',
     icon: FileText,
     title: 'One transcript',
-    body: 'Your project keeps a single transcript — the one captions and search read. Transcribing a clip replaces it, and undo brings the old one back.',
+    body: 'Your project keeps a single transcript: the one captions and search read. Transcribing a clip replaces it, and undo brings the old one back.',
   },
 ];
 
@@ -544,7 +544,7 @@ export function TranscriptionPanel({
             <div className="understanding-empty" role="status">
               <Captions size={20} aria-hidden="true" className="understanding-empty-icon" />
               <p className="understanding-empty-text">
-                Nothing transcribed yet. Run speech-to-text on a clip below to read — and search —
+                Nothing transcribed yet. Run speech-to-text on a clip below to read and search
                 everything that is said in it.
               </p>
             </div>
@@ -573,7 +573,7 @@ export function TranscriptionPanel({
                         {label}
                       </h3>
                       <span className="transcription-group-meta tabular">
-                        {formatClock(group.start)}–{formatClock(group.end)} ·{' '}
+                        {formatClock(group.start)} to {formatClock(group.end)} ·{' '}
                         {group.words.length.toLocaleString()} words
                       </span>
                       <Tooltip label={copied ? 'Copied' : 'Copy this text'} placement="bottom">
@@ -589,7 +589,7 @@ export function TranscriptionPanel({
                     </div>
                     {group.assetId === null && (
                       <p className="transcription-group-note">
-                        These words don’t sit over any clip right now — the footage they came from
+                        These words don’t sit over any clip right now. The footage they came from
                         was trimmed away or moved.
                       </p>
                     )}

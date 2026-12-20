@@ -32,7 +32,7 @@ export function PlanApprovalCard({
   return (
     <div className="ai-approval-card" role="group" aria-label="Review the plan before it runs">
       <p className="ai-approval-title">
-        This is a {steps.length}-step plan — review it before it runs:
+        This is a {steps.length}-step plan. Review it before it runs:
       </p>
       <ol className="ai-approval-steps">
         {steps.map((step, i) => (

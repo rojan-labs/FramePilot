@@ -307,10 +307,10 @@ describe('MaskReviewPanel', () => {
         ],
       }),
     );
-    const ranges = screen.getAllByRole('button', { name: /s – / });
+    const ranges = screen.getAllByRole('button', { name: /s to / });
     expect(ranges[0]!.getAttribute('aria-current')).toBe('true');
     fireEvent.keyDown(screen.getByRole('list', { name: 'Moments to review' }), { key: 'j' });
-    expect(screen.getAllByRole('button', { name: /s – / })[1]!.getAttribute('aria-current')).toBe(
+    expect(screen.getAllByRole('button', { name: /s to / })[1]!.getAttribute('aria-current')).toBe(
       'true',
     );
   });

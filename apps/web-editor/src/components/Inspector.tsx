@@ -461,7 +461,7 @@ export function Inspector({
             {multi ? `${selection.clips.length} clips selected` : clipTitle}
           </strong>
           <span>
-            {clipKind} · {clip.start.toFixed(2)}s–{clip.end.toFixed(2)}s
+            {clipKind} · {clip.start.toFixed(2)}s to {clip.end.toFixed(2)}s
           </span>
         </div>
         <div className="inspector-clip-actions" role="group" aria-label="clip properties">

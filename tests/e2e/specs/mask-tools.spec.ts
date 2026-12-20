@@ -136,7 +136,7 @@ test('draw a rectangle on the monitor, animate it, and undo', async ({ page }) =
   // Key the centre at 0 s, move the mask at 2 s: the move keys the new instant.
   await clickInInspector(
     page.getByRole('button', {
-      name: 'Animate Mask 1 centre x — adds a keyframe at the playhead',
+      name: 'Animate Mask 1 centre x: adds a keyframe at the playhead',
       exact: true,
     }),
   );

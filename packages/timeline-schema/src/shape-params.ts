@@ -204,7 +204,7 @@ export function shapeParamsProblem(params: Readonly<Record<string, unknown>>): s
     return `'${shapeId}' is drawn by its stroke — with the stroke off it draws nothing. Set a stroke colour.`;
   }
   if (fill == null && stroke == null) {
-    return 'A shape needs a fill or a stroke — with both off it draws nothing.';
+    return 'A shape needs a fill or a stroke. With both off it draws nothing.';
   }
   return null;
 }

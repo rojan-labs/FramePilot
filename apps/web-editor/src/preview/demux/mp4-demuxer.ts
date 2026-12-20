@@ -314,7 +314,7 @@ function buildVideoDecoderConfig(
   const configBox = description.avcC ?? description.hvcC;
   if (!configBox) {
     throw new Error(
-      `No avcC/hvcC configuration box on codec ${codec} — unsupported codec for this spike.`,
+      `No avcC/hvcC configuration box on codec ${codec}: unsupported codec for this spike.`,
     );
   }
   const stream = new DataStream(undefined, 0, Endianness.BIG_ENDIAN);

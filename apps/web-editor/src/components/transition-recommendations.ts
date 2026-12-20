@@ -95,7 +95,7 @@ export function recommendTransitions(
   // user may not have noticed and which changes what a transition should do.
   if (from.assetId === to.assetId && Math.abs(to.sourceStart - from.sourceEnd) < 0.5) {
     out.push(
-      suggest('smooth-zoom', 'These are two halves of one shot — a drift hides the join.'),
+      suggest('smooth-zoom', 'These are two halves of one shot. A drift hides the join.'),
       suggest('cross-dissolve', 'Same shot either side, so keep the treatment invisible.'),
     );
   }
@@ -109,20 +109,20 @@ export function recommendTransitions(
 
   if (imageAssetIds.has(from.assetId) && imageAssetIds.has(to.assetId)) {
     out.push(
-      suggest('soft-dissolve', 'Two stills — a slow blend reads better than a hard join.'),
+      suggest('soft-dissolve', 'Two stills. A slow blend reads better than a hard join.'),
       suggest('luma-fade', 'Stills have no motion, so let the brightness carry the change.'),
     );
   }
 
   if (fromLength <= QUICK_SHOT_SECONDS && toLength <= QUICK_SHOT_SECONDS) {
     out.push(
-      suggest('punch-zoom', 'Both shots are short — a fast hit keeps the pace.'),
+      suggest('punch-zoom', 'Both shots are short. A fast hit keeps the pace.'),
       suggest('whip-pan-left', 'Quick cuts carry a whip well.'),
       suggest('flash', 'A flash lands on a beat without eating either shot.'),
     );
   } else if (fromLength >= LONG_SHOT_SECONDS && toLength >= LONG_SHOT_SECONDS) {
     out.push(
-      suggest('soft-dissolve', 'Both shots have room — a slow dissolve suits the pace.'),
+      suggest('soft-dissolve', 'Both shots have room. A slow dissolve suits the pace.'),
       suggest('light-leak', 'Long shots can carry a warmer, slower treatment.'),
     );
   }
@@ -133,7 +133,7 @@ export function recommendTransitions(
     track.clips.every((clip) => clip.start <= to.start),
   );
   if (isLastCut) {
-    out.push(suggest('fade-to-black', 'This is the last cut — a fade out closes the sequence.'));
+    out.push(suggest('fade-to-black', 'This is the last cut. A fade out closes the sequence.'));
   }
 
   out.push(

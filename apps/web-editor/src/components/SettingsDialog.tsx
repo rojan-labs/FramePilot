@@ -614,7 +614,7 @@ function ProviderKeyField({
   const capabilities = capabilitiesFor(name, modelDraft);
   const unknownModelHint =
     modelDraft.trim() && capabilities.source === 'provider_default'
-      ? `Not a model this app knows — context capacity will be assumed at ${compactTokens(
+      ? `Not a model this app knows. Context capacity will be assumed at ${compactTokens(
           capabilities.contextWindow,
         )} tokens and the run budget cannot be sized to it. Pick an id from the provider's model list to fix that.`
       : undefined;
@@ -653,20 +653,20 @@ function ProviderKeyField({
           <ol className="setting-steps">
             <li>
               Sign in once with <code>claude login</code> in a terminal. FramePilot reads the same
-              login the Claude CLI stores — there is no key to copy here.
+              login the Claude CLI stores, so there is no key to copy here.
             </li>
             <li>
               Runs are billed to your Claude plan, not per request. Settings &rarr; Usage &amp;
               Spend shows this as covered by your plan rather than as money spent.
             </li>
             <li>
-              If a run stops saying it is not signed in, your login has expired — run{' '}
+              If a run stops saying it is not signed in, your login has expired. Run{' '}
               <code>claude login</code> again.
             </li>
           </ol>
           <span className="setting-hint" role="note">
             Desktop only: it starts the <code>claude</code> program, which a browser tab cannot do.
-            It also cannot look at frames of your footage — for edits that depend on seeing a shot,
+            It also cannot look at frames of your footage. For edits that depend on seeing a shot,
             use Claude (Anthropic) with an API key.
           </span>
         </div>
@@ -933,7 +933,7 @@ function LocalAsrSetup(): JSX.Element {
     try {
       setProgress(await client.cancelSetup());
       // Say what the cancel left behind. Silence here reads as "it finished".
-      setMessage(`Setup cancelled — the local model was not installed.`);
+      setMessage(`Setup cancelled. The local model was not installed.`);
     } finally {
       setSettingUp(false);
     }
@@ -1141,7 +1141,7 @@ function tierCoverageLine(
   if (coverage.described === 0 && !providers.described) {
     missing.push('described needs a vision provider');
   }
-  return missing.length > 0 ? `${line} — ${missing.join(' · ')}` : line;
+  return missing.length > 0 ? `${line}: ${missing.join(' · ')}` : line;
 }
 
 /** How many failing assets to name inline before collapsing to a count. */
@@ -1249,7 +1249,7 @@ function describeCoverage(
     const cancelled = (job.error ?? '').includes('cancelled by user');
     return {
       statusText: cancelled
-        ? `${prepared}. Preparation was cancelled — it resumes on the next semantic request.`
+        ? `${prepared}. Preparation was cancelled. It resumes on the next semantic request.`
         : `${prepared}. Preparation stopped${job.error ? `: ${job.error}` : '.'}`,
       tone: cancelled ? 'idle' : 'warning',
       recovery: cancelled ? undefined : 'retry',
@@ -1282,7 +1282,7 @@ function describeCoverage(
           ? `measuring footage (${job.cursor}/${job.total})`
           : `embedding frames (${job.cursor}/${job.total})`;
     return {
-      statusText: `${prepared} · ${Math.round(job.progress * 100)}% — ${waiting}.`,
+      statusText: `${prepared} · ${Math.round(job.progress * 100)}%, ${waiting}.`,
       tone: 'running',
       recovery: undefined,
       failures: none,
@@ -1440,8 +1440,8 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
           <span className="setting-label">Automatic preparation</span>
           <span className="setting-hint">
             FramePilot prepares media on import or first semantic need, joins duplicate requests,
-            and reuses unchanged results. There is no manual indexing step. Measurement — shot
-            boundaries, exposure, warmth, motion, sharpness — runs on this machine with no key; a
+            and reuses unchanged results. There is no manual indexing step. Measurement (shot
+            boundaries, exposure, warmth, motion, sharpness) runs on this machine with no key; a
             key adds labels and written descriptions on top of it.
           </span>
         </div>
@@ -1460,7 +1460,7 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
               {failures
                 .slice(0, MAX_LISTED_FAILURES)
                 .map(
-                  (failure) => `${failure.assetId}${failure.reason ? ` — ${failure.reason}` : ''}`,
+                  (failure) => `${failure.assetId}${failure.reason ? `: ${failure.reason}` : ''}`,
                 )
                 .join(' · ')}
               {failures.length > MAX_LISTED_FAILURES
@@ -1500,8 +1500,8 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
       ) : null}
       {!keyConfigured ? (
         <p className="setting-hint setting-note">
-          Without a key, imported footage is still measured on this device — shot boundaries,
-          exposure, warmth, motion and sharpness — and the coverage line above says exactly how far
+          Without a key, imported footage is still measured on this device (shot boundaries,
+          exposure, warmth, motion and sharpness), and the coverage line above says exactly how far
           each tier got. Deterministic inspection, timeline editing, frame rendering, local
           transcription and cached results are unaffected. Nothing leaves this machine.
         </p>
@@ -1665,7 +1665,7 @@ function StockQuotaReadout({ quota }: { readonly quota: StockQuotaSnapshot }): J
           {/* Not a zero and not a guessed 20,000: we genuinely do not know yet,
               and a fabricated number here would be indistinguishable from a
               real reading. */}
-          <span className="setting-hint">Not measured yet — search once to see your quota.</span>
+          <span className="setting-hint">Not measured yet. Search once to see your quota.</span>
         </div>
       </div>
     );
@@ -2175,7 +2175,7 @@ function PrivacySettings(): JSX.Element {
     >
       <Toggle
         label="Keep a local diagnostics log"
-        hint="Off by default. Crashes and a few app events are appended to a file on this machine. FramePilot never uploads it — there is no network path out of this log at all. Turning it off stops the recording; the file stays until you delete it."
+        hint="Off by default. Crashes and a few app events are appended to a file on this machine. FramePilot never uploads it. There is no network path out of this log at all. Turning it off stops the recording; the file stays until you delete it."
         checked={telemetry?.enabled ?? false}
         onChange={toggle}
       />
@@ -2668,7 +2668,7 @@ function SettingsDialogContent({
         <footer className="settings-foot">
           {persistenceError !== null ? (
             <span className="settings-foot-error" role="alert">
-              Couldn&rsquo;t save your changes on this device — they were undone and apply to this
+              Couldn&rsquo;t save your changes on this device. They were undone and apply to this
               session only.
             </span>
           ) : (
