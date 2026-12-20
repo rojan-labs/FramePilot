@@ -357,7 +357,7 @@ describe('SettingsDialog', () => {
     // A hint, not a validation error: the value still saves exactly as typed, because a
     // model newer than the bundled catalog must stay usable.
     expect(loadBrowserAiConfig().models.openrouter).toBe('openrouter/auto');
-    expect(screen.getByText(/context capacity will be assumed at 128K tokens/)).toBeTruthy();
+    expect(screen.getByText(/Context capacity will be assumed at 128K tokens/)).toBeTruthy();
     expect(screen.getByRole('note')).toBeTruthy();
     expect(screen.getByRole('note').textContent).toMatch(/each model keeps its own prompt cache/);
   });
@@ -372,7 +372,7 @@ describe('SettingsDialog', () => {
     fireEvent.change(document.getElementById('ai-model-openrouter') as HTMLInputElement, {
       target: { value: 'anthropic/claude-sonnet-4-5' },
     });
-    expect(screen.queryByText(/context capacity will be assumed/)).toBeNull();
+    expect(screen.queryByText(/Context capacity will be assumed/)).toBeNull();
     expect(screen.queryByRole('note')).toBeNull();
   });
 
@@ -384,7 +384,7 @@ describe('SettingsDialog', () => {
     fireEvent.change(document.getElementById('ai-model-openrouter') as HTMLInputElement, {
       target: { value: 'some-unreleased-model' },
     });
-    expect(screen.getByText(/context capacity will be assumed at 128K tokens/)).toBeTruthy();
+    expect(screen.getByText(/Context capacity will be assumed at 128K tokens/)).toBeTruthy();
     expect(screen.queryByRole('note')).toBeNull();
   });
 
@@ -645,7 +645,7 @@ describe('SettingsDialog', () => {
         return waitFor(() =>
           expect(
             screen.getByText(
-              /measured 61\/61 · labelled 0\/61 · described 0\/61 — labelled needs an embedding key · described needs a vision provider/,
+              /measured 61\/61 · labelled 0\/61 · described 0\/61: labelled needs an embedding key · described needs a vision provider/,
             ),
           ).toBeTruthy(),
         );
@@ -675,7 +675,7 @@ describe('SettingsDialog', () => {
         openAiForProject('p1');
         await waitFor(() =>
           expect(
-            screen.getByText(/described 0\/61 — .*described needs a vision provider/),
+            screen.getByText(/described 0\/61: .*described needs a vision provider/),
           ).toBeTruthy(),
         );
       });
@@ -765,7 +765,7 @@ describe('SettingsDialog', () => {
       // the wait is actually on.
       await waitFor(() =>
         expect(
-          screen.getByText(/0\/3 assets prepared · 33% — embedding frames \(1\/3\)/),
+          screen.getByText(/0\/3 assets prepared · 33%, embedding frames \(1\/3\)/),
         ).toBeTruthy(),
       );
     });
@@ -807,7 +807,7 @@ describe('SettingsDialog', () => {
       });
       openAiForProject('p1');
       await waitFor(() => expect(screen.getByText(/1 could not be prepared/)).toBeTruthy());
-      expect(screen.getByText(/broken_clip — ffmpeg produced no frame/)).toBeTruthy();
+      expect(screen.getByText(/broken_clip: ffmpeg produced no frame/)).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Retry 1 failed' })).toBeTruthy();
     });
 
@@ -1206,7 +1206,7 @@ describe('SettingsDialog', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Setup cancelled — the local model was not installed\./),
+        screen.getByText(/Setup cancelled. The local model was not installed\./),
       ).toBeTruthy(),
     );
   });

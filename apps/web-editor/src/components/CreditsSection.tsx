@@ -68,7 +68,7 @@ function creditLine(asset: Asset): string {
   if (!source) return '';
   if (source.attribution) return source.attribution;
   const who = source.creator ?? 'Unknown creator';
-  return `"${asset.path.split(/[/\\]/).pop() ?? asset.id}" by ${who} — ${source.license}`;
+  return `"${asset.path.split(/[/\\]/).pop() ?? asset.id}" by ${who} (${source.license})`;
 }
 
 function toRow(asset: Asset): CreditRow {
@@ -275,7 +275,7 @@ function CreditGroup({
       </Button>
       {copyFailed ? (
         <span className="export-credits-note" role="status">
-          Copying is blocked here — select the credits above and copy them yourself.
+          Copying is blocked here. Select the credits above and copy them yourself.
         </span>
       ) : null}
       {/* The label flip is invisible to a screen reader; announce the result

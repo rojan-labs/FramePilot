@@ -44,7 +44,7 @@ export interface KeyframeButtonProps {
 function describeToggle(state: LiveKeyframeState, label: string): string {
   if (state.status === 'at-playhead') return `Remove ${label} keyframe at the playhead`;
   if (state.status === 'animated') return `Add ${label} keyframe at the playhead`;
-  return `Animate ${label} — adds a keyframe at the playhead`;
+  return `Animate ${label}: adds a keyframe at the playhead`;
 }
 
 export function KeyframeButton({

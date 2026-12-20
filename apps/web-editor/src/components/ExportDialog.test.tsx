@@ -287,7 +287,7 @@ describe('ExportDialog', () => {
     expect(screen.getByText(/capped there instead of being upscaled/)).toBeDefined();
     fireEvent.click(screen.getByRole('combobox', { name: 'Resolution' }));
     expect(
-      screen.getByRole('option', { name: '2160p (upscaled — sources are 720p)' }),
+      screen.getByRole('option', { name: '2160p (upscaled, sources are 720p)' }),
     ).toBeDefined();
   });
 
@@ -937,7 +937,7 @@ describe('ExportDialog', () => {
 
 describe('ExportDialog — mattes main found broken when the project opened (BR4.15)', () => {
   const KEY = 'a'.repeat(64);
-  const MISSING_REMEDY = 'Background removal data is missing — run Remove background again.';
+  const MISSING_REMEDY = 'Background removal data is missing. Run Remove background again.';
 
   function matteTimeline(): Timeline {
     const matte = MaskLayerSchema.parse({

@@ -92,7 +92,7 @@ describe('buildContextItems', () => {
     expect(items[0]).toEqual({
       id: 'selection',
       kind: 'selection',
-      label: 'Selected: 2 clips, 12–18s',
+      label: 'Selected: 2 clips, 12 to 18s',
       removable: true,
     });
     // Still ahead of the always-present chips.
@@ -101,7 +101,7 @@ describe('buildContextItems', () => {
 
   it('singularises the label for a one-clip selection', () => {
     const items = buildContextItems(project(), { range: { start: 1, end: 2 }, clipCount: 1 });
-    expect(items[0]?.label).toBe('Selected: 1 clip, 1–2s');
+    expect(items[0]?.label).toBe('Selected: 1 clip, 1 to 2s');
   });
 
   it('rounds the range to 1 decimal', () => {
@@ -109,12 +109,12 @@ describe('buildContextItems', () => {
       range: { start: 1.234, end: 5.678 },
       clipCount: 1,
     });
-    expect(items[0]?.label).toBe('Selected: 1 clip, 1.2–5.7s');
+    expect(items[0]?.label).toBe('Selected: 1 clip, 1.2 to 5.7s');
   });
 
   it('adds one removable chip per pinned entity, right after the selection chip (P8.7)', () => {
     const items = buildContextItems(project(), { range: { start: 1, end: 2 }, clipCount: 1 }, [
-      { kind: 'clip', id: 'c1', label: 'intro.mp4 0–5s' },
+      { kind: 'clip', id: 'c1', label: 'intro.mp4 0 to 5s' },
       { kind: 'asset', id: 'a2', label: 'broll.mp4' },
     ]);
     expect(items.map((i) => i.id)).toEqual([
@@ -127,7 +127,7 @@ describe('buildContextItems', () => {
     expect(items[1]).toEqual({
       id: 'pin:clip:c1',
       kind: 'pinned-clip',
-      label: 'intro.mp4 0–5s',
+      label: 'intro.mp4 0 to 5s',
       removable: true,
     });
     expect(items[2]).toEqual({
@@ -177,7 +177,7 @@ describe('pinnableEntities / isAtQuery / filterAtEntities / removeAtQuery', () =
   it('lists every clip then every asset, labelled with the asset filename', () => {
     const entities = pinnableEntities(richProject());
     expect(entities).toEqual([
-      { kind: 'clip', id: 'c1', label: 'intro.mp4 0–5s' },
+      { kind: 'clip', id: 'c1', label: 'intro.mp4 0 to 5s' },
       { kind: 'asset', id: 'a1', label: 'intro.mp4' },
       { kind: 'asset', id: 'a2', label: 'broll.mp4' },
     ]);

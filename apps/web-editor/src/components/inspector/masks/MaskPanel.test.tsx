@@ -281,7 +281,7 @@ describe('properties', () => {
     // Playhead 0 = source second 2.
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Animate Face opacity — adds a keyframe at the playhead',
+        name: 'Animate Face opacity: adds a keyframe at the playhead',
       }),
     );
     expect(
@@ -353,7 +353,7 @@ describe('properties', () => {
     const stored = masks()[0] as Extract<MaskLayer, { kind: 'path' }>;
     expect(stored.pathKeyframes[0]!.points[6]).toBe(120.5);
     fireEvent.click(
-      screen.getByRole('button', { name: 'Animate Hand path — adds a keyframe at the playhead' }),
+      screen.getByRole('button', { name: 'Animate Hand path: adds a keyframe at the playhead' }),
     );
     expect(store.getState().message).toMatch(/only shape/);
   });

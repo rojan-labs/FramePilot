@@ -200,7 +200,7 @@ const LEFT_TABS: readonly { id: LeftTab; label: string; icon: LucideIcon; toolti
     id: 'elements',
     label: 'Elements',
     icon: Shapes,
-    tooltip: 'Elements — photos, videos, stickers, shapes',
+    tooltip: 'Elements: photos, videos, stickers, shapes',
   },
   { id: 'effects', label: 'Effects', icon: Sparkles },
   { id: 'transitions', label: 'Transitions', icon: ArrowLeftRight },
@@ -852,7 +852,7 @@ export function Editor({
   const selectionLabel = selectionRangeValue
     ? `${selectedIds.length === 1 ? '1 clip' : `${selectedIds.length} clips`}, ${round1(
         selectionRangeValue.start,
-      )}–${round1(selectionRangeValue.end)}s`
+      )} to ${round1(selectionRangeValue.end)}s`
     : undefined;
 
   const programAssetById = useMemo(
@@ -992,7 +992,7 @@ export function Editor({
                 liveAssetById,
                 live.playhead,
                 asset.durationSeconds ?? DEFAULT_STOCK_STILL_SECONDS,
-              ) ?? 'That spot is occupied — move the playhead and try again.'
+              ) ?? 'That spot is occupied. Move the playhead and try again.'
             );
           }
           // Checked, so a patch the timeline refuses is said on the tile, not quietly dropped.

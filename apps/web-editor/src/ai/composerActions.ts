@@ -82,7 +82,7 @@ export function pinnableEntities(project: Project): readonly PinnedEntity[] {
       return {
         kind: 'clip' as const,
         id: clip.id,
-        label: `${assetLabel} ${round1(clip.start)}–${round1(clip.end)}s`,
+        label: `${assetLabel} ${round1(clip.start)} to ${round1(clip.end)}s`,
       };
     }),
   );
@@ -168,7 +168,7 @@ export function buildContextItems(
     items.push({
       id: 'selection',
       kind: 'selection',
-      label: `Selected: ${clipsLabel}, ${round1(range.start)}–${round1(range.end)}s`,
+      label: `Selected: ${clipsLabel}, ${round1(range.start)} to ${round1(range.end)}s`,
       removable: true,
     });
   }

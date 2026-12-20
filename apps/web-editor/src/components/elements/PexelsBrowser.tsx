@@ -851,7 +851,7 @@ export function PexelsBrowser({
             <p className="stock-note">
               {search.query === ''
                 ? 'Pexels returned nothing to browse. Search for a subject instead.'
-                : `Nothing matched “${search.query}”. Try a broader word — a subject rather than a scene.`}
+                : `Nothing matched “${search.query}”. Try a broader word, a subject rather than a scene.`}
             </p>
           )}
 
@@ -892,9 +892,9 @@ export function PexelsBrowser({
                 className={`stock-grid${search.stale ? ' is-stale' : ''}`}
                 aria-label={
                   browsing
-                    ? `${browseLabel} — ${kind === 'video' ? 'video' : 'photos'}`
+                    ? `${browseLabel}: ${kind === 'video' ? 'video' : 'photos'}`
                     : categoryEntry !== undefined
-                      ? `${categoryEntry.label} — ${kind === 'video' ? 'video' : 'photos'}`
+                      ? `${categoryEntry.label}: ${kind === 'video' ? 'video' : 'photos'}`
                       : kind === 'video'
                         ? 'Video results'
                         : 'Photo results'

@@ -335,7 +335,7 @@ describe('App shell', () => {
   });
 
   it('shows a matte main found broken on open in the export dialog at once (BR4.15)', async () => {
-    const remedy = 'Background removal data is missing — run Remove background again.';
+    const remedy = 'Background removal data is missing. Run Remove background again.';
     const key = 'a'.repeat(64);
     const base = newProjectFromVideo('Broken matte', { path: '/media/a1.mp4', durationSeconds: 4 });
     const matte = MaskLayerSchema.parse({

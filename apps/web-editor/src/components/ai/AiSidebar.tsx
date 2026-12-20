@@ -2809,7 +2809,7 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
                 />
                 <span>Show 2 alternatives</span>
                 <span className="ai-agent-option-hint">
-                  Runs a second AI take to compare — doubles the real cost of this edit
+                  Runs a second AI take to compare. Doubles the real cost of this edit
                 </span>
               </div>
             </div>

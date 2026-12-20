@@ -194,7 +194,7 @@ describe('StickersBrowser', () => {
       target: { value: 'zzz' },
     });
     expect(
-      screen.getByText('Nothing matched “zzz”. Try a simpler word — “fire”, “party”, “check”.'),
+      screen.getByText('Nothing matched “zzz”. Try a simpler word: “fire”, “party”, “check”.'),
     ).toBeDefined();
   });
 

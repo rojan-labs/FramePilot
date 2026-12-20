@@ -35,11 +35,11 @@ export type TrackRefusalCode =
 
 /** `TRACK_REMEDIES`: one sentence per code, identical to the export's. */
 export const TRACK_REMEDIES: Readonly<Record<TrackRefusalCode, string>> = {
-  track_missing: 'Tracking data is missing — track the mask again.',
-  track_digest_mismatch: 'Tracking data was changed outside FramePilot — track the mask again.',
-  track_unreadable: 'Tracking data is damaged — track the mask again.',
+  track_missing: 'Tracking data is missing. Track the mask again.',
+  track_digest_mismatch: 'Tracking data was changed outside FramePilot. Track the mask again.',
+  track_unreadable: 'Tracking data is damaged. Track the mask again.',
   track_method_mismatch:
-    'Tracking data was measured with a different method — track the mask again.',
+    'Tracking data was measured with a different method. Track the mask again.',
   track_unavailable: 'Tracked masks preview in the desktop app.',
 };
 

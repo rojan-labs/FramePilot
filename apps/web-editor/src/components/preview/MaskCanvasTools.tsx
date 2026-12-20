@@ -1677,7 +1677,7 @@ export function MaskCanvasTools({
         const added = addSubjectStroke(active.samples, active.label);
         setAnnouncement(
           added === 0
-            ? 'Stroke too short — draw across the subject.'
+            ? 'Stroke too short. Draw across the subject.'
             : `${String(added)} subject point(s) added`,
         );
         return;

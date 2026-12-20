@@ -240,7 +240,7 @@ export function CapabilityPackStorageSettings(): JSX.Element {
               <ul>
                 {plan.candidates.map((candidate) => (
                   <li key={identityKey(candidate.identity)}>
-                    {candidate.identity.id} v{candidate.identity.version} — {formatBytes(candidate.installedBytes)}
+                    {candidate.identity.id} v{candidate.identity.version}, {formatBytes(candidate.installedBytes)}
                   </li>
                 ))}
               </ul>

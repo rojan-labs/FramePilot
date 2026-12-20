@@ -382,7 +382,7 @@ export function ShapesBrowser({
       >
         {shown.length === 0 ? (
           <p className="stock-note">
-            Nothing matched “{query.trim()}”. Try a simpler word — “arrow”, “box”, “star”.
+            Nothing matched “{query.trim()}”. Try a simpler word: “arrow”, “box”, “star”.
           </p>
         ) : (
           <ul ref={gridRef} className="shapes-grid" aria-label="Shapes" onKeyDown={onGridKey}>

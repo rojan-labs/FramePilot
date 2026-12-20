@@ -46,7 +46,7 @@ const FAMILIES: readonly FailureFamily[] = [
   // is what keeps the advice actionable.
   {
     match: /claude login|\/login\b|not (logged in|signed in)|claude code (is )?not/i,
-    text: 'FramePilot is not signed in to Claude. Run `claude login` in a terminal, then start the run again — this provider uses your Claude subscription, not an API key.',
+    text: 'FramePilot is not signed in to Claude. Run `claude login` in a terminal, then start the run again. This provider uses your Claude subscription, not an API key.',
   },
   {
     match: /openai-codex.*\b(401|403)\b|chatgpt.*(sign.?in|login|token)|codex.*sign.?in/i,
@@ -74,7 +74,7 @@ const FAMILIES: readonly FailureFamily[] = [
   },
   {
     match: /sidecar|ffmpeg|ffprobe|render engine/i,
-    text: 'The media engine stopped part-way through this run. Nothing was left half-applied — retry when you are ready.',
+    text: 'The media engine stopped part-way through this run. Nothing was left half-applied. Retry when you are ready.',
   },
 ];
 

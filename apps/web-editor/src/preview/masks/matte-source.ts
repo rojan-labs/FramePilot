@@ -78,15 +78,15 @@ export type MatteRefusalCode =
 
 /** `MATTE_REMEDIES`: the one sentence per code, identical to the export's. */
 export const MATTE_REMEDIES: Readonly<Record<MatteRefusalCode, string>> = {
-  matte_missing: 'Background removal data is missing — run Remove background again.',
+  matte_missing: 'Background removal data is missing. Run Remove background again.',
   matte_digest_mismatch:
-    'Background removal data was changed outside FramePilot — run Remove background again.',
-  matte_unreadable: 'Background removal data is damaged — run Remove background again.',
+    'Background removal data was changed outside FramePilot. Run Remove background again.',
+  matte_unreadable: 'Background removal data is damaged. Run Remove background again.',
   matte_unsupported_pixel_format:
-    'Background removal data uses a format this version cannot read — update FramePilot or run Remove background again.',
-  matte_size_mismatch: 'Media changed since background removal ran — run Remove background again.',
+    'Background removal data uses a format this version cannot read. Update FramePilot or run Remove background again.',
+  matte_size_mismatch: 'Media changed since background removal ran. Run Remove background again.',
   matte_frame_misaligned:
-    'Background removal frames do not line up with the media — run Remove background again.',
+    'Background removal frames do not line up with the media. Run Remove background again.',
   matte_unavailable: 'Background removal previews in the desktop app.',
 };
 

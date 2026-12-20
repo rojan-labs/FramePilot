@@ -18,7 +18,7 @@
  */
 
 /** The em-dash shown in place of a value that differs across the selection. */
-export const MIXED_INDICATOR = '—';
+export const MIXED_INDICATOR = '-';
 
 /** A value read across a selection: either shared, or mixed. */
 export type MixedValue<T> = { readonly mixed: true } | { readonly mixed: false; readonly value: T };

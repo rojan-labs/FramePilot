@@ -49,7 +49,7 @@ function fontFacts(family: string): string {
   const range =
     weights.length === 1
       ? 'One weight'
-      : `${String(weights[0])}–${String(weights[weights.length - 1])}`;
+      : `${String(weights[0])} to ${String(weights[weights.length - 1])}`;
   return fontHasItalic(family) ? `${range} · Italic` : range;
 }
 

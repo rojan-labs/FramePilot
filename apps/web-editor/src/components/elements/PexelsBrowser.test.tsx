@@ -303,7 +303,7 @@ describe('PexelsBrowser', () => {
     expect(bridge.search).toHaveBeenCalledWith({ text: '', kind: 'video', page: 1 });
     // Labelled for a screen reader, not with a line of prose above the grid:
     // the panel is a sidebar, and the tiles are what it is for.
-    expect(screen.getByRole('list', { name: 'Popular on Pexels — video' })).toBeDefined();
+    expect(screen.getByRole('list', { name: 'Popular on Pexels: video' })).toBeDefined();
     expect(screen.queryByText(/Popular on Pexels/)).toBeNull();
   });
 

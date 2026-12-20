@@ -539,7 +539,7 @@ export function Composer(props: ComposerProps): JSX.Element {
                 title={
                   queueRefused
                     ? 'One message is already queued'
-                    : 'Queue — sends when the run finishes'
+                    : 'Queue: sends when the run finishes'
                 }
                 disabled={queueRefused}
                 onClick={submit}

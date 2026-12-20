@@ -8,7 +8,7 @@ const stale: MatteValidationIssueWire = {
   artifactKey: 'a'.repeat(64),
   code: 'matte_media_changed',
   status: 'stale',
-  remedy: 'Media changed since background removal ran — run Remove background again.',
+  remedy: 'Media changed since background removal ran. Run Remove background again.',
 };
 
 describe('relinkAsset', () => {
@@ -30,7 +30,7 @@ describe('relinkAsset', () => {
     expect(matteRecheckMedia).toHaveBeenCalledWith({ assetIds: ['asset-1'] });
     expect(outcome).toEqual({ status: 'relinked', path: '/new/take2.mov', staleMattes: [stale] });
     expect(relinkStatusMessage(outcome)).toBe(
-      'Media relinked. 1 background removal needs updating: Media changed since background removal ran — run Remove background again.',
+      'Media relinked. 1 background removal needs updating: Media changed since background removal ran. Run Remove background again.',
     );
   });
 

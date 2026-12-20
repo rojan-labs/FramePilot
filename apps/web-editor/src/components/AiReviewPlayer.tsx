@@ -305,7 +305,7 @@ export function AiReviewPlayer({
     <div className="ai-review-player">
       <div className="ai-review-toolbar">
         <div className="ai-review-layout-toggle" role="group" aria-label="Compare layout">
-          <Tooltip label="One player — press and hold “Peek original” to flip to the original">
+          <Tooltip label="One player. Press and hold “Peek original” to flip to the original">
             <button
               type="button"
               className="ai-review-layout-btn"
@@ -456,7 +456,7 @@ export function AiReviewPlayer({
                 className="ai-review-tick"
                 data-kind={region.kind}
                 style={{ left: `${pct}%` }}
-                title={`${region.kind} — ${region.trackId}`}
+                title={`${region.kind}: ${region.trackId}`}
                 onClick={() => seekTo(start)}
               />
             );

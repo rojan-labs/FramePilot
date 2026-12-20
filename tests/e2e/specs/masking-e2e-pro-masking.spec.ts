@@ -172,7 +172,7 @@ test('E2E.3 pen path, animate, perspective track, review and constrain, effect t
 
   // --- animate: the drawn shape is the 0 s key; key 2 s and nudge the shape there ----------------
   const animatePath = page.getByRole('button', {
-    name: 'Animate Mask 1 path — adds a keyframe at the playhead',
+    name: 'Animate Mask 1 path: adds a keyframe at the playhead',
     exact: true,
   });
   // At the only shape's own instant the button refuses with the remedy rather than doing nothing.
@@ -233,7 +233,7 @@ test('E2E.3 pen path, animate, perspective track, review and constrain, effect t
 
   // --- review: go to the flagged range, lock a constraint there, re-track from constraints ------
   const review = tracking.getByLabel('Review', { exact: true });
-  await review.getByRole('button', { name: /^1\.00s – 1\.20s/ }).click();
+  await review.getByRole('button', { name: /^1\.00s to 1\.20s/ }).click();
   await clickInInspector(review.getByRole('button', { name: 'Lock this frame', exact: true }));
   await expect(
     review.getByText('This frame is locked. Re-measure to fix the range.'),

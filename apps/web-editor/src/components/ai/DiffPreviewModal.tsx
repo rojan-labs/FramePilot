@@ -237,7 +237,7 @@ export function DiffPreviewModal({
 
         <footer className="ai-preview-foot">
           <span className="ai-preview-hint">
-            These changes are on your timeline — use Undo to revert them.
+            These changes are on your timeline. Use Undo to revert them.
           </span>
           <div className="ai-preview-actions">
             <button type="button" className="ai-btn" onClick={jumpToTimeline}>

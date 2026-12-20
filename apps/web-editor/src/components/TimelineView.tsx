@@ -517,7 +517,7 @@ const CONTROL_INFO: Record<TrackFlag, { readonly off: string; readonly on: strin
     on: 'This track is hidden from the preview and export right now. Click to make it visible again.',
   },
   muted: {
-    off: "Silences this track's audio only — the rest of your project keeps playing normally.",
+    off: "Silences this track's audio only. The rest of your project keeps playing normally.",
     on: "This track's audio is silenced right now. Click to hear it again.",
   },
   locked: {
@@ -3611,7 +3611,7 @@ export function TimelineView({
                           <TooltipInfo term={view.soloed ? 'Unsolo track' : 'Solo track (preview)'}>
                             {view.soloed
                               ? 'Turns off solo so every track plays back normally again.'
-                              : "Plays only this track's audio in preview, muting every other track temporarily — a quick way to check how just this one sounds. It doesn't change your actual mix or export."}
+                              : "Plays only this track's audio in preview, muting every other track temporarily. It's a quick way to check how just this one sounds. It doesn't change your actual mix or export."}
                           </TooltipInfo>
                         }
                       >

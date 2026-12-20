@@ -126,7 +126,7 @@ function Breakdown({
                       ) : row.subscriptionUsd > 0 ? (
                         <span className="usage-row-covered">{`${money(row.subscriptionUsd)} on plan`}</span>
                       ) : (
-                        '—'
+                        '-'
                       )}
                       <span className="usage-row-sub">{` · ${compactTokens(row.tokens)} tokens`}</span>
                     </span>
@@ -273,7 +273,7 @@ export function UsageAndSpend({
               <h4 className="usage-card-title">Nothing recorded yet</h4>
               <p className="usage-empty-note">
                 {trackHistory
-                  ? 'Ask the AI to make an edit and what it used shows up here — what you spent, which projects it went to, and which models did the work.'
+                  ? 'Ask the AI to make an edit and what it used shows up here: what you spent, which projects it went to, and which models did the work.'
                   : 'Usage history is off, so nothing is being recorded. Turn it on below to start seeing what your AI edits cost.'}
               </p>
             </>
@@ -301,7 +301,7 @@ export function UsageAndSpend({
               {` ${RANGE_PHRASE[range]}`}
               {perRun !== undefined ? (
                 <>
-                  {` — about `}
+                  {`, about `}
                   <strong>{money(perRun)}</strong>
                   {` each.`}
                 </>
@@ -324,7 +324,7 @@ export function UsageAndSpend({
             {perRun !== undefined && maxRunUsd > 0 ? (
               <p className="usage-note">
                 {perRun > maxRunUsd * 0.6
-                  ? `A typical edit costs ${money(perRun)} against your ${money(maxRunUsd)} run budget — close enough that longer runs may be stopping early.`
+                  ? `A typical edit costs ${money(perRun)} against your ${money(maxRunUsd)} run budget, close enough that longer runs may be stopping early.`
                   : `Your run budget stops a run at ${money(maxRunUsd)}. A typical edit costs ${money(perRun)}, so most finish well inside it.`}
                 {` `}
                 <button type="button" className="usage-link" onClick={onOpenAiSettings}>
@@ -364,7 +364,7 @@ export function UsageAndSpend({
           <div className="setting-text">
             <span className="setting-label">Keep usage history</span>
             <span className="setting-hint">
-              {`Records what each AI edit used, on this machine only — nothing is sent anywhere. Kept for ${String(RETENTION_DAYS)} days, then discarded.`}
+              {`Records what each AI edit used, on this machine only. Nothing is sent anywhere. Kept for ${String(RETENTION_DAYS)} days, then discarded.`}
             </span>
           </div>
           <Switch
@@ -408,7 +408,7 @@ export function UsageAndSpend({
       </section>
 
       <p className="usage-disclaimer">
-        Estimated from published list prices — a guide, not a receipt. Your provider&rsquo;s own
+        Estimated from published list prices. It's a guide, not a receipt. Your provider&rsquo;s own
         billing is the real number.
       </p>
     </div>

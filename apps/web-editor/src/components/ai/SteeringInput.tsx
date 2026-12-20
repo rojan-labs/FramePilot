@@ -67,7 +67,7 @@ export function SteeringInput({ onSend, appliedMessages }: SteeringInputProps): 
       </div>
       {queued.length > 0 && (
         <p className="ai-steering-queued" data-testid="ai-steering-queued">
-          Queued — applied at the next step: &ldquo;{queued[queued.length - 1]}&rdquo;
+          Queued. Applied at the next step: &ldquo;{queued[queued.length - 1]}&rdquo;
         </p>
       )}
     </div>

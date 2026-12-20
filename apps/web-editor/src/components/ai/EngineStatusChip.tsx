@@ -33,7 +33,7 @@ const STATUS_TONE: Record<EngineStatus, 'completed' | 'warning' | 'idle'> = {
 const STATUS_LABEL: Record<EngineStatus, string> = {
   unknown: 'Checking analysis engine…',
   reachable: 'Analysis engine connected',
-  unreachable: 'Analysis engine unreachable — silence/scene/beat detection will report honestly',
+  unreachable: 'Analysis engine unreachable. Silence/scene/beat detection will report honestly',
 };
 
 /** Status chip for the analysis-engine sidecar; probes `baseUrl` on mount + focus. */

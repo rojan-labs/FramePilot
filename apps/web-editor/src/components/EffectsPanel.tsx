@@ -223,7 +223,7 @@ function EmptyState({
   if (reason === 'no-favourites') {
     return (
       <p className="panel-empty">
-        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> No favourites yet — tap the star on any
+        <Sparkles size={ICON_SIZE.sm} aria-hidden="true" /> No favourites yet. Tap the star on any
         effect to keep it here.
       </p>
     );
@@ -239,7 +239,7 @@ function EmptyState({
   return (
     <p className="panel-empty">
       No effects match{query.trim() === '' ? ' this filter' : ` “${query.trim()}”`}. Try a look or a
-      feeling — “vhs”, “dreamy”, “teal orange”, “censor”.
+      feeling: “vhs”, “dreamy”, “teal orange”, “censor”.
     </p>
   );
 }

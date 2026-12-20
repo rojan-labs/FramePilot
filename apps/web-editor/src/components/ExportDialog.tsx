@@ -725,7 +725,7 @@ export function ExportDialog({
   const status: JSX.Element | null =
     phase.kind === 'queued' ? (
       <p className="export-status" role="status">
-        Queued — waiting for the render engine…
+        Queued. Waiting for the render engine…
       </p>
     ) : phase.kind === 'running' ? (
       <p className="export-status" role="status">
@@ -893,7 +893,7 @@ export function ExportDialog({
                     value: r,
                     label:
                       sourceCap !== null && RESOLUTION_SHORT_EDGE[r] > sourceCap
-                        ? `${r} (upscaled — sources are ${sourceCap}p)`
+                        ? `${r} (upscaled, sources are ${sourceCap}p)`
                         : r === '1440p'
                           ? '1440p (2K)'
                           : r === '2160p'

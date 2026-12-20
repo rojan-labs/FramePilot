@@ -40,7 +40,7 @@ import { Workspace } from './masking/workspace.js';
 
 const SECONDS = 2;
 /** `MATTE_REMEDIES['matte_missing']` in the engine (`render/mattes.py`), verbatim. */
-const MISSING_REMEDY = 'Background removal data is missing — run Remove background again.';
+const MISSING_REMEDY = 'Background removal data is missing. Run Remove background again.';
 
 /** A saved project whose subject clip already carries a finished, verified background removal. */
 async function projectWithMatte(name: string): Promise<{ workspace: Workspace; key: string }> {

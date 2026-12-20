@@ -468,7 +468,7 @@ function TemplateSections({
     const matches = TEXT_OVERLAY_STYLE_CATALOG.filter((template) => matchesQuery(template, query));
     return matches.length === 0 ? (
       <p className="stock-note">
-        Nothing matched “{query}”. Try a style or a font — “neon”, “lower third”, “serif”.
+        Nothing matched “{query}”. Try a style or a font: “neon”, “lower third”, “serif”.
       </p>
     ) : (
       <TemplateGrid label="Matching text styles" templates={matches} {...tileProps} />
@@ -641,7 +641,7 @@ function OverlayRow({
   return (
     <li className={`ov-row${selected ? ' is-selected' : ''}`}>
       <span className="ov-row-time tabular">
-        {clip.start.toFixed(1)}–{clip.end.toFixed(1)}s
+        {clip.start.toFixed(1)} to {clip.end.toFixed(1)}s
       </span>
       {editing ? (
         // A textarea, not a text input: an input drops line breaks, and a lockup's lines ARE

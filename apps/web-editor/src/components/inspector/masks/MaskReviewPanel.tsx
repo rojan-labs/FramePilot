@@ -315,7 +315,7 @@ export function MaskReviewPanel({
                 aria-current={!verified && index === current}
                 onClick={() => go(index)}
               >
-                {seconds(range.start)} – {seconds(range.end)}
+                {seconds(range.start)} to {seconds(range.end)}
                 {artifactKey !== null && (
                   <span className="mask-review-reason">
                     {reviewReasonFor(artifactKey, range.start, range.end)}

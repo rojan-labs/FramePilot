@@ -354,6 +354,6 @@ describe('mixed values', () => {
   it('renders the em-dash for a mixed value', () => {
     expect(mixedText({ mixed: false, value: 2 }, (v) => `${v}x`)).toBe('2x');
     expect(mixedText({ mixed: true }, (v) => `${v}x`)).toBe(MIXED_INDICATOR);
-    expect(MIXED_INDICATOR).toBe('—');
+    expect(MIXED_INDICATOR).toBe('-');
   });
 });
