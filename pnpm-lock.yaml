@@ -147,6 +147,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.14.34
         version: 3.15.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      border-beam:
+        specifier: 1.4.1
+        version: 1.4.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       framer-motion:
         specifier: ^12.43.0
         version: 12.43.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -168,6 +171,9 @@ importers:
       remark-gfm:
         specifier: ^4.0.0
         version: 4.0.1
+      thinking-orbs:
+        specifier: 0.3.2
+        version: 0.3.2(react@18.3.1)
     devDependencies:
       '@eslint/js':
         specifier: ^9.39.5
@@ -6518,7 +6524,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.1
-      vitest: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1)(vite@6.4.6(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)(yaml@2.9.0))
+      vitest: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1)(vite@6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)(yaml@2.9.0))
 
   '@vitest/expect@4.1.12':
     dependencies:

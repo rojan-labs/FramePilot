@@ -96,16 +96,15 @@ describe('Composer', () => {
     setup({ running: true, runStatus: 'generating' });
     expect(screen.getByRole('status').textContent).toContain('Generating');
 
-    const loader = document.querySelector('.ai-pixel-loader');
-    expect(loader).toBeTruthy();
-    expect(loader?.querySelectorAll('.ai-loader-pixel')).toHaveLength(9);
+    // The run indicator is one thinking orb whose animation names the phase.
+    expect(document.querySelector('canvas.ai-activity-orb')).toBeTruthy();
+    expect(document.querySelector('.ai-pixel-loader')).toBeNull();
     expect(document.querySelector('.ai-activity-elapsed')?.getAttribute('aria-hidden')).toBe(
       'true',
     );
 
     expect(document.querySelector('.ai-activity-mark')).toBeNull();
     expect(document.querySelector('.ai-activity-dots')).toBeNull();
-    expect(document.querySelector('.ai-activity-orb')).toBeNull();
   });
 
   it('ports context usage to the AI header as a circular progress control', () => {

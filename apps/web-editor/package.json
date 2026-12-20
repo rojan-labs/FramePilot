@@ -21,13 +21,15 @@
     "@framepilot/timeline-schema": "workspace:*",
     "@framepilot/ui": "workspace:*",
     "@tanstack/react-virtual": "^3.14.34",
+    "border-beam": "1.4.1",
     "framer-motion": "^12.43.0",
     "lucide-react": "^0.577.0",
     "mp4box": "^2.6.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.0"
+    "remark-gfm": "^4.0.0",
+    "thinking-orbs": "0.3.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

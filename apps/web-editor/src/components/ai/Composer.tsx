@@ -30,16 +30,41 @@ import {
 } from './ContextWindowIndicator.js';
 import type { ContextDebugInfo } from './ContextDebugger.js';
 import { runStatusLabel } from './statusTone.js';
+import { BorderBeam } from 'border-beam';
+import { ThinkingOrb, type OrbState } from 'thinking-orbs';
+import { useEffectiveTheme } from '../../editor/theme-change.js';
+import { usePrefersReducedMotion } from '../usePrefersReducedMotion.js';
 
 /** Max composer height (px) before it scrolls internally — keep in sync with CSS. */
 const MAX_COMPOSER_HEIGHT = 200;
 
-/** BeautifulUI's Drive loader timing, adapted to a real FramePilot run indicator. */
-const ACTIVITY_PIXEL_DELAYS = Array.from({ length: 9 }, (_, index) => {
-  const row = Math.floor(index / 3);
-  const column = index % 3;
-  return (column + Math.abs(row - 1)) * 90;
-});
+/**
+ * Which thinking-orb animation names each run phase. Each orb state is its own design
+ * (a scan for search, a plait for planning), so the indicator says what kind of wait
+ * this is instead of one generic spinner for all of them.
+ */
+const ORB_STATE_FOR_RUN: Partial<Record<RunStatus, OrbState>> = {
+  accepted: 'connecting',
+  thinking: 'breathing',
+  searching: 'searching',
+  reading: 'searching',
+  planning: 'weaving',
+  editing: 'shaping',
+  executing: 'solving',
+  generating: 'composing',
+  running_tool: 'working',
+  rendering: 'working',
+};
+
+/** Orb for a phase; waits on the editor (approval, answer) hold still at `breathing`. */
+function orbStateFor(status: RunStatus): OrbState {
+  return ORB_STATE_FOR_RUN[status] ?? 'breathing';
+}
+
+/** A run is waiting on the editor, not working: the orb pauses so nothing pretends to be busy. */
+function isAwaitingEditor(status: RunStatus): boolean {
+  return status === 'awaiting_approval' || status === 'awaiting_answer' || status === 'awaiting_input';
+}
 
 /**
  * Live run duration beside the activity label. The timer is presentation-only: the
@@ -147,6 +172,11 @@ export function Composer(props: ComposerProps): JSX.Element {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const elapsed = useElapsedRunTime(running);
+  const theme = useEffectiveTheme();
+  const reducedMotion = usePrefersReducedMotion();
+  // border-beam reads `matchMedia` on mount; a host without it (an old embedded webview)
+  // gets the orb and label only rather than a crashed composer.
+  const showBeam = running && !reducedMotion && typeof globalThis.matchMedia === 'function';
 
   // Auto-grow the textarea to fit its content (#6) so a multi-line message expands
   // the box instead of clipping/scrolling — capped at MAX_COMPOSER_HEIGHT, after which
@@ -287,25 +317,41 @@ export function Composer(props: ComposerProps): JSX.Element {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      {showBeam ? (
+        // A run is a long wait (agent turns take many seconds), so the composer carries a
+        // travelling beam for exactly as long as the run lasts. It is an overlay sibling,
+        // not a wrapper: border-beam clips its wrapper, and the slash menu and the drop
+        // target both paint outside this shell. Reduced motion drops it entirely; the
+        // orb and the status label below still say the run is live.
+        <BorderBeam
+          className="ai-composer-beam"
+          size="md"
+          colorVariant="sunset"
+          staticColors
+          theme={theme}
+          strength={theme === 'light' ? 0.55 : 0.7}
+          aria-hidden="true"
+        >
+          <div className="ai-composer-beam-edge" />
+        </BorderBeam>
+      ) : null}
       {dragging && (
         <div className="ai-composer-drop" role="status">
           Drop a reference video or image
         </div>
       )}
       {running && props.runStatus ? (
-        // The supplied BeautifulUI loading primitive is intentionally adapted rather
-        // than copied as demo state: a compact 3×3 drive wave + shimmer + elapsed time
-        // describes the current REAL run phase without adding another spinner source.
+        // One live indicator for the whole run: a thinking orb whose animation names the
+        // REAL phase (searching scans, planning plaits), the shimmering label, elapsed time.
         <div className="ai-composer-activity">
-          <span className="ai-pixel-loader" aria-hidden="true">
-            {ACTIVITY_PIXEL_DELAYS.map((delay, index) => (
-              <span
-                key={index}
-                className="ai-loader-pixel"
-                style={{ animationDelay: `${delay}ms` }}
-              />
-            ))}
-          </span>
+          <ThinkingOrb
+            className="ai-activity-orb"
+            state={orbStateFor(props.runStatus)}
+            size={20}
+            theme={theme}
+            paused={isAwaitingEditor(props.runStatus)}
+            aria-hidden="true"
+          />
           <span className="ai-activity-label ai-shimmer-text" role="status" aria-live="polite">
             {runStatusLabel(props.runStatus)}
           </span>

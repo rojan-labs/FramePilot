@@ -16,6 +16,8 @@
 /** Called after the effective theme may have changed. */
 export type ThemeChangeListener = () => void;
 
+import { useSyncExternalStore } from 'react';
+
 const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
 const THEME_ATTRIBUTE = 'data-theme';
 
@@ -58,4 +60,31 @@ export function subscribeThemeChange(listener: ThemeChangeListener): () => void 
       stopWatching = null;
     }
   };
+}
+
+/** The theme the editor is painting right now. */
+export type EffectiveTheme = 'dark' | 'light';
+
+/**
+ * Resolve the painted theme: an explicit `data-theme` on `<html>` wins, otherwise the
+ * OS preference. Dark when neither can be read (jsdom), the editor's default.
+ */
+export function readEffectiveTheme(): EffectiveTheme {
+  const explicit = document.documentElement.getAttribute(THEME_ATTRIBUTE);
+  if (explicit === 'dark' || explicit === 'light') return explicit;
+  const prefersLight =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: light)').matches;
+  return prefersLight ? 'light' : 'dark';
+}
+
+/**
+ * React view of {@link readEffectiveTheme} that re-renders on every theme change.
+ * Third-party effects (border-beam) take a fixed theme prop and their `auto` mode
+ * follows only the OS, so they need the resolved value fed in.
+ *
+ * @returns The currently painted theme.
+ */
+export function useEffectiveTheme(): EffectiveTheme {
+  return useSyncExternalStore(subscribeThemeChange, readEffectiveTheme, () => 'dark');
 }
