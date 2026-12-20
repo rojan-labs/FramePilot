@@ -803,6 +803,10 @@ button:active > .keycap {
 .prose-fp .code-block-copy:focus-within {
   opacity: 1;
 }
+/* Code blocks stay dark in both themes, so the check uses the light-on-dark green. */
+.prose-fp .code-block-copy .text-success {
+  color: #7be3a4;
+}
 @media (hover: none) {
   .prose-fp .code-block-copy {
     opacity: 1;
