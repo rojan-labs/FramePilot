@@ -1093,10 +1093,22 @@ describe('OverlaysPanel (Text panel)', () => {
     expect(live.editor!.state.selectedIds).toEqual([textOverlay!.id]);
   });
 
+  it("names every tile with its visible text, as WCAG 2.5.3 requires", () => {
+    renderTextPanel();
+    const tiles = document.querySelectorAll<HTMLElement>('.text-tile-add');
+    expect(tiles.length).toBeGreaterThan(0);
+    const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
+    for (const tile of tiles) {
+      expect(normalize(tile.getAttribute('aria-label') ?? '')).toContain(
+        normalize(tile.textContent ?? ''),
+      );
+    }
+  });
+
   it('adds a template from its tile, drawn in its own font', () => {
     const { textOverlays } = renderTextPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Headlines' }));
-    const tile = screen.getByRole('button', { name: 'Add Retro pop text overlay' });
+    const tile = screen.getByRole('button', { name: /^Add Retro pop text overlay, / });
     expect((tile.querySelector('.text-tile-sample') as HTMLElement).style.fontFamily).toContain(
       'Luckiest Guy',
     );
@@ -1116,7 +1128,7 @@ describe('OverlaysPanel (Text panel)', () => {
     expect(
       within(results)
         .getAllByRole('button')
-        .map((b) => b.getAttribute('aria-label')),
+        .map((b) => b.getAttribute('aria-label')?.split(',')[0]),
     ).toEqual(['Add Neon sign text overlay']);
     fireEvent.change(search, { target: { value: 'lower thirds' } });
     expect(
@@ -1203,7 +1215,7 @@ describe('OverlaysPanel (Text panel)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add a subheading' }));
     const recent = screen.getByRole('list', { name: 'Recent text styles' });
     expect(
-      within(recent).getByRole('button', { name: 'Add Subheading text overlay' }),
+      within(recent).getByRole('button', { name: /^Add Subheading text overlay, / }),
     ).toBeDefined();
   });
 
@@ -1225,7 +1237,7 @@ describe('OverlaysPanel (Text panel)', () => {
     });
     // The applied template is marked on its tile.
     expect(
-      screen.getByRole('button', { name: 'Add Retro pop text overlay' }).closest('.text-tile')
+      screen.getByRole('button', { name: /^Add Retro pop text overlay, / }).closest('.text-tile')
         ?.className,
     ).toContain('is-applied');
   });

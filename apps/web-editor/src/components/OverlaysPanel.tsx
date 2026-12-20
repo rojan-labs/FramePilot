@@ -121,6 +121,12 @@ interface TileLook {
   readonly params: TextOverlayParams;
   readonly style: CSSProperties;
   readonly backdrop: CSSProperties;
+  /**
+   * The sample's words as the tile renders them in the DOM. A lockup's lines are adjacent
+   * block spans with no text between them, so they concatenate with nothing in between —
+   * which is also what axe reads as the tile's visible text (WCAG 2.5.3).
+   */
+  readonly visibleSample: string;
 }
 
 /**
@@ -148,9 +154,19 @@ const TILE_LOOKS: ReadonlyMap<string, TileLook> = new Map(
     const backdrop: CSSProperties = {
       backgroundImage: `${TILE_SCRIM}, url(${tilePhotoUrl(template.category)})`,
     };
-    return [template.id, { params, style, backdrop }];
+    const blocks = textOverlayLineBlocks(params);
+    const visibleSample = blocks
+      ? blocks.map((block) => block.text).join('')
+      : template.sampleText;
+    return [template.id, { params, style, backdrop, visibleSample }];
   }),
 );
+
+/** The tile button's visible text, whitespace-collapsed: its sample, a space, then its name. */
+function tileVisibleText(template: TextOverlayStyle, look: TileLook | undefined): string {
+  const sample = look?.visibleSample ?? template.sampleText;
+  return `${sample} ${template.label}`.replace(/\s+/g, ' ').trim();
+}
 
 const CATEGORY_LABEL: ReadonlyMap<string, string> = new Map(
   TEXT_OVERLAY_STYLE_CATEGORIES.map((category) => [category.id, category.label]),
@@ -580,7 +596,9 @@ const TemplateTile = memo(function TemplateTile({
         type="button"
         className="text-tile-add"
         tabIndex={tabbable ? 0 : -1}
-        aria-label={`Add ${template.label} text overlay`}
+        // "Add … text overlay" is the action (and how both test suites find the tile); the
+        // tile's visible words follow it so the name contains the visible text (WCAG 2.5.3).
+        aria-label={`Add ${template.label} text overlay, ${tileVisibleText(template, look)}`}
         title={`Add ${template.label} at the playhead, or drag it onto the timeline`}
         draggable
         onDragStart={(event) => {
@@ -594,7 +612,7 @@ const TemplateTile = memo(function TemplateTile({
           <span className="text-tile-sample" style={look?.style}>
             {look ? <TextOverlayContent params={look.params} /> : template.sampleText}
           </span>
-        </span>
+        </span>{' '}
         <span className="text-tile-name">
           {applied && <Check size={ICON_SIZE.sm} aria-hidden="true" />}
           {template.label}

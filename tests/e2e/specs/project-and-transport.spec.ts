@@ -34,7 +34,7 @@ test.describe('project load + transport', () => {
     // The header's transient "io message" feedback was replaced by the labelled
     // save-status indicator in the topbar redesign (commit 6665b4d); the project
     // name + empty timeline below are the current confirmation of the reset.
-    await expect(page.getByLabel('project name', { exact: true })).toHaveText('Fresh Cut');
+    await expect(page.getByLabel(/, project name$/)).toHaveText('Fresh Cut');
     await expect(clipCount(page)).toHaveCount(0);
   });
 
@@ -45,7 +45,7 @@ test.describe('project load + transport', () => {
     await page.getByRole('button', { name: 'New project', exact: true }).click();
     await page.getByRole('textbox', { name: 'Project name' }).fill('Recents Check');
     await page.getByRole('button', { name: 'Create' }).click();
-    await expect(page.getByLabel('project name', { exact: true })).toHaveText('Recents Check');
+    await expect(page.getByLabel(/, project name$/)).toHaveText('Recents Check');
 
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'Home' }).click();
