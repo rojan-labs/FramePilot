@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { Ticket } from '@/components/Ticket';
 import { Faq } from '@/components/Faq';
 import { FAQ } from '@/content/faq';
+import { Tick } from '@/components/hand/Marks';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Pricing',
@@ -40,10 +41,13 @@ export default function PricingPage() {
           )}
 
           <dl className="mx-auto mt-16 flex max-w-[820px] flex-col gap-6 sm:flex-row sm:gap-10">
-            {TERMS.map(([term, value]) => (
+            {TERMS.map(([term, value], index) => (
               <div key={term} className="flex-1 border-t border-line pt-4">
-                <dt className="text-[14px] font-medium text-fg">{term}</dt>
-                <dd className="mt-1 text-[13.5px] leading-6 text-fg-tertiary">{value}</dd>
+                <dt className="flex items-center gap-2 text-[14px] font-medium text-fg">
+                  <Tick delay={0.15 + index * 0.18} className="size-[18px] shrink-0" />
+                  {term}
+                </dt>
+                <dd className="mt-1 pl-[26px] text-[13.5px] leading-6 text-fg-tertiary">{value}</dd>
               </div>
             ))}
           </dl>
