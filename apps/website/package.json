@@ -7,7 +7,8 @@
   "license": "SEE LICENSE IN ../../LICENSE",
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env node_modules/next/dist/bin/next dev -p 4321",
-    "prebuild": "node --env-file-if-exists=../../.env --import tsx scripts/fetch-pricing.ts",
+    "prebuild": "node --env-file-if-exists=../../.env --import tsx scripts/fetch-pricing.ts && node --import tsx scripts/fetch-release.ts",
+    "fetch:release": "node --import tsx scripts/fetch-release.ts",
     "build": "node --env-file-if-exists=../../.env node_modules/next/dist/bin/next build",
     "start": "node --env-file-if-exists=../../.env node_modules/next/dist/bin/next start -p 4321",
     "generate:og": "node --import tsx scripts/generate-og.ts",
