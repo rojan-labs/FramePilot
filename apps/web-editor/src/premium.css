@@ -650,3 +650,10 @@ textarea:not(.ai-composer-input) {
   box-shadow: none;
   opacity: 1;
 }
+
+/* An active inspector chip shows its state with the orange tint and border;
+   orange text on that tint cannot reach 4.5:1 in light, so the label is ink. */
+.inspector-pro .inspector-chip.is-active,
+.inspector-chip.is-active {
+  color: var(--text);
+}
