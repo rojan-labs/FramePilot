@@ -3,7 +3,7 @@ import { pageMetadata, faqJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/JsonLd';
 import { getPlans } from '@/lib/pricing';
 import { PageHeader } from '@/components/PageHeader';
-import { Ticket } from '@/components/Ticket';
+import { PricePanel } from '@/components/PricePanel';
 import { Faq } from '@/components/Faq';
 import { FAQ } from '@/content/faq';
 import { Tick } from '@/components/hand/Marks';
@@ -36,11 +36,11 @@ export default function PricingPage() {
 
           {pro && (
             <div className="mt-14 sm:mt-16">
-              <Ticket plan={pro} />
+              <PricePanel plan={pro} />
             </div>
           )}
 
-          <dl className="mx-auto mt-16 flex max-w-[820px] flex-col gap-6 sm:flex-row sm:gap-10">
+          <dl className="mt-16 flex flex-col gap-6 sm:flex-row sm:gap-10">
             {TERMS.map(([term, value], index) => (
               <div key={term} className="flex-1 border-t border-line pt-4">
                 <dt className="flex items-center gap-2 text-[14px] font-medium text-fg">
@@ -53,7 +53,7 @@ export default function PricingPage() {
           </dl>
 
           {studio?.cta.href && (
-            <p className="mx-auto mt-10 max-w-[820px] text-[14.5px] text-fg-secondary">
+            <p className="mt-10 text-[14.5px] text-fg-secondary">
               A team of editors?{' '}
               <a href={studio.cta.href} className="link-mark">
                 Ask about volume licensing
