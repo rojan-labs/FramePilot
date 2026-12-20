@@ -6,34 +6,47 @@ import { annualSavingsPercent, effectiveMonthly, formatUsd } from '@/lib/pricing
 import { BillingToggle } from './BillingToggle';
 import { PopNumber } from './PopNumber';
 import { BuyButton } from './BuyButton';
-import { Note, Tick } from './hand/Marks';
+import { Note, Strike, Tick } from './hand/Marks';
 
-/** What the subscription is, in four lines. Kept in step with the plan's feature list. */
+/** What the subscription is, in six lines. Kept in step with the plan's feature list. */
 const INCLUDED = [
   'The whole editor',
   'No export limits',
   'Every AI tool, your own key',
   'Every update',
+  'Mac, Windows and Linux',
+  'Your footage stays local',
 ];
+
+/** What takes the risk out of paying. Each line is a promise the FAQ and terms back. */
+const REASSURANCES = ['Full refund within 14 days', 'Cancel anytime', 'License key by email'];
 
 /**
  * Pricing as a ticket: one thing to buy, with a stub. It is drawn as flat UI in
  * the site's own theme, not as a photographed prop.
+ *
+ * The left side makes the case (price against its anchor, what you get); the
+ * stub is the checkout summary (what is charged today, the button, the promises
+ * that take the risk out). Yearly is the default because it is the better deal.
  */
 export function Ticket({ plan }: { plan: PricingPlan }) {
   const [cycle, setCycle] = useState<BillingCycle>('annual');
 
   if (!plan.price) return null;
 
-  const savings = annualSavingsPercent(plan.price);
-  const perMonth = cycle === 'annual' ? effectiveMonthly(plan.price) : plan.price.monthly;
+  const { price } = plan;
+  const isAnnual = cycle === 'annual';
+  const savings = annualSavingsPercent(price);
+  const savedPerYear = formatUsd(price.monthly * 12 - price.annual);
+  const perMonth = isAnnual ? effectiveMonthly(price) : price.monthly;
   const [dollars, cents] = formatUsd(perMonth).replace('$', '').split('.');
+  const dueToday = formatUsd(isAnnual ? price.annual : price.monthly);
 
   return (
-    <div className="relative mx-auto w-full max-w-[820px]">
+    <div className="relative mx-auto w-full max-w-[860px]">
       <div className="ticket-shadow">
-        <div className="ticket relative grid overflow-hidden rounded-[18px] border border-line bg-elevated md:grid-cols-[70%_30%]">
-          {/* Printed side */}
+        <div className="ticket relative grid overflow-hidden rounded-[18px] border border-line bg-elevated md:grid-cols-[66%_34%]">
+          {/* The case: price and what it buys. */}
           <div className="relative p-7 sm:p-9">
             <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="label !text-fg-secondary">FramePilot · admit one editor</p>
@@ -55,56 +68,91 @@ export function Ticket({ plan }: { plan: PricingPlan }) {
                 )}
                 <span className="mt-1.5 text-[13px] text-fg-tertiary">a month</span>
               </span>
+              {isAnnual && savings > 0 && (
+                <span className="relative ml-4 mt-3 font-display text-[28px] font-semibold leading-none tracking-[-0.03em] text-fg-muted">
+                  <span className="sr-only">Instead of </span>
+                  {formatUsd(price.monthly)}
+                  <Strike
+                    className="absolute -left-1.5 top-1/2 h-3 w-[calc(100%+12px)] -translate-y-1/2"
+                    delay={0.25}
+                  />
+                </span>
+              )}
             </div>
-            <p className="mt-4 text-[13px] text-fg-secondary">
-              {cycle === 'annual'
-                ? `${formatUsd(plan.price.annual)} billed yearly.`
-                : 'Billed monthly. Cancel anytime.'}
+
+            <p className="mt-5 text-[13.5px] text-fg-secondary">
+              {isAnnual ? `${formatUsd(price.annual)} billed once a year.` : 'Billed monthly.'}
             </p>
 
             <ul className="mt-7 grid gap-x-6 gap-y-2.5 border-t border-dashed border-line-strong pt-6 sm:grid-cols-2">
               {INCLUDED.map((item, index) => (
                 <li key={item} className="flex items-center gap-2 text-[13.5px] text-fg">
-                  <Tick delay={0.15 * index} className="size-[18px] shrink-0" />
+                  <Tick delay={0.1 * index} className="size-[18px] shrink-0" />
                   {item}
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Stub */}
-          <div className="relative flex flex-col justify-between gap-6 border-t-2 border-dashed border-line-strong p-7 md:border-l-2 md:border-t-0 md:p-6">
+          {/* The stub: the checkout summary. */}
+          <div className="relative flex flex-col justify-between gap-8 border-t-2 border-dashed border-line-strong bg-[color-mix(in_srgb,var(--color-fg)_3%,transparent)] p-7 md:border-l-2 md:border-t-0 md:p-7">
             <div>
-              <p className="label">No.</p>
-              <p className="font-mono text-[15px] tracking-[0.12em] text-fg">
-                000{plan.price.annual}
+              <p className="label">Due today</p>
+              <p className="mt-3 font-display text-[52px] font-bold leading-[0.9] tracking-[-0.05em] tabular text-fg">
+                <PopNumber value={dueToday} />
               </p>
-              <dl className="mt-6 hidden space-y-2 text-[12px] md:block">
-                {[
-                  ['Seat', 'Yours'],
-                  ['Screen', 'Mac, Windows, Linux'],
-                  ['Showing', 'Now'],
-                ].map(([term, value]) => (
-                  <div
-                    key={term}
-                    className="flex justify-between gap-3 border-b border-dashed border-line-strong pb-2"
-                  >
-                    <dt className="label">{term}</dt>
-                    <dd className="text-right text-fg">{value}</dd>
-                  </div>
-                ))}
-              </dl>
+              <p className="mt-2.5 text-[13px] text-fg-secondary">
+                {isAnnual ? 'Covers 12 months. Renews yearly.' : 'Covers 1 month. Renews monthly.'}
+              </p>
+              {savings > 0 && (
+                <p className="mt-4 text-[13px]">
+                  {isAnnual ? (
+                    <span className="inline-block rounded-full bg-accent-soft px-2.5 py-1 font-medium text-fg">
+                      You keep {savedPerYear} a year
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCycle('annual')}
+                      className="link-mark py-1 font-medium"
+                    >
+                      Go yearly, keep {savedPerYear}
+                    </button>
+                  )}
+                </p>
+              )}
             </div>
             <div>
-              <BuyButton productId={plan.dodoProductIds?.[cycle]} billingCycle={cycle} size="md" />
-              <p className="mt-2.5 text-center text-[11.5px] text-fg-tertiary">14-day refund</p>
+              <BuyButton productId={plan.dodoProductIds?.[cycle]} billingCycle={cycle} />
+              <ul className="mt-4 space-y-1.5">
+                {REASSURANCES.map((line) => (
+                  <li
+                    key={line}
+                    className="flex items-center gap-2 text-[12.5px] text-fg-secondary"
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      aria-hidden
+                      className="size-3.5 shrink-0 text-fg-tertiary"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M3.5 8.5l3 3 6-7" />
+                    </svg>
+                    {line}
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>
       </div>
 
-      {cycle === 'annual' && savings > 0 && (
-        <div className="pointer-events-none absolute -top-9 right-[34%] hidden sm:block">
+      {isAnnual && savings > 0 && (
+        <div className="pointer-events-none absolute -top-9 right-[38%] hidden sm:block">
           <Note className="text-[26px]" rotate={5}>
             {savings}% off
           </Note>
