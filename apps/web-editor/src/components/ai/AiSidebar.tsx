@@ -2641,8 +2641,10 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
           >
             {activityNodes.length === 0 ? (
               <div className="ai-empty">
+                {/* The product's own mark, not a generic sparkle: this is FramePilot
+                    speaking, and the mark is what the topbar already calls it. */}
                 <span className="ai-empty-badge" aria-hidden="true">
-                  <Sparkles size={ICON_SIZE.md} />
+                  <img className="ai-empty-mark" src="/logo.png" alt="" />
                 </span>
                 <p className="ai-empty-title">Edit your video with AI</p>
                 <p className="ai-empty-sub">

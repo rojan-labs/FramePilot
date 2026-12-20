@@ -1,0 +1,570 @@
+/*
+ * FramePilot premium layer (design-eng overhaul, 2026-12).
+ *
+ * Loaded LAST (after timeline-skin.css), so it is the one place the whole editor's
+ * finish is decided. It changes presentation only: no layout a test or the
+ * virtualizer depends on, no hit-box, no DOM.
+ *
+ * Direction, in four words each:
+ *   personality  calm, exact, fast
+ *   density      dense professional tool
+ *   reference    Linear's restraint over a Resolve-style stage
+ *   colour rule  INK for actions, ORANGE for state
+ *
+ * The colour rule is the reason this file exists. The editor painted three
+ * accents at once: brand orange for engaged tools and the playhead, the shared
+ * blue `--accent` for primary buttons, switches and the timecode, and a third
+ * blue (`--tls-tool`) for timeline tools. The light theme had already settled on
+ * near-black actions and orange state; dark now mirrors it, and the timeline
+ * skin's tool blue joins the orange. One hue that means "this is on / this is
+ * now", in both themes, on every surface. Blue survives only where it is a
+ * clip's own kind colour (video), which is content, not chrome.
+ *
+ * Motion follows Emil Kowalski's rules (design-eng): ease-out for anything that
+ * enters, nothing on keyboard-repeated actions, presses scale to 0.97 within
+ * 160ms, popovers grow from their trigger, never from scale(0), and every
+ * keyframe below is zeroed by the global reduced-motion rule in styles.css.
+ */
+
+/* ── 1. Tokens ─────────────────────────────────────────────────────────── */
+
+:root {
+  /* One family for display and body; mono stays for timecode, ids and numbers.
+     Geist is self-hosted (public/fonts, OFL) and already loaded by fonts.css for
+     the caption picker, so this costs no extra request. */
+  --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Emil's strong ease-out: fast response, long settle. The old curve
+     (0.2, 0, 0, 1) is close, but starts slower, which reads as lag on a press. */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-fast: 140ms;
+  --dur: 200ms;
+  --dur-med: 260ms;
+
+  /* Layered elevation: a crisp hairline ring for the edge, a tight contact
+     shadow and a soft ambient one. A single blurred shadow reads as generic. */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.32);
+  --shadow-md:
+    0 0 0 1px rgb(0 0 0 / 0.36), 0 1px 2px rgb(0 0 0 / 0.28), 0 8px 24px -4px rgb(0 0 0 / 0.42);
+  --shadow-lg:
+    0 0 0 1px rgb(0 0 0 / 0.4), 0 2px 4px rgb(0 0 0 / 0.24), 0 24px 56px -8px rgb(0 0 0 / 0.55);
+  /* Dark surfaces read as lit from above with a 1px inner top highlight. */
+  --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+
+/* Dark theme: a plain `:root` (later than tokens.css, same specificity) so the
+   light blocks, which carry `:not([data-theme='dark'])` or `[data-theme='light']`,
+   still outrank every value here. */
+:root {
+  /* Neutral near-blacks, elevation goes LIGHTER (+~3% L per level). */
+  --bg-app: #0b0b0c;
+  --bg-panel: #121214;
+  --bg-surface: #18181b;
+  --bg-elevated: #1f1f23;
+  --bg-raised: #0e0e10;
+  --bg-hover: rgb(255 255 255 / 0.055);
+  --bg-active: rgb(255 255 255 / 0.085);
+  --bg-selected: rgb(255 255 255 / 0.08);
+
+  --border-subtle: rgb(255 255 255 / 0.06);
+  --border-default: rgb(255 255 255 / 0.09);
+  --border-strong: rgb(255 255 255 / 0.15);
+
+  /* #EDEDED-ish, never pure white: pure white on near-black glares. */
+  --text-primary: rgb(255 255 255 / 0.92);
+  --text-secondary: rgb(255 255 255 / 0.62);
+  --text-tertiary: rgb(255 255 255 / 0.46);
+
+  /* INK for actions (mirrors the light theme's near-black). */
+  --accent: #ececea;
+  --accent-hover: #ffffff;
+  --accent-text: #111113;
+  --accent-subtle: rgb(255 255 255 / 0.08);
+
+  /* ORANGE for state. */
+  --focus-ring: rgb(239 100 39 / 0.7);
+  --switch-on: var(--fp-orange);
+  --switch-on-hover: #f3763f;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --shadow-sm: 0 1px 2px rgb(17 17 15 / 0.06);
+    --shadow-md:
+      0 0 0 1px rgb(17 17 15 / 0.06), 0 1px 2px rgb(17 17 15 / 0.05),
+      0 8px 24px -4px rgb(17 17 15 / 0.12);
+    --shadow-lg:
+      0 0 0 1px rgb(17 17 15 / 0.07), 0 2px 4px rgb(17 17 15 / 0.04),
+      0 24px 56px -8px rgb(17 17 15 / 0.18);
+    --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
+    --switch-on: var(--fp-orange);
+    --switch-on-hover: var(--fp-orange-hover);
+  }
+}
+
+:root[data-theme='light'] {
+  --shadow-sm: 0 1px 2px rgb(17 17 15 / 0.06);
+  --shadow-md:
+    0 0 0 1px rgb(17 17 15 / 0.06), 0 1px 2px rgb(17 17 15 / 0.05),
+    0 8px 24px -4px rgb(17 17 15 / 0.12);
+  --shadow-lg:
+    0 0 0 1px rgb(17 17 15 / 0.07), 0 2px 4px rgb(17 17 15 / 0.04),
+    0 24px 56px -8px rgb(17 17 15 / 0.18);
+  --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
+  --switch-on: var(--fp-orange);
+  --switch-on-hover: var(--fp-orange-hover);
+}
+
+/* The timeline skin's tool blue joins the one state colour (see the header). The
+   same three selectors the skin declares its palette under, so each still wins
+   in its own theme. */
+.timeline-dock,
+:root[data-theme='dark'] .timeline-dock {
+  --tls-tool: #f0743d;
+  --tls-tool-soft: rgb(239 100 39 / 0.16);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .timeline-dock {
+    --tls-tool: #d9551d;
+    --tls-tool-soft: rgb(217 85 29 / 0.12);
+  }
+}
+
+:root[data-theme='light'] .timeline-dock {
+  --tls-tool: #d9551d;
+  --tls-tool-soft: rgb(217 85 29 / 0.12);
+}
+
+/* ── 2. Type ───────────────────────────────────────────────────────────── */
+
+:root,
+body {
+  font-family: var(--font-sans);
+  /* Geist's straight-sided `l` and single-storey `a` alternates are off by
+     default; the defaults are right for UI. Only kerning and contextual forms. */
+  font-feature-settings:
+    'kern' 1,
+    'calt' 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Titles tighten slightly as they grow; body stays at 0. */
+h1,
+h2,
+.new-project-dialog-head h2,
+.settings-head h2 {
+  letter-spacing: -0.012em;
+}
+
+/* Every live number keeps its width as it changes. */
+.transport-time,
+.preview-time,
+.ai-activity-elapsed,
+[aria-label='current time'],
+[aria-label='total time'] {
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: rgb(239 100 39 / 0.32);
+  color: inherit;
+}
+
+/* ── 3. Controls: one press system ─────────────────────────────────────────
+   Every clickable control shares the same rest → hover → press → focus
+   behaviour. Hover only on devices that hover (a tap must not leave a sticky
+   hover tint); press is a 0.97 scale with a fast ease-out so it feels
+   physical; focus is a 2px orange ring offset from the control. */
+
+[data-variant],
+.icon-btn,
+.transport-btn,
+.timeline-tool,
+.activity-tab,
+.menu-trigger,
+.select-trigger,
+.feedback-btn,
+.bin-import-btn,
+.monitor-tab,
+.segmented button,
+.ai-icon-button,
+.ai-composer-send,
+.ai-composer-stop,
+.ai-empty-prompt,
+.ai-context-trigger,
+.empty-state button,
+.home-screen button {
+  transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+:is(
+    [data-variant],
+    .icon-btn,
+    .transport-btn,
+    .timeline-tool,
+    .activity-tab,
+    .menu-trigger,
+    .select-trigger,
+    .feedback-btn,
+    .bin-import-btn,
+    .monitor-tab,
+    .segmented button,
+    .ai-icon-button,
+    .ai-composer-send,
+    .ai-empty-prompt,
+    .ai-context-trigger,
+    .home-screen button
+  ):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* The stop control is the run's kill switch: it gets the same press, but held
+   a touch deeper so stopping a run feels deliberate. */
+.ai-composer-stop:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+:is(
+    [data-variant],
+    .icon-btn,
+    .transport-btn,
+    .timeline-tool,
+    .activity-tab,
+    .menu-trigger,
+    .select-trigger,
+    .feedback-btn,
+    .bin-import-btn,
+    .monitor-tab,
+    .segmented button,
+    .ai-icon-button,
+    .ai-composer-send,
+    .ai-composer-stop,
+    .ai-empty-prompt,
+    .ai-context-trigger,
+    .home-screen button
+  ):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Primary: the one loud action per surface. Ink fill, a hairline inner top
+   light, and a contact shadow, so it reads as a physical key, not a sticker. */
+[data-variant='primary'],
+.topbar .export-btn {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: transparent;
+  box-shadow:
+    var(--edge-highlight),
+    0 1px 2px rgb(0 0 0 / 0.24),
+    0 0 0 1px rgb(0 0 0 / 0.08);
+  font-weight: 550;
+}
+
+@media (hover: hover) {
+  [data-variant='primary']:hover:not(:disabled),
+  .topbar .export-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
+}
+
+/* Secondary: surface well + hairline; on hover the hairline firms up rather than
+   the fill brightening, which keeps a row of secondaries calm. */
+[data-variant='secondary'] {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+  box-shadow: var(--edge-highlight);
+}
+
+/* The quiet topbar action (Send feedback) recedes to a ghost until hovered. */
+.feedback-btn {
+  background: transparent;
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+}
+
+@media (hover: hover) {
+  .feedback-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+}
+
+/* Switch: state, so orange; the knob rides on a spring-ish ease. */
+[data-ui='switch'][data-state='on'] {
+  background: var(--switch-on);
+}
+
+[data-ui='switch'][data-state='on']:hover:not(:disabled) {
+  background: var(--switch-on-hover);
+}
+
+[data-ui='switch'] .switch-thumb {
+  transition:
+    transform var(--dur) var(--ease),
+    scale var(--dur-fast) var(--ease);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 0 0 0.5px rgb(0 0 0 / 0.08);
+}
+
+/* Inputs: hairline at rest, a firmer hairline plus a soft orange halo on focus.
+   The halo is a box-shadow so it never changes the field's box. */
+[data-ui='input'],
+.bin-search input,
+input[type='search'],
+input[type='text']:not(.ai-composer-input):not([class*='timecode']),
+textarea:not(.ai-composer-input) {
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+[data-ui='input']:focus-visible,
+.bin-search:focus-within,
+.new-project-dialog input:focus-visible {
+  border-color: var(--fp-orange-border);
+  box-shadow: 0 0 0 3px rgb(239 100 39 / 0.14);
+  outline: none;
+}
+
+/* Segmented controls: the selected segment is a lifted chip on a sunken track,
+   the pattern every pro tool uses, instead of a flat tint. */
+.segmented {
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.segmented button[aria-pressed='true'],
+.segmented button.is-active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow:
+    var(--edge-highlight),
+    0 1px 2px rgb(0 0 0 / 0.22),
+    0 0 0 1px var(--border-default);
+}
+
+/* The bin's kind filter clipped "Video", "Audio" and "Images" to "Vid…": four
+   equal 42px cells for words of different lengths. Cells size to their word. */
+.bin-filter button {
+  flex: 1 1 auto;
+  min-width: max-content;
+  padding-inline: 8px;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* ── 4. Transport ──────────────────────────────────────────────────────── */
+
+/* Play is the stage's one hero control: an ink disc, the only filled control in
+   the transport, so the eye finds it without searching. */
+.transport-play {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow:
+    var(--edge-highlight),
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 0 0 1px rgb(0 0 0 / 0.1);
+}
+
+@media (hover: hover) {
+  .transport-play:hover:not(:disabled) {
+    background: var(--accent-hover);
+    color: var(--accent-text);
+  }
+}
+
+.transport-play:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+/* Current time is "now", so it carries the state colour; total time recedes. */
+.transport-time [aria-label='current time'] {
+  color: var(--fp-orange);
+}
+
+.transport-time [aria-label='total time'] {
+  color: var(--text-tertiary);
+}
+
+/* ── 5. Floating surfaces ─────────────────────────────────────────────────
+   Menus, selects and popovers grow from their trigger (scale 0.96 → 1 with a
+   fade, 160ms ease-out). Origin is the top edge because every one of these
+   opens downward from its trigger; tooltips only fade (they appear on hover
+   and must never feel like they move). */
+
+.menu-popover,
+.select-popover,
+.context-menu,
+.command-palette {
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: var(--edge-highlight), var(--shadow-lg);
+}
+
+.menu-popover,
+.select-popover {
+  transform-origin: top center;
+  animation: premium-pop-in 160ms var(--ease);
+}
+
+.context-menu {
+  transform-origin: top left;
+  animation: premium-pop-in 140ms var(--ease);
+}
+
+.menu-item,
+.select-option,
+.context-menu button {
+  border-radius: 6px;
+}
+
+@keyframes premium-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tooltip {
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+}
+
+.toast {
+  border-radius: 10px;
+  box-shadow: var(--edge-highlight), var(--shadow-lg);
+  animation: premium-toast-in 260ms var(--ease);
+}
+
+@keyframes premium-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Dialogs: a dimmer scrim that fades, and a sheet that rises 6px while it
+   scales from 0.97. Exits stay instant (the dialog unmounts), which Emil's rule
+   allows: leaving should never be slower than arriving. */
+.overlay-backdrop {
+  background: rgb(0 0 0 / 0.56);
+}
+
+:is(.overlay-backdrop, .modal-backdrop) > [role='dialog'],
+.new-project-dialog,
+.settings-dialog,
+.ai-tool-modal,
+.ai-preview-modal {
+  animation: premium-sheet-in 240ms var(--ease);
+  box-shadow: var(--edge-highlight), var(--shadow-lg);
+}
+
+@keyframes premium-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── 6. Rails and tabs ────────────────────────────────────────────────── */
+
+/* The activity rail's orange marker slides in on selection instead of popping. */
+.activity-tab.is-active::before {
+  animation: premium-marker-in 220ms var(--ease);
+}
+
+@keyframes premium-marker-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scaleY(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scaleY(1);
+  }
+}
+
+/* ── 7. Scrollbars ─────────────────────────────────────────────────────── */
+
+/* Thin, rounded, track-less thumbs that firm up on hover: present when needed,
+   never a grey gutter down every panel. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(127 127 127 / 0.32) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgb(127 127 127 / 0.3);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(127 127 127 / 0.5);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ── 8. AI rail ────────────────────────────────────────────────────────── */
+
+/* Empty state: the product mark on a quiet raised tile, then a title that reads
+   as a title (the old 13px heading sat at body size under a 40px badge). */
+.ai-empty-badge {
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--space-2);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--edge-highlight), var(--shadow-md);
+}
+
+.ai-empty-mark {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.ai-empty-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
