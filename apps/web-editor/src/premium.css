@@ -102,6 +102,7 @@
       0 24px 56px -8px rgb(17 17 15 / 0.18);
     --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
     --fp-orange-text: #b8470f;
+    --text-tertiary: rgba(17, 17, 15, 0.62);
     --switch-on: var(--fp-orange);
     --switch-on-hover: var(--fp-orange-hover);
   }
@@ -117,6 +118,7 @@
     0 24px 56px -8px rgb(17 17 15 / 0.18);
   --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
   --fp-orange-text: #b8470f;
+  --text-tertiary: rgba(17, 17, 15, 0.62);
   --switch-on: var(--fp-orange);
   --switch-on-hover: var(--fp-orange-hover);
 }
@@ -582,4 +584,10 @@ textarea:not(.ai-composer-input) {
    subject white, so it takes that same selection blue explicitly. */
 .mask-canvas-hover-object {
   fill: #0066ff;
+}
+
+/* The selected rail tab is state, so it is orange, but as text it takes the
+   contrast-safe shade: raw --fp-orange is 3.2:1 on the light panel. */
+.rail-tabs button[aria-selected='true'] {
+  color: var(--fp-orange-text);
 }
