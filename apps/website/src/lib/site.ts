@@ -10,7 +10,7 @@
  * collects page metadata — which failed the whole static export rather than falling back.
  */
 export const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.app'
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://framepilot.rojanacharya.com'
 ).replace(/\/$/, '');
 
 export const GITHUB_REPO = 'rojan-labs/FramePilot';

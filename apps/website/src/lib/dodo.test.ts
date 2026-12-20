@@ -49,7 +49,7 @@ describe('checkoutUrl', () => {
     const redirect = new URL(checkoutUrl({ billingCycle: 'monthly' })).searchParams.get(
       'redirect_url',
     );
-    expect(redirect).toBe('https://framepilot.app/thank-you/');
+    expect(redirect).toBe('https://framepilot.rojanacharya.com/thank-you/');
   });
 
   it('builds a live hosted-checkout link for each cadence, with the thank-you redirect', async () => {

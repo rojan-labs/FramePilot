@@ -35,7 +35,7 @@ describe('SITE_URL', () => {
 
   it('falls back when the variable is unset', async () => {
     const { SITE_URL } = await loadWithEnv(undefined);
-    expect(SITE_URL).toBe('https://framepilot.app');
+    expect(SITE_URL).toBe('https://framepilot.rojanacharya.com');
   });
 
   // A GitHub Actions `env:` entry fed from an unset repository variable arrives as '', not
@@ -43,12 +43,12 @@ describe('SITE_URL', () => {
   // page metadata, and the whole static export failed instead of falling back.
   it('falls back when the variable is set but empty', async () => {
     const { SITE_URL } = await loadWithEnv('');
-    expect(SITE_URL).toBe('https://framepilot.app');
+    expect(SITE_URL).toBe('https://framepilot.rojanacharya.com');
     expect(() => new URL(SITE_URL)).not.toThrow();
   });
 
   it('falls back when the variable is only whitespace', async () => {
     const { SITE_URL } = await loadWithEnv('   ');
-    expect(SITE_URL).toBe('https://framepilot.app');
+    expect(SITE_URL).toBe('https://framepilot.rojanacharya.com');
   });
 });
