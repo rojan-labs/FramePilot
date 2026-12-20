@@ -7,6 +7,9 @@ import { pageMetadata, articleJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/JsonLd';
 import { DownloadButton } from '@/components/DownloadButton';
 import { PageHeader } from '@/components/PageHeader';
+import { LearnArrow } from '@/components/LearnArrow';
+import { Prose } from '@/components/Prose';
+import { ReadingProgress } from '@/components/ReadingProgress';
 
 export function generateStaticParams() {
   return getPostSlugs().map((slug) => ({ slug }));
@@ -40,6 +43,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
 
   return (
     <article className="pb-24 pt-10 sm:pb-28 sm:pt-14">
+      <ReadingProgress />
       <JsonLd
         data={articleJsonLd({
           title: post.title,
@@ -53,8 +57,12 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
 
       <div className="container-x">
         <div className="mx-auto max-w-[720px]">
-          <Link href="/blog" className="text-[13px] text-fg-tertiary transition-colors hover:text-fg">
-            ← All notes
+          <Link
+            href="/blog"
+            className="t-learn t-learn-back inline-flex items-center gap-1 text-[13px] text-fg-tertiary transition-colors hover:text-fg"
+          >
+            <LearnArrow />
+            All notes
           </Link>
 
           <div className="mt-8">
@@ -67,7 +75,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
             />
           </div>
 
-          <div className="prose-fp mt-12 border-t border-line pt-10" dangerouslySetInnerHTML={{ __html: html }} />
+          <Prose html={html} className="mt-12 border-t border-line pt-10" />
 
           <div className="mt-20 border-t border-line pt-10">
             <p className="display-md">Try it on your own footage.</p>
