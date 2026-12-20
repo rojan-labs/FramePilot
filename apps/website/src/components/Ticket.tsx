@@ -5,6 +5,7 @@ import { motion, useMotionTemplate, useReducedMotion, useSpring } from 'framer-m
 import type { BillingCycle, PricingPlan } from '@/lib/pricing-types';
 import { annualSavingsPercent, effectiveMonthly, formatUsd } from '@/lib/pricing';
 import { BillingToggle } from './BillingToggle';
+import { PopNumber } from './PopNumber';
 import { BuyButton } from './BuyButton';
 import { Note, Tick } from './hand/Marks';
 
@@ -63,11 +64,13 @@ export function Ticket({ plan }: { plan: PricingPlan }) {
             <div className="mt-8 flex items-start gap-1">
               <span className="mt-3 font-display text-[28px] font-semibold tracking-[-0.03em] text-fg-tertiary">$</span>
               <span className="font-display text-[112px] font-bold leading-[0.8] tracking-[-0.07em] tabular sm:text-[136px]">
-                {dollars}
+                <PopNumber value={dollars} />
               </span>
               <span className="ml-2 mt-3 flex flex-col">
                 {cents && (
-                  <span className="font-display text-[28px] font-semibold leading-none tracking-[-0.03em]">.{cents}</span>
+                  <span className="font-display text-[28px] font-semibold leading-none tracking-[-0.03em]">
+                    <PopNumber value={`.${cents}`} />
+                  </span>
                 )}
                 <span className="mt-1.5 text-[13px] text-fg-tertiary">a month</span>
               </span>
