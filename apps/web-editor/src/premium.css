@@ -84,6 +84,9 @@
 
   /* ORANGE for state. */
   --focus-ring: rgb(239 100 39 / 0.7);
+  /* Orange as TEXT: the brand orange is ~5.6:1 on the dark panels but only ~3:1
+     on light ones, so small orange text uses a deeper step there. */
+  --fp-orange-text: #f0743d;
   --switch-on: var(--fp-orange);
   --switch-on-hover: #f3763f;
 }
@@ -98,6 +101,7 @@
       0 0 0 1px rgb(17 17 15 / 0.07), 0 2px 4px rgb(17 17 15 / 0.04),
       0 24px 56px -8px rgb(17 17 15 / 0.18);
     --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
+    --fp-orange-text: #b8470f;
     --switch-on: var(--fp-orange);
     --switch-on-hover: var(--fp-orange-hover);
   }
@@ -112,6 +116,7 @@
     0 0 0 1px rgb(17 17 15 / 0.07), 0 2px 4px rgb(17 17 15 / 0.04),
     0 24px 56px -8px rgb(17 17 15 / 0.18);
   --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
+  --fp-orange-text: #b8470f;
   --switch-on: var(--fp-orange);
   --switch-on-hover: var(--fp-orange-hover);
 }
@@ -391,7 +396,7 @@ textarea:not(.ai-composer-input) {
 
 /* Current time is "now", so it carries the state colour; total time recedes. */
 .transport-time [aria-label='current time'] {
-  color: var(--fp-orange);
+  color: var(--fp-orange-text);
 }
 
 .transport-time [aria-label='total time'] {
