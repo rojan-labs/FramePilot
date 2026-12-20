@@ -568,3 +568,24 @@ textarea:not(.ai-composer-input) {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
+
+/* ── 9. Program monitor overlays ───────────────────────────────────────────
+   On-canvas selection is state, so it takes the state colour too. The transform
+   box was a fourth blue (#0066ff); mask-picking hovers were the shared blue, and
+   the hovered-object tint used `--accent`, which is ink now and would wash a
+   subject white. Orange separates from skin and sky better than blue does. */
+.transform-box {
+  --tb-accent: var(--fp-orange);
+}
+
+.mask-canvas-subject-hover {
+  fill: rgb(239 100 39 / 0.2);
+}
+
+.mask-canvas-hover-object {
+  fill: var(--fp-orange);
+}
+
+.mask-canvas-subject-point {
+  fill: rgb(239 100 39 / 0.4);
+}
