@@ -129,7 +129,7 @@ describe('relink and matte re-check IPC', () => {
           artifactKey: expect.any(String),
           code: 'matte_media_changed',
           status: 'stale',
-          remedy: 'Media changed since background removal ran — run Remove background again.',
+          remedy: 'Media changed since background removal ran. Run Remove background again.',
         },
       ],
     });
@@ -162,7 +162,7 @@ describe('relink and matte re-check IPC', () => {
           artifactKey: h.artifact.key,
           code: 'matte_missing',
           status: 'broken',
-          remedy: 'Background removal data is missing — run Remove background again.',
+          remedy: 'Background removal data is missing. Run Remove background again.',
         },
       ],
     });

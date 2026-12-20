@@ -48,27 +48,27 @@ export type MatteRefusalCode =
 
 /** Verbatim from `MATTE_REMEDIES` in `render/mattes.py`; `matte-validation.test.ts` pins parity. */
 export const MATTE_REMEDIES: Readonly<Record<MatteRefusalCode, { readonly status: MatteStatus; readonly remedy: string }>> = {
-  matte_missing: { status: 'broken', remedy: 'Background removal data is missing — run Remove background again.' },
+  matte_missing: { status: 'broken', remedy: 'Background removal data is missing. Run Remove background again.' },
   matte_digest_mismatch: {
     status: 'broken',
-    remedy: 'Background removal data was changed outside FramePilot — run Remove background again.',
+    remedy: 'Background removal data was changed outside FramePilot. Run Remove background again.',
   },
-  matte_unreadable: { status: 'broken', remedy: 'Background removal data is damaged — run Remove background again.' },
+  matte_unreadable: { status: 'broken', remedy: 'Background removal data is damaged. Run Remove background again.' },
   matte_unsupported_pixel_format: {
     status: 'broken',
     remedy: 'Background removal data uses a format this version cannot read — update FramePilot or run Remove background again.',
   },
-  matte_size_mismatch: { status: 'stale', remedy: 'Media changed since background removal ran — run Remove background again.' },
+  matte_size_mismatch: { status: 'stale', remedy: 'Media changed since background removal ran. Run Remove background again.' },
   matte_out_of_coverage: {
     status: 'stale',
     remedy: "Background removal does not cover the clip's whole range — update the background removal for the new range.",
   },
   matte_frame_misaligned: {
     status: 'stale',
-    remedy: 'Background removal frames do not line up with the media — run Remove background again.',
+    remedy: 'Background removal frames do not line up with the media. Run Remove background again.',
   },
   // Relinked or replaced media decoding to different frames (BR4.14, matte-media-recheck.ts).
-  matte_media_changed: { status: 'stale', remedy: 'Media changed since background removal ran — run Remove background again.' },
+  matte_media_changed: { status: 'stale', remedy: 'Media changed since background removal ran. Run Remove background again.' },
 };
 
 export interface MatteValidationIssue {

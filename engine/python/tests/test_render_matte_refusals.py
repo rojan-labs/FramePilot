@@ -86,7 +86,7 @@ def test_remedies_are_constant_sentences_without_magnitudes() -> None:
         assert remedy.endswith(".")
     assert MATTE_REMEDIES[MatteRefusalCode.MISSING] == (
         MatteStatus.BROKEN,
-        "Background removal data is missing — run Remove background again.",
+        "Background removal data is missing. Run Remove background again.",
     )
     assert MATTE_REMEDIES[MatteRefusalCode.OUT_OF_COVERAGE][0] is MatteStatus.STALE
 
@@ -108,7 +108,7 @@ def test_missing_directory_file_or_pin_is_broken(tmp_path: Path) -> None:
     assert refusal.code is MatteRefusalCode.MISSING
     assert refusal.status is MatteStatus.BROKEN
     assert str(refusal).startswith(
-        "Background removal data is missing — run Remove background again."
+        "Background removal data is missing. Run Remove background again."
     )
     unpinned = {**artifact, "files": [f for f in artifact["files"] if f["name"] != FRAMES_FILE]}
     assert _refusal(unpinned, tmp_path).code is MatteRefusalCode.MISSING
@@ -294,7 +294,7 @@ def test_export_refuses_before_rendering_and_shows_the_remedy(tmp_path: Path) ->
         compile_timeline(project, index, frame_target(fx.WIDTH, fx.HEIGHT, FPS))
     assert isinstance(caught.value.__cause__, MatteRefusal)
     assert plain_render_error(caught.value) == (
-        "Background removal data is missing — run Remove background again."
+        "Background removal data is missing. Run Remove background again."
     )
 
 

@@ -81,7 +81,7 @@ describe('project matte validation', () => {
     await rm(directory, { recursive: true });
     const issues = await validateProjectMattes(projectDir, project, { mode: 'quick' });
     expect(codes(issues)).toEqual(['clip-1:matte_missing', 'clip-2:matte_missing', 'fx-1:matte_missing']);
-    expect(issues[0]).toMatchObject({ status: 'broken', remedy: 'Background removal data is missing — run Remove background again.' });
+    expect(issues[0]).toMatchObject({ status: 'broken', remedy: 'Background removal data is missing. Run Remove background again.' });
   });
 
   it('catches a resized file quickly and a same-size edit only with full hashing', async () => {

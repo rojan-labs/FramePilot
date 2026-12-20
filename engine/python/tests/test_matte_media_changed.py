@@ -117,7 +117,7 @@ def test_different_footage_is_refused_with_the_media_changed_sentence(tmp_path: 
     assert caught.value.code is MatteRefusalCode.MEDIA_CHANGED
     assert caught.value.status is MatteStatus.STALE
     assert caught.value.remedy == (
-        "Media changed since background removal ran — run Remove background again."
+        "Media changed since background removal ran. Run Remove background again."
     )
     assert (
         MATTE_REMEDIES[MatteRefusalCode.MEDIA_CHANGED]
