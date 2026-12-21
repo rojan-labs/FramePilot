@@ -41,44 +41,43 @@ the frozen Python engine's dependencies.
 - Home: https://github.com/microsoft/fluentui-emoji
 - The packaged sticker set is encoded from a pinned Fluent Emoji commit by apps/desktop/scripts (build:elements); its license file is shipped alongside the stickers and checked by check:elements.
 
-## npm packages (263)
+## npm packages (262)
 
 | Package | Version | License |
 | --- | --- | --- |
-| @anthropic-ai/claude-agent-sdk | 0.3.346 | SEE LICENSE IN README.md |
-| @anthropic-ai/sdk | 1.22.0 | Apache-2.0 |
+| @anthropic-ai/claude-agent-sdk | 0.3.353 | SEE LICENSE IN README.md |
+| @anthropic-ai/sdk | 1.23.0 | Apache-2.0 |
 | @babel/runtime | 7.29.20 | MIT |
-| @cfworker/json-schema | 4.1.8 | MIT |
+| @cfworker/json-schema | 4.1.9 | MIT |
 | @google/generative-ai | 0.24.1 | Apache-2.0 |
 | @hono/node-server | 2.1.13 | MIT |
-| @langchain/anthropic | 1.6.9 | MIT |
-| @langchain/core | 1.5.4 | MIT |
-| @langchain/deepseek | 1.1.30 | MIT |
-| @langchain/google-genai | 2.3.9 | MIT |
-| @langchain/groq | 1.3.3 | MIT |
-| @langchain/langgraph | 1.8.0 | MIT |
+| @langchain/anthropic | 1.6.10 | MIT |
+| @langchain/core | 1.5.6 | MIT |
+| @langchain/deepseek | 1.1.31 | MIT |
+| @langchain/google-genai | 2.3.11 | MIT |
+| @langchain/groq | 1.3.4 | MIT |
+| @langchain/langgraph | 1.8.1 | MIT |
 | @langchain/langgraph-checkpoint | 1.2.3 | MIT |
 | @langchain/langgraph-sdk | 1.18.3 | MIT |
 | @langchain/ollama | 1.3.2 | MIT |
-| @langchain/openai | 1.8.8 | MIT |
+| @langchain/openai | 1.9.0 | MIT |
 | @langchain/protocol | 0.0.21 | MIT |
-| @modelcontextprotocol/sdk | 1.32.2 | MIT |
+| @modelcontextprotocol/sdk | 1.32.3 | MIT |
 | @opentelemetry/api | 1.10.0 | Apache-2.0 |
 | @stablelib/base64 | 1.0.1 | MIT |
 | @standard-schema/spec | 1.1.0 | MIT |
-| @tanstack/react-virtual | 3.15.3 | MIT |
-| @tanstack/virtual-core | 3.22.1 | MIT |
+| @tanstack/react-virtual | 3.15.4 | MIT |
+| @tanstack/virtual-core | 3.22.2 | MIT |
 | @types/debug | 4.1.13 | MIT |
-| @types/estree | 1.0.9 | MIT |
+| @types/estree | 1.0.11 | MIT |
 | @types/estree-jsx | 1.0.5 | MIT |
-| @types/hast | 3.0.4 | MIT |
 | @types/hast | 3.0.5 | MIT |
 | @types/json-schema | 7.0.15 | MIT |
 | @types/mdast | 4.0.4 | MIT |
 | @types/ms | 2.1.0 | MIT |
 | @types/unist | 3.0.3 | MIT |
 | @types/unist | 2.0.11 | MIT |
-| @ungap/structured-clone | 1.3.2 | ISC |
+| @ungap/structured-clone | 1.4.0 | ISC |
 | accepts | 2.0.0 | MIT |
 | ajv | 8.20.0 | MIT |
 | ajv-formats | 3.0.1 | MIT |
@@ -97,7 +96,7 @@ the frozen Python engine's dependencies.
 | character-entities-legacy | 3.0.0 | MIT |
 | character-reference-invalid | 2.0.1 | MIT |
 | comma-separated-tokens | 2.0.3 | MIT |
-| content-disposition | 1.1.0 | MIT |
+| content-disposition | 2.0.1 | MIT |
 | content-type | 1.0.5 | MIT |
 | content-type | 2.1.0 | MIT |
 | cookie | 0.7.2 | MIT |
@@ -112,7 +111,7 @@ the frozen Python engine's dependencies.
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
 | electron-updater | 6.8.11 | MIT |
-| encodeurl | 2.0.0 | MIT |
+| encodeurl | 2.0.3 | MIT |
 | es-define-property | 1.0.1 | MIT |
 | es-errors | 1.3.0 | MIT |
 | es-object-atoms | 1.1.2 | MIT |
@@ -124,8 +123,8 @@ the frozen Python engine's dependencies.
 | eventemitter3 | 5.0.4 | MIT |
 | eventsource | 3.0.7 | MIT |
 | eventsource-parser | 3.1.1 | MIT |
-| express | 5.2.1 | MIT |
-| express-rate-limit | 8.7.0 | MIT |
+| express | 5.3.0 | MIT |
+| express-rate-limit | 8.7.6 | MIT |
 | extend | 3.0.2 | MIT |
 | fast-deep-equal | 3.1.3 | MIT |
 | fast-sha256 | 1.3.0 | Unlicense |
@@ -143,14 +142,14 @@ the frozen Python engine's dependencies.
 | groq-sdk | 1.6.0 | Apache-2.0 |
 | has-symbols | 1.1.0 | MIT |
 | hasown | 2.0.4 | MIT |
-| hast-util-to-jsx-runtime | 2.3.6 | MIT |
+| hast-util-to-jsx-runtime | 2.3.7 | MIT |
 | hast-util-whitespace | 3.0.0 | MIT |
 | hono | 4.13.27 | MIT |
 | html-url-attributes | 3.0.1 | MIT |
 | http-errors | 2.0.1 | MIT |
 | iconv-lite | 0.7.3 | MIT |
 | inherits | 2.0.4 | ISC |
-| inline-style-parser | 0.2.7 | MIT |
+| inline-style-parser | 0.2.9 | MIT |
 | ip-address | 10.7.7 | MIT |
 | ipaddr.js | 1.9.1 | MIT |
 | is-alphabetical | 2.0.1 | MIT |
@@ -161,52 +160,52 @@ the frozen Python engine's dependencies.
 | is-plain-obj | 4.1.0 | MIT |
 | is-promise | 4.0.0 | MIT |
 | isexe | 2.0.0 | ISC |
-| jose | 6.2.11 | MIT |
+| jose | 6.3.1 | MIT |
 | js-tiktoken | 1.0.21 | MIT |
 | js-tokens | 4.0.0 | MIT |
-| js-yaml | 4.3.2 | MIT |
+| js-yaml | 4.3.3 | MIT |
 | json-schema-to-ts | 3.1.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | json-schema-typed | 8.0.2 | BSD-2-Clause |
 | jsonfile | 6.2.1 | MIT |
-| langsmith | 0.15.0 | MIT |
+| langsmith | 0.16.1 | MIT |
 | lazy-val | 1.0.5 | MIT |
 | lodash.escaperegexp | 4.1.2 | MIT |
 | lodash.isequal | 4.5.0 | MIT |
 | longest-streak | 3.1.0 | MIT |
 | loose-envify | 1.4.0 | MIT |
 | lucide-react | 0.577.0 | ISC |
-| markdown-table | 3.0.4 | MIT |
+| markdown-table | 3.1.0 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
-| mdast-util-find-and-replace | 3.0.2 | MIT |
-| mdast-util-from-markdown | 2.0.3 | MIT |
+| mdast-util-find-and-replace | 3.0.5 | MIT |
+| mdast-util-from-markdown | 2.1.0 | MIT |
 | mdast-util-gfm | 3.1.0 | MIT |
-| mdast-util-gfm-autolink-literal | 2.0.1 | MIT |
+| mdast-util-gfm-autolink-literal | 2.1.2 | MIT |
 | mdast-util-gfm-footnote | 2.1.0 | MIT |
-| mdast-util-gfm-strikethrough | 2.0.0 | MIT |
-| mdast-util-gfm-table | 2.0.0 | MIT |
-| mdast-util-gfm-task-list-item | 2.0.0 | MIT |
+| mdast-util-gfm-strikethrough | 2.0.1 | MIT |
+| mdast-util-gfm-table | 2.0.1 | MIT |
+| mdast-util-gfm-task-list-item | 2.0.1 | MIT |
 | mdast-util-mdx-expression | 2.0.1 | MIT |
-| mdast-util-mdx-jsx | 3.2.0 | MIT |
+| mdast-util-mdx-jsx | 3.2.2 | MIT |
 | mdast-util-mdxjs-esm | 2.0.1 | MIT |
 | mdast-util-phrasing | 4.1.0 | MIT |
-| mdast-util-to-hast | 13.2.1 | MIT |
-| mdast-util-to-markdown | 2.1.2 | MIT |
+| mdast-util-to-hast | 13.2.2 | MIT |
+| mdast-util-to-markdown | 2.2.6 | MIT |
 | mdast-util-to-string | 4.0.0 | MIT |
 | media-typer | 1.1.1 | MIT |
 | merge-descriptors | 2.0.0 | MIT |
-| micromark | 4.0.2 | MIT |
-| micromark-core-commonmark | 2.0.3 | MIT |
+| micromark | 4.0.3 | MIT |
+| micromark-core-commonmark | 2.0.4 | MIT |
 | micromark-extension-gfm | 3.0.0 | MIT |
 | micromark-extension-gfm-autolink-literal | 2.1.0 | MIT |
 | micromark-extension-gfm-footnote | 2.1.0 | MIT |
 | micromark-extension-gfm-strikethrough | 2.1.0 | MIT |
-| micromark-extension-gfm-table | 2.1.1 | MIT |
+| micromark-extension-gfm-table | 2.1.2 | MIT |
 | micromark-extension-gfm-tagfilter | 2.0.0 | MIT |
 | micromark-extension-gfm-task-list-item | 2.1.0 | MIT |
 | micromark-factory-destination | 2.0.1 | MIT |
 | micromark-factory-label | 2.0.1 | MIT |
-| micromark-factory-space | 2.0.1 | MIT |
+| micromark-factory-space | 2.1.0 | MIT |
 | micromark-factory-title | 2.0.1 | MIT |
 | micromark-factory-whitespace | 2.0.1 | MIT |
 | micromark-util-character | 2.1.1 | MIT |
@@ -215,6 +214,7 @@ the frozen Python engine's dependencies.
 | micromark-util-combine-extensions | 2.0.1 | MIT |
 | micromark-util-decode-numeric-character-reference | 2.0.2 | MIT |
 | micromark-util-decode-string | 2.0.1 | MIT |
+| micromark-util-edit-map | 1.0.0 | MIT |
 | micromark-util-encode | 2.0.1 | MIT |
 | micromark-util-html-tag-name | 2.0.1 | MIT |
 | micromark-util-normalize-identifier | 2.0.1 | MIT |
@@ -222,7 +222,7 @@ the frozen Python engine's dependencies.
 | micromark-util-sanitize-uri | 2.0.1 | MIT |
 | micromark-util-subtokenize | 2.1.0 | MIT |
 | micromark-util-symbol | 2.0.1 | MIT |
-| micromark-util-types | 2.0.2 | MIT |
+| micromark-util-types | 2.0.3 | MIT |
 | mime-db | 1.54.0 | MIT |
 | mime-types | 3.0.2 | MIT |
 | motion-dom | 12.43.0 | MIT |
@@ -232,14 +232,14 @@ the frozen Python engine's dependencies.
 | mustache | 4.2.0 | MIT |
 | negotiator | 1.1.0 | MIT |
 | object-assign | 4.1.1 | MIT |
-| object-inspect | 1.13.4 | MIT |
+| object-inspect | 1.14.0 | MIT |
 | ollama | 0.6.4 | MIT |
-| on-finished | 2.4.1 | MIT |
+| on-finished | 2.4.2 | MIT |
 | once | 1.4.0 | ISC |
-| openai | 7.77.0 | Apache-2.0 |
+| openai | 7.80.0 | Apache-2.0 |
 | p-finally | 1.0.0 | MIT |
 | p-queue | 6.6.2 | MIT |
-| p-queue | 9.3.3 | MIT |
+| p-queue | 9.3.5 | MIT |
 | p-retry | 7.1.1 | MIT |
 | p-timeout | 3.2.0 | MIT |
 | p-timeout | 7.0.2 | MIT |
@@ -248,7 +248,7 @@ the frozen Python engine's dependencies.
 | path-key | 3.1.1 | MIT |
 | path-to-regexp | 8.4.2 | MIT |
 | pend | 1.2.0 | MIT |
-| pkce-challenge | 5.0.1 | MIT |
+| pkce-challenge | 5.0.2 | MIT |
 | property-information | 7.2.0 | MIT |
 | proxy-addr | 2.0.8 | MIT |
 | qs | 6.17.2 | BSD-3-Clause |
@@ -262,9 +262,9 @@ the frozen Python engine's dependencies.
 | remark-rehype | 11.1.2 | MIT |
 | remark-stringify | 11.0.0 | MIT |
 | require-from-string | 2.0.2 | MIT |
-| router | 2.2.0 | MIT |
+| router | 2.3.0 | MIT |
 | safer-buffer | 2.1.2 | MIT |
-| sax | 1.6.0 | BlueOak-1.0.0 |
+| sax | 1.8.1 | BlueOak-1.0.0 |
 | scheduler | 0.23.2 | MIT |
 | semver | 7.8.6 | ISC |
 | send | 1.2.1 | MIT |
@@ -277,30 +277,29 @@ the frozen Python engine's dependencies.
 | side-channel-map | 1.0.1 | MIT |
 | side-channel-weakmap | 1.0.2 | MIT |
 | space-separated-tokens | 2.0.2 | MIT |
-| standardwebhooks | 1.1.1 | MIT |
+| standardwebhooks | 1.3.0 | MIT |
 | statuses | 2.0.2 | MIT |
-| stringify-entities | 4.0.4 | MIT |
-| style-to-js | 1.1.21 | MIT |
-| style-to-object | 1.0.14 | MIT |
+| stringify-entities | 4.0.5 | MIT |
+| style-to-object | 2.0.2 | MIT |
 | thinking-orbs | 0.3.2 | MIT |
 | tiny-typed-emitter | 2.1.0 | MIT |
 | toidentifier | 1.0.1 | MIT |
 | trim-lines | 3.0.1 | MIT |
 | trough | 2.2.0 | MIT |
 | ts-algebra | 2.0.0 | MIT |
-| tslib | 2.8.1 | 0BSD |
+| tslib | 2.9.1 | 0BSD |
 | type-is | 2.1.0 | MIT |
 | unified | 11.0.5 | MIT |
 | unist-util-is | 6.0.1 | MIT |
 | unist-util-position | 5.0.0 | MIT |
 | unist-util-stringify-position | 4.0.0 | MIT |
-| unist-util-visit | 5.1.0 | MIT |
-| unist-util-visit-parents | 6.0.2 | MIT |
+| unist-util-visit | 5.2.0 | MIT |
+| unist-util-visit-parents | 6.1.0 | MIT |
 | universalify | 2.0.1 | MIT |
 | unpipe | 1.0.0 | MIT |
 | vary | 1.1.2 | MIT |
 | vfile | 6.0.3 | MIT |
-| vfile-message | 4.0.3 | MIT |
+| vfile-message | 4.0.4 | MIT |
 | whatwg-fetch | 3.6.20 | MIT |
 | which | 2.0.2 | ISC |
 | wrappy | 1.0.2 | ISC |
@@ -309,7 +308,7 @@ the frozen Python engine's dependencies.
 | zod-to-json-schema | 3.25.2 | ISC |
 | zwitch | 2.0.4 | MIT |
 
-## Python packages in the engine bundle (77)
+## Python packages in the engine bundle (76)
 
 Each is distributed under the license published with that exact version on PyPI
 (`https://pypi.org/project/<name>/<version>/`).
@@ -317,95 +316,94 @@ Each is distributed under the license published with that exact version on PyPI
 | Package | Version |
 | --- | --- |
 | altgraph | 0.17.5 |
-| annotated-doc | 0.0.4 |
-| annotated-types | 0.7.0 |
-| anthropic | 0.109.2 |
-| anyio | 4.14.2 |
-| ast-serialize | 0.5.0 |
-| certifi | 2026.10.18 |
-| click | 8.4.1 |
+| annotated-doc | 0.0.7 |
+| annotated-types | 0.8.0 |
+| anthropic | 2.23.0 |
+| anyio | 4.16.0 |
+| ast-serialize | 0.13.1 |
+| certifi | 2026.11.20 |
+| click | 8.5.1 |
 | colorama | 0.4.6 |
-| coverage | 7.14.1 |
-| decorator | 5.3.1 |
-| distro | 1.9.0 |
+| coverage | 7.18.0 |
+| decorator | 5.3.2 |
 | docstring-parser | 0.18.0 |
 | execnet | 2.1.2 |
-| fastapi | 0.137.2 |
-| filelock | 4.3.0 |
-| flatbuffers | 25.12.19 |
-| fsspec | 2026.6.0 |
+| fastapi | 0.168.3 |
+| filelock | 4.7.0 |
+| flatbuffers | 26.12.11 |
+| fsspec | 2026.9.0 |
 | h11 | 0.16.0 |
-| hf-xet | 1.5.1 |
+| hf-xet | 1.8.2 |
 | httpcore | 1.0.9 |
-| httptools | 0.8.0 |
-| httpx | 0.28.1 |
-| huggingface-hub | 1.21.0 |
-| idna | 3.18 |
-| imageio | 2.37.3 |
+| httpcore2 | 2.18.1 |
+| httptools | 0.9.0 |
+| httpx | 0.29.0 |
+| httpx-sse | 0.4.0 |
+| httpx2 | 2.18.1 |
+| httpx2-jsfetch | 1.0 |
+| huggingface-hub | 2.8.0 |
+| idna | 3.22 |
+| imageio | 2.39.0 |
 | imageio-ffmpeg | 0.6.0 |
-| iniconfig | 2.3.0 |
-| jiter | 0.15.0 |
-| librt | 0.11.0 |
+| iniconfig | 2.3.1 |
+| jiter | 0.21.0 |
+| librt | 0.17.0 |
 | macholib | 1.16.4 |
-| markdown-it-py | 4.2.0 |
-| mdurl | 0.1.2 |
 | moviepy | 2.2.1 |
 | mypy | 2.1.0 |
-| mypy-extensions | 1.1.0 |
+| mypy-extensions | 1.2.0 |
 | numpy | 2.4.6 |
-| onnxruntime | 1.27.0 |
-| openai | 2.43.0 |
-| packaging | 26.2 |
+| onnxruntime | 1.32.0 |
+| openai | 3.74.1 |
+| opentelemetry-api | 1.46.2 |
+| packaging | 26.4 |
 | pathspec | 1.1.1 |
 | pefile | 2024.8.26 |
 | pillow | 13.0.0 |
-| pluggy | 1.6.0 |
+| pluggy | 1.7.0 |
 | proglog | 0.1.12 |
-| protobuf | 7.35.1 |
-| pydantic | 2.13.4 |
-| pydantic-core | 2.46.4 |
-| pygments | 2.20.0 |
-| pyinstaller | 6.21.0 |
-| pyinstaller-hooks-contrib | 2026.6 |
-| pytest | 9.1.0 |
-| pytest-asyncio | 1.4.0 |
+| protobuf | 7.37.1 |
+| pydantic | 2.14.4 |
+| pydantic-core | 2.50.5 |
+| pygments | 2.21.0 |
+| pyinstaller | 6.22.3 |
+| pyinstaller-hooks-contrib | 2026.11 |
+| pytest | 9.2.0 |
+| pytest-asyncio | 1.5.0 |
 | pytest-cov | 7.1.0 |
-| pytest-xdist | 3.8.0 |
-| python-dotenv | 1.2.2 |
+| pytest-xdist | 3.9.0 |
+| python-dotenv | 1.2.4 |
 | pywin32-ctypes | 0.2.3 |
-| pyyaml | 6.0.3 |
+| pyyaml | 6.0.5 |
 | respx | 0.23.1 |
-| rich | 15.0.0 |
-| ruff | 0.15.17 |
-| setuptools | 84.1.0 |
-| shellingham | 1.5.4 |
+| ruff | 0.17.8 |
+| setuptools | 84.2.1 |
 | sniffio | 1.3.1 |
 | sqlite-vec | 0.1.9 |
-| starlette | 1.3.1 |
-| tokenizers | 0.23.1 |
-| tomli | 2.4.1 |
-| tqdm | 4.68.3 |
-| twelvelabs | 1.2.9 |
-| typer | 0.25.1 |
-| typing-extensions | 4.15.0 |
-| typing-inspection | 0.4.2 |
-| uvicorn | 0.52.4 |
-| uvloop | 0.22.1 |
-| watchfiles | 1.2.0 |
-| websockets | 16.0 |
+| starlette | 1.11.2 |
+| tokenizers | 1.0.0 |
+| tqdm | 4.70.2 |
+| truststore | 0.10.5 |
+| twelvelabs | 1.3.8 |
+| typing-extensions | 4.16.0 |
+| typing-inspection | 0.4.5 |
+| uvicorn | 0.58.0 |
+| uvloop | 0.24.0 |
+| watchfiles | 1.3.0 |
+| websockets | 17.4 |
 
 ## License texts
 
 Reproduced verbatim from each package as published. Packages that ship no license file of
 their own are listed in the table above with the license they declare.
 
-### @anthropic-ai/claude-agent-sdk@0.3.346
+### @anthropic-ai/claude-agent-sdk@0.3.353
 
 ```text
 © Anthropic PBC. All rights reserved. Use is subject to the Legal Agreements outlined here: https://code.claude.com/docs/en/legal-and-compliance.
 ```
 
-### @anthropic-ai/sdk@1.22.0
+### @anthropic-ai/sdk@1.23.0
 
 ```text
 Apache License
@@ -870,7 +868,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/anthropic@1.6.9
+### @langchain/anthropic@1.6.10
 
 ```text
 MIT License
@@ -896,7 +894,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/core@1.5.4
+### @langchain/core@1.5.6
 
 ```text
 MIT License
@@ -922,7 +920,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/deepseek@1.1.30
+### @langchain/deepseek@1.1.31
 
 ```text
 MIT License
@@ -948,7 +946,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/google-genai@2.3.9
+### @langchain/google-genai@2.3.11
 
 ```text
 MIT License
@@ -974,7 +972,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/groq@1.3.3
+### @langchain/groq@1.3.4
 
 ```text
 MIT License
@@ -1000,7 +998,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/langgraph@1.8.0
+### @langchain/langgraph@1.8.1
 
 ```text
 The MIT License
@@ -1104,7 +1102,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @langchain/openai@1.8.8
+### @langchain/openai@1.9.0
 
 ```text
 MIT License
@@ -1156,7 +1154,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @modelcontextprotocol/sdk@1.32.2
+### @modelcontextprotocol/sdk@1.32.3
 
 ```text
 MIT License
@@ -1440,7 +1438,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/react-virtual@3.15.3
+### @tanstack/react-virtual@3.15.4
 
 ```text
 MIT License
@@ -1466,7 +1464,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/virtual-core@3.22.1
+### @tanstack/virtual-core@3.22.2
 
 ```text
 MIT License
@@ -1518,7 +1516,7 @@ MIT License
     SOFTWARE
 ```
 
-### @types/estree@1.0.9
+### @types/estree@1.0.11
 
 ```text
 MIT License
@@ -1545,32 +1543,6 @@ MIT License
 ```
 
 ### @types/estree-jsx@1.0.5
-
-```text
-MIT License
-
-    Copyright (c) Microsoft Corporation.
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE
-```
-
-### @types/hast@3.0.4
 
 ```text
 MIT License
@@ -1752,7 +1724,7 @@ MIT License
     SOFTWARE
 ```
 
-### @ungap/structured-clone@1.3.2
+### @ungap/structured-clone@1.4.0
 
 ```text
 ISC License
@@ -2486,7 +2458,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### content-disposition@1.1.0
+### content-disposition@2.0.1
 
 ```text
 (The MIT License)
@@ -2884,7 +2856,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### encodeurl@2.0.0
+### encodeurl@2.0.3
 
 ```text
 (The MIT License)
@@ -3191,7 +3163,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### express@5.2.1
+### express@5.3.0
 
 ```text
 (The MIT License)
@@ -3220,7 +3192,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### express-rate-limit@8.7.0
+### express-rate-limit@8.7.6
 
 ```text
 MIT License
@@ -3911,7 +3883,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### hast-util-to-jsx-runtime@2.3.6
+### hast-util-to-jsx-runtime@2.3.7
 
 ```text
 (The MIT License)
@@ -4089,7 +4061,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### inline-style-parser@0.2.7
+### inline-style-parser@0.2.9
 
 ```text
 (The MIT License)
@@ -4331,7 +4303,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### jose@6.2.11
+### jose@6.3.1
 
 ```text
 The MIT License (MIT)
@@ -4383,7 +4355,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### js-yaml@4.3.2
+### js-yaml@4.3.3
 
 ```text
 (The MIT License)
@@ -4543,7 +4515,7 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### langsmith@0.15.0
+### langsmith@0.16.1
 
 ```text
 Copyright 2026 langChain
@@ -4756,7 +4728,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### markdown-table@3.0.4
+### markdown-table@3.1.0
 
 ```text
 (The MIT License)
@@ -4809,7 +4781,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### mdast-util-find-and-replace@3.0.2
+### mdast-util-find-and-replace@3.0.5
 
 ```text
 (The MIT License)
@@ -4836,7 +4808,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-from-markdown@2.0.3
+### mdast-util-from-markdown@2.1.0
 
 ```text
 (The MIT License)
@@ -4890,12 +4862,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-gfm-autolink-literal@2.0.1
+### mdast-util-gfm-autolink-literal@2.1.2
 
 ```text
 (The MIT License)
 
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -4944,12 +4916,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-gfm-strikethrough@2.0.0
+### mdast-util-gfm-strikethrough@2.0.1
 
 ```text
 (The MIT License)
 
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -4971,12 +4943,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-gfm-table@2.0.0
+### mdast-util-gfm-table@2.0.1
 
 ```text
 (The MIT License)
 
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -4998,12 +4970,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-gfm-task-list-item@2.0.0
+### mdast-util-gfm-task-list-item@2.0.1
 
 ```text
 (The MIT License)
 
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -5052,12 +5024,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-mdx-jsx@3.2.0
+### mdast-util-mdx-jsx@3.2.2
 
 ```text
 (The MIT License)
 
-Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -5134,12 +5106,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-to-hast@13.2.1
+### mdast-util-to-hast@13.2.2
 
 ```text
 (The MIT License)
 
-Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -5161,7 +5133,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mdast-util-to-markdown@2.1.2
+### mdast-util-to-markdown@2.2.6
 
 ```text
 (The MIT License)
@@ -5258,7 +5230,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### micromark@4.0.2
+### micromark@4.0.3
 
 ```text
 (The MIT License)
@@ -5285,7 +5257,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### micromark-core-commonmark@2.0.3
+### micromark-core-commonmark@2.0.4
 
 ```text
 (The MIT License)
@@ -5420,7 +5392,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### micromark-extension-gfm-table@2.1.1
+### micromark-extension-gfm-table@2.1.2
 
 ```text
 (The MIT License)
@@ -5555,7 +5527,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### micromark-factory-space@2.0.1
+### micromark-factory-space@2.1.0
 
 ```text
 (The MIT License)
@@ -5798,6 +5770,33 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### micromark-util-edit-map@1.0.0
+
+```text
+(The MIT License)
+
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+'Software'), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
 ### micromark-util-encode@2.0.1
 
 ```text
@@ -5987,7 +5986,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### micromark-util-types@2.0.2
+### micromark-util-types@2.0.3
 
 ```text
 (The MIT License)
@@ -6248,7 +6247,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### object-inspect@1.13.4
+### object-inspect@1.14.0
 
 ```text
 MIT License
@@ -6300,7 +6299,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### on-finished@2.4.1
+### on-finished@2.4.2
 
 ```text
 (The MIT License)
@@ -6348,7 +6347,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### openai@7.77.0
+### openai@7.80.0
 
 ```text
 Apache License
@@ -6594,7 +6593,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### p-queue@9.3.3
+### p-queue@9.3.5
 
 ```text
 MIT License
@@ -6773,7 +6772,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pkce-challenge@5.0.1
+### pkce-challenge@5.0.2
 
 ```text
 MIT License
@@ -7152,7 +7151,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### router@2.2.0
+### router@2.3.0
 
 ```text
 (The MIT License)
@@ -7206,7 +7205,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### sax@1.6.0
+### sax@1.8.1
 
 ```text
 # Blue Oak Model License
@@ -7574,12 +7573,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### stringify-entities@4.0.4
+### stringify-entities@4.0.5
 
 ```text
 (The MIT License)
 
-Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>
+Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -7601,34 +7600,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### style-to-js@1.1.21
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2020 Menglin "Mark" Xu <mark@remarkablemark.org>
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### style-to-object@1.0.14
+### style-to-object@2.0.2
 
 ```text
 The MIT License (MIT)
@@ -7812,7 +7784,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### tslib@2.8.1
+### tslib@2.9.1
 
 ```text
 Copyright (c) Microsoft Corporation.
@@ -7964,12 +7936,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### unist-util-visit@5.1.0
+### unist-util-visit@5.2.0
 
 ```text
 (The MIT License)
 
-Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -7991,12 +7963,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### unist-util-visit-parents@6.0.2
+### unist-util-visit-parents@6.1.0
 
 ```text
 (The MIT License)
 
-Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) Titus Wormer <tituswormer@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -8123,7 +8095,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### vfile-message@4.0.3
+### vfile-message@4.0.4
 
 ```text
 (The MIT License)
