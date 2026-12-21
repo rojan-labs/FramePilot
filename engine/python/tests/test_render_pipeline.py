@@ -13,7 +13,7 @@ import pytest
 
 from framepilot_engine.audio.filters import LOUDNESS_PRESETS
 from framepilot_engine.media.ffmpeg import find_ffprobe
-from framepilot_engine.render.export_settings import ExportSettings
+from framepilot_engine.render.export_settings import AUDIO_BITRATE_KBPS, ExportSettings
 from framepilot_engine.render.pipeline import (
     RenderOptions,
     RenderState,
@@ -402,8 +402,12 @@ def test_master_limiter_keeps_the_loudness_preset(tmp_path: Path, ffmpeg_bin: st
 
     Pink noise, not the sine fixture: a steady tone never reaches the ceiling, and its
     loudness hardly moves under auto-level. Pink noise is a worst case for the AAC encode,
-    which overshoots a -1.5 dBFS sample ceiling by about 0.7 dB in true peak on it (measured,
-    identical with no limiter at all), so the peak bound allows for the codec, not the limiter.
+    which overshoots a -1.5 dBFS sample ceiling in true peak on it (identical with no limiter
+    at all), so the peak bound allows for the codec, not the limiter.
+
+    At the lowest bitrate an export ships (the "low" quality's 128 kbps), not ffmpeg's own
+    default: at that default (~69 kb/s here) ffmpeg 9's AAC encoder overshoots by 1.2 dB where
+    7.1's did by 0.8, while at 128 kbps both land within 0.1 dB of the ceiling.
     """
     seconds = 130 * 1024 / 44100
     output = tmp_path / "out.mp4"
@@ -429,7 +433,8 @@ def test_master_limiter_keeps_the_loudness_preset(tmp_path: Path, ffmpeg_bin: st
         check=True,
         capture_output=True,
     )
-    _apply_master_audio_pass(output, REELS, RenderOptions(loudness="social", limiter=True))
+    preset = REELS.model_copy(update={"audio_bitrate_kbps": AUDIO_BITRATE_KBPS["low"]})
+    _apply_master_audio_pass(output, preset, RenderOptions(loudness="social", limiter=True))
     integrated, true_peak = _loudness_and_true_peak(ffmpeg_bin, output)
     assert integrated == pytest.approx(LOUDNESS_PRESETS["social"], abs=0.3)
     aac_true_peak_overshoot_db = 1.0

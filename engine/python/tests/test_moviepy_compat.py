@@ -16,6 +16,7 @@ from moviepy.video.io.ffmpeg_reader import FFmpegInfosParser
 from framepilot_engine.render.moviepy_compat import (
     MOVIEPY_PARSE,
     MOVIEPY_PARSE_METADATA_FIELD_VALUE,
+    MOVIEPY_VIDEO_METADATA_TYPE_CASTING,
     split_side_data_line,
     without_chapters,
 )
@@ -111,3 +112,24 @@ def test_only_the_chapters_section_is_left_out() -> None:
         "    Metadata:",
         "      title           : kept",
     ]
+
+
+#: ffmpeg 9's ``ffmpeg -i`` output for a 96x72 clip with a clockwise quarter-turn display matrix
+#: (``tests/px4_parity_frames.py``'s ``rotation=90``), printed under ``Side data:``.
+FFMPEG9_ROTATED_FIXTURE = Path(__file__).parent / "fixtures" / "rotated_ffmpeg9_i.txt"
+
+
+def test_ffmpeg9_rotation_is_lost_by_moviepys_own_casting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Proves the fixture reproduces the gap, so the next test is not vacuous."""
+    monkeypatch.setattr(
+        FFmpegInfosParser, "video_metadata_type_casting", MOVIEPY_VIDEO_METADATA_TYPE_CASTING
+    )
+
+    assert "video_rotation" not in _parse(FFMPEG9_ROTATED_FIXTURE.read_text())
+
+
+def test_ffmpeg9_display_matrix_reads_as_the_rotation_ffmpeg8_gave() -> None:
+    infos = _parse(FFMPEG9_ROTATED_FIXTURE.read_text())
+
+    assert infos["video_rotation"] == pytest.approx(90.0)
+    assert infos["video_size"] == [96, 72]

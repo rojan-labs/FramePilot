@@ -28,6 +28,14 @@ parser rewrite on master; 2.2.1, the latest release, still has it. Nothing in Fr
 MoviePy's chapters, so the chapter block is left out of the text MoviePy parses, and the
 duration, streams and metadata parse exactly as before.
 
+A third gap, in what the parser reads rather than where it crashes: ffmpeg 9 (the build
+imageio-ffmpeg 0.8 bundles, which the export runs) prints the display matrix as a side-data
+entry, ``Side data:`` then ``Display Matrix: rotation of -90.00 degrees``. MoviePy 2.x reads
+rotation only from a field named ``rotate`` or ``displaymatrix``, so it found none: a
+quarter-turned clip (any portrait phone video) kept its stored size, and the export stretched
+the upright picture into the stored frame. ``Display Matrix`` is read as ``displaymatrix``, so
+the rotation is the same number ffmpeg 7 and 8 gave.
+
 Installed on import, and idempotent. The modules that open media through MoviePy
 (``video_reader``, ``compiler``) import it, so no reader is built before it is in place.
 """
@@ -42,6 +50,12 @@ _INSTALLED_FLAG = "_framepilot_side_data_safe"
 MOVIEPY_PARSE_METADATA_FIELD_VALUE = FFmpegInfosParser.parse_metadata_field_value
 #: MoviePy's own ``parse``, kept so a test can show a one-chapter file still breaks it.
 MOVIEPY_PARSE = FFmpegInfosParser.parse
+
+#: MoviePy's own casting, kept so a test can show ffmpeg 9's rotation is lost without the patch.
+MOVIEPY_VIDEO_METADATA_TYPE_CASTING = FFmpegInfosParser.video_metadata_type_casting
+
+#: ffmpeg 9's name for the display-matrix side data; ffmpeg 7 and 8 print ``displaymatrix``.
+FFMPEG9_DISPLAY_MATRIX_FIELD = "Display Matrix"
 
 #: ffmpeg indents an input's sections by two spaces and their contents by four or more.
 _SECTION_INDENT = 2
@@ -82,7 +96,7 @@ def without_chapters(infos: str) -> str:
 
 
 def install() -> None:
-    """Patch ``FFmpegInfosParser`` (side-data lines, one-chapter inputs) once per process."""
+    """Patch ``FFmpegInfosParser`` (side data, one chapter, ffmpeg 9 rotation) once per process."""
     if getattr(FFmpegInfosParser, _INSTALLED_FLAG, False):
         return
     original = MOVIEPY_PARSE_METADATA_FIELD_VALUE
@@ -104,6 +118,19 @@ def install() -> None:
         return result
 
     FFmpegInfosParser.parse = parse
+
+    original_casting = MOVIEPY_VIDEO_METADATA_TYPE_CASTING
+
+    def video_metadata_type_casting(
+        self: FFmpegInfosParser, field: str, value: str
+    ) -> tuple[str, object]:
+        # `parse` sets `video_rotation` from a field named `displaymatrix` after this cast.
+        if field == FFMPEG9_DISPLAY_MATRIX_FIELD:
+            field = "displaymatrix"
+        result: tuple[str, object] = original_casting(self, field, value)
+        return result
+
+    FFmpegInfosParser.video_metadata_type_casting = video_metadata_type_casting
     setattr(FFmpegInfosParser, _INSTALLED_FLAG, True)
 
 
