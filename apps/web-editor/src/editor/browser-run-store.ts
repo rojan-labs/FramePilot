@@ -420,6 +420,7 @@ function eventSequence(record: string): number {
   } catch (error) {
     throw new Error(
       `Run WAL append is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   if (

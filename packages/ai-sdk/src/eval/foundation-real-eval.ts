@@ -109,13 +109,17 @@ export async function loadEvalProject(
     raw = await readFileImpl(path);
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(`FRAMEPILOT_EVAL_PROJECT could not be read ("${path}"): ${reason}`);
+    throw new Error(`FRAMEPILOT_EVAL_PROJECT could not be read ("${path}"): ${reason}`, {
+      cause,
+    });
   }
   try {
     return parseProject(JSON.parse(raw));
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
-    throw new Error(`FRAMEPILOT_EVAL_PROJECT is not a valid project file ("${path}"): ${reason}`);
+    throw new Error(`FRAMEPILOT_EVAL_PROJECT is not a valid project file ("${path}"): ${reason}`, {
+      cause,
+    });
   }
 }
 

@@ -50,7 +50,9 @@ export async function loadCapabilityPackRootKeys(
     parsed = JSON.parse(await readFile(filePath, 'utf8'));
   } catch (error) {
     if (isMissing(error)) return [];
-    throw new Error(`Capability Pack root-key file is invalid: ${errorMessage(error)}`);
+    throw new Error(`Capability Pack root-key file is invalid: ${errorMessage(error)}`, {
+      cause: error,
+    });
   }
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 8) {
     throw new Error('Capability Pack root-key file must contain one to eight keys.');

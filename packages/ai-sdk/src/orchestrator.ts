@@ -6773,8 +6773,6 @@ export class Orchestrator {
         undefined,
         effectRuntime,
       );
-      // Sent — do not attach them again (see `pendingFrames`).
-      pendingFrames = [];
       const rationale = response.text || '';
       const calls = response.toolCalls ?? [];
 

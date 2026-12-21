@@ -71,7 +71,7 @@ describe('cross-host command/effect policy parity', () => {
     const args = { clipId: 'clip_a', start: 5, end: 2 };
     const before = makeProject();
 
-    let hostRejected = false;
+    let hostRejected: boolean;
     try {
       hostRejected = !hostEdit('trim_clip', args).validation.valid;
     } catch {
@@ -80,7 +80,7 @@ describe('cross-host command/effect policy parity', () => {
     }
 
     const session = await openSession();
-    let mcpRejected = false;
+    let mcpRejected: boolean;
     try {
       const result = await session.runTool('trim_clip', args);
       mcpRejected = result.kind === 'mutate' && !result.applied;

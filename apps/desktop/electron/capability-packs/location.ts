@@ -26,7 +26,9 @@ export class FileCapabilityPackLocation {
       };
     } catch (error) {
       if (isMissing(error)) return { activeRoot: path.resolve(this.defaultRoot) };
-      throw new Error(`Capability Pack storage location is invalid: ${errorMessage(error)}`);
+      throw new Error(`Capability Pack storage location is invalid: ${errorMessage(error)}`, {
+        cause: error,
+      });
     }
   }
 

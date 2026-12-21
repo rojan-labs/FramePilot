@@ -132,8 +132,9 @@ export async function matteJobRunner(
     // Pause and export stop the WORKER, keeping its finished windows; the loop then waits at the
     // checkpoint and runs the same intent again as a resume. Before plan 13 the only checkpoint
     // was the one before the worker started, so Pause did nothing for the hours a clip took.
-    let suspendedNow = false;
-    let suspendAsked = false;
+    // Reset at the top of every attempt.
+    let suspendedNow: boolean;
+    let suspendAsked: boolean;
     context?.onSuspendRequest(() => {
       suspendAsked = true;
       if (parsed.success && service.suspend(parsed.data.requestId)) suspendedNow = true;

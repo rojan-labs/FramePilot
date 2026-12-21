@@ -84,6 +84,7 @@ async function loadWords() {
     throw new Error(
       `Could not load the shot-word functions from dist. Build the package first ` +
         `(pnpm --filter @framepilot/ai-sdk build). Cause: ${String(error)}`,
+      { cause: error },
     );
   }
 }

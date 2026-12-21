@@ -290,7 +290,7 @@ export class Ffv1Decoder {
 
   private readQuantTable(c: RangeDecoder, table: Int16Array, scale: number): number {
     const state = new Uint8Array(CONTEXT_SIZE).fill(128);
-    let v = 0;
+    let v: number;
     let i = 0;
     for (v = 0; i < 128; v++) {
       const len = c.symbol(state, 0, false) + 1;
