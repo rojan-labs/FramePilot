@@ -124,7 +124,7 @@ describe('WorkspaceShell', () => {
     );
     body = container.querySelector('.framepilot-body') as HTMLElement;
     // The splitter column collapses to 0px with its rail — no phantom gutter.
-    expect(body.style.gridTemplateColumns).toBe('24px 0px minmax(0, 1fr)');
+    expect(body.style.gridTemplateColumns).toBe('24px 0px minmax(0px, 1fr)');
   });
 
   it('hides (and inerts) a rail\'s splitter while that rail is collapsed', () => {

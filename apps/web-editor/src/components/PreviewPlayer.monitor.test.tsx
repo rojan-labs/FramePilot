@@ -465,7 +465,7 @@ describe('program monitor', () => {
     }
     render(<GradedHost />);
     const video = screen.getByLabelText('preview a') as HTMLVideoElement;
-    expect(video.style.filter).toContain('saturate(0.000)');
+    expect(video.style.filter).toContain('saturate(0)');
     // Compare flips the monitor to the ungraded source.
     fireEvent.click(screen.getByLabelText('compare original'));
     expect(video.style.filter).toBe('none');

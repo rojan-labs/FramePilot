@@ -41,7 +41,7 @@ the frozen Python engine's dependencies.
 - Home: https://github.com/microsoft/fluentui-emoji
 - The packaged sticker set is encoded from a pinned Fluent Emoji commit by apps/desktop/scripts (build:elements); its license file is shipped alongside the stickers and checked by check:elements.
 
-## npm packages (260)
+## npm packages (259)
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ the frozen Python engine's dependencies.
 | fast-uri | 3.1.9 | BSD-3-Clause |
 | finalhandler | 2.1.1 | MIT |
 | forwarded | 0.2.0 | MIT |
-| framer-motion | 12.43.0 | MIT |
+| framer-motion | 15.0.3 | MIT |
 | fresh | 2.0.0 | MIT |
 | fs-extra | 10.1.0 | MIT |
 | function-bind | 1.1.2 | MIT |
@@ -172,7 +172,7 @@ the frozen Python engine's dependencies.
 | lodash.escaperegexp | 4.1.2 | MIT |
 | lodash.isequal | 4.5.0 | MIT |
 | longest-streak | 3.1.0 | MIT |
-| lucide-react | 0.577.0 | ISC |
+| lucide-react | 1.94.0 | ISC |
 | markdown-table | 3.1.0 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
 | mdast-util-find-and-replace | 3.0.5 | MIT |
@@ -223,8 +223,8 @@ the frozen Python engine's dependencies.
 | micromark-util-types | 2.0.3 | MIT |
 | mime-db | 1.54.0 | MIT |
 | mime-types | 3.0.2 | MIT |
-| motion-dom | 12.43.0 | MIT |
-| motion-utils | 12.39.0 | MIT |
+| motion-dom | 15.0.3 | MIT |
+| motion-utils | 15.0.0 | MIT |
 | mp4box | 2.6.0 | BSD-3-Clause |
 | ms | 2.1.3 | MIT |
 | mustache | 4.2.0 | MIT |
@@ -285,7 +285,6 @@ the frozen Python engine's dependencies.
 | trim-lines | 3.0.1 | MIT |
 | trough | 2.2.0 | MIT |
 | ts-algebra | 2.0.0 | MIT |
-| tslib | 2.9.1 | 0BSD |
 | type-is | 2.1.0 | MIT |
 | unified | 11.0.5 | MIT |
 | unist-util-is | 6.0.1 | MIT |
@@ -3388,7 +3387,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### framer-motion@12.43.0
+### framer-motion@15.0.3
 
 ```text
 The MIT License (MIT)
@@ -4631,12 +4630,12 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### lucide-react@0.577.0
+### lucide-react@1.94.0
 
 ```text
 ISC License
 
-Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
+Copyright (c) 2026 Lucide Icons and Contributors
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
@@ -4652,9 +4651,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-The MIT License (MIT) (for portions derived from Feather)
+The following Lucide icons are derived from the Feather project:
 
-Copyright (c) 2013-2026 Cole Bemis
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -6016,7 +6019,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### motion-dom@12.43.0
+### motion-dom@15.0.3
 
 ```text
 The MIT License (MIT)
@@ -6042,7 +6045,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### motion-utils@12.39.0
+### motion-utils@15.0.0
 
 ```text
 The MIT License (MIT)
@@ -7729,23 +7732,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-```
-
-### tslib@2.9.1
-
-```text
-Copyright (c) Microsoft Corporation.
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
-AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
-LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
-OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
-PERFORMANCE OF THIS SOFTWARE.
 ```
 
 ### type-is@2.1.0

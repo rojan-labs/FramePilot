@@ -1438,7 +1438,13 @@ function DiffCard({
               onClick={() => setSelectedVariant(i)}
             >
               {variantLabel(i)}
-              {i === appliedVariant && <span className="ai-diff-variant-applied"> · applied</span>}
+              {/* The space sits outside the span so the tab's accessible name keeps it. */}
+              {i === appliedVariant && (
+                <>
+                  {' '}
+                  <span className="ai-diff-variant-applied">· applied</span>
+                </>
+              )}
             </button>
           ))}
         </div>

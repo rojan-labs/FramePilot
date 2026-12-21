@@ -54,9 +54,17 @@ describe('CaptionOverlay', () => {
     const computed = window.getComputedStyle.bind(window);
     const spy = vi
       .spyOn(window, 'getComputedStyle')
-      .mockImplementation((element) =>
-        Object.assign(computed(element), { fontSize: '20px' } as Partial<CSSStyleDeclaration>),
-      );
+      .mockImplementation((element) => {
+        // A computed declaration is read-only, so overlay the one value instead of writing it.
+        const style = computed(element);
+        return new Proxy(style, {
+          get: (target, key) => {
+            if (key === 'fontSize') return '20px';
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+      });
     const { container } = render(
       <CaptionOverlay
         style={{

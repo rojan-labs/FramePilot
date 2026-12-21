@@ -189,7 +189,7 @@ describe('HomeScreen tiles', () => {
     const onOpenRecent = vi.fn();
     renderHome({ onOpenRecent });
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Project 3\b/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Project 3(?!\d)/ }));
 
     expect(onOpenRecent).toHaveBeenCalledWith('/projects/project-3.fp.json');
   });
