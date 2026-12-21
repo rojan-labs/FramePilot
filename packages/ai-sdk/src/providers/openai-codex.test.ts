@@ -81,7 +81,8 @@ describe('OpenAiCodexProvider', () => {
       toolCalls: [
         { id: 'call_1', name: 'trim_clip', arguments: { clipId: 'clip-1', duration: 2.5 } },
       ],
-      usage: { inputTokens: 120, outputTokens: 14 },
+      // OpenAI's 120 includes the 30 cached tokens; Usage counts them apart.
+      usage: { inputTokens: 90, outputTokens: 14, cacheReadInputTokens: 30 },
     });
     expect(fetchFn).toHaveBeenCalledTimes(1);
     const [url, init] = fetchFn.mock.calls[0]!;

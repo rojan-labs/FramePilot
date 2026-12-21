@@ -491,6 +491,39 @@ interface ModelUsageEntry {
   cacheCreationInputTokens?: number;
 }
 
+/** Anthropic's native per-message usage, as an `assistant` frame carries it. */
+interface AssistantUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
+/**
+ * The usage of the API calls a turn made, read from its `assistant` frames.
+ *
+ * Only for a turn that never reaches its `result` (the turn-budget throw, see `run`):
+ * that is the one place `modelUsage` is missing. The SDK sends one `assistant` frame per
+ * content block, each repeating its message's usage, so frames are keyed by message id
+ * and the last one per id wins. Returns `undefined` when no frame carried usage: a turn
+ * whose usage was not reported must not read as a measured zero.
+ */
+export function usageFromAssistantFrames(
+  byMessage: ReadonlyMap<string, AssistantUsage>,
+): Usage | undefined {
+  if (byMessage.size === 0) return undefined;
+  const entries: Record<string, ModelUsageEntry> = {};
+  for (const [id, usage] of byMessage) {
+    entries[id] = {
+      inputTokens: usage.input_tokens ?? 0,
+      outputTokens: usage.output_tokens ?? 0,
+      cacheReadInputTokens: usage.cache_read_input_tokens ?? 0,
+      cacheCreationInputTokens: usage.cache_creation_input_tokens ?? 0,
+    };
+  }
+  return usageFromModelUsage(entries);
+}
+
 /**
  * Claude through the user's Claude Code login.
  *
@@ -617,12 +650,13 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
       text: string;
       toolCalls?: readonly ToolCall[];
       reasoning?: string;
-      usage?: { inputTokens?: number; outputTokens?: number };
+      usage?: Usage;
     } = { text: text.join('') };
     if (toolCalls.length > 0) response.toolCalls = toolCalls;
     if (reasoning.length > 0) response.reasoning = reasoning.join('');
-    if (usage !== undefined)
-      response.usage = { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+    // The whole record, cache fields included: dropping them made a cached call's cost
+    // read as its uncached remainder only.
+    if (usage !== undefined) response.usage = usage;
     return response;
   }
 
@@ -690,6 +724,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
     let truncated = false;
     let yieldedToolCall = false;
     let finished = false;
+    const assistantUsage = new Map<string, AssistantUsage>();
 
     try {
       const { query } = await this.loadAgentSdk();
@@ -723,6 +758,8 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
           continue;
         }
         if (message.type === 'assistant') {
+          const { id, usage } = message.message;
+          if (id !== undefined && usage !== undefined) assistantUsage.set(id, usage);
           // Tool calls come from the content blocks, not the result's singular
           // `deferred_tool_use` — see the module header on parallel calls.
           for (const block of message.message.content) {
@@ -789,7 +826,11 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         finished = true;
         const { query } = await this.loadAgentSdk();
         this.prewarmAfter(key, query, buildOptions, tools, signal);
-        yield { type: 'usage', usage: usageFromModelUsage({}) };
+        // No `result` arrived, so no `modelUsage`: report what the assistant frames
+        // measured. A fabricated zero here read as a free call in the cost meter and an
+        // empty context in the meter.
+        const measured = usageFromAssistantFrames(assistantUsage);
+        if (measured !== undefined) yield { type: 'usage', usage: measured };
         yield { type: 'done', text: text.join('') };
         return;
       }
@@ -969,7 +1010,9 @@ interface AgentSdkMessage {
   subtype?: string;
   event?: { delta?: { type?: string; text?: string; thinking?: string } };
   message: {
+    id?: string;
     content: { type: string; id: string; name: string; input: Record<string, unknown> }[];
+    usage?: AssistantUsage;
   };
   errors?: string[];
   stop_reason?: string | null;

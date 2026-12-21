@@ -18,6 +18,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
+- AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
+- AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.
 - Editor: the media bin's Video, Audio and Images filters no longer cut off their labels.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.

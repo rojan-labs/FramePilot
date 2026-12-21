@@ -59,10 +59,7 @@ function toolDefinitions(tools: readonly ToolDescriptor[] | undefined): JsonObje
   }));
 }
 
-function completionBody(
-  request: AiCompletionRequest,
-  model: string,
-): JsonObject {
+function completionBody(request: AiCompletionRequest, model: string): JsonObject {
   const instructions = request.messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
@@ -158,12 +155,15 @@ function usageChunk(value: unknown): ProviderChunk | undefined {
   if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') return undefined;
   const details = asObject(usage['input_tokens_details']);
   const cached = details?.['cached_tokens'];
+  // OpenAI's `input_tokens` INCLUDES the cached tokens; FramePilot's `Usage` counts them
+  // apart (Anthropic's shape). Left whole, the cost meter billed every cached token twice.
+  const cachedTokens = typeof cached === 'number' ? cached : undefined;
   return {
     type: 'usage',
     usage: {
-      inputTokens,
+      inputTokens: Math.max(0, inputTokens - (cachedTokens ?? 0)),
       outputTokens,
-      ...(typeof cached === 'number' ? { cacheReadInputTokens: cached } : {}),
+      ...(cachedTokens !== undefined ? { cacheReadInputTokens: cachedTokens } : {}),
     },
   };
 }
@@ -196,15 +196,12 @@ function classifyPlanUseError(args: {
     kind: 'auth' | 'bad_request' | 'rate_limit' | 'server',
     editorMessage: string,
     retryable?: boolean,
-  ): ProviderError => new ProviderError(
-    `${message}${suffix}`,
-    kind,
-    {
+  ): ProviderError =>
+    new ProviderError(`${message}${suffix}`, kind, {
       ...options,
       editorMessage,
       ...(retryable === undefined ? {} : { retryable }),
-    },
-  );
+    });
 
   switch (code) {
     case 'subscription_sharing_usage_limit_exceeded':
@@ -329,7 +326,7 @@ export class OpenAiCodexProvider implements AiProvider {
       if (chunk.type === 'text-delta') text += chunk.text;
       else if (chunk.type === 'tool-call') toolCalls.push(chunk.call);
       else if (chunk.type === 'usage') {
-        usage = { inputTokens: chunk.usage.inputTokens, outputTokens: chunk.usage.outputTokens };
+        usage = chunk.usage;
       }
     }
     return {
@@ -359,7 +356,10 @@ export class OpenAiCodexProvider implements AiProvider {
       },
       this.modelId,
     );
-    log.action('Responses request started', { model: this.modelId, toolCount: request.tools?.length ?? 0 });
+    log.action('Responses request started', {
+      model: this.modelId,
+      toolCount: request.tools?.length ?? 0,
+    });
 
     let response: Awaited<ReturnType<FetchLike>>;
     try {
@@ -502,7 +502,10 @@ export class OpenAiCodexProvider implements AiProvider {
     }
 
     if (!terminal) {
-      throw new ProviderError('OpenAI Codex ended the stream before the response completed.', 'network');
+      throw new ProviderError(
+        'OpenAI Codex ended the stream before the response completed.',
+        'network',
+      );
     }
     yield {
       type: 'done',
