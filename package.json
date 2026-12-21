@@ -76,13 +76,13 @@
     "prepare": "husky || true"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
-    "husky": "^9.1.0",
-    "lint-staged": "^15.2.0",
-    "only-allow": "^1.2.1",
+    "@types/node": "^20.19.43",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.5.2",
+    "only-allow": "^1.2.2",
     "prettier": "^3.10.3",
-    "turbo": "^2.11.14",
-    "typescript": "^5.5.0"
+    "turbo": "^2.11.17",
+    "typescript": "^5.9.3"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,json,md,yml,yaml}": "prettier --write"
