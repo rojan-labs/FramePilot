@@ -19,7 +19,7 @@ overrides:
   postcss: ^8.5.26
   sharp: ^0.35.5
   shell-quote: ^1.11.0
-  electron-builder-squirrel-windows: ^26.15.7
+  electron-builder-squirrel-windows: ^26.18.0
   cross-spawn@7: ^7.1.1
   proxy-addr@2: ^2.0.8
   undici@6: ^6.29.1
@@ -2308,7 +2308,7 @@ packages:
     engines: {node: '>=14.0.0'}
     peerDependencies:
       dmg-builder: 26.18.0
-      electron-builder-squirrel-windows: ^26.15.7
+      electron-builder-squirrel-windows: ^26.18.0
 
   argparse@1.0.10:
     resolution: {integrity: sha512-o5Roy6tNG4SL/FOkCAN6RzjiakZS25RLYFrcMttJqbdd8BWrnA+fGz57iN5Pb06pvBGvl5gQ0B48dJlslXvoTg==}
@@ -6455,7 +6455,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.1
-      vitest: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1)(vite@6.4.6(@types/node@24.19.5)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)(yaml@2.9.1))
+      vitest: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1)(vite@6.4.6(@types/node@20.19.43)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)(yaml@2.9.1))
 
   '@vitest/expect@4.1.12':
     dependencies:
