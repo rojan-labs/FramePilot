@@ -17,6 +17,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Website: every page picks up the motion layer. Page headers rise in, the nav highlight slides between links, docs code blocks have copy keys, blog posts show reading progress, the changelog marks the latest release, and pricing and thank-you get drawn ticks.
 - Website: every button, toggle, card and chip responds the same way. Each lifts on hover, gives a little when pressed, and has a visible keyboard focus. The hero download button glows softly from inside.
 
+### Changed
+
+- **Electron 45.** The desktop app moves from Electron 42 to 45, with that line's Chromium security fixes. Electron 44 drops macOS 12, so FramePilot now needs macOS 13 (Ventura) or newer.
+- Desktop: Open Project starts in your projects folder. Electron 43 stopped remembering the last folder, so the dialog would otherwise open in Downloads.
+- Export: renders run on ffmpeg 9.0 (imageio-ffmpeg 0.8, up from ffmpeg 7.1).
+- Every dependency to its latest release: React 19, TypeScript 6, Vite 8, Vitest 5, ESLint 10, jsdom 31, framer-motion 15, lucide-react 1, Next 16 and shiki 4 for the website, numpy 2.5 and mypy 2.5 in the engine. TypeScript stays on 6: TypeScript 7 ships no JavaScript API, so the lint and Next toolchains cannot load it.
+
 ### Fixed
 
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
