@@ -11,7 +11,7 @@ read [`LOCAL_SETUP.md`](LOCAL_SETUP.md) at the repository root.
 
 | Tool               | Supported baseline | Purpose                                                                                                  |
 | ------------------ | ------------------ | -------------------------------------------------------------------------------------------------------- |
-| Node.js            | 22.15.0 or newer   | Desktop, editor, website, packages, and tooling. The exact repo baseline is in [`.nvmrc`](../../.nvmrc). |
+| Node.js            | 22.22.1 or newer   | Desktop, editor, website, packages, and tooling. The exact repo baseline is in [`.nvmrc`](../../.nvmrc). |
 | pnpm               | 9 or newer         | Workspace package manager. The repository declares pnpm 9.12.0.                                          |
 | Python             | 3.11 or newer      | Python sidecar, media analysis, project brain, render engine, and CLI.                                   |
 | uv                 | Current            | Python workspace, dependency, and command runner.                                                        |
