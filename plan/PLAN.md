@@ -11891,6 +11891,9 @@ Branch `chore/sdk-upgrade-and-nudges-2026-12-21`.
   with no transcript, Claude with footage and no TwelveLabs key. One at a time, dismissible.
 - [ ] **SN4** Major upgrades left out of SN1, each its own migration: React 19, TypeScript 7,
   Vite 8, Vitest 5, ESLint 10, Electron 45, Next 16, framer-motion 15, jsdom 31.
+- [ ] **SN5** Engine packages held back by SN1: `imageio-ffmpeg` 0.6.0 (0.8.2 bundles ffmpeg 9.0,
+  a render change that needs golden updates), `numpy` 2.4.6 and `mypy` 2.1.0 (numpy 2.5 stubs
+  and mypy 2.5 raise 61 and 17 type errors). A plain `uv lock --upgrade` bumps all three again.
 
 **Last updated:** 2026-10-04
 
