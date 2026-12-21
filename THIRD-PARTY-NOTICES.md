@@ -325,7 +325,7 @@ Each is distributed under the license published with that exact version on PyPI
 | decorator | 5.3.2 |
 | docstring-parser | 0.18.0 |
 | execnet | 2.1.2 |
-| fastapi | 0.168.3 |
+| fastapi | 0.168.4 |
 | filelock | 4.7.0 |
 | flatbuffers | 26.12.11 |
 | fsspec | 2026.9.0 |
