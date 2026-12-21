@@ -14,10 +14,7 @@ const nextConfig = {
   images: { unoptimized: true },
   // Emit `/pricing/index.html` etc. so any static host serves clean URLs.
   trailingSlash: true,
-  eslint: {
-    // Linting runs as its own `pnpm lint` step (flat config); don't double-run in build.
-    ignoreDuringBuilds: true,
-  },
+  // Next 16 no longer lints during `next build`; linting is the `pnpm lint` step (flat config).
 };
 
 export default nextConfig;
