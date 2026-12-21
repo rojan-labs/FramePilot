@@ -128,7 +128,7 @@ def _red_box(image: Image.Image) -> tuple[int, int, int, int]:
     rgb = np.asarray(image, dtype=np.int16)
     rows, cols = np.nonzero((rgb[..., 0] > 200) & (rgb[..., 1] < 90) & (rgb[..., 2] < 90))
     assert rows.size > 0, "nothing red was drawn"
-    return int(cols.min()), int(rows.min()), int(cols.max()) + 1, int(rows.max()) + 1
+    return int(np.min(cols)), int(np.min(rows)), int(np.max(cols)) + 1, int(np.max(rows)) + 1
 
 
 def _geometry(project: Project, clip_id: str, t: float = 1.0) -> Any:

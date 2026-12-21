@@ -30,7 +30,8 @@ REC709 = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 
 def luminance(frame: np.ndarray) -> np.ndarray:
     """Rec.709 luma of an RGB frame, shape ``(H, W)``."""
-    return frame @ REC709
+    out: np.ndarray = frame @ REC709
+    return out
 
 
 def mix(a: np.ndarray, b: np.ndarray, t: float | np.ndarray) -> np.ndarray:

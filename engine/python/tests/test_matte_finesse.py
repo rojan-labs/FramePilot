@@ -99,7 +99,7 @@ class TestChain:
         cleaned = apply_finesse(_speckled(), _finesse(morphOpenPx=1.0, blurPx=3.0), (0.0, 1.0))
         # Blurring first would leave a faint halo where the speck was; the block's own halo
         # cannot reach this corner, so anything here would be the speck smeared.
-        assert cleaned[0:2, 14:16].max() == pytest.approx(0.0, abs=1e-12)
+        assert np.max(cleaned[0:2, 14:16]) == pytest.approx(0.0, abs=1e-12)
 
     def test_the_group_stays_inside_zero_and_one(self) -> None:
         result = apply_finesse(
@@ -114,5 +114,5 @@ class TestChain:
             ),
             (0.2, 0.8),
         )
-        assert result.min() >= 0.0
-        assert result.max() <= 1.0
+        assert np.min(result) >= 0.0
+        assert np.max(result) <= 1.0

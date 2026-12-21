@@ -238,5 +238,6 @@ def despill(picture: np.ndarray, colour: str) -> np.ndarray:
         limit = (red + green) / 2.0
         result = np.stack([red, green, np.minimum(blue, limit)], axis=-1)
     if np.asarray(picture).dtype == np.uint8:
-        return np.clip(np.rint(result * 255.0), 0, 255).astype(np.uint8)
+        despilled: np.ndarray = np.clip(np.rint(result * 255.0), 0, 255).astype(np.uint8)
+        return despilled
     return result.astype(np.asarray(picture).dtype)

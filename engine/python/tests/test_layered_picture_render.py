@@ -119,8 +119,8 @@ def test_the_band_is_fitted_whole_without_upscaling(
     # Rows with the shot's hard edges in them: exactly the fitted band, 202.5 rows tall.
     per_row = np.abs(np.diff(gray, axis=1)).mean(axis=1)
     sharp_rows = np.flatnonzero(per_row > 20)
-    assert abs(int(sharp_rows.min()) - 219) <= 3
-    assert abs(int(sharp_rows.max()) - 421) <= 3
+    assert abs(int(np.min(sharp_rows)) - 219) <= 3
+    assert abs(int(np.max(sharp_rows)) - 421) <= 3
     # The whole width of the source is there: the 11.25-px cells reach both sides of the grab.
     for columns in (slice(0, 16), slice(344, 360)):
         assert np.abs(np.diff(gray[240:400, columns], axis=1)).max() > 100
@@ -149,5 +149,5 @@ def test_three_up_split_fills_each_third_with_its_own_shot(ffmpeg_bin: str, tmp_
         region = rgb[rows, 4:356]
         dominant = region[..., channel]
         others = np.delete(region, channel, axis=-1)
-        assert dominant.min() > 90, (rows, channel)
-        assert (dominant - others.max(axis=-1)).min() > 60, (rows, channel)
+        assert np.min(dominant) > 90, (rows, channel)
+        assert np.min(dominant - others.max(axis=-1)) > 60, (rows, channel)

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -266,7 +266,7 @@ def _index_job(client: TestClient, *, max_slices: int = 20, max_assets: int = 2)
     body: dict[str, Any] = {"projectId": "p1", "maxAssets": max_assets, "tiers": ["labelled"]}
     last: dict[str, Any] = {}
     for _ in range(max_slices):
-        last = client.post("/brain/visual/index", json=body).json()
+        last = cast(dict[str, Any], client.post("/brain/visual/index", json=body).json())
         if not last["available"] or last["done"] or last.get("reason"):
             return last
         body["jobId"] = last["jobId"]

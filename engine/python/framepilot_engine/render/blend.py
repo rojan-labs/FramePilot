@@ -58,14 +58,16 @@ def _overlay(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     # "underneath", so overlay's contrast boost follows what is being placed
     # on top of it. See the module docstring / ADR addendum for the base vs.
     # blend layer assignment this codebase uses.
-    return np.where(b < 0.5, 2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b))
+    out: np.ndarray = np.where(b < 0.5, 2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b))
+    return out
 
 
 def _hard_light(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     # Same expression as `_overlay`, discriminating on `a` (the base) instead
     # of `b` — "overlay with a/b swapped", per the standard hard-light/overlay
     # relationship.
-    return np.where(a < 0.5, 2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b))
+    out: np.ndarray = np.where(a < 0.5, 2.0 * a * b, 1.0 - 2.0 * (1.0 - a) * (1.0 - b))
+    return out
 
 
 def _color_dodge(a: np.ndarray, b: np.ndarray) -> np.ndarray:

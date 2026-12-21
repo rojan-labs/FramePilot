@@ -336,7 +336,7 @@ def test_a_title_is_outlined_around_its_glyphs(media: Path) -> None:
     assert _blues(outlined) > 500
     # The outline sits outside the glyphs: above the plain title's top row, and the red stays.
     blue_rows, _ = np.nonzero(np.asarray(outlined, dtype=np.int16)[..., 2] > 200)
-    assert blue_rows.min() < rows.min()
+    assert np.min(blue_rows) < np.min(rows)
     assert _reds(outlined) > 0.8 * _reds(plain)
 
 

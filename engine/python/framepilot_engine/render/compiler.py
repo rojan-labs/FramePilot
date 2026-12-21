@@ -3137,10 +3137,10 @@ def _frost_behind(frame: Any, backdrop: Any, t: float, sigma_px: float) -> Any:
     x, y = int(x), int(y)
     reach = math.ceil(3.0 * sigma_px)
     box = (
-        max(0, x + int(cols.min()) - reach),
-        max(0, y + int(rows.min()) - reach),
-        min(frame.width, x + int(cols.max()) + 1 + reach),
-        min(frame.height, y + int(rows.max()) + 1 + reach),
+        max(0, x + int(np.min(cols)) - reach),
+        max(0, y + int(np.min(rows)) - reach),
+        min(frame.width, x + int(np.max(cols)) + 1 + reach),
+        min(frame.height, y + int(np.max(rows)) + 1 + reach),
     )
     return _blur_through(frame, coverage, (x, y), box, sigma_px)
 

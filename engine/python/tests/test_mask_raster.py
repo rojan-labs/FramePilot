@@ -64,7 +64,7 @@ def test_coverage_is_winding_independent_and_clamped() -> None:
     forward = mr.coverage_alpha(_polyline(square), 12, 12)
     backward = mr.coverage_alpha(_polyline(square[::-1]), 12, 12)
     assert forward.tobytes() == backward.tobytes()
-    assert forward[5, 5] == 1.0 and forward[0, 0] == 0.0 and forward.max() == 1.0
+    assert forward[5, 5] == 1.0 and forward[0, 0] == 0.0 and np.max(forward) == 1.0
 
 
 def test_a_self_crossing_path_covers_both_lobes_exactly() -> None:

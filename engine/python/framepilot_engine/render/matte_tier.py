@@ -258,7 +258,7 @@ def _axis_outputs(
     scale = weights[outputs]
     # Gather from a contiguous copy of just the source span the taps read: the same values, so
     # the same products and sums, without strided reads across the whole plane.
-    low, high = int(picked.min()), int(picked.max()) + 1
+    low, high = int(np.min(picked)), int(np.max(picked)) + 1
     span = [slice(None)] * values.ndim
     span[axis] = slice(low, high)
     moved = np.ascontiguousarray(np.moveaxis(values[tuple(span)], axis, 0))

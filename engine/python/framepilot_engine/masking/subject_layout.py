@@ -364,7 +364,7 @@ def _bands(grid: npt.NDArray[np.float32]) -> tuple[BandCoverage, ...]:
         top_row = band * rows // REPORT_BANDS
         bottom_row = (band + 1) * rows // REPORT_BANDS
         block = grid[top_row:bottom_row]
-        width_covered = float(block.sum(axis=1).max()) / cols if block.size else 0.0
+        width_covered = float(np.max(block.sum(axis=1))) / cols if block.size else 0.0
         covered_cols = np.nonzero(block.any(axis=0))[0]
         span = (
             (float(covered_cols[0]) / cols, float(covered_cols[-1] + 1) / cols)
@@ -395,7 +395,7 @@ def _shoulders(grid: npt.NDArray[np.float32]) -> float | None:
         return None
     top = int(covered[0])
     head_rows = max(2, round(0.08 * (int(covered[-1]) - top + 1)))
-    head_width = float(widths[top : top + head_rows].max())
+    head_width = float(np.max(widths[top : top + head_rows]))
     if head_width <= 0:
         return None
     for row in range(top + head_rows, int(covered[-1]) + 1):
@@ -659,7 +659,7 @@ def measure_subject_layout(
             )
     finally:
         reader.close()
-    union = np.maximum.reduce(grids) if grids else np.zeros((GRID_ROWS, 1), np.float32)
+    union = np.max(np.stack(grids), axis=0) if grids else np.zeros((GRID_ROWS, 1), np.float32)
     boxes = [s.box for s in measured if s.box is not None]
     reach = _union_box(boxes)
     text_placement = (

@@ -408,7 +408,8 @@ _FLAT = [
 def _rows_of(image: np.ndarray, rgb: tuple[int, int, int]) -> np.ndarray:
     r, g, b = rgb
     mask = (image[:, :, 0] == r) & (image[:, :, 1] == g) & (image[:, :, 2] == b)
-    return np.nonzero((mask & (image[:, :, 3] > 0)).any(axis=1))[0]
+    out: np.ndarray = np.nonzero((mask & (image[:, :, 3] > 0)).any(axis=1))[0]
+    return out
 
 
 def test_karaoke_word_sits_on_the_line() -> None:
@@ -464,7 +465,8 @@ def test_active_word_is_centred_with_a_chip_that_hugs_it() -> None:
 
     def chip_columns(image: np.ndarray) -> np.ndarray:
         mask = (image[:, :, 2] == 255) & (image[:, :, 0] == 0) & (image[:, :, 3] == 255)
-        return np.nonzero(mask.any(axis=0))[0]
+        out: np.ndarray = np.nonzero(mask.any(axis=0))[0]
+        return out
 
     short, long = chip_columns(first), chip_columns(second)
     width = first.shape[1]

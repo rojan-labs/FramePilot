@@ -54,7 +54,8 @@ def click_track(
 
 def to_pcm(samples: np.ndarray) -> bytes:
     """Encode float samples as the little-endian s16 mono PCM ffmpeg would emit."""
-    return (samples * 32767.0).astype("<i2").tobytes()
+    out: bytes = (samples * 32767.0).astype("<i2").tobytes()
+    return out
 
 
 # --- pcm_to_samples -----------------------------------------------------------

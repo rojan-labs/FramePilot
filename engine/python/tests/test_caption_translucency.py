@@ -262,11 +262,11 @@ def test_a_frosted_chip_blurs_the_picture_behind_it_and_nothing_else() -> None:
     rows, cols = np.nonzero(changed)
     assert rows.size > 0
     # Behind the chip the 6 px checkerboard is smoothed to grey...
-    inside = frame[rows.min() + 4 : rows.max() - 4, cols.min() + 4 : cols.max() - 4]
+    inside = frame[np.min(rows) + 4 : np.max(rows) - 4, np.min(cols) + 4 : np.max(cols) - 4]
     assert inside.std() < original.std() * 0.25
     # ...and everywhere else the picture is exactly what it was.
     untouched = np.ones(changed.shape, dtype=bool)
-    untouched[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1] = False
+    untouched[np.min(rows) : np.max(rows) + 1, np.min(cols) : np.max(cols) + 1] = False
     assert np.array_equal(frame[untouched], original[untouched])
 
 

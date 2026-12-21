@@ -69,7 +69,7 @@ class VideoTiming:
         if self.count < 3:
             return True
         steps = np.diff(np.asarray(self.pts, dtype=np.int64))
-        return int(steps.max()) - int(steps.min()) <= 1
+        return int(np.max(steps)) - int(np.min(steps)) <= 1
 
     def relative_seconds(self) -> list[float]:
         """Each frame's pts in seconds from the first frame (the asset clock)."""

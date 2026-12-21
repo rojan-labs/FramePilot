@@ -341,7 +341,7 @@ Each is distributed under the license published with that exact version on PyPI
 | huggingface-hub | 2.8.0 |
 | idna | 3.22 |
 | imageio | 2.39.0 |
-| imageio-ffmpeg | 0.8.2 |
+| imageio-ffmpeg | 0.6.0 |
 | iniconfig | 2.3.1 |
 | jiter | 0.21.0 |
 | librt | 0.17.0 |
