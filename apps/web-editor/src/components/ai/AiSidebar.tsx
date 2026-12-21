@@ -109,6 +109,8 @@ import { TaskRunView } from './TaskRunView.js';
 import { PlanApprovalCard } from './PlanApprovalCard.js';
 import { PlanAccordion } from './PlanAccordion.js';
 import { SelfCheckGroup } from './SelfCheckGroup.js';
+import { NudgeBar } from './NudgeBar.js';
+import { type NudgeId, loadDismissedNudges, pickNudge, saveDismissedNudges } from './nudges.js';
 import { dropActionsListedByDiff } from './diffActionRows.js';
 import { type ActivityRow, groupSelfCheckNotices } from './selfCheckRows.js';
 import { type ActionGroupRow, groupTimelineActions } from './actionGroupRows.js';
@@ -449,6 +451,14 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
     [injectedSession, activeProviderName, config],
   );
   const [mode, setMode] = useState<SidebarMode>('agent');
+  const [dismissedNudges, setDismissedNudges] = useState<ReadonlySet<NudgeId>>(loadDismissedNudges);
+  const dismissNudge = useCallback((id: NudgeId) => {
+    setDismissedNudges((previous) => {
+      const next = new Set(previous).add(id);
+      saveDismissedNudges(next);
+      return next;
+    });
+  }, []);
   // Agent-mode option: draft an up-front plan the run then follows (R3 C4). Default on
   // — for a long, multi-step edit (e.g. a podcast) an explicit plan makes the run more
   // legible and gives the self-repair pass a target. Ignored by chat/edit. Persisted as
@@ -2146,6 +2156,18 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
   const items = virtualizer.getVirtualItems();
   const ModeIcon = MODE_META[mode].Icon;
   const modelNotReady = activeProvider?.ready === false;
+  const nudge = running
+    ? undefined
+    : pickNudge({
+        provider: activeProviderName,
+        providerReady: !modelNotReady,
+        mode,
+        hasTwelveLabsKey: Boolean(config.twelveLabs?.trim()),
+        hasPictures: project.assets.some((a) => a.kind !== 'audio'),
+        hasSound: project.assets.some((a) => a.kind !== 'image'),
+        hasTranscript: project.transcript.length > 0,
+        dismissed: dismissedNudges,
+      });
 
   // Move the editor playhead so "Jump to timeline" / preview seek lands ON the
   // change (product ask #3) — a no-op in the read-only/no-editor case.
@@ -2796,6 +2818,18 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
                 Set API key
               </button>
             </div>
+          )}
+
+          {nudge && (
+            <NudgeBar
+              nudge={nudge}
+              {...(nudge.action === 'switch-to-agent'
+                ? { onAction: () => setMode('agent') }
+                : onOpenSettings
+                  ? { onAction: onOpenSettings }
+                  : {})}
+              onDismiss={() => dismissNudge(nudge.id)}
+            />
           )}
 
           {mode === 'edit' && !getBridge() && (

@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-21
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -11874,6 +11874,23 @@ tool; one host read reusing `ProjectCommandService`. Branch `fix/agent-sees-proj
 - [ ] **FR4** There is no frame-rate control in the UI, yet the run asked the editor to set
   23.976 fps. Either expose frame rate beside the orientation menu or tell the model which
   frame settings the editor can change.
+
+## SDK refresh, token accounting, setup nudges — `[x]` done (2026-12-21)
+
+Maintainer: update the SDKs and dependencies (token counting was wrong), and nudge a user whose
+setup works against them, starting with Claude users who have no TwelveLabs key. Scope: no
+schema change, no new IPC, no new dependency; the nudges read state the sidebar already holds.
+Branch `chore/sdk-upgrade-and-nudges-2026-12-21`.
+
+- [x] **SN1** Claude Agent SDK 0.3.353, LangChain/MCP/zod patch releases, every JS dependency to
+  the newest in-range version, and the engine lockfile (`uv lock --upgrade`).
+- [x] **SN2** Token accounting: context occupancy counts cache reads and writes; the Agent SDK
+  turn-budget path reports the assistant frames' usage instead of a fabricated zero; Codex no
+  longer double-counts cached input.
+- [x] **SN3** Setup nudges above the composer (`components/ai/nudges.ts`): offline mock, Chat
+  with no transcript, Claude with footage and no TwelveLabs key. One at a time, dismissible.
+- [ ] **SN4** Major upgrades left out of SN1, each its own migration: React 19, TypeScript 7,
+  Vite 8, Vitest 5, ESLint 10, Electron 45, Next 16, framer-motion 15, jsdom 31.
 
 **Last updated:** 2026-10-04
 
