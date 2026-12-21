@@ -43,7 +43,7 @@
     "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^10.1.0",
-    "electron": "^42.11.18",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-builder-squirrel-windows": "^26.18.0",
     "eslint": "^10.17.0",
