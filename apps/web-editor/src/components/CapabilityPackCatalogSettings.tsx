@@ -6,7 +6,7 @@
  * root-verified catalog, this shows its size, licences, privacy and signing facts, and the
  * approval sent back must match it exactly or the host refuses it.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type {
   CapabilityPackCatalogEntryWire,

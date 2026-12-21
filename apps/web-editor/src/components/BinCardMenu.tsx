@@ -8,7 +8,7 @@
  * clip what overflows them. A portal still bubbles through React to the card, so clicks stop here
  * — the card's own click opens the asset in Source.
  */
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { type JSX, useEffect, useRef, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 
 /** One row of the menu. */

@@ -7,7 +7,7 @@
  * keyboard and screen readers. This is presentational only — the items decide
  * what they do.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hintFor } from '../editor/shortcuts.js';
 import { ChevronDown, ICON_SIZE } from './icons.js';

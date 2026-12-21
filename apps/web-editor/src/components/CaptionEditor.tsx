@@ -5,7 +5,7 @@
  * keyboard contract while presenting Review, Style, and Generate as focused
  * sidebar tabs rather than one long scrolling document.
  */
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { type JSX, useRef, useState, type KeyboardEvent } from 'react';
 import {
   CaptionWorkspace,
   activeCaptionIdAt,

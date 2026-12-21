@@ -4,6 +4,7 @@
  * change is one undoable edit through editor-core's element-animation builder, the one the
  * assistant's set_element_animation uses.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { clipAnimation } from '@framepilot/editor-core';

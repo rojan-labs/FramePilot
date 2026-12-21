@@ -3,7 +3,7 @@
  * to the clip (rescaled to its picture), delete one. Presets live in the project file through
  * typed operations, so they travel with the project and every change undoes.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { MaskPreset } from '@framepilot/timeline-schema';
 import { InspectorRow } from '../InspectorRow.js';
 import { Select } from '../../Select.js';

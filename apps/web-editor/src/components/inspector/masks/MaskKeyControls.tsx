@@ -9,6 +9,7 @@
  * Every change leaves through `set_mask_properties`, so the AI's key edits and a hand edit
  * produce the same operation and the same undo step.
  */
+import type { JSX } from 'react';
 import type { Clip, MaskLayer } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';
 import type { MaskPropertyValue } from '@framepilot/editor-core';

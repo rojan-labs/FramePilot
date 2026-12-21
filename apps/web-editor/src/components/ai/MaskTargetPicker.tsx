@@ -7,7 +7,7 @@
  * (`create_mask` checks the editor's own words) — so the choice is the editor's by construction,
  * and the conversation records it in plain text the next turn can read.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { Project } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
 import { FaceRecognitionConsent } from './FaceRecognitionConsent.js';

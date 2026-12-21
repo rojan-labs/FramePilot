@@ -9,7 +9,7 @@
  * editor can tell what they would be agreeing to. Without consent nothing changes for them:
  * they pick the faces, exactly as now.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { type JSX, useCallback, useEffect, useState } from 'react';
 import { IdentityClient, type IdentityState } from '@framepilot/ai-sdk';
 import { Button } from '@framepilot/ui';
 import { resolveEngineBaseUrl } from '../../editor/ai.js';

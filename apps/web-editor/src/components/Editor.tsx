@@ -13,7 +13,15 @@
  * Remounted per project (keyed by id in {@link App}) so opening a new project
  * resets the store and history cleanly.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type JSX,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Asset, Project } from '@framepilot/timeline-schema';
 import { DEFAULT_STOCK_STILL_SECONDS, type HistoryEntry } from '@framepilot/editor-core';
 import {

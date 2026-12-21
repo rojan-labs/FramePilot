@@ -8,7 +8,7 @@
  * their own `matteRecheckMedia` call answers (which needs main, and the sidecar for stale checks).
  * `App` owns the value; nothing else writes it.
  */
-import { createContext, useContext, type ReactNode } from 'react';
+import { type JSX, createContext, useContext, type ReactNode } from 'react';
 import type { MatteValidationIssueWire } from '@framepilot/shared-types';
 
 const NONE: readonly MatteValidationIssueWire[] = [];

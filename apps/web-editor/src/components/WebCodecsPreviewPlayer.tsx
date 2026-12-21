@@ -11,6 +11,7 @@
  * (P1's single-clip version had to translate; P2's multi-clip EDL doesn't).
  */
 import {
+  type JSX,
   useEffect,
   useLayoutEffect,
   useMemo,

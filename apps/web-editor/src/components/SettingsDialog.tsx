@@ -8,6 +8,7 @@
  */
 import { lastProviderSuccess } from '../editor/providerHealth.js';
 import {
+  type JSX,
   useCallback,
   useEffect,
   useMemo,

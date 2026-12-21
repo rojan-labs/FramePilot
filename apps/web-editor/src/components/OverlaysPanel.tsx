@@ -19,7 +19,7 @@
  * The list under the styles holds the text overlays already on the timeline: click to go to one and
  * select it, double-click to edit its words, or delete it.
  */
-import { memo, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { type JSX, memo, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Clip, Timeline } from '@framepilot/timeline-schema';
 import {
   DEFAULT_TEXT_OVERLAY_STYLE_ID,

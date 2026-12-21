@@ -2,6 +2,7 @@
  * Inspector Mask tab (MK4.2): every list control and property control, each committing one
  * mask command, plus keyframe toggles/navigation and "Apply to all keyframes".
  */
+import type { JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {

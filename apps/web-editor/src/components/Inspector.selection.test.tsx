@@ -7,6 +7,7 @@
  * them — that the sections a selection implies are the sections that render, and that
  * the four whole-selection actions each produce exactly one undo step.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

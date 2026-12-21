@@ -10,7 +10,15 @@
  * lives in `localStorage` via {@link aiConfigStorage}. Both expose the identical
  * secret-free {@link AiConfig} to the UI, so the Settings panel is backend-agnostic.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  type JSX,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import type {
   AiConfig,

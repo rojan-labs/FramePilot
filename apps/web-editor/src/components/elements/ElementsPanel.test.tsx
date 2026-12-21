@@ -3,7 +3,7 @@
  * how it is remembered, and the keyboard model of the strip.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Project } from '@framepilot/timeline-schema';
 import { ElementsPanel, availableElementsTabs, coerceElementsTab } from './ElementsPanel.js';

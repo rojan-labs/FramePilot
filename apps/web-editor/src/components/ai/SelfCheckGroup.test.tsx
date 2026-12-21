@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { SELF_CHECK_NOTICE_REASON, type NoticeNode } from '@framepilot/ai-sdk';
 import { SelfCheckGroup } from './SelfCheckGroup.js';

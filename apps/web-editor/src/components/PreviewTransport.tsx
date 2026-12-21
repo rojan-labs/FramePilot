@@ -26,7 +26,7 @@
  * shipping a dropdown that silently did nothing would break the render-honesty
  * rule (AGENTS.md). It lands with 10c, behind that decision.
  */
-import { useMemo } from 'react';
+import { type JSX, useMemo } from 'react';
 import { usePlayhead, useFramePlayhead, type UseEditor } from '../editor/useEditor.js';
 import { formatTime } from '../editor/selectors.js';
 import { listEditPoints, nextEditPoint, prevEditPoint } from '../editor/edit-points.js';

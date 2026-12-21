@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Timeline } from '@framepilot/timeline-schema';

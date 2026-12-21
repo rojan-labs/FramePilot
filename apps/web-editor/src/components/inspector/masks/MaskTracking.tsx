@@ -20,7 +20,7 @@
  * Everything that changes the project goes through `runMaskCommand`, so the panel and the agent
  * take the identical reversible path.
  */
-import { useMemo, useState } from 'react';
+import { type JSX, useMemo, useState } from 'react';
 import { masksOf, type Clip, type MaskLayer } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
 import type { MaskTrackIntentWire } from '@framepilot/shared-types';

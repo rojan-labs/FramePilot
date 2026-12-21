@@ -5,7 +5,7 @@
  * Reorder by dragging a row or, from the keyboard, Alt+Arrow on a focused row. Every change
  * is one mask command through `runMaskCommand`, so each is one undo.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { MaskLayer, MaskMode } from '@framepilot/timeline-schema';
 import { Eye, EyeOff, GripVertical, ICON_SIZE, Lock, LockOpen, Trash2 } from '../../icons.js';
 import { Tooltip } from '../../Tooltip.js';

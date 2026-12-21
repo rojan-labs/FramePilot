@@ -14,7 +14,7 @@
  * so the decision lives at one call site and this component stays a pure renderer —
  * which is also what makes it testable without stubbing the build environment.
  */
-import { useMemo } from 'react';
+import { type JSX, useMemo } from 'react';
 import {
   type AiEvent,
   type ContextManifest,

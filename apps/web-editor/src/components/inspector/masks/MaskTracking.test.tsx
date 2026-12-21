@@ -9,6 +9,7 @@
  * (This replaces the clip-wide "Measure and follow" buttons, which could only steer one
  * hard-coded mask's bounding box.)
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MaskLayerSchema, masksOf, type Asset, type Timeline } from '@framepilot/timeline-schema';

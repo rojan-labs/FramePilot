@@ -1,4 +1,5 @@
 /** Tests for the editor settings store and persistence shell. */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { DEFAULT_MAX_RUN_MINUTES, DEFAULT_MAX_RUN_USD } from '@framepilot/ai-sdk';

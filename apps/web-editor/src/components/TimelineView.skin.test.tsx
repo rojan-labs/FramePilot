@@ -9,6 +9,7 @@
  *
  * jsdom reports zero-origin rects; at the 40 px/s default zoom 1s ⇒ 40px.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Asset, Clip, Effect, Timeline } from '@framepilot/timeline-schema';

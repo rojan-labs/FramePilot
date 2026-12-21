@@ -3,6 +3,7 @@
  * and puts the keyboard on its first control, so the next key edits the animation rather than
  * whatever was focused on the timeline.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';

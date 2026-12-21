@@ -11,7 +11,7 @@
  * floating toolbar above the ruler. Export lives in the header only — it is a
  * project-level action, not a timeline one, so it does not appear here.
  */
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type { UseEditor } from '../editor/useEditor.js';
 import type { EditMode } from '../editor/useEditMode.js';

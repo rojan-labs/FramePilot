@@ -25,7 +25,7 @@
  * popover is open — closing it (outside click / Escape) never loses an
  * in-progress export; reopening the dropdown shows it mid-flight.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
 import { useViewPreference } from '../editor/useViewPreference.js';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';

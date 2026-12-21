@@ -12,7 +12,7 @@
  * Playhead independence: this canvas only redraws when peak data or clip size
  * changes — never for playhead movement, which lives on a separate CSS layer.
  */
-import { useEffect, useRef } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 import type { AssetMedia } from '@framepilot/timeline-schema';
 import { useWaveformPeaks } from '../editor/useWaveformPeaks.js';
 import { renderWaveform, type WaveformStyle } from '../editor/waveformRenderer.js';

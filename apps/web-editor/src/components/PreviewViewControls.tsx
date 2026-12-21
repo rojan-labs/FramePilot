@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import {
   CUSTOM_ORIENTATION_ID,
   ORIENTATION_PRESETS,

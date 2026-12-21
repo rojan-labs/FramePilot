@@ -5,7 +5,7 @@
  * a `layer` mask through the same `add_track_matte` command the assistant's `mask_with_layer`
  * compiles to. The source then stops being drawn itself: it is this clip's matte.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { Clip, Timeline } from '@framepilot/timeline-schema';
 import { Select } from '../../Select.js';
 import { InspectorRow } from '../InspectorRow.js';

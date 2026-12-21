@@ -28,7 +28,7 @@
  * a pen point or sets a rectangle/ellipse corner; Enter closes the pen path; Escape cancels.
  * With Select, arrows nudge, `[` and `]` step through points, Delete removes points or the mask.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   FREEHAND_FIT_TOLERANCE_PX,

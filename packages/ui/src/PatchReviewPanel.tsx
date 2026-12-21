@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * @framepilot/ui/PatchReviewPanel — apply/reject patch UI (placeholder).
  * Implemented in plan/PLAN.md Phase 4.3 (Review UX — apply/reject flow).

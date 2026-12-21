@@ -6,6 +6,7 @@
  * approved click, and the row believes the install happened only because main said so — including
  * when the install came from somewhere else entirely.
  */
+import type { JSX } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MaskLayerSchema, type Asset, type Timeline } from '@framepilot/timeline-schema';

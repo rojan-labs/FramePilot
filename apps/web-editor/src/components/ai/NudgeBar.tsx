@@ -4,6 +4,7 @@
  * Same strip as the "Connect a model" notice, so the two read as one family, plus a
  * dismiss button: a nudge is advice, and advice the user has heard should go away.
  */
+import type { JSX } from 'react';
 import { ICON_SIZE, Lightbulb, X } from '../icons.js';
 import type { Nudge } from './nudges.js';
 

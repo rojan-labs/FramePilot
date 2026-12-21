@@ -2,7 +2,7 @@
  * Tests for the drag-to-scrub number field (plan 3.4 Part 4): typing and pointer
  * drag both emit clamped values.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ScrubNumber } from './ScrubNumber.js';

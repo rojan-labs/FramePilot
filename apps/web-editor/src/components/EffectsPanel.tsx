@@ -17,7 +17,7 @@
  * `hasSelection` gating would be wrong, because an effect applies to whatever is
  * beneath it rather than to a chosen clip.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { type JSX, useCallback, useMemo, useState } from 'react';
 import { Input } from '@framepilot/ui';
 import type { CatalogEffect } from '@framepilot/timeline-schema/effect-catalog';
 import type { UseEditor } from '../editor/useEditor.js';

@@ -3,6 +3,7 @@
  * transcript, a project with no caption track, and preview overlay text from a
  * text-overlay clip.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

@@ -6,6 +6,7 @@
  * split and merged. Each mutation must be a real, undoable patch — not local
  * state — so the assertions go through `useEditor` and check undo.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

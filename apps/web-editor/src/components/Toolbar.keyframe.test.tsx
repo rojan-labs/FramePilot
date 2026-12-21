@@ -7,6 +7,7 @@
  * exactly one patch, that it reads as a toggle, that it refuses when there is
  * nothing to act on, and that it survives the toolbar's own collapse behaviour.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

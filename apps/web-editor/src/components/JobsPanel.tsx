@@ -12,7 +12,17 @@
  * left are the JOB's, with the step named beside them; from an older pack they are the current
  * step's and say so, and the only whole-job fact shown is how long it has been running.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type JSX,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { FocusEvent, KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@framepilot/ui';
 import type { CapabilityPackJobWire, FramePilotBridge } from '@framepilot/shared-types';

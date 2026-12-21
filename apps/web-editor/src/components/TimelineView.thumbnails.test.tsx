@@ -9,6 +9,7 @@
  *    span intersects the quantized render window mount (film-scale timelines).
  * The pure window math is covered in `selectors.test`; here we verify wiring.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

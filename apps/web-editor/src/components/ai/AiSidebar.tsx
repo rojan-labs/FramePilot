@@ -12,6 +12,7 @@
  * History/Search/Settings land with M7/M8 (no dead buttons — build-order rule).
  */
 import {
+  type JSX,
   forwardRef,
   useCallback,
   useEffect,

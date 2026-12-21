@@ -4,7 +4,15 @@
  * These are view state, not project state. They live in localStorage and are
  * exposed through one React context so every panel reads the same preferences.
  */
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import {
+  type JSX,
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import {
   DEFAULT_ASR_PROVIDER,

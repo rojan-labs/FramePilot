@@ -25,7 +25,7 @@
  * buttons wrapping over the timeline with no panel behind them. One popover class,
  * shared, is also what keeps the three menus looking like one product.
  */
-import { useEffect, useRef } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 import type { TransitionAlignment } from '@framepilot/editor-core';
 import { getTransition } from '@framepilot/timeline-schema/transition-catalog';
 import { ArrowLeftRight, Copy, ICON_SIZE, Play, RotateCcw, Star, Trash2 } from '../icons.js';

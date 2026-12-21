@@ -10,7 +10,7 @@
  * the browser's ~16-context limit on the first scroll. Only one tile is hovered
  * at a time, so there is nothing to contend over.
  */
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import type { CatalogEffect } from '@framepilot/timeline-schema/effect-catalog';
 import { resolveParams } from '@framepilot/timeline-schema/effect-catalog';
 import { GlEffectChain, type TimedEffectLayer } from '../preview/effects/gl-effect-chain.js';

@@ -13,7 +13,7 @@
  * undo step, not a hundred — the same rule `EffectLayerChip` follows for its
  * gestures.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { type JSX, useCallback, useEffect, useState } from 'react';
 import type { EffectLayer } from '@framepilot/timeline-schema';
 import { findEffect } from '@framepilot/timeline-schema/effect-catalog';
 import {

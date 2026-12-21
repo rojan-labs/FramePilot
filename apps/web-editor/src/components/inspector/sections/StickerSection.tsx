@@ -6,7 +6,7 @@
  * sticker is drawn beyond its sharp size at the export resolution. Position & size is the ordinary
  * Transform section.
  */
-import { useMemo } from 'react';
+import { type JSX, useMemo } from 'react';
 import type { Asset, Clip } from '@framepilot/timeline-schema';
 import { mediaSrc } from '../../../editor/media.js';
 import { STICKER_SOFT_ENLARGEMENT, stickerEnlargement } from '@framepilot/editor-core';

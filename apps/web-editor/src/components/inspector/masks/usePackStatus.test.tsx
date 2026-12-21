@@ -5,6 +5,7 @@
  * check, and if the first (slower) answer is allowed to land afterwards the pack reads as missing
  * forever. The hook therefore lets only the newest check write.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { CapabilityPackInstalledEventWire } from '@framepilot/shared-types';

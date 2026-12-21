@@ -12,6 +12,7 @@
  * instead of a table. Links are forced to open safely. Kept as a thin wrapper so
  * the dependency is swappable in one place.
  */
+import type { JSX } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';

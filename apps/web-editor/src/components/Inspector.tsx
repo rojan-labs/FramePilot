@@ -5,7 +5,7 @@
  * builders. This shell follows the interaction model used by modern desktop editors:
  * a compact selection header, contextual category tabs, and a focused property page.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { MEASURE_MEDIA_FIRST, assetDisplaySize } from '@framepilot/editor-core';
 import type { UseEditor } from '../editor/useEditor.js';
 import {

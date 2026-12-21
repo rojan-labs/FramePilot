@@ -2,6 +2,7 @@
  * Mask keyframe lanes (MK4.3): one lane per animated mask, markers at the timeline position of
  * each source instant (through speed), dragged or nudged as one move_mask_keyframes command.
  */
+import type { JSX } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {

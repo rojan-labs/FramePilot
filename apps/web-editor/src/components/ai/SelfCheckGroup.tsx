@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import type { NoticeNode } from '@framepilot/ai-sdk';
 import { AlertTriangle, Check, ChevronRight, ICON_SIZE } from '../icons.js';
 import { type SelfCheckGroupRow, selfCheckDetails, summarizeSelfCheck } from './selfCheckRows.js';

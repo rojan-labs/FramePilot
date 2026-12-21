@@ -8,7 +8,7 @@
  * to flat hits with a snippet. Reuses the conversation store actions (M2) — nothing
  * here mutates conversations directly.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { type Conversation, groupByDate } from '../../ai/conversation.js';
 import { searchConversations } from '../../ai/conversationSearch.js';
 import { toJson, toMarkdown } from '../../ai/conversationExport.js';

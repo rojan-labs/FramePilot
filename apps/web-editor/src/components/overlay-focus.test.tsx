@@ -8,6 +8,7 @@
  * Tab inside something a click outside is meant to close would fight its own
  * dismissal contract.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { FramePilotBridge } from '@framepilot/shared-types';

@@ -20,7 +20,7 @@
  * scroll of a 77-tile grid. Only one tile is hovered at a time, so there is
  * nothing to contend over — `sharedTransitionChain()` owns it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import type { CatalogTransition } from '@framepilot/timeline-schema/transition-catalog';
 import { sharedTransitionChain } from '../preview/transitions/gl-transition-chain.js';
 import { resolveTransitionParamsFor } from '../preview/transitions/transition-engine.js';

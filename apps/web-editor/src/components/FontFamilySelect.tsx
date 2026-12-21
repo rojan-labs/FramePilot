@@ -10,6 +10,7 @@
  * "Georgia") is still shown, marked, so the control never pretends it is something else; picking
  * any family from the list replaces it.
  */
+import type { JSX } from 'react';
 import {
   CAPTION_FONT_CATALOG,
   getCaptionFont,

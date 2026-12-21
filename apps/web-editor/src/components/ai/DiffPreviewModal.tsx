@@ -16,7 +16,7 @@
  * stand on its own (e.g. a trim that depended on a removed split) fails validation
  * and is surfaced honestly — the timeline is never left inconsistent.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { assembleEdit, describeOperation } from '@framepilot/ai-sdk';
 import type { DiffNode, Reference } from '@framepilot/ai-sdk';

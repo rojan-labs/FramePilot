@@ -2,7 +2,7 @@
  * Crop section body (revamp Phase 4 — extracted from the monolithic Inspector).
  * Title/label/order/open state live in the registry; this owns the controls.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type { Clip, CropRect } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';

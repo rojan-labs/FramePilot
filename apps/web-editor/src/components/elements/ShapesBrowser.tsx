@@ -8,7 +8,7 @@
  * drawing: the engine rasterises every shape (ADR 0190), so a tile is a picture of the preset,
  * deliberately not pinned to the engine's pixels.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   searchShapes,
   type ShapeCategory,

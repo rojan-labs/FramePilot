@@ -7,7 +7,7 @@
  * dedicated to writing while preserving the reassurance that a shrinking prompt is not
  * lost durable memory.
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AiEvent, ContextManifest } from '@framepilot/ai-sdk';
 import { ContextDebugger, type ContextDebugInfo } from './ContextDebugger.js';

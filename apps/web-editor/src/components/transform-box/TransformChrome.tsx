@@ -12,7 +12,7 @@
  * The box renders into it through {@link TransformChromeContext} (a portal); without a provider it
  * renders in place.
  */
-import { createContext, useLayoutEffect, useRef, type RefObject } from 'react';
+import { type JSX, createContext, useLayoutEffect, useRef, type RefObject } from 'react';
 
 /**
  * Fired on the layer after it follows the frame to a new place: what lives in it (the box's
@@ -25,7 +25,7 @@ export const TransformChromeContext = createContext<HTMLElement | null>(null);
 
 export interface TransformChromeLayerProps {
   /** The monitor frame the layer covers. */
-  readonly frameRef: RefObject<HTMLElement>;
+  readonly frameRef: RefObject<HTMLElement | null>;
   /** Hands the layer element to the owner (which provides it through the context). */
   readonly onHost: (host: HTMLElement | null) => void;
   /** Anything that moves the frame without resizing it (the zoom and pan), to re-measure on. */

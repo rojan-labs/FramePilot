@@ -7,7 +7,7 @@
  * the tool buttons here pick the tool and move focus to the monitor canvas, so the keyboard
  * drawing path starts from the panel.
  */
-import { useEffect } from 'react';
+import { type JSX, useEffect } from 'react';
 import {
   MEASURE_MEDIA_FIRST,
   assetDisplaySize,

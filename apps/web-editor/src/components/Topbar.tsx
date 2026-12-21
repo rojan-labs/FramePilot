@@ -9,7 +9,7 @@
  *  - right: Export (the header's one accent-filled control) + Shortcuts/Settings.
  * All project IO is owned by {@link App}; this is the presentation.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
 import { Menu, MenuItem } from './Menu.js';

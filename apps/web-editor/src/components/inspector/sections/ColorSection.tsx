@@ -1,5 +1,5 @@
 /** Color adjustment controls, grouped by the way editors scan them. */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type { Clip } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';

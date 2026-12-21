@@ -5,6 +5,7 @@
  * hosts keep full form behavior while presentation remains owned by the package.
  */
 import {
+  type JSX,
   forwardRef,
   type ForwardRefExoticComponent,
   type InputHTMLAttributes,

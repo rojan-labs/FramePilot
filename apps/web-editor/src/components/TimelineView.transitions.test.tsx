@@ -7,6 +7,7 @@
  * jsdom reports zero-origin rects, so a pointer `clientX` maps straight through
  * `pxToSeconds(clientX, pxPerSecond)`; at the 40px/s default zoom 1s ⇒ 40px.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Effect, Timeline } from '@framepilot/timeline-schema';

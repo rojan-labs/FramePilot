@@ -2,6 +2,7 @@
  * Text-overlay section body (revamp Phase 4 — extracted from the monolithic
  * Inspector). Title/label/order/open state live in the registry.
  */
+import type { JSX } from 'react';
 import type { Clip } from '@framepilot/timeline-schema';
 import {
   PLAIN_TEXT_OVERLAY_TYPOGRAPHY,

@@ -5,7 +5,7 @@
  * ephemeral UI state, never a patch. The AI receives a live snapshot object whose playhead is
  * updated in place, so playback does not push 30/60Hz state updates through the top-level Editor.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { rationalFrameRate } from '@framepilot/ai-sdk';
 import type { Asset } from '@framepilot/timeline-schema';
 import { previewMediaSrc, useMediaRevision } from '../editor/media.js';
@@ -64,7 +64,7 @@ export function SourceMonitor({
   const [duration, setDuration] = useState(0);
   const [range, setRange] = useState<MarkRange>(EMPTY_RANGE);
   const currentTimeRef = useRef(0);
-  const interactionRef = useRef<MutableSourceMonitorSnapshot>();
+  const interactionRef = useRef<MutableSourceMonitorSnapshot | undefined>(undefined);
   currentTimeRef.current = currentTime;
 
   const updateLivePlayhead = useCallback(

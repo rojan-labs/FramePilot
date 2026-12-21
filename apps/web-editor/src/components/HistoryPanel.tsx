@@ -13,7 +13,7 @@
  * per-operation labels/chips (via the AI layer's {@link describeOperation}), and
  * a relative timestamp make each edit legible at a glance.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { oneOf, useViewPreference } from '../editor/useViewPreference.js';
 import {
   applyProjectPatch,

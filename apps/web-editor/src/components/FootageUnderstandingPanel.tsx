@@ -31,7 +31,15 @@
  * last failure and its reason. Without it a refused clip was offered "Read this footage"
  * forever and the editor never learned why it did not work.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type JSX,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 import type { Asset, Project } from '@framepilot/timeline-schema';

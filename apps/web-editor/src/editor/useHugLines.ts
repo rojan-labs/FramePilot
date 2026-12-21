@@ -48,8 +48,8 @@ export function huggedWidth(box: HTMLElement, text: HTMLElement): number | null 
  * key alone when it believes it has not changed.
  */
 export function useHugLines(
-  boxRef: RefObject<HTMLElement>,
-  textRef: RefObject<HTMLElement>,
+  boxRef: RefObject<HTMLElement | null>,
+  textRef: RefObject<HTMLElement | null>,
   enabled: boolean,
   key: string,
 ): void {

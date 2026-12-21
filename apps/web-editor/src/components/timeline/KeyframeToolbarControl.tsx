@@ -22,7 +22,7 @@
  * often this re-renders — while the intent itself is computed from the exact
  * `getPlayhead()`, so the decision is never a frame out at a keyframe's edge.
  */
-import { useSyncExternalStore } from 'react';
+import { type JSX, useSyncExternalStore } from 'react';
 import { Button } from '@framepilot/ui';
 import type { Timeline } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../editor/useEditor.js';

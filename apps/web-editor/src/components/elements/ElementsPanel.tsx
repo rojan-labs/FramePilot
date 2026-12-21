@@ -11,7 +11,7 @@
  * against what this build offers, so a tab remembered on the desktop never selects an
  * empty panel in the browser.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useMemo, useRef, useState } from 'react';
 
 /** What a sub-tab leaves behind when another is chosen: its words and where it was scrolled. */
 interface SubTabMemory {

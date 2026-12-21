@@ -10,7 +10,7 @@
  * an effect layer shares none of those actions, so reusing it would mean rendering
  * a menu that is mostly disabled.
  */
-import { useEffect, useRef } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 import { Copy, EyeOff, ICON_SIZE, Trash2 } from './icons.js';
 
 export type EffectMenuAction = 'duplicate' | 'toggle' | 'remove';

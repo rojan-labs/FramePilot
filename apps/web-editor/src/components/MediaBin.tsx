@@ -18,7 +18,7 @@
  * lives in `styles.css` and degrades to no animation under
  * `prefers-reduced-motion`.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { Button } from '@framepilot/ui';
 import type { Asset, Folder, Project } from '@framepilot/timeline-schema';
@@ -731,7 +731,7 @@ const gridColumns = (density: BinDensity, contentWidth: number): number => {
  * no layout engine (jsdom) or no `ResizeObserver` — callers must treat 0 as
  * "unknown" and fall back, never as "zero-width".
  */
-function useContentWidth(ref: React.RefObject<HTMLElement>): number {
+function useContentWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = ref.current;

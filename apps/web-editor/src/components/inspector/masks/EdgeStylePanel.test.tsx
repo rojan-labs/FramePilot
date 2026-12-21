@@ -2,6 +2,7 @@
  * Cut-out edge styles in the Mask tab (MK9.2): each control is one undoable
  * `set_clip_edge_style` edit, and the section appears only when there is a cut-out to trace.
  */
+import type { JSX } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MaskLayerSchema, type Asset, type Timeline } from '@framepilot/timeline-schema';

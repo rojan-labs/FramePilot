@@ -12,7 +12,7 @@
  * effect in `Editor.tsx` for why), so a bare spy that never re-renders `Editor` with the
  * updated project would never let it run to completion.
  */
-import { useCallback, useRef, useState } from 'react';
+import { type JSX, useCallback, useRef, useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import { parseProject, type Project } from '@framepilot/timeline-schema';

@@ -2,7 +2,7 @@
  * Tests for the custom Checkbox primitive: it toggles via its (keyboard-operable)
  * native input and exposes the visible label as its accessible name.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Checkbox } from './Checkbox.js';

@@ -17,7 +17,7 @@
  * nesting below is unchanged from the pre-extraction `Editor.tsx` JSX, so the
  * existing e2e/unit suite (which queries by those selectors) keeps passing.
  */
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 import { RailSplitter } from './RailSplitter.js';
 import { StageSplitter } from './StageSplitter.js';
 import { clampRailWidthsToContainer } from './useRailLayout.js';

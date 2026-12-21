@@ -12,6 +12,7 @@
  * so committing an edit must cost the panel nothing at all — whether it is open or
  * closed, and regardless of how deep the stack is.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

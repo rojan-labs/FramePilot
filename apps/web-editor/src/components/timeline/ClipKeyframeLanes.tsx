@@ -14,6 +14,7 @@
  * ruler already use ("the nodes that DISPLAY it subscribe directly"), and it is only
  * paid for clips the user has explicitly expanded.
  */
+import type { JSX } from 'react';
 import type { Clip, Marker } from '@framepilot/timeline-schema';
 import { type UseEditor, useFramePlayhead } from '../../editor/useEditor.js';
 import { secondsToPx } from '../../editor/selectors.js';

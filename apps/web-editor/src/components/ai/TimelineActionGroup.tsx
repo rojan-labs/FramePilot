@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import type { TimelineActionNode } from '@framepilot/ai-sdk';
 import { ChevronRight, ICON_SIZE } from '../icons.js';
 import type { ActionGroupRow } from './actionGroupRows.js';

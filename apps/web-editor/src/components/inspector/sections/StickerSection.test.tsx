@@ -3,6 +3,7 @@
  * Replace…, an Outline and a Shadow drawn around the sticker's own alpha (each one undoable
  * `set_clip_edge_style` edit), and a note when it is drawn beyond its sharp size.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { applyProjectPatch } from '@framepilot/editor-core';

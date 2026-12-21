@@ -18,7 +18,15 @@
  * reversible `set_transcript` patch the Transcript rail uses, so undo covers it; because
  * that operation is project-wide, the panel says so before replacing existing words.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type JSX,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 import type { Asset, TranscriptWord } from '@framepilot/timeline-schema';

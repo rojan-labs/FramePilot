@@ -13,7 +13,16 @@
  * Drag state (ghosts, snap guides, razor cut-line) is **ephemeral local state** —
  * never an edit (PROMPT invariant 5); only the committed patch touches the timeline.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type JSX,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import {

@@ -3,7 +3,7 @@
  * the active option, commits a choice by click and by keyboard, and closes on
  * Escape.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Select, type SelectOption } from './Select.js';

@@ -3,6 +3,7 @@
  * speed, and the rule the whole panel turns on: **the resulting duration is shown
  * before the commit**, not discovered afterwards.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Clip, Timeline } from '@framepilot/timeline-schema';

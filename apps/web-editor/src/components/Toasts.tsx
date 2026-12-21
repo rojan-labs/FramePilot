@@ -12,7 +12,7 @@
  * per-edit "Timeline updated" toast would be redundant noise. Only failures
  * (which the panel does not surface) still toast.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import type { UseEditor } from '../editor/useEditor.js';
 import { ICON_SIZE, X } from './icons.js';
 

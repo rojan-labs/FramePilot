@@ -13,7 +13,7 @@
  * While this panel is open the program monitor shows the mask tools in frame space for the lane
  * (it publishes the lane id as `panelClipId`, which no clip carries).
  */
-import { useEffect, useMemo } from 'react';
+import { type JSX, useEffect, useMemo } from 'react';
 import { effectLayerMaskOwner } from '@framepilot/editor-core';
 import { masksOf, type EffectLayer } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';

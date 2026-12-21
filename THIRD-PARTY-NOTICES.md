@@ -41,7 +41,7 @@ the frozen Python engine's dependencies.
 - Home: https://github.com/microsoft/fluentui-emoji
 - The packaged sticker set is encoded from a pinned Fluent Emoji commit by apps/desktop/scripts (build:elements); its license file is shipped alongside the stickers and checked by check:elements.
 
-## npm packages (262)
+## npm packages (260)
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -162,7 +162,6 @@ the frozen Python engine's dependencies.
 | isexe | 2.0.0 | ISC |
 | jose | 6.3.1 | MIT |
 | js-tiktoken | 1.0.21 | MIT |
-| js-tokens | 4.0.0 | MIT |
 | js-yaml | 4.3.3 | MIT |
 | json-schema-to-ts | 3.1.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
@@ -173,7 +172,6 @@ the frozen Python engine's dependencies.
 | lodash.escaperegexp | 4.1.2 | MIT |
 | lodash.isequal | 4.5.0 | MIT |
 | longest-streak | 3.1.0 | MIT |
-| loose-envify | 1.4.0 | MIT |
 | lucide-react | 0.577.0 | ISC |
 | markdown-table | 3.1.0 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
@@ -254,8 +252,8 @@ the frozen Python engine's dependencies.
 | qs | 6.17.2 | BSD-3-Clause |
 | range-parser | 1.3.0 | MIT |
 | raw-body | 3.0.2 | MIT |
-| react | 18.3.1 | MIT |
-| react-dom | 18.3.1 | MIT |
+| react | 19.3.1 | MIT |
+| react-dom | 19.3.1 | MIT |
 | react-markdown | 10.1.0 | MIT |
 | remark-gfm | 4.0.1 | MIT |
 | remark-parse | 11.0.0 | MIT |
@@ -265,7 +263,7 @@ the frozen Python engine's dependencies.
 | router | 2.3.0 | MIT |
 | safer-buffer | 2.1.2 | MIT |
 | sax | 1.8.1 | BlueOak-1.0.0 |
-| scheduler | 0.23.2 | MIT |
+| scheduler | 0.28.0 | MIT |
 | semver | 7.8.6 | ISC |
 | send | 1.2.1 | MIT |
 | serve-static | 2.2.1 | MIT |
@@ -308,7 +306,7 @@ the frozen Python engine's dependencies.
 | zod-to-json-schema | 3.25.2 | ISC |
 | zwitch | 2.0.4 | MIT |
 
-## Python packages in the engine bundle (76)
+## Python packages in the engine bundle (77)
 
 Each is distributed under the license published with that exact version on PyPI
 (`https://pypi.org/project/<name>/<version>/`).
@@ -344,15 +342,16 @@ Each is distributed under the license published with that exact version on PyPI
 | huggingface-hub | 2.8.0 |
 | idna | 3.22 |
 | imageio | 2.39.0 |
-| imageio-ffmpeg | 0.6.0 |
+| imageio-ffmpeg | 0.8.2 |
 | iniconfig | 2.3.1 |
 | jiter | 0.21.0 |
 | librt | 0.17.0 |
 | macholib | 1.16.4 |
 | moviepy | 2.2.1 |
-| mypy | 2.1.0 |
+| mypy | 2.5.0 |
 | mypy-extensions | 1.2.0 |
 | numpy | 2.4.6 |
+| numpy | 2.5.5 |
 | onnxruntime | 1.32.0 |
 | openai | 3.74.1 |
 | opentelemetry-api | 1.46.2 |
@@ -4329,32 +4328,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### js-tokens@4.0.0
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2014, 2015, 2016, 2017, 2018 Simon Lydell
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
 ### js-yaml@4.3.3
 
 ```text
@@ -4656,32 +4629,6 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-### loose-envify@1.4.0
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Andres Suarez <zertosh@gmail.com>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
 ```
 
 ### lucide-react@0.577.0
@@ -6941,12 +6888,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### react@18.3.1
+### react@19.3.1
 
 ```text
 MIT License
 
-Copyright (c) Facebook, Inc. and its affiliates.
+Copyright (c) Meta Platforms, Inc. and affiliates.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -6967,12 +6914,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### react-dom@18.3.1
+### react-dom@19.3.1
 
 ```text
 MIT License
 
-Copyright (c) Facebook, Inc. and its affiliates.
+Copyright (c) Meta Platforms, Inc. and affiliates.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -7265,12 +7212,12 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-### scheduler@0.23.2
+### scheduler@0.28.0
 
 ```text
 MIT License
 
-Copyright (c) Facebook, Inc. and its affiliates.
+Copyright (c) Meta Platforms, Inc. and affiliates.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -4,7 +4,7 @@
  * The package owns both its semantic attributes and its baseline presentation;
  * hosts may refine layout at higher specificity without reimplementing states.
  */
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { JSX, ButtonHTMLAttributes, ReactNode } from 'react';
 import './tokens.css';
 import './primitives.css';
 

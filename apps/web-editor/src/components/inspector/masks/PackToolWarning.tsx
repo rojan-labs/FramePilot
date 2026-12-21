@@ -13,7 +13,7 @@
  * - An unhealthy pack offers Reinstall, a missing one offers Install; the states with nothing to
  *   offer (unsupported hardware, no catalog, no desktop app) show no button rather than a dead one.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import { formatBytes } from './matteEstimate.js';
 import type { PackToolCopy } from './packToolCopy.js';

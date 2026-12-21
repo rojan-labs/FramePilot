@@ -14,6 +14,7 @@
  * Motion is opacity/transform only and gated by `prefers-reduced-motion`.
  */
 import {
+  type JSX,
   cloneElement,
   useCallback,
   useEffect,
@@ -64,7 +65,7 @@ export interface TooltipProps {
    * id the registry does not carry.
    */
   readonly shortcut?: string | null;
-  readonly children: ReactElement;
+  readonly children: ReactElement<{ readonly 'aria-describedby'?: string | undefined }>;
   readonly placement?: TooltipPlacement;
   readonly delay?: number;
 }
@@ -145,7 +146,7 @@ export function Tooltip({
 }: TooltipProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<Coords | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const bubbleRef = useRef<HTMLSpanElement>(null);
   const id = useId();

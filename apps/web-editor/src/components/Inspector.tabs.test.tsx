@@ -1,4 +1,5 @@
 /** Contextual category navigation for the desktop-editor inspector. */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

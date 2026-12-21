@@ -28,7 +28,7 @@
  * Reasoning/tool cards are collapsible and keyboard-operable; reference chips dispatch an
  * optional reveal callback (M5 wires it to the editor).
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ToolStatus } from '@framepilot/ai-sdk';

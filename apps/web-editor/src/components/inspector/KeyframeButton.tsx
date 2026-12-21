@@ -25,6 +25,7 @@
  * The chevrons only *seek* — they move the playhead to the neighbouring keyframe and
  * write nothing, so navigating an animation is never an edit.
  */
+import type { JSX } from 'react';
 import { Tooltip } from '../Tooltip.js';
 import { ICON_SIZE, ChevronLeft, ChevronRight, Diamond } from '../icons.js';
 import type { LiveKeyframeState } from './useKeyframeState.js';

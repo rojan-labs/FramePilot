@@ -31,7 +31,7 @@
  * here: audio gain is an effect param, not a keyframed property, so a diamond on it
  * would animate nothing in the export.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type { Clip } from '@framepilot/timeline-schema';
 import type { Easing } from '@framepilot/editor-core';

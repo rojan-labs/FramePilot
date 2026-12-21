@@ -8,6 +8,7 @@
  * That branch is the difference between "I nudged scale" and "I accidentally
  * animated my clip", so it is asserted directly rather than left to the reader.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Keyframe, Timeline } from '@framepilot/timeline-schema';

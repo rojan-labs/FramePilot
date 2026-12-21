@@ -39,7 +39,7 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
  * a trap keyed on mount alone would install nothing and silently do no work. Passing
  * the open flag makes the trap install and tear down with the dialog it guards.
  */
-export function useModalFocusTrap<T extends HTMLElement>(active = true): React.RefObject<T> {
+export function useModalFocusTrap<T extends HTMLElement>(active = true): React.RefObject<T | null> {
   const containerRef = useRef<T>(null);
 
   useEffect(() => {

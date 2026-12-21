@@ -22,7 +22,7 @@
  * going grey: "there is no cut here" is information, and a disabled control that
  * cannot explain itself is the thing the brief calls out.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { type JSX, useCallback, useMemo, useState } from 'react';
 import { Input } from '@framepilot/ui';
 import { transitionEligibility } from '@framepilot/editor-core';
 import type { CatalogTransition } from '@framepilot/timeline-schema/transition-catalog';

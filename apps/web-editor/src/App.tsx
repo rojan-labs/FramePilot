@@ -8,7 +8,7 @@
  * browser persistence, recovery and non-patch metadata changes.
  */
 import { setActiveProjectPath } from './preview/masks/matte-location.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import {
   commitProjectPatch,
   fromPersistedHistory,

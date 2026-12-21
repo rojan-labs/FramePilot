@@ -16,7 +16,7 @@
  *   one reversible `add_matte_mask` through the editor's validated patch path, exactly as the agent's
  *   would.
  */
-import { useEffect, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
 import { assetDisplaySize } from '@framepilot/editor-core';
 import { masksOf, type Clip } from '@framepilot/timeline-schema';
 import type { MatteValidationIssueWire } from '@framepilot/shared-types';

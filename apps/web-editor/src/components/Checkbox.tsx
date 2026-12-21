@@ -7,7 +7,7 @@
  * and screen-reader correct, while a custom box renders the on-brand check. The
  * visible label is the children.
  */
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { Check, ICON_SIZE } from './icons.js';
 
 export interface CheckboxProps {

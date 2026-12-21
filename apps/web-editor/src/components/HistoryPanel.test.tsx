@@ -2,6 +2,7 @@
  * Tests for the project history panel: empty state, edit rows with author
  * badges, the You/AI filter, and click/nav time-travel through the real store.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Patch } from '@framepilot/editor-core';
