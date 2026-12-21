@@ -330,6 +330,14 @@ jobs:
       - name: Install Playwright browsers
         run: pnpm --filter @framepilot/e2e exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      # The interaction budget runs on the built bundle, as the desktop ships it (the dev
+      # server's React 19 development build is what the spec would otherwise time).
+      - name: Mask tool pointer-to-paint budget (built bundle)
+        env:
+          FRAMEPILOT_E2E_SERVE: build
+        run: >-
+          pnpm --filter @framepilot/e2e exec playwright test --project=chromium
+          specs/mask-tools.spec.ts -g "pointer-to-paint"
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7

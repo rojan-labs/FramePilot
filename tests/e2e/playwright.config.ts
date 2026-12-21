@@ -19,6 +19,9 @@ import { defineConfig, devices } from '@playwright/test';
  *    `prefers-reduced-motion`) so screenshots and timing are stable.
  *  - A pinned 1280x800 viewport keeps visual baselines reproducible.
  */
+/** Serve the production bundle instead of the dev server (see `webServer`). */
+const SERVE_BUILD = process.env.FRAMEPILOT_E2E_SERVE === 'build';
+
 export default defineConfig({
   testDir: './specs',
   // Keep the per-test artifacts dir OUTSIDE the HTML report dir; the HTML
@@ -220,17 +223,26 @@ export default defineConfig({
   // loopback that `baseURL` uses. `reuseExistingServer` lets a dev server already
   // running locally be reused; CI always starts a fresh one.
   //
-  // FRAMEPILOT_E2E_SERVE=build serves the production bundle (`pnpm build` first) instead of the
-  // dev server. A spec that gates interaction time needs it: React 19's development build
+  // FRAMEPILOT_E2E_SERVE=build builds the editor and serves the production bundle instead of
+  // the dev server. A spec that gates interaction time needs it: React 19's development build
   // captures a stack for every element it creates, so a shape click measured 183 ms on the dev
-  // server and 14 ms built. The budgets describe what the desktop app (a built bundle) does.
-  webServer: {
-    command:
-      process.env.FRAMEPILOT_E2E_SERVE === 'build'
-        ? 'pnpm --filter @framepilot/web-editor preview --host 127.0.0.1 --port 5173 --strictPort'
-        : 'pnpm --filter @framepilot/web-editor dev --host 127.0.0.1',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  // server and 14 ms built, and a mask drag's handler work 19 ms against 1.5 ms. The budgets
+  // describe what the desktop app (a built bundle) does. Mask tools are on in the build, as
+  // they are on the dev server, so the masking specs find their tab.
+  webServer: SERVE_BUILD
+    ? {
+        command:
+          'pnpm --filter @framepilot/web-editor build && ' +
+          'pnpm --filter @framepilot/web-editor preview --host 127.0.0.1 --port 5173 --strictPort',
+        env: { VITE_FRAMEPILOT_MASK_TOOLS: 'on' },
+        url: 'http://127.0.0.1:5173',
+        reuseExistingServer: !process.env.CI,
+        timeout: 300_000,
+      }
+    : {
+        command: 'pnpm --filter @framepilot/web-editor dev --host 127.0.0.1',
+        url: 'http://127.0.0.1:5173',
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 });
