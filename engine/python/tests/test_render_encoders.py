@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import pytest
 
+from framepilot_engine.media.ffmpeg import FFmpegError
 from framepilot_engine.render.encoders import (
     choose_encoder,
+    hardware_encoder_opens,
     hardware_encoding_enabled,
     parse_encoder_list,
+    reset_probe_cache,
 )
 
 SAMPLE = """Encoders:
@@ -50,3 +55,49 @@ def test_env_toggle_disables_hardware() -> None:
 def test_rejects_an_unknown_codec() -> None:
     with pytest.raises(ValueError):
         choose_encoder("av1", available=set())
+
+
+def test_a_listed_hardware_encoder_that_cannot_open_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ffmpeg 9 lists NVENC with no NVIDIA driver; the export must not pick it."""
+    monkeypatch.setattr(
+        "framepilot_engine.render.encoders._moviepy_ffmpeg_binary", lambda: "ffmpeg"
+    )
+    monkeypatch.setattr(
+        "framepilot_engine.render.encoders.available_encoders",
+        lambda: {"libx264", "h264_nvenc", "h264_qsv"},
+    )
+    opened: list[str] = []
+
+    def runner(argv: Sequence[str]) -> str:
+        name = argv[argv.index("-c:v") + 1]
+        opened.append(name)
+        if name == "h264_nvenc":
+            raise FFmpegError("Cannot load libcuda.so.1")
+        return ""
+
+    monkeypatch.setattr("framepilot_engine.render.encoders.run", lambda argv, timeout: runner(argv))
+    reset_probe_cache()
+    try:
+        choice = choose_encoder("h264", allow_hardware=True)
+        assert choice.name == "h264_qsv"
+        # Preference order, stopping at the first that opens.
+        assert opened == ["h264_nvenc", "h264_qsv"]
+    finally:
+        reset_probe_cache()
+
+
+def test_with_no_hardware_encoder_opening_the_export_is_software(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "framepilot_engine.render.encoders._moviepy_ffmpeg_binary", lambda: "ffmpeg"
+    )
+    assert (
+        hardware_encoder_opens(
+            "h264_nvenc", lambda argv: (_ for _ in ()).throw(FFmpegError("no device"))
+        )
+        is False
+    )
+    assert hardware_encoder_opens("h264_qsv", lambda argv: "") is True

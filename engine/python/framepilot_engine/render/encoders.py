@@ -8,6 +8,11 @@ encoder and arguments it ran with.
 
 ``FRAMEPILOT_HW_ENCODE=0`` forces software encoding (comparisons, a driver that
 misbehaves). The probe runs once per process.
+
+A hardware encoder counts as available only when it opens: a one-frame encode to ``null``
+succeeds. Being compiled in proves nothing. The ffmpeg 9 build imageio-ffmpeg 0.8 bundles lists
+``h264_nvenc`` on every Linux and Windows machine, GPU or not; picked from the list alone, every
+export on a machine without an NVIDIA driver failed with "Cannot load libcuda.so.1".
 """
 
 from __future__ import annotations
@@ -89,12 +94,48 @@ def _moviepy_ffmpeg_binary() -> str:
     return find_export_ffmpeg()
 
 
+#: The test frame a hardware encoder must accept. NVENC refuses frames below about 145x49, so
+#: the probe uses a size every hardware encoder takes rather than the smallest possible one.
+_OPEN_PROBE_SIZE = "256x256"
+#: Seconds one open probe may take; a working hardware encoder opens in well under one.
+_OPEN_PROBE_TIMEOUT_S = 10.0
+
+
+def encoder_opens(binary: str, name: str, invoke: Callable[[Sequence[str]], str]) -> bool:
+    """Whether ``binary`` can encode one frame with ``name`` (its driver and device present)."""
+    argv = [
+        binary,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c=black:s={_OPEN_PROBE_SIZE}:r=30",
+        "-frames:v",
+        "1",
+        "-c:v",
+        name,
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        invoke(argv)
+    except (FFmpegError, OSError):
+        return False
+    return True
+
+
 def available_encoders(runner: Callable[[Sequence[str]], str] | None = None) -> set[str]:
-    """Video encoder names ``write_videofile``'s own ffmpeg reports; cached for the process."""
+    """Video encoder names ``write_videofile``'s own ffmpeg reports; cached for the process.
+
+    A listed hardware encoder may still fail to open; :func:`choose_encoder` checks that.
+    """
     global _probe_cache
     if _probe_cache is not None and runner is None:
         return _probe_cache
-    invoke = runner or (lambda argv: run(argv, timeout=15.0))
+    invoke = runner or (lambda argv: run(argv, timeout=_OPEN_PROBE_TIMEOUT_S))
     try:
         names = parse_encoder_list(invoke([_moviepy_ffmpeg_binary(), "-hide_banner", "-encoders"]))
     except (FFmpegError, OSError):
@@ -104,9 +145,30 @@ def available_encoders(runner: Callable[[Sequence[str]], str] | None = None) -> 
     return names
 
 
+_opens_cache: dict[str, bool] = {}
+
+
+def hardware_encoder_opens(
+    name: str, runner: Callable[[Sequence[str]], str] | None = None
+) -> bool:
+    """Whether the export's ffmpeg can open hardware encoder ``name``; cached for the process."""
+    if runner is None and name in _opens_cache:
+        return _opens_cache[name]
+    invoke = runner or (lambda argv: run(argv, timeout=_OPEN_PROBE_TIMEOUT_S))
+    try:
+        binary = _moviepy_ffmpeg_binary()
+    except (FFmpegError, OSError):
+        return False
+    opens = encoder_opens(binary, name, invoke)
+    if runner is None:
+        _opens_cache[name] = opens
+    return opens
+
+
 def reset_probe_cache() -> None:
     global _probe_cache
     _probe_cache = None
+    _opens_cache.clear()
 
 
 @dataclass(frozen=True)
@@ -144,6 +206,8 @@ def choose_encoder(
     """
     if codec not in SOFTWARE_ENCODERS:
         raise ValueError(f"Unknown video codec {codec!r}; expected h264 or hevc.")
+    # Names passed in are taken as usable; probed ones must also open (module docstring).
+    probed = available is None
     names = available if available is not None else available_encoders()
     hardware_ok = hardware_encoding_enabled() if allow_hardware is None else allow_hardware
     params: list[str] = [*BT709_OUTPUT_ARGS, "-movflags", "+faststart"]
@@ -152,7 +216,7 @@ def choose_encoder(
         params += ["-tag:v", "hvc1"]
     if hardware_ok:
         for candidate in HARDWARE_ENCODERS[codec]:
-            if candidate in names:
+            if candidate in names and (not probed or hardware_encoder_opens(candidate)):
                 extra = ["-allow_sw", "1"] if candidate.endswith("_videotoolbox") else []
                 return EncoderChoice(codec, candidate, True, None, params + extra)
     return EncoderChoice(
