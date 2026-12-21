@@ -524,6 +524,9 @@ jobs:
       - name: Run the Elements end-to-end specs
         env:
           MASKING_E2E_SIDECAR_URL: http://127.0.0.1:8799
+          # The interaction budgets are gated on the built bundle, as the desktop ships it
+          # (tests/e2e/playwright.config.ts webServer).
+          FRAMEPILOT_E2E_SERVE: build
         run: pnpm --filter @framepilot/e2e test:elements
       - name: Collect the sidecar log
         if: always()

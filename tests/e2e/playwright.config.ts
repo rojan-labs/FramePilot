@@ -219,8 +219,16 @@ export default defineConfig({
   // Vite binds to IPv6 `localhost` (::1) by default, so we pin it to the IPv4
   // loopback that `baseURL` uses. `reuseExistingServer` lets a dev server already
   // running locally be reused; CI always starts a fresh one.
+  //
+  // FRAMEPILOT_E2E_SERVE=build serves the production bundle (`pnpm build` first) instead of the
+  // dev server. A spec that gates interaction time needs it: React 19's development build
+  // captures a stack for every element it creates, so a shape click measured 183 ms on the dev
+  // server and 14 ms built. The budgets describe what the desktop app (a built bundle) does.
   webServer: {
-    command: 'pnpm --filter @framepilot/web-editor dev --host 127.0.0.1',
+    command:
+      process.env.FRAMEPILOT_E2E_SERVE === 'build'
+        ? 'pnpm --filter @framepilot/web-editor preview --host 127.0.0.1 --port 5173 --strictPort'
+        : 'pnpm --filter @framepilot/web-editor dev --host 127.0.0.1',
     url: 'http://127.0.0.1:5173',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
