@@ -47,7 +47,7 @@
     "electron-builder": "^26.18.0",
     "electron-builder-squirrel-windows": "^26.18.0",
     "eslint": "^9.39.5",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "typescript-eslint": "^8.77.0",
     "vite": "^6.4.6",
     "vitest": "^4.1.12",

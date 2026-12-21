@@ -82,7 +82,7 @@
     "only-allow": "^1.2.2",
     "prettier": "^3.10.3",
     "turbo": "^2.11.17",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,json,md,yml,yaml}": "prettier --write"
