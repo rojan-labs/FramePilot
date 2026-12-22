@@ -5,7 +5,7 @@
  * the handler honours). Opened with `?`; closed with Esc, the close button, or a
  * backdrop click.
  */
-import { useEffect, useRef } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 import { ShortcutList } from './ShortcutList.js';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
 import { ICON_SIZE, X } from './icons.js';

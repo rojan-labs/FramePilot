@@ -186,6 +186,13 @@ test('draw a path with the keyboard only', async ({ page }) => {
 test('pointer-to-paint stays within budget dragging a 200-point path on 4K media', async ({
   page,
 }) => {
+  // A budget on the product, so it is measured on the built bundle: React 19's development build
+  // spends ~0.05 ms per element on a stack capture, and a whole-path drag redraws 200 handles a
+  // move (19 ms of handler work on the dev server, 1.5 ms built). CI runs it in its own step.
+  test.skip(
+    process.env.FRAMEPILOT_E2E_SERVE !== 'build',
+    'gated on the built bundle (FRAMEPILOT_E2E_SERVE=build)',
+  );
   const width = 3840;
   const height = 2160;
   const vertices = Array.from({ length: 200 }, (_, index) => {

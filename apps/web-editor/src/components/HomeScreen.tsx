@@ -18,7 +18,7 @@
  * first) and searching loads the rest; see {@link useHomeProjects}. Drawing it never parses
  * a full project file: frames and posters come from main's list.
  */
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type JSX, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Button } from '@framepilot/ui';
 import { isDesktop, revealProject } from '../editor/bridge.js';

@@ -20,7 +20,7 @@
  * The live drag width stays ephemeral local state (invariant 5) — only the committed
  * patch on pointer-up touches the timeline.
  */
-import { useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import type { TransitionBlockBox } from './transition-blocks.js';
 import { describeTransition, transitionKindLabel } from './transition-blocks.js';
 

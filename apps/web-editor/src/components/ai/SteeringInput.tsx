@@ -10,7 +10,7 @@
  * "Steering applied: …" notification texts already in the conversation) so the
  * "queued" note honestly clears once the run actually folded it in.
  */
-import { useEffect, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
 import { ICON_SIZE, Send } from '../icons.js';
 
 export interface SteeringInputProps {

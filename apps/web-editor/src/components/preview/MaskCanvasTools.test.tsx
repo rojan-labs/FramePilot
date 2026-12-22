@@ -5,6 +5,7 @@
  * The test frame is 1920×1080 showing a 3840×2160 clip, so one frame pixel is two source pixels
  * and the canvas's client rect is pinned to the frame, making `clientX` a frame pixel.
  */
+import type { JSX } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {

@@ -38,6 +38,7 @@ class JsdomPointerEvent extends MouseEvent implements PointerEvent {
   readonly twist: number;
   readonly altitudeAngle: number;
   readonly azimuthAngle: number;
+  readonly persistentDeviceId: number;
 
   constructor(type: string, init: PointerEventInit = {}) {
     super(type, init);
@@ -53,6 +54,7 @@ class JsdomPointerEvent extends MouseEvent implements PointerEvent {
     this.twist = init.twist ?? 0;
     this.altitudeAngle = init.altitudeAngle ?? 0;
     this.azimuthAngle = init.azimuthAngle ?? 0;
+    this.persistentDeviceId = 0;
   }
 
   getCoalescedEvents(): PointerEvent[] {

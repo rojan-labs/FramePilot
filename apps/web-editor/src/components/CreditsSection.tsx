@@ -33,7 +33,7 @@
  * decision with layout, duration and style implications, and most creators
  * credit in a description instead. Its absence is a decision, not an omission.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Asset } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
 

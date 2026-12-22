@@ -37,7 +37,7 @@ the change.
 
 ## Setup
 
-The repository baseline is Node.js 22.15.0, pnpm 9 or newer, Python 3.11 or newer, `uv`,
+The repository baseline is Node.js 22.24.0 (22.22.1 minimum), pnpm 9 or newer, Python 3.11 or newer, `uv`,
 FFmpeg, and ffprobe.
 
 ```bash

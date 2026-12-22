@@ -23,7 +23,7 @@
  * an overshoot rather than a line pinned to the top of the box. Drawing a clipped
  * curve would hide the exact behaviour the user reached for a custom curve to get.
  */
-import { useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import type { Keyframe } from '@framepilot/timeline-schema';
 import { type Easing, segmentProgress } from '@framepilot/editor-core';
 import { EASINGS } from '../../editor/patch-builders.js';

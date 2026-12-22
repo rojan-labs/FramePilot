@@ -7,7 +7,7 @@
  * `onLive` and commits one value on release. Arrow keys in the field commit per press, which is
  * one discrete edit each.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { type JSX, useEffect, useRef, useState, type ReactNode } from 'react';
 import { InspectorRow } from '../InspectorRow.js';
 
 export interface MaskNumberFieldProps {

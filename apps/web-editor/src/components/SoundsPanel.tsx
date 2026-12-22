@@ -20,7 +20,7 @@
  * permits. The renderer has nothing to reach a provider host *with*, which is
  * what makes the guarantee structural.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, Project } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
 import {

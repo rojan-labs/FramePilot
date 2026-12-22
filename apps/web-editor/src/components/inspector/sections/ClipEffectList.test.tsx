@@ -5,6 +5,7 @@
  * The real Inspector is rendered (not the row in isolation) because the tab switch and the
  * "measure this media first" refusal are the parts that break in integration.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';

@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { Check, ICON_SIZE, Minus, X } from '../icons.js';
 import { Tooltip } from '../Tooltip.js';
 import type { PlanStepStatus, PlanStepView } from './planSteps.js';

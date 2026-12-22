@@ -13,6 +13,7 @@
  * · an effect lane is SHORTER than a media lane, which is a stated product
  *   requirement rather than a style detail.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

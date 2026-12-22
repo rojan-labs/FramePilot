@@ -267,7 +267,8 @@ def whip_pan(frame: np.ndarray, ctx: EffectContext) -> np.ndarray:
         # integrating over the pan captures.
         f = (i / (taps - 1.0)) * blur
         total += sample_bilinear(frame, ys + dy * f, xs + dx * f)
-    return total / np.float32(taps)
+    smeared: np.ndarray = total / np.float32(taps)
+    return smeared
 
 
 # ---------------------------------------------------------------------------

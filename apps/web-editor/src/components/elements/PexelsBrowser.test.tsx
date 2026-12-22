@@ -7,6 +7,7 @@
  * substring-matches by default while RTL matches exactly, so an `aria-label`
  * that passes here can still break the e2e spec.
  */
+import type { JSX } from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';

@@ -17,7 +17,7 @@
  * - **No correction path needs a mouse.** Looks right, Lock and the range keys work from the
  *   keyboard; the brush is the only pointer-only tool, and it is never the only way through.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { assetDisplaySize } from '@framepilot/editor-core';
 import type { Clip, MaskLayer } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';

@@ -12,7 +12,7 @@
  * one at a time, oldest first, with a pager: a stack of three full cards would push the
  * conversation off a 320px-wide sidebar.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { type JSX, useEffect, useId, useRef, useState } from 'react';
 import type { ToolNode } from '@framepilot/ai-sdk';
 import type { AiStreamAnswerMessage } from '@framepilot/shared-types';
 import { Button } from '@framepilot/ui';

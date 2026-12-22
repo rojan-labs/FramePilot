@@ -12,6 +12,7 @@
  * through `pxToSeconds(clientX, pxPerSecond)`; at the 40 px/s default zoom a drop
  * at clientX N lands at N/40 seconds and renders at N px.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';

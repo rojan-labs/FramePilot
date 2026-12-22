@@ -1,5 +1,5 @@
 /** Direct-manipulation controls for an active caption cue in the program monitor. */
-import { useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import type { CaptionStyle } from '@framepilot/timeline-schema';
 import { resolveCaptionStyle } from '../editor/captionPreview.js';
 

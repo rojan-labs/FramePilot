@@ -15,7 +15,7 @@
  *
  * Closes on selection, outside pointer press, or Escape (mirrors ClipContextMenu).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { Input } from '@framepilot/ui';
 import type { CatalogTransition } from '@framepilot/timeline-schema/transition-catalog';
 import { TransitionThumbnail } from './TransitionThumbnail.js';

@@ -5,6 +5,7 @@
  * a validated patch. The DOM media probe is mocked (jsdom has no media
  * pipeline); the rest is exercised end-to-end.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { parseProject } from '@framepilot/timeline-schema';

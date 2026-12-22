@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException, Response, status
@@ -863,7 +863,7 @@ def _poll_until(
     deadline = time.monotonic() + timeout
     final: dict[str, Any] = {}
     while time.monotonic() < deadline:
-        final = client.get(f"/render/jobs/{job_id}").json()
+        final = cast(dict[str, Any], client.get(f"/render/jobs/{job_id}").json())
         if final["status"] == status_value:
             return final
         time.sleep(0.01)

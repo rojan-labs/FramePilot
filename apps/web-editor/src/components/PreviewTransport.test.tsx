@@ -6,6 +6,7 @@
  * controls, and volume/mute is real persisted monitor state rather than a dead
  * control. The scrub bar's own behaviour lives in `PreviewScrubBar.test.tsx`.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

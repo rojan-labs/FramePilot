@@ -13,7 +13,7 @@
  *
  * Closes on action, outside click, or Escape.
  */
-import { useEffect, useRef } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 import type { Track } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../editor/useEditor.js';
 import { addLayerPatch, removeLayerPatch } from '../editor/patch-builders.js';

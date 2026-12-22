@@ -8,7 +8,7 @@
  * store, the same jobs panel, the same reversible `add_matte_mask` commit and the same review
  * list when it finishes — so there is no second path for a matte into the project.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { MatteRunIntentWire } from '@framepilot/shared-types';
 import { Button } from '@framepilot/ui';
 import { formatDuration } from '../inspector/masks/matteEstimate.js';

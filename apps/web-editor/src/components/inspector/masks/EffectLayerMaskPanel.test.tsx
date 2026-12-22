@@ -2,6 +2,7 @@
  * An adjustment lane's Mask tab (MK9.1): the lane's frame-space stack is listed and edited with
  * the clip panel's own controls, each change one undoable command compiled onto the LANE.
  */
+import type { JSX } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {

@@ -56,7 +56,8 @@ def blur_directional(frame: np.ndarray, ctx: EffectContext) -> np.ndarray:
     for i in range(taps):
         offset = (i / (taps - 1.0) - 0.5) * 2.0 * radius
         total += sample_bilinear(frame, ys + dy * offset, xs + dx * offset)
-    return total / np.float32(taps)
+    out: np.ndarray = total / np.float32(taps)
+    return out
 
 
 @register("blur-radial")
@@ -80,7 +81,8 @@ def blur_radial(frame: np.ndarray, ctx: EffectContext) -> np.ndarray:
         # radial, and zero-length at the centre itself (which stays sharp).
         scale = 1.0 - (i / (taps - 1.0)) * strength * 0.25
         total += sample_bilinear(frame, cy + (ys - cy) * scale, cx + (xs - cx) * scale)
-    return total / np.float32(taps)
+    out: np.ndarray = total / np.float32(taps)
+    return out
 
 
 @register("tilt-shift")

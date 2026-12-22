@@ -16,7 +16,7 @@
  *    differs. Shown as the em-dash in place of the value, with the real control still
  *    live — typing writes to the whole selection (see `mixed.ts`).
  */
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { MIXED_INDICATOR } from './mixed.js';
 import { Tooltip } from '../Tooltip.js';
 import { ICON_SIZE, RotateCcw } from '../icons.js';

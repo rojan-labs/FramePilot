@@ -4,6 +4,7 @@
  * Shown only while a selected picture clip has an enabled mask, so it never adds chrome to an
  * ordinary edit. The views are inspection aids on the monitor; exports never see them.
  */
+import type { JSX } from 'react';
 import { SegmentedControl } from '@framepilot/ui';
 import { MASK_DEBUG_VIEWS, type MaskDebugView } from '../preview/masks/mask-view.js';
 

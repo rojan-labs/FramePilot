@@ -1,4 +1,5 @@
 /** A labelled select row that shares the inspector's alignment and density rules. */
+import type { JSX } from 'react';
 import { Select } from '../Select.js';
 import { InspectorRow } from './InspectorRow.js';
 

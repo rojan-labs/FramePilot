@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { CapabilityPackJobWire } from '@framepilot/shared-types';

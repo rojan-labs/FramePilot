@@ -13,7 +13,7 @@
  * the lane must be one undo step, not two hundred. Live feedback comes from local
  * state until then.
  */
-import { useCallback, useRef, useState } from 'react';
+import { type JSX, useCallback, useRef, useState } from 'react';
 import type { EffectLayer } from '@framepilot/timeline-schema';
 import { findEffect } from '@framepilot/timeline-schema/effect-catalog';
 import { EyeOff, ICON_SIZE } from './icons.js';

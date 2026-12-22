@@ -8,6 +8,7 @@
  */
 import { lastProviderSuccess } from '../editor/providerHealth.js';
 import {
+  type JSX,
   useCallback,
   useEffect,
   useMemo,
@@ -2398,7 +2399,7 @@ function SettingsDialogContent({
   }, [onClose]);
 
   const moveTabFocus = (currentIndex: number, event: ReactKeyboardEvent): void => {
-    let nextIndex = currentIndex;
+    let nextIndex: number;
     if (event.key === 'ArrowDown' || event.key === 'ArrowRight')
       nextIndex = (currentIndex + 1) % SECTIONS.length;
     else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft')

@@ -38,7 +38,7 @@ export function exitDocumentFullscreen(): void {
  * @param playerRef - The player's root element (inside `.stage-monitor` in the editor).
  * @returns Whether this monitor is fullscreen, and the controls to enter or leave it.
  */
-export function useMonitorFullscreen(playerRef: RefObject<HTMLElement>): MonitorFullscreen {
+export function useMonitorFullscreen(playerRef: RefObject<HTMLElement | null>): MonitorFullscreen {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {

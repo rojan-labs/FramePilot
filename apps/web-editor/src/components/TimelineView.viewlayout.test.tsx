@@ -6,6 +6,7 @@
  * project. The pure geometry/decision functions are covered in `selectors.test`
  * and the persistence hook in `useTrackLayout.test`; here we verify the wiring.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

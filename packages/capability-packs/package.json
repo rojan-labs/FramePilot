@@ -31,19 +31,19 @@
   },
   "dependencies": {
     "@framepilot/shared-types": "workspace:*",
-    "yauzl": "^3.2.0",
-    "zod": "^4.6.6"
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.5",
-    "@types/node": "^20.14.0",
-    "@types/yauzl": "^2.10.3",
-    "@types/yazl": "^3.3.0",
-    "@vitest/coverage-v8": "^4.1.12",
-    "eslint": "^9.9.0",
-    "typescript": "^5.5.0",
-    "typescript-eslint": "^8.75.0",
-    "vitest": "^4.1.12",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2",
     "yazl": "^3.3.1"
   }
 }

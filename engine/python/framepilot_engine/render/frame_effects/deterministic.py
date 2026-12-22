@@ -87,7 +87,8 @@ def noise01(x: np.ndarray, y: np.ndarray, frame: int, salt: int = 0) -> np.ndarr
         key = hash_u32(xi ^ hash_u32(yi ^ seed))
     # 24 bits is all a float32 can hold exactly, and using the HIGH bits avoids
     # the weak low bits of any xor-multiply mixer.
-    return (key >> np.uint32(8)).astype(np.float32) / np.float32(1 << 24)
+    out: np.ndarray = (key >> np.uint32(8)).astype(np.float32) / np.float32(1 << 24)
+    return out
 
 
 def value_noise01(

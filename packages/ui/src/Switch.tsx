@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { JSX, ButtonHTMLAttributes } from 'react';
 import './tokens.css';
 import './primitives.css';
 

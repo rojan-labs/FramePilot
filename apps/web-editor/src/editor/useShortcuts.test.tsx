@@ -5,7 +5,7 @@
  * Keystrokes are dispatched on document.body, which bubbles to the window
  * listener the hook installs.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

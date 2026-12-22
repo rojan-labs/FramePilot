@@ -13,7 +13,7 @@
  * the playhead — so it never re-renders on a 60fps transport tick (it is memoized
  * and its parent's track-lane memo excludes playhead time).
  */
-import { memo, useEffect, useRef } from 'react';
+import { type JSX, memo, useEffect, useRef } from 'react';
 import type { Asset } from '@framepilot/timeline-schema';
 import { clipFilmstripFrames } from '../editor/selectors.js';
 import { mediaSrc } from '../editor/media.js';

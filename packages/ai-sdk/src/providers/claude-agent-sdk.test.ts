@@ -429,6 +429,74 @@ describe('tool calls', () => {
     ]);
   });
 
+  it("reports the assistant frames' usage, not a fabricated zero, when the turn budget throws", async () => {
+    // No `result` (so no `modelUsage`) reaches the generator on this path. The SDK sends one
+    // assistant frame per content block, each repeating the message's usage.
+    const frame = (id: string) => ({
+      type: 'assistant',
+      message: {
+        id: 'msg_1',
+        usage: {
+          input_tokens: 12,
+          output_tokens: 40,
+          cache_read_input_tokens: 30_000,
+          cache_creation_input_tokens: 2_000,
+        },
+        content: [{ type: 'tool_use', id, name: 'mcp__framepilot__trim_clip', input: {} }],
+      },
+    });
+    const module = {
+      query() {
+        return (async function* () {
+          yield frame('t1');
+          yield frame('t2');
+          throw new Error(
+            'Claude Code returned an error result: Reached maximum number of turns (1)',
+          );
+        })();
+      },
+    } as unknown as AgentSdkModule;
+    const provider = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
+      Promise.resolve(module),
+    );
+    const response = await provider.complete({ messages: [{ role: 'user', content: 'go' }] });
+
+    expect(response.usage).toEqual({
+      inputTokens: 12,
+      outputTokens: 40,
+      cacheReadInputTokens: 30_000,
+      cacheCreationInputTokens: 2_000,
+    });
+  });
+
+  it('reports no usage at all on that path when no frame carried any', async () => {
+    const module = {
+      query() {
+        return (async function* () {
+          yield {
+            type: 'assistant',
+            message: {
+              content: [
+                { type: 'tool_use', id: 't1', name: 'mcp__framepilot__trim_clip', input: {} },
+              ],
+            },
+          };
+          throw new Error(
+            'Claude Code returned an error result: Reached maximum number of turns (1)',
+          );
+        })();
+      },
+    } as unknown as AgentSdkModule;
+    const provider = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
+      Promise.resolve(module),
+    );
+    const chunks = [];
+    for await (const chunk of provider.stream({ messages: [{ role: 'user', content: 'go' }] })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.map((c) => c.type)).toEqual(['tool-call', 'done']);
+  });
+
   it('still throws "reached maximum number of turns" when no tool call got out before it', async () => {
     const module = {
       query() {

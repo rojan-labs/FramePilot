@@ -57,7 +57,7 @@ function parse(slug: string): ChangelogEntry {
 
 /** All published changelog entries, newest first. */
 export function getChangelogEntries(): ChangelogEntry[] {
-  let files: string[] = [];
+  let files: string[];
   try {
     files = readdirSync(CHANGELOG_DIR).filter((f) => f.endsWith('.mdx'));
   } catch {

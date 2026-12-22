@@ -13,7 +13,7 @@
  * Three states only; no polling loop (a focus re-check is enough to avoid a
  * stale "unreachable" chip without a background timer running forever).
  */
-import { useEffect, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
 import { Wifi, WifiOff, ICON_SIZE } from '../icons.js';
 import { probeEngineReachable, resolveEngineBaseUrl } from '../../editor/ai.js';
 

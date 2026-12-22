@@ -6,6 +6,7 @@
  * adds (so the timeline filmstrip can draw real frames) and to keep importing when
  * derivation fails (engine down → skeleton, never a blocked import).
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import type { Asset, AssetMedia, Clip, Folder, Project } from '@framepilot/timeline-schema';

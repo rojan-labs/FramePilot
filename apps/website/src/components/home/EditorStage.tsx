@@ -675,7 +675,7 @@ function Monitor({
   cueId: string | null;
   seconds: ReturnType<typeof useMotionValue<number>>;
   total: number;
-  timecodeRef: React.RefObject<HTMLSpanElement>;
+  timecodeRef: React.RefObject<HTMLSpanElement | null>;
 }) {
   const cues = useMemo(() => placeCues(state), [state]);
   const liveCue = cues.find((cue) => cue.id === cueId && cue.visible) ?? null;

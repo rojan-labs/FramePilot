@@ -44,7 +44,7 @@
  * region isn't cleanly 1:1 previewable so the review UI never implies more
  * fidelity than it has.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { emptyHistory, type ChangedRegion, type ValidationIssue } from '@framepilot/editor-core';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
 import { type UseEditor } from '../editor/useEditor.js';

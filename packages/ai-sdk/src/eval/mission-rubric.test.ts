@@ -33,7 +33,6 @@ import {
   checkNoOverlaps,
   checkCutsFasterThanBefore,
   checkValidRefs,
-  checkNoCollateralChanges,
   checkGradeLandedOnTarget,
   checkGradesAreRealAndInRange,
   checkWarmedEveryClip,

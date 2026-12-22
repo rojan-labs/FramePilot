@@ -22,7 +22,7 @@
  * gets its own line phrased as what it *saved*, and unreported runs are named as a gap in
  * the measurement rather than silently counted as zero.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, SegmentedControl, Switch } from '@framepilot/ui';
 import {
   usdPerMeteredRun,

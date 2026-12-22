@@ -15,7 +15,7 @@
  * `view.tasks` and renders nothing extra when there are none (additive — every
  * existing sidebar affordance is untouched by mounting this).
  */
-import { useId, useState } from 'react';
+import { type JSX, useId, useState } from 'react';
 import type { TaskView } from '@framepilot/ai-sdk';
 import { AlertTriangle, Ban, Check, ChevronDown, ICON_SIZE, X } from '../icons.js';
 import { toolStatusTone } from './statusTone.js';

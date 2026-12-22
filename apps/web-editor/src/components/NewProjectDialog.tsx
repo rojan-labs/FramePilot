@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
 import { ICON_SIZE, X } from './icons.js';

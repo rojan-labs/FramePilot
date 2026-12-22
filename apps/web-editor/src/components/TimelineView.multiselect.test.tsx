@@ -7,6 +7,7 @@
  * `pxToSeconds(clientX, pxPerSecond)`; at the 40px/s default zoom, clientX 80 ⇒ 2s.
  * The tracks <ol> rect is stubbed to give the marquee a row height to map y onto.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

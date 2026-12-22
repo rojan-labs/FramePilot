@@ -5,6 +5,7 @@
  * so it appears only when nothing is flagged; approving must be a reversible project edit, not a
  * UI flag; and an unapplied brush stroke must change nothing at all.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MaskLayerSchema, masksOf, type Asset, type Timeline } from '@framepilot/timeline-schema';

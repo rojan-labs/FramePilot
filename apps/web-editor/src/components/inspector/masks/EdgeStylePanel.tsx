@@ -8,7 +8,7 @@
  * 0–255 channels; the picker edits them as one hex value. The Sticker section shows the same
  * controls for an outline and a shadow, fewer of them (`EdgeStyleControls`, plan/elements EL6b.3).
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Switch } from '@framepilot/ui';
 import { syntheticClipKind } from '@framepilot/editor-core';
 import {

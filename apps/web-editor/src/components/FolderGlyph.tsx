@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * FolderGlyph — a rich, filled, dimensional folder icon (master-prompt §3.2).
  *

@@ -2,6 +2,7 @@
  * Blend-mode section body (revamp Phase 4 — extracted from the monolithic
  * Inspector). Title/label/order/open state live in the registry.
  */
+import type { JSX } from 'react';
 import type { BlendMode, Clip } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';
 import { BLEND_MODES, clipBlendMode } from '../../../editor/selectors.js';

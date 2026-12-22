@@ -8,6 +8,7 @@
  * amount on every keyframe instead (one `update_mask`). The commands decide which, so the panel
  * and the monitor behave identically.
  */
+import type { JSX } from 'react';
 import { Switch } from '@framepilot/ui';
 import {
   MASK_ANIMATABLE_PROPERTIES,

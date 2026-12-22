@@ -13,7 +13,7 @@
  * precedent in this codebase, so the small `activeIndex` state here is
  * self-contained rather than extracted into a generic hook (one consumer today).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { SLASH_COMMANDS, type SlashCommand } from '../ai/composerActions.js';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
 import { ICON_SIZE, MessageSquare, Search, Send } from './icons.js';

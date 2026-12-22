@@ -170,7 +170,6 @@ export async function materializeImportedMedia(
   const uploadId = nextUploadId();
   let offset = 0;
   let targetPath: string | undefined;
-  let sent = false;
   do {
     const end = Math.min(file.size, offset + MEDIA_IMPORT_CHUNK_BYTES);
     const payload = new Uint8Array(await file.slice(offset, end).arrayBuffer());
@@ -187,8 +186,7 @@ export async function materializeImportedMedia(
     if (!result.ok) return media;
     targetPath = result.path;
     offset = end;
-    sent = true;
-  } while (offset < file.size || !sent);
+  } while (offset < file.size);
   URL.revokeObjectURL(media.path);
   return targetPath === undefined ? media : { ...media, path: targetPath };
 }

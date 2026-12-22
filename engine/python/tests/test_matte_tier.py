@@ -40,7 +40,8 @@ from tests.matte_fixtures import write_artifact
 
 def _positive_zero(values: np.ndarray) -> np.ndarray:
     # `-0.0 + 0.0` is `0.0`: the one difference a skipped all-zero output may show.
-    return values + 0.0
+    out: np.ndarray = values + 0.0
+    return out
 
 
 def _boxed(shape: tuple[int, ...], box: tuple[slice, slice], seed: int) -> np.ndarray:

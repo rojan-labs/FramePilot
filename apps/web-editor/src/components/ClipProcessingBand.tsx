@@ -11,6 +11,7 @@
  * It reads the job store, not the project: the project has no idea a job is running, and it
  * should not — a band is a view of work in flight, not a fact about the edit.
  */
+import type { JSX } from 'react';
 import { matteJobStore, type MatteJobStore } from './inspector/masks/matteJobStore.js';
 import { useMatteJob } from './inspector/masks/useMatteJob.js';
 

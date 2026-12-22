@@ -8,6 +8,7 @@
  *  - closing returns focus to the control that opened it, so a keyboard user is not
  *    dropped back at the top of the document.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { NewProjectDialog } from './NewProjectDialog.js';

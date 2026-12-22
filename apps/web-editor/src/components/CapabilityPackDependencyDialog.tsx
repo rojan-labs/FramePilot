@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type {
   CapabilityPackInstallProposalWire,

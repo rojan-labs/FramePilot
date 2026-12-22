@@ -215,7 +215,14 @@ export interface AiResponse {
    * Gemini's `usageMetadata`). Never fabricated: a provider that cannot read a real
    * count from its own response leaves this `undefined` rather than guessing.
    */
-  readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number };
+  readonly usage?: {
+    readonly inputTokens?: number;
+    readonly outputTokens?: number;
+    /** Cache reads, counted apart from `inputTokens` as in {@link Usage}. */
+    readonly cacheReadInputTokens?: number;
+    /** Cache writes, counted apart from `inputTokens` as in {@link Usage}. */
+    readonly cacheCreationInputTokens?: number;
+  };
 }
 
 /**

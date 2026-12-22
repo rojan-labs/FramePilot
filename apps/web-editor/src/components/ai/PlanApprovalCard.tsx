@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * Plan-approval step-list card (P11.3, P12.4 — plan/AGENT-NATIVE-COMPLETION-PLAN.md).
  *

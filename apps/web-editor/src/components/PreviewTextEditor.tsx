@@ -14,7 +14,7 @@
  * the stored centre and the clip's transform. One gesture is one {@link TextOverlayCommit}, which
  * the caller applies as ONE patch, even when it changed both the params and the transform.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Keyframe } from '@framepilot/timeline-schema';
 import type { TextOverlayParams } from '../editor/patch-builders.js';
 import {

@@ -10,14 +10,25 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Editor: a full visual pass. One typeface (Geist) for all interface text, layered shadows that make menus and dialogs float, and one press, hover and focus behaviour for every button. Menus grow out of the control that opened them, dialogs rise into place, and notifications settle in. Scrollbars are thin and stay out of the way.
 - Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
+- Editor: the AI panel shows a short tip when your setup works against you: the offline mock is selected (it cannot edit), Chat is open on a project with no transcript, or you edit with Claude without a TwelveLabs key (TwelveLabs has a free plan and lets Claude see your footage more accurately). Each tip has one button that fixes it, and dismissing a tip keeps it away.
 
 - Website: the download page links each installer directly (macOS Apple Silicon and Intel, Windows, Linux .deb and AppImage), so downloading no longer goes through GitHub. Download buttons across the site fetch the right installer for Mac and Windows visitors.
 - Website: one-line terminal installers, `curl -fsSL <site>/install.sh | sh` for macOS and Linux and `irm <site>/install.ps1 | iex` for Windows. Both verify the download against the release's SHA-256 sums.
 - Website: every page picks up the motion layer. Page headers rise in, the nav highlight slides between links, docs code blocks have copy keys, blog posts show reading progress, the changelog marks the latest release, and pricing and thank-you get drawn ticks.
 - Website: every button, toggle, card and chip responds the same way. Each lifts on hover, gives a little when pressed, and has a visible keyboard focus. The hero download button glows softly from inside.
 
+### Changed
+
+- **Electron 45.** The desktop app moves from Electron 42 to 45, with that line's Chromium security fixes. Electron 44 drops macOS 12, so FramePilot now needs macOS 13 (Ventura) or newer.
+- Desktop: Open Project starts in your projects folder. Electron 43 stopped remembering the last folder, so the dialog would otherwise open in Downloads.
+- Export: renders run on ffmpeg 9.0 (imageio-ffmpeg 0.8, up from ffmpeg 7.1).
+- Every dependency to its latest release: React 19, TypeScript 6, Vite 8, Vitest 5, ESLint 10, jsdom 31, framer-motion 15, lucide-react 1, Next 16 and shiki 4 for the website, numpy 2.5 and mypy 2.5 in the engine. TypeScript stays on 6: TypeScript 7 ships no JavaScript API, so the lint and Next toolchains cannot load it.
+
 ### Fixed
 
+- AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
+- AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
+- AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.
 - Editor: the media bin's Video, Audio and Images filters no longer cut off their labels.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.

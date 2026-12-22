@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * @framepilot/ui/TimelineDiffView — before/after timeline diff (placeholder).
  * Implemented in plan/PLAN.md Phase 4.3 (Review UX — timeline diff UI).

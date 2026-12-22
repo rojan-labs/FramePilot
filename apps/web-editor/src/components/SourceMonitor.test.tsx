@@ -3,6 +3,7 @@
  * loading an asset, transport controls, in/out mark-range visual state, and the
  * hard invariant that none of it ever touches the patch/undo store.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Asset } from '@framepilot/timeline-schema';

@@ -24,7 +24,7 @@
  * must still drive what you actually hear, so the caller passes the soloed
  * track ids through and {@link audibleAudioAt} resolves the effective mute.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { type JSX, useEffect, useMemo, useRef } from 'react';
 import type { Asset } from '@framepilot/timeline-schema';
 import { usePlayhead, type UseEditor } from '../editor/useEditor.js';
 import { mediaSrc } from '../editor/media.js';

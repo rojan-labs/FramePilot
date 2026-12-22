@@ -77,11 +77,13 @@ def _frame(seed: int = 11) -> np.ndarray:
     base[30:38, 50:78] = 0.04
     # Fine detail so quantising and sorting passes have something to bite on.
     detail = rng.random((_H, _W, 3)).astype(np.float32) * 0.2
-    return np.clip(base + detail, 0.0, 1.0)
+    out: np.ndarray = np.clip(base + detail, 0.0, 1.0)
+    return out
 
 
 def _u8(frame: np.ndarray) -> np.ndarray:
-    return (frame * 255.0 + 0.5).astype(np.uint8)
+    out: np.ndarray = (frame * 255.0 + 0.5).astype(np.uint8)
+    return out
 
 
 def _layer(kind: str, **over: object) -> EffectLayer:

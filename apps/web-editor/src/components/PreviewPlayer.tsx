@@ -26,7 +26,7 @@
  * status instead of a stuttering cold start — with a hard timeout so play can
  * never hang on unresponsive media.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateKeyframes, resolveCaptionCue, shapeClipParams } from '@framepilot/editor-core';
 import type {
   Asset,

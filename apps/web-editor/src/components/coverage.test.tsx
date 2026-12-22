@@ -4,6 +4,7 @@
  * transform/effects read-outs for a clip that actually has keyframes/effects.
  * Export lives in the header (Topbar) now, covered by App.test.tsx.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Patch } from '@framepilot/editor-core';

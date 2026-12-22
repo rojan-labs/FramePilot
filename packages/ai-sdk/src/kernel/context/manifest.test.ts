@@ -168,6 +168,26 @@ describe('withProviderUsage', () => {
     expect(settled.usage.estimatedRemainingCapacity).toBe(1_000_000 - 2_310 - 128_000);
   });
 
+  it('counts cache reads and writes as window occupancy, not just the uncached rest', () => {
+    // A provider `Usage` reports Anthropic's shape: `inputTokens` excludes the cache.
+    const settled = withProviderUsage(buildManifest(input()), {
+      inputTokens: 18_000,
+      cacheReadInputTokens: 40_000,
+      cacheCreationInputTokens: 28_000,
+    });
+    expect(settled.usage.providerReportedInputTokens).toBe(86_000);
+    expect(settled.usage.cachedInputTokens).toBe(40_000);
+    expect(settled.usage.estimatedRemainingCapacity).toBe(1_000_000 - 86_000 - 128_000);
+  });
+
+  it('does not add the total-shape cachedInputTokens on top of the input', () => {
+    const settled = withProviderUsage(buildManifest(input()), {
+      inputTokens: 2_310,
+      cachedInputTokens: 2_000,
+    });
+    expect(settled.usage.providerReportedInputTokens).toBe(2_310);
+  });
+
   it('stays an estimate when the provider reports no input usage', () => {
     const settled = withProviderUsage(buildManifest(input()), { outputTokens: 900 });
     expect(settled.usage.calculationSource).toBe('local_estimate');

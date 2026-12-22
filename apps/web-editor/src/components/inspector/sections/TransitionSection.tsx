@@ -14,7 +14,7 @@
  * migration (§4.3). Reset **clears** the params rather than writing their default
  * values, so a reset transition is indistinguishable from one never touched.
  */
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type { Clip } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';

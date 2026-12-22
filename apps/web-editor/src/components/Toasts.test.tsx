@@ -2,6 +2,7 @@
  * Tests for the toast system (plan 3.4 Part 4): the editor-fed error toast on a
  * rejected patch, manual dismissal, and auto-expiry.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Patch } from '@framepilot/editor-core';

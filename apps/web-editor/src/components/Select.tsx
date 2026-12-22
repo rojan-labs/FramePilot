@@ -11,7 +11,16 @@
  * Enter/Space commit, Escape closes, and an outside press dismisses (mirrors
  * {@link Menu}). Typeahead jumps to options by first letter.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type JSX,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, ReactNode } from 'react';
 import { Check, ChevronDown, ICON_SIZE } from './icons.js';

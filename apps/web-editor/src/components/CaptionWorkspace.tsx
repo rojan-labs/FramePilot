@@ -24,6 +24,7 @@ import { Button, Input, Switch } from '@framepilot/ui';
 import { Checkbox } from './Checkbox.js';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import {
+  type JSX,
   memo,
   useCallback,
   useDeferredValue,

@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 export interface TileGrid {
-  readonly gridRef: React.RefObject<HTMLUListElement>;
+  readonly gridRef: React.RefObject<HTMLUListElement | null>;
   /** The tile that holds the Tab stop. */
   readonly focusIndex: number;
   /** Call from a tile's `onFocus`, and with 0 when the tile set changes. */

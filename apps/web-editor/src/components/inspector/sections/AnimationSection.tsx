@@ -7,7 +7,7 @@
  * A loop is keyframes over the clip as it was when the loop was set (ADR 0192): after the clip is
  * lengthened the section offers **Re-apply**, which writes the loop again over the whole clip.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import {
   ANIMATION_KINDS,
   LOOP_PRESETS,

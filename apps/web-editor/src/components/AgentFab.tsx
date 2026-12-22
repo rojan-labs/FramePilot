@@ -25,7 +25,7 @@
  * It renders `null` when there is no run, so mounting it unconditionally costs one
  * subscription and nothing else.
  */
-import { useSyncExternalStore } from 'react';
+import { type JSX, useSyncExternalStore } from 'react';
 import {
   getAgentActivity,
   getAgentActivityServerSnapshot,

@@ -8,6 +8,7 @@
  * the React commit of the 200-point outline and its handles). jsdom is slower than a browser at
  * all of those; the Playwright spec (`mask-tools.spec.ts`) measures the same channel in Chrome.
  */
+import type { JSX } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaskLayerSchema, type Asset, type Timeline } from '@framepilot/timeline-schema';

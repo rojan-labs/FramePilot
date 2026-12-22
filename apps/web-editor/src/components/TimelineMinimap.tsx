@@ -11,7 +11,16 @@
  * The window is keyboard-operable as a slider (←/→ nudge, Home/End jump) and the
  * strip honours `prefers-reduced-motion` through the shared token reset.
  */
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type JSX,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Timeline } from '@framepilot/timeline-schema';
 import { minimapGeometry, minimapScrollLeft } from '../editor/selectors.js';
 

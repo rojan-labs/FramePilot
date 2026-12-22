@@ -239,6 +239,7 @@ import {
   type ContextManifest,
   type DurableMemoryStatus,
   buildRequestManifest,
+  effectiveInputTokens,
   memoryStatusFrom,
   toolSchemaCost,
   withProviderUsage,
@@ -6550,7 +6551,7 @@ export class Orchestrator {
     if (response.usage?.inputTokens !== undefined) {
       const settled = withProviderUsage(repairManifest, response.usage);
       args.onContextUsage?.({
-        usedTokens: response.usage.inputTokens,
+        usedTokens: effectiveInputTokens(settled),
         contextWindow: settled.usage.modelContextLimit,
         estimated: false,
         manifest: settled,
@@ -6772,8 +6773,6 @@ export class Orchestrator {
         undefined,
         effectRuntime,
       );
-      // Sent — do not attach them again (see `pendingFrames`).
-      pendingFrames = [];
       const rationale = response.text || '';
       const calls = response.toolCalls ?? [];
 
@@ -7495,7 +7494,7 @@ export class Orchestrator {
       if (usage?.inputTokens !== undefined && manifest) {
         const settled = withProviderUsage(manifest, usage);
         yield emit.contextUsage({
-          usedTokens: usage.inputTokens,
+          usedTokens: effectiveInputTokens(settled),
           contextWindow: settled.usage.modelContextLimit,
           estimated: false,
           manifest: settled,

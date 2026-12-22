@@ -1776,6 +1776,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.projectOpenDialog, async (_event): Promise<ProjectOpenResult> => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
       title: 'Open Project',
+      // Electron 43+ opens a dialog in Downloads unless told otherwise (the OS no longer
+      // remembers the last folder), and projects live in the projects folder.
+      defaultPath: await ensureProjectsDir(),
       filters: [{ name: 'FramePilot Project', extensions: ['fp.json', 'json'] }],
       properties: ['openFile'],
     });

@@ -1,5 +1,5 @@
 /** Audio controls grouped into level, fades, and enhancement workflows. */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import type { Clip, Track } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../../editor/useEditor.js';

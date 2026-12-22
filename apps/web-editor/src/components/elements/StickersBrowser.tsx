@@ -10,7 +10,7 @@
  * library; those tiles come from main (`packaged-tiles.ts`), only for the rows on screen. The grid
  * draws only the rows in view, so 1,595 stickers cost what one screenful does.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import {
   STICKER_ID_PATTERN,

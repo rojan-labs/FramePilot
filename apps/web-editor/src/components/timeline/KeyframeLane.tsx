@@ -23,7 +23,7 @@
  * **fill, ring and size — never hue alone**, and each is in the marker's accessible
  * name, because none of those cues survive a screen reader.
  */
-import { useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import type { Clip, Keyframe, Marker } from '@framepilot/timeline-schema';
 import { secondsToPx } from '../../editor/selectors.js';
 import {

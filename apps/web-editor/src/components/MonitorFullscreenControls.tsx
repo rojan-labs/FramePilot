@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
 import { Tooltip } from './Tooltip.js';
 import { ICON_SIZE, Minimize2 } from './icons.js';
 

@@ -9,6 +9,7 @@
  * gives it (`clientX`/`clientY`, and a `dataTransfer` whose `types` are readable during dragover
  * and whose data is readable on drop).
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEvent, fireEvent, render } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

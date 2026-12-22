@@ -37,7 +37,7 @@ describe('pinToVerticalScroll', () => {
 
     pinToVerticalScroll(scroller, lanes);
 
-    expect(styleOf(lanes, '.playhead')).toBe('translate3d(120px, 0, 0)');
+    expect(styleOf(lanes, '.playhead')).toBe('translate3d(120px, 0px, 0px)');
     expect(styleOf(lanes, '.playhead-line')).toBe('');
     expect(styleOf(lanes, '.clip-block')).toBe('');
   });

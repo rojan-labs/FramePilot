@@ -9,7 +9,7 @@
  * pointer-only capability on a 2px target — unusable with a trackpad at speed,
  * impossible without a pointer, and silent to a screen reader.
  */
-import type { RefObject } from 'react';
+import type { JSX, RefObject } from 'react';
 import { RAIL_BOUNDS, type RailSide } from './useRailLayout.js';
 
 /** Arrow step (px). One press should be visible without being a jump. */
@@ -19,7 +19,7 @@ const COARSE_STEP_PX = 64;
 
 export interface RailSplitterProps {
   readonly side: RailSide;
-  readonly boundsRef: RefObject<HTMLElement>;
+  readonly boundsRef: RefObject<HTMLElement | null>;
   readonly onResize: (width: number) => void;
   readonly hidden?: boolean;
   /** Current effective rail width (px) — announced as the separator's value. */

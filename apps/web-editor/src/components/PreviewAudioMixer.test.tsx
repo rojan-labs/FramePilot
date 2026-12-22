@@ -4,6 +4,7 @@
  * media clock, so these assert the *mounted elements and their gain*, not audible
  * playback (the transport/seek effects are v8-ignored, verified in e2e).
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import type { Asset, Clip, Timeline } from '@framepilot/timeline-schema';

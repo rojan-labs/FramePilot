@@ -2,6 +2,7 @@
  * Tests for the program-monitor transport additions (plan 3.4 Part 4): frame
  * stepping, the loop toggle, and the 9:16 safe-area guide overlay.
  */
+import type { JSX } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { presetShapeParams, type Timeline } from '@framepilot/timeline-schema';
@@ -464,7 +465,7 @@ describe('program monitor', () => {
     }
     render(<GradedHost />);
     const video = screen.getByLabelText('preview a') as HTMLVideoElement;
-    expect(video.style.filter).toContain('saturate(0.000)');
+    expect(video.style.filter).toContain('saturate(0)');
     // Compare flips the monitor to the ungraded source.
     fireEvent.click(screen.getByLabelText('compare original'));
     expect(video.style.filter).toBe('none');

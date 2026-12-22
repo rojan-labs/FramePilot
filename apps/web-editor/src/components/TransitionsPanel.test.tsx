@@ -6,6 +6,7 @@
  * that the right transition lands on the right cut, that shelves persist, and
  * that an empty view says something the user can act on.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

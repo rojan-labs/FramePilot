@@ -5,7 +5,7 @@
  * Home/End, Page Up/Down, and screen-reader value reporting) and themes the track
  * + thumb via `styles.css`. Presentational; the parent owns the value.
  */
-import { useRef } from 'react';
+import { type JSX, useRef } from 'react';
 
 export interface SliderProps {
   readonly value: number;

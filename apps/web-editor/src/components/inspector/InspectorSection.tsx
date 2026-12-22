@@ -5,7 +5,7 @@
  * Visual structure, iconography, reset behavior, and persisted disclosure state are
  * centralized here so every inspector type follows the same interaction contract.
  */
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { Tooltip } from '../Tooltip.js';
 import { ChevronRight, ICON_SIZE, RotateCcw } from '../icons.js';
 

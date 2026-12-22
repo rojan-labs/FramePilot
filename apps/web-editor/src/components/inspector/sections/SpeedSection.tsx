@@ -17,7 +17,7 @@
  * The **ramp editor is Phase 10d**; this panel reports when a clip carries a curve
  * rather than pretending the constant controls describe it, because they do not.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import { Button } from '@framepilot/ui';
 import { clipTimelineDuration, hasSpeedRamp } from '@framepilot/editor-core';
 import type { Clip } from '@framepilot/timeline-schema';

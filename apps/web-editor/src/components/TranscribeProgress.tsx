@@ -17,7 +17,7 @@
  * is running and whether it is still active. It never invents a pipeline stage
  * from elapsed time.
  */
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { AudioLines, ICON_SIZE, RotateCcw } from './icons.js';
 import { Button } from '@framepilot/ui';
 

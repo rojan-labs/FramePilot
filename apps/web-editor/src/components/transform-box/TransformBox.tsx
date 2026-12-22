@@ -21,7 +21,15 @@
  * Pointer moves are coalesced to one update per animation frame, so a fast drag on a slow
  * machine renders the latest position rather than queueing every intermediate one.
  */
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  type JSX,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { rotationToCssDegrees } from '../../preview/picture-transform.js';
 import {

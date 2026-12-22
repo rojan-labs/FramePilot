@@ -119,14 +119,16 @@ describe('DiffPreviewModal', () => {
   it('seeks the preview to the selected change, never 0:00 (product ask #3)', () => {
     renderModal(twoOpNode());
     // Selecting the second change re-points the preview at its start (0:08 → 8s).
-    fireEvent.click(screen.getByRole('button', { name: /Deleted range 0:08/ }));
+    // `\s*`: the row's parts are flex items, so a browser spaces them in the accessible
+    // name, but jsdom loads no CSS and joins the inline spans with nothing between.
+    fireEvent.click(screen.getByRole('button', { name: /Deleted range\s*0:08/ }));
     const player = screen.getByTestId('review-player');
     expect(player.getAttribute('data-start-at')).toBe('8');
   });
 
   it('Jump to timeline reveals + seeks the editor to the selected change', () => {
     const props = renderModal(twoOpNode());
-    fireEvent.click(screen.getByRole('button', { name: /Deleted range 0:08/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Deleted range\s*0:08/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Jump to timeline' }));
     expect(props.onReveal).toHaveBeenCalledWith(expect.objectContaining({ id: 'video_1' }));
     expect(props.onSeek).toHaveBeenCalledWith(8);

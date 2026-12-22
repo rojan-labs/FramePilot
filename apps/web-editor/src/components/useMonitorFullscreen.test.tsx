@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useRef } from 'react';
+import { type JSX, useRef } from 'react';
 import { useMonitorFullscreen } from './useMonitorFullscreen.js';
 import { ExitFullscreenButton, FullscreenEscHint } from './MonitorFullscreenControls.js';
 

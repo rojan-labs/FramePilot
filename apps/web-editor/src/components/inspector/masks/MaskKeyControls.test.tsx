@@ -2,6 +2,7 @@
  * MK6.1: the Mask tab's `key` controls — model, eyedropper, ranges, softness, despill and
  * shadow retention — each committing one mask command.
  */
+import type { JSX } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {

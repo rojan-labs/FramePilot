@@ -133,8 +133,8 @@ def test_burned_caption_with_a_large_shadow_stays_centred() -> None:
     _, cols = np.nonzero(frame.max(axis=2) > 200)
     assert cols.size > 0
     # Bright letters only (the shadow is dark): their extent is centred on the frame.
-    assert abs((int(cols.min()) + int(cols.max())) / 2 - 144) <= 3
-    assert cols.min() > 0 and cols.max() < 287
+    assert abs((int(np.min(cols)) + int(np.max(cols))) / 2 - 144) <= 3
+    assert np.min(cols) > 0 and np.max(cols) < 287
 
 
 def _project(tracks: list[dict[str, Any]], assets: list[dict[str, Any]] | None = None) -> Project:

@@ -9,7 +9,7 @@
  * declared `role="separator"` and offered no way to move it without a pointer,
  * on a 2px target.
  */
-import type { RefObject } from 'react';
+import type { JSX, RefObject } from 'react';
 import { TIMELINE_MIN, TOP_REGION_MIN, maxDockHeight } from './useDockHeight.js';
 
 /** Arrow step (px). */
@@ -18,7 +18,7 @@ const STEP_PX = 16;
 const COARSE_STEP_PX = 64;
 
 export interface StageSplitterProps {
-  readonly boundsRef: RefObject<HTMLElement>;
+  readonly boundsRef: RefObject<HTMLElement | null>;
   readonly onResize: (height: number) => void;
   /** Current dock height (px) — announced as the separator's value. */
   readonly height: number;

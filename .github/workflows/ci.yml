@@ -17,7 +17,7 @@ concurrency:
 
 env:
   PNPM_VERSION: '9.12.0'
-  NODE_VERSION: '22.15.0'
+  NODE_VERSION: '22.24.0'
   PYTHON_VERSION: '3.11'
 
 jobs:
@@ -330,6 +330,14 @@ jobs:
       - name: Install Playwright browsers
         run: pnpm --filter @framepilot/e2e exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      # The interaction budget runs on the built bundle, as the desktop ships it (the dev
+      # server's React 19 development build is what the spec would otherwise time).
+      - name: Mask tool pointer-to-paint budget (built bundle)
+        env:
+          FRAMEPILOT_E2E_SERVE: build
+        run: >-
+          pnpm --filter @framepilot/e2e exec playwright test --project=chromium
+          specs/mask-tools.spec.ts -g "pointer-to-paint"
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v7
@@ -524,6 +532,9 @@ jobs:
       - name: Run the Elements end-to-end specs
         env:
           MASKING_E2E_SIDECAR_URL: http://127.0.0.1:8799
+          # The interaction budgets are gated on the built bundle, as the desktop ships it
+          # (tests/e2e/playwright.config.ts webServer).
+          FRAMEPILOT_E2E_SERVE: build
         run: pnpm --filter @framepilot/e2e test:elements
       - name: Collect the sidecar log
         if: always()

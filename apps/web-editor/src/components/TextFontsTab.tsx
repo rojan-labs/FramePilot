@@ -10,7 +10,7 @@
  * Rows render lazily (`content-visibility`), so a font's file is only fetched when its row
  * scrolls into view.
  */
-import { memo, useMemo, useState } from 'react';
+import { type JSX, memo, useMemo, useState } from 'react';
 import {
   CAPTION_FONT_CATALOG,
   type CaptionFontCategory,

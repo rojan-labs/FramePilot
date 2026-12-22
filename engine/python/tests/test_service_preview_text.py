@@ -268,7 +268,7 @@ def test_a_frosted_chip_carries_its_coverage_and_sigma(tmp_path: Path) -> None:
     assert float(body["backdrop_sigma_px"]) > 0  # type: ignore[arg-type]
     coverage = np.frombuffer(base64.b64decode(str(body["backdrop_base64"])), dtype=np.uint8)
     assert coverage.size == int(body["width"]) * int(body["height"])  # type: ignore[call-overload]
-    assert coverage.max() == 255
+    assert np.max(coverage) == 255
 
 
 def test_a_styled_caption_without_its_span_is_refused(tmp_path: Path) -> None:

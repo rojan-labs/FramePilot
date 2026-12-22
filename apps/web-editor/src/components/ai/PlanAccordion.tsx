@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import type { PlanNode } from '@framepilot/ai-sdk';
 import { ArrowUpRight, ChevronDown, ICON_SIZE } from '../icons.js';
 import { PlanStepMark } from './PlanStepMark.js';

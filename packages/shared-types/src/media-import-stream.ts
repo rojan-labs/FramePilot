@@ -138,6 +138,7 @@ export function decodeMediaImportChunk(data: Uint8Array): DecodedMediaImportChun
   } catch (error) {
     throw new TypeError(
       `Malformed media import chunk header: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   if (!isMediaImportChunkHeader(parsed))

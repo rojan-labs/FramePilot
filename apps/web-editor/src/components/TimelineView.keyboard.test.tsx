@@ -7,6 +7,7 @@
  * which have announced themselves as sliders since H8 — actually respond to the
  * arrows instead of letting them fall through to the playhead.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

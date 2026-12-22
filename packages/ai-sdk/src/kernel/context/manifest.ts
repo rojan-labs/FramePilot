@@ -566,9 +566,17 @@ export function withProviderUsage(
     readonly reasoningTokens?: number;
   },
 ): ContextManifest {
-  const reportedInput = usage.inputTokens;
   const cachedInput = usage.cachedInputTokens ?? usage.cacheReadInputTokens;
   const cacheWrite = usage.cacheCreationInputTokens;
+  // A provider `Usage` counts `inputTokens` WITHOUT the cache (Anthropic's native shape,
+  // which every adapter normalises to), but the window holds all of it. Reading the
+  // uncached remainder alone showed a fully cached 86k-token call as 18k in the meter and
+  // made the cache-hit rate exceed 100%. `cachedInputTokens`, the other spelling, comes
+  // from a total-input shape and is already inside `inputTokens`, so it is not added.
+  const reportedInput =
+    usage.inputTokens === undefined
+      ? undefined
+      : usage.inputTokens + (usage.cacheReadInputTokens ?? 0) + (cacheWrite ?? 0);
   const effectiveInput = reportedInput ?? manifest.usage.estimatedInputTokensBeforeSend;
   const next: ContextManifest = {
     ...manifest,

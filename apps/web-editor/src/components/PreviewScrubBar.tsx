@@ -22,7 +22,7 @@
  * shell. It is a `role="slider"`, fully keyboard-operable: arrows step a frame,
  * Shift+arrows a second, Home/End jump to the ends.
  */
-import { useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import {
   FINE_SCRUB_DAMPING,
   fineScrubTime,

@@ -2,7 +2,7 @@
  * A shape clip's glyph on the timeline (plan/elements 02 §6): a small picture of the shape in its
  * own colours beside its name, so a lane of callouts reads at a glance. UI only, like the tiles.
  */
-import { memo } from 'react';
+import { type JSX, memo } from 'react';
 import {
   SHAPE_EFFECT_TYPE,
   shapeDescriptor,

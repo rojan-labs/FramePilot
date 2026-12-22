@@ -94,7 +94,8 @@ def test_a_lazy_clip_measures_what_moviepy_measures(stage: str) -> None:
 @pytest.mark.parametrize("source", ["video", "still"])
 def test_a_same_size_stage_is_moviepys_transform(source: str) -> None:
     def darken(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
-        return get_frame(t) // 2
+        out: np.ndarray = get_frame(t) // 2
+        return out
 
     def build() -> Any:
         if source == "still":

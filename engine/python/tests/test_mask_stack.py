@@ -174,7 +174,7 @@ def test_the_analytic_kinds_render(mask: dict[str, Any]) -> None:
     assert stacks is not None
     alpha = stacks.alpha_at(0.0, 32, 24)
     assert alpha is not None
-    assert float(alpha.max()) > 0.0 and float(alpha.min()) < 1.0
+    assert float(np.max(alpha)) > 0.0 and float(np.min(alpha)) < 1.0
 
 
 def test_a_tracked_shape_mask_is_renderable(tmp_path: Any) -> None:
@@ -324,7 +324,7 @@ def test_a_lone_legacy_mask_is_the_v21_float_alpha() -> None:
 def test_per_vertex_feather_scales_with_the_decode_size() -> None:
     clip = _clip(_path())
     full = stack_alpha(clip.masks, clip, _SIZE, 64, 48, 4.0)  # type: ignore[arg-type]
-    assert 0.0 < full.max() <= 1.0
+    assert 0.0 < np.max(full) <= 1.0
     poly = mr.flatten_path(mask_path_at(clip.masks[0], 4.0))  # type: ignore[index]
     assert poly.feathers is not None
 

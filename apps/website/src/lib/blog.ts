@@ -43,7 +43,7 @@ function parse(slug: string): Post {
 
 /** All published posts, newest first. */
 export function getAllPosts(): PostMeta[] {
-  let files: string[] = [];
+  let files: string[];
   try {
     files = readdirSync(BLOG_DIR).filter((f) => f.endsWith('.mdx'));
   } catch {

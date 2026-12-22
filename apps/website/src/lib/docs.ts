@@ -43,7 +43,7 @@ function parse(slug: string): Doc {
 
 /** All published docs, sorted by category then order. */
 export function getAllDocs(): DocMeta[] {
-  let files: string[] = [];
+  let files: string[];
   try {
     files = readdirSync(DOCS_DIR).filter((f) => f.endsWith('.mdx'));
   } catch {

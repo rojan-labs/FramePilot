@@ -8,7 +8,7 @@
  * drawing: the engine rasterises every shape (ADR 0190), so a tile is a picture of the preset,
  * deliberately not pinned to the engine's pixels.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   searchShapes,
   type ShapeCategory,
@@ -234,6 +234,58 @@ const coerceColours = (raw: unknown): readonly string[] | undefined =>
     ? raw.filter((value): value is string => typeof value === 'string' && HEX.test(value))
     : undefined;
 
+interface ShapeGridItemProps {
+  readonly entry: Entry;
+  readonly index: number;
+  /** The one tile in the grid's tab order (roving tabindex). */
+  readonly focusable: boolean;
+  readonly colour: string | null;
+  readonly iconPaths: ReadonlyMap<string, string> | null;
+  readonly onAdd: (entry: Entry) => void;
+  readonly onFocusIndex: (index: number) => void;
+}
+
+/** One tile of the grid, memoized: an edit elsewhere must not redraw ~150 SVG tiles. */
+const ShapeGridItem = memo(function ShapeGridItem({
+  entry,
+  index,
+  focusable,
+  colour,
+  iconPaths,
+  onAdd,
+  onFocusIndex,
+}: ShapeGridItemProps): JSX.Element {
+  const style = useMemo(() => recolourPreset(entry.preset, colour), [entry.preset, colour]);
+  return (
+    <li>
+      <button
+        type="button"
+        className="shapes-grid-tile"
+        tabIndex={focusable ? 0 : -1}
+        // "Highlight box, red, shape" (02 §7): what it is, in the colour it will take.
+        aria-label={`${entry.preset.name}${
+          colour === null ? '' : `, ${colourName(colour).toLowerCase()}`
+        }, shape`}
+        title={`Add ${entry.preset.name} at the playhead, or drag it onto a lane or the monitor`}
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'copy';
+          writeElementDrag(event.dataTransfer, {
+            kind: 'shape',
+            presetId: entry.preset.id,
+            colour,
+          });
+        }}
+        onFocus={() => onFocusIndex(index)}
+        onClick={() => onAdd(entry)}
+      >
+        <ShapeTile shape={entry.shape} preset={style} iconPaths={iconPaths} />
+        <span className="shapes-grid-name">{entry.preset.name}</span>
+      </button>
+    </li>
+  );
+});
+
 export function ShapesBrowser({
   onAddShape,
   initialQuery = '',
@@ -268,7 +320,10 @@ export function ShapesBrowser({
 
   const matches = useMemo(() => visibleEntries(chip, query), [chip, query]);
   const firstIcon = matches.findIndex(({ shape }) => shape.id.startsWith('icon/'));
-  const shown = firstIcon < 0 ? matches : matches.slice(0, Math.max(firstIcon, 0) + iconLimit);
+  const shown = useMemo(
+    () => (firstIcon < 0 ? matches : matches.slice(0, Math.max(firstIcon, 0) + iconLimit)),
+    [matches, firstIcon, iconLimit],
+  );
   const hidden = matches.length - shown.length;
   const { gridRef, focusIndex, setActive, onGridKey } = useTileGrid(
     shown.length,
@@ -284,6 +339,29 @@ export function ShapesBrowser({
     if (next !== null) setRecent([next, ...recent.filter((c) => c !== next)].slice(0, SWATCHES));
   };
   const add = (entry: Entry): void => setRefusal(onAddShape(entry.preset.id, colour));
+  // One stable callback for every tile, so a tile re-renders only when its own props change: a
+  // click re-rendered all ~150 SVG tiles, since the panel's props change with every edit.
+  const addRef = useRef(add);
+  addRef.current = add;
+  const addEntry = useCallback((entry: Entry) => addRef.current(entry), []);
+  // The elements too, not only the tiles: re-creating ~150 of them on every panel render is the
+  // cost a memoized tile alone leaves behind.
+  const tiles = useMemo(
+    () =>
+      shown.map((entry, index) => (
+        <ShapeGridItem
+          key={entry.preset.id}
+          entry={entry}
+          index={index}
+          focusable={index === focusIndex}
+          colour={colour}
+          iconPaths={iconPaths}
+          onAdd={addEntry}
+          onFocusIndex={setActive}
+        />
+      )),
+    [shown, focusIndex, colour, iconPaths, addEntry, setActive],
+  );
   return (
     <div
       className="shapes-browser"
@@ -386,37 +464,7 @@ export function ShapesBrowser({
           </p>
         ) : (
           <ul ref={gridRef} className="shapes-grid" aria-label="Shapes" onKeyDown={onGridKey}>
-            {shown.map((entry, index) => {
-              const style = recolourPreset(entry.preset, colour);
-              return (
-                <li key={entry.preset.id}>
-                  <button
-                    type="button"
-                    className="shapes-grid-tile"
-                    tabIndex={index === focusIndex ? 0 : -1}
-                    // "Highlight box, red, shape" (02 §7): what it is, in the colour it will take.
-                    aria-label={`${entry.preset.name}${
-                      colour === null ? '' : `, ${colourName(colour).toLowerCase()}`
-                    }, shape`}
-                    title={`Add ${entry.preset.name} at the playhead, or drag it onto a lane or the monitor`}
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = 'copy';
-                      writeElementDrag(event.dataTransfer, {
-                        kind: 'shape',
-                        presetId: entry.preset.id,
-                        colour,
-                      });
-                    }}
-                    onFocus={() => setActive(index)}
-                    onClick={() => add(entry)}
-                  >
-                    <ShapeTile shape={entry.shape} preset={style} iconPaths={iconPaths} />
-                    <span className="shapes-grid-name">{entry.preset.name}</span>
-                  </button>
-                </li>
-              );
-            })}
+            {tiles}
           </ul>
         )}
         {hidden > 0 && (

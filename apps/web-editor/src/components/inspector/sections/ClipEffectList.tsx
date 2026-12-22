@@ -12,6 +12,7 @@
  * the face blur and the plate blur: add the blur here, then "Add mask" on its row. Its strength
  * is edited on the row; masks limiting it stay attached because the blur keeps its id.
  */
+import type { JSX } from 'react';
 import {
   CLIP_BLUR_EFFECT_TYPE,
   DEFAULT_CLIP_BLUR_AMOUNT,

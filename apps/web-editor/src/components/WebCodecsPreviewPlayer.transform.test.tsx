@@ -11,6 +11,7 @@
  * and does not affect the DOM under test. Pixels are an e2e concern; this is about
  * whether the handles appear for the right clip and commit the right patch.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

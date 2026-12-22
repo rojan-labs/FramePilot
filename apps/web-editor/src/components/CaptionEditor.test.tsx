@@ -6,6 +6,7 @@
  * split and merged. Each mutation must be a real, undoable patch — not local
  * state — so the assertions go through `useEditor` and check undo.
  */
+import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';
@@ -413,7 +414,7 @@ describe('CaptionEditor — styling scope', () => {
     const trackPicker = screen.getByRole('combobox', { name: 'Font for all captions' });
     fireEvent.click(trackPicker);
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(20);
-    fireEvent.click(screen.getByRole('option', { name: /^Montserrat\b/i }));
+    fireEvent.click(screen.getByRole('option', { name: /^Montserrat/i }));
     expect(screen.getByTestId('track-style').textContent).toContain('"fontFamily":"Montserrat"');
 
     fireEvent.click(screen.getByText('Selected cue style (select a cue)'));
@@ -422,7 +423,7 @@ describe('CaptionEditor — styling scope', () => {
     const picker = screen.getByRole('combobox', { name: 'Font for selected cue' });
     fireEvent.click(picker);
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(20);
-    fireEvent.click(screen.getByRole('option', { name: /^Playfair Display\b/i }));
+    fireEvent.click(screen.getByRole('option', { name: /^Playfair Display/i }));
     expect(screen.getByTestId('clip-style').textContent).toContain(
       '"fontFamily":"Playfair Display"',
     );

@@ -68,8 +68,9 @@ class VideoTiming:
         """Every frame step within one tick of the others (container rounding allowed)."""
         if self.count < 3:
             return True
-        steps = np.diff(np.asarray(self.pts, dtype=np.int64))
-        return int(steps.max()) - int(steps.min()) <= 1
+        # `astype`: numpy 2.4's stubs type an int64 `np.diff` as timedelta64, which `int()` rejects.
+        steps = np.diff(np.asarray(self.pts, dtype=np.int64)).astype(np.int64)
+        return int(np.max(steps)) - int(np.min(steps)) <= 1
 
     def relative_seconds(self) -> list[float]:
         """Each frame's pts in seconds from the first frame (the asset clock)."""

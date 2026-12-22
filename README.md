@@ -201,7 +201,7 @@ log in **Settings → Privacy**, and even then it is a file on your machine that
 
 ### Prerequisites
 
-- Node.js **22.15.0 or newer**, matching [`.nvmrc`](./.nvmrc).
+- Node.js **22.22.1 or newer**, matching [`.nvmrc`](./.nvmrc).
 - pnpm **9 or newer** through Corepack.
 - Python **3.11 or newer**.
 - [`uv`](https://docs.astral.sh/uv/) for the Python workspace.

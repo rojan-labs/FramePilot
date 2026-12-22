@@ -111,8 +111,8 @@ def test_srgb_to_lab_matches_the_reference_values() -> None:
 def test_centre_weights_ignore_the_corners_and_peak_in_the_middle() -> None:
     weights = centre_weights(40, 60)
     assert weights[0, 0] == 0 and weights[0, -1] == 0 and weights[-1, 0] == 0
-    assert weights[20, 30] == pytest.approx(weights.max())
-    assert weights.max() == pytest.approx(1.0, abs=0.01)
+    assert weights[20, 30] == pytest.approx(np.max(weights))
+    assert np.max(weights) == pytest.approx(1.0, abs=0.01)
 
 
 def test_a_white_object_on_green_is_measured_white_not_green() -> None:

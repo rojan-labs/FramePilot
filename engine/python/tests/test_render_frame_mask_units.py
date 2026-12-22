@@ -65,10 +65,10 @@ def _box(alpha: np.ndarray, threshold: float = 0.5) -> tuple[float, float, float
         return None
     height, width = alpha.shape
     return (
-        float(xs.min()) / width,
-        float(xs.max() + 1) / width,
-        float(ys.min()) / height,
-        float(ys.max() + 1) / height,
+        float(np.min(xs)) / width,
+        float(np.max(xs) + 1) / width,
+        float(np.min(ys)) / height,
+        float(np.max(ys) + 1) / height,
     )
 
 

@@ -6,7 +6,7 @@
  * ({@link ShortcutHelp}) and the Settings dialog's Keyboard section, so there is
  * one rendering of the cheat-sheet in the app.
  */
-import { useMemo, useState } from 'react';
+import { type JSX, useMemo, useState } from 'react';
 import {
   type PanelKey,
   type Shortcut,
@@ -53,7 +53,7 @@ function matches(shortcut: Shortcut | PanelKey, query: string, isMac: boolean): 
 
 export interface ShortcutListProps {
   /** Optional ref to focus the search field (the overlay autofocuses it). */
-  readonly searchRef?: React.RefObject<HTMLInputElement>;
+  readonly searchRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 export function ShortcutList({ searchRef }: ShortcutListProps): JSX.Element {

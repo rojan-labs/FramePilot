@@ -59,7 +59,7 @@
  * bytes and wrap them in `blob:`, which the existing CSP already permits. The
  * renderer has nothing to reach a provider host *with*.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Asset, Project } from '@framepilot/timeline-schema';
 import { DEFAULT_STOCK_STILL_SECONDS } from '@framepilot/editor-core';
 import { Button } from '@framepilot/ui';
@@ -1369,7 +1369,7 @@ function useObjectUrl(
 function useScrubPreview(item: StockItemWire): {
   readonly url: string | null;
   readonly scrubRatio: number | null;
-  readonly videoRef: React.RefObject<HTMLVideoElement>;
+  readonly videoRef: React.RefObject<HTMLVideoElement | null>;
   readonly onEnter: () => void;
   readonly onMove: (event: React.PointerEvent<HTMLElement>) => void;
   readonly onLeave: () => void;

@@ -7,7 +7,7 @@
  * move together. Dragging commits one `move_mask_keyframes` command on release; arrow keys nudge
  * one frame (Shift: ten).
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { Clip } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../../editor/useEditor.js';
 import {

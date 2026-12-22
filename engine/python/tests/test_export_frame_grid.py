@@ -28,7 +28,10 @@ from tests.frame_plan_vectors import FIXTURE_DIR
 
 def _case() -> dict[str, Any]:
     document = json.loads((FIXTURE_DIR / "time.json").read_text(encoding="utf-8"))
-    return next(case for case in document["cases"] if case["id"] == "mixed-frame-rates")
+    out: dict[str, Any] = (
+        next(case for case in document["cases"] if case["id"] == "mixed-frame-rates")
+    )
+    return out
 
 
 @pytest.mark.parametrize("land_fps", [60.0, 30.0, 24.0])

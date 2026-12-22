@@ -2314,7 +2314,7 @@ export function nextAutoScrollLeft(
   const maxScroll = Math.max(0, contentWidth - clientWidth);
   const leftEdge = scrollLeft + clientWidth * AUTO_FOLLOW_MARGIN;
   const rightEdge = scrollLeft + clientWidth * (1 - AUTO_FOLLOW_MARGIN);
-  let target = scrollLeft;
+  let target: number;
   if (playheadPx < leftEdge) {
     target = playheadPx - clientWidth * AUTO_FOLLOW_MARGIN;
   } else if (playheadPx > rightEdge) {

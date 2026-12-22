@@ -5,6 +5,7 @@
  * `clientX` maps straight through `pxToSeconds(clientX, pxPerSecond)`; at the
  * 40 px/s test zoom, clientX 160 ⇒ 4s.
  */
+import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

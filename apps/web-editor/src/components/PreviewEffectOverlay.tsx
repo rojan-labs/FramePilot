@@ -21,7 +21,7 @@
  * that combines captions WITH effects should be checked against the canvas
  * preview or a render.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { createLogger } from '@framepilot/shared-types';
 import { GlEffectChain, type TimedEffectLayer } from '../preview/effects/gl-effect-chain.js';
 import { activeTimedItemsAt, buildTemporalIndex } from '../preview/temporal-index.js';

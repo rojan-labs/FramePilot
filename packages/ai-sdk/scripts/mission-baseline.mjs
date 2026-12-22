@@ -204,7 +204,7 @@ function loadProject(id) {
 function composeProject(goldenCase) {
   const base = loadProject(goldenCase.project);
   let assets = base.assets;
-  let brollAssetIds = [];
+  let brollAssetIds;
   if (goldenCase.brollFrom) {
     const donor = loadProject(goldenCase.brollFrom);
     const broll = donor.assets.filter((a) => a.kind === 'video' && /\/b\d-/.test(a.path));

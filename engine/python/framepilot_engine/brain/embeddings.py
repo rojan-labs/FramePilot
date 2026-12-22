@@ -93,7 +93,8 @@ def unpack_vector(blob: bytes) -> list[float]:
 def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
     """Row-normalize; an all-zero row stays zero instead of dividing by zero."""
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-    return matrix / np.where(norms == 0.0, 1.0, norms)
+    out: np.ndarray = matrix / np.where(norms == 0.0, 1.0, norms)
+    return out
 
 
 def cosine_top_k(

@@ -8,6 +8,7 @@
  * A drift guard walks the rendered menu, so a row that starts advertising a chord
  * without being covered here fails.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';

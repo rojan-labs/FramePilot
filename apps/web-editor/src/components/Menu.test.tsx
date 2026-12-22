@@ -2,6 +2,7 @@
  * Tests for the dropdown Menu primitive: open/close, item selection, and
  * dismissal on Escape and outside-press.
  */
+import type { JSX } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Menu, MenuItem } from './Menu.js';

@@ -5,7 +5,7 @@
  * for typing and keyboard access, and the track makes the current value scannable at
  * a glance without introducing a second interactive control.
  */
-import { useRef } from 'react';
+import { type JSX, useRef } from 'react';
 import { RotateCcw } from './icons.js';
 
 export interface ScrubNumberProps {

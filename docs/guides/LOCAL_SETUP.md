@@ -15,7 +15,7 @@ walkthrough) with what was verified on a real machine on 2026-09-09.
 
 | Tool        | Required           | Verified here                   | Notes                                                                 |
 | ----------- | ------------------ | ------------------------------- | --------------------------------------------------------------------- |
-| Node.js     | ≥ 22.15 (`.nvmrc`) | 24.13.0                         | `nvm use` picks the repo baseline; newer works.                       |
+| Node.js     | ≥ 22.22.1 (`.nvmrc`) | 24.13.0                         | `nvm use` picks the repo baseline; newer works.                       |
 | pnpm        | 9.x                | 9.12.0                          | `corepack enable` gives you the pinned version.                       |
 | Python      | 3.11 – 3.13        | 3.13.14                         | **Use 3.13.** The system 3.14 breaks the engine's native wheels.      |
 | uv          | current            | 0.11                            | Runs every engine command (`uv run …`).                               |

@@ -4,7 +4,7 @@
  * ends. Every change is one `set_effect_params` patch; a change that would leave the shape drawing
  * nothing is not applied, and the section says why.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { Clip } from '@framepilot/timeline-schema';
 import {
   SHAPE_CAPS,

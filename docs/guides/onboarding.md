@@ -19,7 +19,7 @@ for detailed remaining work.
 
 Required baselines:
 
-- Node.js 22.15.0 or newer, matching [`.nvmrc`](../../.nvmrc).
+- Node.js 22.22.1 or newer, matching [`.nvmrc`](../../.nvmrc).
 - pnpm 9 or newer through Corepack.
 - Python 3.11 or newer.
 - `uv` for Python dependency and command management.

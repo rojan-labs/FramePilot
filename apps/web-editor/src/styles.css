@@ -12285,6 +12285,42 @@ a.export-credits-license {
   cursor: not-allowed;
 }
 
+/* Setup nudge (components/ai/nudges.ts): the API-key strip plus a dismiss button.
+   Its text can run to two lines, so the icon aligns to the first. */
+.ai-nudge .ai-apikey-text {
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.ai-nudge .ai-apikey-text svg {
+  margin-top: 2px;
+}
+
+.ai-nudge-dismiss {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.ai-nudge-dismiss:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ai-nudge-dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .ai-actionbar {
   display: flex;
   align-items: center;

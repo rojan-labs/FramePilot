@@ -138,7 +138,7 @@ def light_leak(frame: np.ndarray, ctx: EffectContext) -> np.ndarray:
 
     band = np.exp(-np.square((axis - centre) * np.float32(6.0))).astype(np.float32)
     tint = np.array([1.0, 0.72 + 0.2 * float(warmth), 0.42 + 0.1 * float(warmth)], dtype=np.float32)
-    warm = tint / max(float(tint.max()), 1e-6)
+    warm = tint / max(float(np.max(tint)), 1e-6)
     # Screen blend, so the leak adds light without ever darkening a pixel.
     add = band[..., None] * warm * strength
     # np.asarray keeps mypy honest: numpy stubs type these expressions as Any.

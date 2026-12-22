@@ -271,7 +271,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 100,
+      "usedTokens": 150,
       "contextWindow": 1000000,
       "estimated": false,
       "manifest": {
@@ -370,9 +370,9 @@
           "limitAssumed": false,
           "estimatedInputTokensBeforeSend": 12914,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 871900,
+          "estimatedRemainingCapacity": 871850,
           "calculationSource": "provider_reported",
-          "providerReportedInputTokens": 100,
+          "providerReportedInputTokens": 150,
           "providerReportedOutputTokens": 20,
           "cachedInputTokens": 40,
           "cacheWriteInputTokens": 10

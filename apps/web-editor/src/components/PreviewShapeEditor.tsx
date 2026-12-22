@@ -14,7 +14,7 @@
  * **Keyboard.** The box's arrows move the shape a pixel (Shift, ten), its corners scale it, the
  * rotation handle turns it; a line's body moves it by the percent steps it always did.
  */
-import { useRef, useState } from 'react';
+import { type JSX, useRef, useState } from 'react';
 import { SHAPE_LIMITS } from '@framepilot/timeline-schema';
 import {
   NUDGE_PERCENT,

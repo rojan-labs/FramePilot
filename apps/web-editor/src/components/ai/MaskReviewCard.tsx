@@ -8,6 +8,7 @@
  * automatic checks flagged nothing, and only the editor's own review earns that word
  * (plan/background-removal-ai/11 rule 3; gate "Verification honesty").
  */
+import type { JSX } from 'react';
 import { Button } from '@framepilot/ui';
 import { maskToolStore, type MaskToolStore } from '../inspector/masks/useMaskTools.js';
 

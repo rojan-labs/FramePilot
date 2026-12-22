@@ -7,7 +7,7 @@
  * matches the displayed proposal byte-for-byte and nothing downloads without
  * the click.
  */
-import { useState } from 'react';
+import { type JSX, useState } from 'react';
 import type { CapabilityPackInstallProposalWire } from '@framepilot/shared-types';
 import { Button } from '@framepilot/ui';
 import { useProposalInstall } from '../inspector/useProposalInstall.js';

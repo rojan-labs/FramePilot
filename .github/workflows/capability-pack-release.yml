@@ -72,7 +72,7 @@ concurrency:
 
 env:
   PNPM_VERSION: '9.12.0'
-  NODE_VERSION: '22.15.0'
+  NODE_VERSION: '22.24.0'
   PACK_CLI: packages/capability-packs/dist/node/release-cli.js
 
 jobs:

@@ -6,6 +6,7 @@
  * lockup looks the same on the browser monitor, in the on-canvas editor, on the Text panel's
  * tiles and as the desktop monitor's hit target (which paints nothing over the engine's raster).
  */
+import type { JSX } from 'react';
 import type { TextOverlayParams } from '../editor/patch-builders.js';
 import { TEXT_HIT_TARGET_STYLE, textOverlayLineBlocks } from '../editor/textOverlay.js';
 
