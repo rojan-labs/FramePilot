@@ -418,10 +418,10 @@ def mask_source_time(clip: Clip, local: float) -> float:
 
 
 #: What a ``matte`` layer of an under-layer reads when its artifact does not hold the picture's
-#: frame: the nearest frame it does hold (#161). Only an under-layer carries it. A matte covers the
-#: frames its own clip shows, so past the cut there is none. The held frame is exact for a subject
-#: that stays still and an approximation for one that moves; a matte made with a handle of the
-#: longest transition would hold the real frames, and is a decision still to be made.
+#: frame: the nearest frame it does hold (#161). Only an under-layer carries it. A matte is made
+#: with a handle a transition plays into (``sourceRangeWithHandles``), so this is what is left past
+#: the handle: a matte made for a slower shot or a shorter transition. The held frame is exact for
+#: a subject that stays still and an approximation for one that moves.
 MATTE_HOLD_NEAREST = "hold-nearest"
 
 
