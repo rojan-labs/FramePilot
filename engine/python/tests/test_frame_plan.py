@@ -283,6 +283,7 @@ def test_an_under_layer_keeps_the_neighbours_reframe_held_across_the_cut() -> No
 def test_an_under_layer_with_no_handle_holds_the_edge_frame() -> None:
     neighbour = Clip.model_validate(_clip("a", "v", 0, 2, sourceStart=18.0))
     material = underlay_material(neighbour, "in", (2.0, 2.5), _ASSET_SECONDS)
+    assert material is not None
     assert material.mode == "hold"
     assert material.edge_time == pytest.approx(_ASSET_SECONDS - 1e-3)
 
