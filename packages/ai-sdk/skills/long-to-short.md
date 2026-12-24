@@ -44,7 +44,7 @@ One finished short from a long recording. This carries the choice of moment and 
 - Read the short from 0 in `get_mapped_transcript` as someone who has seen nothing else: the first sentence works cold, nothing refers to something missing, nothing is said twice, and it ends on the payoff.
 - In the same reading: the first word starts inside the first second and the key message inside 3 s, every join lands between words, and under about 1 s follows the last word.
 - `get_timeline_summary`: the duration, within about 2 s of a requested length.
-- `get_frame` at 0, at one punched-in shot and at one captioned moment: the first frame is not black, the speaker is framed, the text is readable, inside the safe area and off the face.
+- Look through the short with `get_frame { shots: {} }`: the first frame is not black, the speaker is framed in every shot with no head cut by a punch-in, and the text is readable, inside the safe area and off the face.
 - `render_preview` once the edit is settled.
 - Not checkable from here: how it sounds and plays (the delivery, the rhythm of the tightened speech, clicks at joins, the music balance). Say so, and ask the editor to watch it once with sound and once muted.
 

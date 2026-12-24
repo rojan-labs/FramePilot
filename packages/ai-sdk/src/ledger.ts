@@ -237,6 +237,18 @@ export const TierCoverageSchema = z.object({
 export type TierCoverage = z.infer<typeof TierCoverageSchema>;
 
 /**
+ * The part of a source's upright frame that holds picture rather than black bars baked into
+ * the file, as 0..1 fractions of that frame. `0, 0, 1, 1` is a measured "no bars".
+ */
+export const PictureAreaSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+export type PictureArea = z.infer<typeof PictureAreaSchema>;
+
+/**
  * The whole-asset summary the project digest is built from.
  *
  * Pre-aggregated on purpose: the context block that says "14 assets, 212 shots, three of
@@ -258,6 +270,8 @@ export const AssetDigestSchema = z.object({
   hasSpeech: z.boolean().default(false),
   /** Shot indices flagged soft, black or frozen. */
   lowQualityShots: z.array(z.number().int()).default([]),
+  /** Null when nobody has measured it yet, which is not the same as having no bars. */
+  pictureArea: PictureAreaSchema.nullish(),
   coverage: TierCoverageSchema.default({ measured: 0, labelled: 0, described: 0, total: 0 }),
 });
 export type AssetDigest = z.infer<typeof AssetDigestSchema>;

@@ -426,3 +426,31 @@ describe('LedgerClient — the cache is bounded', () => {
     expect(again?.shots).toHaveLength(1);
   });
 });
+
+describe('LedgerClient.snapshot — a picture area measured late', () => {
+  const area = { x: 0, y: 0.125, width: 1, height: 0.75 };
+
+  it('asks again while the engine reports it as not measured, and serves it once it is', async () => {
+    const { client, calls } = clientFor([
+      page([shot('a1', 0)], [digest('a1', { pictureArea: null })]),
+      page([shot('a1', 0)], [digest('a1', { pictureArea: area })]),
+    ]);
+    const first = await client.snapshot(request());
+    const second = await client.snapshot(request());
+    const third = await client.snapshot(request());
+
+    expect(first?.digests[0]?.pictureArea).toBeNull();
+    expect(second?.digests[0]?.pictureArea).toEqual(area);
+    // Same object: nothing moved, so nothing downstream is derived again.
+    expect(third).toBe(second);
+    expect(calls()).toBe(2);
+  });
+
+  it('does not ask again of an engine that has never heard of the measurement', async () => {
+    const { client, calls } = clientFor([page([shot('a1', 0)], [digest('a1')])]);
+    await client.snapshot(request());
+    await client.snapshot(request());
+
+    expect(calls()).toBe(1);
+  });
+});

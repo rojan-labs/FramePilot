@@ -22,8 +22,10 @@ import io
 import logging
 import math
 import time
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -223,6 +225,85 @@ def _paste_fitted(sheet: PILImage.Image, pixels: Any, box: tuple[int, int, int, 
     sheet.paste(image, (x + (width - target[0]) // 2, y + (height - target[1]) // 2))
 
 
+@dataclass(frozen=True)
+class SheetGrid:
+    """The fixed arithmetic of one sheet: its cells, its label strip and its size."""
+
+    columns: int
+    rows: int
+    cell_width: int
+    cell_height: int
+    label_height: int
+    font_size: int
+
+    @property
+    def width(self) -> int:
+        return self.columns * self.cell_width + (self.columns + 1) * _GAP
+
+    @property
+    def height(self) -> int:
+        return self.rows * (self.cell_height + self.label_height) + (self.rows + 1) * _GAP
+
+
+#: A tile's picture (``None`` = it could not be rendered) and what writes its label, given the
+#: font and the pixels the label may take.
+SheetCell = tuple[
+    "Any | None", Callable[["ImageFont.FreeTypeFont | ImageFont.ImageFont", int], str]
+]
+
+
+def sheet_format(image_format: str) -> str:
+    """The normalised format, or a refusal before anything is rendered."""
+    fmt = image_format.lower()
+    if fmt not in {"jpeg", "png"}:
+        raise FrameGrabError(f"Unsupported image format {image_format!r}; use 'jpeg' or 'png'.")
+    return fmt
+
+
+def sheet_grid(count: int, max_dimension: int, cell_aspect: float) -> SheetGrid:
+    """The grid for ``count`` tiles, its longest edge within ``max_dimension``."""
+    bounded = min(max(128, int(max_dimension)), MAX_ALLOWED_DIMENSION)
+    return SheetGrid(*_layout(count, bounded, cell_aspect))
+
+
+def draw_sheet(grid: SheetGrid, cells: Sequence[SheetCell], fmt: str) -> tuple[bytes, str]:
+    """Lay the tiles out in reading order, label each, and encode: ``(bytes, media type)``."""
+    from PIL import Image, ImageDraw
+
+    sheet = Image.new("RGB", (grid.width, grid.height), _BACKGROUND)
+    draw = ImageDraw.Draw(sheet)
+    font = _load_font(grid.font_size)
+    cell_w, cell_h, label_h = grid.cell_width, grid.cell_height, grid.label_height
+    for position, (pixels, label) in enumerate(cells):
+        x = _GAP + (position % grid.columns) * (cell_w + _GAP)
+        y = _GAP + (position // grid.columns) * (cell_h + label_h + _GAP)
+        if pixels is not None:
+            _paste_fitted(sheet, pixels, (x, y, cell_w, cell_h))
+        else:
+            draw.text(
+                (x + 6, y + 6),
+                _fit_label("could not render", font, cell_w - 12),
+                fill=_ERROR_TEXT,
+                font=font,
+            )
+        draw.rectangle((x, y + cell_h, x + cell_w - 1, y + cell_h + label_h - 1), _LABEL_BACKGROUND)
+        draw.text(
+            (x + 4, y + cell_h + (label_h - grid.font_size) // 2 - 1),
+            label(font, cell_w - 8),
+            fill=_LABEL_TEXT,
+            font=font,
+        )
+    buffer = io.BytesIO()
+    try:
+        if fmt == "jpeg":
+            sheet.save(buffer, format="JPEG", quality=_JPEG_QUALITY, optimize=True)
+            return buffer.getvalue(), "image/jpeg"
+        sheet.save(buffer, format="PNG", optimize=True)
+        return buffer.getvalue(), "image/png"
+    except Exception as exc:
+        raise FrameGrabError(f"Rendered the sheet but could not encode it: {exc}") from exc
+
+
 def _render_tile(
     project: Project, base_dir: Path, source: SheetSource, asset: Asset, tile_size: int
 ) -> tuple[Any | None, float, float, str | None]:
@@ -260,8 +341,6 @@ def grab_source_sheet(
         unsupported format, or when no tile could be rendered at all. A tile that fails on
         its own is drawn as a labelled error and the rest of the sheet still answers.
     """
-    from PIL import Image, ImageDraw
-
     if not sources:
         raise FrameGrabError("A source sheet needs at least one source.")
     if len(sources) > MAX_SHEET_SOURCES:
@@ -269,22 +348,12 @@ def grab_source_sheet(
             f"A source sheet shows at most {MAX_SHEET_SOURCES} sources; got {len(sources)}. "
             "Split them across calls."
         )
-    fmt = image_format.lower()
-    if fmt not in {"jpeg", "png"}:
-        raise FrameGrabError(f"Unsupported image format {image_format!r}; use 'jpeg' or 'png'.")
+    fmt = sheet_format(image_format)
     assets = _resolve_assets(project, sources)
-    sheet_dimension = min(max(128, int(max_dimension)), MAX_ALLOWED_DIMENSION)
-    columns, rows, cell_w, cell_h, label_h, font_size = _layout(
-        len(sources), sheet_dimension, _cell_aspect(assets)
-    )
-    width = columns * cell_w + (columns + 1) * _GAP
-    height = rows * (cell_h + label_h) + (rows + 1) * _GAP
-    sheet = Image.new("RGB", (width, height), _BACKGROUND)
-    draw = ImageDraw.Draw(sheet)
-    font = _load_font(font_size)
+    grid = sheet_grid(len(sources), max_dimension, _cell_aspect(assets))
 
     started = time.monotonic()
-    tile_size = max(cell_w, cell_h)
+    tile_size = max(grid.cell_width, grid.cell_height)
     # Rendered in parallel, laid out in order: each tile is its own reader (an ffmpeg process),
     # and on the 20-clip desktop project four at a time took a 12-tile sheet from 12.6s to 5.8s.
     with ThreadPoolExecutor(max_workers=_RENDER_WORKERS) as pool:
@@ -295,31 +364,14 @@ def grab_source_sheet(
             )
         )
     tiles: list[SheetTile] = []
-    for position, (asset, (pixels, seconds, length, error)) in enumerate(
-        zip(assets, rendered, strict=True)
+    cells: list[SheetCell] = []
+    for index, (asset, (pixels, seconds, length, error)) in enumerate(
+        zip(assets, rendered, strict=True), start=1
     ):
-        x = _GAP + (position % columns) * (cell_w + _GAP)
-        y = _GAP + (position // columns) * (cell_h + label_h + _GAP)
-        if pixels is not None:
-            _paste_fitted(sheet, pixels, (x, y, cell_w, cell_h))
-        else:
-            _log.warning("source sheet: tile %d (%s) failed: %s", position + 1, asset.id, error)
-            draw.text(
-                (x + 6, y + 6),
-                _fit_label("could not render", font, cell_w - 12),
-                fill=_ERROR_TEXT,
-                font=font,
-            )
-        index = position + 1
+        if pixels is None:
+            _log.warning("source sheet: tile %d (%s) failed: %s", index, asset.id, error)
         name = _asset_name(asset)
-        label = _tile_label(index, name, seconds, font, cell_w - 8)
-        draw.rectangle((x, y + cell_h, x + cell_w - 1, y + cell_h + label_h - 1), _LABEL_BACKGROUND)
-        draw.text(
-            (x + 4, y + cell_h + (label_h - font_size) // 2 - 1),
-            label,
-            fill=_LABEL_TEXT,
-            font=font,
-        )
+        cells.append((pixels, partial(_tile_label, index, name, seconds)))
         tiles.append(
             SheetTile(
                 index=index,
@@ -333,24 +385,14 @@ def grab_source_sheet(
     if all(tile.error is not None for tile in tiles):
         raise FrameGrabError(f"No source in the sheet could be rendered: {tiles[0].error}")
 
-    buffer = io.BytesIO()
-    try:
-        if fmt == "jpeg":
-            sheet.save(buffer, format="JPEG", quality=_JPEG_QUALITY, optimize=True)
-            media_type = "image/jpeg"
-        else:
-            sheet.save(buffer, format="PNG", optimize=True)
-            media_type = "image/png"
-    except Exception as exc:
-        raise FrameGrabError(f"Rendered the source sheet but could not encode it: {exc}") from exc
-    data = buffer.getvalue()
+    data, media_type = draw_sheet(grid, cells, fmt)
     _log.info(
         "ACT source sheet: %d sources grid=%dx%d size=%dx%d bytes=%d failed=%d in %.2fs",
         len(tiles),
-        columns,
-        rows,
-        width,
-        height,
+        grid.columns,
+        grid.rows,
+        grid.width,
+        grid.height,
         len(data),
         sum(tile.error is not None for tile in tiles),
         time.monotonic() - started,
@@ -358,9 +400,9 @@ def grab_source_sheet(
     return SourceSheet(
         data=data,
         media_type=media_type,
-        width=width,
-        height=height,
-        columns=columns,
-        rows=rows,
+        width=grid.width,
+        height=grid.height,
+        columns=grid.columns,
+        rows=grid.rows,
         tiles=tuple(tiles),
     )
