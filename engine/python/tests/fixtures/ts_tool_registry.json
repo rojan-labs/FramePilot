@@ -4957,6 +4957,26 @@
             "minimum": 0,
             "maximum": 0.5
           },
+          "spokenFillers": {
+            "anyOf": [
+              {
+                "type": [
+                  "array"
+                ],
+                "items": {
+                  "type": [
+                    "number"
+                  ],
+                  "minimum": 0
+                }
+              },
+              {
+                "type": [
+                  "string"
+                ]
+              }
+            ]
+          },
           "trackId": {
             "type": [
               "string"

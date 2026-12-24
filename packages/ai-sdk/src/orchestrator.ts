@@ -52,6 +52,7 @@ import { clipCandidates } from './domain-tools/clip-candidates.js';
 import { type LandedGrades, checkColorSolve, colorSolveNote } from './domain-tools/solved-color.js';
 import { magnificationNote } from './domain-tools/magnification-note.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
+import { spokenFillerNote } from './filler-words.js';
 import { fontCoverageNote } from './font-coverage.js';
 import { keepTogetherNote } from './domain-tools/captions.js';
 import { transitionsNote } from './domain-tools/transition-planning.js';
@@ -6385,7 +6386,8 @@ export class Orchestrator {
           ? placementNote(normalized, ctx.project, applied) +
             // The words the touched clips now play: source seconds alone let a run describe a
             // closing line its clip ran past (`heard-speech.ts`).
-            heardWordsNote(ctx.project, applied)
+            heardWordsNote(ctx.project, applied) +
+            spokenFillerNote(call.name, applied, call.arguments)
           : unchangedNote(normalized, ctx.project)) +
         // What the sound is now set to, so a level is not tuned blind and re-measured to find
         // out (`kernel/sound-note.ts`).

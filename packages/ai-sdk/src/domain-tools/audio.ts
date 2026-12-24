@@ -17,7 +17,7 @@ import type { Operation } from '@framepilot/editor-core';
 import type { Clip } from '@framepilot/timeline-schema';
 import { analysisTool, mutateTool } from './tool-factories.js';
 import { filterString, numeric, seconds } from './tool-args.js';
-import { DEFAULT_FILLER_WORDS, fillerCutOps } from '../silence-cut.js';
+import { describeNoFiller, fillerCutOps } from '../filler-words.js';
 import { MeasureLoudnessArgsSchema } from '../loudness-measurement.js';
 
 const transcribeSchema = z
@@ -159,10 +159,13 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
         'word in the transcript (um, uh, er, hmm and the like — pass words to use ' +
         'your own list) is ripple-deleted from the clips that play it, with ' +
         'padSeconds (default 0.04) of breath kept on each side so the neighbouring ' +
-        'words are not touched. Needs a transcript: run transcribe first. assetId ' +
-        'limits it to one recording, trackId to one track. Reports how many fillers ' +
-        'were cut and the seconds removed, or that the transcript holds none. Use ' +
-        'remove_silences for dead air, this for spoken filler.',
+        'words are not touched. It leaves spoken filler in ("you know", "kind of", an ' +
+        'opening "so") and lists each with the words around it: pass spokenFillers ' +
+        'with the listed seconds of the ones to cut as well, or "all". Needs a ' +
+        'transcript: run transcribe first. assetId limits it to one recording, ' +
+        'trackId to one track. Reports how many fillers were cut and the seconds ' +
+        'removed, or that the transcript holds none. Use remove_silences for dead ' +
+        'air, this for spoken filler.',
       // One ripple_delete per filler word: the count is a fact about the transcript, not
       // the model's choice — the same reasoning as remove_silences and caption_the_edit.
       derivedFanOut: true,
@@ -172,6 +175,15 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
         assetId: z.string().min(1).optional(),
         trackId: z.string().min(1).optional(),
         words: z.array(z.string().min(1)).min(1).max(50).optional(),
+        spokenFillers: z
+          .union([
+            z.literal('all'),
+            z
+              .array(numeric(z.number().min(0)))
+              .min(1)
+              .max(200),
+          ])
+          .optional(),
         padSeconds: numeric(z.number().min(0).max(0.5)).optional(),
       })
       .strict(),
@@ -182,19 +194,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
             'to find. Run transcribe first.',
         );
       }
-      const { ops, cuts } = fillerCutOps(ctx.project, {
-        ...(a.assetId === undefined ? {} : { assetId: a.assetId }),
-        ...(a.trackId === undefined ? {} : { trackId: a.trackId }),
-        ...(a.words === undefined ? {} : { words: a.words }),
-        ...(a.padSeconds === undefined ? {} : { padSeconds: a.padSeconds }),
-      });
+      const { ops, cuts } = fillerCutOps(ctx.project, a);
       if (cuts.length === 0) {
-        throw new NothingToChangeError(
-          'No filler words on the timeline: the transcript has none of ' +
-            `${(a.words ?? DEFAULT_FILLER_WORDS).join(', ')} inside a placed clip, so there is ` +
-            'nothing to cut. Asking again with the same words will find the same.',
-          'no filler words were found',
-        );
+        const { message, editorReason } = describeNoFiller(ctx.project, a);
+        throw new NothingToChangeError(message, editorReason);
       }
       // `ripple_delete`s only — timeline operations.
       return ops as Operation[];

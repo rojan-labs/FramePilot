@@ -83,6 +83,27 @@ describe('a valid request that has nothing to change', () => {
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
+  it('tells the assistant, not the card, which spoken filler a pass left in', async () => {
+    const project = {
+      ...spoken(),
+      transcript: [
+        { word: 'We', start: 0.2, end: 0.4 },
+        { word: 'um', start: 0.5, end: 0.8 },
+        { word: 'launched,', start: 1, end: 1.4 },
+        { word: 'you', start: 1.7, end: 1.8 },
+        { word: 'know,', start: 1.8, end: 2 },
+        { word: 'twice', start: 2.3, end: 2.8 },
+      ],
+    } as Project;
+    const { events, provider } = await run([turn(call('remove_filler_words', {}))], project);
+
+    const heard = JSON.stringify(provider.requests[1]!.messages);
+    expect(heard).toContain('1 spoken-filler phrase is still in:');
+    expect(heard).toContain('(We launched, [you know,] twice)');
+    expect(cards(events).join('\n')).not.toMatch(/you know|spokenFillers/);
+    expect(receipt(events)).not.toMatch(/you know|spokenFillers/);
+  });
+
   it.each([
     [
       'the clips are already in that order',
