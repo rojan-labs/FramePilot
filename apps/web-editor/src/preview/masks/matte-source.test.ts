@@ -145,6 +145,40 @@ describe('MatteSource', () => {
     expect(source.lookup(mask, 14, null).state).toBe('unprocessed');
   });
 
+  it('holds the nearest frame for a request that asks for it, and only for that one', async () => {
+    const { mask, files } = artifactFiles();
+    const { source, client } = harness(files);
+    // The artifact holds source frames 10 to 13.
+    await source.ensure([
+      { mask, sourceFrame: 40, hold: true },
+      { mask, sourceFrame: 2, hold: true },
+    ]);
+    expect(client.decodeMatte.mock.calls.map((call) => call[1]).sort()).toEqual([0, 3]);
+    const alphaOf = (sourceFrame: number, pictureSeconds: number) => {
+      const found = source.lookup(mask, sourceFrame, pictureSeconds, null, true);
+      return found.state === 'ready' ? found.frame.alpha?.[0] : found.state;
+    };
+    // Any picture past the end reads the last frame; its time is not the picture's, by design.
+    expect([alphaOf(14, 14 / 30), alphaOf(40, 40 / 30), alphaOf(2, 2 / 30)]).toEqual([3, 3, 0]);
+    expect(source.cacheKeyFor(mask, 40, true)).toBe(source.cacheKeyFor(mask, 13));
+    // A whole ramp of held pictures decoded one frame.
+    expect(client.decodeMatte).toHaveBeenCalledTimes(2);
+
+    expect(source.lookup(mask, 40, 40 / 30).state).toBe('unprocessed');
+    expect(source.cacheKeyFor(mask, 40)).toBeNull();
+  });
+
+  it('still refuses a misaligned frame inside the artifact when holding', async () => {
+    const { mask, files } = artifactFiles();
+    const { source } = harness(files);
+    await source.ensure([{ mask, sourceFrame: 11, hold: true }]);
+    expect(source.lookup(mask, 11, 5632 / 15360, null, true).state).toBe('ready');
+    expect(source.lookup(mask, 11, 6144 / 15360, null, true)).toMatchObject({
+      state: 'refused',
+      code: 'matte_frame_misaligned',
+    });
+  });
+
   it('ranks wanted frames nearest first, and a dropped request is not a failed frame', async () => {
     const { mask, files } = artifactFiles();
     const { source, client } = harness(files);

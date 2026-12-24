@@ -16,6 +16,7 @@ import {
   textRasterStep,
   type PictureRasterStep,
 } from './layer-raster.js';
+import { stackAlphaAt } from '../masks/mask-stack.js';
 
 const TARGET = { width: 1280, height: 720 };
 
@@ -167,6 +168,104 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     // Exactly where the shot itself sat just before the cut.
     const own = stepAt(1.9, 'clip');
     expect([under?.x, under?.y, under?.resize]).toEqual([own?.x, own?.y, own?.resize]);
+  });
+
+  describe('a masked shot under a transition (#161)', () => {
+    const land = video('land', 1920, 1080);
+    const kf = (property: string, sourceTime: number, value: number) => ({
+      id: `${property}@${sourceTime}`,
+      property,
+      sourceTime,
+      value,
+      easing: 'linear',
+    });
+    // 640 px wide, moving right 100 px a source second; the keyframes run past the cut.
+    const moving = MaskLayerSchema.parse({
+      id: 'm',
+      kind: 'rectangle',
+      cx: 420,
+      cy: 240,
+      width: 640,
+      height: 360,
+      keyframes: [kf('cx', 1, 420), kf('cx', 3, 620)],
+    });
+    const matte = MaskLayerSchema.parse({
+      id: 'cut',
+      kind: 'matte',
+      artifact: {
+        key: 'a'.repeat(64),
+        files: [
+          { name: 'matte.mkv', sha256: 'e'.repeat(64) },
+          { name: 'frames.json', sha256: 'f'.repeat(64) },
+        ],
+        width: 1920,
+        height: 1080,
+        coverage: { sourceStart: 0, sourceEnd: 2 },
+        packId: 'p',
+        packVersion: '1',
+        modelDigests: [],
+      },
+    });
+    const underAt = (outgoing: Clip, t: number) => {
+      const incoming = clip('b', 'land', {
+        start: 2,
+        end: 4,
+        sourceStart: 6,
+        sourceEnd: 8,
+        effects: [
+          {
+            id: 'b__transition',
+            type: 'transition',
+            params: { kind: 'luma-fade', durationSeconds: 0.6, fromClipId: 'a' },
+            keyframes: [],
+          },
+        ],
+      });
+      const timeline: Timeline = {
+        tracks: [{ id: 't', type: 'video', clips: [outgoing, incoming] }],
+      };
+      const plan = framePlanAt(timeline, [land], t, TARGET, { sourceFps: { land: 30 } });
+      const layer = plan.layers.find((l) => l.role === 'underlay' && l.clipId === 'a');
+      if (!layer) throw new Error(`no underlay at ${t}`);
+      return { layer, step: pictureRasterStep(layer, outgoing, land, TARGET) };
+    };
+    const outgoing = (extra: Partial<Clip>) =>
+      clip('a', 'land', { end: 2, sourceStart: 0, sourceEnd: 2, ...extra });
+
+    it('keeps its mask, at the source second of the picture it shows', () => {
+      const { step } = underAt(outgoing({ masks: [moving] }), 2.5);
+      expect(step?.opacity).toBe(1);
+      expect(step?.mask?.stack.alpha.map((mask) => mask.id)).toEqual(['m']);
+      expect(step?.mask?.stack.clock(step.mask.clipTime)).toBeCloseTo(2.5, 9);
+      // Centred on 570 of 1920 → 25 to 89 px of a 192 px raster.
+      const alpha = stackAlphaAt(step!.mask!.stack, { kind: 'alpha' }, 192, 108, 0)!;
+      const row = 20 * 192;
+      expect([alpha[row + 23], alpha[row + 26], alpha[row + 87], alpha[row + 90]]).toEqual([
+        0, 1, 1, 0,
+      ]);
+    });
+
+    it('follows a retimed shot at its own rate', () => {
+      const slow = outgoing({ masks: [moving], speed: 0.5, sourceEnd: 1 });
+      const { step } = underAt(slow, 2.5);
+      expect(step?.mask?.stack.clock(0)).toBeCloseTo(1.25, 9);
+    });
+
+    it('draws a matte the plan reads at the nearest frame it holds', () => {
+      const { layer, step } = underAt(outgoing({ masks: [matte] }), 2.5);
+      expect(layer.mask?.layers[0]?.matte).toEqual({
+        artifactKey: 'a'.repeat(64),
+        sourceFrame: 75,
+        outsideArtifact: 'hold-nearest',
+      });
+      expect(step?.mask?.stack.mattes.map((mask) => mask.id)).toEqual(['cut']);
+    });
+
+    it('is drawn whole when the shot has no mask', () => {
+      const { step } = underAt(outgoing({}), 2.5);
+      expect(step?.mask).toBeNull();
+      expect(step?.opacity).toBeNull();
+    });
   });
 
   it('caps a cropped clip decode and slices the crop with int() bounds', () => {

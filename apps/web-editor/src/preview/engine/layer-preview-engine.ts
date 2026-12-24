@@ -85,7 +85,7 @@ import {
   type MatteMask,
   type MatteStackInputs,
 } from '../masks/mask-stack.js';
-import { MatteSource } from '../masks/matte-source.js';
+import { MatteSource, type MatteFrameRequest } from '../masks/matte-source.js';
 import { STILL_MATTE_SOURCE_FRAME, STILL_MATTE_SOURCE_SECONDS } from '../masks/still-matte.js';
 import { TrackSource } from '../masks/track-source.js';
 import { resolveTrackArtifactLocator } from '../masks/track-location.js';
@@ -281,11 +281,9 @@ const entryBytes = (entry: CacheEntry): number =>
       (entry.frame.planes?.data.byteLength ?? 0) +
       (entry.frame.alphaPlane?.data.byteLength ?? 0);
 
-/** A matte layer some presented picture needs, at that picture's source frame. */
-interface MatteNeed {
-  readonly mask: MatteMask;
-  readonly sourceFrame: number;
-}
+/** Whether the plan reads this layer's mattes at the nearest frame they hold (#161). */
+const holdsNearestMatte = (layer: FramePlanLayer): boolean =>
+  layer.mask?.layers.some((planned) => planned.matte?.outsideArtifact === 'hold-nearest') ?? false;
 
 /**
  * What one matte layer resolved to on the last composite, for the PX4 oracle's diagnostic
@@ -989,17 +987,18 @@ export class LayerPreviewEngine {
       : this.frameIndexFor(layer);
   }
 
-  /** The matte layers the plan's clips draw, each at its picture's decoded source frame. */
-  private matteNeedsOf(plan: FramePlan): MatteNeed[] {
-    const needs: MatteNeed[] = [];
+  /** The matte layers the plan's pictures draw, each at its picture's decoded source frame. */
+  private matteNeedsOf(plan: FramePlan): MatteFrameRequest[] {
+    const needs: MatteFrameRequest[] = [];
     for (const layer of plan.layers) {
-      if (layer.kind !== 'picture' || layer.role !== 'clip' || layer.clipId === null) continue;
+      if (layer.kind !== 'picture' || layer.clipId === null) continue;
       if (!layer.mask?.layers.some((planned) => planned.kind === 'matte')) continue;
       const frame = this.matteSourceFrameFor(layer);
       const clip = this.clipsById.get(layer.clipId);
       if (frame === null || clip === undefined) continue;
+      const hold = holdsNearestMatte(layer);
       for (const mask of clip.masks ?? []) {
-        if (mask.enabled && mask.kind === 'matte') needs.push({ mask, sourceFrame: frame });
+        if (mask.enabled && mask.kind === 'matte') needs.push({ mask, sourceFrame: frame, hold });
       }
     }
     return needs;
@@ -1009,7 +1008,7 @@ export class LayerPreviewEngine {
   private trackedMasksOf(plan: FramePlan): MaskLayer[] {
     const masks: MaskLayer[] = [];
     for (const layer of plan.layers) {
-      if (layer.kind !== 'picture' || layer.role !== 'clip' || layer.clipId === null) continue;
+      if (layer.kind !== 'picture' || layer.clipId === null) continue;
       const clip = this.clipsById.get(layer.clipId);
       for (const mask of clip?.masks ?? []) {
         if (mask.enabled && mask.tracking !== undefined) masks.push(mask);
@@ -1605,6 +1604,7 @@ export class LayerPreviewEngine {
           ? placed.decode
           : { width: cached.picture.width, height: cached.picture.height },
         matteStates,
+        holdsNearestMatte(layer),
       );
       if (resolved === 'pending') return null;
       const { step, mattes } = resolved;
@@ -1645,6 +1645,7 @@ export class LayerPreviewEngine {
    * @param pictureSeconds - The presented picture's timestamp, for the alignment check; `null`
    *   for a still, whose one matte frame is the photo it was made from.
    * @param decoded - The size the picture was decoded at.
+   * @param hold - {@link MatteFrameRequest.hold}.
    */
   private resolveMattes(
     clip: Clip,
@@ -1653,6 +1654,7 @@ export class LayerPreviewEngine {
     pictureSeconds: number | null,
     decoded: PixelSize,
     matteStates: MatteDebugState[],
+    hold = false,
   ):
     | {
         readonly step: PictureRasterStep;
@@ -1667,7 +1669,7 @@ export class LayerPreviewEngine {
     let processing = false;
     const frames = new Map<string, MatteFrameData | null>();
     for (const mask of step.mask.stack.mattes) {
-      const found = this.mattes.lookup(mask, sourceFrame, pictureSeconds, decoded);
+      const found = this.mattes.lookup(mask, sourceFrame, pictureSeconds, decoded, hold);
       matteStates.push({
         clipId: clip.id,
         maskId: mask.id,
@@ -1676,7 +1678,7 @@ export class LayerPreviewEngine {
         pictureSeconds,
         state: found.state,
         code: found.state === 'refused' ? found.code : null,
-        frameIndex: this.mattes.frameIndexFor(mask, sourceFrame),
+        frameIndex: this.mattes.frameIndexFor(mask, sourceFrame, hold),
         // The compositor takes the tier's planes whenever they fit, foreground or not, so
         // one frame is always drawn one way.
         fromTier:
@@ -2277,7 +2279,7 @@ export class LayerPreviewEngine {
     /** Per source, the frames the window needs and does not hold, in the order they are shown. */
     const wanted = new Map<string, number[]>();
     const pinned = new Set<string>();
-    const windowMattes: MatteNeed[] = [];
+    const windowMattes: MatteFrameRequest[] = [];
     /** Per source, the frame the window's last plan shows (a clip that runs past the window). */
     const lastShown = new Map<string, number>();
     let windowEndSec = nowSec;
@@ -2414,8 +2416,8 @@ export class LayerPreviewEngine {
   }
 
   /** The cache key a matte need occupies, once its artifact's index is known. */
-  private matteKeysOf(need: MatteNeed): string[] {
-    const key = this.mattes.cacheKeyFor(need.mask, need.sourceFrame);
+  private matteKeysOf(need: MatteFrameRequest): string[] {
+    const key = this.mattes.cacheKeyFor(need.mask, need.sourceFrame, need.hold);
     return key === null ? [] : [key];
   }
 

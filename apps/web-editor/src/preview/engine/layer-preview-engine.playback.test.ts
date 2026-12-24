@@ -4,8 +4,9 @@
  * text that has not arrived yet. The decode worker, the GPU compositor and Web Audio are fakes;
  * the planning, caching and scheduling are the engine's own.
  */
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Asset, Timeline } from '@framepilot/timeline-schema';
+import { MaskLayerSchema, type Asset, type Timeline } from '@framepilot/timeline-schema';
 import type { PreviewTextRasterRequest, PreviewTextRasterResult } from '@framepilot/shared-types';
 import type { LayerEngineProject } from './layer-preview-engine.js';
 
@@ -124,8 +125,35 @@ vi.mock('../decode/worker-client.js', () => {
   return { DecodeWorkerClient, DecodeWorkerRestartedError };
 });
 
+const mattes = vi.hoisted(() => ({
+  frameCount: 0,
+  /** Each matte frame decoded, in order. */
+  decoded: [] as number[],
+}));
+
 vi.mock('../decode/matte-decode-pool.js', () => ({
+  MatteDecodeCancelled: class extends Error {},
   MatteDecodePool: class {
+    async loadMatte() {
+      return {
+        width: 64,
+        height: 36,
+        format: 'gray8',
+        frameCount: mattes.frameCount,
+        intraOnly: true,
+      };
+    }
+    async decodeMatte(_sourceId: string, frame: number) {
+      mattes.decoded.push(frame);
+      return {
+        frame,
+        width: 64,
+        height: 36,
+        format: 'gray8',
+        data: new Uint8Array(64 * 36).fill(frame).buffer,
+      };
+    }
+    async unloadSource() {}
     dispose() {}
   },
 }));
@@ -319,6 +347,94 @@ afterEach(() => {
 });
 
 // --- tests -------------------------------------------------------------------------------------
+
+describe('LayerPreviewEngine mattes', () => {
+  afterEach(() => {
+    delete (window as unknown as { __fpMatteArtifactUrl?: unknown }).__fpMatteArtifactUrl;
+  });
+
+  it('keeps an outgoing shot cut out through its transition, on the last matte frame (#161)', async () => {
+    // The matte covers the 60 source frames the shot shows; the ramp shows frame 60 on.
+    mattes.frameCount = 60;
+    const framesJson = new TextEncoder().encode(
+      JSON.stringify({
+        version: 1,
+        timeBase: [1, 30],
+        originPts: 0,
+        firstFrame: 0,
+        pts: Array.from({ length: 60 }, (_, i) => i),
+      }),
+    );
+    (window as unknown as { __fpMatteArtifactUrl: unknown }).__fpMatteArtifactUrl = (
+      key: string,
+      name: string,
+    ) => `mem://${key}/${name}`;
+    const fetched = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url) =>
+        String(url).endsWith('frames.json')
+          ? new Response(framesJson)
+          : new Response(null, { status: 404 }),
+      );
+    const matte = MaskLayerSchema.parse({
+      id: 'cut',
+      kind: 'matte',
+      decontaminate: false,
+      artifact: {
+        key: 'a'.repeat(64),
+        files: [
+          { name: 'matte.mkv', sha256: 'e'.repeat(64) },
+          { name: 'frames.json', sha256: createHash('sha256').update(framesJson).digest('hex') },
+        ],
+        width: 64,
+        height: 36,
+        coverage: { sourceStart: 0, sourceEnd: 2 },
+        packId: 'p',
+        packVersion: '1',
+        modelDigests: [],
+      },
+    });
+    const transition = {
+      id: 'c2__transition',
+      type: 'transition',
+      params: { kind: 'luma-fade', durationSeconds: 0.6, fromClipId: 'c1' },
+      keyframes: [],
+    };
+    const engine = new LayerPreviewEngine(canvas());
+    await engine.setProject(
+      project({
+        timeline: {
+          tracks: [
+            {
+              id: 'v1',
+              type: 'video',
+              clips: [
+                clip('c1', 0, 2, { masks: [matte] }),
+                clip('c2', 2, 4, { sourceStart: 6, sourceEnd: 8, effects: [transition] }),
+              ],
+            },
+          ],
+        } as unknown as Timeline,
+      }),
+    );
+    // Loading the project presents its first frame, at the shot's own matte.
+    await settle();
+    mattes.decoded = [];
+    await engine.seek(2.1);
+    await engine.seek(2.3);
+    const layers = compositor.renders.at(-1)!.layers as {
+      step: { frame: number };
+      mattes?: { frames: Map<string, { alpha: Uint8Array } | null> };
+    }[];
+    expect(layers.map((layer) => layer.step.frame)).toEqual([69, 189]);
+    expect(layers[0]!.mattes?.frames.get('cut')?.alpha[0]).toBe(59);
+    expect(layers[1]!.mattes).toBeUndefined();
+    // Every frame of the ramp reads the same matte frame, decoded once.
+    expect(mattes.decoded).toEqual([59]);
+    fetched.mockRestore();
+    engine.dispose();
+  });
+});
 
 describe('LayerPreviewEngine transport', () => {
   it('pauses where playback stopped and resumes from there', async () => {

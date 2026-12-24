@@ -45,7 +45,6 @@ import {
 import {
   CLIP_BLUR_EFFECT_TYPE,
   clipBlurRadius,
-  maskSourceTime,
   type FramePlanEdgeStyle,
 } from '@framepilot/editor-core';
 import {
@@ -1056,7 +1055,7 @@ export class LayerCompositor {
     const matteOnGpu =
       !readsPicture &&
       !readsLayers &&
-      this.mattesCarried(stack, masks, width, height, maskSourceTime(stack.clip, clipTime), mattes);
+      this.mattesCarried(stack, masks, width, height, stack.clock(clipTime), mattes);
     if (!readsPicture && !readsLayers && !matteOnGpu) {
       const drawsBefore = this.maskRasters.drawCount;
       const started = performance.now();
@@ -1317,7 +1316,7 @@ export class LayerCompositor {
   ): WebGLTexture {
     const r = this.resources;
     const gl = this.gl;
-    const s = maskSourceTime(stack.clip, clipTime);
+    const s = stack.clock(clipTime);
     let accumulated = r.target(width, height, 'rgba32f');
     let first = true;
     for (const mask of masks) {

@@ -6,7 +6,8 @@
  * module answers the same question for the monitor, with the same rules:
  *
  * - a source frame the artifact does not hold is {@link MatteLookup} `unprocessed` (a job still
- *   running, or a range never processed), never the nearest frame;
+ *   running, or a range never processed), never the nearest frame - except under a transition,
+ *   where the plan asks for it by name ({@link MatteFrameRequest.hold});
  * - a matte frame whose pts does not belong to the picture's timestamp is refused
  *   (`matte_frame_misaligned`), as the export refuses it;
  * - `frames.json` (and `report.json`, for the Flagged view) are checked against the digests the
@@ -238,6 +239,26 @@ export function matteFrameAligned(
   return Math.abs(at - pictureSeconds) < half;
 }
 
+/** One matte frame asked for, by the decode-order source frame of the picture it cuts out. */
+export interface MatteFrameRequest {
+  readonly mask: MatteMask;
+  readonly sourceFrame: number;
+  /**
+   * The plan's `outsideArtifact: 'hold-nearest'`, which only an under-layer has (#161): a source
+   * frame the artifact does not hold is read at the nearest one it does. Exact for a subject
+   * that stays still, an approximation for one that moves.
+   */
+  readonly hold?: boolean;
+}
+
+/** The matte frame index that answers `sourceFrame`, or `null` when the artifact holds none. */
+function matteIndexOf(frames: MatteFrames, sourceFrame: number, hold: boolean): number | null {
+  const index = sourceFrame - frames.firstFrame;
+  const last = frames.pts.length - 1;
+  if (index >= 0 && index <= last) return index;
+  return hold ? Math.min(Math.max(index, 0), last) : null;
+}
+
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as BufferSource);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -393,12 +414,14 @@ export class MatteSource {
    * @param decoded - PX5.3: the size the picture was decoded at. A decontaminating mask is
    *   ready with the monitor tier's planes only at that size; without it, only the foreground
    *   master will do. Remembered, so a prefetch fetches what the next lookups will want.
+   * @param hold - {@link MatteFrameRequest.hold}.
    */
   lookup(
     mask: MatteMask,
     sourceFrame: number,
     pictureSeconds: number | null,
     decoded: { readonly width: number; readonly height: number } | null = null,
+    hold = false,
   ): MatteLookup {
     const artifact = this.artifact(mask);
     if (artifact.refusal !== null) return refused(artifact.refusal);
@@ -406,9 +429,11 @@ export class MatteSource {
     if (decoded !== null) this.rememberSize(artifact, decoded.width, decoded.height);
     const frames = artifact.frames;
     if (frames === null) return { state: 'pending' };
-    const index = sourceFrame - frames.firstFrame;
-    if (index < 0 || index >= frames.pts.length) return { state: 'unprocessed' };
-    if (pictureSeconds !== null && !matteFrameAligned(frames, index, pictureSeconds)) {
+    const index = matteIndexOf(frames, sourceFrame, hold);
+    if (index === null) return { state: 'unprocessed' };
+    // A held frame belongs to another picture by definition; every other one must be this one's.
+    const held = index !== sourceFrame - frames.firstFrame;
+    if (!held && pictureSeconds !== null && !matteFrameAligned(frames, index, pictureSeconds)) {
       return refused('matte_frame_misaligned');
     }
     const failed = this.failedFrames.get(`${mask.artifact.key}@${index}`);
@@ -476,34 +501,28 @@ export class MatteSource {
     };
   }
 
-  /** The matte frame index of `sourceFrame`, when the artifact is loaded and holds it. */
-  frameIndexFor(mask: MatteMask, sourceFrame: number): number | null {
+  /** The matte frame index that answers a request, when the artifact is loaded and has one. */
+  frameIndexFor(mask: MatteMask, sourceFrame: number, hold = false): number | null {
     const frames = this.artifacts.get(mask.artifact.key)?.frames ?? null;
-    if (frames === null) return null;
-    const index = sourceFrame - frames.firstFrame;
-    return index < 0 || index >= frames.pts.length ? null : index;
+    return frames === null ? null : matteIndexOf(frames, sourceFrame, hold);
   }
 
-  /** The shared-cache key of `mask`'s frame at `sourceFrame`, when the artifact holds it. */
-  cacheKeyFor(mask: MatteMask, sourceFrame: number): string | null {
-    const frames = this.artifacts.get(mask.artifact.key)?.frames ?? null;
-    if (frames === null) return null;
-    const index = sourceFrame - frames.firstFrame;
-    return index < 0 || index >= frames.pts.length ? null : matteCacheKey(mask.artifact.key, index);
+  /** The shared-cache key of the frame {@link frameIndexFor} names. */
+  cacheKeyFor(mask: MatteMask, sourceFrame: number, hold = false): string | null {
+    const index = this.frameIndexFor(mask, sourceFrame, hold);
+    return index === null ? null : matteCacheKey(mask.artifact.key, index);
   }
 
   /** Wait until every `lookup` of these requests is no longer `pending`. */
-  async ensure(
-    requests: readonly { readonly mask: MatteMask; readonly sourceFrame: number }[],
-  ): Promise<void> {
+  async ensure(requests: readonly MatteFrameRequest[]): Promise<void> {
     await Promise.all(
-      requests.map(async ({ mask, sourceFrame }) => {
+      requests.map(async ({ mask, sourceFrame, hold }) => {
         const artifact = this.artifact(mask);
         await artifact.ready;
         const frames = artifact.frames;
         if (artifact.refusal !== null || frames === null) return;
-        const index = sourceFrame - frames.firstFrame;
-        if (index < 0 || index >= frames.pts.length) return;
+        const index = matteIndexOf(frames, sourceFrame, hold === true);
+        if (index === null) return;
         if (mask.decontaminate || matteAlphaTierable(mask)) this.loadTier(artifact);
         const wants = this.prefetchWants(artifact, mask);
         const cached = this.cache.get(matteCacheKey(mask.artifact.key, index));
@@ -529,13 +548,11 @@ export class MatteSource {
    * ({@link lookup}, {@link ensure}) is dropped, never decoded, and not remembered as failed,
    * so asking again later decodes it. Without it a backlog decodes frames already passed.
    */
-  want(requests: readonly { readonly mask: MatteMask; readonly sourceFrame: number }[]): void {
+  want(requests: readonly MatteFrameRequest[]): void {
     const wanted = new Map<string, number>();
-    requests.forEach(({ mask, sourceFrame }, position) => {
-      const frames = this.artifacts.get(mask.artifact.key)?.frames ?? null;
-      if (frames === null) return;
-      const index = sourceFrame - frames.firstFrame;
-      if (index < 0 || index >= frames.pts.length) return;
+    requests.forEach(({ mask, sourceFrame, hold }, position) => {
+      const index = this.frameIndexFor(mask, sourceFrame, hold);
+      if (index === null) return;
       const key = `${mask.artifact.key}@${index}`;
       if (!wanted.has(key)) wanted.set(key, position);
     });

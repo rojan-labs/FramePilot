@@ -178,6 +178,12 @@ export interface MaskPreviewRefusal {
 /** A clip's enabled masks split by target, ready to evaluate per frame. */
 export interface ClipMaskStack {
   readonly clip: Clip;
+  /**
+   * The asset source second the masks are evaluated at, from the layer's own clock
+   * (`ClipMaskStacks.clock`). A clip's own layer runs on `maskSourceTime`; an under-layer
+   * (#161) shows its neighbour past the cut, so it follows the picture it shows instead.
+   */
+  readonly clock: (clipTime: number) => number;
   /** Display-corrected source size, `null` when the media was never measured. */
   readonly size: DisplaySize | null;
   readonly alpha: readonly StackMask[];
@@ -464,13 +470,20 @@ export function clipMaskStack(
   clip: Clip,
   media: Asset['media'] | null | undefined,
   tracks: ReadonlyMap<string, TrackArtifact> = new Map(),
-  options: { readonly still?: boolean; readonly title?: boolean } = {},
+  options: {
+    readonly still?: boolean;
+    readonly title?: boolean;
+    /** The stack's `clock`; the clip's own `maskSourceTime` by default. */
+    readonly clock?: (clipTime: number) => number;
+  } = {},
 ): ClipMaskStack | null {
   const enabled = masksOf(clip).filter((mask) => mask.enabled);
   if (enabled.length === 0) return null;
   const size = assetDisplaySize(media);
+  const clock = options.clock ?? ((clipTime: number) => maskSourceTime(clip, clipTime));
   const refuse = (refused: MaskPreviewRefusal): ClipMaskStack => ({
     clip,
+    clock,
     size,
     alpha: [],
     byEffect: new Map(),
@@ -505,6 +518,7 @@ export function clipMaskStack(
   }
   return {
     clip,
+    clock,
     size,
     alpha: shapes.filter((mask) => mask.target.kind === 'alpha'),
     byEffect,
@@ -1049,6 +1063,7 @@ export function frameOwnerStack(
   // make it break whenever the clip schema grows one.
   return {
     clip,
+    clock: (clipTime: number) => maskSourceTime(clip as unknown as Clip, clipTime),
     size: { width, height },
     alpha,
     byEffect: new Map(),
@@ -1125,7 +1140,7 @@ export function stackAlphaAt(
   if (stack.refusal !== null) return null;
   const masks = drawnMasks(stack, target, mattes);
   if (masks.length === 0) return null;
-  const s = maskSourceTime(stack.clip, clipTime);
+  const s = stack.clock(clipTime);
   if (isLegacyPassthrough(masks)) return singleMaskAlpha(masks[0], stack, width, height, s, mattes);
   const accumulated = new Float64Array(width * height);
   for (const mask of masks) {
@@ -1234,7 +1249,7 @@ export class MaskStackRasterCache {
       });
       return null;
     }
-    const s = maskSourceTime(stack.clip, clipTime);
+    const s = stack.clock(clipTime);
     const key = [
       previewIdentity(stack.clip),
       target.kind === 'alpha' ? 'alpha' : `effect:${target.effectId}`,
