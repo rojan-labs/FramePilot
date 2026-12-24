@@ -8,6 +8,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Timeline: you can watch the assistant edit. A new clip appears as a skeleton that a light crosses before the clip shows, a changed clip gets one sweep of light, and a removed clip gives way where it stood. When one edit touches many clips they play in a quick wave along the timeline. While the assistant works, a light travels along the timeline's top edge. With reduced motion turned on, touched clips only fade.
+- Timeline: the view follows the assistant. When it edits a part of the timeline you cannot see, the timeline goes there. As soon as you scroll, zoom, drag or move the playhead, the view is yours until the next run, and an edit out of sight only lights the edge it is behind.
 - Text: **Your styles**. Select a text overlay you have tuned and save its look as your own style, then add it, apply it, rename it or delete it from the top of the Styles tab, in any project. (#145)
 - Editor: a full visual pass. One typeface (Geist) for all interface text, layered shadows that make menus and dialogs float, and one press, hover and focus behaviour for every button. Menus grow out of the control that opened them, dialogs rise into place, and notifications settle in. Scrollbars are thin and stay out of the way.
 - Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
@@ -35,6 +37,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Timeline: narrow clips show their first frame again instead of an empty strip, and no longer ask for a missing image each time they scroll into view.
+- Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
+- Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.
 - Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.
 - Export: a long edit with many cuts no longer runs the computer out of memory. The export kept a video and a sound decoder open for every cut until it finished; it now keeps only the ones for the clips playing.
 - Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.

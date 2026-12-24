@@ -20,13 +20,41 @@
  * And one behaviour guard, because an optimisation that deletes the feature is not one.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useLayoutEffect, type JSX } from 'react';
 import type { Clip, Timeline, Track } from '@framepilot/timeline-schema';
 import { SettingsProvider } from '../editor/useSettings.js';
-import { useEditor } from '../editor/useEditor.js';
+import { type UseEditor, useEditor } from '../editor/useEditor.js';
+import { EDIT_PULSE_MS } from '../editor/useEditPulse.js';
 
-const counters = vi.hoisted(() => ({ indexBuilds: 0, eligibilityChecks: 0 }));
+const counters = vi.hoisted(() => ({
+  indexBuilds: 0,
+  eligibilityChecks: 0,
+  /** Ids of the clips whose block rendered, in order. */
+  clipRenders: [] as string[],
+  followRenders: 0,
+}));
+
+// Memoised like the real one, so it counts the renders its props cause.
+vi.mock('./timeline/AgentEditFollow.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./timeline/AgentEditFollow.js')>();
+  const { memo } = await import('react');
+  return {
+    ...actual,
+    AgentEditFollow: memo((props: Parameters<typeof actual.AgentEditFollow>[0]) => {
+      counters.followRenders += 1;
+      return <actual.AgentEditFollow {...props} />;
+    }),
+  };
+});
+
+// Every clip block renders exactly one of these, so it stands in for the memoised clip.
+vi.mock('./ClipProcessingBand.js', () => ({
+  ClipProcessingBand: ({ clipId }: { clipId: string }) => {
+    counters.clipRenders.push(clipId);
+    return null;
+  },
+}));
 
 vi.mock('@framepilot/editor-core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@framepilot/editor-core')>();
@@ -95,6 +123,8 @@ beforeEach(() => {
   localStorage.clear();
   counters.indexBuilds = 0;
   counters.eligibilityChecks = 0;
+  counters.clipRenders = [];
+  counters.followRenders = 0;
   (globalThis as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent =
     FakePointerEvent as unknown as typeof MouseEvent;
   Element.prototype.setPointerCapture = vi.fn();
@@ -174,5 +204,74 @@ describe('TimelineView perf — opening a long project', () => {
     );
     expect(ticksInFirstCommit).toBeGreaterThan(0);
     expect(ticksInFirstCommit).toBeLessThan(500);
+  });
+});
+
+describe('TimelineView perf — an edit highlight', () => {
+  it('adds no render pass when it starts, and renders only the touched clips when it ends', () => {
+    vi.useFakeTimers();
+    try {
+      let editor!: UseEditor;
+      const selectEffectLayers = (): void => {};
+      const timeline: Timeline = {
+        tracks: [mediaCuts(20), { id: 'c', type: 'caption', clips: captionCues(60) }],
+      };
+      function Host(): JSX.Element {
+        editor = useEditor(timeline, ['m']);
+        // Stable, as the editor passes it: the component's own default is a new function on
+        // every render, and that alone would render every clip.
+        return (
+          <TimelineView
+            editor={editor}
+            assets={[]}
+            fps={30}
+            onSelectEffectLayers={selectEffectLayers}
+          />
+        );
+      }
+      render(
+        <SettingsProvider>
+          <Host />
+        </SettingsProvider>,
+      );
+
+      counters.clipRenders = [];
+      act(() =>
+        editor.applyPatch({
+          patchId: 'grade' as never,
+          createdBy: 'agent',
+          reason: 'test',
+          operations: [
+            { type: 'trim_clip', clipId: 'shot18', start: 72, end: 75 },
+            { type: 'trim_clip', clipId: 'shot19', start: 76, end: 79 },
+          ],
+        }),
+      );
+      expect(document.querySelectorAll('.clip-pulse')).toHaveLength(2);
+      // The edit itself renders the mounted clips once (their handlers read the timeline).
+      // The highlight arrives in that same pass: no clip renders twice.
+      expect(new Set(counters.clipRenders).size).toBe(counters.clipRenders.length);
+
+      counters.clipRenders = [];
+      act(() => void vi.advanceTimersByTime(EDIT_PULSE_MS));
+      expect(document.querySelector('.clip-pulse')).toBeNull();
+      expect(counters.clipRenders).toEqual(['shot18', 'shot19']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('TimelineView perf — following the assistant', () => {
+  it('costs nothing on a scroll frame', () => {
+    renderTimeline({ tracks: [mediaCuts(20)] });
+    const lanes = document.querySelector<HTMLElement>('.lane-scroll')!;
+    expect(counters.followRenders).toBeGreaterThan(0);
+    counters.followRenders = 0;
+    for (const scrollLeft of [10, 20, 30]) {
+      lanes.scrollLeft = scrollLeft;
+      fireEvent.scroll(lanes);
+    }
+    expect(counters.followRenders).toBe(0);
   });
 });
