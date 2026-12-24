@@ -141,8 +141,9 @@ describe('solveColorMatch — clamping is reported, never silent', () => {
       },
       {
         name: 'exposure at the floor',
+        // All but flat: with any spread to reach, contrast carries part of the way to black.
         target: measurement({ mean: 0.95, p10: 0.9, p90: 0.99 }),
-        reference: measurement({ mean: 0.066, p10: 0.063, p90: 0.07 }),
+        reference: measurement({ mean: 0.066, p10: 0.0655, p90: 0.0665 }),
       },
       {
         name: 'temperature at the ceiling',
