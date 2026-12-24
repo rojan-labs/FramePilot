@@ -84,6 +84,10 @@ nothing in a non-empty bin.
 
 An asset whose footage has black bars baked in carries `blackBars` in words (`picture fills 75% of
 the frame height (black bars top and bottom)`), the same words the source list in the prompt uses.
+An asset whose subject was measured carries `subject` (`subject at x 0.54–0.70, right of centre,
+steady`, in fractions of the source's width); `get_clip` carries it for the stretch that clip plays.
+`add_clip` and `add_clips` aim their default fill crop at it, and the result says which crops were
+aimed and which are only centred. A `crop` you pass is never moved.
 
 ---
 
@@ -731,6 +735,10 @@ after every edit with the rest of the standing findings.
 - `sound_end`: music or an effect cut off at full level at the end of the programme while its
   recording goes on. Judged on tracks labelled music or effects, and on audio files with no
   transcribed speech on unlabelled tracks.
+- `subject_framing`: a measured subject cut by the frame edge, or outside it, for most of a clip.
+  Judged on what the frame shows, so a pan counts by where it is and a clip hidden behind other
+  footage does not count. Framing another subject of about the same size passes, and a subject
+  wider than the frame only has to fill it. Skipped when nothing was measured.
 
 ---
 

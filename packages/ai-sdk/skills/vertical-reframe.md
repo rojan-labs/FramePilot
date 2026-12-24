@@ -10,7 +10,7 @@ Recomposing each shot when the frame's shape differs from the source's: 16:9 int
 
 ## Decide
 
-- Reframing is composition, done per shot: every shot is looked at and aimed, because the centred crop a clip arrives with is a guess about where its subject is.
+- Reframing is composition, done per shot: every shot is looked at and aimed, because the crop a clip arrives with is a starting point: it holds a subject that was measured, and is only the centre where none was.
 - Per shot, choose one of three: a fixed window for a subject that stays put; a slow constant-speed pan for a wide shot, an aerial or a subject seen crossing the frame; a window that follows a subject who moves unpredictably. Do not keyframe a window from frame-by-frame positions, because a window that chases raw detections jitters.
 - When what the shot is about cannot fit the window (a group, a wide action, screen content, text across the width), keep the whole picture over a blurred copy of itself instead of cropping it out. Do the same when a crop would zoom past about 115%.
 - A person: a common starting point is eyes about a third of the way down the frame (15–40% works), a little headroom, and room in the direction they look or travel. This leaves the lower frame for captions.
@@ -23,7 +23,7 @@ Recomposing each shot when the frame's shape differs from the source's: 16:9 int
 ## Do
 
 - See the source first. `get_frame { assetId, sourceSeconds }` shows a file as shot, whole and uncropped. The timeline shows a placed clip only through its crop, and the part the crop hides is where a missed subject is. `get_frame { sources: [{ assetId, sourceSeconds }] }` puts up to 12 sources on one numbered sheet. Look at a moving subject at the start and end of the shot.
-- `add_clip` in a portrait project gives a measured landscape source a centred fill crop (a `set_clip_crop` in its result), because the renderer fits and would otherwise show bars. Re-centre it on the subject. A source that `list_assets` shows as `shape: "unmeasured"` gets no crop, so crop it yourself.
+- `add_clip` in a portrait project gives a measured landscape source a fill crop, because the renderer fits and would otherwise show bars. The result says what each crop was aimed at: the subject's place in the source (`subject at x 0.54–0.70`, fractions of its width), or the centre when no subject was found or measured. `list_assets` and `get_clip` give the same place. A measured subject is the biggest thing standing out from its background, which may not be what the shot is about; look, and re-aim a centred one. A source that `list_assets` shows as `shape: "unmeasured"` gets no crop, so crop it yourself.
 - Fixed window: `set_clip_crop { clipId, crop: { x, y, width, height } }` in fractions (0..1) of the source from its top-left corner. The rect needs the frame's shape or it is refused (the refusal gives the size that fills); `allowLetterbox: true` only when bars are wanted; `crop: null` restores the whole frame. For 9:16 from 16:9 at full height: width 0.316, height 1, x from 0 to 0.684. Move x and y to reframe; a smaller rect zooms in.
 - Pan: `reframe_pan { clipId, from: { x, y }, to: { x, y } }` gives the window's centre as fractions of the source (x 0 left to 1 right; y 0 top to 1 bottom, 0.5 when omitted), moving from one to the other over the clip. It eases unless `easing: "linear"` is passed; `startTime` and `endTime` (clip-relative seconds) narrow it; without `to` it holds one spot. It fills the frame at the smallest zoom that covers it and replaces the clip's crop and its `x`, `y` and `scale` keyframes, so pan first. A `punch_in` afterwards multiplies the pan's zoom while the window keeps moving, so a pan with a push is two calls. A drift of 0.05–0.10 of the source width per 2 s gives a static wide shot life.
 - Follow: `reframe_to_subject { clipId, maskId }` reads the track of a tracked shape mask on the clip (a cut-out has no track) and writes smoothed keyframes at the fill zoom, replacing crop and keyframes as a pan does. Making that mask is in `masking-and-compositing`; one made only as a marker changes the picture, so remove it with `delete_mask` afterwards (the keyframes stay). Without those tools or a track, pan between the positions you saw and tell the editor it is a pan, not a track.
@@ -40,7 +40,7 @@ Recomposing each shot when the frame's shape differs from the source's: 16:9 int
 
 ## Avoid
 
-- Leaving the centred crop on a shot without looking at its source.
+- Leaving a crop the result calls centred without looking at its source.
 - Judging a framing from the timeline's cropped view.
 - A fixed window on a subject who walks out of it, or a pan on one who is settled.
 - A hand-keyframed window that follows every twitch.

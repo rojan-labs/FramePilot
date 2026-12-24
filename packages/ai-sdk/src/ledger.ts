@@ -248,6 +248,34 @@ export const PictureAreaSchema = z.object({
 });
 export type PictureArea = z.infer<typeof PictureAreaSchema>;
 
+/** One subject in one frame: 0..1 fractions of the source's upright frame. */
+export const SubjectBoxSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  /** The share of the frame's pixels it covers. */
+  area: z.number(),
+});
+export type SubjectBox = z.infer<typeof SubjectBoxSchema>;
+
+/** What one frame of a source showed. No subjects is a finding: nobody is there. */
+export const SubjectLookSchema = z.object({
+  /** ASSET seconds. */
+  t: z.number(),
+  /** Largest first. */
+  subjects: z.array(SubjectBoxSchema),
+});
+export type SubjectLook = z.infer<typeof SubjectLookSchema>;
+
+/** Where a source's subject is over its length (`subject-framing.ts` reads it). */
+export const SubjectTrackSchema = z.object({
+  /** False when the machine has nothing to look with, so nothing is known. */
+  available: z.boolean(),
+  looks: z.array(SubjectLookSchema).default([]),
+});
+export type SubjectTrack = z.infer<typeof SubjectTrackSchema>;
+
 /**
  * The whole-asset summary the project digest is built from.
  *
@@ -272,6 +300,8 @@ export const AssetDigestSchema = z.object({
   lowQualityShots: z.array(z.number().int()).default([]),
   /** Null when nobody has measured it yet, which is not the same as having no bars. */
   pictureArea: PictureAreaSchema.nullish(),
+  /** Null while it is still being measured. */
+  subjectTrack: SubjectTrackSchema.nullish(),
   coverage: TierCoverageSchema.default({ measured: 0, labelled: 0, described: 0, total: 0 }),
 });
 export type AssetDigest = z.infer<typeof AssetDigestSchema>;

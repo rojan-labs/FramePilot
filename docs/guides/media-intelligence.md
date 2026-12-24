@@ -49,6 +49,16 @@ black looks the same. The result is one `analysis_results` row per source
 measurement existed is measured on that read, which waits a few seconds at most; `null` means
 not measured yet, never "no bars". The agent is told only about sources that have bars.
 
+**Where the subject is.** On macOS the same frames are shown to the OS Vision framework, which
+boxes whatever stands out from the background: a rider, a wing, a hiker's back. One row per source
+(`kind = 'subject-track'`) holds the boxes look by look, and `GET /brain/shots` returns it as
+`subjectTrack`; `null` means not measured yet, and `available: false` means this machine has
+nothing to look with. A default fill crop is aimed at the subject of the stretch that plays, the
+source lists and clip rows say where it is, and the self-check names clips whose crop cuts it.
+A source with nobody in it says nothing. In a checkout, build the helper once with
+`workers/smart-mask/native/vision-matte/build.sh`. See
+[ADR 0209](../adr/0209-the-subject-of-a-source-comes-from-the-os-vision-framework.md).
+
 **Cost, measured:** tier 0 runs at ~29× real-time (a ten-hour library in ~20 minutes) and
 stores ~643 bytes per shot (~6.3 MB for ten hours). An unindexed project's prompt is
 byte-identical to before — zero extra tokens. A fully covered twelve-clip layer costs about

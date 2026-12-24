@@ -82,6 +82,7 @@ async function main() {
   console.log(`package-engine: staged ${built} -> ${stagedDir}`);
 
   await stageFfprobe();
+  await stageVisionHelper();
 
   // Notarized releases: sign the bundle's Mach-O files NOW, before
   // electron-builder copies them into Resources/ (it never signs
@@ -103,6 +104,20 @@ async function stageFfprobe() {
   // npm strips the execute bit on some platforms; the sidecar must spawn this.
   await chmod(target, 0o755);
   console.log(`package-engine: staged ffprobe ${ffprobeSource} -> ${target}`);
+}
+
+/**
+ * Build the native Vision helper and vendor it next to the engine binary, which asks it where
+ * each source's subject is (ADR 0209). macOS only: elsewhere there is nothing to build, the
+ * engine measures no subjects, and default crops stay centred.
+ */
+async function stageVisionHelper() {
+  if (process.platform !== 'darwin') return;
+  const helperDir = path.resolve(desktopDir, '../../workers/smart-mask/native/vision-matte');
+  await run('sh', ['build.sh'], helperDir);
+  const target = path.join(stagedDir, 'fp-vision-matte');
+  await cp(path.join(helperDir, 'build', 'fp-vision-matte'), target);
+  console.log(`package-engine: staged the Vision helper -> ${target}`);
 }
 
 main().catch((error) => {

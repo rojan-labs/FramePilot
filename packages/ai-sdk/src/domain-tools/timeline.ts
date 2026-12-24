@@ -41,6 +41,8 @@ import {
 import { maskSummaryFor } from '../masking/mask-row-facts.js';
 import { treatmentSummary } from '../clip-treatments.js';
 import { projectNames } from '../names.js';
+import { defaultFillCrop } from '../subject-framing.js';
+import { subjectIn, subjectTracks, subjectWords } from '../subject-position.js';
 import {
   type PictureBlockView,
   cutHasFacts,
@@ -442,11 +444,11 @@ function ratioLabel(aspect: number): string {
  *
  * ## What it does NOT do
  *
- * It cannot see the speaker. A centred crop beheads an off-centre subject, and no amount
- * of arithmetic fixes that — subject-aware reframing needs tracker samples
- * (`editor-core/track-reframe.ts`, not wired). So the crop is announced, not hidden: the
- * run is expected to look and re-crop. Bars are the worse default of the two, because a
- * bar is wrong in every frame and a centred crop is wrong only sometimes.
+ * It does not look at the picture. {@link defaultFillCrop} then moves this centred window to
+ * the subject the engine measured, and leaves it centred when nothing was measured, which can
+ * behead an off-centre one. So every crop is announced with what it was aimed at
+ * (`subject-framing.ts#autoCropNote`). Bars are the worse default of the two, because a bar is
+ * wrong in every frame and a centred crop is wrong only sometimes.
  */
 function autoReframeCrop(
   ctx: ToolContext,
@@ -514,10 +516,24 @@ interface Placement {
  * placer runs: the caller named it (`add_clip`'s `crop`, `null` for the whole picture), or the
  * portrait auto-reframe computed it. `undefined` when only the placer can tell.
  */
-type KnownGeometry = { readonly crop: CropRect | undefined } | undefined;
+type KnownGeometry =
+  | {
+      readonly crop: CropRect | undefined;
+      /** The crop is the tool's own fill, not the caller's choice. */
+      readonly isDefault: boolean;
+    }
+  | undefined;
 
 /** Crop fractions are rounded to six places where they are derived; compare them the same way. */
 const CROP_EPSILON = 1e-6;
+
+/** Whether two crops keep equally much of a source, wherever each is aimed. */
+function sameWindowSize(a: CropRect | undefined, b: CropRect | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    Math.abs(a.width - b.width) <= CROP_EPSILON && Math.abs(a.height - b.height) <= CROP_EPSILON
+  );
+}
 
 /** Whether two crops show the same part of a source. No crop is the whole source. */
 function sameCrop(a: CropRect | undefined, b: CropRect | undefined): boolean {
@@ -547,7 +563,11 @@ function differentGeometry(geometry: KnownGeometry, existing: Framing): boolean 
   // says. Harness run 16 panned an aerial with x/scale keyframes (the pan clears the crop),
   // then followed the blurred-fill recipe with `crop: null`; the two crops compared equal
   // (none and none) and the fitted foreground was refused as invisible behind a 3.16x zoom.
-  return !sameCrop(geometry.crop, existing.crop) || framedByKeyframes(existing);
+  //
+  // Where a DEFAULT fill sits follows the subject over the stretch that plays, so two spans of
+  // one shot can be aimed a hair apart. Both still fill the frame, and one hides the other.
+  const same = geometry.isDefault ? sameWindowSize : sameCrop;
+  return !same(geometry.crop, existing.crop) || framedByKeyframes(existing);
 }
 
 /** How a placed or booked copy shows its source: its crop, and the keyframes that move it. */
@@ -820,10 +840,20 @@ function addClipOperation(
   const isPicture = kind === 'video' || kind === 'image' || kind === undefined;
   // The caller's crop wins; otherwise the portrait auto-reframe (see `autoReframeCrop`).
   const chosen = clip.crop;
-  const reframe = chosen === undefined ? autoReframeCrop(ctx, clip) : undefined;
+  const fillCrop = (centred: CropRect): CropRect =>
+    defaultFillCrop(
+      ctx.project,
+      { ...clip, sourceEnd: clip.sourceStart + (clip.end - clip.start) },
+      centred,
+      ctx.ledger,
+    );
+  const centredFill = chosen === undefined ? autoReframeCrop(ctx, clip) : undefined;
+  const reframe = centredFill === undefined ? undefined : fillCrop(centredFill);
   const planned: CropRect | undefined = chosen === undefined ? reframe : (chosen ?? undefined);
   const geometry: KnownGeometry =
-    chosen !== undefined || reframe !== undefined ? { crop: planned } : undefined;
+    chosen !== undefined || reframe !== undefined
+      ? { crop: planned, isDefault: chosen === undefined }
+      : undefined;
   const alreadyThere = existingPlacement(ctx.project, clip, geometry);
   if (alreadyThere) throw new ToolRefusalError(sameFramesRefusal(ctx, clip, alreadyThere));
   const alreadyBooked = bookedPlacement(ctx.project, booked, clip, geometry);
@@ -854,8 +884,9 @@ function addClipOperation(
     : lanes.allocate(clip.trackId, clip.start, clip.end);
   // The placer's own cover crop wins when it applied one: it is the crop the lane was
   // chosen on (`PicturePlacement.crop`), and the placer only applies it to an uncropped
-  // candidate whose caller chose no geometry, so the two never both exist.
-  const crop = placed.crop ?? planned;
+  // candidate whose caller chose no geometry, so the two never both exist. Aimed like the
+  // reframe's: it fills the frame from wherever its window sits.
+  const crop = placed.crop === undefined ? planned : fillCrop(placed.crop);
   const clipId = crop
     ? addClipId(ctx.project.timeline, placed.trackId, clip.assetId, clip.start)
     : undefined;
@@ -1258,11 +1289,14 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       // clip spanning a scene change has two, and a decision about the second cannot be
       // made from a summary of the first.
       const picture = pictureBlockFor(pictureOf(ctx), a.clipId, 'full');
+      const { assetId, sourceStart, sourceEnd } = found.clip;
+      const subject = subjectIn(subjectTracks(ctx.ledger), assetId, sourceStart, sourceEnd);
       return {
         trackId: found.track.id,
         clip: found.clip,
         ...treatmentField(found.clip),
         ...(picture === undefined ? {} : { picture }),
+        ...(subject === undefined ? {} : { subject: subjectWords(subject) }),
       };
     },
   ),
@@ -1616,10 +1650,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         'picture fitted inside the frame with transparent bars), then scale or move ' +
         'it with add_keyframes, or fade, blend or mask it; the preview composites ' +
         'every layer as the export does. In a portrait project, a source measured ' +
-        'as landscape and placed without crop gets a centred fill crop (shown in ' +
-        'the result) so it does not export with black bars: re-centre it on the ' +
-        'subject with set_clip_crop. A source list_assets marks shape: "unmeasured" ' +
-        'gets no crop; set one yourself.',
+        'as landscape and placed without crop gets a fill crop so it does not export ' +
+        'with black bars: on its subject where one was measured, centred where not. ' +
+        'The result says which; move it with set_clip_crop. A source list_assets ' +
+        'marks shape: "unmeasured" gets no crop; set one yourself.',
       // The crop rides along with the placement it belongs to — see `ToolSpec.derivedOpTypes`.
       derivedOpTypes: ['set_clip_crop'],
     },

@@ -22,6 +22,12 @@ from fastapi.testclient import TestClient
 import framepilot_engine.service as service_module
 from framepilot_engine.analysis.picture_area import FULL_FRAME, PictureArea
 from framepilot_engine.analysis.shot_stats import ShotStats
+from framepilot_engine.analysis.subject_track import (
+    SubjectBox,
+    SubjectLook,
+    SubjectTrack,
+    SubjectTrackError,
+)
 from framepilot_engine.brain.ledger_models import TIER0_VERSION
 from framepilot_engine.brain.slice_work import SliceWork
 from framepilot_engine.brain.store import open_brain
@@ -32,6 +38,12 @@ from framepilot_engine.media.probe import MediaInfo, StreamInfo
 from framepilot_engine.service import create_app
 
 # --- Fixtures -------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_vision_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No helper unless a test says so: a Mac with one built must behave like CI."""
+    monkeypatch.setattr(service_module, "vision_helper", lambda: None)
 
 
 def _video_probe(duration: float = 12.0) -> dict[str, Any]:
@@ -668,7 +680,7 @@ def test_a_picture_area_still_being_measured_reads_as_not_measured(
     client = _client(root, monkeypatch)
     _drain(client)
     _fake_area(monkeypatch)
-    monkeypatch.setattr(service_module, "PICTURE_AREA_READ_WAIT_SECONDS", 0.0)
+    monkeypatch.setattr(service_module, "SOURCE_FACTS_READ_WAIT_SECONDS", 0.0)
     started: list[Any] = []
     held = TestClient(
         create_app(
@@ -680,4 +692,143 @@ def test_a_picture_area_still_being_measured_reads_as_not_measured(
     assert _areas(held) == {"a0": None}
     started[0]()
     assert _areas(held) == {"a0": {"x": 0.0, "y": 0.125, "width": 1.0, "height": 0.75}}
+    assert len(started) == 1
+
+
+# --- The subject track ------------------------------------------------------------
+
+RIDER_LOOK = SubjectLook(
+    t=1.0, subjects=[SubjectBox(x=0.55, y=0.3, width=0.15, height=0.5, area=0.05)]
+)
+RIDER_TRACK = SubjectTrack(available=True, looks=[RIDER_LOOK])
+RIDER_WIRE = {
+    "available": True,
+    "looks": [
+        {
+            "t": 1.0,
+            "subjects": [{"x": 0.55, "y": 0.3, "width": 0.15, "height": 0.5, "area": 0.05}],
+        }
+    ],
+}
+
+
+def _fake_subjects(
+    monkeypatch: pytest.MonkeyPatch, answer: SubjectTrack | Exception = RIDER_TRACK
+) -> list[tuple[str, int]]:
+    """Give the machine a helper; returns (file, frames it was handed) per measurement."""
+    asked: list[tuple[str, int]] = []
+
+    def _measure(path: Path, **kw: Any) -> SubjectTrack:
+        asked.append((path.name, len(kw["seen"])))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(service_module, "vision_helper", lambda: Path("/helper"))
+    monkeypatch.setattr(service_module, "measure_subject_track", _measure)
+    return asked
+
+
+def _tracks(client: TestClient) -> dict[str, Any]:
+    body = client.get("/brain/shots", params={"projectId": "p1"}).json()
+    return {digest["assetId"]: digest["subjectTrack"] for digest in body["digests"]}
+
+
+def test_indexing_finds_the_subject_in_the_frames_the_picture_area_decoded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+
+    def _area(path: Path, **kw: Any) -> PictureArea:
+        for t in (0.4, 6.0, 11.6):
+            kw["on_frame"]((t, object()))
+        return FULL_FRAME
+
+    monkeypatch.setattr(service_module, "measure_picture_area", _area)
+    asked = _fake_subjects(monkeypatch)
+    client = _client(root, monkeypatch)
+
+    _drain(client)
+
+    assert asked == [("a0.mp4", 3)]
+    assert _tracks(client) == {"a0": RIDER_WIRE}
+    assert asked == [("a0.mp4", 3)]
+
+
+def test_a_source_indexed_before_subjects_were_measured_gets_them_on_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    areas = _fake_area(monkeypatch)
+    calls: list[Path] = []
+    client = _client(root, monkeypatch, calls=calls)
+    _drain(client)
+    asked = _fake_subjects(monkeypatch)
+
+    assert _tracks(client) == {"a0": RIDER_WIRE}
+    assert _tracks(client) == {"a0": RIDER_WIRE}
+    assert asked == [("a0.mp4", 0)]
+    # Neither of the other measurements was paid for again.
+    assert (areas, len(calls)) == (["a0.mp4"], 1)
+
+
+def test_without_a_helper_the_subject_is_unavailable_and_nothing_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not ``null``, which asks the host to come back for it, and not "nobody there"."""
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    _fake_area(monkeypatch)
+    client = _client(root, monkeypatch)
+    _drain(client)
+
+    assert _tracks(client) == {"a0": {"available": False, "looks": []}}
+    # The same project on a machine that has one.
+    _fake_subjects(monkeypatch)
+    assert _tracks(client) == {"a0": RIDER_WIRE}
+
+
+def test_a_helper_that_fails_costs_the_source_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    _fake_area(monkeypatch)
+    _fake_subjects(monkeypatch, SubjectTrackError("The Vision helper stopped."))
+    client = _client(root, monkeypatch)
+
+    body = _drain(client)
+
+    assert body["items"][0]["tiers"]["measured"] == "ok"
+    assert _areas(client) == {"a0": {"x": 0.0, "y": 0.125, "width": 1.0, "height": 0.75}}
+    assert _tracks(client) == {"a0": {"available": False, "looks": []}}
+
+
+def test_a_subject_still_being_measured_reads_as_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    _fake_area(monkeypatch)
+    _drain(_client(root, monkeypatch))
+    _fake_subjects(monkeypatch)
+    monkeypatch.setattr(service_module, "SOURCE_FACTS_READ_WAIT_SECONDS", 0.0)
+    started: list[Any] = []
+    held = TestClient(
+        create_app(
+            Settings(projects_root=root),
+            slice_work=SliceWork(spawn=lambda target, _name: started.append(target)),
+        )
+    )
+
+    assert _tracks(held) == {"a0": None}
+    started[0]()
+    assert _tracks(held) == {"a0": RIDER_WIRE}
     assert len(started) == 1

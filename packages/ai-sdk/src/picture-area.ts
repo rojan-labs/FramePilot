@@ -107,7 +107,7 @@ const contains = (rect: PixelRect, x: number, y: number): boolean =>
   x >= rect.x && x <= right(rect) && y >= rect.y && y <= bottom(rect);
 
 /** Whether a layer is drawn as a plain opaque rectangle, so its pixels are where its box is. */
-function isPlainRectangle(layer: FramePlanLayer): boolean {
+export function isPlainRectangle(layer: FramePlanLayer): boolean {
   return (
     layer.opacity >= 1 &&
     layer.blendMode === 'normal' &&
@@ -116,10 +116,30 @@ function isPlainRectangle(layer: FramePlanLayer): boolean {
   );
 }
 
-function boxOf(layer: FramePlanLayer): PixelRect | undefined {
+/** A drawn layer's box in frame pixels; `undefined` for text, whose size is a raster concern. */
+export function boxOf(layer: FramePlanLayer): PixelRect | undefined {
   const { left, top, width, height } = layer.geometry ?? {};
   if (left == null || top == null || width == null || height == null) return undefined;
   return { x: left, y: top, width, height };
+}
+
+/** Whether the layer at `index` is hidden behind opaque footage that fills the frame. */
+export function isUnderFullFramePicture(
+  layers: readonly FramePlanLayer[],
+  index: number,
+  { width, height }: { readonly width: number; readonly height: number },
+): boolean {
+  return layers.slice(index + 1).some((above) => {
+    const box = above.kind === 'picture' && isPlainRectangle(above) ? boxOf(above) : undefined;
+    // A source a hair off the frame's shape fits to within a pixel or two of its edges.
+    return (
+      box !== undefined &&
+      box.x <= VISIBLE_BAR_MIN_PX &&
+      box.y <= VISIBLE_BAR_MIN_PX &&
+      right(box) >= width - VISIBLE_BAR_MIN_PX &&
+      bottom(box) >= height - VISIBLE_BAR_MIN_PX
+    );
+  });
 }
 
 /** Where a picture layer's box and picture land, through its crop and its placement. */
@@ -150,18 +170,7 @@ function showsBarsAt(project: Project, clip: Clip, areas: PictureAreas, time: nu
   if (layer === undefined || layer.matteOnly === true || !isPlainRectangle(layer)) return false;
   const placed = placePicture(layer, areas);
   if (placed === undefined) return false;
-  const covered = layers.slice(index + 1).some((above) => {
-    const box = above.kind === 'picture' && isPlainRectangle(above) ? boxOf(above) : undefined;
-    // A source a hair off the frame's shape fits to within a pixel or two of its edges.
-    return (
-      box !== undefined &&
-      box.x <= VISIBLE_BAR_MIN_PX &&
-      box.y <= VISIBLE_BAR_MIN_PX &&
-      right(box) >= width - VISIBLE_BAR_MIN_PX &&
-      bottom(box) >= height - VISIBLE_BAR_MIN_PX
-    );
-  });
-  if (covered) return false;
+  if (isUnderFullFramePicture(layers, index, project.resolution)) return false;
   const seen = intersection(placed.box, frame);
   const picture = intersection(placed.picture, frame);
   const barX = Math.max(picture.x - seen.x, right(seen) - right(picture));
@@ -178,7 +187,7 @@ const showsBars = (project: Project, clip: Clip, areas: PictureAreas): boolean =
   );
 
 /** The two crops an editor chooses between for one source: fill the frame, or keep the shape. */
-function cropsFor(
+export function pictureCrops(
   project: Project,
   assetId: string,
   area: PictureArea,
@@ -239,7 +248,7 @@ export function bakedBarsFinding(
   for (const clip of clips) {
     const area = areas[clip.assetId];
     if (area === undefined || !showsBars(project, clip, areas)) continue;
-    const crops = cropsFor(project, clip.assetId, area);
+    const crops = pictureCrops(project, clip.assetId, area);
     const remedy =
       crops === undefined
         ? 'Crop to the picture with set_clip_crop to remove them.'

@@ -39,6 +39,12 @@ import {
 } from './editor-context/interaction-context.js';
 import { detectTranscriptLoop, type TranscriptLoop } from './transcript-loop.js';
 import type { LedgerSnapshot } from './ledger.js';
+import {
+  subjectSourceWords,
+  subjectTracks,
+  withSubjectFacts,
+  type SubjectTracks,
+} from './subject-position.js';
 import { bakedPictureAreas, pictureAreaWords, type PictureAreas } from './picture-area.js';
 import { pictureFor, type PictureSlice } from './kernel/semantic-index/picture.js';
 import { withElementFacts } from './element-row-facts.js';
@@ -768,8 +774,13 @@ const SOURCE_MEDIA_CHARS = 1800;
  *
  * @param project - The project whose bin is listed.
  * @param areas - Sources measured to have black bars baked in; only those say anything more.
+ * @param subjects - Where each source's subject was seen; only sources that show one say more.
  */
-export function summarizeSourceMedia(project: Project, areas: PictureAreas = {}): string {
+export function summarizeSourceMedia(
+  project: Project,
+  areas: PictureAreas = {},
+  subjects?: SubjectTracks,
+): string {
   if (project.assets.length === 0) return '';
   const sequence = orientationOf(project.resolution.width, project.resolution.height);
   const names = projectNames(project);
@@ -800,7 +811,9 @@ export function summarizeSourceMedia(project: Project, areas: PictureAreas = {})
     }
     const area = areas[asset.id];
     const bars = area === undefined ? '' : ` · ${pictureAreaWords(area)}`;
-    const line = `- ${asset.id} ${name}${duration}${shape}${bars}`;
+    const seen = subjectSourceWords(subjects, asset.id);
+    const subject = seen === undefined ? '' : ` · ${seen}`;
+    const line = `- ${asset.id} ${name}${duration}${shape}${bars}${subject}`;
     if (used + line.length > SOURCE_MEDIA_CHARS) {
       lines.push(
         `- …and ${String(project.assets.length - index)} more — call list_assets for their dimensions`,
@@ -1259,20 +1272,27 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // Masked clips say so on their row (AM4.1), and stickers and shapes say what they are, where
   // they sit and how they move (plan/elements EL8.2); a project with neither gets `facts` back
   // untouched, so its prompt does not move by a byte either.
+  const subjects = subjectTracks(input.ledger);
   const rowFacts = withElementFacts(
     project,
     withMaskFacts(
       project,
       withRepeatedSourceFacts(
         project,
-        input.ledger ? pictureRowFacts(pictureFor(project, projectIndex, input.ledger)) : undefined,
+        withSubjectFacts(
+          project,
+          input.ledger
+            ? pictureRowFacts(pictureFor(project, projectIndex, input.ledger))
+            : undefined,
+          subjects,
+        ),
       ),
     ),
   );
   const pictureDigest = summarizePictureDigest(input.ledger) ?? '';
   // Priced here for the same reason: it rides the timeline tier and must not eat the
   // grounding slice that the transcript and clip retrievals are sized from.
-  const sourceMedia = summarizeSourceMedia(project, bakedPictureAreas(input.ledger));
+  const sourceMedia = summarizeSourceMedia(project, bakedPictureAreas(input.ledger), subjects);
   // The bin is priced here for the same reason, and it was not. Unpriced, it was spent
   // twice: the grounding slice was sized as though the block were free, the assembled
   // prompt then overshot the budget by exactly the bin's size, and DROP_ORDER answered a

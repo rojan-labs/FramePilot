@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from framepilot_engine.analysis.picture_area import PictureArea
 from framepilot_engine.analysis.prompt_bank import PROMPT_BANK_VERSION
+from framepilot_engine.analysis.subject_track import SubjectTrack
 
 # ── Versions ────────────────────────────────────────────────────────────────────────
 #
@@ -353,6 +354,13 @@ class AssetDigest(BaseModel):
         description="The part of the source's frame that is picture rather than baked-in black "
         "bars. Null when it has not been measured, which is not the same as having no bars. "
         "Attached on read from its own row (`brain/picture_areas.py`), never stored here.",
+    )
+    subject_track: SubjectTrack | None = Field(
+        default=None,
+        alias="subjectTrack",
+        description="Where the source's subject is, at moments spread over it. Null while it is "
+        "still being measured; `available: false` when this machine has nothing to measure it "
+        "with. Attached on read from its own row (`brain/subject_tracks.py`).",
     )
     coverage: TierCoverage = Field(default_factory=TierCoverage)
 

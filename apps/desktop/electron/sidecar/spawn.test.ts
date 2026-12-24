@@ -151,7 +151,7 @@ describe('resolveSidecarCommand', () => {
   });
 
   describe('bundled helper-tool env', () => {
-    it('points the engine only at the small staged ffprobe helper', () => {
+    it('points the engine only at the small staged helpers', () => {
       const command = resolveSidecarCommand(HOST, PORT, {
         ...baseContext,
         isPackaged: true,
@@ -160,6 +160,7 @@ describe('resolveSidecarCommand', () => {
       expect(command.env).toEqual({
         ...ROOT_ENV,
         FRAMEPILOT_FFPROBE: path.join(BUNDLE_DIR, 'ffprobe'),
+        FRAMEPILOT_VISION_HELPER: path.join(BUNDLE_DIR, 'fp-vision-matte'),
       });
     });
 
@@ -197,7 +198,10 @@ describe('resolveSidecarCommand', () => {
       const command = resolveSidecarCommand(HOST, PORT, {
         ...baseContext,
         isPackaged: true,
-        env: { FRAMEPILOT_FFPROBE: '/usr/local/bin/ffprobe' },
+        env: {
+          FRAMEPILOT_FFPROBE: '/usr/local/bin/ffprobe',
+          FRAMEPILOT_VISION_HELPER: '/usr/local/bin/fp-vision-matte',
+        },
         fileExists: () => true,
       });
       expect(command.env).toEqual(ROOT_ENV);

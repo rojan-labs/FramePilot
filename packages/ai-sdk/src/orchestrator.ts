@@ -272,6 +272,8 @@ import type {
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
 import { bakedPictureAreas } from './picture-area.js';
+import { autoCropNote } from './subject-framing.js';
+import { subjectTracks } from './subject-position.js';
 import { aspectLabel } from './state-block.js';
 import { indexFor } from './project-index.js';
 import { pictureFor } from './kernel/semantic-index/picture.js';
@@ -1560,34 +1562,6 @@ const OPERATIONS_REASON_LINES = 3;
  *
  * Exported for tests.
  */
-/**
- * The caveat that rides with an automatic reframe, so "Reframed clip" is never read as
- * "the subject is in frame".
- *
- * `add_clip`/`add_clips` crop a landscape source to a portrait frame on the run's behalf
- * (`domain-tools/timeline.ts#autoReframeCrop`), and the picture placer cover-crops a
- * leaking layer the same way. Both are CENTRED guesses with no subject evidence, and the
- * placement doc promises the crop is "announced, not hidden". It was announced as
- * "Reframed clip <id>" — thirteen times in run `cc907070`, against a brief that said
- * "reframed so the action stays inside the crop, not just centre-cut" — and nothing told
- * the model the crop was exactly the centre cut the editor had ruled out.
- *
- * @param toolName - The call that produced the operations.
- * @param ops - The operations it produced, after normalisation.
- * @returns The caveat sentence, or `''` when no automatic crop was written.
- */
-export function autoReframeNote(toolName: string, ops: readonly AnyOperation[]): string {
-  if (toolName !== 'add_clip' && toolName !== 'add_clips') return '';
-  const crops = ops.filter((op) => op.type === 'set_clip_crop').length;
-  if (crops === 0) return '';
-  return (
-    ` — ${String(crops)} clip${crops === 1 ? '' : 's'} auto-reframed with a CENTRED crop, a ` +
-    'guess made with no subject evidence. Look at each source as shot with get_frame ' +
-    '{ assetId, sourceSeconds } — the timeline only shows it through this crop — and aim it ' +
-    'with set_clip_crop, or reframe_pan for a moving window, and say which you did.'
-  );
-}
-
 /** Whether a tool answered that the timeline already meets the request ({@link NothingToChangeError}). */
 function isNothingToChange(error: unknown): error is ToolInvocationError {
   return error instanceof ToolInvocationError && error.code === 'nothing_to_change';
@@ -2455,15 +2429,18 @@ const round3 = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 const round4 = (n: number): string => (Math.round(n * 10_000) / 10_000).toString();
 
 /**
- * One line per asset: id + kind + duration + folder + filename, and the bars baked into it when
- * `list_assets` found any. Ids are never elided.
+ * One line per asset: id + kind + duration + folder + filename, then what `list_assets` knows of
+ * its picture: the bars baked into it and where its subject is. Ids are never elided.
  */
-function assetLine(a: Asset & { readonly blackBars?: string }, name: string): string {
+function assetLine(
+  a: Asset & { readonly blackBars?: string; readonly subject?: string },
+  name: string,
+): string {
   // A sticker is an image the agent must never treat as footage (plan/elements G9).
   const parts = [a.id, isElementAsset(a) ? 'sticker' : a.kind];
   if (typeof a.durationSeconds === 'number') parts.push(`${round2(a.durationSeconds)}s`);
   if (a.folderId) parts.push(`in:${a.folderId}`);
-  return `${parts.join(' ')} (${name})${a.blackBars ? ` · ${a.blackBars}` : ''}`;
+  return [`${parts.join(' ')} (${name})`, a.blackBars, a.subject].filter(Boolean).join(' · ');
 }
 
 const folderLine = (f: Folder): string =>
@@ -3394,6 +3371,7 @@ export function summarizeReadResult(
       const cue = clip.captionCue as Record<string, unknown> | undefined;
       const row = sourceTimedClipLine({ ...clip, treatments: obj.treatments });
       const lines = [`${row} on ${String(obj.trackId ?? clip.trackId)}`];
+      if (typeof obj.subject === 'string') lines.push(obj.subject);
       const effects = (Array.isArray(clip.effects) ? clip.effects : []) as Record<
         string,
         unknown
@@ -4453,6 +4431,7 @@ export class Orchestrator {
     const medianShotToleranceSeconds = shotLengthTolerance(directives);
     const medianShotSource = directives.applied.find((c) => c.line.startsWith('Pacing:'));
     const pictureAreas = bakedPictureAreas(input.ledger);
+    const subjects = subjectTracks(input.ledger);
     return {
       userPrompt: input.userPrompt,
       ...(producedChanges !== undefined ? { producedChanges } : {}),
@@ -4468,6 +4447,7 @@ export class Orchestrator {
       ...(evidence ? measuredSilences(evidence) : {}),
       ...(evidence ? measuredSubjects(evidence) : {}),
       ...(pictureAreas === undefined ? {} : { pictureAreas }),
+      ...(subjects === undefined ? {} : { subjectTracks: subjects }),
     };
   }
 
@@ -6390,7 +6370,6 @@ export class Orchestrator {
         (call.name === 'auto_emphasize_captions'
           ? emphasisCoverageNote(applied, (call.arguments as { trackId?: unknown }).trackId)
           : '') +
-        autoReframeNote(call.name, normalized) +
         // What the solve could NOT do, and which cuts were deliberately left hard. Both are
         // decisions that leave no trace in the operations, so the summary of the patch
         // cannot carry them — and a silence reads as "done exactly", which sends the run
@@ -6414,6 +6393,8 @@ export class Orchestrator {
         outcomeLine +
         (changed
           ? placementNote(normalized, ctx.project, applied) +
+            // What the fill crops this call added were aimed at (`subject-framing.ts`).
+            autoCropNote(call.name, normalized, applied, toolCtx.ledger) +
             // The words the touched clips now play: source seconds alone let a run describe a
             // closing line its clip ran past (`heard-speech.ts`).
             heardWordsNote(ctx.project, applied) +

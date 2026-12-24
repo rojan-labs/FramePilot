@@ -1075,14 +1075,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
         }),
       ),
     shotLedgerFor: async (project) => {
-      const inBin = new Set(project.assets.map((asset) => asset.id));
-      const assetIds = [
-        ...new Set(
-          project.timeline.tracks.flatMap((track) =>
-            track.clips.map((clip) => clip.assetId).filter((id): id is string => Boolean(id) && inBin.has(id as string)),
-          ),
-        ),
-      ];
+      const assetIds = ai.ledgerAssetIds(project);
       if (assetIds.length === 0) return undefined;
       return (await shotLedgerClient.snapshot({ projectId: project.id, assetIds })) ?? undefined;
     },

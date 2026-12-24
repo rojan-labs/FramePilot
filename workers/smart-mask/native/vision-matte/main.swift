@@ -20,6 +20,13 @@
 //                           background objects Vision fused into the subject's instance
 //   response: status u32 (0 ok, 1 nothing found: alpha is all zero) | instances u32 |
 //             W*H bytes alpha [| W*H bytes person matte, when flags bit 1 was set]
+//
+//   request:  "FPVB" | W*H*3 bytes RGB: where the foreground subjects are, no matte. The engine
+//             asks this for a few frames of each source, so a crop can be aimed at the subject.
+//   response: count u32 | count x 5 f32 (x0 y0 x1 y1 area: normalised, top-left origin; area is
+//             the instance's share of the frame's pixels), in Vision's instance order
+//             A separate magic, so a helper built before it existed exits instead of answering
+//             with a matte the caller would read as boxes.
 // Nothing else is ever written to stdout; diagnostics go to stderr.
 
 import Accelerate
@@ -29,6 +36,10 @@ import Foundation
 import Vision
 
 let MAGIC: [UInt8] = Array("FPVM".utf8)
+let BOXES_MAGIC: [UInt8] = Array("FPVB".utf8)
+/// A box leaves out this share of an instance's pixels on each side: a few stray mask pixels far
+/// from the subject would otherwise decide where its edge is.
+let BOX_TRIM: Float = 0.01
 /// An instance belongs to the followed subject when this share of it lay inside the previous selection.
 let FOLLOW_OVERLAP: Float = 0.5
 /// A lost main subject is re-seeded only by an instance at least this share of its last size, so
@@ -207,9 +218,66 @@ func respond(status: UInt32, instances: UInt32, alpha: Data) {
   output.write(alpha)
 }
 
+/// Where a run of counts holds its pixels, leaving BOX_TRIM of them out at each end.
+func extent(_ counts: [Int], total: Int) -> (Int, Int) {
+  let trim = Int(Float(total) * BOX_TRIM)
+  func edge(_ order: [Int]) -> Int {
+    var seen = 0
+    return order.first { index in
+      seen += counts[index]
+      return seen > trim
+    } ?? order[0]
+  }
+  let forward = Array(counts.indices)
+  return (edge(forward), edge(forward.reversed()) + 1)
+}
+
+/// The FPVB answer for the frame in the pixel buffer.
+func subjectBoxes() -> Data {
+  var values: [Float] = []
+  do {
+    try VNImageRequestHandler(cvPixelBuffer: frame, options: [:]).perform([foreground])
+    if let observation = foreground.results?.first {
+      let (map, w, h) = labels(observation)
+      for label in observation.allInstances {
+        var columns = [Int](repeating: 0, count: w)
+        var rows = [Int](repeating: 0, count: h)
+        for y in 0..<h {
+          for x in 0..<w where Int(map[y * w + x]) == label {
+            columns[x] += 1
+            rows[y] += 1
+          }
+        }
+        let area = columns.reduce(0, +)
+        if area == 0 { continue }
+        let (x0, x1) = extent(columns, total: area)
+        let (y0, y1) = extent(rows, total: area)
+        values += [
+          Float(x0) / Float(w), Float(y0) / Float(h), Float(x1) / Float(w), Float(y1) / Float(h),
+          Float(area) / Float(w * h),
+        ]
+      }
+    }
+  } catch {
+    fail("vision request failed: \(error)")
+  }
+  var out = Data()
+  withUnsafeBytes(of: UInt32(values.count / 5).littleEndian) { out.append(contentsOf: $0) }
+  for value in values { withUnsafeBytes(of: value.bitPattern.littleEndian) { out.append(contentsOf: $0) } }
+  return out
+}
+
 let frameBytes = width * height * 3
-while let header = readExactly(28) {
-  guard Array(header.prefix(4)) == MAGIC else { fail("bad request magic") }
+while let magic = readExactly(4) {
+  if Array(magic) == BOXES_MAGIC {
+    guard let rgb = readExactly(frameBytes) else { fail("stdin closed before the frame") }
+    fill(rgb)
+    autoreleasepool { output.write(subjectBoxes()) }
+    continue
+  }
+  guard Array(magic) == MAGIC else { fail("bad request magic") }
+  guard let rest = readExactly(24) else { fail("stdin closed in the middle of a request") }
+  let header = magic + rest
   let mode = header.subdata(in: 4..<8).withUnsafeBytes { UInt32(littleEndian: $0.load(as: UInt32.self)) }
   let flags = header.subdata(in: 8..<12).withUnsafeBytes { UInt32(littleEndian: $0.load(as: UInt32.self)) }
   let box: [Float] = (0..<4).map { index in

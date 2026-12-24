@@ -297,6 +297,7 @@ import { StockQuotaStore } from './media/stock-quota.js';
 import {
   IdentityClient,
   LedgerClient,
+  ledgerAssetIds,
   hostedTranscriptionUnavailable,
   silhouetteMasksToTrackSamples,
   localMusicAssetRefusal,
@@ -3421,24 +3422,12 @@ function registerIpcHandlers(): void {
     // facts a tool result carries, `match_color`'s readings, the transition policy's
     // measured cuts — was therefore inert in the shipping app while its tests passed.
     //
-    // Scoped to the assets the TIMELINE references, like the browser's: a run edits a
-    // sequence, not a library, so the read grows with the edit. Fail-soft by construction
-    // (`LedgerClient` never throws), and the client caches per asset content hash, so a
-    // ten-turn run costs one read and a second run on the same project costs none.
+    // The whole bin, the timeline's sources first (`ledgerAssetIds` says why, and bounds it).
+    // Fail-soft by construction (`LedgerClient` never throws), and the client caches per asset
+    // content hash, so a ten-turn run costs one read and a second run on the same project
+    // costs none.
     shotLedgerFor: async (project) => {
-      // Only ids the BIN holds. A clip's `assetId` may be a synthetic id — a caption, a
-      // title — which resolves to no rows and is then cached as an empty entry: noise
-      // in the request, and a cache slot spent on an asset that can never have facts.
-      const inBin = new Set(project.assets.map((asset) => asset.id));
-      const assetIds = [
-        ...new Set(
-          project.timeline.tracks.flatMap((track) =>
-            track.clips
-              .map((clip) => clip.assetId)
-              .filter((id): id is string => Boolean(id) && inBin.has(id)),
-          ),
-        ),
-      ];
+      const assetIds = ledgerAssetIds(project);
       if (assetIds.length === 0) return undefined;
       const snapshot = await shotLedgerClient.snapshot({ projectId: project.id, assetIds });
       return snapshot ?? undefined;

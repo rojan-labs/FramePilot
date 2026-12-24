@@ -68,6 +68,7 @@ from framepilot_engine.analysis.loudness import measure_loudness, measure_shot_l
 from framepilot_engine.analysis.picture_area import (
     PICTURE_AREA_VERSION,
     PictureArea,
+    SampledFrame,
     measure_picture_area,
 )
 from framepilot_engine.analysis.reference import (
@@ -88,6 +89,14 @@ from framepilot_engine.analysis.silence import (
     SilentRange,
     detect_silence,
     summarize_silence,
+)
+from framepilot_engine.analysis.subject_track import (
+    SUBJECT_TRACK_VERSION,
+    UNAVAILABLE,
+    SubjectTrack,
+    SubjectTrackError,
+    measure_subject_track,
+    vision_helper,
 )
 from framepilot_engine.analysis.tiers import (
     ANALYZER_VERSIONS,
@@ -215,6 +224,7 @@ from framepilot_engine.brain.store import (
     open_brain,
     shot_cursor,
 )
+from framepilot_engine.brain.subject_tracks import record_subject_track, stored_subject_track
 from framepilot_engine.brain.twelvelabs import (
     PEGASUS_MAP_PROMPT_VERSION,
     PEGASUS_UNAVAILABLE_REASON,
@@ -1690,13 +1700,13 @@ ASSET_MEDIA_LEASE_SECONDS = 30.0
 TIER0_SLICE_WAIT_SECONDS = 30.0
 #: The ``pending`` reason while tier 0's decodes are still running.
 TIER0_MEASURING_REASON = "measuring"
-#: How long one read of the ledger waits for picture areas nobody has measured yet. The read
-#: opens an agent run, so this is a moment, not a budget: whatever is still decoding reads as
-#: not measured now and is there for the next read.
-PICTURE_AREA_READ_WAIT_SECONDS = 4.0
-#: Picture-area decodes a ledger read may run at once: a project opened after an upgrade
+#: How long one read of the ledger waits for source facts (picture areas and subject tracks)
+#: nobody has measured yet. The read opens an agent run, so this is a moment, not a budget:
+#: whatever is still decoding reads as not measured now and is there for the next read.
+SOURCE_FACTS_READ_WAIT_SECONDS = 4.0
+#: Source-fact decodes a ledger read may run at once: a project opened after an upgrade
 #: needs all of its sources at the same moment, and each one is an ffmpeg process.
-PICTURE_AREA_READ_DECODES = 2
+SOURCE_FACTS_READ_DECODES = 2
 #: Tier 1's share of the same bargain: how long one index slice waits on an asset's
 #: built-in tier-1 work (scene detection, frame sampling and embedding, or the local
 #: pack's per-shot keyframes) before it yields with the cursor kept on that asset.
@@ -2805,7 +2815,7 @@ def create_app(
     # rate-limited endpoint. Sized by the configured concurrency of hosted understanding
     # work, the bound an index slice already puts on TwelveLabs uploads and polls.
     _pegasus_map_gate = threading.BoundedSemaphore(settings.visual_index_concurrency)
-    _picture_area_gate = threading.BoundedSemaphore(PICTURE_AREA_READ_DECODES)
+    _source_facts_gate = threading.BoundedSemaphore(SOURCE_FACTS_READ_DECODES)
     # P5.4: identical requests that arrive while one is already running share its answer
     # instead of spawning their own ffmpeg. Keyed on the request's inputs; nothing cached.
     # A long proxy outlives the request that started it, on a lease (see the route).
@@ -3742,6 +3752,26 @@ def create_app(
             """The one-line disposition carried in ``tiers`` and journaled per asset."""
             return self.state if self.reason is None else f"{self.state}: {self.reason}"
 
+    @dataclass(frozen=True)
+    class _SourceToMeasure:
+        """One file a ledger read may have to measure, with the hash of its current bytes."""
+
+        asset_id: str
+        content_hash: str
+        media_path: Path
+        info: MediaInfo
+
+    @dataclass(frozen=True)
+    class _MissingFact:
+        """A fact about a source that nobody measured yet: how to get it and where it goes."""
+
+        source: _SourceToMeasure
+        #: Kind and detector version, part of what identifies the work in flight.
+        identity: tuple[str, int]
+        measure: Callable[[Path, MediaInfo, str, float], Any]
+        record: Callable[[BrainStore, str, str, Any], None]
+        answers: dict[str, Any]
+
     def _asset_shots(store: BrainStore, asset_id: str) -> list[ShotRecord]:
         """Every shot of one asset, read a page at a time and bounded.
 
@@ -3850,7 +3880,7 @@ def create_app(
                 duration,
             )
             return _TierOutcome("pending", TIER0_MEASURING_REASON, complete=False)
-        stats, phashes, loudness, picture_area = measured
+        stats, phashes, loudness, picture_area, subject_track = measured
         rows = shots_from_stats(
             asset_id, content_hash, stats, phashes=phashes, loudness_lufs=loudness
         )
@@ -3858,6 +3888,7 @@ def create_app(
             store.upsert_shots(asset_id, content_hash, "measured", rows)
             if picture_area is not None:
                 record_picture_area(store, asset_id, content_hash, picture_area)
+            record_subject_track(store, asset_id, content_hash, subject_track)
             # Rebuilt from the asset's whole ledger, not from `rows`: a digest that
             # dropped the tiers this pass did not write would describe less footage after
             # a re-measure than before it.
@@ -3880,7 +3911,7 @@ def create_app(
         asset_id: str,
         timeout: float,
         decode_gate: threading.Semaphore | None,
-    ) -> tuple[list[ShotStats], dict[int, str], dict[int, float], PictureArea | None]:
+    ) -> tuple[list[ShotStats], dict[int, str], dict[int, float], PictureArea | None, SubjectTrack]:
         """Tier 0's ffmpeg passes over one asset — and nothing else.
 
         Runs on a :class:`SliceWork` thread, so it touches the FILE only: no brain, no
@@ -3892,7 +3923,8 @@ def create_app(
         :param timeout: The media timeout. The whole-file passes are bounded by
             :func:`whole_file_timeout` instead; per-frame seeks keep this one.
         :returns: ``(stats, phashes, loudness)`` for :func:`shots_from_stats`, then the
-            source's picture area (``None`` when it could not be measured).
+            source's picture area (``None`` when it could not be measured) and its
+            subject track (measured from the picture area's own frames where they suffice).
         :raises FFmpegError: When the measurement decode cannot run (the asset's
             failure, collected by the slice that asks next).
         """
@@ -3928,11 +3960,20 @@ def create_app(
                     )
                 except (FFmpegError, OSError) as exc:
                     _log.warning("tier 0 loudness failed: asset=%s reason=%s", asset_id, exc)
-            picture_area = _try_picture_area(media_path, info, asset_id, timeout)
-        return stats, phashes, loudness, picture_area
+            seen: list[SampledFrame] = []
+            picture_area = _try_picture_area(
+                media_path, info, asset_id, timeout, on_frame=seen.append
+            )
+            subject_track = _try_subject_track(media_path, info, asset_id, timeout, seen=seen)
+        return stats, phashes, loudness, picture_area, subject_track
 
     def _try_picture_area(
-        media_path: Path, info: MediaInfo, asset_id: str, timeout: float
+        media_path: Path,
+        info: MediaInfo,
+        asset_id: str,
+        timeout: float,
+        *,
+        on_frame: Callable[[SampledFrame], None] | None = None,
     ) -> PictureArea | None:
         """Measure one source's picture area; a failure is logged and reads as not measured.
 
@@ -3945,45 +3986,104 @@ def create_app(
                 duration=info.duration_seconds or 0.0,
                 is_image=info.is_image,
                 timeout=timeout,
+                on_frame=on_frame,
             )
         except (FFmpegError, OSError) as exc:
             _log.warning("picture area not measured: asset=%s reason=%s", asset_id, exc)
             return None
 
-    def _attach_picture_areas(
+    def _try_subject_track(
+        media_path: Path,
+        info: MediaInfo,
+        asset_id: str,
+        timeout: float,
+        *,
+        seen: Sequence[SampledFrame] = (),
+    ) -> SubjectTrack:
+        """Find one source's subjects; a failure is logged and reads as unavailable.
+
+        Unavailable rather than ``None``: ``None`` tells the host to ask again, and asking a
+        file that cannot be looked at again on every turn would be answered the same way.
+        """
+        try:
+            return measure_subject_track(
+                media_path,
+                duration=info.duration_seconds or 0.0,
+                helper=vision_helper(),
+                is_image=info.is_image,
+                seen=seen,
+                frame_timeout=timeout,
+            )
+        except (SubjectTrackError, FFmpegError, OSError) as exc:
+            _log.warning("subject not measured: asset=%s reason=%s", asset_id, exc)
+            return UNAVAILABLE
+
+    def _attach_source_facts(
         store: BrainStore, digests: list[LedgerAssetDigest], resolved_root: Path
     ) -> list[LedgerAssetDigest]:
-        """Fill each digest's picture area, measuring the sources that never had it.
+        """Fill each digest's picture area and subject track, measuring what was never measured.
 
-        The desktop indexes media at import only, so a project prepared before this
-        measurement existed is reached HERE or never. The decodes run on
-        :class:`SliceWork` threads: this read waits
-        :data:`PICTURE_AREA_READ_WAIT_SECONDS` for all of them together, and one still
-        running is collected by the next read rather than started again.
+        The desktop indexes media at import only, so a project prepared before one of these
+        measurements existed is reached HERE or never. The decodes run on :class:`SliceWork`
+        threads: this read waits :data:`SOURCE_FACTS_READ_WAIT_SECONDS` for all of them
+        together, and one still running is collected by the next read rather than started
+        again.
         """
-        areas = {
-            digest.asset_id: stored_picture_area(
-                store,
-                digest.asset_id,
-                _digest_bytes(store.get_asset(digest.asset_id), digest),
-            )
-            for digest in digests
-        }
-        deadline = time.monotonic() + PICTURE_AREA_READ_WAIT_SECONDS
-        missing = [digest for digest in digests if areas[digest.asset_id] is None]
+        areas: dict[str, PictureArea | None] = {}
+        tracks: dict[str, SubjectTrack | None] = {}
+        missing: list[_MissingFact] = []
+        can_see = vision_helper() is not None
+        for digest in digests:
+            asset_id = digest.asset_id
+            content_hash = _digest_bytes(store.get_asset(asset_id), digest)
+            areas[asset_id] = stored_picture_area(store, asset_id, content_hash)
+            tracks[asset_id] = stored_subject_track(store, asset_id, content_hash)
+            source = _source_to_measure(store, digest, resolved_root)
+            if tracks[asset_id] is None and (source is None or not can_see):
+                tracks[asset_id] = UNAVAILABLE
+            if source is None:
+                continue
+            if areas[asset_id] is None:
+                missing.append(
+                    _MissingFact(
+                        source,
+                        ("picture-area", PICTURE_AREA_VERSION),
+                        _try_picture_area,
+                        record_picture_area,
+                        areas,
+                    )
+                )
+            if tracks[asset_id] is None:
+                missing.append(
+                    _MissingFact(
+                        source,
+                        ("subject-track", SUBJECT_TRACK_VERSION),
+                        _try_subject_track,
+                        record_subject_track,
+                        tracks,
+                    )
+                )
+        deadline = time.monotonic() + SOURCE_FACTS_READ_WAIT_SECONDS
         # Every decode is started before any is waited for, so they overlap.
         for wait in (False, True):
-            still_missing: list[LedgerAssetDigest] = []
-            for digest in missing:
-                budget = deadline - time.monotonic() if wait else 0.0
-                area = _measure_missing_area(store, digest, resolved_root, budget)
-                if isinstance(area, Pending):
-                    still_missing.append(digest)
-                else:
-                    areas[digest.asset_id] = area
+            still_missing: list[_MissingFact] = []
+            for fact in missing:
+                answer = _measure_missing_fact(fact, deadline - time.monotonic() if wait else 0.0)
+                if isinstance(answer, Pending):
+                    still_missing.append(fact)
+                    continue
+                fact.answers[fact.source.asset_id] = answer
+                if answer is not None:
+                    fact.record(store, fact.source.asset_id, fact.source.content_hash, answer)
             missing = still_missing
         return [
-            digest.model_copy(update={"picture_area": areas[digest.asset_id]}) for digest in digests
+            digest.model_copy(
+                update={
+                    "picture_area": areas[digest.asset_id],
+                    "subject_track": tracks[digest.asset_id],
+                }
+            )
+            for digest in digests
         ]
 
     def _digest_bytes(asset: AssetRow | None, digest: LedgerAssetDigest) -> str:
@@ -3992,10 +4092,10 @@ def create_app(
             return asset.content_sha256
         return digest.content_hash
 
-    def _measure_missing_area(
-        store: BrainStore, digest: LedgerAssetDigest, resolved_root: Path, budget: float
-    ) -> PictureArea | Pending | None:
-        """Measure and keep one source's picture area, waiting at most ``budget`` seconds."""
+    def _source_to_measure(
+        store: BrainStore, digest: LedgerAssetDigest, resolved_root: Path
+    ) -> _SourceToMeasure | None:
+        """The file behind a digest, or ``None`` when it cannot be measured at all."""
         asset = store.get_asset(digest.asset_id)
         if asset is None or asset.probe is None:
             return None
@@ -4003,24 +4103,27 @@ def create_app(
             media_path = resolve_media_within(resolved_root, asset.path)
             info = MediaInfo.model_validate(asset.probe)
         except (PathTraversalError, PydanticValidationError) as exc:
-            _log.warning("picture area not measured: asset=%s reason=%s", asset.id, exc)
+            _log.warning("source facts not measured: asset=%s reason=%s", asset.id, exc)
             return None
-        content_hash = _digest_bytes(asset, digest)
+        return _SourceToMeasure(asset.id, _digest_bytes(asset, digest), media_path, info)
 
-        def measure() -> PictureArea | None:
-            with _picture_area_gate:
-                return _try_picture_area(
-                    media_path, info, asset.id, float(settings.asset_media_timeout_seconds)
+    def _measure_missing_fact(fact: _MissingFact, budget: float) -> Any:
+        """Measure one source fact off the request, waiting at most ``budget`` seconds."""
+        source = fact.source
+
+        def measure() -> Any:
+            with _source_facts_gate:
+                return fact.measure(
+                    source.media_path,
+                    source.info,
+                    source.asset_id,
+                    float(settings.asset_media_timeout_seconds),
                 )
 
-        area = slice_work.run(
-            ("picture-area", str(media_path), content_hash, PICTURE_AREA_VERSION),
-            measure,
-            budget=budget,
+        kind, version = fact.identity
+        return slice_work.run(
+            (kind, str(source.media_path), source.content_hash, version), measure, budget=budget
         )
-        if isinstance(area, PictureArea):
-            record_picture_area(store, asset.id, content_hash, area)
-        return area
 
     #: Nudge a keyframe that lands exactly on the asset's last second back inside the
     #: media handle. The worker refuses a keyframe outside the approved range rather than
@@ -6445,7 +6548,7 @@ def create_app(
                 has_more = len(probed) > page
                 shots = probed[:page]
                 digests: list[LedgerAssetDigest] = (
-                    _attach_picture_areas(store, store.get_asset_digests(asset_ids), root.resolve())
+                    _attach_source_facts(store, store.get_asset_digests(asset_ids), root.resolve())
                     if after is None
                     else []
                 )
