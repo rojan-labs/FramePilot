@@ -41,6 +41,14 @@ timeline (`@framepilot/editor-core`), so interaction cost is dominated by React 
 not by the patch engine. The patch engine itself is O(clips) per operation (no nested
 scans) — the structural guarantee behind the 16 ms budget.
 
+### Layout reads
+
+A canvas painter never asks the page for its own size. It takes it from `observeCanvasBox`
+(`editor/canvasBox.ts`). Setting one canvas's backing size invalidates layout, so a painter that
+reads `offsetWidth` afterwards costs a full layout per clip. Measured 2026-12-24 over 20 zoom
+steps on a 3,150 clip project: 2,486 layouts and 3,673 style recalculations before, 80 and 106
+after. Guard: `ClipWaveform.range.test.tsx`.
+
 ### Re-render scoping budgets (the 60 fps invariant)
 
 Playback advances the playhead ~60×/s and ruler-scrub moves it per pointer sample, so

@@ -20,6 +20,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Timeline: zooming and scrolling do far less work per clip on screen.
 - Editor: long projects are much faster to work in. On an hour-long edit with 3,150 clips and captions, dragging a clip is about 6 times faster, scrolling 4 times and zooming 6 times, and playback no longer drops to a few frames a second.
 - AI: an applied edit is stored and sent to the panel without two full copies of the timeline. On a captioned project each edit in a conversation was several hundred kilobytes; it is now the patch plus a few hundred bytes. (#170)
 - **Electron 45.** The desktop app moves from Electron 42 to 45, with that line's Chromium security fixes. Electron 44 drops macOS 12, so FramePilot now needs macOS 13 (Ventura) or newer.

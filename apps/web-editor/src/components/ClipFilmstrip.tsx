@@ -18,6 +18,7 @@ import type { Asset } from '@framepilot/timeline-schema';
 import { clipFilmstripFrames } from '../editor/selectors.js';
 import { mediaSrc } from '../editor/media.js';
 import { useAssetThumbnail, type ThumbnailState } from '../editor/useAssetThumbnail.js';
+import { observeCanvasBox, type CanvasBox } from '../editor/canvasBox.js';
 import { getFrameBitmap, type FrameBitmap } from '../editor/bitmapCache.js';
 
 /** Upper bound on thumbnail frames drawn per clip, to keep the DOM light. */
@@ -81,8 +82,7 @@ function cellSeed(i: number): number {
  * spaced cells with a sky/ground gradient and 1px divider lines, plus a subtle
  * tinted overlay so the placeholder reads as "video content".
  *
- * Repaints via ResizeObserver so it stays sharp at every zoom level. Returns
- * early when the canvas has zero layout size (jsdom / before first paint).
+ * Repaints via ResizeObserver so it stays sharp at every zoom level.
  */
 function FilmstripPlaceholderCanvas(): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -91,15 +91,15 @@ function FilmstripPlaceholderCanvas(): JSX.Element {
     const canvas = ref.current;
     if (!canvas) return;
 
-    function paint(): void {
+    function paint(box: CanvasBox): void {
       const dpr = window.devicePixelRatio || 1;
       // Clamp the backing store: a zoomed-in clip can be 100k+ CSS px wide, and a
       // canvas that size exceeds browser per-dimension limits (~32k device px) and
       // pins hundreds of MB per clip — the "zoom in and the app never recovers"
       // failure. CSS (width:100%) stretches the clamped store across the clip; the
       // procedural cells stretch with it, which is fine for a placeholder.
-      const w = Math.min(canvas!.offsetWidth, Math.floor(MAX_PLACEHOLDER_BACKING_PX / dpr));
-      const h = canvas!.offsetHeight;
+      const w = Math.min(box.width, Math.floor(MAX_PLACEHOLDER_BACKING_PX / dpr));
+      const h = box.height;
       if (w <= 0 || h <= 0) return;
       canvas!.width = Math.round(w * dpr);
       canvas!.height = Math.round(h * dpr);
@@ -139,25 +139,17 @@ function FilmstripPlaceholderCanvas(): JSX.Element {
       ctx.fillRect(0, 0, w, h);
     }
 
-    paint();
-    // ResizeObserver is absent in jsdom test environments; paint() returns early
-    // there anyway (offsetWidth/offsetHeight === 0), so null is correct.
     // Repaints are rAF-coalesced (H6): a zoom gesture resizes EVERY placeholder
     // clip continuously, and an unthrottled full-canvas repaint per RO callback
     // per clip is exactly the zoom jank being fixed.
     let raf = 0;
-    const schedulePaint = (): void => {
-      if (raf !== 0) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        paint();
-      });
-    };
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedulePaint) : null;
-    ro?.observe(canvas);
+    const stop = observeCanvasBox(canvas, (box) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => paint(box));
+    });
     return () => {
-      ro?.disconnect();
-      if (raf !== 0) cancelAnimationFrame(raf);
+      stop();
+      cancelAnimationFrame(raf);
     };
   }, []);
 
@@ -222,14 +214,14 @@ function FilmstripCanvas({ frames }: { frames: readonly string[] }): JSX.Element
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
     /* v8 ignore start -- canvas pipeline; jsdom offsetWidth/getContext are inert. */
-    async function draw(): Promise<void> {
+    async function draw(box: CanvasBox): Promise<void> {
       const gen = ++generation;
       if (!canvas || urls.length === 0) return;
       const dpr = window.devicePixelRatio || 1;
       // Backing store clamped per ADR 0040: a zoomed-in clip can be 100k+ CSS px
       // wide; an unclamped store exceeds browser canvas limits and pins memory.
-      const w = Math.min(canvas.offsetWidth, Math.floor(MAX_PLACEHOLDER_BACKING_PX / dpr));
-      const h = canvas.offsetHeight;
+      const w = Math.min(box.width, Math.floor(MAX_PLACEHOLDER_BACKING_PX / dpr));
+      const h = box.height;
       if (w <= 0 || h <= 0) return;
       // Each URL decodes ONCE app-wide (P1); repeat URLs share one bitmap.
       const bitmaps = await Promise.all(
@@ -255,23 +247,23 @@ function FilmstripCanvas({ frames }: { frames: readonly string[] }): JSX.Element
     }
     /* v8 ignore stop */
 
-    void draw();
     // P3: a zoom gesture resizes the clip continuously. The last drawn store is
-    // frozen (CSS width:100% stretches it) and ONE redraw runs on settle.
-    const scheduleSettledDraw = (): void => {
-      if (settleTimer !== undefined) clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        settleTimer = undefined;
-        void draw();
-      }, RESIZE_SETTLE_MS);
-    };
-    const ro =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSettledDraw) : null;
-    ro?.observe(canvas);
+    // frozen (CSS width:100% stretches it) and ONE redraw runs on settle. The first
+    // size has nothing drawn to stretch, so it draws at once.
+    let drawn = false;
+    const stop = observeCanvasBox(canvas, (box) => {
+      if (!drawn) {
+        drawn = true;
+        void draw(box);
+        return;
+      }
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => void draw(box), RESIZE_SETTLE_MS);
+    });
     return () => {
       generation += 1;
-      ro?.disconnect();
-      if (settleTimer !== undefined) clearTimeout(settleTimer);
+      stop();
+      clearTimeout(settleTimer);
     };
   }, [framesKey]);
 
