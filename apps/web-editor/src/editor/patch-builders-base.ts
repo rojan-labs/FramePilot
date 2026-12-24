@@ -43,11 +43,12 @@ import type {
   EffectLayer,
   Marker,
   SpeedPoint,
+  TextReveal,
   Timeline,
   Track,
   TranscriptWord,
 } from '@framepilot/timeline-schema';
-import { effectLayersOf } from '@framepilot/timeline-schema';
+import { effectLayersOf, textRevealOf } from '@framepilot/timeline-schema';
 import { findEffect, resolveParams } from '@framepilot/timeline-schema/effect-catalog';
 import { clampParamsForKind } from '@framepilot/timeline-schema/effect-params';
 import {
@@ -2098,6 +2099,8 @@ export interface TextOverlayParams {
   readonly inAnimation: TextAnimation;
   readonly outAnimation: TextAnimation;
   readonly animDurationSeconds: number;
+  /** The overlay types itself in: its characters appear one by one (schema v28, #152). */
+  readonly reveal?: TextReveal;
   /**
    * The caption typography the text overlay is drawn in (`text-overlay-styles.ts`). Present, the text overlay is
    * drawn by the caption rasterizer in the export and the monitor; absent, it keeps the plain
@@ -2160,12 +2163,14 @@ export function readTextParams(clip: {
   };
 }
 
-/** A stored text overlay's typography and template id, each only when present and valid. */
+/** A stored text overlay's typography, reveal and template id, each only when present and valid. */
 function optionalTitleFields(
   p: Record<string, unknown>,
-): Pick<TextOverlayParams, 'typography' | 'templateId'> {
+): Pick<TextOverlayParams, 'typography' | 'reveal' | 'templateId'> {
   const typography = parseTextOverlayTypography(p.typography);
+  const reveal = textRevealOf(p);
   return {
+    ...(reveal === null ? {} : { reveal }),
     ...(typography === undefined ? {} : { typography }),
     ...(typeof p.templateId === 'string' ? { templateId: p.templateId } : {}),
   };

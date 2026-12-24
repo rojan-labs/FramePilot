@@ -12,14 +12,16 @@ import {
   ANIMATION_KINDS,
   LOOP_PRESETS,
   LOOP_PRESET_INFO,
+  TEXT_ENTRANCE_KINDS,
   clipAnimation,
   planElementAnimation,
-  type AnimationKind,
+  syntheticClipKind,
   type ElementAnimationRequest,
+  type EntranceKind,
   type LoopPreset,
   type LoopPresetInfo,
 } from '@framepilot/editor-core';
-import type { Clip } from '@framepilot/timeline-schema';
+import { TEXT_REVEAL_MAX_CLIP_SHARE, type Clip } from '@framepilot/timeline-schema';
 import { createLogger } from '@framepilot/shared-types';
 import type { UseEditor } from '../../../editor/useEditor.js';
 import { LabeledSelect } from '../LabeledSelect.js';
@@ -28,11 +30,20 @@ import { MaskNumberField } from '../masks/MaskNumberField.js';
 const log = createLogger('web-editor:element-animation');
 
 const NONE = 'none';
-const EDGE_KINDS = Object.values(ANIMATION_KINDS);
+const EDGE_KINDS: readonly { readonly id: EntranceKind; readonly label: string }[] =
+  Object.values(ANIMATION_KINDS);
+/** What a text overlay can enter with: every In, and typing itself in (#152). */
+const TEXT_IN_KINDS = [...EDGE_KINDS, ...Object.values(TEXT_ENTRANCE_KINDS)];
 /** A transition set elsewhere (a cut's, or a catalogue kind outside the curated set). */
 const OTHER = 'other';
 /** The longest In or Out the length field offers; the op holds it to half the clip anyway. */
 const MAX_EDGE_SECONDS = 3;
+
+/** The longest length to offer for `kind`: a long line may take as long to type as the clip allows. */
+const maxEdgeSeconds = (kind: EntranceKind, clip: Clip): number =>
+  Object.hasOwn(TEXT_ENTRANCE_KINDS, kind)
+    ? (clip.end - clip.start) * TEXT_REVEAL_MAX_CLIP_SHARE
+    : MAX_EDGE_SECONDS;
 
 /**
  * How the Amount field reads for each kind of loop. A share (of the clip's size, of the frame's
@@ -88,14 +99,12 @@ export function AnimationInspector({
   const edgeRow = (edge: 'in' | 'out', caption: string) => {
     const current = animation[edge];
     const value = current === null ? NONE : (current.kind ?? OTHER);
-    const options = [
-      NONE,
-      ...EDGE_KINDS.map((spec) => spec.id),
-      ...(value === OTHER ? [OTHER] : []),
-    ];
+    const kinds =
+      edge === 'in' && syntheticClipKind(clip.assetId) === 'text' ? TEXT_IN_KINDS : EDGE_KINDS;
+    const options = [NONE, ...kinds.map((spec) => spec.id), ...(value === OTHER ? [OTHER] : [])];
     const labels = [
       'None',
-      ...EDGE_KINDS.map((spec) => spec.label),
+      ...kinds.map((spec) => spec.label),
       ...(value === OTHER ? ['Other (set in Transitions)'] : []),
     ];
     return (
@@ -109,7 +118,7 @@ export function AnimationInspector({
           onChange={(next) => {
             if (next === OTHER || next === value) return;
             apply(
-              { [edge]: next === NONE ? null : { kind: next as AnimationKind } },
+              { [edge]: next === NONE ? null : { kind: next as EntranceKind } },
               next === NONE ? `Remove ${caption.toLowerCase()} animation` : `Animate ${caption}`,
             );
           }}
@@ -120,7 +129,7 @@ export function AnimationInspector({
             name={`${caption} duration`}
             value={current.seconds}
             min={0.05}
-            max={MAX_EDGE_SECONDS}
+            max={maxEdgeSeconds(current.kind, clip)}
             step={0.05}
             unit="s"
             onCommit={(seconds) =>

@@ -128,6 +128,47 @@ describe('applyTextOverlayStylePatch', () => {
   });
 });
 
+describe('a text overlay that types itself in (#152)', () => {
+  const reveal = { kind: 'typewriter', durationSeconds: 1.5 } as const;
+
+  it('keeps its reveal when it is restyled or its words change', () => {
+    const { state, clipId } = addTitle('hook');
+    const typing = applyUserPatch(state, setTextParamsPatch(state.timeline, clipId, { reveal })!);
+    const restyled = applyUserPatch(
+      typing,
+      applyTextOverlayStylePatch(typing.timeline, clipId, DEFAULT_TEXT_OVERLAY_STYLE_ID)!,
+    );
+    const reworded = applyUserPatch(
+      restyled,
+      setTextParamsPatch(restyled.timeline, clipId, { text: 'New words' })!,
+    );
+    expect(reworded.issues).toEqual([]);
+    expect(readTextParams(clipById(reworded.timeline, clipId)!)).toMatchObject({
+      text: 'New words',
+      templateId: DEFAULT_TEXT_OVERLAY_STYLE_ID,
+      reveal,
+    });
+  });
+
+  it('reads a stored reveal it does not know as plain text', () => {
+    const { state, clipId } = addTitle('hook');
+    const odd = applyUserPatch(state, {
+      patchId: 'odd' as never,
+      createdBy: 'user',
+      reason: 'odd',
+      operations: [
+        {
+          type: 'set_effect_params',
+          clipId,
+          effectId: clipById(state.timeline, clipId)!.effects[0]!.id,
+          params: { reveal: { kind: 'scramble', durationSeconds: 1 } },
+        },
+      ],
+    });
+    expect(readTextParams(clipById(odd.timeline, clipId)!).reveal).toBeUndefined();
+  });
+});
+
 describe('readTextParams typography', () => {
   it('ignores a typography that does not validate, as the engine does', () => {
     const clip = {
