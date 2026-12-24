@@ -985,6 +985,9 @@ def _animated(mask: Any, *, still_mattes: bool = False) -> bool:
     # transform even when the mask itself does not (MK9.1).
     if _is_frame_space(mask):
         return True
+    # A track gives the mask a new transform on every source frame, whatever its own keyframes.
+    if mask.tracking is not None:
+        return True
     return bool(mask.keyframes) or (mask.kind == "path" and len(mask.path_keyframes) > 1)
 
 
