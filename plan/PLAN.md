@@ -12144,6 +12144,12 @@ issue with a recommendation instead of being built unasked.
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
 
+- [x] **ARH1** The headless agent-run harness matches the app on linked and offline media.
+  - `offlineMediaFor` was wired in `main.ts` (ADR 0201) and never in `agent-run.ts`, so a run
+    found out about missing footage by failing on it. It now uses the app's `offlineAssetIds`.
+  - The clone dropped dangling links and copied live ones through the link. `cloneProjectMedia`
+    recreates each link under the app's own rule for what a media link may point at.
+  - `--asr-provider whisper-cli` forces local speech-to-text; any other value is refused.
 - [x] **CB1** Captions break on phrases (`editor-core/captions/segment.ts`, the only segmenter).
   - Four causes, each seen in real runs: packing took one cue at a time and never looked at what
     it left ("for the first | time", "awesome." alone); the reading-speed split took any holdable
