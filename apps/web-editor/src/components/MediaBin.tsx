@@ -21,7 +21,7 @@
 import { type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import { Button } from '@framepilot/ui';
-import type { Asset, Folder, Project } from '@framepilot/timeline-schema';
+import type { Asset, AssetMedia, Folder, Project } from '@framepilot/timeline-schema';
 import type { UseEditor } from '../editor/useEditor.js';
 import type { EditMode } from '../editor/useEditMode.js';
 import {
@@ -818,6 +818,12 @@ type BinRow =
 const askedFor = new Set<string>();
 const askKey = (projectId: string, asset: Asset): string => `${projectId}\n${asset.path}`;
 
+/** Progress over every file being prepared; one still waiting its turn counts as none. */
+function preparedPercent(progress: ReadonlyMap<string, number>): number {
+  const total = [...progress.values()].reduce((sum, value) => sum + value, 0);
+  return Math.floor((total / progress.size) * 100);
+}
+
 export function MediaBin({
   editor,
   project,
@@ -1106,21 +1112,56 @@ export function MediaBin({
    * preview plays the original.
    */
   const deriveLimiterRef = useRef(createTaskLimiter(DERIVE_CONCURRENCY));
-  const [preparing, setPreparing] = useState(0);
+  /** Proxy progress (0..1) of each file being prepared, by {@link askKey}. */
+  const [preparing, setPreparing] = useState<ReadonlyMap<string, number>>(new Map());
+  const openProjectIdRef = useRef(project.id);
+  openProjectIdRef.current = project.id;
   const deriveInBackground = useCallback(
     (asset: Asset): void => {
-      askedFor.add(askKey(project.id, asset));
-      setPreparing((count) => count + 1);
+      const key = askKey(project.id, asset);
+      askedFor.add(key);
+      const setProgress = (progress: number): void =>
+        setPreparing((current) => new Map(current).set(key, progress));
+      setProgress(0);
+      // Removed from the bin: stop the transcode. Another project being open is not that; the
+      // finished proxy is on disk when this one is opened again.
+      const isWanted = (): boolean =>
+        openProjectIdRef.current !== project.id ||
+        assetsRef.current.some((a) => a.id === asset.id && a.path === asset.path);
+      let attached = false;
+      const derive = (): Promise<AssetMedia | undefined> =>
+        deriveEngineMedia(
+          asset.path,
+          { projectId: project.id, assetId: asset.id },
+          {
+            isWanted,
+            onPartial: (media, progress) => {
+              setProgress(progress);
+              if (attached || media === undefined) return;
+              // The waveform and pictures arrive whole, long before the proxy.
+              attached = true;
+              editor.setDerivedMedia(asset.id, asset.path, media);
+            },
+          },
+        );
       void deriveLimiterRef
-        .current(() => deriveEngineMedia(asset.path, { projectId: project.id, assetId: asset.id }))
+        .current(derive)
         .then((media) => {
+          // Undoing the removal asks again.
+          if (!isWanted()) askedFor.delete(key);
           if (media === undefined) return;
           editor.setDerivedMedia(asset.id, asset.path, media);
           // Prepared: forget it, so a result dropped by a project switch is asked for again.
-          if (!needsEngineMedia({ ...asset, media })) askedFor.delete(askKey(project.id, asset));
+          if (!needsEngineMedia({ ...asset, media })) askedFor.delete(key);
         })
         .catch(() => undefined)
-        .finally(() => setPreparing((count) => count - 1));
+        .finally(() =>
+          setPreparing((current) => {
+            const next = new Map(current);
+            next.delete(key);
+            return next;
+          }),
+        );
     },
     [editor, project.id],
   );
@@ -2047,10 +2088,12 @@ export function MediaBin({
         )}
       </div>
 
-      {preparing > 0 && (
+      {preparing.size > 0 && (
         <p className="panel-status" role="status" aria-label="preparing previews">
-          Preparing previews for {preparing} file{preparing === 1 ? '' : 's'}… You can edit
-          meanwhile.
+          Preparing previews for {preparing.size} file{preparing.size === 1 ? '' : 's'}…{' '}
+          {/* Hidden from the live region: it changes every few seconds. */}
+          <span aria-hidden="true">{preparedPercent(preparing)}% </span>
+          You can edit meanwhile.
         </p>
       )}
       {status && (

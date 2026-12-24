@@ -448,6 +448,14 @@ export interface ImportAssetRequest {
 export type ImportAssetResult =
   | {
       ok: true;
+      /**
+       * The engine is still working; `media` holds what is ready so far. Send the same
+       * request again to go on waiting: a long proxy takes minutes, no single call does, and
+       * work nobody asks about any more is stopped. Absent once everything is done.
+       */
+      pending?: boolean;
+      /** How much of the preview proxy is made, 0..1, while `pending`. */
+      proxyProgress?: number;
       durationSeconds: number | null;
       kind: 'video' | 'audio' | 'image';
       media: {

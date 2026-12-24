@@ -167,6 +167,11 @@ requests on `/asset-media`, `/analyze-silence` and `/detect-beats` — six ident
 concurrent callers produce one ffmpeg derivation and all six are served. It is not a
 cache: the key is released the moment the leader finishes.
 
+`/asset-media` can take minutes (a proxy's cost scales with the footage), so its work outlives the
+request. The desktop sends `waitSeconds`; each call answers within that, `pending` with what is ready
+and the proxy's progress, and the next identical call goes on waiting. Not asking for 30 s stops the
+transcode. The IPC channel is the same one: the bin calls `importAsset` again while `pending`.
+
 ## 12. What the UI is allowed to claim
 
 Two surfaces were saying more than they knew, and both now report only what they can prove:

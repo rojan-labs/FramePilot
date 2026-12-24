@@ -12268,6 +12268,27 @@ issue with a recommendation instead of being built unasked.
   - Left alone: `set_shape_style` and `auto_emphasize_captions`, which still count an identical
     call as an edit.
 
+- [x] **IP1** Importing long footage: the proxy is made faster, and no request stays open for it.
+  - Cause: an hour of 1080x608 H.264 took 302.7 s, and VideoToolbox DECODING alone took 300.7 s when
+    run by itself. The encoder was not the cost. The CPU now decodes H.264 up to 1080p; 4K and HEVC
+    stay on the hardware. Proxies are byte-identical, so `PROXY_ENCODE_VERSION` and every existing
+    proxy stand.
+  - `h264_videotoolbox` measured and rejected: slower than libx264 on long H.264, no gain that matters
+    elsewhere (table in ADR 0052, amendment).
+  - `/asset-media` takes `waitSeconds`: each call answers within it, `pending` with the waveform,
+    thumbnails and proxy progress so far, and the next call goes on waiting. Unasked for 30 s, ffmpeg
+    is stopped (`AsyncLeasedFlight`). Same IPC channel, two optional fields on its result.
+  - Thumbnails are at most 540 px tall (a 4K PNG took 2 s each); a waveform's timeout follows the
+    footage; the 4 h proxy cap is now what `.env.example` and the configuration guide say.
+  - Measured through the real route on an M1 Pro shared with other work (load 9 to 24), before then
+    after. Hour-long H.264: proxy 302.7 s to 129 s, waveform and thumbnails 302.7 s to 9 s, longest
+    request 302.7 s to 3.0 s, peak 544 MB to 522 MB. 120 s of it: 13.4 s to 7.2 s. 40 s of 4K60 HEVC:
+    19.7 s to 12.1 s. 10 s clip: 2.1 s to 1.5 s.
+  - Not yet seen in the desktop app: the bin's progress, and removing a clip mid-proxy.
+- [ ] **IP2** A proxy of an untagged source carries the BT.709 matrix tag but "unknown" primaries and
+  transfer, although `generate_proxy` asks for all three. Fixing it changes the encode, so it needs a
+  `PROXY_ENCODE_VERSION` bump and every proxy made again; do it with the next change that needs one.
+
 **Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)

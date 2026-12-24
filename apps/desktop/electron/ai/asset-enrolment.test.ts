@@ -279,6 +279,10 @@ describe('enrolmentTargetFor', () => {
     expect(enrolmentTargetFor(request(), { ok: false, error: 'sidecar down' })).toBeNull();
   });
 
+  it('waits for the finished derivation, since the brain row is written last', () => {
+    expect(enrolmentTargetFor(request(), derived({ pending: true }))).toBeNull();
+  });
+
   it('does not enrol when the ids the brain write needs were not sent', () => {
     expect(enrolmentTargetFor({ inputPath: 'media/p1/clip.mov' }, derived())).toBeNull();
     expect(enrolmentTargetFor(request({ assetId: undefined }), derived())).toBeNull();

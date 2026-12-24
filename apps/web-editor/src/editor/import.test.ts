@@ -164,6 +164,48 @@ describe('deriveEngineMedia', () => {
     });
     expect(await deriveEngineMedia('x')).toBeUndefined();
   });
+
+  it('keeps asking while the proxy is being made, reporting what is ready', async () => {
+    const answers: ImportAssetResult[] = [
+      { ok: true, pending: true, durationSeconds: 3532, kind: 'video', media: { peaks: [0.1] } },
+      {
+        ok: true,
+        pending: true,
+        proxyProgress: 0.5,
+        durationSeconds: 3532,
+        kind: 'video',
+        media: { peaks: [0.1] },
+      },
+      { ok: true, durationSeconds: 3532, kind: 'video', media: { peaks: [0.1], proxyPath: 'p' } },
+    ];
+    installBridge({ importAsset: async () => answers.shift()! });
+    const partial = vi.fn();
+    await expect(deriveEngineMedia('x', undefined, { onPartial: partial })).resolves.toEqual({
+      peaks: [0.1],
+      proxyPath: 'p',
+    });
+    expect(partial.mock.calls).toEqual([
+      [{ peaks: [0.1] }, 0],
+      [{ peaks: [0.1] }, 0.5],
+    ]);
+  });
+
+  it('stops asking once the clip is no longer wanted', async () => {
+    const importAsset = vi.fn(
+      async (): Promise<ImportAssetResult> => ({
+        ok: true,
+        pending: true,
+        durationSeconds: 3532,
+        kind: 'video',
+        media: {},
+      }),
+    );
+    installBridge({ importAsset });
+    await expect(
+      deriveEngineMedia('x', undefined, { isWanted: () => importAsset.mock.calls.length < 3 }),
+    ).resolves.toBeUndefined();
+    expect(importAsset).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('materializeImportedMedia', () => {

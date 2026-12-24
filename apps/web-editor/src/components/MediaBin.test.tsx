@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import type { Asset, AssetMedia, Clip, Folder, Project } from '@framepilot/timeline-schema';
 import { parseProject } from '@framepilot/timeline-schema';
 import { MediaBin } from './MediaBin.js';
-import { buildAsset, placeImportedMedia } from '../editor/import.js';
+import { buildAsset, placeImportedMedia, type DeriveMediaWatcher } from '../editor/import.js';
 import { addAssetPatch } from '../editor/patch-builders.js';
 import { STOCK_PLACEMENT_REJECTED } from '../editor/stock-download.js';
 import { TimelineView } from './TimelineView.js';
@@ -25,6 +25,8 @@ const clipCount = (container: HTMLElement): number =>
 // Mock the impure import helpers; `buildAsset` stays real so the test exercises
 // the actual attach logic (engineMedia → asset.media).
 const deriveEngineMedia = vi.fn<(path: string) => Promise<AssetMedia | undefined>>();
+/** What the bin passed to follow the latest derivation. */
+let watcher: DeriveMediaWatcher = {};
 vi.mock('../editor/import.js', async () => {
   const actual = await vi.importActual<typeof import('../editor/import.js')>('../editor/import.js');
   return {
@@ -41,7 +43,10 @@ vi.mock('../editor/import.js', async () => {
       durationSeconds: 10,
       kind: 'video' as const,
     })),
-    deriveEngineMedia: (path: string) => deriveEngineMedia(path),
+    deriveEngineMedia: (path: string, _ref: unknown, following: DeriveMediaWatcher) => {
+      watcher = following;
+      return deriveEngineMedia(path);
+    },
   };
 });
 
@@ -151,6 +156,60 @@ describe('MediaBin finishes unprepared footage (#176)', () => {
     cleanup();
     await act(async () => void render(<OpenedBin assets={assets} />));
     expect(deriveEngineMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MediaBin while a long proxy is made', () => {
+  const reel: Asset = {
+    id: 'reel',
+    path: 'media/p/reel.mp4',
+    kind: 'video',
+    durationSeconds: 3532,
+  };
+  let store: ReturnType<typeof useEditor>;
+  let finish: (media: AssetMedia | undefined) => void = () => {};
+  function OpenedBin(): JSX.Element {
+    store = useEditor(project.timeline, { assets: [reel], folders: [] });
+    return <MediaBin editor={store} project={project} />;
+  }
+
+  beforeEach(() => {
+    deriveEngineMedia.mockReset();
+    deriveEngineMedia.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    window.framepilot = {} as NonNullable<typeof window.framepilot>;
+  });
+  afterEach(() => {
+    delete window.framepilot;
+  });
+
+  it('attaches the waveform and pictures at once and counts the proxy up', async () => {
+    const view = render(<OpenedBin />);
+    await act(async () => watcher.onPartial?.({ peaks: [0.4] }, 0.42));
+    expect(store.state.assets[0]!.media).toEqual({ peaks: [0.4] });
+    const status = view.getByLabelText('preparing previews');
+    expect(status.textContent).toBe('Preparing previews for 1 file… 42% You can edit meanwhile.');
+    await act(async () => finish({ peaks: [0.4], proxyPath: 'reel.proxy' }));
+    expect(store.state.assets[0]!.media).toEqual({ peaks: [0.4], proxyPath: 'reel.proxy' });
+    expect(view.queryByLabelText('preparing previews')).toBeNull();
+    expect(store.state.history.entries).toHaveLength(0);
+  });
+
+  it('stops wanting the proxy when the clip is removed, and asks again after undo', async () => {
+    render(<OpenedBin />);
+    expect(watcher.isWanted?.()).toBe(true);
+    await act(
+      async () =>
+        void store.applyPatchChecked({
+          id: 'remove_reel',
+          operations: [{ type: 'remove_asset', assetId: 'reel' }],
+        } as unknown as Parameters<typeof store.applyPatchChecked>[0]),
+    );
+    expect(store.state.assets).toHaveLength(0);
+    expect(watcher.isWanted?.()).toBe(false);
+    await act(async () => finish(undefined));
+    await act(async () => void store.undo());
+    expect(store.state.assets).toHaveLength(1);
+    expect(deriveEngineMedia).toHaveBeenCalledTimes(2);
   });
 });
 

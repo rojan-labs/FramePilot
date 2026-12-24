@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { importAssetViaSidecar } from './asset-media-client.js';
+import { importAssetViaSidecar, pollAssetViaSidecar } from './asset-media-client.js';
 
 const BASE = 'http://127.0.0.1:8765';
 
@@ -41,6 +41,7 @@ describe('importAssetViaSidecar', () => {
     const [url, init] = fetchFn.mock.calls[0]!;
     expect(url).toBe(`${BASE}/asset-media`);
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      waitSeconds: 3,
       input_path: 'media/p/clip.mp4',
       thumbnails: 8,
       proxy: false,
@@ -113,6 +114,7 @@ describe('importAssetViaSidecar', () => {
     });
     const init = fetchFn.mock.calls[0]![1] as RequestInit;
     expect(JSON.parse(init.body as string)).toEqual({
+      waitSeconds: 3,
       input_path: 'media/p/voice.wav',
       thumbnails: 5,
       proxy: false,
@@ -296,5 +298,55 @@ describe('importAssetViaSidecar', () => {
       fetchFn as unknown as typeof fetch,
     );
     expect(result).toEqual({ ok: false, error: 'ECONNREFUSED' });
+  });
+});
+
+/** Long footage: no single request may carry the whole transcode. */
+describe('a derivation longer than one request', () => {
+  const queued = { pending: true, kind: null };
+  const half = { pending: true, proxyProgress: 0.5, kind: 'video', peaks: [0.1] };
+  const done = { pending: false, kind: 'video', peaks: [0.1], proxyPath: 'd/proxy.mp4' };
+  const answering = (...bodies: unknown[]) => {
+    const fetchFn = vi.fn(async () => jsonResponse(bodies.shift()));
+    return { fetchFn, fetch: fetchFn as unknown as typeof fetch };
+  };
+  const request = { inputPath: 'media/p/reel.mp4', proxy: true };
+
+  it('importAssetViaSidecar repeats the same request until everything is done', async () => {
+    const { fetchFn, fetch } = answering(queued, half, half, done);
+    const result = await importAssetViaSidecar(BASE, request, fetch);
+    expect(result).toEqual({
+      ok: true,
+      durationSeconds: null,
+      kind: 'video',
+      media: { peaks: [0.1], proxyPath: 'd/proxy.mp4' },
+    });
+    const bodies = fetchFn.mock.calls.map((call) => (call as unknown[])[1] as RequestInit);
+    expect(new Set(bodies.map((init) => init.body)).size).toBe(1);
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
+
+  it('pollAssetViaSidecar hands back what is ready, once the file has been read', async () => {
+    const { fetchFn, fetch } = answering(queued, half, done);
+    expect(await pollAssetViaSidecar(BASE, request, fetch)).toEqual({
+      ok: true,
+      pending: true,
+      proxyProgress: 0.5,
+      durationSeconds: null,
+      kind: 'video',
+      media: { peaks: [0.1] },
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failure that comes after a partial answer', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(half))
+      .mockResolvedValueOnce(jsonResponse('gone', false, 404));
+    expect(await importAssetViaSidecar(BASE, request, fetchFn as unknown as typeof fetch)).toEqual({
+      ok: false,
+      error: 'Asset-media request failed (404).',
+    });
   });
 });

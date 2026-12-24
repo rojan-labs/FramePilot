@@ -85,10 +85,26 @@ const isQuarterTurn = (value: unknown): value is 0 | 90 | 180 | 270 =>
 /** Default thumbnail-frame count when the request omits one. */
 const DEFAULT_THUMBNAILS = 5;
 
+/**
+ * How long one request waits before the sidecar answers with what it has. Short enough that
+ * the waveform and progress reach the bin as they appear; long enough that a short clip is
+ * done in one call.
+ */
+const WAIT_SECONDS = 3;
+
+/**
+ * Bound on one request. The sidecar answers within {@link WAIT_SECONDS} however long the
+ * footage is, so silence this long means it is stuck, not busy.
+ */
+const REQUEST_TIMEOUT_MS = 60_000;
+
 /** Minimal shape of the sidecar's `/asset-media` JSON response we depend on. */
 interface AssetMediaResponse {
   durationSeconds?: number | null;
-  kind?: 'video' | 'audio' | 'image';
+  /** Null only while `pending` and not probed yet (queued behind another file). */
+  kind?: 'video' | 'audio' | 'image' | null;
+  pending?: boolean;
+  proxyProgress?: number | null;
   /** Source pixel dimensions (schema v21). Absent for audio and for anything unprobeable. */
   width?: number | null;
   height?: number | null;
@@ -103,8 +119,11 @@ interface AssetMediaResponse {
 }
 
 /**
- * Derive engine media (peaks + thumbnails) for an on-disk media file through the
- * sidecar.
+ * Derive engine media (peaks, thumbnails, proxy) for an on-disk media file through the
+ * sidecar, and wait until all of it is done.
+ *
+ * Waits with repeated short requests. One request for the whole transcode was silent for
+ * minutes on long footage, and Node's `fetch` drops a request with no answer at 300 s.
  *
  * @param baseUrl - Sidecar base URL (e.g. `http://127.0.0.1:8765`).
  * @param req - The derive request; `inputPath` must already be sandbox-resolved.
@@ -115,12 +134,42 @@ export async function importAssetViaSidecar(
   req: ImportAssetRequest,
   fetchFn: typeof fetch = fetch,
 ): Promise<ImportAssetResult> {
+  for (;;) {
+    const result = await pollAssetViaSidecar(baseUrl, req, fetchFn);
+    if (!result.ok || result.pending !== true) return result;
+  }
+}
+
+/**
+ * One bounded step of {@link importAssetViaSidecar}: what the sidecar has within a few
+ * seconds, with `pending` set while more is coming. Ask again to go on waiting; stop asking
+ * and the sidecar stops the work.
+ */
+export async function pollAssetViaSidecar(
+  baseUrl: string,
+  req: ImportAssetRequest,
+  fetchFn: typeof fetch = fetch,
+): Promise<ImportAssetResult> {
+  for (;;) {
+    const result = await requestAssetMedia(baseUrl, req, fetchFn);
+    // Queued behind other files: nothing is known yet, not even what kind of media it is.
+    if (result !== 'not-started') return result;
+  }
+}
+
+async function requestAssetMedia(
+  baseUrl: string,
+  req: ImportAssetRequest,
+  fetchFn: typeof fetch,
+): Promise<ImportAssetResult | 'not-started'> {
   let response: Response;
   try {
     response = await fetchFn(`${baseUrl}/asset-media`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       body: JSON.stringify({
+        waitSeconds: WAIT_SECONDS,
         input_path: req.inputPath,
         thumbnails: req.thumbnails ?? DEFAULT_THUMBNAILS,
         proxy: req.proxy ?? false,
@@ -153,6 +202,7 @@ export async function importAssetViaSidecar(
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 
+  if (body.pending === true && body.kind == null) return 'not-started';
   if (body.kind !== 'video' && body.kind !== 'audio' && body.kind !== 'image') {
     return { ok: false, error: `Asset-media response missing a valid kind: ${String(body.kind)}` };
   }
@@ -191,6 +241,8 @@ export async function importAssetViaSidecar(
 
   return {
     ok: true,
+    ...(body.pending === true ? { pending: true } : {}),
+    ...(typeof body.proxyProgress === 'number' ? { proxyProgress: body.proxyProgress } : {}),
     durationSeconds: body.durationSeconds ?? null,
     kind: body.kind,
     media,
