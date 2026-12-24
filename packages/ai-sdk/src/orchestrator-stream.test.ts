@@ -19,7 +19,7 @@ import { applyProjectPatch, invertProjectPatch, type AnyOperation } from '@frame
 import { MockProvider } from './providers/mock.js';
 import { reduceEvents, type AiEvent } from './events.js';
 import { InMemoryPatchCommitLedger } from './kernel/commit-ledger.js';
-import type { LedgerSnapshot } from './ledger.js';
+import { parseLedgerSnapshot, type LedgerSnapshot } from './ledger.js';
 import { EvidenceStore } from './kernel/evidence-store.js';
 import { ProviderError } from './reliability/types.js';
 import type { TimerApi } from './reliability/timeout.js';
@@ -4261,6 +4261,56 @@ describe('streamAgent host tool execution (Phase T)', () => {
         // ask again: it was imported before the run, so its answer has not changed, and a
         // re-read would spend the prompt cache for nothing.
         expect(calls).toEqual([['asset_1']]);
+      });
+
+      it('tells the next turn, and the closing check, about bars in footage it just placed', async () => {
+        const measured = parseLedgerSnapshot({
+          digests: [
+            {
+              assetId: 'asset_1',
+              contentHash: 'h1',
+              durationS: 30,
+              shotCount: 1,
+              medianShotS: 30,
+              pictureArea: { x: 0, y: 0.125, width: 1, height: 0.75 },
+            },
+          ],
+        });
+        const start = emptyStart(input);
+        const provider = new ScriptedProvider([
+          { text: 'placing', toolCalls: [place('p1', 'asset_1', 0)] },
+          { text: 'done', toolCalls: [] },
+        ]);
+        const events = await drain(
+          new Orchestrator(provider).streamAgent(
+            {
+              ...start,
+              project: {
+                ...start.project,
+                assets: start.project.assets.map((asset) => ({
+                  ...asset,
+                  media: { width: 1080, height: 608 },
+                })) as typeof start.project.assets,
+              },
+            },
+            opts(),
+            {},
+            { refreshLedger: async () => measured },
+          ),
+        );
+        const [first, second] = provider.requests.map((request) =>
+          JSON.stringify(request.messages),
+        );
+        const words = 'picture fills 75% of the frame height (black bars top and bottom)';
+        expect(first).not.toContain(words);
+        // On its source, and as what the cut shows a viewer.
+        expect(second).toContain(`matches the sequence · ${words}`);
+        expect(second).toContain(
+          '1 of 1 picture clips show black bars that are part of the footage',
+        );
+        expect(JSON.stringify(events)).toContain(
+          '1 of 1 picture clips show black bars that are part of the footage',
+        );
       });
 
       it('holds the refresh count to its bound however many assets get placed', async () => {

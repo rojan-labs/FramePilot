@@ -268,6 +268,7 @@ import type {
   ProjectFrame,
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
+import { bakedPictureAreas } from './picture-area.js';
 import { aspectLabel } from './state-block.js';
 import { indexFor } from './project-index.js';
 import { pictureFor } from './kernel/semantic-index/picture.js';
@@ -2430,13 +2431,16 @@ export function arrangementLine(project: Project): string {
 const round3 = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 const round4 = (n: number): string => (Math.round(n * 10_000) / 10_000).toString();
 
-/** One line per asset: id + kind + duration + folder + filename. Ids are never elided. */
-function assetLine(a: Asset): string {
+/**
+ * One line per asset: id + kind + duration + folder + filename, and the bars baked into it when
+ * `list_assets` found any. Ids are never elided.
+ */
+function assetLine(a: Asset & { readonly blackBars?: string }): string {
   // A sticker is an image the agent must never treat as footage (plan/elements G9).
   const parts = [a.id, isElementAsset(a) ? 'sticker' : a.kind];
   if (typeof a.durationSeconds === 'number') parts.push(`${round2(a.durationSeconds)}s`);
   if (a.folderId) parts.push(`in:${a.folderId}`);
-  return `${parts.join(' ')} (${baseName(a.path)})`;
+  return `${parts.join(' ')} (${baseName(a.path)})${a.blackBars ? ` · ${a.blackBars}` : ''}`;
 }
 
 const folderLine = (f: Folder): string =>
@@ -4414,6 +4418,7 @@ export class Orchestrator {
     const medianShotTargetSeconds = directives.medianShotSeconds;
     const medianShotToleranceSeconds = shotLengthTolerance(directives);
     const medianShotSource = directives.applied.find((c) => c.line.startsWith('Pacing:'));
+    const pictureAreas = bakedPictureAreas(input.ledger);
     return {
       userPrompt: input.userPrompt,
       ...(producedChanges !== undefined ? { producedChanges } : {}),
@@ -4428,6 +4433,7 @@ export class Orchestrator {
       ...(options.render !== undefined ? { render: options.render } : {}),
       ...(evidence ? measuredSilences(evidence) : {}),
       ...(evidence ? measuredSubjects(evidence) : {}),
+      ...(pictureAreas === undefined ? {} : { pictureAreas }),
     };
   }
 
@@ -10157,7 +10163,9 @@ export class Orchestrator {
           self.agentMessages(
             // The self-check's "before" (`standingFindings`) is the baseline, so it carries a
             // frame the editor switched to; `working` is passed separately for everything else.
-            baselineProject === input.project ? input : { ...input, project: baselineProject },
+            // The ledger is the run's current one: a run that started on an empty timeline
+            // read nothing about its footage until it placed some.
+            { ...input, project: baselineProject, ...(ledger === undefined ? {} : { ledger }) },
             working,
             log,
             loadedSkills,
@@ -10758,7 +10766,7 @@ export class Orchestrator {
         // P4.3: the run's evidence, so the critic reviews with what the run learned rather
         // than with a thinner view than its own planner had.
         const verifyOptions = self.critiqueOptions(
-          input,
+          { ...input, ...(ledger === undefined ? {} : { ledger }) },
           agentOptions,
           cumulativeOps.length > 0,
           evidence,

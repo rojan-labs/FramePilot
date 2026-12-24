@@ -37,6 +37,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the assistant knows when footage has black bars built into the picture, such as a widescreen film saved in a 16:9 file. It is told how much of the frame the picture fills, warned when a cut still shows those bars, and warned when captions or titles sit half on the picture and half on a bar. Footage you already imported is measured the next time the assistant runs.
 - AI: the assistant's self-check now judges the picture and sound you actually see and hear. It reports a jump cut however much was taken out, unless b-roll, a punch-in or a dissolve hides it, a shot that is on screen for only a flicker, a few black frames between shots, and music that stops dead at the end. It sees these after every edit, while it can still fix them.
 - AI: the assistant knows which words each clip of speech plays. After it places or trims one it reads the first and last words, and its self-check now reports a clip that starts or stops inside a word, or that carries a stray word of the next sentence. A 49-second interview cut could end on "yesterday. And" and pass every check.
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit.
