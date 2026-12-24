@@ -6235,41 +6235,15 @@ section.timeline .timeline-tool:focus-visible {
   background: var(--clip-backing-image);
 }
 
-/* ── Edit pulse (AI apply / undo / redo feedback) ───────────────────────────
-   When an edit commits, the touched clips flare with a short glow overlay
-   (framer-motion drives the fade in TimelineClip; these rules give it its
-   look) and, while the pulse window is open, clip left/width transitions are
-   enabled so ripple shifts GLIDE to their new position instead of teleporting.
-   The transition is scoped to `.timeline.is-edit-pulse` on purpose: during
-   drags no pulse is active (gestures commit on release), so dragging stays
-   transition-free and snappy. Reduced-motion zeroes both (rule at top). */
-.timeline.is-edit-pulse .clip-block {
+/* ── Glide after an edit ────────────────────────────────────────────────────
+   While an edit's highlight plays (`timeline-skin.css`), clips move to their new place
+   instead of jumping there, so a ripple shows which way everything went. Scoped to
+   `.is-gliding`, which TimelineView drops while a gesture is held or the zoom moves:
+   dragging and zooming stay transition-free. Reduced motion zeroes it (rule at top). */
+.timeline.is-gliding .clip-block {
   transition:
     left 0.32s cubic-bezier(0.22, 0.9, 0.26, 1),
     width 0.32s cubic-bezier(0.22, 0.9, 0.26, 1);
-}
-.clip-pulse {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  border: 1.5px solid var(--accent);
-  box-shadow:
-    0 0 0 3px var(--accent-subtle),
-    0 0 14px var(--accent-subtle);
-  z-index: 5;
-}
-/* Undo reads as "stepping back": cooler, quieter than an apply flare. */
-.clip-pulse.is-undo {
-  border-color: var(--text-muted, #8a8f98);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-muted, #8a8f98) 25%, transparent);
-}
-/* AI-committed edits get a slightly stronger halo so "the agent did this"
-   is visually distinct from the user's own commits. */
-.clip-pulse.is-agent {
-  box-shadow:
-    0 0 0 3px var(--accent-subtle),
-    0 0 22px var(--accent);
 }
 
 /* Hover lift.
@@ -6447,7 +6421,7 @@ section.timeline .timeline-tool:focus-visible {
 .track-lane.is-collapsed .clip-menu-btn {
   display: none;
 }
-.timeline.is-edit-pulse .clip-menu-btn {
+.timeline.is-gliding .clip-menu-btn {
   transition: left 0.32s cubic-bezier(0.22, 0.9, 0.26, 1);
 }
 .clip-menu-btn:hover {

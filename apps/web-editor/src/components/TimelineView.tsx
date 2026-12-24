@@ -23,7 +23,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import {
   buildTransitionBoundaryIndex,
@@ -37,7 +36,8 @@ import {
 import type { Asset, Clip, Effect, Timeline, Track } from '@framepilot/timeline-schema';
 import { SHAPE_EFFECT_TYPE, shapeDescriptor } from '@framepilot/timeline-schema';
 import { type UseEditor, useFramePlayhead } from '../editor/useEditor.js';
-import { type EditPulseKind, useEditPulse } from '../editor/useEditPulse.js';
+import type { ClipPulseRole, EditPulseKind } from '../editor/edit-pulse.js';
+import { useEditPulse } from '../editor/useEditPulse.js';
 import { alignToDevicePixel } from '../editor/pixel-alignment.js';
 import type { EditMode } from '../editor/useEditMode.js';
 import type { Tool } from '../editor/shortcuts.js';
@@ -312,6 +312,13 @@ const TRACK_ROW_GAP = 2;
 const TRACK_ROW_INSET = TRACK_ROW_GAP / 2;
 /** Extra lane rows mounted beyond the viewport so fast vertical scrolls don't flash. */
 const TRACK_OVERSCAN = 4;
+/** Below this a highlight is a coloured hairline, and a zoomed-out lane mounts hundreds. */
+const PULSE_MIN_CLIP_PX = 4;
+/** Below this the sheen has no room to travel, so the clip only takes the ring. */
+const PULSE_SHEEN_MIN_CLIP_PX = 28;
+/** Past this the sheen crosses the visible part of the clip too fast to see, and its layer is
+ *  as wide as the clip. */
+const PULSE_SHEEN_MAX_CLIP_PX = 4000;
 /**
  * Lane types whose clips a transition can join.
  *
@@ -914,10 +921,14 @@ interface TimelineClipProps {
   readonly onFadeCommit: (clipId: string, edge: 'in' | 'out', seconds: number) => void;
   /** Live edit pulse on THIS clip (`null` = none) — see `useEditPulse`. */
   readonly pulseKind?: EditPulseKind | null;
-  /** The pulsing edit was committed by the AI (accent treatment). */
-  readonly pulseAgent?: boolean;
+  /** What the edit did to this clip. */
+  readonly pulseRole?: ClipPulseRole | undefined;
+  /** The assistant just applied the edit (skeleton and sheen, not only the ring). */
+  readonly pulseAgent?: boolean | undefined;
+  /** This clip's place in the wave when one edit touched several. */
+  readonly pulseDelayMs?: number | undefined;
   /** Restarts the overlay animation when the same clip pulses twice in a row. */
-  readonly pulseToken?: number;
+  readonly pulseToken?: number | undefined;
   /**
    * This clip holds the timeline's single clip tab stop (roving tabindex, the
    * pattern the bin / Sounds / Stock already use). Everything focusable *inside*
@@ -955,7 +966,9 @@ const TimelineClip = memo(function TimelineClip({
   onFadeCommit,
   tabbable,
   pulseKind = null,
+  pulseRole = 'changed',
   pulseAgent = false,
+  pulseDelayMs = 0,
   pulseToken = 0,
   lanesOpen = false,
   onToggleLanes,
@@ -975,6 +988,8 @@ const TimelineClip = memo(function TimelineClip({
   // Picture clips (video/image) show a filmstrip body; video clips also get a
   // waveform band along the bottom. Hidden on slivers for clarity.
   const showPicture = clipWidthPx >= PICTURE_LAYER_MIN_CLIP_PX;
+  const pulseSheen =
+    pulseAgent && clipWidthPx >= PULSE_SHEEN_MIN_CLIP_PX && clipWidthPx <= PULSE_SHEEN_MAX_CLIP_PX;
   // Width-adaptive header: title always, duration + ⋯ only when there's room.
   const density = clipHeaderDensity(clipWidthPx);
   const name = clipLabel(kind, clip, asset);
@@ -1013,12 +1028,6 @@ const TimelineClip = memo(function TimelineClip({
     g.current = seconds;
     setFadeDrag({ edge: g.edge, seconds });
   };
-  // Edit-pulse overlay (AI apply / undo / redo): a framer-motion glow that flares
-  // over the touched clip and fades out. Keyed by `pulseToken` so back-to-back
-  // edits on the same clip restart the flare; honours the OS reduced-motion
-  // preference by fading opacity only (no scale).
-  const reducedMotion = useReducedMotion();
-
   const onFadePointerUp = (event: React.PointerEvent): void => {
     const g = fadeDragRef.current;
     fadeDragRef.current = null;
@@ -1168,14 +1177,17 @@ const TimelineClip = memo(function TimelineClip({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
         />
-        {pulseKind && (
-          <motion.span
+        {/* The edit highlight (`timeline-skin.css`). It lies over the clip's finished
+          content and fades away; the filmstrip and waveform under it never animate. Keyed by
+          the edit, so a second edit to the same clip plays again. */}
+        {pulseKind && clipWidthPx >= PULSE_MIN_CLIP_PX && (
+          <span
             key={pulseToken}
-            className={`clip-pulse is-${pulseKind}${pulseAgent ? ' is-agent' : ''}`}
+            className={`clip-pulse is-${pulseKind}${pulseAgent ? ` is-agent is-${pulseRole}` : ''}${
+              pulseSheen ? ' has-sheen' : ''
+            }`}
             aria-hidden="true"
-            initial={reducedMotion ? { opacity: 0.7 } : { opacity: 0.9, scale: 1.02 }}
-            animate={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1 }}
-            transition={{ duration: 1.2, ease: 'easeOut' }}
+            style={{ ['--pulse-delay' as string]: `${pulseDelayMs}ms` }}
           />
         )}
         {/* BR6.8: the part of this clip whose background removal has not been processed yet.
@@ -1459,12 +1471,9 @@ export function TimelineView({
   // NLE shows there. Effect lanes (schema v13, ADR 0088) carry `effectLayers` and never
   // clips, so they were the exception that first proved the filter wrong.
   const visibleTracks = timeline.tracks;
-  // Transient highlight over the clips the last committed edit touched (AI apply,
-  // undo, redo — manual edits too). Derived purely from the edit history; while a
-  // pulse is live the root gains `is-edit-pulse`, which turns on left/width
-  // transitions so ripple shifts glide instead of snapping (never during drags —
-  // gestures don't commit history until release, so no pulse is active mid-drag).
-  const pulse = useEditPulse(editor.state.history);
+  // Transient highlight over the clips the last edits touched (the assistant's, the
+  // editor's own, undo and redo).
+  const pulse = useEditPulse(editor.state.history, timeline);
 
   const lanesRef = useRef<HTMLDivElement>(null);
   const tracksRef = useRef<HTMLOListElement>(null);
@@ -3188,9 +3197,30 @@ export function TimelineView({
                   snap={snapSeconds}
                 />
               ))}
+            {/* Where the assistant just took a clip away. Before the clips, so the ones a
+                ripple pulls in slide over it. */}
+            {pulse?.removed
+              .filter(
+                (gone) =>
+                  gone.trackId === track.id &&
+                  secondsToPx(gone.end - gone.start, pxPerSecond) >= PULSE_MIN_CLIP_PX &&
+                  spanInRenderWindow(gone.start, gone.end, win, pxPerSecond),
+              )
+              .map((gone) => (
+                <span
+                  key={`removed-${gone.token}-${gone.id}`}
+                  className="clip-removed"
+                  aria-hidden="true"
+                  style={{
+                    left: `${secondsToPx(gone.start, pxPerSecond)}px`,
+                    width: `${secondsToPx(gone.end - gone.start, pxPerSecond)}px`,
+                  }}
+                />
+              ))}
             {track.clips.map((clip) => {
               const isGhost = ghost?.clipId === clip.id;
               const joins = joinsByTrack.get(track.id);
+              const clipPulse = pulse?.clips.get(clip.id);
               // Horizontal windowing: only clips intersecting the render
               // window mount. The gestured (ghost) clip always mounts — it
               // holds pointer capture and may be dragged past the window.
@@ -3225,9 +3255,13 @@ export function TimelineView({
                   openClipMenu={openClipMenu}
                   onFadeCommit={onFadeCommit}
                   tabbable={tabbableClipId === clip.id}
-                  pulseKind={pulse?.clipIds.has(clip.id) ? pulse.kind : null}
-                  pulseAgent={pulse?.author === 'agent'}
-                  pulseToken={pulse?.token ?? 0}
+                  // Read from the clip's own entry, never the pulse as a whole, so a
+                  // pulse starting or ending re-renders only the clips it touched.
+                  pulseKind={clipPulse?.kind ?? null}
+                  pulseRole={clipPulse?.role}
+                  pulseAgent={clipPulse?.agent}
+                  pulseDelayMs={clipPulse?.delayMs}
+                  pulseToken={clipPulse?.token}
                   lanesOpen={keyframes.expanded.has(clip.id)}
                   onToggleLanes={keyframes.toggleExpanded}
                 />
@@ -3411,8 +3445,21 @@ export function TimelineView({
     settings.snapping,
   ]);
 
+  // While a pulse is live, clips glide to their new place instead of jumping. Not while a
+  // gesture is held or the zoom has moved since the edit: an agent run lands edits under the
+  // editor's hands, and a transition there would drag every clip behind the pointer.
+  const pulseZoomRef = useRef({ token: 0, pxPerSecond });
+  if (pulse !== null && pulseZoomRef.current.token !== pulse.token) {
+    pulseZoomRef.current = { token: pulse.token, pxPerSecond };
+  }
+  const gliding =
+    pulse !== null && ghost === null && pulseZoomRef.current.pxPerSecond === pxPerSecond;
+
   return (
-    <section className={`timeline${pulse ? ' is-edit-pulse' : ''}`} aria-label="timeline">
+    <section
+      className={`timeline${pulse ? ' is-edit-pulse' : ''}${gliding ? ' is-gliding' : ''}`}
+      aria-label="timeline"
+    >
       {/*
        * The visible scrub affordance is the ruler (click/drag) and the
        * authoritative time readout is the transport's `current / total`. This
