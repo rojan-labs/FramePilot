@@ -519,7 +519,7 @@ export function Editor({
       setRightTab('inspector');
       setInspectorFocus((last) => ({ id: 'animation', nonce: (last?.nonce ?? 0) + 1 }));
     },
-    [editor, setRightTab],
+    [editor.select, setRightTab],
   );
   const dockLayout = useDockHeight();
 

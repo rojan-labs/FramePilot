@@ -21,6 +21,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Timeline: zooming and scrolling do far less work per clip on screen.
+- Timeline: moving the playhead no longer redraws the timeline.
 - Editor: long projects open faster. The time ruler no longer draws the whole sequence before it knows what is on screen.
 - Editor: edits and undo on long captioned projects render in about half the time.
 - Editor: long projects are much faster to work in. On an hour-long edit with 3,150 clips and captions, dragging a clip is about 6 times faster, scrolling 4 times and zooming 6 times, and playback no longer drops to a few frames a second.
