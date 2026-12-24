@@ -13,6 +13,7 @@
  * `fetch` is injectable so this is unit-tested offline; every request carries a
  * hard timeout and honors the run's AbortSignal (Stop cancels the HTTP call).
  */
+import { unshapedExportText } from '@framepilot/editor-core';
 import { createLogger } from '@framepilot/shared-types';
 import type { Project } from '@framepilot/timeline-schema';
 import {
@@ -23,6 +24,7 @@ import {
   type RenderedEditTile,
 } from './edit-sheet.js';
 import { toEngineProject } from './engine-view.js';
+import { unshapedTextSentence } from './font-coverage.js';
 import { compactFootageChapters, footageMapSchema, pendingFootageMapNote } from './footage-map.js';
 import { indexFor } from './project-index.js';
 import type { LedgerSnapshot } from './ledger.js';
@@ -1075,7 +1077,7 @@ const ratio = (value: number): string => `${(Math.floor(value * 10) / 10).toFixe
  * the style tool's own vocabulary — because "the captions look fine" was the captured run's
  * claim over off-white letters on a cream shirt.
  */
-export function unwrapCaptionLegibility(data: unknown): HostToolOutcome {
+export function unwrapCaptionLegibility(data: unknown, project?: Project): HostToolOutcome {
   const record = (data ?? {}) as Record<string, unknown>;
   const cues = Array.isArray(record.cues) ? (record.cues as Record<string, unknown>[]) : undefined;
   const threshold = typeof record.threshold === 'number' ? record.threshold : undefined;
@@ -1110,13 +1112,29 @@ export function unwrapCaptionLegibility(data: unknown): HostToolOutcome {
   }
   const layout = captionLayoutReading(record.layout);
   if (layout.lines.length > 0) lines.push(...layout.lines);
+  // Contrast says nothing about a word drawn in the wrong shapes, and this answer is what a run
+  // calls the captions readable on (issue #172).
+  const unshaped =
+    project === undefined
+      ? []
+      : unshapedExportText(project.timeline).filter((item) => item.kind === 'caption');
+  if (unshaped.length > 0) lines.push(unshapedTextSentence(unshaped));
   const contrast =
     low.length === 0
       ? `All ${String(measured.length)} sampled caption(s) read against the picture`
       : `${String(low.length)} of ${String(measured.length)} sampled caption(s) do not read against the picture`;
   return {
     status: 'completed',
-    summary: layout.summary === '' ? contrast : `${contrast}; ${layout.summary}`,
+    summary: [
+      contrast,
+      ...(layout.summary === '' ? [] : [layout.summary]),
+      ...(unshaped.length === 0
+        ? []
+        : [
+            `${String(unshaped.length)} caption${unshaped.length === 1 ? ' uses' : 's use'} ` +
+              'letters the export draws wrong',
+          ]),
+    ].join('; '),
     data: { ...record, reading: lines.join('\n') },
   };
 }
@@ -1964,7 +1982,7 @@ export function planSidecarCall(
         ...(Array.isArray(args.times) ? { times: args.times } : {}),
         ...(typeof args.samples === 'number' ? { samples: args.samples } : {}),
       },
-      interpret: unwrapCaptionLegibility,
+      interpret: (data) => unwrapCaptionLegibility(data, project),
     };
   }
   if (name === 'measure_subject') {

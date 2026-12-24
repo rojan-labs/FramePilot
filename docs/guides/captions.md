@@ -136,7 +136,9 @@ the video file. Tick **Burn captions** in the Export dialog to render them into
 the picture.
 
 What exports is exactly what the panel shows — same text, same line breaks, same
-emphasis.
+emphasis. The exception is a script whose letters join, stack or reorder (Hindi, Arabic,
+Thai and others): the Export dialog warns when a caption uses one. See
+[export.md](./export.md#the-dialog).
 
 ---
 

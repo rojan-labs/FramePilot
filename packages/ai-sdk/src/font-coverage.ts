@@ -14,7 +14,15 @@
  * `timeline-schema/caption-fonts.ts`). This module compares that with the scripts of the text
  * each font will actually draw and says what is missing, naming every bundled family that has
  * the script. It warns; it never refuses and never picks a font — that stays the model's call.
+ *
+ * It also says when the text needs letter shaping the export does not do (issue #172): having the
+ * glyphs is not enough for Devanagari, Arabic or Thai, and no font fixes that.
  */
+import {
+  describeUnshapedText,
+  unshapedClipText,
+  type UnshapedExportText,
+} from '@framepilot/editor-core';
 import type { CaptionStyle, Clip, Project, Track } from '@framepilot/timeline-schema';
 import {
   captionFontsWithScript,
@@ -175,17 +183,44 @@ export function scriptCoverageWarning(drawings: readonly FontDrawing[], where: s
 }
 
 /**
+ * That some text needs letter shaping the export does not do, as a sentence for the model, or
+ * `''` when there is none.
+ *
+ * @param items - What `unshapedExportText`/`unshapedClipText` found, earliest first.
+ */
+export function unshapedTextSentence(items: readonly UnshapedExportText[]): string {
+  const first = items[0];
+  if (first === undefined) return '';
+  return (
+    `${describeUnshapedText(items)}, first at ${String(Number(first.start.toFixed(2)))}s: the ` +
+    'exported video draws some of those letters separated, misplaced or out of order, whatever ' +
+    'the font or style, although the preview shows them correctly.'
+  );
+}
+
+/** {@link unshapedTextSentence} for `clips`, as a suffix for a tool result. */
+export function exportShapingNote(clips: readonly Clip[]): string {
+  const items = clips
+    .flatMap((clip) => unshapedClipText(clip) ?? [])
+    .sort((a, b) => a.start - b.start);
+  return items.length === 0 ? '' : ` — ${unshapedTextSentence(items)}`;
+}
+
+/**
  * The script warning for a whole caption track, read from the applied project: every cue's
  * text against the font and accent font it resolves to (its own style over the track's over
- * the template's). `''` for an unknown track or when every font can draw its words.
+ * the template's), and whether the export can shape them. `''` for an unknown track or when the
+ * export draws its words as the preview does.
  */
 export function captionTrackFontNote(project: Project, trackId: unknown): string {
   if (typeof trackId !== 'string') return '';
   const track = project.timeline.tracks.find((candidate) => candidate.id === trackId);
   if (track === undefined) return '';
-  return scriptCoverageWarning(
-    track.clips.flatMap((clip) => cueDrawings(clip, track)),
-    'on this track',
+  return (
+    scriptCoverageWarning(
+      track.clips.flatMap((clip) => cueDrawings(clip, track)),
+      'on this track',
+    ) + exportShapingNote(track.clips)
   );
 }
 
@@ -194,7 +229,11 @@ function captionCueFontNote(project: Project, clipId: unknown): string {
   if (typeof clipId !== 'string') return '';
   for (const track of project.timeline.tracks) {
     const clip = track.clips.find((candidate) => candidate.id === clipId);
-    if (clip !== undefined) return scriptCoverageWarning(cueDrawings(clip, track), 'in this cue');
+    if (clip !== undefined) {
+      return (
+        scriptCoverageWarning(cueDrawings(clip, track), 'in this cue') + exportShapingNote([clip])
+      );
+    }
   }
   return '';
 }
@@ -220,7 +259,10 @@ function overlayDrawings(clip: Clip): FontDrawing[] {
 }
 
 function textOverlayFontNote(clips: readonly Clip[]): string {
-  return scriptCoverageWarning(clips.flatMap(overlayDrawings), 'in this title');
+  return (
+    scriptCoverageWarning(clips.flatMap(overlayDrawings), 'in this title') +
+    exportShapingNote(clips)
+  );
 }
 
 /** The text overlays `add_text_layer` just placed: its words, at its start (on whichever lane). */
