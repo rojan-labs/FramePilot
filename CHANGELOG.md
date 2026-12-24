@@ -30,6 +30,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - AI: Resume continues a stopped run on the project as it stands. On desktop it started again from the first step, and in the browser it could apply the earlier edits a second time.
 - Browser preview: a styled text overlay shows its own font, weight and colours when it is not selected. It used to fall back to a plain look until you clicked it. The desktop monitor was already right. (#142)
 - Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)
+- Media: understanding a long recording without a TwelveLabs key no longer holds one request open until it times out. Scene detection, frame embedding and local labelling run in the background and are collected a step at a time. (#177)
 - AI: an exported conversation and the run logs keep the full arguments of a tool call that failed or warned, so a bug report shows what was asked for. Fields named like a key or password are redacted. (#157)
 - AI: grading one shot no longer makes the assistant measure every other shot's colour again. Only readings of the frames the edit repainted are retired. (#158)
 - Media: the bin no longer says "Imported" for a file it refused, and a file no longer loses its place when the assistant adds media while it is being imported. (#171)

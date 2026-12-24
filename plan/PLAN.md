@@ -11914,25 +11914,25 @@ issue with a recommendation instead of being built unasked.
 - [x] **IS0** Required check `Professional operations · 33 rendered proofs` reports again (the job
   had been renamed, so the ruleset blocked every merge).
 
-- [ ] **#141** Frosted chip ignores the overlay's mask stack.
+- [x] **#141** Frosted chip ignores the overlay's mask stack.
   Triage: fix: same coverage as the text's own pixels, export + monitor.
 
-- [ ] **#142** Browser-only preview draws typed overlays in the legacy look.
+- [x] **#142** Browser-only preview draws typed overlays in the legacy look.
   Triage: fix: route typed overlays to the DOM/CSS path that already draws them.
 
-- [ ] **#143** Two overlays can derive one clip id.
+- [x] **#143** Two overlays can derive one clip id.
   Triage: fix: unique id in the shared derivation.
 
-- [ ] **#144** Chipless captions wrap earlier in the export.
+- [x] **#144** Chipless captions wrap earlier in the export.
   Triage: fix: reserve the engine's inset in the caption CSS.
 
 - [ ] **#145** Saved user text styles.
   Triage: feature: per-user store beside the other editor preferences, no schema change.
 
-- [ ] **#146** `title_metrics` / `subject_layout` measure the plain layout.
+- [x] **#146** `title_metrics` / `subject_layout` measure the plain layout.
   Triage: fix: measure through the caption raster.
 
-- [ ] **#151** Desktop Resume restarts from scratch.
+- [x] **#151** Desktop Resume restarts from scratch.
   Triage: fix: parse `resume` with the durable checkpoint schema, bounded, re-validated on apply.
 
 - [ ] **#152** Per-letter / per-word text reveals.
@@ -11941,13 +11941,13 @@ issue with a recommendation instead of being built unasked.
 - [ ] **#153** Colour solver reads luma code as light.
   Triage: fix part 1 (light conversion); parts 2 and 3 need footage measurement.
 
-- [ ] **#155** `validate-render` 60 s timeout is fixed.
+- [x] **#155** `validate-render` 60 s timeout is fixed.
   Triage: fix: scale with the probed duration.
 
-- [ ] **#157** Run logs keep a truncated `argsSummary`.
+- [x] **#157** Run logs keep a truncated `argsSummary`.
   Triage: fix: bounded sanitized args on failed and warning calls.
 
-- [ ] **#158** A grade retires every colour reading.
+- [x] **#158** A grade retires every colour reading.
   Triage: fix: retire only readings whose frames the edit can change, unknown op = retire all.
 
 - [ ] **#159** Secondary (masked) grade nodes.
@@ -11959,7 +11959,7 @@ issue with a recommendation instead of being built unasked.
 - [ ] **#161** Transition underlay ignores speed, opacity keyframes, masks.
   Triage: fix in the shared frame plan, both renderers.
 
-- [ ] **#170** Persisted `diff` events carry full timelines.
+- [x] **#170** Persisted `diff` events carry full timelines.
   Triage: fix: persist the review facts, not the snapshots.
 
 - [ ] **#171** Import reports success after a refused `add_asset`.
@@ -11968,19 +11968,19 @@ issue with a recommendation instead of being built unasked.
 - [ ] **#172** Export does not shape Devanagari.
   Triage: needs a shaping dependency decision.
 
-- [ ] **#173** Brain FTS drops Devanagari marks.
+- [x] **#173** Brain FTS drops Devanagari marks.
   Triage: fix: marks are word characters; rebuild the index.
 
-- [ ] **#174** One-word captions shift past the verifier's slack.
+- [x] **#174** One-word captions shift past the verifier's slack.
   Triage: fix: one shared bound.
 
-- [ ] **#175** Durable-log memory follow-ups.
+- [x] **#175** Durable-log memory follow-ups.
   Triage: fix: hash signatures, no per-batch array copy, document replay.
 
 - [ ] **#176** Long imports never get a proxy.
   Triage: verify against LM7 (15 min cap became 4 h, derives behind the card), then close.
 
-- [ ] **#177** Built-in tier 1 decodes the whole file in one request.
+- [x] **#177** Built-in tier 1 decodes the whole file in one request.
   Triage: fix: `SliceWork`, scaled timeout.
 
 - [ ] **#178** claude-agent-sdk writes each call's message to cache.

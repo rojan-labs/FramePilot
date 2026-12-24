@@ -16,6 +16,7 @@ every brain write is real SQLite.
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -26,7 +27,9 @@ from fastapi.testclient import TestClient
 
 import framepilot_engine.service as service_module
 from framepilot_engine.analysis.shot_stats import ShotStats
+from framepilot_engine.analysis.visual_sampler import VisualSpan
 from framepilot_engine.brain.governor import IndexGovernor
+from framepilot_engine.brain.local_visual_embed import LocalVisualEmbedClient, ShotLabelling
 from framepilot_engine.brain.slice_work import SliceWork
 from framepilot_engine.brain.store import open_brain
 from framepilot_engine.brain.twelvelabs import (
@@ -35,6 +38,7 @@ from framepilot_engine.brain.twelvelabs import (
     TwelveLabsError,
 )
 from framepilot_engine.brain.twelvelabs_index import read_video_mapping
+from framepilot_engine.brain.visual_embed import MODEL_ID, EmbedResult, VisualEmbedderResolution
 from framepilot_engine.config import Settings
 from framepilot_engine.media.ffmpeg import FFmpegError
 from framepilot_engine.media.probe import MediaInfo, StreamInfo
@@ -359,6 +363,121 @@ def test_background_decodes_keep_the_governors_tier_zero_bound(
     assert _shot_count(root, "a0", "a1") == 2
     assert decoding["runs"] == 2
     assert decoding["peak"] == 1
+
+
+# --- Tier 1, built in ---------------------------------------------------------------
+
+
+class _FakeEmbedder:
+    def __init__(self) -> None:
+        self.calls: list[int] = []
+
+    def embed_passages(self, images: list[bytes]) -> EmbedResult:
+        self.calls.append(len(images))
+        return EmbedResult(model=MODEL_ID, dim=3, vectors=[[0.1, 0.2, 0.3]] * len(images))
+
+
+def _measured_asset(root: Path, monkeypatch: pytest.MonkeyPatch, duration: float = 12.0) -> None:
+    """An asset whose tier 0 is already done, so only tier 1's work is ever queued."""
+    _seed_asset(root, duration=duration)
+    _fake_decodes(monkeypatch)
+    with TestClient(create_app(Settings(projects_root=root))) as client:
+        assert _post(client, tiers=["measured"])["done"] is True
+
+
+def test_a_long_embed_pass_spans_slices_and_never_repeats_its_work(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _measured_asset(root, monkeypatch, duration=_LONG_SOURCE_SECONDS)
+    embedder = _FakeEmbedder()
+    scene_timeouts: list[float] = []
+
+    def _scenes(path: Path, **kw: Any) -> list[Any]:
+        scene_timeouts.append(kw["timeout"])
+        return []
+
+    monkeypatch.setattr(service_module, "detect_scenes", _scenes)
+    monkeypatch.setattr(
+        service_module,
+        "sample_asset",
+        lambda path, **_kw: [
+            VisualSpan(t0=0.0, t1=6.0, scene_index=0, keyframe_t=3.0, phash=1, frame_count=1)
+        ],
+    )
+    monkeypatch.setattr(service_module, "extract_keyframe_jpeg", lambda *_a, **_kw: b"jpeg")
+    monkeypatch.setattr(
+        service_module,
+        "resolve_visual_embedder",
+        lambda keys=None, **_pack: VisualEmbedderResolution(client=embedder),  # type: ignore[arg-type]
+    )
+    monkeypatch.setattr(service_module, "TIER1_SLICE_WAIT_SECONDS", 0.0)
+    spawn = _ManualSpawn()
+    client = _app(root, spawn)
+
+    # Scene detection first, then sampling and embedding: each its own unit.
+    detecting = _post(client)
+    _assert_still_working(detecting, reason="labelling")
+    assert detecting["items"][0]["tiers"]["labelled"] == "pending: labelling"
+    _assert_still_working(_post(client, detecting["jobId"]), reason="labelling")
+    assert len(spawn.queued) == 1
+    spawn.run_all()
+    _assert_still_working(_post(client, detecting["jobId"]), reason="labelling")
+    assert embedder.calls == []
+    spawn.run_all()
+    collected = _post(client, detecting["jobId"])
+
+    assert collected["done"] is True
+    assert collected["indexed"] == 1
+    assert embedder.calls == [1]
+    # One whole-file decode, bounded by the file's length and not the flat 60 s.
+    assert scene_timeouts == [_LONG_SOURCE_SECONDS]
+    with open_brain(root, "p1") as store:
+        assert len(store.list_visual_spans("a0", model=MODEL_ID)) == 1
+
+
+def test_the_local_pack_keeps_each_batch_it_finishes_across_slices(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _measured_asset(root, monkeypatch)
+    asked: list[list[int]] = []
+
+    def _embed_shots(self: Any, *, shots: list[tuple[int, float]], **_kw: Any) -> Any:
+        asked.append([index for index, _ in shots])
+        return [
+            ShotLabelling(shot_index=index, vector=[1.0, 0.0], labels={}, faces=0, face_vectors=[])
+            for index, _ in shots
+        ]
+
+    monkeypatch.setattr(LocalVisualEmbedClient, "embed_shots", _embed_shots)
+    monkeypatch.setattr(service_module, "MAX_SHOTS_PER_REQUEST", 1)
+    monkeypatch.setattr(service_module, "TIER1_SLICE_WAIT_SECONDS", 0.0)
+    entrypoint = root / "framepilot-visual-embed"
+    entrypoint.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    pack = json.dumps(
+        {
+            "packId": "framepilot.visual-embed",
+            "version": "1.0.0",
+            "releaseDigest": "a" * 64,
+            "entrypoint": str(entrypoint),
+            "capabilities": ["visual.embed", "visual.text"],
+        }
+    )
+    spawn = _ManualSpawn()
+    client = _app(root, spawn)
+
+    first = _post(client, visualEmbedPack=pack)
+    _assert_still_working(first, reason="labelling")
+    spawn.run_all()
+    second = _post(client, first["jobId"], visualEmbedPack=pack)
+    _assert_still_working(second, reason="labelling")
+    # The finished batch is already in the ledger while the next one runs.
+    assert second["coverage"]["labelled"] == 1
+    spawn.run_all()
+    collected = _post(client, first["jobId"], visualEmbedPack=pack)
+
+    assert collected["done"] is True
+    assert collected["coverage"]["labelled"] == 2
+    assert asked == [[0], [1]]
 
 
 # --- TwelveLabs ---------------------------------------------------------------------
