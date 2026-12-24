@@ -1,6 +1,6 @@
 # ADR 0175 — Perception is a compiled shot ledger, and tier 0 needs no key
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-24: frames looked at are reported, not gated.
 - **Date:** 2026-09-07
 - **Relates to:** ADR 0058 (the project brain is a derived SQLite substrate),
   ADR 0066 (NVIDIA cloud visual embeddings), ADR 0070 (TwelveLabs as an optional
@@ -136,3 +136,20 @@ The cost model this buys, and the reason it holds at scale:
   P3, segmentation and depth). That layer is pixel-accurate and expensive; shot-level
   facts are cheap and are what editing decisions actually need. This ADR is the
   layer beneath it and does not do segmentation.
+
+## Amendment 2026-12-24: looking at the finished cut is not a cost to drive to zero
+
+The ledger answers what the footage holds. It cannot say whether the cut that was made from it
+works: a head cropped by a reframe, a smeared frame, a caption on a face. Two real runs took 3
+and 4 looks at 12-shot cuts, shipped those defects, and reported the cuts as not watched
+through. The prompt told them to be sparing, a look was one frame per call, and the golden gate
+failed any run that looked at all (`framesSeenPerEdit`, tolerance 0 over a floor of 0.00).
+
+- `get_frame { shots }` shows the cut on one labelled image, so a look through costs one call.
+  It is the model's choice, never sent with a turn, so the rejected "contact sheet with every
+  model call" stays rejected. No gate or forced turn asks for it (ADR 0199).
+- `framesSeenPerEdit` is reported by the golden gate, not gated. What looking costs stays gated
+  as tokens per accepted edit and per scenario. The numeric guess rate is still gated, and a run
+  with no `perception` block still fails.
+- "`get_frame` remains a verification and dev tool" stands. Verification now covers the whole
+  cut.

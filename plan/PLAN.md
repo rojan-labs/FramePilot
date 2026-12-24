@@ -12010,7 +12010,13 @@ issue with a recommendation instead of being built unasked.
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
     open decoders. Not measured: real camera media on the packaged app, and 4K export.
 
-**Last updated:** 2026-10-04
+- [x] **ALOOK** The agent looks through its whole cut.
+  `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
+  the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;
+  the golden gate reports frames looked at and no longer fails on them (ADR 0175 amendment).
+  - Left: a real agent run to see whether it looks and acts on it; re-record the golden floor then.
+
+**Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)
