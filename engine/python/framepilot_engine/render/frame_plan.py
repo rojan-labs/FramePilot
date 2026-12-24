@@ -44,6 +44,7 @@ from framepilot_engine.render.captions import resolve_caption_cue
 from framepilot_engine.render.edge_styles import EdgeStyleRefusal, clip_edge_styles
 from framepilot_engine.render.shape_geometry import ShapeBounds, shape_bounds, shape_clip_params
 from framepilot_engine.render.text_overlay import text_overlay_layout
+from framepilot_engine.render.text_reveal import revealed_characters
 from framepilot_engine.timeline.models import (
     Clip,
     Effect,
@@ -935,15 +936,20 @@ class PlanLayer:
     edge_styles: list[dict[str, Any]] = field(default_factory=list)
     #: Shapes (schema v25): the frame-pixel rectangle the engine's raster covers, untransformed.
     shape: ShapeBounds | None = None
+    #: Text overlays with a typewriter reveal (schema v28, #152): the characters on screen while
+    #: it is still typing, ``None`` for the finished text.
+    revealed_characters: int | None = None
 
     def to_json(self) -> dict[str, Any]:
-        # ``matteOnly``, ``edgeStyles`` and ``shape`` are written only when set, so plans without
-        # a track matte, an edge style or a shape are unchanged.
+        # ``matteOnly``, ``edgeStyles``, ``shape`` and ``revealedCharacters`` are written only when
+        # set, so plans without a track matte, an edge style, a shape or a reveal are unchanged.
         extra: dict[str, Any] = {"matteOnly": True} if self.matte_only else {}
         if self.edge_styles:
             extra["edgeStyles"] = self.edge_styles
         if self.shape is not None:
             extra["shape"] = self.shape.to_json()
+        if self.revealed_characters is not None:
+            extra["revealedCharacters"] = self.revealed_characters
         return {
             **extra,
             "kind": self.kind,
@@ -1241,6 +1247,7 @@ def _text_layer(ctx: _Context, track: Track, clip: Clip) -> PlanLayer | None:
         mask=_mask_plan_json(clip, mask_source_time(clip, local), None),
         transitions=_transition_states(clip, local),
         edge_styles=_edge_styles_json(clip),
+        revealed_characters=revealed_characters(text, params, local, clip.end - clip.start),
     )
 
 

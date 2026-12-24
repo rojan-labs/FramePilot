@@ -17693,6 +17693,26 @@
       "additionalProperties": {
         "type": "number"
       }
+    },
+    "TextReveal": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "typewriter"
+          ]
+        },
+        "durationSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "durationSeconds"
+      ],
+      "additionalProperties": false
     }
   }
 }

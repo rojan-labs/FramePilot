@@ -3644,3 +3644,53 @@ describe('edge ops are speed-aware (ADR 0046 known limitation, fixed in v15)', (
     expect(a.sourceEnd).toBe(8);
   });
 });
+
+describe('a text overlay with a typewriter reveal under edits (#152)', () => {
+  const reveal = { kind: 'typewriter', durationSeconds: 2 };
+  const typed = (): Timeline => ({
+    tracks: [
+      {
+        id: 'overlay_1',
+        type: 'overlay',
+        clips: [
+          clip({
+            id: 'tx',
+            trackId: 'overlay_1',
+            assetId: TEXT_OVERLAY_ASSET_ID,
+            effects: [
+              { id: 'tx__text', type: 'text', params: { text: 'Hello', reveal }, keyframes: [] },
+            ],
+          }),
+        ],
+      },
+    ],
+  });
+  const reveals = (tl: Timeline): unknown[] =>
+    tl.tracks[0]!.clips.map((c) => c.effects[0]!.params.reveal ?? null);
+  const reversible = (op: Operation): Timeline => {
+    const before = typed();
+    const after = applyOperation(before, op);
+    const undone = invertOperation(before, op).reduce(
+      (current, inverse) => applyOperation(current, inverse),
+      after,
+    );
+    expect(undone.tracks).toEqual(before.tracks);
+    return after;
+  };
+
+  it('a split types on the left half only: the right half continues the finished text', () => {
+    const after = reversible({ type: 'split_clip', clipId: 'tx', at: 1 });
+    expect(reveals(after)).toEqual([reveal, null]);
+    expect(after.tracks[0]!.clips[1]!.effects[0]!.params).toEqual({ text: 'Hello' });
+  });
+
+  it('a hole cut out of the middle does not make the rest type again', () => {
+    const after = reversible({ type: 'delete_range', trackId: 'overlay_1', start: 4, end: 6 });
+    expect(reveals(after)).toEqual([reveal, null]);
+  });
+
+  it('a trimmed start still types in, from where the text now starts', () => {
+    const after = reversible({ type: 'trim_clip', clipId: 'tx', start: 1, end: 10 });
+    expect(reveals(after)).toEqual([reveal]);
+  });
+});

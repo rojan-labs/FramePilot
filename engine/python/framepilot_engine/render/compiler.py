@@ -210,6 +210,7 @@ from framepilot_engine.render.text_overlay import (
     rasterize_text_overlay_layers,
     text_overlay_layout,
 )
+from framepilot_engine.render.text_reveal import revealed_characters
 from framepilot_engine.render.tracks import TrackArtifact, TrackRefusal, prepare_track
 from framepilot_engine.safety import PathTraversalError, resolve_within
 from framepilot_engine.timeline.models import (
@@ -682,7 +683,12 @@ def _compile_text_clip(
     layout = text_overlay_layout(style_params, target[0], target[1])
     rotates = ROTATION in animated_properties(clip)
     drawn = rasterize_text_overlay_layers(text, style_params, target[0], target[1], rotates=rotates)
-    layer = image_clip_cls(drawn.image, transparent=True).with_duration(clip.end - clip.start)
+    typing = revealed_characters(text, style_params, 0.0, clip.end - clip.start) is not None
+    layer = (
+        _typing_text(clip, text, style_params, target, rotates, drawn.image)
+        if typing
+        else image_clip_cls(drawn.image, transparent=True).with_duration(clip.end - clip.start)
+    )
     # EL2a: a title's opacity, In/Out envelope and transitions render, as the frame plan says.
     use_legacy = _uses_legacy_transition_path(clip)
     transition = legacy_transition(clip)
@@ -704,7 +710,7 @@ def _compile_text_clip(
     )
     layer = _apply_transition_blur(layer, transition)
     own_alpha = layer.mask
-    layer = _attach_mask(layer, clip, transition, None, stacks)
+    layer = _attach_mask(layer, clip, transition, None, stacks, own_alpha_moves=typing)
     layer = _apply_key_despill(layer, stacks)
     layer = _apply_edge_styles(
         layer,
@@ -714,6 +720,7 @@ def _compile_text_clip(
         transition,
         own_alpha,
         still=True,
+        own_alpha_moves=typing,
     )
     layer = _apply_catalog_transition(layer, clip, use_legacy)
     placed = _place_video_clip(
@@ -745,6 +752,50 @@ def _compile_text_clip(
         )
     )
     return _PictureLayer(placed.with_start(clip.start), clip.blend_mode, frost)
+
+
+def _typing_text(
+    clip: Clip,
+    text: str,
+    style_params: Mapping[str, Any],
+    target: tuple[int, int],
+    rotates: bool,
+    finished: np.ndarray,
+) -> Any:
+    """A text overlay typing itself in (schema v28, #152): a layer whose picture and alpha move.
+
+    One raster per typed character, not per frame: the last one is kept until the count changes.
+    Once the text is complete the ``finished`` raster's own two arrays are returned for the rest
+    of the clip (split as MoviePy's ``ImageClip`` splits them), so every later stage sees the
+    picture an overlay without a reveal has and reuses its work on it as it does there.
+    """
+    from framepilot_engine.render.lazy_frames import FrameClip
+
+    duration = clip.end - clip.start
+
+    def split(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return image[:, :, :3], 1.0 * image[:, :, 3] / 255
+
+    whole = split(finished)
+    last: tuple[int, tuple[np.ndarray, np.ndarray]] | None = None
+
+    def drawn_at(t: float) -> tuple[np.ndarray, np.ndarray]:
+        nonlocal last
+        count = revealed_characters(text, style_params, t, duration)
+        if count is None:
+            return whole
+        entry = last
+        if entry is None or entry[0] != count:
+            raster = rasterize_text_overlay_layers(
+                text, style_params, target[0], target[1], rotates=rotates, revealed=count
+            )
+            entry = last = (count, split(raster.image))
+        return entry[1]
+
+    size = (int(finished.shape[1]), int(finished.shape[0]))
+    picture = FrameClip(lambda t: drawn_at(t)[0], size=size).with_duration(duration)
+    mask = FrameClip(lambda t: drawn_at(t)[1], size=size, is_mask=True).with_duration(duration)
+    return picture.with_mask(mask)
 
 
 def _place_text_backdrop(
@@ -1662,6 +1713,7 @@ def _apply_edge_styles(
     transition: transitions.Transition | None,
     own_alpha: Any | None = None,
     still: bool = False,
+    own_alpha_moves: bool = False,
 ) -> VideoClip:
     """Draw the clip's cut-out edge styles (outline, glow, shadow) under its picture (MK9.2).
 
@@ -1676,6 +1728,9 @@ def _apply_edge_styles(
         previous frame's: ``apply_edge_styles`` is a pure function of them, so the reused result
         is the one it would compute (``test_element_layer_export.py``). The entry is held in the
         process's reuse budget. A video's frames differ every frame, so it never compares them.
+    :param own_alpha_moves: ``own_alpha`` changes over the clip (a text typing itself in): the
+        cut-out is evaluated again when it returns another array, and reused while it returns
+        the same one.
     """
     from framepilot_engine.render.lazy_frames import FrameClip, same_size_transform, size_of
 
@@ -1690,13 +1745,26 @@ def _apply_edge_styles(
     existing_mask = source.mask
     keyed = alpha_stack is not None and alpha_stack.alpha_needs_picture
     memo: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-    # The cut-out is reused when the stack does not move (a still's own alpha never does);
+    # The cut-out is reused when the stack does not move (a still's own alpha never does,
+    # but for a text typing itself in, whose cut-out follows its letters);
     # opacity is read per instant anyway.
     static = alpha_stack is None or not alpha_stack.alpha_animated
     static_cut: list[Any] = []
+    cut_from: Any = None
     # The last styled frame lives in the process's reuse budget (render/reuse_budget.py), which
     # drops the least recently used entries when they outgrow it; a dropped one is redrawn.
     slot = ReuseSlot() if still and static else None
+
+    def follow_own_alpha(t: float) -> None:
+        """Forget the cut-out, and the frame styled from it, when the layer's own shape changed."""
+        nonlocal cut_from
+        shape_now = None if own_alpha is None else own_alpha.get_frame(t)
+        if shape_now is cut_from:
+            return
+        cut_from = shape_now
+        static_cut.clear()
+        if slot is not None:
+            slot.clear()
 
     def evaluate(t: float, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         key = round(t * 1_000_000)
@@ -1708,6 +1776,8 @@ def _apply_edge_styles(
             if existing_mask is None
             else np.asarray(existing_mask.get_frame(t), dtype=np.float64)
         )
+        if own_alpha_moves:
+            follow_own_alpha(t)
         if static and static_cut:
             cut = static_cut[0]
         else:
@@ -1819,6 +1889,7 @@ def _attach_mask(
     *,
     with_stack: bool = True,
     clock_offset: float = 0.0,
+    own_alpha_moves: bool = False,
 ) -> VideoClip:
     """Wrap ``source`` in its alpha: opacity * fade * wipe * the alpha-target mask stack.
 
@@ -1830,6 +1901,8 @@ def _attach_mask(
         (stills and titles, plan/elements EL2a); the stack is then neither computed nor applied.
     :param clock_offset: Added to the layer's time to read the clip's opacity: an under-layer's
         clock is its neighbour's, carried across the cut.
+    :param own_alpha_moves: The source's transparency changes over the clip (a text typing itself
+        in), so the result cannot be drawn once and held.
     """
     from framepilot_engine.render.lazy_frames import FrameClip
 
@@ -1895,7 +1968,12 @@ def _attach_mask(
         return alpha if own is None else alpha * own.get_frame(t)
 
     time_varying = (
-        geometry_animated or opacity_animated or fade_transition or wipe_transition or keyed
+        geometry_animated
+        or opacity_animated
+        or fade_transition
+        or wipe_transition
+        or keyed
+        or own_alpha_moves
     )
     if time_varying:
         # Drawn at (height, width), the picture's size read above.

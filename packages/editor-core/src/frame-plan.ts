@@ -31,6 +31,7 @@ import {
   type Keyframe,
   type MaskLayer,
   masksOf,
+  revealedCharacters,
   type Timeline,
   type Track,
   type TranscriptWord,
@@ -155,6 +156,12 @@ export interface FramePlanLayer {
    * transform. Present only on `shape` layers, so other plans are unchanged.
    */
   readonly shape?: ShapeBounds;
+  /**
+   * Text overlays with a typewriter reveal (schema v28, #152): how many of the text's characters
+   * are on screen. Present only while it is still typing: from the last character on, and for
+   * every other text, the layer is the finished text and its plan is unchanged.
+   */
+  readonly revealedCharacters?: number;
 }
 
 /** One cut-out edge style as the renderers read it (`render/edge_styles.py`). */
@@ -1292,9 +1299,11 @@ function textLayer(ctx: Context, track: Track, clip: Clip): FramePlanLayer | nul
   let scale = transform.scale * envelope.scale;
   if (tr !== null && GEOMETRY_KINDS.has(tr.kind)) scale *= transitionScaleAt(tr, local);
   const offsetY = dy + envelope.dy * ctx.height;
+  const shown = revealedCharacters(text, params, local, clip.end - clip.start);
   return {
     ...baseLayer('text', track.id, clip.id, local),
     text,
+    ...(shown === null ? {} : { revealedCharacters: shown }),
     geometry: {
       baseScale: 1,
       scale,

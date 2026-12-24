@@ -349,6 +349,16 @@ export const MIGRATIONS: readonly Migration[] = [
       'that, and only the import knew. The step exists to stamp the envelope version.',
     migrate: (raw) => raw,
   },
+  {
+    from: 27,
+    to: 28,
+    describe:
+      "A text clip's `text` effect gains an optional `reveal` param: the typewriter entrance and " +
+      'how long it takes (#152). Purely additive: absent, as on every existing text, the whole ' +
+      'text shows from the clip start as before. The step exists to stamp the envelope version, ' +
+      'so an older build refuses a project it would draw without the reveal.',
+    migrate: (raw) => raw,
+  },
 ];
 
 /** The v25 single-trigger key and its v26 list replacement. */

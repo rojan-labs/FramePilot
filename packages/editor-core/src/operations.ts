@@ -1442,7 +1442,9 @@ function applySplit(timeline: Timeline, op: SplitClipOp): Timeline {
     keyframes: leftKeyframes,
   };
   const right: Clip = {
-    ...truncateClip(clip, op.at, clip.end, deriveClipId(clip.id, 'split', op.at)),
+    ...withoutTextReveal(
+      truncateClip(clip, op.at, clip.end, deriveClipId(clip.id, 'split', op.at)),
+    ),
     keyframes: rightKeyframes,
   };
   const clips = loc.track.clips.slice();
@@ -1478,6 +1480,26 @@ function applyRippleDelete(timeline: Timeline, op: RippleDeleteOp): Timeline {
   return withTrackClips(timeline, index, sortByStart(shifted));
 }
 
+/**
+ * The later part of a divided clip, without its text's typewriter reveal (schema v28, #152).
+ *
+ * WHY: the reveal is the text's entrance and the earlier part has played it. Kept, cutting a text
+ * overlay in two would type the same words a second time at the cut.
+ */
+function withoutTextReveal(clip: Clip): Clip {
+  if (!clip.effects.some((effect) => effect.type === 'text' && 'reveal' in effect.params)) {
+    return clip;
+  }
+  return {
+    ...clip,
+    effects: clip.effects.map((effect) => {
+      if (effect.type !== 'text') return effect;
+      const { reveal: _played, ...params } = effect.params;
+      return { ...effect, params };
+    }),
+  };
+}
+
 /** Remove the timeline range [start, end) from a clip, returning 0–2 clips. */
 function subtractRange(clip: Clip, start: Seconds, end: Seconds): Clip[] {
   const overlaps = clip.start < end - EPSILON && clip.end > start + EPSILON;
@@ -1490,7 +1512,13 @@ function subtractRange(clip: Clip, start: Seconds, end: Seconds): Clip[] {
   }
   // Right remainder.
   if (clip.end > end + EPSILON) {
-    pieces.push(truncateClip(clip, end, clip.end, pieces.length > 0 ? `${clip.id}__r` : clip.id));
+    // With a left piece this is the rest of a clip that already played its start; without one it
+    // is the clip itself, starting later.
+    pieces.push(
+      pieces.length > 0
+        ? withoutTextReveal(truncateClip(clip, end, clip.end, `${clip.id}__r`))
+        : truncateClip(clip, end, clip.end, clip.id),
+    );
   }
   return pieces;
 }

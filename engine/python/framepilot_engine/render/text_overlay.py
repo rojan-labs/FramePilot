@@ -82,6 +82,7 @@ from framepilot_engine.render.captions import (
     render_caption_raster,
     wrap_lines,
 )
+from framepilot_engine.render.text_reveal import revealed_prefix
 from framepilot_engine.timeline.models import CaptionStyle
 
 log = logging.getLogger(__name__)
@@ -428,7 +429,11 @@ def _lockup_line_fields(
 
 
 def _stack_lockup(
-    lines: list[LockupLine], frame_width: int, frame_height: int, align: str
+    lines: list[LockupLine],
+    frame_width: int,
+    frame_height: int,
+    align: str,
+    revealed: int | None = None,
 ) -> TextOverlayRaster:
     """Draw each lockup line with the caption rasterizer and stack them into one raster.
 
@@ -440,10 +445,20 @@ def _stack_lockup(
 
     A frosted line's backdrop coverage is stacked the same way. The raster carries one blur
     width, so a lockup whose lines frost at different widths blurs at the widest.
+
+    ``revealed`` characters are typed line after line, in the text's own order.
     """
+    typed: list[int | None] = [None] * len(lines)
+    if revealed is not None:
+        left = revealed
+        for index, line in enumerate(lines):
+            typed[index] = left
+            left -= revealed_prefix(line.text, left)[1]
     rasters = [
-        render_caption_raster(line.text, frame_width, frame_height, style=line.style)
-        for line in lines
+        render_caption_raster(
+            line.text, frame_width, frame_height, style=line.style, revealed=shown
+        )
+        for line, shown in zip(lines, typed, strict=True)
     ]
     boxes = [
         (raster.image.shape[1] - 2 * raster.margin, raster.image.shape[0] - 2 * raster.margin)
@@ -665,6 +680,7 @@ def render_text_overlay_image(
     background: tuple[int, int, int, int] | None = None,
     font_family: str | None = None,
     font_weight: int = _DEFAULT_TITLE_WEIGHT,
+    revealed: int | None = None,
 ) -> np.ndarray:
     """Rasterize ``text`` into a tight RGBA overlay image (transparent background).
 
@@ -684,6 +700,8 @@ def render_text_overlay_image(
     :param font_family: A bundled family (``render/fonts``); ``None`` draws Pillow's default
         face. An unknown family falls back to that default with a warning, never a failure.
     :param font_weight: The weight a variable family is set to (100-900).
+    :param revealed: Draw only the first this many characters, laid out as the whole text is
+        (``render/text_reveal.py``); ``None`` draws it all.
     :returns: An ``(H, W, 4)`` ``uint8`` RGBA array sized to the wrapped text.
     :raises ValueError: If ``text`` is empty/whitespace.
     """
@@ -723,7 +741,12 @@ def render_text_overlay_image(
     canvas = ImageDraw.Draw(image)
 
     y = pad
+    left = revealed
     for line, width, bbox in zip(lines, line_widths, line_metrics, strict=True):
+        shown = line
+        if left is not None:
+            shown, used = revealed_prefix(line, left)
+            left -= used
         # Alignment places each line within the widest one, which is what the preview's
         # `text-align` does inside its box.
         if align == "left":
@@ -734,7 +757,7 @@ def render_text_overlay_image(
             x = pad + (text_width - width) // 2
         canvas.text(
             (x - bbox[0], y - bbox[1]),
-            line,
+            shown,
             font=font,
             fill=color,
             stroke_width=stroke_width,
@@ -768,22 +791,29 @@ def rasterize_text_overlay_layers(
     frame_height: int,
     *,
     rotates: bool = False,
+    revealed: int | None = None,
 ) -> TextOverlayRaster:
     """:func:`rasterize_text_overlay` plus a frosted chip's backdrop coverage.
 
     The export's compiler and the desktop monitor's raster route both call this, so the coverage
     the monitor blurs through is the export's own.
+
+    :param revealed: How many characters a text overlay typing itself in shows
+        (``render/text_reveal.py`` ``revealed_characters``); ``None`` is the finished text. The
+        raster's size, chip and frost are the finished text's whatever the count.
     """
     lockup = text_overlay_line_layouts(text, style_params, frame_height)
     if lockup:
         align = text_overlay_layout(style_params, frame_width, frame_height).align
-        return _rotated(_stack_lockup(lockup, frame_width, frame_height, align), rotates)
+        return _rotated(_stack_lockup(lockup, frame_width, frame_height, align, revealed), rotates)
     styled = text_overlay_caption_style(style_params, frame_height)
     if styled is None:
         return TextOverlayRaster(
-            rasterize_text_overlay(text, style_params, frame_width, frame_height, rotates=rotates)
+            rasterize_text_overlay(
+                text, style_params, frame_width, frame_height, rotates=rotates, revealed=revealed
+            )
         )
-    raster = render_caption_raster(text, frame_width, frame_height, style=styled)
+    raster = render_caption_raster(text, frame_width, frame_height, style=styled, revealed=revealed)
     return _rotated(
         TextOverlayRaster(raster.image, raster.backdrop, raster.backdrop_sigma_px), rotates
     )
@@ -807,6 +837,7 @@ def rasterize_text_overlay(
     frame_height: int,
     *,
     rotates: bool = False,
+    revealed: int | None = None,
 ) -> np.ndarray:
     """A text clip's RGBA raster exactly as the export composites it.
 
@@ -818,14 +849,17 @@ def rasterize_text_overlay(
         its letters. A turning title is drawn centred in a transparent square as wide as its
         diagonal (plan/elements EL2b.4), as a turning shape is (ADR 0190); its centre, and so its
         placement, stays where it was.
+    :param revealed: see :func:`rasterize_text_overlay_layers`.
     """
     if text_overlay_line_layouts(text, style_params, frame_height):
         return rasterize_text_overlay_layers(
-            text, style_params, frame_width, frame_height, rotates=rotates
+            text, style_params, frame_width, frame_height, rotates=rotates, revealed=revealed
         ).image
     styled = text_overlay_caption_style(style_params, frame_height)
     if styled is not None:
-        image = render_caption_raster(text, frame_width, frame_height, style=styled).image
+        image = render_caption_raster(
+            text, frame_width, frame_height, style=styled, revealed=revealed
+        ).image
         return rotation_safe(image) if rotates else image
     layout = text_overlay_layout(style_params, frame_width, frame_height)
     image = render_text_overlay_image(
@@ -839,6 +873,7 @@ def rasterize_text_overlay(
         background=layout.background,
         font_family=layout.font_family,
         font_weight=layout.font_weight,
+        revealed=revealed,
     )
     return rotation_safe(image) if rotates else image
 
