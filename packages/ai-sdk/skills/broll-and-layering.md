@@ -45,7 +45,7 @@ Putting a second picture over the main one: a cutaway that shows what is being s
 
 ## Check
 
-- `get_frame` in the middle of each cutaway: it shows what the line says, steady and in focus, the subject inside the frame, close to the surrounding footage in colour and sharpness.
+- Look through the cut with `get_frame { shots: {} }`, which shows the middle of every cutaway beside the shots around it: each one shows what the line says, steady and in focus, the subject inside the frame, close to the surrounding footage in colour and sharpness.
 - `get_timeline`: every insert starts within 1 s of its word, none covers the key line, and none is left at a stock clip's full length.
 - `get_frame` on each layered look: both pictures readable, nothing important hidden behind the window, captions clear of it.
 - A still cannot show whether a cutaway's own sound is audible or whether its movement distracts. Say which inserts the editor should play back.

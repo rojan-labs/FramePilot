@@ -285,11 +285,18 @@ describe('agentModeInstruction', () => {
   });
 
   it('demands an exact account of what is done, in both directions', () => {
-    const finishing = section('finishing');
+    const finishing = section('finishing').replace(/\s+/g, ' ');
     // Unfinished-work honesty stays, but work a tool can still do is not a report item.
     expect(finishing).toContain('Reporting unfinished work as complete is worse');
-    expect(finishing).toContain('is not something to report as\nunfinished — do it.');
-    expect(finishing).toContain('applied but\nnot verified');
+    expect(finishing).toContain('is not something to report as unfinished — do it');
+    expect(finishing).toContain('Applied but not verified');
+  });
+
+  it('keeps "not verified" for what cannot be checked from here', () => {
+    // A run that could look, and did not, closed with "I haven't watched it through".
+    const finishing = section('finishing').replace(/\s+/g, ' ');
+    expect(finishing).toContain('cannot be checked from here: sound, or motion between frames');
+    expect(finishing).toContain('settle before you report whatever a look or a check can settle');
   });
 
   it('shapes the closing summary for a reader who watched none of the steps', () => {
@@ -409,11 +416,18 @@ describe('agentModeInstruction — the looking half', () => {
     expect(agentModeInstruction()).not.toContain('get_frame');
   });
 
-  it('bounds the looking, so a run does not become a slideshow', () => {
-    // Each frame costs real context, and most of them settle nothing.
-    const contract = agentModeInstruction({ canSeeFrames: true });
-    expect(contract).toContain('one frame per call');
-    expect(contract).toMatch(/sparing/i);
+  it('sizes the looking to the job: one change, one look; a finished piece, all of it', () => {
+    // Two real runs (2026-12-24) were told to be sparing and not to sweep the timeline.
+    // They took 3 and 4 looks at 12-shot cuts and reported both as not watched through,
+    // with a smeared shot and cropped heads in the delivery.
+    const looking = agentModeInstruction({ canSeeFrames: true }).replace(/\s+/g, ' ');
+    expect(looking).toContain('A change whose success is how it looks needs one look');
+    expect(looking).toContain(
+      'looked through whole: look at a rough assembly before you polish it, and the cut again before you report',
+    );
+    expect(looking).toContain('get_frame with shots');
+    expect(looking).toContain('Judge what you see, not what the numbers implied');
+    expect(looking).not.toMatch(/sparing|sweeping/i);
   });
 
   it('looks before polishing, not only at the end', () => {

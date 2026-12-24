@@ -118,7 +118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 12913,
+      "usedTokens": 13091,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -186,7 +186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -207,7 +207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 12913,
+          "estimatedInputTokensBeforeSend": 13091,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178895,
+          "estimatedRemainingCapacity": 178717,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -450,7 +450,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13006,
+      "usedTokens": 13184,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -518,7 +518,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -539,7 +539,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -547,9 +547,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13006,
+          "estimatedInputTokensBeforeSend": 13184,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178802,
+          "estimatedRemainingCapacity": 178624,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -784,7 +784,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13115,
+      "usedTokens": 13293,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -852,7 +852,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -873,7 +873,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -881,9 +881,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13115,
+          "estimatedInputTokensBeforeSend": 13293,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178693,
+          "estimatedRemainingCapacity": 178515,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1118,7 +1118,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13224,
+      "usedTokens": 13402,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1186,7 +1186,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -1207,7 +1207,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1215,9 +1215,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13224,
+          "estimatedInputTokensBeforeSend": 13402,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178584,
+          "estimatedRemainingCapacity": 178406,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1452,7 +1452,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13333,
+      "usedTokens": 13511,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1520,7 +1520,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -1541,7 +1541,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1549,9 +1549,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13333,
+          "estimatedInputTokensBeforeSend": 13511,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178475,
+          "estimatedRemainingCapacity": 178297,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

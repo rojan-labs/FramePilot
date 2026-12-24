@@ -3784,6 +3784,8 @@ export function summarizeReadResult(
     case 'get_frame': {
       // The picture rides as an image part on this turn; the digest is the FACTS about it,
       // because that is what the text-only action log keeps once the image is gone.
+      // A sheet of the cut wrote its own: which clip is on which tile, and what is not on it.
+      if (typeof obj.reading === 'string') return obj.reading;
       if (typeof obj.timeSeconds !== 'number') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const size =
         typeof obj.width === 'number' && typeof obj.height === 'number' && obj.width > 0
