@@ -12030,9 +12030,10 @@ issue with a recommendation instead of being built unasked.
 
     Long tasks (over 50 ms) before: 2.3 to 5.1 s in total per drag, scroll, zoom or playback
     step. After: none, except one of 54 to 58 ms on delete.
-  - 4K export on a quiet machine (8 s clip, upscaled source): 1.6x real time on a plain cut, 0.67x
-    with captions, b-roll and grades. Reading each source a frame ahead gained about 5% on the
-    layered cut and nothing on the plain one over six alternating rounds, so it was not built.
+  - Correction: the export figures recorded above as "4K" (1.06x and 0.85x real time) came from a
+    benchmark that wrote 1080p (it set the project size, not the export size) with its caption
+    clips on a video asset. They describe a 1080p export with four stray video layers. Real 4K,
+    re-measured with a corrected project, is recorded with the layered-export work (EXPL).
 
 - [x] **ALOOK** The agent looks through its whole cut.
   `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
