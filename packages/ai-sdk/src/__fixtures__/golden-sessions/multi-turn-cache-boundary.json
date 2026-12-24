@@ -86,6 +86,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -517,6 +521,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
@@ -549,7 +557,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13382,
+      "usedTokens": 13391,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -624,7 +632,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 422,
+            "tokenEstimate": 431,
             "included": true
           },
           {
@@ -646,9 +654,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13382,
+          "estimatedInputTokensBeforeSend": 13391,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178426,
+          "estimatedRemainingCapacity": 178417,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -978,6 +986,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 2,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 2,
           "decision": 0,
@@ -1010,7 +1022,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13427,
+      "usedTokens": 13437,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1085,14 +1097,14 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 425,
+            "tokenEstimate": 434,
             "included": true
           },
           {
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 59,
+            "tokenEstimate": 60,
             "included": true
           },
           {
@@ -1107,9 +1119,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13427,
+          "estimatedInputTokensBeforeSend": 13437,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178381,
+          "estimatedRemainingCapacity": 178371,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1276,6 +1288,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 2,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 2,
           "decision": 0,
@@ -1440,6 +1456,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 2,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 2,
           "decision": 0,

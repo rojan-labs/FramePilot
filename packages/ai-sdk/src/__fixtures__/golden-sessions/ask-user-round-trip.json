@@ -86,6 +86,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -371,6 +375,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -627,6 +635,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -748,6 +760,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 0,
           "decision": 0,

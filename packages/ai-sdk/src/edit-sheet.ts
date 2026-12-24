@@ -48,6 +48,11 @@ export function isEditSheetCall(args: Record<string, unknown>): boolean {
   return Array.isArray(args.times) || (typeof args.shots === 'object' && args.shots !== null);
 }
 
+/** Whether a `get_frame` call looks at the edit, rather than at a source file as shot. */
+export function looksAtCut(args: Record<string, unknown>): boolean {
+  return args.assetId === undefined && args.sources === undefined;
+}
+
 /**
  * The moments a sheet shows.
  *

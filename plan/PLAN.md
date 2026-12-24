@@ -12014,7 +12014,9 @@ issue with a recommendation instead of being built unasked.
   `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
   the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;
   the golden gate reports frames looked at and no longer fails on them (ADR 0175 amendment).
-  - Left: a real agent run to see whether it looks and acts on it; re-record the golden floor then.
+  - Two real runs: the travel montage used the sheet in part, the interview never looked in 27
+    model calls. So the briefing now states looks at the cut and edits since the last one.
+  - Left: a real run to see whether that line changes it; re-record the golden floor then.
 
 **Last updated:** 2026-12-24
 

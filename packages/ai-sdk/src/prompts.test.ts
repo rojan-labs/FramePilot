@@ -303,9 +303,13 @@ describe('agentModeInstruction', () => {
     const finishing = section('finishing');
     expect(finishing).toContain('for someone who watched none of the steps');
     expect(finishing).toContain('what the video\ndoes now');
-    expect(finishing).toContain('what to check by eye or ear');
+    // Not a list of things the run could have looked at (interview run, 2026-12-24: "check
+    // that the captions read clearly").
+    expect(finishing.replace(/\s+/g, ' ')).toContain(
+      'what to check by eye or ear that no still or measurement settles',
+    );
     expect(finishing).toContain('One line for a small change');
-    expect(finishing).toContain('Do not retrace your steps');
+    expect(finishing).toMatch(/Do not\s+retrace your steps/);
   });
 
   it('names a tool only where the rule is about calling that tool', () => {

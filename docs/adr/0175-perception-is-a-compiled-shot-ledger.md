@@ -151,5 +151,10 @@ failed any run that looked at all (`framesSeenPerEdit`, tolerance 0 over a floor
 - `framesSeenPerEdit` is reported by the golden gate, not gated. What looking costs stays gated
   as tokens per accepted edit and per scenario. The numeric guess rate is still gated, and a run
   with no `perception` block still fails.
+- The run's working state counts looks at the cut and the edits landed since the last one, and
+  the turn's briefing states it in one line ("Looks at the cut this run: none yet."). Wording
+  alone was not enough: an interview run had both the tool and the prompt text, made 27 model
+  calls and never looked. The line is a measurement. Nothing gates on it, and it is absent when
+  the last look is current or the run cannot look.
 - "`get_frame` remains a verification and dev tool" stands. Verification now covers the whole
   cut.

@@ -22,6 +22,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -123,6 +127,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -533,6 +541,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -745,7 +757,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s10",
             "included": true,
             "label": "run briefing",
-            "tokenEstimate": 452,
+            "tokenEstimate": 461,
             "type": "system",
           },
           {
@@ -766,8 +778,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13408,
-          "estimatedRemainingCapacity": 178400,
+          "estimatedInputTokensBeforeSend": 13417,
+          "estimatedRemainingCapacity": 178391,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -777,7 +789,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13408,
+      "usedTokens": 13417,
     },
     {
       "chunk": "done",
@@ -821,6 +833,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -976,6 +992,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "verify",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -1137,6 +1157,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -1413,6 +1437,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "inspect",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -1527,6 +1555,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -1762,6 +1794,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -1876,6 +1912,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -1959,6 +1999,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -2073,6 +2117,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -2494,6 +2542,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -2746,6 +2798,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -2837,6 +2893,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -2959,6 +3019,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -3244,6 +3308,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "analyze",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -3516,6 +3584,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "analyze",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -3637,6 +3709,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "analyze",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -3781,6 +3857,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -4187,6 +4267,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -4395,7 +4479,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s10",
             "included": true,
             "label": "run briefing",
-            "tokenEstimate": 422,
+            "tokenEstimate": 431,
             "type": "system",
           },
           {
@@ -4416,8 +4500,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13378,
-          "estimatedRemainingCapacity": 178430,
+          "estimatedInputTokensBeforeSend": 13387,
+          "estimatedRemainingCapacity": 178421,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -4427,7 +4511,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13378,
+      "usedTokens": 13387,
     },
     {
       "chunk": "done",
@@ -4471,6 +4555,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -4613,6 +4701,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "verify",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -4770,6 +4862,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -5193,6 +5289,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -5401,7 +5501,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s10",
             "included": true,
             "label": "run briefing",
-            "tokenEstimate": 422,
+            "tokenEstimate": 431,
             "type": "system",
           },
           {
@@ -5422,8 +5522,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13378,
-          "estimatedRemainingCapacity": 178430,
+          "estimatedInputTokensBeforeSend": 13387,
+          "estimatedRemainingCapacity": 178421,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -5433,7 +5533,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13378,
+      "usedTokens": 13387,
     },
     {
       "chunk": "done",
@@ -5477,6 +5577,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -5619,6 +5723,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "verify",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -5776,6 +5884,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -6190,6 +6302,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -6332,6 +6448,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "verify",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -6489,6 +6609,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -6828,6 +6952,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "analyze",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -7100,6 +7228,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "analyze",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -7221,6 +7353,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "analyze",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -7365,6 +7501,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -7462,6 +7602,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "Trim the intro",
@@ -7934,6 +8078,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "Trim the intro",
@@ -8167,7 +8315,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "run briefing",
-            "tokenEstimate": 532,
+            "tokenEstimate": 542,
             "type": "system",
           },
           {
@@ -8188,8 +8336,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13506,
-          "estimatedRemainingCapacity": 178302,
+          "estimatedInputTokensBeforeSend": 13516,
+          "estimatedRemainingCapacity": 178292,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -8199,7 +8347,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13506,
+      "usedTokens": 13516,
     },
     {
       "chunk": "done",
@@ -8251,6 +8399,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "Trim the intro",
@@ -8488,14 +8640,14 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "run briefing",
-            "tokenEstimate": 494,
+            "tokenEstimate": 503,
             "type": "system",
           },
           {
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 24,
+            "tokenEstimate": 25,
             "type": "system",
           },
           {
@@ -8509,8 +8661,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13471,
-          "estimatedRemainingCapacity": 178337,
+          "estimatedInputTokensBeforeSend": 13481,
+          "estimatedRemainingCapacity": 178327,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -8520,7 +8672,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13471,
+      "usedTokens": 13481,
     },
     {
       "chunk": "done",
@@ -8564,6 +8716,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "Trim the intro",
@@ -8765,6 +8921,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "verify",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "Trim the intro",
@@ -8954,6 +9114,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -9036,6 +9200,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         },
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -9141,6 +9309,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         },
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -9226,6 +9398,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         },
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -9477,6 +9653,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         },
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [],
         "evidence": [],
         "execution": {
@@ -9578,6 +9758,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -9867,6 +10051,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "inspect",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -10295,6 +10483,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -10503,7 +10695,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s10",
             "included": true,
             "label": "run briefing",
-            "tokenEstimate": 422,
+            "tokenEstimate": 431,
             "type": "system",
           },
           {
@@ -10524,8 +10716,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 14630,
-          "estimatedRemainingCapacity": 177178,
+          "estimatedInputTokensBeforeSend": 14639,
+          "estimatedRemainingCapacity": 177169,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -10535,7 +10727,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 14630,
+      "usedTokens": 14639,
     },
     {
       "chunk": "done",
@@ -10579,6 +10771,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "plan",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -10721,6 +10917,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "verify",
         ],
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -10878,6 +11078,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -11190,6 +11394,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "interpret",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -11524,6 +11732,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "interpret",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -11858,6 +12070,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "interpret",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -12192,6 +12408,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "interpret",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -12534,6 +12754,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "interpret",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -12659,6 +12883,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
           "interpret",
         ],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -12809,6 +13037,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",
@@ -13085,6 +13317,10 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         "blockedOn": null,
         "completedStages": [],
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0,
+        },
         "decisions": [
           {
             "decision": "tighten the intro",

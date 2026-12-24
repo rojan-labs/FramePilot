@@ -385,6 +385,24 @@ export const WorkingStateSchema = z.object({
   baseProjectRevision: ProjectRevisionSchema,
   currentProjectRevision: ProjectRevisionSchema,
   /**
+   * How often the model has looked at the CUT this run (`get_frame` on the timeline, not on a
+   * source file), and how many edits have landed since the last look.
+   *
+   * WHY: an interview run told to look through its cut never did, across 27 model calls, and
+   * handed the check to the editor (2026-12-24). Nothing in the run's state said so. This
+   * says it, in the briefing. Nothing reads it to decide anything (ADR 0199).
+   *
+   * The distance is counted rather than derived from two revisions, because a resume may set
+   * `currentProjectRevision` to the project's own counter, which counts something else.
+   * Defaulted, so state persisted before this field loads without a version bump.
+   */
+  cutLooks: z
+    .object({
+      count: z.number().int().nonnegative().default(0),
+      editsSinceLast: z.number().int().nonnegative().default(0),
+    })
+    .default({ count: 0, editsSinceLast: 0 }),
+  /**
    * How many ids of each kind this run has ever minted.
    *
    * Ids used to be `${prefix}_${list.length + 1}`, which is only unique while the list
@@ -459,6 +477,7 @@ export function initialWorkingState(args: {
     integrity: { status: 'valid', diagnostics: [] },
     baseProjectRevision: revision,
     currentProjectRevision: revision,
+    cutLooks: { count: 0, editsSinceLast: 0 },
     minted: { fact: 0, decision: 0, objective: 0, op: 0, verify: 0 },
   };
 }
@@ -1140,6 +1159,11 @@ export function recordHostRefusal(
   return bump(state, {
     operations,
     currentProjectRevision: Math.min(state.currentProjectRevision, rewound),
+    // One refused patch, one edit that never landed.
+    cutLooks: {
+      ...state.cutLooks,
+      editsSinceLast: Math.max(0, state.cutLooks.editsSinceLast - 1),
+    },
   });
 }
 
@@ -1228,7 +1252,22 @@ export function onProjectRevisionChanged(
   if (dropped > 0) {
     log.debug('timeline-dependent knowledge invalidated', { revision, dropped });
   }
-  return bump(state, { facts, evidence, currentProjectRevision: revision });
+  const { count, editsSinceLast } = state.cutLooks;
+  // Until there is a look, there is nothing to count from.
+  const cutLooks = { count, editsSinceLast: count > 0 ? editsSinceLast + 1 : 0 };
+  return bump(state, { facts, evidence, cutLooks, currentProjectRevision: revision });
+}
+
+/**
+ * Record that the model was shown the cut as it stands now.
+ *
+ * @param state - The run's working state, at the revision the pictures show.
+ * @param looks - How many times it looked.
+ */
+export function recordCutLooks(state: RunWorkingState, looks: number): RunWorkingState {
+  return bump(state, {
+    cutLooks: { count: state.cutLooks.count + looks, editsSinceLast: 0 },
+  });
 }
 
 /** Evidence handles still valid at the current revision. */

@@ -523,12 +523,12 @@ const FINISHING = [
   'unfinished — do it, and settle before you report whatever a look or a check can settle.',
   'What you could not do, say plainly. "Applied but not verified" is for what cannot be',
   'checked from here: sound, or motion between frames. Reporting unfinished work as',
-  'complete is worse than calling it unfinished: the editor stops checking.',
+  'complete is worse: the editor stops checking.',
   'Close with a short summary for someone who watched none of the steps: what the video',
   'does now, the main changes and where they are, anything you left alone on purpose, what',
-  'is left for the editor, and what to check by eye or ear. One line for a small change; a',
-  'short list only when several parts of the cut changed. Do not retrace your steps or',
-  'repeat what the rows already show.',
+  'is left for the editor, and what to check by eye or ear that no still or measurement',
+  'settles. One line for a small change; a short list only when several parts changed. Do not',
+  'retrace your steps or repeat what the rows already show.',
 ];
 
 /**

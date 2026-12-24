@@ -468,6 +468,10 @@ get_frame({ times: [2.5, 6, 9.2] }); // moments side by side
   before the call returns. Which moments to show is worked out in TypeScript
   (`edit-sheet.ts`); the engine is sent plain times.
 - **Errors:** a tile that fails is drawn as a labelled error and named in the result.
+- **The run knows whether it has looked.** `timeSeconds`, `shots` and `times` count as looks at
+  the cut once a picture comes back; `assetId` and `sources` do not. `RunWorkingState.cutLooks`
+  holds the count and the edits landed since, survives a durable resume, and becomes one line
+  in the turn's briefing beside WHERE YOU STAND. Nothing gates on it.
 
 ### Looking at many sources: `get_frame { sources }`
 

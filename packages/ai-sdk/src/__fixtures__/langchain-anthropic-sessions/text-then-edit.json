@@ -86,6 +86,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -673,6 +677,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
@@ -705,7 +713,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 13378,
+      "usedTokens": 13387,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -780,7 +788,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 422,
+            "tokenEstimate": 431,
             "included": true
           },
           {
@@ -802,9 +810,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13378,
+          "estimatedInputTokensBeforeSend": 13387,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 858622,
+          "estimatedRemainingCapacity": 858613,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -926,7 +934,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 422,
+            "tokenEstimate": 431,
             "included": true
           },
           {
@@ -948,7 +956,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13378,
+          "estimatedInputTokensBeforeSend": 13387,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871850,
           "toolSchemaTokensRebilled": 0,
@@ -1089,6 +1097,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
@@ -1239,6 +1251,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "editsSinceLast": 0
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
