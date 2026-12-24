@@ -948,6 +948,9 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   };
   const temporalEvidence = ai.createTemporalEvidenceAcquirer({ baseUrl: ENGINE_BASE_URL, fetchFn });
 
+  // main.ts reads this off every health probe; the harness's engine is already up.
+  const engineShapesText = await ai.shapesTextFromHealth(await fetchFn(`${ENGINE_BASE_URL}/health`));
+
   // ---- orchestrator (main.ts `getOrchestrator` + `buildTierProviders`) ---------------------
   const buildTierProviders = (name: AiProviderName) => {
     let configs: Partial<Record<import('@framepilot/ai-sdk').ModelTier, import('@framepilot/ai-sdk').ProviderConfig>>;
@@ -976,6 +979,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     const orchestratorOptions = {
       executor: toolExecutor,
       disabledTools: aiMaskingOff,
+      exportShapesText: () => engineShapesText,
       ...(packagedStickers ? { packagedStickers } : {}),
       ...(effectObserver === undefined ? {} : { effectObserver }),
       ...(name === 'mock' ? {} : buildTierProviders(name)),

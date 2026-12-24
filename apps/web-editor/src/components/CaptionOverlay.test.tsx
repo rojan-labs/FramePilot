@@ -129,6 +129,16 @@ describe('CaptionOverlay', () => {
     expect(active?.style.backgroundImage).toBe('');
   });
 
+  it('fills a right-to-left word from its right end, as the export does', () => {
+    const karaoke = { highlight: { enabled: true, animation: 'karaoke-fill' } } as const;
+    const wipedFrom = (word: string): string | undefined =>
+      render(
+        <CaptionOverlay style={karaoke} lines={[[{ word, start: 0, end: 1 }]]} time={0.5} />,
+      ).container.querySelector<HTMLElement>('.caption-karaoke-word')?.dataset.wipeDirection;
+    expect(wipedFrom('مرحبا')).toBe('rtl');
+    expect(wipedFrom('hello')).toBe('ltr');
+  });
+
   // jsdom lays nothing out, so these pin the two CSS rules whose layout was measured in
   // Chromium (run fb90e58d audit): a `left: 50%` box with no width shrink-wraps at half the
   // frame (202 px of a 404 px frame, three rows) where `max-content` + `maxWidth: 80%`

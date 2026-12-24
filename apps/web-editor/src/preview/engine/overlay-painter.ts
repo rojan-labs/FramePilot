@@ -12,6 +12,7 @@
  * used for export.
  */
 import type { TextOverlayParams } from '../../editor/patch-builders.js';
+import { readingDirection } from '../../editor/textDirection.js';
 import { textOverlayAnimationState } from '../../editor/textOverlay.js';
 
 /** Matches the DOM overlay's `line-height: 1.15`. */
@@ -127,6 +128,7 @@ export function paintTextOverlay(
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
     const lineWidth = measure(line);
+    ctx.direction = readingDirection(line);
     // Alignment within the box (centred on cx, width boxWidthPx).
     const x =
       params.align === 'center'

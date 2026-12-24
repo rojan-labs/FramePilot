@@ -119,6 +119,7 @@ describe('emphasisCoverageNote says how many cues an accent reached', () => {
         [cue('a', ['founders', 'stop', 'scrolling,']), cue('b', ['there', 'are', '8', 'principles']), cue('c', ['top']), cue('d', ['1%', 'of'])],
       ),
       'c',
+      false,
     );
     expect(note).toContain('emphasis lands on 2 of 4 cues');
     expect(note).toContain('"stop scrolling" ×1');
@@ -141,6 +142,7 @@ describe('emphasisCoverageNote says how many cues an accent reached', () => {
         ],
       ),
       'c',
+      false,
     );
     expect(note).toContain(
       'If split, re-run caption_the_edit with keepTogether ["billion dollar", "stop scrolling"]',
@@ -150,19 +152,19 @@ describe('emphasisCoverageNote says how many cues an accent reached', () => {
   });
 
   it('offers no re-run when every missing keyword is a single word', () => {
-    const note = emphasisCoverageNote(project(['gone'], [cue('a', ['here'])]), 'c');
+    const note = emphasisCoverageNote(project(['gone'], [cue('a', ['here'])]), 'c', false);
     expect(note).toContain('"gone" is in the transcript but on no cue');
     expect(note).not.toContain('keepTogether');
   });
 
   it('says so when the track has no cues to accent', () => {
-    expect(emphasisCoverageNote(project(['x'], []), 'c')).toContain('no cues yet');
+    expect(emphasisCoverageNote(project(['x'], []), 'c', false)).toContain('no cues yet');
   });
 
   it('is silent without a keyword accent or a track', () => {
-    expect(emphasisCoverageNote(project([], [cue('a', ['x'])]), 'c')).toBe('');
-    expect(emphasisCoverageNote(project(['x'], []), 'nope')).toBe('');
-    expect(emphasisCoverageNote(project(['x'], []), 7)).toBe('');
+    expect(emphasisCoverageNote(project([], [cue('a', ['x'])]), 'c', false)).toBe('');
+    expect(emphasisCoverageNote(project(['x'], []), 'nope', false)).toBe('');
+    expect(emphasisCoverageNote(project(['x'], []), 7, false)).toBe('');
   });
 });
 
@@ -178,6 +180,7 @@ describe('trackStyleNote says what a whole-track restyle reached', () => {
     const note = trackStyleNote(
       doc({ accent: { mode: 'keywords', fontFamily: 'Instrument Serif' } }, [cue('a', ['hi'])]),
       'c',
+      false,
     );
     expect(note).toContain('names no keywords, so no word is emphasised');
     expect(note).toContain('auto_emphasize_captions');
@@ -187,6 +190,7 @@ describe('trackStyleNote says what a whole-track restyle reached', () => {
     const note = trackStyleNote(
       doc({ accent: { mode: 'keywords', keywords: ['hi'] } }, [cue('a', ['hi']), cue('b', ['yo'])]),
       'c',
+      false,
     );
     expect(note).toContain('emphasis lands on 1 of 2 cues');
   });
@@ -199,14 +203,15 @@ describe('trackStyleNote says what a whole-track restyle reached', () => {
         cue('c2', ['three'], { captionStyle: { background: { color: '#000' } } }),
       ]),
       'c',
+      false,
     );
     expect(note).toContain('2 of 3 cues keep their own background, yPercent');
     expect(note).toContain('set_caption_style with captionStyle null');
   });
 
   it('says nothing for a plain track restyle', () => {
-    expect(trackStyleNote(doc({ fontFamily: 'Inter' }, [cue('a', ['hi'])]), 'c')).toBe('');
-    expect(trackStyleNote(doc({}, []), 'missing')).toBe('');
+    expect(trackStyleNote(doc({ fontFamily: 'Inter' }, [cue('a', ['hi'])]), 'c', false)).toBe('');
+    expect(trackStyleNote(doc({}, []), 'missing', false)).toBe('');
   });
 });
 
@@ -224,7 +229,7 @@ describe('the track notes warn when a font cannot draw its words (desktop run 00
   };
 
   it('names the accent font, the missing script, the words and every bundled font with it', () => {
-    const note = trackStyleNote(doc(run, hindi), 'c');
+    const note = trackStyleNote(doc(run, hindi), 'c', false);
     expect(note).toContain('WARNING: the accent font "Bebas Neue" has no Devanagari glyphs');
     expect(note).toContain('3 words it draws on this track are Devanagari ("लूफी", "गियर", "फोर")');
     expect(note).toContain('missing-glyph boxes');
@@ -234,29 +239,29 @@ describe('the track notes warn when a font cannot draw its words (desktop run 00
   });
 
   it('warns from the emphasis pass too, which is what decides the accent font’s words', () => {
-    expect(emphasisCoverageNote(doc(run, hindi), 'c')).toContain(
+    expect(emphasisCoverageNote(doc(run, hindi), 'c', false)).toContain(
       'the accent font "Bebas Neue" has no Devanagari glyphs',
     );
   });
 
   it('warns about the base font when it lacks the script, and only once per font', () => {
-    const note = trackStyleNote(doc({ fontFamily: 'Montserrat' }, hindi), 'c');
+    const note = trackStyleNote(doc({ fontFamily: 'Montserrat' }, hindi), 'c', false);
     expect(note.match(/WARNING/g)).toHaveLength(1);
     expect(note).toContain('the font "Montserrat" has no Devanagari glyphs, and 6 words');
   });
 
   it('reads the font a template supplies, and says when no bundled font has the script', () => {
     const bengali = [cue('a', ['আমি', 'বাংলায়'])];
-    const note = trackStyleNote(doc({ templateId: 'karaoke' }, bengali), 'c');
+    const note = trackStyleNote(doc({ templateId: 'karaoke' }, bengali), 'c', false);
     expect(note).toContain('no Bengali glyphs');
     expect(note).toContain('No bundled font has Bengali');
   });
 
   it('stays silent when every font can draw its words, or no font is named', () => {
     const teko = { ...run, accent: { ...run.accent, fontFamily: 'Teko' } };
-    expect(trackStyleNote(doc(teko, hindi), 'c')).not.toContain('WARNING');
+    expect(trackStyleNote(doc(teko, hindi), 'c', false)).not.toContain('WARNING');
     const russian = [cue('a', ['Привет', 'world'])];
-    expect(trackStyleNote(doc({ fontFamily: 'Inter' }, russian), 'c')).toBe('');
-    expect(trackStyleNote(doc({}, hindi), 'c')).not.toContain('WARNING');
+    expect(trackStyleNote(doc({ fontFamily: 'Inter' }, russian), 'c', false)).toBe('');
+    expect(trackStyleNote(doc({}, hindi), 'c', false)).not.toContain('WARNING');
   });
 });
