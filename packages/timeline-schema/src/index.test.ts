@@ -51,7 +51,7 @@ const validProject = {
 
 describe('timeline-schema', () => {
   it('exposes a numeric SCHEMA_VERSION', () => {
-    expect(SCHEMA_VERSION).toBe(26);
+    expect(SCHEMA_VERSION).toBe(27);
   });
 
   describe('mask stack (`Clip.masks`, schema v22)', () => {
@@ -189,6 +189,23 @@ describe('timeline-schema', () => {
       expect(
         CaptionStyleSchema.safeParse({ background: { color: '#000000', borderWidth: -1 } }).success,
       ).toBe(false);
+    });
+  });
+
+  describe('the imported file name (`Asset.originalName`, schema v27)', () => {
+    const named = (originalName: unknown) =>
+      parseProject({
+        ...validProject,
+        assets: [{ id: 'asset_001', path: 'media/p/ro_2.mp4', kind: 'video', originalName }],
+      }).assets[0]?.originalName;
+
+    it('round-trips beside the stored path, and is absent on an older asset', () => {
+      expect(named('ro.mp4')).toBe('ro.mp4');
+      expect(parseProject(validProject).assets[0]?.originalName).toBeUndefined();
+    });
+
+    it('accepts the null the engine writes for an absent value', () => {
+      expect(named(null)).toBeNull();
     });
   });
 

@@ -3554,6 +3554,12 @@ g.mask-canvas-draft circle {
   text-overflow: ellipsis;
 }
 
+/* The name's tooltip anchor fills the tile, or a long name would widen it past the card
+   instead of ending in an ellipsis. */
+.bin-card > .tooltip-anchor {
+  display: block;
+}
+
 .bin-card:hover .bin-card-name,
 .bin-card:focus-within .bin-card-name {
   color: var(--text-primary);

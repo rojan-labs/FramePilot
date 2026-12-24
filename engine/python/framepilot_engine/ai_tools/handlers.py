@@ -1387,6 +1387,9 @@ def _model_asset(asset: Asset) -> dict[str, Any]:
     dumped = asset.model_dump(by_alias=True)
     media = dumped.pop("media", None)
     source = dumped.pop("source", None)
+    # Said only when the import recorded one: a null on every stock clip tells the model nothing.
+    if asset.original_name is None:
+        dumped.pop("originalName")
     if isinstance(source, dict) and source.get("attributionRequired") is True:
         dumped["attributionRequired"] = True
     # Whether a probed VIDEO carries sound: the engine draws peaks only for an audio stream

@@ -418,6 +418,15 @@ describe('read tools', () => {
     });
   });
 
+  it('list_assets gives the imported name beside the stored path (#171)', () => {
+    const project = makeProject({
+      assets: [{ id: 'asset_ro_2', path: 'media/p/ro_2.mp4', kind: 'video', originalName: 'ro.mp4' }],
+    });
+    expect(getTool('list_assets')?.read?.({}, { project })).toMatchObject({
+      assets: [{ id: 'asset_ro_2', path: 'media/p/ro_2.mp4', originalName: 'ro.mp4' }],
+    });
+  });
+
   it('list_assets returns the bin and filters by kind/folderId', () => {
     const project = makeProject({
       folders: [{ id: 'folder_broll', name: 'B-roll', parentId: null }],

@@ -58,6 +58,7 @@ import {
   type ShapedClip,
   type SourceShape,
 } from '@framepilot/editor-core';
+import { projectNames } from '../names.js';
 import { clipKindOf } from '../project-index.js';
 import { timelineDurationSeconds } from '../state-block.js';
 import { ToolRefusalError } from '../tool-refusal.js';
@@ -222,13 +223,6 @@ function timeText(seconds: number): string {
   return Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(2).replace(/0+$/, '');
 }
 
-/** The asset's file name, or its id when there is no asset to name. */
-function assetLabel(project: Project, assetId: string): string {
-  const asset = (project.assets ?? []).find((a) => a.id === assetId);
-  if (!asset) return assetId;
-  return asset.path.split('/').pop() ?? asset.path;
-}
-
 /**
  * The `cutawaysOnly` refusal, worded once: a stock cutaway that would not hide what it covers.
  *
@@ -258,7 +252,7 @@ export function pictureOverlapRefusal(
      failed verdict */
   if (!first || verdict.hides) return '';
   const others = conflicts.length > 1 ? ` (and ${String(conflicts.length - 1)} more)` : '';
-  const file = assetLabel(project, candidate.assetId);
+  const file = projectNames(project).asset(candidate.assetId);
   const head =
     `Refused: "${file}" at ${timeText(candidate.start)}–${timeText(candidate.end)}s ` +
     `would sit on top of ${first.clipId} on ${first.trackId}${others}, and `;
@@ -1005,7 +999,7 @@ function hidesCutawayRefusal(
     .slice(0, 2)
     .map(
       (clip) =>
-        `"${assetLabel(project, clip.assetId)}" on ${clip.trackId} ` +
+        `"${projectNames(project).asset(clip.assetId)}" on ${clip.trackId} ` +
         `(${timeText(clip.start)}–${timeText(clip.end)}s)`,
     )
     .join(' and ');
@@ -1022,7 +1016,7 @@ function hidesCutawayRefusal(
       ? 'drop one of the two from this call'
       : `take the cutaway out first with delete_clip ${firstId}`;
   return (
-    `Refused: put "${assetLabel(project, candidate.assetId)}" somewhere ` +
+    `Refused: put "${projectNames(project).asset(candidate.assetId)}" somewhere ` +
     `${buried.length > 1 ? 'those cutaways are' : 'that cutaway is'} not, or ${drop}, ` +
     'or shorten one of them with trim_clip. ' +
     `At ${timeText(candidate.start)}–${timeText(candidate.end)}s it goes in FRONT of the ` +

@@ -495,6 +495,17 @@ def test_list_assets_returns_bin(binned_ctx: ToolContext) -> None:
     assert [f["id"] for f in result.data["folders"]] == ["folder_broll"]
 
 
+def test_list_assets_gives_the_imported_name_beside_the_stored_path(
+    binned_ctx: ToolContext,
+) -> None:
+    binned_ctx.project.assets = [
+        Asset(id="asset_ro_2", path="media/p/ro_2.mp4", kind="video", originalName="ro.mp4")
+    ]
+    asset = run_tool("list_assets", {}, binned_ctx).data["assets"][0]
+    assert asset["path"] == "media/p/ro_2.mp4"
+    assert asset["originalName"] == "ro.mp4"
+
+
 def test_list_assets_filters_by_kind(binned_ctx: ToolContext) -> None:
     result = run_tool("list_assets", {"kind": "audio"}, binned_ctx)
     assert [a["id"] for a in result.data["assets"]] == ["asset_a"]

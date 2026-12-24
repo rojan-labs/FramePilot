@@ -25,6 +25,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Media: imported files keep the name you gave them. The bin, the timeline and the assistant all use it, even when the project stores the file under another name, such as `ro_2.mp4` for a second import of `ro.mp4`. Hover the name in the bin to see the stored one. Files imported before this version keep showing their stored name. (#171)
 - Timeline: zooming and scrolling do far less work per clip on screen.
 - Export: faster, most of all with captions, stickers or other layers on screen. The picture is unchanged.
 - Export: an edit with b-roll, a colour grade and burned captions exports in about half the time (8 seconds at 1080p took 14 seconds before and 6 now, on a busy M1 Pro) and a 4K export holds about a third of the memory. The picture is unchanged.

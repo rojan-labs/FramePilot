@@ -16,6 +16,7 @@ import {
 import { createLogger, type Seconds } from '@framepilot/shared-types';
 import type { Clip, Project, Timeline } from '@framepilot/timeline-schema';
 import { clipRenderKind, isElementAsset, repeatedSourceOf } from '@framepilot/editor-core';
+import { projectNames } from './names.js';
 import type { AiImage, AiMessage } from './providers/types.js';
 import type { ContextBudget, ContextTier } from './reliability/types.js';
 import { readMemory } from './memory-store.js';
@@ -682,9 +683,10 @@ export function summarizeOfflineMedia(
   const offline = new Set(offlineIds);
   const assets = project.assets.filter((asset) => offline.has(asset.id));
   if (assets.length === 0) return '';
+  const names = projectNames(project);
   const named = assets
     .slice(0, OFFLINE_NAMED_LIMIT)
-    .map((asset) => `${fileNameOf(asset.path)} (${asset.id})`)
+    .map((asset) => `${names.asset(asset.id)} (${asset.id})`)
     .join(', ');
   const more =
     assets.length > OFFLINE_NAMED_LIMIT
@@ -702,11 +704,6 @@ export function summarizeOfflineMedia(
 
 /** How many offline files the block names before it counts the rest. */
 const OFFLINE_NAMED_LIMIT = 8;
-
-/** The last path segment, as the bin shows it. */
-function fileNameOf(assetPath: string): string {
-  return assetPath.split(/[\\/]/).pop() ?? assetPath;
-}
 
 export function summarizeMediaBin(project: Project): string {
   const assets = project.assets;
@@ -775,10 +772,11 @@ const SOURCE_MEDIA_CHARS = 1800;
 export function summarizeSourceMedia(project: Project, areas: PictureAreas = {}): string {
   if (project.assets.length === 0) return '';
   const sequence = orientationOf(project.resolution.width, project.resolution.height);
+  const names = projectNames(project);
   const lines: string[] = [];
   let used = 0;
   for (const [index, asset] of project.assets.entries()) {
-    const name = asset.path.split('/').pop() ?? asset.path;
+    const name = names.asset(asset.id);
     // Source duration, stated wherever the asset is stated. It is the fact runs re-bought
     // `list_assets` for, and repeating it here costs ~3 tokens and makes the bin digest's
     // absence under budget pressure survivable.

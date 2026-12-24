@@ -28,6 +28,7 @@ import { Button } from '@framepilot/ui';
 import type { CapabilityPackJobWire, FramePilotBridge } from '@framepilot/shared-types';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
 import { getBridge } from '../editor/bridge.js';
+import { assetDisplayName } from '../editor/selectors.js';
 import { ICON_SIZE, ListChecks } from './icons.js';
 
 const STATE_LABEL: Readonly<Record<CapabilityPackJobWire['state'], string>> = {
@@ -573,8 +574,7 @@ export function jobClipLabel(timeline: Timeline, assets: readonly Asset[], clipI
     const clip = track.clips.find((candidate) => candidate.id === clipId);
     if (clip === undefined) continue;
     const asset = assets.find((candidate) => candidate.id === clip.assetId);
-    const name = asset?.path.split(/[\\/]/u).pop();
-    return name === undefined || name === '' ? undefined : name;
+    return assetDisplayName(asset, '') || undefined;
   }
   return undefined;
 }

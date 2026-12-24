@@ -38,6 +38,14 @@ describe('buildAsset', () => {
     expect(buildAsset(media('***.mov')).id).toBe('asset_media');
   });
 
+  it('keeps the name the editor picked, whatever the file is stored as (#171)', () => {
+    const stored = { ...media('My Take (1).MP4'), path: 'media/p/My_Take_1_2.MP4' };
+    expect(buildAsset(stored)).toMatchObject({
+      path: 'media/p/My_Take_1_2.MP4',
+      originalName: 'My Take (1).MP4',
+    });
+  });
+
   it('attaches engine media only when present', () => {
     expect(buildAsset(media('clip.mp4'), [], { peaks: [0.1] }).media).toEqual({ peaks: [0.1] });
     expect('media' in buildAsset(media('clip.mp4'))).toBe(false);
