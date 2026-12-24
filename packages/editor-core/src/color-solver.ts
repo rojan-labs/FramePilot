@@ -273,7 +273,7 @@ const LEDGER_CHROMA_SPAN = 224;
 const LEDGER_CODE_SCALE = 255;
 
 // ---------------------------------------------------------------------------
-// PROVISIONAL COEFFICIENTS — every one of these is what the fit replaces
+// RESPONSE COEFFICIENTS — the renderer's own arithmetic, before anything clips
 // ---------------------------------------------------------------------------
 
 /**
