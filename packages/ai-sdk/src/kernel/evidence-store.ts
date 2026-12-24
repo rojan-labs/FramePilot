@@ -27,6 +27,8 @@
  */
 import type { OperationType, ProjectOperationType } from '@framepilot/editor-core';
 import { createLogger } from '@framepilot/shared-types';
+import { ColorMeasurementSchema } from '../color-evidence.js';
+import type { TimeWindow } from './picture-windows.js';
 import type { FactScope } from './working-state.js';
 import { type ToolEvidenceScope, classifyTool, factScopeOf } from '../tool-classification.js';
 import { getTool } from '../tool-registry.js';
@@ -218,6 +220,32 @@ export function evidenceScopeFor(toolName: string): FactScope {
 /** The store-level scope, which distinguishes asset/transcript dependence. */
 function scopeOf(toolName: string): ToolEvidenceScope {
   return classifyTool(toolName, getTool(toolName)?.kind).scope;
+}
+
+/** Two times closer than this are the same instant, written with different rounding. */
+const SAME_INSTANT_SECONDS = 1e-6;
+
+/**
+ * What an applied patch did to the picture, for the readings that can tell whether it was
+ * their stretch of the programme that changed.
+ */
+export interface PictureChange {
+  /** The seconds that can have been repainted ({@link repaintedWindows}). */
+  readonly windows: readonly TimeWindow[];
+  readonly fps: number;
+}
+
+/** Whether `entry` is a colour reading of frames the patch did not repaint. */
+function readsUntouchedFrames(entry: EvidenceEntry, change: PictureChange): boolean {
+  if (entry.source !== 'measure_color') return false;
+  const parsed = ColorMeasurementSchema.safeParse(entry.data);
+  if (!parsed.success) return false;
+  const start = parsed.data.startFrame / change.fps;
+  const end = parsed.data.endFrame / change.fps;
+  return !change.windows.some(
+    (window) =>
+      window.start < end - SAME_INSTANT_SECONDS && start < window.end - SAME_INSTANT_SECONDS,
+  );
 }
 
 /** One stored payload plus everything needed to cite, recall, or invalidate it. */
@@ -507,8 +535,15 @@ export class EvidenceStore {
    * unchanged frame to operations that cannot change one. An empty `appliedOperationTypes`
    * — a mutating tool that legitimately had nothing to do — now correctly invalidates
    * nothing, because nothing was applied.
+   *
+   * @param change - Where the patch repainted the picture, when the caller knows: a colour
+   *   reading of other frames is kept. Omitted, every one of them goes.
    */
-  public invalidate(appliedOperationTypes: readonly string[], cause?: string): number {
+  public invalidate(
+    appliedOperationTypes: readonly string[],
+    cause?: string,
+    change?: PictureChange,
+  ): number {
     // Named by the TOOL when the caller knows it: "measured before normalize_exposure changed
     // the picture" is a remedy the model can act on; the operation types are the fallback.
     const staledBy = cause ?? [...new Set(appliedOperationTypes)].join(', ');
@@ -524,6 +559,7 @@ export class EvidenceStore {
         (transcriptRewritten && scope === 'transcript_dependent') ||
         (binChanged && scope === 'asset_dependent');
       if (!stale) continue;
+      if (change !== undefined && readsUntouchedFrames(entry, change)) continue;
       this.retire(entry, staledBy);
       dropped += 1;
     }

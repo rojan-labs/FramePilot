@@ -220,31 +220,29 @@ describe('a reading an edit has since retired', () => {
     const run = await runOnDesktopClocks([
       measureAll(['shot_a', 'shot_b', 'shot_c']),
       {
-        text: 'Evening out exposure, then a warmer look on the two good shots.',
+        text: 'Evening out exposure, then a warmer look on the shot it lifted.',
         toolCalls: [
           call('normalize_exposure', { trackId: 'v1' }),
-          call('apply_look', { clipIds: ['shot_a', 'shot_b'], look: 'warmer', amount: 'subtle' }),
-          call('match_color', { referenceClipId: 'shot_a', targetClipIds: ['shot_b'] }),
+          call('apply_look', { clipIds: ['shot_c'], look: 'warmer', amount: 'subtle' }),
+          call('match_color', { referenceClipId: 'shot_c', targetClipIds: ['shot_b'] }),
         ],
       },
     ]);
     const note = run.steps[1]!.note;
-    // The grade normalize_exposure landed retires every colour reading of the run.
+    // The grade normalize_exposure landed retires the reading of the shot it graded.
     expect(gradedClipIds(run.result.patch.operations)).toEqual(['shot_c']);
     // …and the tools that ran after it in the same step say THAT, not "never measured".
-    expect(note).toMatch(
-      /"shot_a", "shot_b" were measured before normalize_exposure changed the picture/,
-    );
-    expect(note).toContain('match_color: "shot_a" was measured before normalize_exposure');
-    expect(note).not.toMatch(/nothing has measured "shot_[ab]"/);
+    expect(note).toMatch(/"shot_c" was measured before normalize_exposure changed the picture/);
+    expect(note).toContain('match_color: "shot_c" was measured before normalize_exposure');
+    expect(note).not.toContain('nothing has measured "shot_c"');
   });
 
   it('is refused by professional_color as stale, naming the edit and the remedy', async () => {
     const run = await runOnDesktopClocks([
       measureAll(['shot_a', 'shot_b']),
       {
-        text: 'A hand grade on the passenger shot.',
-        toolCalls: [call('apply_color_grade', { clipId: 'shot_c', params: { exposure: 0.3 } })],
+        text: 'A hand grade on the driver shot.',
+        toolCalls: [call('apply_color_grade', { clipId: 'shot_a', params: { exposure: 0.3 } })],
       },
       {
         text: 'Match the driver shot to the window shot.',
@@ -268,8 +266,8 @@ describe('a reading an edit has since retired', () => {
     const run = await runOnDesktopClocks([
       measureAll(['shot_a', 'shot_b']),
       {
-        text: 'A hand grade on the passenger shot.',
-        toolCalls: [call('apply_color_grade', { clipId: 'shot_c', params: { exposure: 0.3 } })],
+        text: 'A hand grade on the driver shot.',
+        toolCalls: [call('apply_color_grade', { clipId: 'shot_a', params: { exposure: 0.3 } })],
       },
       measureAll(['shot_a', 'shot_b']),
       {
@@ -373,5 +371,37 @@ describe('the receipt of a grade across clips cut from one file', () => {
     expect(summarizeOperations([grade, grade], names)).toBe(
       'Applied color grade passenger.mp4; Applied color grade passenger.mp4',
     );
+  });
+});
+
+describe('which readings a grade retires (#158)', () => {
+  const gradeOne = {
+    text: 'Grading one shot.',
+    toolCalls: [call('apply_look', { clipIds: ['shot_a'], look: 'warmer', amount: 'subtle' })],
+  };
+  const lookOnTheRest = {
+    text: 'Now the others.',
+    toolCalls: [
+      call('apply_look', { clipIds: ['shot_b', 'shot_c'], look: 'warmer', amount: 'subtle' }),
+    ],
+  };
+
+  it('keeps the readings of the shots it did not touch', async () => {
+    const run = await runOnDesktopClocks([
+      measureAll(['shot_a', 'shot_b', 'shot_c']),
+      gradeOne,
+      lookOnTheRest,
+    ]);
+    expect(run.steps[2]!.note).not.toContain('measured before');
+    expect(gradedClipIds(run.result.patch.operations).sort()).toEqual([
+      'shot_a',
+      'shot_b',
+      'shot_c',
+    ]);
+  });
+
+  it('still retires the reading of the shot it graded', async () => {
+    const run = await runOnDesktopClocks([measureAll(['shot_a', 'shot_b']), gradeOne, gradeOne]);
+    expect(run.steps[2]!.note).toContain('measured before');
   });
 });

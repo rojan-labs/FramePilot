@@ -378,12 +378,10 @@ reads the model's prose or the request. Branch `fix/agent-loop-audit-2026-09-28`
   in `color-evidence-lifecycle.test.ts` (7 of 8 failed before, with the run's exact errors) and a
   real-payload replay of run 11's ten readings (apply_look now grades 10 of 10). Open: a grade
   retires EVERY colour reading, including shots it did not touch (see AL29a).
-- [ ] **AL29a** Retire a `measure_color` reading only when an applied edit can change the frames
-  it measured. `EvidenceStore.invalidate` drops every timeline-dependent entry on any picture op,
-  so `normalize_exposure` grading three passenger clips retired all ten road-shot readings and
-  the next colour tool asked for ten re-measures. Needs the applied ops (not just types) and
-  the measured frame window, widened for transitions that blend neighbouring clips. Parked:
-  GitHub #158.
+- [x] **AL29a** (#158) A `measure_color` reading is retired only when an applied edit can have
+  repainted its frames. `kernel/picture-windows.ts` answers which seconds a patch repainted: the
+  restyled clip's span, plus the neighbour a transition blends it with. Any operation it does not
+  know retires every reading, as before.
 - [x] **AL30** Harness run 11: a fitted (`keepDuration`) `set_clip_speed_ramp` was refused
   "timeline duration 1.8999999999999986s but its source range (2.6147955361309623s) at its speed
   ramp implies 2.241388502385408s". The fit held the rate at the clip's OLD span (0.98x at 1.9 s)
