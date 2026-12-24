@@ -969,9 +969,10 @@ def _underlay_layer(
 ) -> Any:
     """Build the picture that sits UNDER a transition ramp, from the neighbour's handle.
 
-    The neighbour keeps playing (or, when it has no material left, holds its edge frame) for
-    exactly the ramp, framed and graded exactly as it is on the timeline — so a dissolve
-    resolves into the shot the editor actually cut from, and a whip pan whips off it.
+    The neighbour keeps playing at its own speed (or, when it has no material left, holds its
+    edge frame) for exactly the ramp, framed, graded and as opaque as it is on the timeline — so
+    a dissolve resolves into the shot the editor actually cut from, and a whip pan whips off it.
+    Its mask stack is not drawn: a matte artifact covers only the frames the clip itself shows.
 
     :param neighbour: The clip on the other side of the cut, whose material and look the
         under-layer borrows.
@@ -991,11 +992,16 @@ def _underlay_layer(
     opened.append(reader)
     # Which handle (past the out-point for "in", before the in-point for "out") and whether
     # any is left is decided in `frame_plan.underlay_material`, the same call the plan makes.
-    plan = underlay_material(neighbour, role, window, float(reader.duration))
+    plan = underlay_material(neighbour, role, window, float(reader.duration), float(reader.fps))
+    if plan is None:  # pragma: no cover - the reader's rate is always known here
+        raise CompileError(f"Clip {neighbour.id!r}: its handle could not be resolved.")
     span = plan.span
+    clock = underlay_clock_offset(neighbour, window)
 
-    if plan.mode == "subclip":
+    if plan.mode == "subclip" and plan.rate == 1.0:
         material = reader.subclipped(plan.handle_start, plan.handle_start + span)
+    elif plan.mode == "subclip":
+        material = reader.time_transform(plan.source_time).with_duration(span)
     else:
         # No handle left (the neighbour is cut to the very edge of its asset). Hold its edge
         # frame rather than reveal black: a held frame under a fast ramp reads as continuous;
@@ -1006,6 +1012,7 @@ def _underlay_layer(
 
     material = _apply_crop(material, neighbour)
     material = _apply_color_grade(material, neighbour, lut_base_dir)
+    material = _attach_mask(material, neighbour, None, with_stack=False, clock_offset=clock)
     # Placed as the NEIGHBOUR places itself, but without its transition (an under-layer is
     # plain picture: it is the thing being revealed, never a second reveal). Its keyframed
     # reframe is read on its own clip clock, carried across the cut, so it holds its last
@@ -1017,7 +1024,7 @@ def _underlay_layer(
         target,
         None,
         project_size=project_size,
-        clock_offset=underlay_clock_offset(neighbour, window),
+        clock_offset=clock,
     )
     return placed.with_start(start).with_duration(span)
 
@@ -1715,6 +1722,7 @@ def _attach_mask(
     stacks: ClipMaskStacks | None = None,
     *,
     with_stack: bool = True,
+    clock_offset: float = 0.0,
 ) -> VideoClip:
     """Wrap ``source`` in its alpha: opacity * fade * wipe * the alpha-target mask stack.
 
@@ -1724,6 +1732,8 @@ def _attach_mask(
 
     :param with_stack: ``False`` for layers whose mask stack the export does not draw yet
         (stills and titles, plan/elements EL2a); the stack is then neither computed nor applied.
+    :param clock_offset: Added to the layer's time to read the clip's opacity: an under-layer's
+        clock is its neighbour's, carried across the cut.
     """
     from framepilot_engine.render.lazy_frames import FrameClip
 
@@ -1749,7 +1759,7 @@ def _attach_mask(
         return source
 
     def opacity_at(t: float) -> float:
-        return layer_opacity_at(clip, t, transition)
+        return layer_opacity_at(clip, t + clock_offset, transition)
 
     if wipe_transition:
         assert transition is not None
