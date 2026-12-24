@@ -7,8 +7,8 @@
  * "Added clip" / "Deleted range" card with clickable clip/track/asset chips. Pure
  * and deterministic. M5 layers richer cards on top of this same derivation.
  */
-import type { AnyOperation } from '@framepilot/editor-core';
-import { shapeDescriptor } from '@framepilot/timeline-schema';
+import { assetDisplayName, type AnyOperation } from '@framepilot/editor-core';
+import { type Asset, shapeDescriptor } from '@framepilot/timeline-schema';
 import { findEffect } from '@framepilot/timeline-schema/effect-catalog';
 import type { Reference } from './events.js';
 import { quotedWords, type ProjectNames } from './names.js';
@@ -597,16 +597,16 @@ function operationSubject(
   switch (op.type) {
     case 'add_asset': {
       const asset = record['asset'];
-      const id = typeof asset === 'object' && asset ? (asset as { id?: unknown }).id : undefined;
-      const path =
-        typeof asset === 'object' && asset ? (asset as { path?: unknown }).path : undefined;
-      // The op's OWN path wins. `add_asset` is the operation that puts the asset in the
+      const { id, path, originalName } = (
+        typeof asset === 'object' && asset ? asset : {}
+      ) as Partial<Record<keyof Asset, unknown>>;
+      // The op's OWN name wins. `add_asset` is the operation that puts the asset in the
       // project, so at the moment it is described the resolver has never heard of it —
       // and `ProjectNames.asset` answers an unknown id with the id, not with `undefined`,
       // so a `??` chain starting there never reaches the file name at all.
-      const name = basename(path);
-      if (name !== undefined) return name;
-      return typeof id === 'string' ? (names?.asset(id) ?? id) : '';
+      const known = typeof id === 'string' ? id : '';
+      if (typeof path !== 'string') return names?.asset(known) ?? known;
+      return assetDisplayName({ originalName, path } as Asset, known);
     }
     case 'remove_asset':
     case 'move_asset':
@@ -661,12 +661,6 @@ function operationSubject(
     default:
       return '';
   }
-}
-
-/** File name of a media path, for an asset the names resolver does not know yet. */
-function basename(path: unknown): string | undefined {
-  if (typeof path !== 'string' || path.trim() === '') return undefined;
-  return path.split('/').pop() || undefined;
 }
 
 /**

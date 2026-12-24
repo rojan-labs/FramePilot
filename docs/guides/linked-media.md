@@ -21,6 +21,10 @@ prepared in the background, two files at a time; the bin shows **Preparing previ
 files… You can edit meanwhile.** On a Mac, proxies decode on the hardware video decoder, and
 sources up to 4 hours get one.
 
+The bin, the timeline and the assistant call a file by the name it had when you imported it, even
+when the project stores it under another one (a second import of `ro.mp4` is stored as
+`ro_2.mp4`). Hover the name in the bin to see the stored name.
+
 The original stays yours. FramePilot only ever **reads** through a link: renders, mattes, proxies
 and thumbnails are written to their own folders, and the sandbox refuses any write through a link.
 

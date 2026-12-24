@@ -12,7 +12,7 @@ import { registerRelinkIpc } from './matte-relink-ipc.js';
 
 const TIMING = constantRateTiming(30);
 
-async function setup(options: { chosen?: string | undefined; licensed?: boolean; linked?: boolean } = {}) {
+async function setup(options: { chosen?: string | undefined; licensed?: boolean; linked?: boolean; originalName?: string } = {}) {
   const projectDir = await mkdtemp(path.join(tmpdir(), 'framepilot-relink-'));
   const projectPath = path.join(projectDir, 'edit.fp.json');
   const original = path.join(projectDir, 'take1.mov');
@@ -54,7 +54,13 @@ async function setup(options: { chosen?: string | undefined; licensed?: boolean;
     isFile: async () => true,
     freeDiskBytes: async () => Number.MAX_SAFE_INTEGER,
   });
-  const asset = { id: 'asset-1', path: original, kind: 'video', media: { width: 64, height: 36 } };
+  const asset = {
+    id: 'asset-1',
+    path: original,
+    kind: 'video',
+    media: { width: 64, height: 36 },
+    ...(options.originalName === undefined ? {} : { originalName: options.originalName }),
+  };
   const base = { assets: [asset], timeline: { tracks: [], revision: 0 } } as unknown as Project;
   const made = await matte.run(
     {
@@ -113,6 +119,12 @@ describe('relink and matte re-check IPC', () => {
     const h = await setup({ linked: true });
     h.placeOnAsset();
     expect(await h.call(IpcChannels.matteRecheckMedia, { assetIds: ['asset-1'] })).toEqual({ ok: true, issues: [] });
+  });
+
+  it('asks for the file by the name the editor imported it under (#171)', async () => {
+    const h = await setup({ originalName: 'Take 1 (final).mov' });
+    await h.call(IpcChannels.projectChooseRelinkFile, 'asset-1');
+    expect(h.chooseFile).toHaveBeenCalledWith('Take 1 (final).mov');
   });
 
   it('chooses a file in main and reports mattes on different footage as STALE', async () => {

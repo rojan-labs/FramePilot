@@ -339,6 +339,16 @@ export const MIGRATIONS: readonly Migration[] = [
       'as before. An empty v25 trigger, which ducked nothing, is dropped.',
     migrate: migrateDuckTriggersToList,
   },
+  {
+    from: 26,
+    to: 27,
+    describe:
+      'Assets gain an optional `originalName`: the file name the editor picked at import, before ' +
+      'the app stored it under a safe, de-duplicated one (#171). Purely additive and nothing to ' +
+      'backfill: a stored `ro_2.mp4` may be a second copy of `ro.mp4` or a file really called ' +
+      'that, and only the import knew. The step exists to stamp the envelope version.',
+    migrate: (raw) => raw,
+  },
 ];
 
 /** The v25 single-trigger key and its v26 list replacement. */

@@ -49,6 +49,12 @@
           "path": {
             "type": "string"
           },
+          "originalName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "default": "video",
             "type": "string",

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Project } from '@framepilot/timeline-schema';
 import { makeProject } from './__fixtures__/project.js';
 import {
-  fillerCutOps,
   DEFAULT_SILENCE_CUT,
   noCutsNote,
   silenceCutOps,
@@ -10,6 +9,7 @@ import {
   suggestedThreshold,
   wordSafeRange,
 } from './silence-cut.js';
+import { fillerCutOps } from './filler-words.js';
 
 const snap = (seconds: number): number => Math.round(seconds * 30) / 30;
 

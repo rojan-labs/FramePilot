@@ -21,6 +21,7 @@ import {
   type MatteRecheckResultWire,
   type RelinkFileChoiceWire,
 } from '@framepilot/shared-types';
+import { assetDisplayName } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import { IpcChannels } from '../ipc/contract.js';
 import type { MatteIpcMain } from './matte-ipc.js';
@@ -61,7 +62,7 @@ export function registerRelinkIpc(dependencies: RelinkIpcDependencies): void {
     const project = await dependencies.readProject(projectPath);
     const asset = project.assets.find((candidate) => candidate.id === parsed.data);
     if (asset === undefined) return { ok: false, code: 'missing_asset', error: 'That media is not in this project.' };
-    const file = await dependencies.chooseFile(path.basename(asset.path));
+    const file = await dependencies.chooseFile(assetDisplayName(asset, path.basename(asset.path)));
     if (file === undefined) return { ok: false, code: 'cancelled', error: 'Relink cancelled.' };
     try {
       const stat = await lstat(file);

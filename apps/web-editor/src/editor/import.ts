@@ -47,6 +47,8 @@ export function buildAsset(
   const asset: Asset = {
     id,
     path: media.path,
+    // The path may end in a safe, de-duplicated name; this is the one the editor picked (#171).
+    originalName: media.fileName,
     kind: media.kind,
     durationSeconds: media.durationSeconds,
   };

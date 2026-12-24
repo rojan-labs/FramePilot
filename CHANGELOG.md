@@ -15,6 +15,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
 - Editor: the AI panel shows a short tip when your setup works against you: the offline mock is selected (it cannot edit), Chat is open on a project with no transcript, or you edit with Claude without a TwelveLabs key (TwelveLabs has a free plan and lets Claude see your footage more accurately). Each tip has one button that fixes it, and dismissing a tip keeps it away.
 - AI: the assistant can look through your whole cut in one go, a numbered picture of every shot with captions on, exactly as it will export. It is now expected to do that on a finished piece, once it is put together and again before it reports back, and to fix what it sees instead of telling you it has not been checked.
+- AI: the assistant can cut spoken filler such as "you know", "I mean", "kind of" or an opening "so", as well as "um" and "uh". It reads each one in its sentence and takes out only the ones that add nothing, or all of them when you ask for that. A plain filler pass still removes only the hesitation sounds, and the assistant now knows what was left in. English only for the phrases.
 - Export: the Export dialog warns when captions or text overlays use a script the exported video cannot draw correctly yet, such as Hindi, Arabic, Hebrew or Thai. It says how many are affected and when the first one appears, and you can still export. The assistant is told the same, so it no longer calls those captions fine. (#172)
 - AI: the assistant can look through your whole cut in one go, numbered pictures of every shot with captions on, exactly as it will export. A cut of up to 34 shots is seen right to the last one, and the assistant keeps track of which shots it has not looked at since they changed. It is now expected to do that on a finished piece, once it is put together and again before it reports back, and to fix what it sees instead of telling you it has not been checked.
 
@@ -25,6 +26,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Media: imported files keep the name you gave them. The bin, the timeline and the assistant all use it, even when the project stores the file under another name, such as `ro_2.mp4` for a second import of `ro.mp4`. Hover the name in the bin to see the stored one. Files imported before this version keep showing their stored name. (#171)
 - Timeline: zooming and scrolling do far less work per clip on screen.
 - Export: faster, most of all with captions, stickers or other layers on screen. The picture is unchanged.
 - Export: an edit with b-roll, a colour grade and burned captions exports in about half the time (8 seconds at 1080p took 14 seconds before and 6 now, on a busy M1 Pro) and a 4K export holds about a third of the memory. The picture is unchanged.
@@ -41,6 +43,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - AI: asking for a look that text or captions already have is now reported as done. For text it used to be listed under "Skipped", and for captions it was counted as an edit that changed nothing.
+- AI: removing your own list of filler words now works in Hindi, Arabic and other scripts, where it used to cut every word. Two fillers said back to back no longer clip the start of the word after them.
 - AI: matching one shot's colour to another lands much closer. The assistant now renders each graded shot, measures it and corrects it once before applying it, and tells you how close it got. Matches toward dark footage no longer come out far too dark. Evening out brightness and applying a look are checked the same way. (#153)
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit. The pictures now arrive as images; they used to be text no client could show.
 - Captions: cues and lines break where a reader would. A cue no longer ends one word before a comma, stands on screen as a lone "and", or runs from one sentence into the next, and phrases such as "for the first time" stay together. Captions you already have change only when you generate them again.

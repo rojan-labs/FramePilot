@@ -1,0 +1,28 @@
+{
+  "note": "Which spoken phrases count as filler. Read by packages/ai-sdk/src/filler-words.test.ts and engine/python/tests/test_filler_words.py, so the two rules cannot drift. Words run back to back; (pause) is half a second of silence.",
+  "cases": [
+    { "said": "it was our, you know, our Super Bowl", "filler": ["you know"] },
+    { "said": "it was (pause) you know (pause) the best", "filler": ["you know"] },
+    { "said": "you know the answer already", "filler": [] },
+    { "said": "Do you know? As you know, we ship", "filler": [] },
+    { "said": "just because it's kind of like it was", "filler": ["kind of"] },
+    { "said": "our console has like kind of two different roles", "filler": ["like", "kind of"] },
+    { "said": "at the same time kind of try and remain", "filler": ["kind of"] },
+    { "said": "we sort of went for it", "filler": ["sort of"] },
+    { "said": "what kind of animal is it", "filler": [] },
+    { "said": "it was a strange kind of silence", "filler": [] },
+    { "said": "I mean, it flew", "filler": ["i mean"] },
+    { "said": "that is what I mean. I mean it", "filler": [] },
+    {
+      "said": "That worked. So we have experts. So far it holds. And so it flew",
+      "filler": ["so"]
+    },
+    { "said": "Well, we'll see. It went very well. Well done", "filler": ["well"] },
+    { "said": "Like, the whole team. Like I said, they like it", "filler": ["like"] },
+    { "said": "it was, like, huge", "filler": ["like"] },
+    { "said": "It basically works and actually flies", "filler": ["basically", "actually"] },
+    { "said": "It's not actually new", "filler": [] },
+    { "said": "That's good, right? Turn right. Is that right?", "filler": ["right"] },
+    { "said": "तो यह अच्छा है", "filler": [] }
+  ]
+}

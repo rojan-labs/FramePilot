@@ -51,6 +51,22 @@ whether absence affects `render`, `edit`, or only `analysis`. It never stores a 
 filesystem path, download URL, or credential, so projects remain portable between macOS and
 Windows. See [capability-packs.md](capability-packs.md) and ADR 0114.
 
+### The imported file name (schema v27)
+
+`Asset.originalName` is the file's base name as the editor picked it. `path` cannot carry it: the
+app stores an import under a safe, de-duplicated name, so importing `ro.mp4` twice gives a second
+asset at `media/<project>/ro_2.mp4`.
+
+- Set by the media bin's import (file picker and drag and drop). `relink_asset` keeps it.
+- Absent on assets nobody picked a file for (stock, music, stickers, the assistant's
+  `add_asset`) and on imports older than v27. The migration does not guess it from `path`.
+- A label only. Files are always opened by `path`.
+
+Everything that names an asset goes through `editor-core`'s `asset-names.ts`:
+`assetDisplayName` (the original name, else the stored one), `storedNameBehind` (the stored name,
+when it differs) and `distinctAssetNames` (for lists: two assets with one name read
+`ro.mp4` and `ro.mp4 (stored as ro_2.mp4)`).
+
 ### Asset provenance (schema v20)
 
 An `Asset` fetched from a third-party media provider carries an optional `source` recording

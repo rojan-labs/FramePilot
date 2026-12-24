@@ -385,3 +385,23 @@ def test_project_file_save_emits_no_nulls(tmp_path: Path) -> None:
     assert null_paths(document) == []
     # And it still loads back here, so dropping nulls did not cost the round trip.
     assert ProjectFile.load(destination).id == "p"
+
+
+def test_asset_original_name_survives_an_engine_save(tmp_path: Path) -> None:
+    """The name the editor imported a file under (schema v27) is not dropped by a save here."""
+    project = Project.model_validate(
+        {
+            "id": "p",
+            "name": "P",
+            "assets": [
+                {"id": "a1", "path": "media/p/ro_2.mp4", "originalName": "ro.mp4"},
+                {"id": "a2", "path": "media/p/old.mp4"},
+            ],
+        }
+    )
+    destination = tmp_path / "project.fp.json"
+    ProjectFile.save(project, destination)
+    saved = json.loads(destination.read_text(encoding="utf-8"))["assets"]
+    assert saved[0]["originalName"] == "ro.mp4"
+    assert "originalName" not in saved[1]
+    assert ProjectFile.load(destination).assets[0].original_name == "ro.mp4"

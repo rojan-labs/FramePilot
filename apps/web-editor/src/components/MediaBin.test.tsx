@@ -154,6 +154,33 @@ describe('MediaBin finishes unprepared footage (#176)', () => {
   });
 });
 
+describe('MediaBin file names (#171)', () => {
+  function renderNames(assets: readonly Asset[]) {
+    const named = parseProject({ ...newProject('Names'), assets: [...assets] });
+    const { result } = renderHook(() =>
+      useEditor(named.timeline, { assets: named.assets, folders: [] }),
+    );
+    return render(<MediaBin editor={result.current} project={named} />);
+  }
+
+  it('labels a card with the name the editor imported, and says what it is stored as on hover', async () => {
+    const view = renderNames([
+      { id: 'asset_ro_2', path: 'media/p/ro_2.mp4', kind: 'video', originalName: 'ro.mp4' },
+    ]);
+    const label = view.getByText('ro.mp4', { selector: '.bin-card-name' });
+    expect(label.hasAttribute('title')).toBe(false);
+    fireEvent.mouseEnter(label.parentElement!);
+    const tip = await view.findByRole('tooltip');
+    expect(tip.textContent).toBe('ro.mp4Stored in the project as ro_2.mp4');
+  });
+
+  it('says only the name when the file is stored under it', async () => {
+    const view = renderNames([{ id: 'asset_cam', path: 'media/p/cam.mp4', kind: 'video' }]);
+    fireEvent.mouseEnter(view.getByText('cam.mp4', { selector: '.bin-card-name' }).parentElement!);
+    expect((await view.findByRole('tooltip')).textContent).toBe('cam.mp4');
+  });
+});
+
 describe('MediaBin import outcome (#171)', () => {
   const taken: Asset = { id: 'asset_clip', path: 'media/p/other.mp4', kind: 'video' };
   let store: ReturnType<typeof useEditor>;

@@ -12234,6 +12234,27 @@ issue with a recommendation instead of being built unasked.
   - Measured on the 20 recorded sources: both NASA files 75% of the height, all 18 travel clips
     full frame. The checks fire on the five NASA cuts and on none of the four travel cuts.
   - Not claimed: black on all four sides, which reads the same as an object shot on black.
+- [x] **ON1** #171 point 3: an asset keeps the name the editor imported (schema v27,
+  `Asset.originalName`).
+  - Cause: the only name was the end of the stored path, which is safe-named and de-duplicated,
+    and a dozen places split that path for themselves. A run asked about one file edited `ro_2.mp4`.
+  - The bin's import sets it; the migration rewrites nothing and guesses nothing.
+  - One rule for every label, `editor-core/asset-names.ts`: bin, timeline, inspector, jobs,
+    credits, `@` picker, relink dialog, and the assistant's source list, `list_assets`, offline
+    note, refusals and receipts. Two assets with one name are told apart by the stored one.
+  - Stock, music and sticker downloads carry no original name: the bin already shows their file.
+
+- [x] **SF1** `remove_filler_words` has an opt-in level for spoken filler (`spokenFillers`).
+  - The default is unchanged: hesitation sounds only. Its result now lists the spoken filler still
+    in, each with its timeline second and three words either side, for the assistant only.
+  - The call names the seconds to cut, or says `"all"`. A second with no filler at it is refused
+    with the list of what is there.
+  - Rules in `ai-sdk/filler-words.ts`, mirrored in `ai_tools/filler_words.py`; both read
+    `tests/fixtures/spoken-fillers.json`. They skip uses that carry meaning ("what kind of", "as
+    you know", "so far"). English only.
+  - Fixed on the way: a `words` list in a non-Latin script matched every word, and two fillers
+    under 0.08 s apart produced overlapping ripples that cut into the next word.
+  - Open until a real agent run: whether the assistant picks the right phrases from the list.
 
 - [x] **ARL5** A restyle to the look something already has is done, not skipped.
   - `set_text_style`, `set_track_caption_style` and `set_caption_style` throw

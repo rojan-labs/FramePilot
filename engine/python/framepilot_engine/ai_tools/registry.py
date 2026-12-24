@@ -172,6 +172,11 @@ class RemoveFillerWordsArgs(BaseModel):
     asset_id: str | None = Field(default=None, alias="assetId", min_length=1)
     track_id: str | None = Field(default=None, alias="trackId", min_length=1)
     words: list[str] | None = Field(default=None, min_length=1, max_length=50)
+    spoken_fillers: (
+        Literal["all"]
+        | Annotated[list[Annotated[float, Field(ge=0)]], Field(min_length=1, max_length=200)]
+        | None
+    ) = Field(default=None, alias="spokenFillers")
     pad_seconds: float | None = Field(default=None, alias="padSeconds", ge=0, le=0.5)
 
 
