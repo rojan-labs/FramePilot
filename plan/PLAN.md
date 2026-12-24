@@ -11941,7 +11941,7 @@ issue with a recommendation instead of being built unasked.
 
 - [ ] **#153** Colour solver reads luma code as light.
   Triage: fix part 1 (light conversion); parts 2 and 3 need footage measurement.
-  Part 1 shipped (#257). Parts 2 and 3 stay open.
+  Part 1 shipped (#257). Parts 2 and 3: see **CSV1**.
 
 - [x] **#155** `validate-render` 60 s timeout is fixed.
   Triage: fix: scale with the probed duration.
@@ -12042,6 +12042,19 @@ issue with a recommendation instead of being built unasked.
   - Same id, second offer: the run reopens the host's verdict before publishing
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
+
+- [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
+  Built and tested; open until it is seen on a real agent run.
+  - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.
+    Contrast pivots on mid-grey, so dark matches landed up to 3.1 stops under. Both are now solved
+    together (`color-solver.ts`), which the correction needs: from the old start it oscillated.
+  - The rest depends on the pixels, so it is measured: `match_color`, `normalize_exposure` and
+    `apply_look` render each grade, correct it once and keep the nearer one
+    (`domain-tools/color-check.ts`, `shot_color` evidence). No render: the first solve, said so.
+  - Real exports, 42 pairs of 7 clips: median brightness miss 16.5% to 3.1%, saturation 19.6% to
+    5.0%, none worse. Pairs landing within 10% on brightness, contrast and saturation: 5 to 19 of
+    the 28 whose white balance is in range.
+  - Not covered: the MCP server and the single-shot edit routes have no evidence route.
 
 **Last updated:** 2026-12-24
 
