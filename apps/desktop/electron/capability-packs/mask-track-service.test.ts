@@ -160,6 +160,124 @@ describe('runMaskTrackJob', () => {
     expect(await readdir(path.join(dir, '.framepilot-derived'))).toContain('tracks');
   });
 
+  /** A steady drift, as sure as `sureness` says on each source frame. */
+  const drift =
+    (
+      asked: { first: number; end: number; reverse: boolean }[],
+      sureness: (frame: number) => number,
+      lostFrom = Number.POSITIVE_INFINITY,
+    ): Run =>
+    async (request) => {
+      const { firstFrame: first, lastFrameExclusive: end } = request.media;
+      asked.push({
+        first,
+        end,
+        reverse: (request.parameters as { reverse?: boolean }).reverse === true,
+      });
+      if (end > lostFrom) {
+        // What `CapabilityPackTrackingService` answers for a worker's own failure code.
+        return {
+          status: 'failed',
+          code: 'worker_failed',
+          workerCode: 'target_lost',
+          detail: 'target_lost: tracking target lost',
+          retryable: false,
+        } as never;
+      }
+      return {
+        status: 'completed',
+        identity: {
+          id: 'framepilot.tracking-lite',
+          version: '1.2.0',
+          releaseDigest: 'a'.repeat(64),
+        },
+        result: {
+          backend: 'opencv',
+          samples: Array.from({ length: end - first }, (_, index) => ({
+            frame: first + index,
+            box: { x: 0.4, y: 0.22, width: 0.125, height: 0.3 },
+            confidence: sureness(first + index),
+            occluded: false,
+            transform: [1, 0, index * 0.001, 0, 1, 0, 0, 0, 1],
+          })),
+        },
+      } as never;
+    };
+  const runDrift = async (dir: string, run: Run) => {
+    const result = await runMaskTrackJob({
+      project: project(dir, [ELLIPSE]),
+      projectDir: dir,
+      intent: intent(),
+      tracking: service(run),
+      signal: new AbortController().signal,
+    });
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    return { result, track: await readTrackArtifact(dir, result.artifact) };
+  };
+
+  it('follows the mask past the cut, where a transition plays on (#161)', async () => {
+    const dir = await projectDir();
+    const asked: { first: number; end: number; reverse: boolean }[] = [];
+    const { result, track } = await runDrift(
+      dir,
+      drift(asked, () => 0.95),
+    );
+    // The clip is frames 0-47 of a 10 s source; two seconds more are measured after it.
+    expect(asked).toEqual([{ first: 0, end: 96, reverse: false }]);
+    expect([track.firstFrame, track.pts.length]).toEqual([0, 96]);
+    expect(result.flagged).toEqual([]);
+    // Half a second past the cut the mask has moved on with its subject.
+    expect(trackTransformAt(track, 60 / FPS)[2]).toBeCloseTo(60 * 0.001 * 1920, 6);
+  });
+
+  it('stops following at the first frame past the cut it is unsure of, and flags none there', async () => {
+    const dir = await projectDir();
+    const { result, track } = await runDrift(
+      dir,
+      drift([], (frame) => (frame < 60 ? 0.95 : 0.1)),
+    );
+    expect(track.pts.length).toBe(60);
+    // The editor cannot seek past the clip, so nothing there may ask for a look.
+    expect(result.flagged).toEqual([]);
+  });
+
+  it('still flags the clip’s own unsure frames, and keeps every one of them', async () => {
+    const dir = await projectDir();
+    const { result, track } = await runDrift(
+      dir,
+      drift([], (frame) => (frame < 40 ? 0.95 : 0.1)),
+    );
+    expect(track.pts.length).toBe(48);
+    expect(result.flagged).toHaveLength(1);
+    expect(result.flagged[0]!.start).toBeCloseTo(40 / FPS, 6);
+  });
+
+  it('tracks the clip alone when the subject is lost past the cut', async () => {
+    const dir = await projectDir();
+    const asked: { first: number; end: number; reverse: boolean }[] = [];
+    const { track } = await runDrift(
+      dir,
+      drift(asked, () => 0.95, 70),
+    );
+    expect(asked.map(({ end }) => end)).toEqual([96, 48]);
+    expect(track.pts.length).toBe(48);
+  });
+
+  it('reports a subject lost inside the clip as lost', async () => {
+    const dir = await projectDir();
+    const asked: { first: number; end: number; reverse: boolean }[] = [];
+    const result = await runMaskTrackJob({
+      project: project(dir, [ELLIPSE]),
+      projectDir: dir,
+      intent: intent(),
+      tracking: service(drift(asked, () => 0.95, 20)),
+      signal: new AbortController().signal,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'worker_failed' });
+    expect(JSON.stringify(result)).toContain('target_lost');
+    expect(asked).toHaveLength(2);
+  });
+
   it('hands a missing pack back as the signed proposal, untouched', async () => {
     const dir = await projectDir();
     const proposal = { ok: true, proposal: { proposalId: 'p1', displayName: 'Tracking Lite' } };

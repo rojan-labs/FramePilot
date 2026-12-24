@@ -24,7 +24,9 @@ import {
   maskGeometryAt,
   mergeTrackSegments,
   retrackPlan,
+  sourceRangeWithHandles,
   trackWarpAt,
+  TRACK_FLAG_CONFIDENCE,
   type MeasuredTrackFrame,
   type SourcePictureGeometry,
   type TrackArtifact,
@@ -81,6 +83,12 @@ interface PixelBounds {
   readonly height: number;
 }
 
+/** Source frames on the track's grid, half-open. */
+interface FrameRange {
+  readonly firstFrame: number;
+  readonly lastFrameExclusive: number;
+}
+
 export type MaskTrackResolution =
   | { readonly status: 'resolved'; readonly resolved: ResolvedMaskTrack }
   | { readonly status: 'rejected'; readonly code: string; readonly detail: string };
@@ -93,8 +101,11 @@ export interface ResolvedMaskTrack {
   readonly geometry: SourcePictureGeometry;
   readonly fps: number;
   readonly referenceFrame: number;
+  /** What is measured: the clip's frames and a handle each side for a transition (#161). */
   readonly firstFrame: number;
   readonly lastFrameExclusive: number;
+  /** The frames the clip itself shows, which a track may never go without. */
+  readonly clipFrames: FrameRange;
   readonly bounds: {
     readonly x: number;
     readonly y: number;
@@ -158,11 +169,20 @@ export function resolveMaskTrack(
   }
   const fps = Number.isFinite(projectFps) && projectFps > 0 ? projectFps : 30;
   const frame = (seconds: number): number => Math.round(seconds * fps);
-  const firstFrame = Math.max(0, frame(clip.sourceStart));
-  const lastFrameExclusive = Math.max(firstFrame + 1, frame(clip.sourceEnd));
+  const clipFirst = Math.max(0, frame(clip.sourceStart));
+  const clipFrames: FrameRange = {
+    firstFrame: clipFirst,
+    lastFrameExclusive: Math.max(clipFirst + 1, frame(clip.sourceEnd)),
+  };
+  const range = sourceRangeWithHandles(project, clip);
+  const firstFrame = Math.min(clipFirst, Math.ceil(range.sourceStart * fps));
+  const lastFrameExclusive = Math.max(
+    clipFrames.lastFrameExclusive,
+    Math.floor(range.sourceEnd * fps),
+  );
   const referenceFrame = Math.min(
-    Math.max(frame(intent.referenceSourceTime), firstFrame),
-    lastFrameExclusive - 1,
+    Math.max(frame(intent.referenceSourceTime), clipFirst),
+    clipFrames.lastFrameExclusive - 1,
   );
   const box = maskFrameBox(mask, size, intent.referenceSourceTime);
   if (box === null) {
@@ -208,6 +228,7 @@ export function resolveMaskTrack(
       referenceFrame,
       firstFrame,
       lastFrameExclusive,
+      clipFrames,
       bounds,
       vertices,
       request,
@@ -263,6 +284,13 @@ export function maskTrackMeasurements(
       continues: previous,
     }));
   }
+  // Backwards from the clip's first frame there is only the handle, which is not a track to ask for.
+  if (
+    resolved.request.direction === 'backward' &&
+    resolved.referenceFrame === resolved.clipFrames.firstFrame
+  ) {
+    return [];
+  }
   return trackRanges({
     direction: resolved.request.direction,
     referenceFrame: resolved.referenceFrame,
@@ -275,6 +303,65 @@ export function maskTrackMeasurements(
     bounds: resolved.bounds,
     vertices: resolved.vertices,
   }));
+}
+
+/**
+ * The same measurement over the clip's own frames only, or `null` when it has no handle.
+ *
+ * The worker fails a run whose target it loses, and what lies past the cut is often another shot
+ * entirely. A handle is a bonus, so losing the subject there must not cost the clip its track.
+ */
+export function measurementWithoutHandle(
+  resolved: ResolvedMaskTrack,
+  measurement: MaskTrackMeasurement,
+): MaskTrackMeasurement | null {
+  const firstFrame = Math.max(measurement.firstFrame, resolved.clipFrames.firstFrame);
+  const lastFrameExclusive = Math.min(
+    measurement.lastFrameExclusive,
+    resolved.clipFrames.lastFrameExclusive,
+  );
+  return firstFrame === measurement.firstFrame &&
+    lastFrameExclusive === measurement.lastFrameExclusive
+    ? null
+    : { ...measurement, firstFrame, lastFrameExclusive };
+}
+
+/**
+ * A measured segment without the handle frames the tracker was unsure of.
+ *
+ * Every frame of the clip is kept, sure or not: the review list is where the editor deals with
+ * those. Past the clip nobody can review a frame, and both renderers hold a track's last position,
+ * so the segment ends at the last sure frame out from the cut rather than follow a guess.
+ */
+function withSureHandles(segment: MeasuredSegment, clipFrames: FrameRange): MeasuredSegment {
+  const { artifact, residualPx } = segment;
+  const count = artifact.pts.length;
+  const sure = (index: number): boolean => artifact.confidence[index]! >= TRACK_FLAG_CONFIDENCE;
+  let start = Math.min(Math.max(clipFrames.firstFrame - artifact.firstFrame, 0), count);
+  let end = Math.min(Math.max(clipFrames.lastFrameExclusive - artifact.firstFrame, 0), count);
+  while (start > 0 && sure(start - 1)) start -= 1;
+  while (end < count && sure(end)) end += 1;
+  if (start === 0 && end === count) return segment;
+  const { points } = artifact;
+  return {
+    ...segment,
+    residualPx: residualPx.slice(start, end),
+    artifact: {
+      ...artifact,
+      firstFrame: artifact.firstFrame + start,
+      pts: artifact.pts.slice(start, end),
+      transforms: artifact.transforms.slice(start * 9, end * 9),
+      confidence: artifact.confidence.slice(start, end),
+      ...(points === undefined
+        ? {}
+        : {
+            points: {
+              ...points,
+              frames: points.frames.slice(start * points.count * 2, end * points.count * 2),
+            },
+          }),
+    },
+  };
 }
 
 /**
@@ -433,7 +520,10 @@ export function segmentFromSamples(
       measurement.continues === undefined
         ? built.artifact
         : anchorOnConstraint(built.artifact, measurement.continues, measurement.referenceFrame);
-    return { artifact, referenceFrame: measurement.referenceFrame, residualPx: built.residualPx };
+    return withSureHandles(
+      { artifact, referenceFrame: measurement.referenceFrame, residualPx: built.residualPx },
+      resolved.clipFrames,
+    );
   } catch (error) {
     log.warn('trackSegmentUnusable', {
       clipId: resolved.clip.id,
