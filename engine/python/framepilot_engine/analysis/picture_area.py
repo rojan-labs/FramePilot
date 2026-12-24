@@ -43,6 +43,9 @@ __all__ = [
     "FULL_FRAME",
     "PICTURE_AREA_VERSION",
     "PictureArea",
+    "RgbFrame",
+    "SampledFrame",
+    "decode_frame",
     "detect_picture_area",
     "measure_picture_area",
     "sample_times",
@@ -88,6 +91,10 @@ _PPM_HEADER_RE = re.compile(rb"^P6\s+(\d+)\s+(\d+)\s+255\s")
 BytesRunner = Callable[[Sequence[str]], bytes]
 #: One frame's brightest channel per pixel, shape ``(height, width)``.
 Brightness = npt.NDArray[np.uint8]
+#: One decoded frame, shape ``(height, width, 3)``.
+RgbFrame = npt.NDArray[np.uint8]
+#: A decoded frame and the source second it was asked for (0 for a still).
+SampledFrame = tuple[float, RgbFrame]
 
 
 class PictureArea(BaseModel):
@@ -186,20 +193,28 @@ def _frame_argv(ffmpeg: str, path: Path, seek: float | None) -> list[str]:
     ]
 
 
-def _brightness_from_ppm(raw: bytes) -> Brightness | None:
-    """The brightest channel per pixel, or ``None`` when no whole frame came back.
-
-    Brightest channel rather than luma, as black detection reads it: luma weighs blue at 7%,
-    so a saturated blue border would read as a black bar.
-    """
+def _rgb_from_ppm(raw: bytes) -> RgbFrame | None:
+    """The decoded frame, or ``None`` when no whole frame came back."""
     header = _PPM_HEADER_RE.match(raw)
     if header is None:
         return None
     width, height = int(header.group(1)), int(header.group(2))
     pixels = np.frombuffer(raw, dtype=np.uint8, offset=header.end())
-    if pixels.size != width * height * 3:
-        return None
-    brightest: Brightness = pixels.reshape(height, width, 3).max(axis=2)
+    return pixels.reshape(height, width, 3) if pixels.size == width * height * 3 else None
+
+
+def decode_frame(path: Path, seek: float | None, invoke: BytesRunner) -> RgbFrame | None:
+    """One frame of a source at the sampling size, or ``None`` when none decoded there."""
+    return _rgb_from_ppm(invoke(_frame_argv(find_ffmpeg(), path, seek)))
+
+
+def _brightness(frame: RgbFrame) -> Brightness:
+    """The brightest channel per pixel.
+
+    Brightest channel rather than luma, as black detection reads it: luma weighs blue at 7%,
+    so a saturated blue border would read as a black bar.
+    """
+    brightest: Brightness = frame.max(axis=2)
     return brightest
 
 
@@ -210,6 +225,7 @@ def measure_picture_area(
     is_image: bool = False,
     runner: BytesRunner | None = None,
     timeout: float | None = 60.0,
+    on_frame: Callable[[SampledFrame], None] | None = None,
 ) -> PictureArea:
     """Sample one source and find its active picture.
 
@@ -221,14 +237,21 @@ def measure_picture_area(
     :param is_image: A still: its one frame is all the evidence there is.
     :param runner: Bytes runner; defaults to the real subprocess runner.
     :param timeout: Per-frame timeout in seconds for the default runner.
+    :param on_frame: Handed every decoded frame, so another measurement of the same source
+        (:mod:`~framepilot_engine.analysis.subject_track`) does not decode it again.
     :returns: The picture's rectangle; :data:`FULL_FRAME` when there are no baked bars.
     :raises FFmpegError: When too few frames decode to say anything about the source.
     """
     invoke = runner or (lambda argv: run_bytes(argv, timeout=timeout))
-    ffmpeg = find_ffmpeg()
     seeks: list[float | None] = [None] if is_image else [*sample_times(duration)]
-    decoded = [_brightness_from_ppm(invoke(_frame_argv(ffmpeg, path, seek))) for seek in seeks]
-    frames = [frame for frame in decoded if frame is not None]
+    frames: list[Brightness] = []
+    for seek in seeks:
+        frame = decode_frame(path, seek, invoke)
+        if frame is None:
+            continue
+        frames.append(_brightness(frame))
+        if on_frame is not None:
+            on_frame((seek or 0.0, frame))
     if len(frames) < (1 if is_image else _MIN_VIDEO_SAMPLES):
         raise FFmpegError(
             f"Only {len(frames)} of {len(seeks)} sampled frames decoded for {path.name!r}."

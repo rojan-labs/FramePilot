@@ -18,6 +18,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from framepilot_engine.analysis.picture_area import PictureArea
+from framepilot_engine.analysis.subject_track import SubjectBox, SubjectLook, SubjectTrack
 from framepilot_engine.brain.ledger_models import (
     SHOT_SIZE_LADDER,
     TIER0_VERSION,
@@ -139,6 +140,9 @@ def test_small_object_parity() -> None:
         ("CameraFactsSchema", CameraFacts),
         ("TierCoverageSchema", TierCoverage),
         ("PictureAreaSchema", PictureArea),
+        ("SubjectBoxSchema", SubjectBox),
+        ("SubjectLookSchema", SubjectLook),
+        ("SubjectTrackSchema", SubjectTrack),
         ("LedgerSnapshotSchema", LedgerSnapshot),
     ):
         ts_keys = _ts_schema_keys(schema_name)
