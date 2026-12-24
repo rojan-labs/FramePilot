@@ -27,6 +27,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Transitions: the outgoing shot keeps its own speed and opacity while the next one arrives. A slow-motion, reversed, ramped or faded shot used to jump to normal speed and full opacity for the length of the transition. (#161)
 - AI: Resume continues a stopped run on the project as it stands. On desktop it started again from the first step, and in the browser it could apply the earlier edits a second time.
 - Browser preview: a styled text overlay shows its own font, weight and colours when it is not selected. It used to fall back to a plain look until you clicked it. The desktop monitor was already right. (#142)
 - Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)

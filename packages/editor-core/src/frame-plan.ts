@@ -47,7 +47,7 @@ import {
   type ClipRenderKind,
 } from './synthetic-assets.js';
 import { shapeBounds, shapeClipParams, type ShapeBounds } from './shape-geometry.js';
-import { hasSpeedRamp, sourceTimeAt } from './speed-curve.js';
+import { hasSpeedRamp, rateAt, sourceTimeAt } from './speed-curve.js';
 import {
   readAlignment,
   TRANSITION_EFFECT_TYPE,
@@ -756,27 +756,60 @@ function underlayClipTime(underlay: Underlay, local: number): number {
   return local + (underlay.window[0] - underlay.neighbour.start);
 }
 
-/** Which source second an under-layer shows at its local time (`underlay_material`). */
-function underlaySourceTime(underlay: Underlay, local: number, sourceDuration: number): number {
+/**
+ * Source seconds a second the neighbour plays at on the side of the cut it is carried over
+ * (`underlay_rate`). A ramp holds its end point's rate outside its own span.
+ */
+function underlayRate(neighbour: Clip, role: 'in' | 'out'): number {
+  if (hasSpeedRamp(neighbour)) {
+    const edge = role === 'in' ? neighbour.sourceEnd - neighbour.sourceStart : 0;
+    return rateAt(neighbour.speedRamp ?? [], edge);
+  }
+  return neighbour.speed ?? 1;
+}
+
+/**
+ * Which source second an under-layer shows at its local time (`underlay_material`). The
+ * neighbour goes on past its cut as it was playing (#161): slow motion stays slow, a reversed
+ * shot keeps going backwards, a freeze stays frozen.
+ *
+ * @returns `null` for a reversed neighbour whose source rate is unknown.
+ */
+function underlaySourceTime(
+  underlay: Underlay,
+  local: number,
+  sourceDuration: number,
+  sourceFps: number | null,
+): number | null {
   const { neighbour, role, window } = underlay;
   const span = window[1] - window[0];
-  const borrow = span * UNDERLAY_HANDLE_SLACK;
-  let handleStart: number;
-  let available: number;
-  let edgeTime: number;
-  if (role === 'in') {
-    handleStart = neighbour.sourceEnd;
-    available = Math.max(0, sourceDuration - handleStart);
-    edgeTime = Math.max(0, Math.min(handleStart, sourceDuration - CUT_ADJACENCY_TOLERANCE));
-  } else {
-    handleStart = Math.max(0, neighbour.sourceStart - borrow);
-    available = neighbour.sourceStart - handleStart;
-    edgeTime = Math.max(
-      0,
-      Math.min(neighbour.sourceStart, sourceDuration - CUT_ADJACENCY_TOLERANCE),
-    );
+  const rate = underlayRate(neighbour, role);
+  const last = sourceDuration - CUT_ADJACENCY_TOLERANCE;
+  const at = (handleStart: number, available: number, edge: number): number =>
+    rate !== 0 && available >= Math.abs(rate) * span
+      ? (rate === 1 ? local : rate * local) + handleStart
+      : Math.max(0, Math.min(edge, last));
+
+  if (rate === 0) return at(neighbour.sourceStart, 0, neighbour.sourceStart);
+  const borrow = Math.abs(rate) * span * UNDERLAY_HANDLE_SLACK;
+  if (rate < 0) {
+    if (sourceFps === null) return null;
+    // Where `videoSourceTime` puts the reversed clip at its out-point and its in-point.
+    const frame = 1 / sourceFps;
+    if (role === 'in') {
+      const handleStart = neighbour.sourceStart - frame;
+      return at(handleStart, handleStart, handleStart);
+    }
+    const first = Math.min(neighbour.sourceEnd, sourceDuration) - frame;
+    const handleStart = Math.min(sourceDuration - frame, first + borrow);
+    return at(handleStart, handleStart - first, first);
   }
-  return available >= span ? local + handleStart : edgeTime;
+  if (role === 'in') {
+    const handleStart = neighbour.sourceEnd;
+    return at(handleStart, Math.max(0, sourceDuration - handleStart), handleStart);
+  }
+  const handleStart = Math.max(0, neighbour.sourceStart - borrow);
+  return at(handleStart, neighbour.sourceStart - handleStart, neighbour.sourceStart);
 }
 
 /**
@@ -1168,7 +1201,8 @@ function underlayLayer(ctx: Context, track: Track, clip: Clip, underlay: Underla
   const local = ctx.t - underlay.window[0];
   const duration = ctx.assetDurations.get(neighbour.assetId);
   const fps = ctx.sourceFps.get(neighbour.assetId) ?? null;
-  const time = duration === undefined ? null : underlaySourceTime(underlay, local, duration);
+  const clock = underlayClipTime(underlay, local);
+  const time = duration === undefined ? null : underlaySourceTime(underlay, local, duration, fps);
   return {
     ...baseLayer('picture', track.id, neighbour.id, local),
     role: 'underlay',
@@ -1183,14 +1217,8 @@ function underlayLayer(ctx: Context, track: Track, clip: Clip, underlay: Underla
     // The neighbour as it draws itself, without its own transition: its keyframed reframe on
     // its own clip clock (`underlayClipTime`). Dropping the keyframes letterboxed a reframed
     // 16:9 shot under a portrait dissolve (AL40).
-    geometry: pictureGeometry(
-      ctx,
-      neighbour,
-      neighbour.keyframes,
-      underlayClipTime(underlay, local),
-      true,
-      null,
-    ),
+    geometry: pictureGeometry(ctx, neighbour, neighbour.keyframes, clock, true, null),
+    opacity: layerOpacityAt(neighbour, clock, null),
     blendMode: neighbour.blendMode ?? 'normal',
     effects: effectsJson(neighbour),
   };

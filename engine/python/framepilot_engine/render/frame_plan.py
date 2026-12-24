@@ -33,7 +33,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from framepilot_engine.effects.speed_curve import has_speed_ramp, source_time_at
+from framepilot_engine.effects.speed_curve import has_speed_ramp, rate_at, source_time_at
 from framepilot_engine.effects.transform import (
     ROTATION,
     animated_properties,
@@ -258,39 +258,89 @@ def underlay_clock_offset(neighbour: Clip, window: tuple[float, float]) -> float
 class UnderlayMaterial:
     """Where an under-layer's picture comes from in the neighbour's asset.
 
-    ``subclip`` reads ``[handle_start, handle_start + span)``; ``hold`` freezes the frame
-    at ``edge_time`` because the neighbour is cut to the edge of its asset.
+    ``subclip`` plays from ``handle_start`` at ``rate`` source seconds a second (negative for a
+    reversed neighbour); ``hold`` freezes the frame at ``edge_time`` because the neighbour is
+    cut to the edge of its asset, or is itself a freeze.
     """
 
     mode: str
     handle_start: float
     span: float
     edge_time: float
+    rate: float = 1.0
+
+    def source_time(self, local: float) -> float:
+        """The source second shown ``local`` seconds into the ramp."""
+        if self.mode != "subclip":
+            return self.edge_time
+        return (local if self.rate == 1.0 else self.rate * local) + self.handle_start
+
+
+def underlay_rate(neighbour: Clip, role: str) -> float:
+    """Source seconds a second the neighbour plays at on the side of the cut it is carried over.
+
+    A ramp holds its end point's rate outside its own span, as ``rate_at`` does everywhere else.
+    """
+    if has_speed_ramp(neighbour):
+        end = neighbour.source_end if neighbour.source_end is not None else neighbour.source_start
+        edge = float(end) - float(neighbour.source_start) if role == "in" else 0.0
+        return rate_at(list(neighbour.speed_ramp or []), edge)
+    return 1.0 if neighbour.speed is None else float(neighbour.speed)
 
 
 def underlay_material(
-    neighbour: Clip, role: str, window: tuple[float, float], source_duration: float
-) -> UnderlayMaterial:
-    """Resolve what an under-layer shows, given the neighbour's asset duration."""
+    neighbour: Clip,
+    role: str,
+    window: tuple[float, float],
+    source_duration: float,
+    source_fps: float | None = None,
+) -> UnderlayMaterial | None:
+    """Resolve what an under-layer shows, given the neighbour's asset duration.
+
+    The neighbour goes on past its cut as it was playing (#161): slow motion stays slow, a
+    reversed shot keeps going backwards, a freeze stays frozen.
+
+    :param source_fps: The asset's rate, which a reversed clip's source time depends on (see
+        :func:`video_source_time`).
+    :returns: The material, or ``None`` for a reversed neighbour whose rate is unknown.
+    """
     start, end = window
     span = end - start
-    borrow = span * UNDERLAY_HANDLE_SLACK
+    rate = underlay_rate(neighbour, role)
+    source_start = float(neighbour.source_start)
+    # An absent `source_end` means the clip plays to the END of its asset: no handle.
+    source_end = float(neighbour.source_end) if neighbour.source_end is not None else None
+    last = source_duration - CUT_ADJACENCY_TOLERANCE
+
+    def material(handle_start: float, available: float, edge: float) -> UnderlayMaterial:
+        plays = rate != 0.0 and available >= abs(rate) * span
+        return UnderlayMaterial(
+            mode="subclip" if plays else "hold",
+            handle_start=handle_start,
+            span=span,
+            edge_time=max(0.0, min(edge, last)),
+            rate=rate,
+        )
+
+    if rate == 0.0:
+        return material(source_start, 0.0, source_start)
+    borrow = abs(rate) * span * UNDERLAY_HANDLE_SLACK
+    if rate < 0.0:
+        if source_fps is None:
+            return None
+        # Where `video_source_time` puts the reversed clip at its out-point and its in-point.
+        frame = 1 / source_fps
+        if role == "in":
+            handle_start = source_start - frame
+            return material(handle_start, handle_start, handle_start)
+        first = min(source_duration if source_end is None else source_end, source_duration) - frame
+        handle_start = min(source_duration - frame, first + borrow)
+        return material(handle_start, handle_start - first, first)
     if role == "in":
-        # An absent `source_end` means the clip plays to the END of its asset: no handle.
-        handle_start = (
-            float(neighbour.source_end) if neighbour.source_end is not None else source_duration
-        )
-        available = max(0.0, source_duration - handle_start)
-        edge_time = max(0.0, min(handle_start, source_duration - CUT_ADJACENCY_TOLERANCE))
-    else:
-        handle_start = max(0.0, float(neighbour.source_start) - borrow)
-        available = float(neighbour.source_start) - handle_start
-        edge_time = max(
-            0.0,
-            min(float(neighbour.source_start), source_duration - CUT_ADJACENCY_TOLERANCE),
-        )
-    mode = "subclip" if available >= span else "hold"
-    return UnderlayMaterial(mode=mode, handle_start=handle_start, span=span, edge_time=edge_time)
+        handle_start = source_duration if source_end is None else source_end
+        return material(handle_start, max(0.0, source_duration - handle_start), handle_start)
+    handle_start = max(0.0, source_start - borrow)
+    return material(handle_start, source_start - handle_start, source_start)
 
 
 def picture_effects(clip: Clip) -> list[Effect]:
@@ -1092,12 +1142,12 @@ def _underlay_layer(ctx: _Context, track: Track, clip: Clip, underlay: Underlay)
     local = ctx.t - start
     duration = ctx.asset_durations.get(neighbour.asset_id)
     fps = ctx.source_fps.get(neighbour.asset_id)
-    source_time: float | None = None
-    if duration is not None:
-        material = underlay_material(neighbour, underlay.role, underlay.window, duration)
-        source_time = (
-            local + material.handle_start if material.mode == "subclip" else material.edge_time
-        )
+    material = (
+        None
+        if duration is None
+        else underlay_material(neighbour, underlay.role, underlay.window, duration, fps)
+    )
+    source_time = None if material is None else material.source_time(local)
     clock = local + underlay_clock_offset(neighbour, underlay.window)
     return PlanLayer(
         kind="picture",
@@ -1115,6 +1165,7 @@ def _underlay_layer(ctx: _Context, track: Track, clip: Clip, underlay: Underlay)
         crop=_crop_json(neighbour),
         # The neighbour's reframe on its own clock, without its transition (AL40).
         geometry=_picture_geometry(ctx, neighbour, clock, honour_crop=True, transition=None),
+        opacity=layer_opacity_at(neighbour, clock, None),
         blend_mode=_blend(neighbour),
         effects=_effects_json(neighbour),
     )
