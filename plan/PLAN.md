@@ -12090,6 +12090,23 @@ issue with a recommendation instead of being built unasked.
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
 
+- [~] **VDC** The self-check judges what a viewer sees and hears.
+  Built and unit-tested; open until it is seen on a real agent run.
+  - Cause: `jump_cut` measured the source between two neighbours on one lane. A join under b-roll
+    warned, a bare one with ten seconds gone passed, and a punch-in was not read. Nothing measured
+    a flash frame, a hole under 30 frames, or how the music ends.
+  - `jump_cut`, `flash_frame` and `short_black` read the frame plan the export composites, at the
+    frames either side of an edit (`ai-sdk/screen-defects.ts`). `sound_end` reads the clip's fader
+    and waveform (`ai-sdk/audible-sound.ts`). All warn; none gates.
+  - Past 60 source frames `jump_cut` asks for speech on both sides, so a montage cut from one long
+    file is not one finding per cut. A silent locked-off shot with a long removal is missed.
+  - Read back over seven recorded runs (four interviews, three travel reels): nothing fires, and
+    nothing should. Every interview cut is under b-roll and every reel's music has a fade. With
+    the b-roll or the fade taken out of those same projects, the matching finding fires.
+  - Cost: 5 to 14 ms more per review on 900 to 1,350 clips.
+  - [ ] Found, not fixed: the reels' summaries told the editor to add a fade-out the assistant had
+    already added. The receipt says only "Adjusted audio" and the timeline rows it reads each turn
+    carry times, not fades.
 - [~] **HCE** The assistant knows which words each speech clip plays.
   Built and unit-tested; open until it is seen on a real agent run.
   - Cause: a headless run closed an interview cut on "yesterday. And". A placement result gave

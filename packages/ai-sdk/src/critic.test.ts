@@ -434,6 +434,10 @@ describe('critique — shape', () => {
       'element_safe_area',
       'element_busy_frame',
       'sticker_sharp',
+      // What a viewer notices: a flicker of a shot, a blink of black, music cut off dead.
+      'flash_frame',
+      'short_black',
+      'sound_end',
     ]);
     // Issue #136: the four checks only a regex reading of the request ever triggered are gone.
     for (const retired of [

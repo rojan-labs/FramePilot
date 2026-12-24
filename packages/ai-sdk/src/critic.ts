@@ -43,13 +43,22 @@ import { detectTranscriptLoop, type TranscriptLoop } from './transcript-loop.js'
 import type { TemporalReviewReport } from './temporal-review.js';
 import { backedByFullFramePicture, hiddenPictureClips } from './domain-tools/picture-layers.js';
 import { frameToSeconds, secondsToFrame } from './frame-time.js';
-import { audibleFrames, type FrameWindow } from './audible-sound.js';
+import { audibleFrames, choppedEndings, type FrameWindow } from './audible-sound.js';
 import {
   CONTIGUOUS_SOURCE_FRAMES,
   heardClips,
   type HeardClip,
   type SpeechEdge,
 } from './heard-speech.js';
+import {
+  flashFrames,
+  indexSpeech,
+  readScreen,
+  shortBlackHoles,
+  visibleJumpCuts,
+  type Screen,
+  type SpokenIn,
+} from './screen-defects.js';
 import { DEAD_AIR_PEAK_FLOOR_DBFS } from './perceptual-thresholds.js';
 import { drawnTextRects, overflowingWords, type PixelRect } from './overlay-fit.js';
 import type { VisionReviewReport } from './vision-review.js';
@@ -109,7 +118,14 @@ export type CheckId =
   /** No more than three elements on screen at once. */
   | 'element_busy_frame'
   /** No sticker drawn beyond its sharp size at the export resolution. */
-  | 'sticker_sharp';
+  | 'sticker_sharp'
+  // What a viewer notices in seconds, read off the screen and the mix (`screen-defects.ts`).
+  /** No picture is on screen for only a frame or a few. */
+  | 'flash_frame'
+  /** No blink of black at the head or between two shots. */
+  | 'short_black'
+  /** Music and effects do not stop dead at the end of the programme. */
+  | 'sound_end';
 
 /** One check's verdict + a human-readable explanation. */
 export interface CriticCheck {
@@ -1613,12 +1629,14 @@ function checkExportSettings(project: Project, options: CritiqueOptions): Critic
 //    detail text that it is diagnostic.
 
 /**
- * How much source a cut may skip before the two sides stop reading as the same shot.
+ * How much source a cut may skip and still be, for certain, the same moment of the same shot.
  *
- * 60 frames — two seconds at 30fps. The rationale is the subject, not the number: over
- * less than about two seconds of removed footage a talking head has not visibly changed
- * pose, so the splice reads as the picture stuttering rather than as an edit. That is
- * exactly the range a silence-removal pass produces, which is why the check exists.
+ * 60 frames: two seconds at 30fps, the range a silence-removal pass leaves behind. Inside it
+ * neither the camera nor the subject has had time to become a different shot, so any footage
+ * qualifies. Past it the same source can hold another place entirely (a ride or a trip filmed
+ * in one long file), and `visibleJumpCuts` asks for speech on both sides before calling the two
+ * the same shot. It used to be the whole test: ten seconds taken out of a seated speaker, the
+ * ordinary jump cut, passed.
  *
  * Stated in frames because "two seconds" is 48 frames of motion at 24fps and 120 at 60.
  */
@@ -1651,13 +1669,6 @@ const SLAM_MIN_BOUNDARIES = 4;
 
 /** Frames of offset that count as a real J/L relationship rather than float noise. */
 const SLAM_OFFSET_FRAMES = 2;
-
-/** A picture clip's span in source time, for the jump-cut comparison. */
-interface SourceSpan {
-  readonly assetId: string;
-  readonly sourceStart: number;
-  readonly sourceEnd: number;
-}
 
 /** The picture clips of a track, in timeline order. */
 function pictureClipsInOrder(timeline: Timeline): readonly Clip[] {
@@ -2046,68 +2057,175 @@ function checkMarkerLabels(project: Project, loop: TranscriptLoop | undefined): 
   );
 }
 
-function checkJumpCut(project: Project, fps: number): CriticCheck {
-  const boundaries = listEditBoundaries(project.timeline, project.assets);
-  if (boundaries.length === 0) {
-    return check('jump_cut', 'No jump cuts', 'skipped', 'No cuts in the sequence to judge.');
+/** How many places a finding names before it counts the rest. */
+const PLACES_NAMED = 2;
+
+/** "4s (into "a") and 9s (into "b"), plus 3 more". */
+function namedPlaces(places: readonly string[]): string {
+  const rest = places.length - PLACES_NAMED;
+  return `${places.slice(0, PLACES_NAMED).join(' and ')}${rest > 0 ? `, plus ${String(rest)} more` : ''}`;
+}
+
+const frameCount = (frames: number): string => `${String(frames)} frame${frames === 1 ? '' : 's'}`;
+
+/**
+ * Does the picture jump at a cut the viewer sees?
+ *
+ * It measured the source between two neighbours on one lane, which is not what a viewer sees: a
+ * join under b-roll warned, a bare one with ten seconds gone passed, and a punch-in was neither
+ * read nor offered (`screen-defects.ts#visibleJumpCuts`).
+ *
+ * Each finding leads with the place and the remedies, because the line shown on every turn is
+ * cut at {@link STANDING_FINDING_CHARS}. A short skip then names where both clips read the
+ * source, since it may be one nobody meant. Run `88c8b27d`: a speed ramp fitted to its slot
+ * stopped reading summit-view at 2.287 s while the next clip resumed at 2.5 s, and the fix there
+ * is a continuous source, not a cover.
+ */
+function checkJumpCut(screen: Screen, spokenIn: SpokenIn): CriticCheck {
+  const { fps } = screen;
+  const label = 'No jump cuts';
+  const cuts = new Set(screen.pictures.map(({ startFrame }) => startFrame));
+  cuts.delete(0);
+  if (cuts.size === 0) {
+    return check('jump_cut', label, 'skipped', 'No cuts in the sequence to judge.');
   }
-  const byId = new Map<string, SourceSpan>();
-  for (const clip of pictureClipsInOrder(project.timeline)) {
-    byId.set(clip.id, {
-      assetId: clip.assetId,
-      sourceStart: clip.sourceStart,
-      sourceEnd: clip.sourceEnd,
-    });
-  }
-  const window = JUMP_CUT_SOURCE_FRAMES / fps;
-  const offenders = boundaries.filter((boundary) => {
-    const from = byId.get(boundary.fromClipId);
-    const to = byId.get(boundary.toClipId);
-    if (!from || !to || from.assetId !== to.assetId) return false;
-    const skipped = Math.abs(to.sourceStart - from.sourceEnd);
-    // Contiguous source is an invisible seam, not a jump cut — see
-    // CONTIGUOUS_SOURCE_FRAMES. Past that, the incoming clip resumes near enough to where
-    // the outgoing one stopped that the framing has not changed: the same shot, spliced
-    // to itself.
-    if (skipped <= CONTIGUOUS_SOURCE_FRAMES / fps) return false;
-    return skipped <= window;
+  const sameMomentSeconds = JUMP_CUT_SOURCE_FRAMES / fps;
+  const jumps = visibleJumpCuts(screen, spokenIn, {
+    continuousSeconds: CONTIGUOUS_SOURCE_FRAMES / fps,
+    sameMomentSeconds,
   });
-  if (offenders.length === 0) {
+  if (jumps.length === 0) {
     return check(
       'jump_cut',
-      'No jump cuts',
+      label,
       'pass',
-      `No cut joins one shot to itself (${boundaries.length} cut(s) checked).`,
+      `No visible cut joins one shot to itself (${String(cuts.size)} cut(s) checked).`,
     );
   }
-  // Each cut names both clips and where each reads the source, because the fix depends on
-  // which of two things the cut is. Run `88c8b27d`: a speed ramp fitted to its slot stopped
-  // reading summit-view at 2.287 s while the next clip resumed at 2.5 s — a skip nobody
-  // meant, whose fix is to make the source continuous. The old remedy ("extend one side past
-  // the match") pointed the other way, at making a deliberate jump more visible.
-  const where = offenders
+  const secondsAt = (frame: number): string => `${round(frameToSeconds(frame, fps))}s`;
+  const where = namedPlaces(
+    jumps.map(({ frame, toClipId }) => `${secondsAt(frame)} (into "${toClipId}")`),
+  );
+  const short = jumps
+    .filter(({ stopsAt, resumesAt }) => Math.abs(resumesAt - stopsAt) <= sameMomentSeconds)
     .slice(0, 4)
-    .map((b) => {
-      const from = byId.get(b.fromClipId)!;
-      const to = byId.get(b.toClipId)!;
-      return (
-        `frame ${secondsToFrame(b.at, fps)} (${round(b.at)}s: "${b.fromClipId}" stops at source ` +
-        `${round(from.sourceEnd)}s, "${b.toClipId}" resumes at ${round(to.sourceStart)}s)`
-      );
-    })
-    .join(', ');
+    .map(
+      ({ frame, fromClipId, toClipId, stopsAt, resumesAt }) =>
+        `frame ${String(frame)} ("${fromClipId}" stops at source ${round(stopsAt)}s, ` +
+        `"${toClipId}" resumes at ${round(resumesAt)}s)`,
+    );
+  const unmeant =
+    short.length === 0
+      ? ''
+      : ` Only a moment is missing at ${short.join(', ')}. If nothing was meant to be removed ` +
+        'there (a ramp or trim that stopped short), make the source continuous: the incoming ' +
+        'clip resumes where the outgoing one stops (delete_clip it and add_clip the same span ' +
+        'with that sourceStart; a speed ramp sets how much source its clip reads, so take the ' +
+        "ramped side's source end as given).";
   return check(
     'jump_cut',
-    'No jump cuts',
+    label,
     'warn',
-    `${offenders.length} cut(s) join the same shot to itself within ${JUMP_CUT_SOURCE_FRAMES} ` +
-      `source frames — at ${where}${offenders.length > 4 ? ', …' : ''}. If nothing was meant ` +
-      'to be removed there (a ramp or trim that stopped short), make the source continuous: ' +
-      'the incoming clip resumes where the outgoing one stops (delete_clip it and add_clip ' +
-      'the same span with that sourceStart; a speed ramp sets how much source its clip ' +
-      "reads, so take the ramped side's source end as given). If material was cut out on " +
-      'purpose (a pause, a fluff), cover the cut with a cutaway (add_stock), or trim one side ' +
-      '(trim_clip) until the framing visibly changes.',
+    `The picture jumps at ${where}: the cut joins the same shot to itself, framed the same. ` +
+      'Hold a punch-in on the incoming clip (punch_in with one fromScale and toScale), cover the ' +
+      'cut with a cutaway (add_clip or add_stock on a layer in front), or cut to another shot. ' +
+      `A casual talking head can keep it.${unmeant}`,
+  );
+}
+
+/** Is any picture on screen for only a flicker? (`screen-defects.ts#flashFrames`) */
+function checkFlashFrame(screen: Screen): CriticCheck {
+  const label = 'No shot flashes by';
+  if (screen.pictures.length === 0) {
+    return check('flash_frame', label, 'skipped', 'No picture clips to judge.');
+  }
+  const flashes = flashFrames(screen);
+  if (flashes.length === 0) {
+    return check('flash_frame', label, 'pass', 'Every shot is on screen long enough to register.');
+  }
+  const where = namedPlaces(
+    flashes.map(
+      ({ clipId, frame, frames }) =>
+        `"${clipId}" for ${frameCount(frames)} at ${round(frameToSeconds(frame, screen.fps))}s`,
+    ),
+  );
+  return check(
+    'flash_frame',
+    label,
+    'warn',
+    `The viewer sees a flicker, not a shot: ${where}. Remove a leftover piece (delete_clip) and ` +
+      'extend the shot beside it over the hole (trim_clip). Where a layer in front uncovers it ' +
+      'for a moment, extend that layer. Hold it longer if the shot matters.',
+  );
+}
+
+/** Does the picture blink to black? (`screen-defects.ts#shortBlackHoles`) */
+function checkShortBlack(screen: Screen): CriticCheck {
+  const label = 'No blink of black';
+  if (screen.pictures.length === 0) {
+    return check('short_black', label, 'skipped', 'No picture clips to judge.');
+  }
+  // `picture_coverage` reports a hole from this length up.
+  const holes = shortBlackHoles(screen, PICTURE_GAP_FRAMES);
+  if (holes.length === 0) {
+    return check('short_black', label, 'pass', 'No short hole in the picture.');
+  }
+  const where = namedPlaces(
+    holes.map(
+      ({ frame, frames }) =>
+        `${frameCount(frames)} at ${round(frameToSeconds(frame, screen.fps))}s`,
+    ),
+  );
+  return check(
+    'short_black',
+    label,
+    'warn',
+    `The picture blinks to black: ${where}, where no clip has picture. Extend the shot beside ` +
+      'the hole over it (trim_clip), or close it with ripple_delete. If the black is a beat you ' +
+      'meant, leave it.',
+  );
+}
+
+/**
+ * Does the music stop dead at the end?
+ *
+ * Judged on what is there to be heard as music or effects: a track labelled so, or an audio file
+ * on an unlabelled track with no transcribed speech (a bed added by hand carries no label).
+ * Speech ends where the sentence does and is left to the word checks.
+ */
+function checkSoundEnd(project: Project, fps: number, spokenIn: SpokenIn): CriticCheck {
+  const label = 'Sound does not stop dead at the end';
+  const lastFrame = secondsToFrame(contentDuration(project.timeline), fps);
+  const kinds = new Map(project.assets.map((asset) => [asset.id, asset.kind]));
+  const closing = new Map(
+    project.timeline.tracks.flatMap((track) =>
+      track.clips
+        .filter((clip) => {
+          if (isOverlayClip(clip) || !clipIsAudible(track, clip)) return false;
+          const kind = kinds.get(clip.assetId);
+          if (kind === 'image' || (kind === 'video' && track.hidden === true)) return false;
+          if (secondsToFrame(clip.end, fps) < lastFrame) return false;
+          if (track.role !== undefined) return track.role !== 'dialogue';
+          return kind === 'audio' && !spokenIn(clip.assetId, clip.sourceStart, clip.sourceEnd);
+        })
+        .map((clip) => [clip.id, track.role === 'sfx' ? 'sound effect' : 'music'] as const),
+    ),
+  );
+  if (closing.size === 0) {
+    return check('sound_end', label, 'skipped', 'No music or effect plays to the end.');
+  }
+  const [chopped] = choppedEndings(project, new Set(closing.keys()), DEAD_AIR_PEAK_FLOOR_DBFS);
+  if (chopped === undefined) {
+    return check('sound_end', label, 'pass', 'The last sound fades, dies away or finishes.');
+  }
+  return check(
+    'sound_end',
+    label,
+    'warn',
+    `The ${closing.get(chopped.clipId) ?? 'sound'} stops dead at the end (${round(chopped.at)}s): ` +
+      `"${chopped.clipId}" is cut off at full level with ${round(chopped.remainingSeconds)}s of ` +
+      'the recording still to come, so the viewer hears it chopped. Fade it out over the last ' +
+      'second or two (adjust_audio with fadeOutSeconds), or use a part of it that ends there.',
   );
 }
 
@@ -3147,6 +3265,11 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
   // `dead_air` and `marker_labels` have to honour the same verdict, and the scan is
   // quadratic in the transcript.
   const loop = detectTranscriptLoop(project.transcript);
+  const screen = readScreen(project, fps);
+  const spokenIn = indexSpeech(
+    project,
+    (word) => loop === undefined || word.end <= loop.startSeconds || word.start >= loop.endSeconds,
+  );
   // Which words each audible clip plays, read once for the two checks on where speech breaks.
   const speech = heardClips(project);
   const checks: CriticCheck[] = [
@@ -3165,7 +3288,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkExportSettings(project, options),
     checkTranscriptReliable(project, loop),
     // Editorial checks (Phase 4) — "is this a good cut?", after "is it well-formed?".
-    checkJumpCut(project, fps),
+    checkJumpCut(screen, spokenIn),
     checkWordSevered(project, fps, loop, speech),
     checkStrayWords(speech),
     checkDeadAir(project, fps, options, loop),
@@ -3179,6 +3302,9 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkElementSafeArea(project, options),
     checkElementBusyFrame(project),
     checkStickerSharp(project),
+    checkFlashFrame(screen),
+    checkShortBlack(screen),
+    checkSoundEnd(project, fps, spokenIn),
   ];
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;

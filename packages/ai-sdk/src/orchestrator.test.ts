@@ -245,12 +245,13 @@ describe('agent mode', () => {
       run.steps.some((s) => /already in place|already done, and doing it again/.test(s.note)),
     ).toBe(true);
     expect(run.log.length).toBeGreaterThan(0);
-    // 29: the five element checks joined the battery (32), issue #136 retired the four
-    // checks only request-word readers could trigger (shot_count, treatment_coverage,
-    // cutaway_count, elements_placed), and AL41 added text_collision.
-    // `stray_words` came with the speech-edge checks. `critic.test.ts` is what pins the set itself, by id
-    // and in order; this line only asserts the run carries a full report.
-    expect(run.critique.checks.length).toBe(30);
+    // 33: the five element checks joined the battery, issue #136 retired the four checks only
+    // request-word readers could trigger (shot_count, treatment_coverage, cutaway_count,
+    // elements_placed), AL41 added text_collision, the speech-edge checks added stray_words,
+    // and the viewer checks added flash_frame, short_black and sound_end. `critic.test.ts` is
+    // what pins the set itself, by id and in order; this line only asserts the run carries a
+    // full report.
+    expect(run.critique.checks.length).toBe(33);
   });
 
   it('interleaves asset management and timeline editing in one project-scoped run', async () => {
@@ -3043,7 +3044,7 @@ describe('review mode', () => {
   it('returns a deterministic critic report + readable text', async () => {
     const review = await new Orchestrator(new MockProvider()).review(input);
     // The full battery; see the agent-mode count above for why it is 28.
-    expect(review.report.checks.length).toBe(30);
+    expect(review.report.checks.length).toBe(33);
     expect(review.text).toContain(review.report.summary);
     expect(review.text).toMatch(/\[(PASS|WARN|FAIL|SKIPPED)\]/);
   });
