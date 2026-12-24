@@ -89,6 +89,12 @@ export interface AiImage {
    */
   readonly width?: number;
   readonly height?: number;
+  /**
+   * The moments of the edit this picture shows, in timeline seconds; a sheet shows several.
+   * Absent on a picture of anything else (a source file as shot, a reference). Not sent to any
+   * provider: it is how the run knows which shots of its cut it has looked at.
+   */
+  readonly timelineSeconds?: readonly number[];
 }
 
 export interface AiMessage {

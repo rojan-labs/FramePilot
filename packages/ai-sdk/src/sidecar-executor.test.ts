@@ -1082,6 +1082,7 @@ describe('visual grounding (MI6.1)', () => {
           label: 'the timeline at 2.00s',
           width: 288,
           height: 512,
+          timelineSeconds: [2],
         },
       ]);
     });
@@ -1557,7 +1558,12 @@ describe('frameBody + unwrapFrame (get_frame)', () => {
       durationSeconds: undefined,
     });
     expect(outcome.images).toEqual([
-      { mediaType: 'image/jpeg', base64: 'AAA=', label: 'the timeline at 0.00s' },
+      {
+        mediaType: 'image/jpeg',
+        base64: 'AAA=',
+        label: 'the timeline at 0.00s',
+        timelineSeconds: [0],
+      },
     ]);
   });
 

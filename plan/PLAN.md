@@ -12020,6 +12020,16 @@ issue with a recommendation instead of being built unasked.
   - Two real runs: the travel montage used the sheet in part, the interview never looked in 27
     model calls. So the briefing now states looks at the cut and edits since the last one.
   - Left: a real run to see whether that line changes it; re-record the golden floor then.
+- [x] **ALOOK-2** One look covers the whole cut, and the run knows which shots it has not seen.
+  Real runs on 14-shot cuts saw 12 tiles, repeated the same call or stopped, and handed over an
+  ending nobody had looked at; one frame was enough to clear the briefing's line.
+  - `get_frame { shots }` returns up to three sheets of 12 (34 shots), each its own image, tile
+    numbers running on. Three sheets of camera footage: 10.1 s, 688 MB peak (one: 4.7 s, 612 MB).
+  - The line now measures coverage: "covering 11 of 14 shots as it now stands (not seen: …)". Seen
+    shots are kept as digests of what is drawn in them (`cut-coverage.ts`), which replaced the
+    count of edits since the last look.
+  - MCP returns the pictures as image content, not base64 inside JSON text.
+  - Left: a real run to confirm the ending gets looked at.
 - [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
   Built and unit-tested; open until it is seen in the desktop app on a real run.
   - Cause of "no animation": the host groups a run's edits and persisted history folds a group

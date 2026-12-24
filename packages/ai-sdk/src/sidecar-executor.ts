@@ -20,6 +20,7 @@ import {
   isEditSheetCall,
   planEditSheet,
   readEditSheetTiles,
+  type RenderedEditTile,
 } from './edit-sheet.js';
 import { toEngineProject } from './engine-view.js';
 import { compactFootageChapters, footageMapSchema, pendingFootageMapNote } from './footage-map.js';
@@ -1258,7 +1259,7 @@ export function unwrapFrame(
   const base64 = typeof record.base64 === 'string' ? record.base64 : '';
   const mediaType = typeof record.media_type === 'string' ? record.media_type : '';
   if (project !== undefined && isEditSheetCall(args)) {
-    return unwrapEditSheet(args, record, base64, mediaType, project);
+    return unwrapEditSheets(args, record, project);
   }
   if (Array.isArray(args.sources)) return unwrapSourceSheet(record, base64, mediaType);
   const at = typeof record.time_seconds === 'number' ? record.time_seconds : 0;
@@ -1305,6 +1306,7 @@ export function unwrapFrame(
         base64,
         label,
         ...(width > 0 && height > 0 ? { width, height } : {}),
+        ...(source === undefined ? { timelineSeconds: [at] } : {}),
       },
     ],
   };
@@ -1393,57 +1395,88 @@ function unwrapSourceSheet(
   };
 }
 
+/** One sheet's image as `/render/frame` returns it, or `undefined` when it cannot be shown. */
+function editSheetImage(value: unknown): AiImage | undefined {
+  const { base64, media_type, width, height } = (value ?? {}) as Record<string, unknown>;
+  if (typeof base64 !== 'string' || base64 === '') return undefined;
+  if (typeof media_type !== 'string' || !FORWARDABLE_IMAGE_TYPES.has(media_type)) return undefined;
+  return {
+    mediaType: media_type as AiImage['mediaType'],
+    base64,
+    ...(typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0
+      ? { width, height }
+      : {}),
+  };
+}
+
+const momentsText = (tiles: readonly RenderedEditTile[]): string =>
+  `${String(tiles.length)} moment${tiles.length === 1 ? '' : 's'}`;
+
+const spanText = (tiles: readonly RenderedEditTile[]): string => {
+  const times = tiles.map((tile) => tile.seconds);
+  return `${Math.min(...times).toFixed(2)}s to ${Math.max(...times).toFixed(2)}s`;
+};
+
 /**
- * The cut on one sheet (`get_frame { shots }` / `{ times }`): one image, and the reading that
- * turns "tile 7" back into a time and a clip and says which shots are not on it.
+ * The cut on contact sheets (`get_frame { shots }` / `{ times }`): an image for each sheet, and
+ * the reading that turns "tile 7" back into a time and a clip and says which shots are missing.
  *
- * The clip ids are in `data`, which the model reads; `summary` and the image label are what
+ * The clip ids are in `data`, which the model reads; `summary` and the image labels are what
  * the editor sees, so they carry times only (ADR 0200).
  */
-function unwrapEditSheet(
+function unwrapEditSheets(
   args: Record<string, unknown>,
   record: Record<string, unknown>,
-  base64: string,
-  mediaType: string,
   project: Project,
 ): HostToolOutcome {
   const tiles = readEditSheetTiles(record.edit_tiles);
-  if (base64 === '' || !FORWARDABLE_IMAGE_TYPES.has(mediaType) || tiles.length === 0) {
+  // The first sheet is the answer's own image; the rest of a longer look follow it.
+  const more = Array.isArray(record.more_sheets) ? (record.more_sheets as readonly unknown[]) : [];
+  const sheets = [record, ...more].map((entry, position) => ({
+    image: editSheetImage(entry),
+    tiles: tiles.filter((tile) => tile.sheet === position + 1),
+  }));
+  const images = sheets.flatMap(({ image, tiles: on }, position): AiImage[] => {
+    if (image === undefined || on.length === 0) return [];
+    const label = `${momentsText(on)} of the edit, ${spanText(on)}`;
+    const [first, last] = [on[0]!.index, on.at(-1)!.index];
+    return [
+      {
+        ...image,
+        label:
+          sheets.length === 1
+            ? `${label}, tiles numbered in order`
+            : `sheet ${String(position + 1)} of ${String(sheets.length)}: ${label}, ` +
+              `tiles ${String(first)} to ${String(last)}`,
+        timelineSeconds: on.filter((tile) => tile.error === undefined).map((tile) => tile.seconds),
+      },
+    ];
+  });
+  const shown = sheets.reduce((total, sheet) => total + sheet.tiles.length, 0);
+  if (tiles.length === 0 || images.length < sheets.length || shown < tiles.length) {
     const reason = unreadableEngineAnswer(
-      `the engine returned no usable sheet of the edit (media type ${mediaType || 'missing'}, ` +
-        `${String(tiles.length)} tiles)`,
+      `the engine returned no usable sheet of the edit (${String(tiles.length)} tiles, ` +
+        `${String(images.length)} usable images)`,
     );
     return { status: 'failed', summary: `"get_frame" failed: ${reason}`, data: reason };
   }
-  const width = typeof record.width === 'number' ? record.width : 0;
-  const height = typeof record.height === 'number' ? record.height : 0;
   const plan = planEditSheet(project, args);
   const failed = tiles.filter((tile) => tile.error !== undefined).length;
-  const times = tiles.map((tile) => tile.seconds);
-  const span = `${Math.min(...times).toFixed(2)}s to ${Math.max(...times).toFixed(2)}s`;
-  const moments = `${String(tiles.length)} moment${tiles.length === 1 ? '' : 's'}`;
   const summary = [
-    `Looked through the cut: ${moments}, ${span}`,
+    `Looked through the cut: ${momentsText(tiles)}, ${spanText(tiles)}`,
     ...(failed > 0 ? [`${String(failed)} could not be rendered`] : []),
     ...(plan.remaining
       ? [
           `${String(plan.remaining.shots)} later shot${plan.remaining.shots === 1 ? '' : 's'} ` +
-            'not on this sheet',
+            'not shown',
         ]
       : []),
   ].join('; ');
   return {
     status: 'completed',
     summary,
-    data: { reading: editSheetReading(project, plan, tiles), width, height },
-    images: [
-      {
-        mediaType: mediaType as AiImage['mediaType'],
-        base64,
-        label: `${moments} of the edit, ${span}, tiles numbered in order`,
-        ...(width > 0 && height > 0 ? { width, height } : {}),
-      },
-    ],
+    data: { reading: editSheetReading(project, plan, tiles) },
+    images,
   };
 }
 

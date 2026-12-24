@@ -88,7 +88,7 @@
         "currentProjectRevision": 0,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 0,
@@ -523,7 +523,7 @@
         "currentProjectRevision": 1,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 1,
@@ -988,7 +988,7 @@
         "currentProjectRevision": 2,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 2,
@@ -1290,7 +1290,7 @@
         "currentProjectRevision": 2,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 2,
@@ -1458,7 +1458,7 @@
         "currentProjectRevision": 2,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 2,

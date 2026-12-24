@@ -179,7 +179,7 @@ import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
 import { recordHostRefusal } from './kernel/working-state.js';
-import type { RunStage, RunWorkingState } from './kernel/working-state.js';
+import type { CutLooks, RunStage, RunWorkingState } from './kernel/working-state.js';
 import { type ConductorHandlers, runAgentGraph } from './kernel/agent-graph.js';
 import {
   type EffectRuntime,
@@ -209,7 +209,7 @@ import {
   type VisionMediaEgressConsent,
   type VisionReviewerIdentity,
 } from './vision-review.js';
-import { looksAtCut } from './edit-sheet.js';
+import { cutCoverage, shotsShownAt } from './cut-coverage.js';
 import { type ProjectNames, projectNames } from './names.js';
 import {
   AGENT_PLAN_DRAFT_INSTRUCTION,
@@ -4934,7 +4934,7 @@ export class Orchestrator {
           taskMemory,
           standingFindings(working, this.critiqueOptions(input, agentOptions, true), input.project),
           modelPlan,
-          this.canLookAtCut(working),
+          this.canLookAtCut(working) ? cutCoverage(working, taskMemory.cutLooks.seen) : undefined,
         )
       : '';
     const turnMessage: AiMessage = {
@@ -7640,7 +7640,7 @@ export class Orchestrator {
        */
       frames: AiImage[];
       /** See `AgentTurnResult.cutLooks`. */
-      cutLooks?: { readonly count: number; readonly editedSince: boolean };
+      cutLooks?: CutLooks;
       /**
        * The cards of the calls that PROPOSED this turn's operations, so a whole-turn
        * rejection can settle them honestly (see `settleProposalCards`).
@@ -7670,9 +7670,9 @@ export class Orchestrator {
     let withheldCallCount = 0;
     /** Frames this turn's `get_frame` calls rendered, for the NEXT request's images. */
     const frames: AiImage[] = [];
-    /** Looks at the cut this turn, and how many operations it had proposed at the last one. */
+    /** Looks at the cut this turn, and the shots they showed. */
     let cutLookCount = 0;
-    let opsAtLastCutLook = 0;
+    const shotsSeen: string[] = [];
     const callFacts: TurnCallFact[] = [];
     const toolAttempts: ToolAttempt[] = [];
     // Per-call validator rejections (ops proposed but refused) — the honest
@@ -7962,10 +7962,13 @@ export class Orchestrator {
         // Frames ride their own channel to the next request as real image content; the
         // action log gets only the FACTS about them (see `AgentCallOutcome.images`).
         if (outcome.images) frames.push(...outcome.images);
-        // Only a look that came back with a picture: the model saw nothing otherwise.
-        if (call.name === 'get_frame' && outcome.images?.length && looksAtCut(call.arguments)) {
+        // Only a look that came back with a picture of the edit: the model saw nothing
+        // otherwise. Measured on the copy the pictures were rendered from, which a later
+        // call of this same turn may change.
+        const momentsShown = outcome.images?.flatMap((image) => image.timelineSeconds ?? []) ?? [];
+        if (momentsShown.length > 0) {
           cutLookCount += 1;
-          opsAtLastCutLook = turnOps.length;
+          shotsSeen.push(...shotsShownAt(turnCtx.project, momentsShown));
         }
         // The three facts the reducer needs to tell reconnaissance from spinning. They are
         // only knowable HERE — the novelty key, the settled status, and whether the memo
@@ -8066,9 +8069,7 @@ export class Orchestrator {
       callFacts,
       toolAttempts,
       frames,
-      ...(cutLookCount === 0
-        ? {}
-        : { cutLooks: { count: cutLookCount, editedSince: turnOps.length > opsAtLastCutLook } }),
+      ...(cutLookCount === 0 ? {} : { cutLooks: { count: cutLookCount, seen: shotsSeen } }),
       proposalCards,
       ...(modelPlan === undefined ? {} : { modelPlan }),
     };

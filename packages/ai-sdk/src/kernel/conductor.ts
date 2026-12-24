@@ -61,6 +61,7 @@ import type { Distillation } from './briefing.js';
 import { type ToolRole, executedAnEdit, settledStageFor } from './stage-policy.js';
 import {
   RUN_STAGES,
+  type CutLooks,
   type RunStage,
   type RunWorkingState,
   advanceStage,
@@ -894,10 +895,10 @@ export interface AgentTurnResult {
    */
   readonly callFacts: readonly TurnCallFact[];
   /**
-   * Looks this turn took at the cut that came back with a picture, and whether the turn
-   * proposed another edit after the last of them. Absent when it took none.
+   * Looks this turn took at the cut that came back with a picture, and the shots they
+   * showed. Absent when it took none.
    */
-  readonly cutLooks?: { readonly count: number; readonly editedSince: boolean };
+  readonly cutLooks?: CutLooks;
   /**
    * The turn's real model-call usage as the provider reported it (E4.1). Absent when
    * the provider reports none — such turns can never count toward the
@@ -2012,7 +2013,7 @@ export function onTurnResult(
       ...(fact.distilled.evidenceId ? { evidenceIds: [fact.distilled.evidenceId] } : {}),
     });
   }, staged);
-  const seen = r.cutLooks ? recordCutLooks(learned, r.cutLooks.count) : learned;
+  const seen = r.cutLooks ? recordCutLooks(learned, r.cutLooks) : learned;
   state = seen === state.working ? state : { ...state, working: seen };
   const base = { ...state, log: [...r.log] };
 
@@ -2238,9 +2239,7 @@ export function onTurnResult(
       objective.id.endsWith(`_${Math.min(r.planStepIndex + 1, state.working.objectives.length)}`),
     )?.id;
     const planId = state.working.plan.id!;
-    const moved = onProjectRevisionChanged(state.working, revisionAfter);
-    // A look taken after the turn's last edit already shows this patch (counted above).
-    const revised = r.cutLooks?.editedSince === false ? recordCutLooks(moved, 0) : moved;
+    const revised = onProjectRevisionChanged(state.working, revisionAfter);
     // Immediately after the invalidation, and only there: the run's own account of the
     // timeline it just produced, standing in for the `get_timeline` it would otherwise
     // have to spend a turn on. See `AgentTurnResult.arrangement`.

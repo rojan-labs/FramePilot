@@ -306,7 +306,8 @@ from framepilot_engine.render.caption_legibility import (
 from framepilot_engine.render.edit_sheet import (
     DEFAULT_EDIT_SHEET_MAX_DIMENSION,
     MAX_EDIT_SHEET_TILES,
-    grab_edit_sheet,
+    MAX_EDIT_SHEETS,
+    grab_edit_sheets,
 )
 from framepilot_engine.render.export_settings import ExportSettings
 from framepilot_engine.render.frame_grab import (
@@ -1083,16 +1084,17 @@ class RenderFrameRequest(AnalysisProjectSource):
     times: list[float] | None = Field(
         default=None,
         min_length=1,
-        max_length=MAX_EDIT_SHEET_TILES,
+        max_length=MAX_EDIT_SHEETS * MAX_EDIT_SHEET_TILES,
         description=(
-            "Several moments of the timeline, tiled into ONE labelled image "
-            "(``render.edit_sheet``), numbered in this order. Each is clamped into the timeline."
+            "Several moments of the timeline, tiled into labelled images of "
+            f"{MAX_EDIT_SHEET_TILES} (``render.edit_sheet``), numbered in this order. Each is "
+            "clamped into the timeline."
         ),
     )
     max_dimension: int | None = Field(
         default=None,
         description=(
-            "Longest edge of the returned image, in pixels (of the whole sheet with "
+            "Longest edge of each returned image, in pixels (of the whole sheet with "
             "``sources`` or ``times``). Default 512 for one frame, 1024 for a sheet of "
             "sources, 1280 for a sheet of the edit."
         ),
@@ -1329,9 +1331,19 @@ class RenderFrameTile(BaseModel):
 class RenderFrameEditTile(BaseModel):
     """One tile of a sheet of the edit, numbered as the image labels it."""
 
-    index: int = Field(description="1-based tile number, as printed on the sheet.")
+    index: int = Field(description="1-based tile number, running on from sheet to sheet.")
+    sheet: int = Field(description="1-based sheet: 1 is the response's own image.")
     time_seconds: float = Field(description="The timeline time shown, after clamping.")
     error: str | None = Field(default=None, description="Why this tile has no picture.")
+
+
+class RenderFrameSheet(BaseModel):
+    """One further sheet of a look that did not fit on the first."""
+
+    media_type: str = Field(description="'image/jpeg' or 'image/png'.")
+    base64: str = Field(description="The encoded image, base64 (no data: prefix).")
+    width: int
+    height: int
 
 
 class RenderFrameResponse(BaseModel):
@@ -1350,6 +1362,10 @@ class RenderFrameResponse(BaseModel):
     edit_tiles: list[RenderFrameEditTile] | None = Field(
         default=None,
         description="With ``times``: the time each tile shows, in the order they are numbered.",
+    )
+    more_sheets: list[RenderFrameSheet] | None = Field(
+        default=None,
+        description="With ``times``: the sheets after the first, in order (often none).",
     )
 
 
@@ -7536,8 +7552,8 @@ def create_app(
     def _edit_sheet_response(
         project: Project, media_base: Path, req: RenderFrameRequest, times: list[float]
     ) -> RenderFrameResponse:
-        """Several moments of the edit on one labelled sheet (``get_frame { shots }``)."""
-        sheet = grab_edit_sheet(
+        """Several moments of the edit on labelled sheets (``get_frame { shots }``)."""
+        sheets = grab_edit_sheets(
             project,
             media_base,
             times,
@@ -7545,17 +7561,30 @@ def create_app(
             image_format=req.image_format,
             burn_captions=req.burn_captions,
         )
+        first = sheets[0]
         return RenderFrameResponse(
-            media_type=sheet.media_type,
-            base64=base64.b64encode(sheet.data).decode("ascii"),
-            width=sheet.width,
-            height=sheet.height,
+            media_type=first.media_type,
+            base64=base64.b64encode(first.data).decode("ascii"),
+            width=first.width,
+            height=first.height,
             # A sheet is many instants; each tile carries its own time.
             time_seconds=0.0,
-            duration_seconds=sheet.duration_seconds,
+            duration_seconds=first.duration_seconds,
             edit_tiles=[
-                RenderFrameEditTile(index=tile.index, time_seconds=tile.seconds, error=tile.error)
+                RenderFrameEditTile(
+                    index=tile.index, sheet=number, time_seconds=tile.seconds, error=tile.error
+                )
+                for number, sheet in enumerate(sheets, start=1)
                 for tile in sheet.tiles
+            ],
+            more_sheets=[
+                RenderFrameSheet(
+                    media_type=sheet.media_type,
+                    base64=base64.b64encode(sheet.data).decode("ascii"),
+                    width=sheet.width,
+                    height=sheet.height,
+                )
+                for sheet in sheets[1:]
             ],
         )
 
