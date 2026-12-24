@@ -33,6 +33,7 @@ which whisper-cli claude
 ```bash
 pnpm install                    # JS/TS workspaces (pnpm-workspace.yaml)
 pnpm engine:sync                # uv sync --extra dev in engine/python (creates .venv)
+pnpm engine:fribidi             # optional: builds FriBiDi so Hindi, Arabic and Thai export right
 cp .env.example .env            # fill in only what you need (see §4)
 ```
 

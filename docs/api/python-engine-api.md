@@ -35,8 +35,12 @@ Liveness/readiness probe used by the shell before routing work.
 
 ```json
 // 200
-{ "status": "ok", "version": "0.0.0" }
+{ "status": "ok", "version": "0.0.0", "shapesText": true }
 ```
+
+`shapesText` says whether this engine joins, reorders and stacks the letters of scripts such as
+Hindi, Arabic and Thai (ADR 0210). It is false without FriBiDi; those captions and text overlays then
+export wrong, and the app says so. `POST /review/caption-legibility` answers it too.
 
 ### `POST /render`
 

@@ -32,15 +32,21 @@ Your last-used settings are remembered per project. **Burn captions** starts tic
 visible caption track has cues — a short captioned in the editor used to export with none of them —
 and an explicit choice is remembered per project.
 
-**Scripts the export cannot shape yet.** The engine places one letter after another, left to
-right. The preview is a browser and shapes text, so writing whose letters join, stack, reorder or
-run right to left looks right in the editor and wrong in the file: Hindi and the other Indic
-scripts, Thai, Lao, Khmer, Burmese, Tibetan, Arabic, Hebrew, and accents typed as separate
-characters. The dialog counts the affected captions and text overlays, names the scripts and gives
-the time of the first one. It never blocks the export, and captions count only when they are burned
-in. Latin with ordinary accents, Cyrillic, Greek, Chinese, Japanese and Korean are not affected.
-The rule lives in `packages/editor-core/src/export-text-shaping.ts` and the assistant reads the
-same one; shaping the text itself needs a native dependency (issue #172).
+**Scripts whose letters join, stack or run right to left.** Hindi and the other Indic scripts, Thai,
+Lao, Khmer, Burmese, Tibetan, Arabic, Hebrew, and accents typed as separate characters are shaped in
+the export, so the file matches the preview. Each line you type runs the way its first letter does.
+Latin with ordinary accents, Cyrillic, Greek, Chinese, Japanese and Korean do not need it and are drawn
+exactly as before.
+
+The font still has to have the script. Of the bundled fonts, Poppins and Teko have Devanagari, Rubik
+has Arabic, Kanit has Thai, and Rubik, Open Sans, Fredoka and Amatic SC are among those with Hebrew.
+None has Bengali.
+
+Shaping needs FriBiDi, which the installer carries. An engine without it still exports, with those
+letters separated or out of order, and the dialog warns: it counts the affected captions and text
+overlays, names the scripts and gives the time of the first one. Captions count only when they are
+burned in. In a source checkout, run `pnpm engine:fribidi` once and restart the app. The decision
+and its limits are in [ADR 0210](../adr/0210-shape-complex-scripts-with-bundled-fribidi.md).
 
 ## What the engine does with them
 
