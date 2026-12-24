@@ -5,7 +5,18 @@
  * pass runs on.
  */
 import { describe, expect, it } from 'vitest';
-import type { AnyOperation, EditHistory, Patch } from '@framepilot/editor-core';
+import {
+  commitProjectPatch,
+  DEFAULT_DURABLE_HISTORY_LIMITS,
+  fromPersistedHistory,
+  toPersistedHistory,
+  type AnyOperation,
+  type EditHistory,
+  type HistoryEntry,
+  type Patch,
+} from '@framepilot/editor-core';
+import type { Project } from '@framepilot/timeline-schema';
+import { newProject } from './project.js';
 import { pulseForHistoryChange, touchedByOperations } from './useEditPulse.js';
 
 const patch = (
@@ -86,5 +97,94 @@ describe('pulseForHistoryChange', () => {
     const pulse = pulseForHistoryChange(emptyHistory, next, 5);
     expect(pulse!.trackIds).toEqual(new Set(['t1']));
     expect(pulse!.author).toBe('user');
+  });
+});
+
+/** Commit on the desktop host, then adopt its snapshot, exactly as an agent edit reaches the renderer. */
+function hostCommit(project: Project, id: string, runId?: string): Project {
+  const added = {
+    type: 'add_text_overlay',
+    trackId: 'layer_t',
+    text: id,
+    start: project.timeline.tracks.find((t) => t.id === 'layer_t')!.clips.length,
+    end: project.timeline.tracks.find((t) => t.id === 'layer_t')!.clips.length + 1,
+    clipId: id,
+  } as AnyOperation;
+  const step = commitProjectPatch(
+    project,
+    fromPersistedHistory(project.history as readonly HistoryEntry[]),
+    patch([added], 'agent', `patch_${id}`),
+    1,
+    runId,
+  );
+  return {
+    ...step.project,
+    history: toPersistedHistory(step.history, DEFAULT_DURABLE_HISTORY_LIMITS),
+  };
+}
+
+const adopted = (project: Project): EditHistory =>
+  fromPersistedHistory(project.history as readonly HistoryEntry[]);
+
+const textProject = (): Project => {
+  const base = newProject('Pulse', { id: 'pulse' });
+  return {
+    ...base,
+    timeline: { ...base.timeline, tracks: [{ id: 'layer_t', type: 'overlay', clips: [] }] },
+  };
+};
+
+describe('agent edits adopted from the desktop host', () => {
+  it('pulses for every edit of one run, not only the first', () => {
+    const first = hostCommit(textProject(), 'a', 'run-1');
+    const second = hostCommit(first, 'b', 'run-1');
+    const pulse = pulseForHistoryChange(adopted(first), adopted(second), 1);
+    expect(pulse).toMatchObject({ kind: 'apply', author: 'agent' });
+    expect([...pulse!.clipIds]).toEqual(['b']);
+  });
+
+  it('pulses once the persisted history is at its entry cap', () => {
+    let project = textProject();
+    const cap = DEFAULT_DURABLE_HISTORY_LIMITS.maxEntries;
+    for (let index = 0; index < cap; index += 1) project = hostCommit(project, `c${index}`);
+    const next = hostCommit(project, 'fresh');
+    expect(next.history).toHaveLength(cap);
+    const pulse = pulseForHistoryChange(adopted(project), adopted(next), 1);
+    expect(pulse).toMatchObject({ kind: 'apply', author: 'agent' });
+    expect([...pulse!.clipIds]).toEqual(['fresh']);
+  });
+
+  const landed = (id: string): HistoryEntry =>
+    entry(
+      patch([{ type: 'trim_clip', clipId: id, start: 0, end: 1 } as AnyOperation], 'agent', id),
+      patch([], 'agent', `${id}__inverse`),
+    );
+  const history = (...entries: HistoryEntry[]): EditHistory => ({
+    entries,
+    cursor: entries.length,
+  });
+
+  it('finds the new edit when the byte cap drops several old entries at once', () => {
+    const before = history(landed('a'), landed('b'), landed('c'), landed('d'));
+    const after = history(landed('d'), landed('e'));
+    expect([...pulseForHistoryChange(before, after, 1)!.clipIds]).toEqual(['e']);
+  });
+
+  it('pulses only the newest edit when nothing older survived the byte cap', () => {
+    const after = history(landed('x'), landed('y'));
+    expect([...pulseForHistoryChange(history(landed('a')), after, 1)!.clipIds]).toEqual(['y']);
+  });
+
+  it('does not read a history the byte cap emptied as an undo', () => {
+    expect(pulseForHistoryChange(history(landed('a')), history(), 1)).toBeNull();
+  });
+
+  it('ignores an undo that comes back from the host as an inverse patch', () => {
+    const undoneHere: EditHistory = { entries: [landed('a'), landed('b')], cursor: 1 };
+    const undo = entry(patch([], 'agent', 'b__inverse'), patch([], 'agent', 'b'));
+    const synced = history(landed('a'), landed('b'), undo);
+    expect(pulseForHistoryChange(undoneHere, synced, 1)).toBeNull();
+    const withNewEdit = history(landed('a'), landed('b'), undo, landed('c'));
+    expect([...pulseForHistoryChange(undoneHere, withNewEdit, 1)!.clipIds]).toEqual(['c']);
   });
 });

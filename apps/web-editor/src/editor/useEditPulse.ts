@@ -13,7 +13,8 @@
  * {@link EDIT_PULSE_MS} and is never persisted.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { AnyOperation, EditHistory, Patch } from '@framepilot/editor-core';
+import type { AnyOperation, EditHistory, HistoryEntry, Patch } from '@framepilot/editor-core';
+import { commonPrefixLength, suffixPrefixOverlap } from './history-overlap.js';
 
 /** How a pulse came about — drives the highlight colour/label. */
 export type EditPulseKind = 'apply' | 'undo' | 'redo';
@@ -57,6 +58,81 @@ export function touchedByOperations(operations: readonly AnyOperation[]): {
   return { clipIds, trackIds };
 }
 
+/** What a history transition did to the timeline: which patches moved it, and which way. */
+interface HistoryTransition {
+  readonly kind: EditPulseKind;
+  readonly patches: readonly Patch[];
+}
+
+const samePatch = (left: Patch, right: Patch): boolean => left.patchId === right.patchId;
+
+/**
+ * The single patches a run of entries stands for.
+ *
+ * WHY not the entries: the desktop host groups every edit of an agent run, and persisted
+ * history folds a group into ONE entry that keeps the FIRST patch's id. From the run's second
+ * edit on, neither the entry count nor the entry's id changes; only `memberPatches` grows.
+ */
+const memberPatchesOf = (entries: readonly HistoryEntry[]): readonly Patch[] =>
+  entries.flatMap((entry) => entry.memberPatches ?? [entry.patch]);
+
+/** Whether one patch takes the other back (`invertProjectPatch` derives the id this way). */
+const cancelOut = (left: Patch, right: Patch): boolean =>
+  right.patchId === `${left.patchId}__inverse` || left.patchId === `${right.patchId}__inverse`;
+
+/**
+ * Drop every edit that was taken back within the same stretch. An undo reaches the host as an
+ * inverse patch, so an adopted history can carry an edit and its undo that were both already
+ * on screen.
+ */
+function withoutUndonePairs(patches: readonly Patch[]): readonly Patch[] {
+  const kept: Patch[] = [];
+  for (const patch of patches) {
+    const last = kept[kept.length - 1];
+    if (last !== undefined && cancelOut(last, patch)) kept.pop();
+    else kept.push(patch);
+  }
+  return kept;
+}
+
+/** The patches that landed between two different applied histories. */
+function landedPatches(before: readonly Patch[], after: readonly Patch[]): readonly Patch[] {
+  const prefix = commonPrefixLength(before, after, samePatch);
+  if (prefix === before.length) return after.slice(prefix);
+  const shared = suffixPrefixOverlap(before, after, samePatch) || prefix;
+  // Nothing in common: one edit big enough to push every older entry out of the byte cap.
+  // Only the newest patch is known to be new.
+  return shared === 0 ? after.slice(-1) : after.slice(shared);
+}
+
+/** Read a history transition, or `null` when no edit landed. */
+function historyTransition(previous: EditHistory, next: EditHistory): HistoryTransition | null {
+  // The local undo, redo and history panel move the cursor over the same entries.
+  if (next.entries === previous.entries) {
+    if (next.cursor === previous.cursor) return null;
+    const forward = next.cursor > previous.cursor;
+    const [from, to] = forward ? [previous.cursor, next.cursor] : [next.cursor, previous.cursor];
+    return {
+      kind: forward ? 'redo' : 'undo',
+      patches: memberPatchesOf(next.entries.slice(from, to)),
+    };
+  }
+
+  const before = memberPatchesOf(previous.entries.slice(0, previous.cursor));
+  const after = memberPatchesOf(next.entries.slice(0, next.cursor));
+  // An adopted history that is empty is UNKNOWN, not an undo: a run entry over the byte cap
+  // is dropped whole, leaving nothing behind.
+  if (after.length === 0) return null;
+  if (
+    after.length < before.length &&
+    commonPrefixLength(before, after, samePatch) === after.length
+  ) {
+    return { kind: 'undo', patches: before.slice(after.length) };
+  }
+  const patches = withoutUndonePairs(landedPatches(before, after));
+  return patches.length === 0 ? null : { kind: 'apply', patches };
+}
+
 /**
  * Derive the pulse for a history transition, or `null` when nothing committed
  * (selection/seek/zoom re-renders reach here too). Exported for tests.
@@ -67,36 +143,13 @@ export function pulseForHistoryChange(
   token: number,
 ): EditPulse | null {
   if (next === previous) return null;
-  if (next.cursor > previous.cursor) {
-    // Forward: a fresh apply (entries grew) or a redo (cursor advanced over
-    // an existing entry). Everything between the cursors just landed.
-    const kind: EditPulseKind = next.entries.length > previous.entries.length ? 'apply' : 'redo';
-    const clipIds = new Set<string>();
-    const trackIds = new Set<string>();
-    let author: Patch['createdBy'] = 'user';
-    for (const entry of next.entries.slice(previous.cursor, next.cursor)) {
-      const touched = touchedByOperations(entry.patch.operations);
-      touched.clipIds.forEach((id) => clipIds.add(id));
-      touched.trackIds.forEach((id) => trackIds.add(id));
-      if (entry.patch.createdBy === 'agent') author = 'agent';
-    }
-    return { kind, author, clipIds, trackIds, token };
-  }
-  if (next.cursor < previous.cursor) {
-    // Backward: undo. The undone entries' INVERSE ops describe what the
-    // timeline just did (restored clips, reversed shifts) — pulse those.
-    const clipIds = new Set<string>();
-    const trackIds = new Set<string>();
-    let author: Patch['createdBy'] = 'user';
-    for (const entry of previous.entries.slice(next.cursor, previous.cursor)) {
-      const touched = touchedByOperations([...entry.patch.operations, ...entry.inverse.operations]);
-      touched.clipIds.forEach((id) => clipIds.add(id));
-      touched.trackIds.forEach((id) => trackIds.add(id));
-      if (entry.patch.createdBy === 'agent') author = 'agent';
-    }
-    return { kind: 'undo', author, clipIds, trackIds, token };
-  }
-  return null;
+  const transition = historyTransition(previous, next);
+  if (transition === null) return null;
+  const { clipIds, trackIds } = touchedByOperations(
+    transition.patches.flatMap((patch) => patch.operations),
+  );
+  const author = transition.patches.some((patch) => patch.createdBy === 'agent') ? 'agent' : 'user';
+  return { kind: transition.kind, author, clipIds, trackIds, token };
 }
 
 /**
