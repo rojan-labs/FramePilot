@@ -69,6 +69,7 @@ import {
   carryForwardWorkingState,
   initialWorkingState,
   onProjectRevisionChanged,
+  recordCutLooks,
   parseWorkingState,
   recordDecision,
   recordEvidence,
@@ -892,6 +893,11 @@ export interface AgentTurnResult {
    * four genuinely productive setup turns looked identical to a model spinning.
    */
   readonly callFacts: readonly TurnCallFact[];
+  /**
+   * Looks this turn took at the cut that came back with a picture, and whether the turn
+   * proposed another edit after the last of them. Absent when it took none.
+   */
+  readonly cutLooks?: { readonly count: number; readonly editedSince: boolean };
   /**
    * The turn's real model-call usage as the provider reported it (E4.1). Absent when
    * the provider reports none — such turns can never count toward the
@@ -2027,7 +2033,8 @@ export function onTurnResult(
       ...(fact.distilled.evidenceId ? { evidenceIds: [fact.distilled.evidenceId] } : {}),
     });
   }, staged);
-  state = learned === state.working ? state : { ...state, working: learned };
+  const seen = r.cutLooks ? recordCutLooks(learned, r.cutLooks.count) : learned;
+  state = seen === state.working ? state : { ...state, working: seen };
   const base = { ...state, log: [...r.log] };
 
   // Out of time, not cancelled. Run `369e8c82` was given 37 minutes, hung inside its
@@ -2252,7 +2259,9 @@ export function onTurnResult(
       objective.id.endsWith(`_${Math.min(r.planStepIndex + 1, state.working.objectives.length)}`),
     )?.id;
     const planId = state.working.plan.id!;
-    const revised = onProjectRevisionChanged(state.working, revisionAfter);
+    const moved = onProjectRevisionChanged(state.working, revisionAfter);
+    // A look taken after the turn's last edit already shows this patch (counted above).
+    const revised = r.cutLooks?.editedSince === false ? recordCutLooks(moved, 0) : moved;
     // Immediately after the invalidation, and only there: the run's own account of the
     // timeline it just produced, standing in for the `get_timeline` it would otherwise
     // have to spend a turn on. See `AgentTurnResult.arrangement`.

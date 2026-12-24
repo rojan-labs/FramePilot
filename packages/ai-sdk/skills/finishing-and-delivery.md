@@ -30,7 +30,7 @@ The last pass on a settled edit: is it done, a QC or delivery check, getting a c
 
 - Structure. `get_timeline_summary` gives the length and each track's first and last clip, plus its hidden, muted and role flags. A picture track that starts after 0 opens on black, and sound that outlasts the picture ends on black. `get_clips` per picture track shows gaps (one clip ends before the next starts) and flash frames.
 - Cuts. `list_edit_boundaries` lists every cut with its time and, where the footage was measured, flags such as `black_in`, `jump_cut`, `exposure_jump` and `soft_in`.
-- Picture. `get_frame` with `timeSeconds` at the first frame, the last frame, just after each flagged cut, and once per title and caption style. It renders through the export's engine, so what it shows is what will be delivered. Each look costs context, so sample the moments that settle a question.
+- Picture. Look through the whole cut with `get_frame { shots: {} }`: the first frame, every shot in order and the last frame, numbered on one sheet and rendered by the export's engine, so what it shows is what will be delivered. A longer cut comes in parts; the result names the shots that did not fit and the range to ask for next. Read each tile for a head cut off, a soft or smeared shot, a black or empty one, the same shot twice, stray overlays, text that is hard to read. Then take a single look (`timeSeconds`) wherever a tile is too small to decide: each title and caption style, and just after a flagged cut.
 - Captions. Run `verify_captions` (timing, cues over deleted speech, speech with no caption, cues too short to read), then `check_caption_legibility` (contrast against the footage, rows per cue, cues wider than the frame), before looking at frames and again after any edit that moved speech.
 - Transitions. `verify_transitions` confirms each sits on a real cut with a duration the cut can carry.
 - Sound. `measure_loudness` with the destination's `targetLufs` and `maxTruePeakDbtp`. The usual social target is -14 to -16 LUFS with true peak at or below -1 dBTP, podcast audio -16, EU broadcast -23. Fixes are in `audio-polish`.
@@ -50,7 +50,8 @@ The last pass on a settled edit: is it done, a QC or delivery check, getting a c
 
 - Every item on the request's list, and each line of the watch-through, has an answer.
 - Track flags are deliberate, and anything hidden or muted for a version is named.
-- Timeline checks prove structure and timing only. Colour, caption contrast, typography and framing count as checked when a frame was looked at or a measurement ran, and are reported as unchecked otherwise.
+- Timeline checks prove structure and timing only. Colour, caption contrast, typography and framing count as checked when a frame was looked at or a measurement ran, so do that before the hand-off rather than reporting them unchecked.
+- After a fix, look at the shots it touched again (`get_frame` with `shots` and that range).
 - Say plainly what only the editor can settle: playback end to end for sync, pops, pacing and motion, the sound on a phone speaker at medium volume, one pass muted to see whether the captions carry it, and the spelling of names a transcript may have guessed.
 - The hand-off names the destination's settings, what is ready, and what remains.
 
@@ -58,6 +59,7 @@ The last pass on a settled edit: is it done, a QC or delivery check, getting a c
 
 - Calling a cut ready with a failed check, stale captions or structural work outstanding.
 - "All checks passed" in place of an answer per item, or in place of playback nobody did.
+- Handing over a cut as unverified when one look through it would have answered the question.
 - A black first frame.
 - Planning a render or export as your own step, or retrying one that was refused.
 - Trusting a thumbnail or the clip list for how something looks.

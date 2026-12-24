@@ -14,6 +14,8 @@ import {
   commitDecision,
   REQUEST_ECHO_CHARS,
   initialWorkingState,
+  onProjectRevisionChanged,
+  recordCutLooks,
   recordDecision,
   recordFact,
   recordObjective,
@@ -670,5 +672,48 @@ describe('buildStateBriefing — the model-owned plan (update_plan)', () => {
     const state = setNextAction(base(), { stage: 'apply', action: 'Apply the cut' });
     expect(buildStateBriefing(state, [], undefined)).toBe(buildStateBriefing(state));
     expect(buildStateBriefing(state)).not.toContain('YOUR PLAN');
+  });
+});
+
+describe('looks at the cut', () => {
+  const edited = (edits: number, looks = 0): RunWorkingState => {
+    let state = initialWorkingState({ runId: 'run_1', request: 'caption it', projectRevision: 0 });
+    state = recordOperation(state, { intent: 'trim_clip', status: 'succeeded' });
+    if (looks > 0) state = recordCutLooks(state, looks);
+    for (let revision = 1; revision <= edits; revision += 1) {
+      state = onProjectRevisionChanged(state, revision);
+    }
+    return state;
+  };
+  const line = (state: RunWorkingState, canLook = true): string | undefined =>
+    buildStateBriefing(state, [], undefined, canLook)
+      .split('\n')
+      .find((text) => text.toLowerCase().includes('looks at the cut'));
+
+  it('says a run that has edited has not looked', () => {
+    expect(line(edited(3))).toBe('Looks at the cut this run: none yet.');
+  });
+
+  it('says how many edits have landed since the last look', () => {
+    expect(line(edited(1, 1))).toBe('Looks at the cut this run: 1, the last one 1 edit ago.');
+    expect(line(edited(9, 2))).toBe('Looks at the cut this run: 2, the last one 9 edits ago.');
+  });
+
+  it('says nothing when the last look is current', () => {
+    expect(line(edited(0, 1))).toBeUndefined();
+  });
+
+  it('says nothing before the run has applied an edit', () => {
+    const state = initialWorkingState({ runId: 'run_1', request: 'caption it' });
+    expect(line(state)).toBeUndefined();
+  });
+
+  it('says nothing to a run that cannot look', () => {
+    expect(line(edited(3), false)).toBeUndefined();
+  });
+
+  it('is a fact on its own line, not one of the findings to fix', () => {
+    const text = buildStateBriefing(edited(3), ['Timeline is 47.8s.'], undefined, true);
+    expect(text).toContain('- Timeline is 47.8s.\n\nLooks at the cut this run: none yet.\n\n');
   });
 });

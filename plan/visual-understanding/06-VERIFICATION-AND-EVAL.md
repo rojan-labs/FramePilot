@@ -17,7 +17,8 @@
 
 `GoldenTurnMetrics.perception` is **optional**: a result file written before this existed
 carries no such evidence, and the summary reports `measuredTurns` rather than a flattering
-zero. `framesSeen` is a ceiling — a change that raises it has not worked.
+zero. `framesSeen` was a ceiling in the golden gate until 2026-12-24; it is now reported, not
+gated (ADR 0175 amendment).
 
 **The baseline was NOT produced by re-running the golden set.** Every recorded run already
 stores `metrics.toolCallsByName` per turn, so `scripts/perception-baseline.mjs` folds the

@@ -245,6 +245,22 @@ function groupFailures(failed: readonly RunWorkingState['operations'][number][])
   });
 }
 
+/**
+ * Whether the run has looked at the cut it is making, as a measurement.
+ *
+ * No verb in it asks for anything: what the fact calls for depends on the request, and the
+ * model holds the request (ADR 0199). Absent when the last look is current, and until the run
+ * has applied an edit, because then the cut is the editor's and not the run's.
+ */
+function cutLooksLine({ operations, cutLooks }: RunWorkingState): string {
+  if (!operations.some((operation) => operation.status === 'succeeded')) return '';
+  const { count, editsSinceLast } = cutLooks;
+  if (count === 0) return 'Looks at the cut this run: none yet.';
+  if (editsSinceLast === 0) return '';
+  const edits = `${String(editsSinceLast)} edit${editsSinceLast === 1 ? '' : 's'}`;
+  return `Looks at the cut this run: ${String(count)}, the last one ${edits} ago.`;
+}
+
 export function buildStateBriefing(
   state: RunWorkingState,
   /**
@@ -261,6 +277,11 @@ export function buildStateBriefing(
    * the conductor's state, not in the task ledger.
    */
   modelPlan?: readonly ModelPlanItem[],
+  /**
+   * Whether this run can look at the cut and there is picture in it to look at. A parameter
+   * for the same reason as `standing`: the ledger knows neither the model nor the timeline.
+   */
+  canLookAtCut = false,
 ): string {
   const sections: string[] = [];
   // Is this text just the editor's request back again?
@@ -341,6 +362,9 @@ export function buildStateBriefing(
         standing.map((line) => `- ${line}`).join('\n'),
     );
   }
+  // Beside the findings, and not one of them: there is nothing in it to fix.
+  const looks = canLookAtCut ? cutLooksLine(state) : '';
+  if (looks) sections.push(looks);
 
   const completed = state.completedStages.length
     ? ` (finished: ${state.completedStages.join(' → ')})`
