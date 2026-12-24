@@ -1243,8 +1243,8 @@ class _ReviewFrames:
         if composition is None:
             return None
         # A composite borrowed for an earlier instant of these clips may not answer this one:
-        # past its end the full compile would hold its own picture's last frame (captions), and
-        # a blend may take in layers the window left out (``compiler.window_answers``).
+        # past its end only the full compile knows whether the picture goes on
+        # (``compiler.window_answers``).
         if not window_answers(composition, at):
             return None
         return composition

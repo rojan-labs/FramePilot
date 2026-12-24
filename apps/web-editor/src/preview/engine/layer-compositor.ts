@@ -434,7 +434,12 @@ export class LayerCompositor {
         layer.kind === 'raster' && layer.aboveEffects === true;
       const below = shown.layers.filter((layer) => !isAbove(layer));
       const above = shown.layers.filter(isAbove);
+      // A blend mode needs a picture to blend with: the lowest layer playing is drawn as normal,
+      // as the export draws it (`_composite_one_by_one`, ADR 0048).
+      let hasPictureBeneath = false;
       for (const layer of below) {
+        const blends = hasPictureBeneath;
+        hasPictureBeneath = true;
         const placed =
           layer.kind === 'picture'
             ? this.rasterPicture(
@@ -471,7 +476,7 @@ export class LayerCompositor {
           if (coverage !== null)
             frame = this.frostPlaced(frame, coverage, layer.frost.sigmaPx, size);
         }
-        frame = this.place(frame, layer, placed, size);
+        frame = this.place(frame, layer, placed, size, blends);
       }
 
       // A debug view shows the clip's own mask, not the adjustment lanes above it.
@@ -494,7 +499,7 @@ export class LayerCompositor {
           x: layer.x,
           y: layer.y,
         };
-        frame = this.place(frame, layer, placed, size);
+        frame = this.place(frame, layer, placed, size, true);
       }
       if (output === 'pixels') {
         // Synchronous and exact: the frame target's rows are top-first, as ImageData's are. A
@@ -1796,16 +1801,18 @@ export class LayerCompositor {
   /**
    * Put one placed layer on the frame: a frosted chip's blur first, then the layer in its blend
    * mode (`render/blend.py` for anything but normal, Pillow's `alpha_composite` for normal).
+   * `blends` is false for a layer with no picture beneath it.
    */
   private place(
     frame: RenderTarget,
     layer: CompositeLayer,
     placed: { readonly target: RenderTarget; readonly x: number; readonly y: number },
     size: PixelSize,
+    blends: boolean,
   ): RenderTarget {
     const blendMode =
       layer.kind === 'picture' ? layer.step.blendMode : (layer.blendMode ?? 'normal');
-    const mode = BLEND_MODE_INDEX[blendMode] ?? 0;
+    const mode = blends ? (BLEND_MODE_INDEX[blendMode] ?? 0) : 0;
     let base = frame;
     if (layer.kind === 'raster' && layer.frost !== undefined) {
       base = this.frost(base, layer, size);

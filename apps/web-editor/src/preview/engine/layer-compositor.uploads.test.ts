@@ -227,3 +227,23 @@ describe('frostCoverageStep', () => {
     expect(frostCoverageStep({ ...stillStep(), mask: maskOf('key') }).mask).toBeNull();
   });
 });
+
+describe('a blend mode needs a picture beneath it (#160)', () => {
+  const layer = (key: string, blendMode?: string): CompositeLayer => ({
+    ...raster(image()),
+    key,
+    aboveEffects: false,
+    ...(blendMode === undefined ? {} : { blendMode }),
+  });
+
+  it.each([
+    ['alone, a blended layer draws as normal', [layer('a', 'multiply')], 0],
+    ['over another layer, it blends', [layer('a'), layer('b', 'multiply')], 1],
+    ['only the lowest is exempt', [layer('a', 'screen'), layer('b', 'multiply')], 1],
+  ])('%s', (_name, layers, blended) => {
+    const { instance } = compositor();
+    const blend = vi.spyOn(instance as unknown as { blend: () => unknown }, 'blend');
+    instance.render(FRAME, layers, 'pixels');
+    expect(blend).toHaveBeenCalledTimes(blended);
+  });
+});

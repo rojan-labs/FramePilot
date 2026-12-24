@@ -15,19 +15,10 @@ layer order, and skips the rest — so dropping only non-playing layers leaves t
 conservative SUPERSET of the playing layers (a clip is kept when any layer it builds could
 still be playing), never an estimate.
 
-Blend modes ARE windowed (AL38), at every instant where the export's frame is still a function
-of the layers playing then. The export's blend compositor (``compiler._composite_with_blend_
-modes``) takes each blended layer over the composite of everything beneath it; a layer that is
-not playing is an exact identity there (the float round trip of an 8-bit frame is lossless, and
-a blend at alpha 0 returns the base), so only two things make the frame depend on other layers:
-the bottom layer's own mode is ignored, and a blended layer that outlives every layer beneath it
-blends over their last frame, held. A window composites its layers with the same compositor,
-and answers only an instant where every blended layer still to play has a layer beneath it,
-built in the window, that lasts past that instant — then neither thing can happen, in the
-export or in the window (``compiler.window_answers``). Elsewhere, and when a frosted text overlay
-the window leaves out would put the export on the frost compositor (which rounds a blend
-differently), the frame comes from the full compile. A blend mode on a burned caption is still
-refused here.
+Blend modes ARE windowed (AL38). The compositor they take (``compiler._composite_one_by_one``)
+draws only the layers playing at ``t``, each over the frame beneath it, and draws the lowest of
+them as normal, so its frame is a function of the layers playing then like any other. A blend
+mode on a burned caption is still refused here.
 
 Track mattes (``layer`` masks) ARE windowed. A matte source is a picture clip like any other,
 so it is in the window exactly when one of its layers can be playing, and the compile still
@@ -108,8 +99,7 @@ def clip_reach(clip: Clip, kind: str) -> tuple[float, float]:
 def whole_timeline_reason(project: Project) -> str | None:
     """Why no frame of ``project`` can be composited from a window, or ``None`` if one can.
 
-    A blended burned caption composites over the whole picture, held past its end; it is refused
-    here. A blended picture layer is decided per instant by the windowed compile itself (see the
+    A blended burned caption is refused here; a blended picture layer is windowed (see the
     module note).
     """
     for track in project.timeline.tracks:
@@ -130,8 +120,7 @@ def picture_window_at(
     ``None`` when the project uses a construct the window cannot reproduce exactly
     (:func:`whole_timeline_reason`) or when no picture clip reaches ``time`` — a frame in a
     gap is black under the effect layers and captions, and the full compile is the only one
-    that knows how long its own picture runs (a frosted caption past the picture's end holds
-    that picture's last frame).
+    that knows how long its own picture runs.
 
     :param project: The project being grabbed.
     :param time: Timeline seconds of the frame.
