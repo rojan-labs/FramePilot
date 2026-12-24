@@ -174,18 +174,19 @@ export type LayerSource =
 
 /**
  * The steps a frosted chip's coverage goes through: the layer's own geometry and envelope
- * (resize, rotation, position, opacity, wipe, catalog transitions), none of what reads or
- * restyles its colours (effects, transition blur, the mask stack and its keys, edge styles).
+ * (resize, rotation, position, opacity, wipe, catalog transitions) and the mask stack that cuts
+ * it, none of what reads or restyles its colours (effects, transition blur, edge styles). A stack
+ * holding a key is dropped: it qualifies the letters' colours, and the coverage has none.
  * The export places the coverage the same way (`compiler.py` `_place_text_backdrop`).
  */
 export function frostCoverageStep(step: PictureRasterStep): PictureRasterStep {
+  const keyed = step.mask?.stack.alpha.some((mask) => mask.kind === 'key') === true;
   return {
     ...step,
     effects: [],
     effectIds: [],
     blurRadius: 0,
-    mask: null,
-    maskRefusal: null,
+    mask: keyed ? null : step.mask,
     edgeStyles: [],
     ownAlphaEdges: null,
   };
@@ -462,6 +463,10 @@ export class LayerCompositor {
               height: layer.frost.height,
             },
             decodedMemo,
+            'off',
+            layer.mattes ?? null,
+            false,
+            layer.layerMattes ?? null,
           );
           if (coverage !== null)
             frame = this.frostPlaced(frame, coverage, layer.frost.sigmaPx, size);

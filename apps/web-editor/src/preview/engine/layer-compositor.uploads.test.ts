@@ -216,4 +216,14 @@ describe('frostCoverageStep', () => {
       mask: null,
     });
   });
+
+  it('is cut by the mask stack, unless a key in it reads colours the coverage has not', () => {
+    const maskOf = (kind: string) =>
+      ({ clipTime: 0, stack: { alpha: [{ kind }], refusal: null } }) as unknown as NonNullable<
+        PictureRasterStep['mask']
+      >;
+    const shape = maskOf('rectangle');
+    expect(frostCoverageStep({ ...stillStep(), mask: shape }).mask).toBe(shape);
+    expect(frostCoverageStep({ ...stillStep(), mask: maskOf('key') }).mask).toBeNull();
+  });
 });
