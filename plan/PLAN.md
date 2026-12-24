@@ -11972,9 +11972,9 @@ issue with a recommendation instead of being built unasked.
   Triage: fix 1 and 2; 3 (original name) needs a schema field.
   1 and 2 shipped. The schema field is the maintainer's call.
 
-- [ ] **#172** Export does not shape Devanagari.
+- [x] **#172** Export does not shape Devanagari.
   Triage: needs a shaping dependency decision.
-  Left for the maintainer: recommendation on the issue.
+  Decided and built: see ETS and ADR 0210.
 
 - [x] **#173** Brain FTS drops Devanagari marks.
   Triage: fix: marks are word characters; rebuild the index.
@@ -12156,17 +12156,21 @@ issue with a recommendation instead of being built unasked.
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
 
-- [~] **ETS** Text the export cannot shape (issue #172). The warning is done; shaping is not.
-  - Built: one detector (`packages/editor-core/src/export-text-shaping.ts`), read by the Export
-    dialog and by the assistant's caption, text overlay and legibility results.
-  - The rules come from drawing the same text with basic layout and with raqm: combining marks in
-    Indic and South-East Asian scripts, joining and right-to-left scripts, separate accents and
-    jamo are wrong; CJK, Hangul syllables, Cyrillic, Greek and precomposed accents match.
-  - It errs toward warning: some Hindi and Thai words with a single sign over or under the letter
-    draw correctly and are still counted.
-  - Left: shaping in the export. It waits for the maintainer's decision on a native dependency
-    (raqm with fribidi, or uharfbuzz). Captions from before schema v11 and badge labels on shapes
-    are not checked.
+- [x] **ETS** Text whose letters join, stack or run right to left exports as the preview shows it
+  (issue #172, ADR 0210).
+  - Cause: Pillow shapes text only when it finds FriBiDi, and its wheels leave FriBiDi out. The
+    maintainer granted the dependency; it is built from the pinned release and bundled, unmodified.
+  - One rule picks the text (`export-text-shaping.ts`, `text_shaping.py`, shared vectors). Everything
+    else keeps basic layout: 858 rasters and measurements are byte-identical.
+  - Whole lines are ordered, not only words. Highlights, karaoke, typewriter, letter spacing,
+    wrapping and fit follow. Captions, text overlays and badge labels are covered.
+  - The engine reports `shapesText`; the Export dialog and the assistant warn only without it.
+    `check-text-shaping` runs on the frozen engine in CI and in the release.
+  - The assistant's width estimate charged a mark as a letter ("दोस्तों" 3.5 em for 2.42 drawn).
+- [ ] **ETS2** Left from ETS: FriBiDi's Windows, Linux and Intel Mac builds are first compiled in CI;
+  not yet seen in the desktop app, an installed build or an agent run. A highlighted word that scales
+  can change places in a mixed-direction line in the preview. Thai wraps only at spaces. No bundled
+  font has Bengali.
 - [x] **EXPL** A layered export does less work per frame, with the same bytes to the encoder.
   - The benchmark behind the earlier "4K" figures wrote 1080p (`ExportSettings.resolution`
     defaults to it) and gave its caption clips the 4K video's asset id, so four extra full-frame

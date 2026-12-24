@@ -1,0 +1,245 @@
+{
+  "comment": "Which text the export has to shape (issue #172, ADR 0210), and the scripts it is reported under. Shared by packages/editor-core/src/export-text-shaping.ts (unshapedScriptsIn) and engine/python/framepilot_engine/render/text_shaping.py (needs_shaping: true where any script is listed). Measured by drawing each string with basic layout and with raqm and comparing the glyphs.",
+  "cases": [
+    {
+      "name": "a Devanagari conjunct",
+      "text": "नमस्ते",
+      "scripts": ["Devanagari (Hindi, Marathi)"]
+    },
+    {
+      "name": "a Devanagari vowel sign drawn before its letter",
+      "text": "दिल",
+      "scripts": ["Devanagari (Hindi, Marathi)"]
+    },
+    {
+      "name": "the cue of the issue",
+      "text": "पहुँच गया है। लूफी",
+      "scripts": ["Devanagari (Hindi, Marathi)"]
+    },
+    {
+      "name": "Bengali",
+      "text": "কি বাংলা",
+      "scripts": ["Bengali"]
+    },
+    {
+      "name": "Gurmukhi",
+      "text": "ਕਿ",
+      "scripts": ["Gurmukhi (Punjabi)"]
+    },
+    {
+      "name": "Gujarati",
+      "text": "ક્ષ",
+      "scripts": ["Gujarati"]
+    },
+    {
+      "name": "Odia",
+      "text": "କ୍ଷେ",
+      "scripts": ["Odia"]
+    },
+    {
+      "name": "Tamil",
+      "text": "தொழில்",
+      "scripts": ["Tamil"]
+    },
+    {
+      "name": "Telugu",
+      "text": "క్షి",
+      "scripts": ["Telugu"]
+    },
+    {
+      "name": "Kannada",
+      "text": "ಕ್ಷಿ",
+      "scripts": ["Kannada"]
+    },
+    {
+      "name": "Malayalam",
+      "text": "ക്ഷേ",
+      "scripts": ["Malayalam"]
+    },
+    {
+      "name": "Sinhala",
+      "text": "සිංහල",
+      "scripts": ["Sinhala"]
+    },
+    {
+      "name": "Thai with stacked marks",
+      "text": "ที่นี่",
+      "scripts": ["Thai"]
+    },
+    {
+      "name": "Lao with stacked marks",
+      "text": "ທີ່ນີ້",
+      "scripts": ["Lao"]
+    },
+    {
+      "name": "Khmer",
+      "text": "ខ្មែរ",
+      "scripts": ["Khmer"]
+    },
+    {
+      "name": "Burmese",
+      "text": "မြန်မာ",
+      "scripts": ["Burmese"]
+    },
+    {
+      "name": "Tibetan",
+      "text": "སྐད",
+      "scripts": ["Tibetan"]
+    },
+    {
+      "name": "Arabic, whose letters join",
+      "text": "مرحبا",
+      "scripts": ["Arabic"]
+    },
+    {
+      "name": "Arabic with vowel marks, reported once",
+      "text": "مَرحبا",
+      "scripts": ["Arabic"]
+    },
+    {
+      "name": "Hebrew, which runs right to left",
+      "text": "שלום",
+      "scripts": ["Hebrew"]
+    },
+    {
+      "name": "Thaana",
+      "text": "ދިވެހި",
+      "scripts": ["Thaana (Dhivehi)"]
+    },
+    {
+      "name": "Syriac",
+      "text": "ܫܠܡܐ",
+      "scripts": ["Syriac"]
+    },
+    {
+      "name": "Mongolian",
+      "text": "ᠮᠣᠩ",
+      "scripts": ["Mongolian"]
+    },
+    {
+      "name": "a script not in the list, by its marks",
+      "text": "ꦏꦿ",
+      "scripts": ["letters with separate accent marks"]
+    },
+    {
+      "name": "Latin typed with combining accents",
+      "text": "fiance\u0301",
+      "scripts": ["letters with separate accent marks"]
+    },
+    {
+      "name": "kana typed with a combining voicing mark",
+      "text": "カ\u3099",
+      "scripts": ["letters with separate accent marks"]
+    },
+    {
+      "name": "Hangul typed as separate jamo",
+      "text": "\u110b\u1161\u11ab\u1102\u1167\u11bc",
+      "scripts": ["Korean typed as separate letters"]
+    },
+    {
+      "name": "English",
+      "text": "office first fly 12:30",
+      "scripts": []
+    },
+    {
+      "name": "precomposed accents",
+      "text": "fiancé déjà vu",
+      "scripts": []
+    },
+    {
+      "name": "Vietnamese",
+      "text": "Tiếng Việt",
+      "scripts": []
+    },
+    {
+      "name": "Turkish",
+      "text": "İstanbul ığdır",
+      "scripts": []
+    },
+    {
+      "name": "Cyrillic",
+      "text": "Привет, ёжик и йод",
+      "scripts": []
+    },
+    {
+      "name": "Greek",
+      "text": "Καλημέρα",
+      "scripts": []
+    },
+    {
+      "name": "Armenian and Georgian",
+      "text": "Բարեւ გამარჯობა",
+      "scripts": []
+    },
+    {
+      "name": "Chinese",
+      "text": "你好世界",
+      "scripts": []
+    },
+    {
+      "name": "Japanese",
+      "text": "こんにちはガギ",
+      "scripts": []
+    },
+    {
+      "name": "Hangul syllables",
+      "text": "안녕하세요",
+      "scripts": []
+    },
+    {
+      "name": "a Han character with a variation selector",
+      "text": "葛\udb40\udd00城",
+      "scripts": []
+    },
+    {
+      "name": "emoji, keycaps and flags",
+      "text": "❤\ufe0f 1\ufe0f\u20e3 👩\u200d🚀 🇮🇳",
+      "scripts": []
+    },
+    {
+      "name": "Devanagari letters alone",
+      "text": "कमल",
+      "scripts": []
+    },
+    {
+      "name": "Devanagari with only vowel signs that follow their letter",
+      "text": "वो आ गया",
+      "scripts": []
+    },
+    {
+      "name": "Thai letters alone",
+      "text": "กขค",
+      "scripts": []
+    },
+    {
+      "name": "Devanagari digits and the danda",
+      "text": "१२३।",
+      "scripts": []
+    },
+    {
+      "name": "nothing",
+      "text": "",
+      "scripts": []
+    },
+    {
+      "name": "Devanagari with an accent mark of no script",
+      "text": "क\u0951",
+      "scripts": []
+    },
+    {
+      "name": "an Arabic mark on a Latin letter",
+      "text": "a\u064b",
+      "scripts": ["letters with separate accent marks"]
+    },
+    {
+      "name": "tatweel alone",
+      "text": "ـ",
+      "scripts": []
+    },
+    {
+      "name": "Arabic digits and punctuation",
+      "text": "٢٠٢٤؟",
+      "scripts": []
+    }
+  ]
+}

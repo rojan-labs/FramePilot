@@ -188,6 +188,7 @@ export function textOverlayLineBlocks(
       width: 'max-content',
       maxWidth: '100%',
       whiteSpace: 'pre-wrap',
+      unicodeBidi: 'plaintext',
       overflowWrap: 'break-word',
     },
   }));
@@ -255,6 +256,8 @@ export function textOverlayStyle(
     opacity,
     overflowWrap: 'break-word',
     whiteSpace: 'pre-wrap',
+    // Each authored line reads the way its first letter does, as the export lays it out.
+    unicodeBidi: 'plaintext',
     pointerEvents: 'none',
   };
   if (params.typography?.lines !== undefined && textOverlayLineBlocks(params) !== null) {

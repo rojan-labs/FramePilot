@@ -478,7 +478,10 @@ describe('check_caption_legibility — captions that do not read are named, with
       keyframes: [],
       captionCue: { text, words: [] },
     });
-    const answerFor = (text: string): ReturnType<typeof unwrapCaptionLegibility> =>
+    const answerFor = (
+      text: string,
+      engine: { shapesText?: boolean } = {},
+    ): ReturnType<typeof unwrapCaptionLegibility> =>
       planSidecarCall(
         { id: 'c1', name: 'check_caption_legibility', arguments: {} },
         {
@@ -496,6 +499,7 @@ describe('check_caption_legibility — captions that do not read are named, with
       )!.interpret({
         threshold: 3,
         cues: [{ time: 1, clipId: 'a', text: 'ok', contrast: 9, legible: true }],
+        ...engine,
       });
     const hindi = answerFor('नमस्ते');
     expect(hindi.summary).toBe(
@@ -504,6 +508,13 @@ describe('check_caption_legibility — captions that do not read are named, with
     expect((hindi.data as { reading: string }).reading).toContain(
       '1 caption uses Devanagari (Hindi, Marathi), first at 2.5s: the exported video draws some',
     );
+    expect(answerFor('नमस्ते', { shapesText: false })).toEqual({
+      ...hindi,
+      data: { ...(hindi.data as object), shapesText: false },
+    });
+    const shaped = answerFor('नमस्ते', { shapesText: true });
+    expect(shaped.summary).toBe('All 1 sampled caption(s) read against the picture');
+    expect((shaped.data as { reading: string }).reading).not.toContain('the exported video draws');
     const russian = answerFor('Привет');
     expect(russian.summary).toBe('All 1 sampled caption(s) read against the picture');
     expect((russian.data as { reading: string }).reading).not.toContain('the exported video draws');

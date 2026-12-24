@@ -127,6 +127,29 @@ def _cmd_decode_image(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_check_text_shaping(_args: argparse.Namespace) -> int:
+    """``framepilot check-text-shaping`` — whether this engine can shape text (ADR 0210).
+
+    The release smoke runs it on the frozen engine: a bundle that lost FriBiDi still exports, with
+    Hindi, Arabic and Thai drawn wrong, so nothing else would notice. Compares a word measured both
+    ways, which only differs when its letters really joined.
+    """
+    from framepilot_engine.render.captions import _load_font
+    from framepilot_engine.render.text_shaping import shaping_available
+
+    word, family, size = "\u0645\u0631\u062d\u0628\u0627", "Rubik", 100
+    if not shaping_available():
+        sys.stdout.write("error: FriBiDi was not found, so text cannot be shaped.\n")
+        return 1
+    basic = _load_font(family, size).getlength(word)
+    shaped = _load_font(family, size, shaped=True).getlength(word, direction="rtl")
+    if shaped >= basic:
+        sys.stdout.write(f"error: letters did not join ({shaped:.0f} px, {basic:.0f} px apart).\n")
+        return 1
+    sys.stdout.write(f"text shaping works ({shaped:.0f} px joined, {basic:.0f} px apart)\n")
+    return 0
+
+
 def _print_download_progress(downloaded: int, total: int | None) -> None:
     """Overwrite a single stderr line with the real download figures.
 
@@ -268,6 +291,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--expect-alpha", action="store_true", help="Fail unless the image keeps its transparency."
     )
     decode_image.set_defaults(func=_cmd_decode_image)
+
+    check_shaping = subparsers.add_parser(
+        "check-text-shaping",
+        help="Check that Hindi, Arabic and Thai text is shaped (a packaging smoke).",
+    )
+    check_shaping.set_defaults(func=_cmd_check_text_shaping)
 
     setup_asr = subparsers.add_parser(
         "setup-asr", help="Download + SHA256-verify the local ASR (whisper.cpp) model."

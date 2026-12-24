@@ -26,6 +26,7 @@ import {
   createProvider,
   createProviderFromConfig,
   createSidecarExecutor,
+  shapesTextFromHealth,
   createTemporalEvidenceAcquirer,
   rejectionEntry,
   fallbackCaptionEmphasis,
@@ -135,8 +136,13 @@ function browserOrchestratorOptions(): ConstructorParameters<typeof Orchestrator
     }
     return switchedOff;
   }
+  let exportShapesText = false;
+  void probeEngineShapesText(baseUrl).then((shapes) => {
+    exportShapesText = shapes;
+  });
   return {
     ...switchedOff,
+    exportShapesText: () => exportShapesText,
     executor: createSidecarExecutor({
       baseUrl,
       // Routed only by the desktop's Capability Pack tracking executor. Offered here, both
@@ -190,16 +196,32 @@ export async function probeEngineReachable(
   baseUrl: string,
   opts?: { readonly timeoutMs?: number },
 ): Promise<boolean> {
+  return (await fetchHealth(baseUrl, opts?.timeoutMs))?.ok === true;
+}
+
+/** `GET {baseUrl}/health`, or `undefined` when nothing answers in time. Never throws. */
+async function fetchHealth(baseUrl: string, timeoutMs = 2000): Promise<Response | undefined> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 2000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`${baseUrl}/health`, { signal: controller.signal });
-    return response.ok;
+    return await fetch(`${baseUrl}/health`, { signal: controller.signal });
   } catch {
-    return false;
+    return undefined;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Whether the engine at `baseUrl` shapes Hindi, Arabic, Thai and the like (ADR 0210). `false` when
+ * it does not say so or cannot be asked: the editor is warned rather than promised.
+ */
+export async function probeEngineShapesText(
+  baseUrl: string,
+  opts?: { readonly timeoutMs?: number },
+): Promise<boolean> {
+  const health = await fetchHealth(baseUrl, opts?.timeoutMs);
+  return health !== undefined && shapesTextFromHealth(health);
 }
 
 /** The minimal orchestrator surface the AiPanel needs. */

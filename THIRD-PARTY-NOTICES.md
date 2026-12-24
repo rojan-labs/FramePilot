@@ -35,6 +35,18 @@ the frozen Python engine's dependencies.
 - Home: https://ffmpeg.org/legal.html
 - Staged next to the engine binary from @ffprobe-installer/ffprobe (apps/desktop/scripts/package-engine.mjs). Run `ffprobe -L` on the installed copy to print the build's own notice.
 
+### GNU FriBidi 1.0.18
+
+- License: LGPL-2.1-or-later
+- Home: https://github.com/fribidi/fribidi
+- An unmodified shared library in the engine bundle (framepilot_engine/native/), with its license text beside it as LICENSE-fribidi.txt. It is compiled from the published source, https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz, by engine/python/packaging/build_fribidi.py, and is loaded at run time: a compatible build put in its place is used instead.
+
+### HarfBuzz and Raqm
+
+- License: MIT
+- Home: https://github.com/harfbuzz/harfbuzz
+- Shipped inside the engine bundle by the Pillow wheel, whose license file reproduces both notices.
+
 ### Fluent Emoji
 
 - License: MIT

@@ -381,6 +381,7 @@ from framepilot_engine.render.source_sheet import (
     grab_source_sheet,
 )
 from framepilot_engine.render.text_overlay import title_drawn_size
+from framepilot_engine.render.text_shaping import shaping_available
 from framepilot_engine.safety import (
     PathTraversalError,
     resolve_media_within,
@@ -480,6 +481,11 @@ class HealthResponse(BaseModel):
 
     status: str = "ok"
     version: str = __version__
+    #: Whether an export from this engine joins and reorders letters (ADR 0210). The Export
+    #: dialog and the assistant warn about Hindi, Arabic or Thai text only when it cannot.
+    shapes_text: bool = Field(default_factory=shaping_available, alias="shapesText")
+
+    model_config = {"populate_by_name": True}
 
 
 class RenderRequest(BaseModel):
@@ -1309,6 +1315,8 @@ class CaptionLegibilityResponse(BaseModel):
     cues: list[CaptionCueLegibilityPayload]
     #: EVERY burned cue's rows and width — layout only, so the whole track, not a sample.
     layout: list[CaptionCueLayoutPayload] = Field(default_factory=list)
+    #: See :attr:`HealthResponse.shapes_text`: contrast says nothing of a word drawn wrong.
+    shapes_text: bool = Field(default_factory=shaping_available, alias="shapesText")
 
     model_config = {"populate_by_name": True}
 

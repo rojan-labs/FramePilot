@@ -12,10 +12,10 @@
 import { describe, expect, it } from 'vitest';
 import { makeProject } from './__fixtures__/project.js';
 import type { ContextInput } from './context-builder.js';
-import { Orchestrator, type StreamOptions } from './orchestrator.js';
+import { Orchestrator, type OrchestratorOptions, type StreamOptions } from './orchestrator.js';
 import type { AiCompletionRequest, AiProvider, AiResponse } from './providers/types.js';
 
-function captionProject() {
+function captionProject(text = 'hello world') {
   const base = makeProject();
   return {
     ...base,
@@ -30,12 +30,12 @@ function captionProject() {
           clips: [
             {
               id: 'cue_1',
-              assetId: null,
+              assetId: '__caption__',
               start: 0,
               end: 1,
               sourceStart: 0,
               sourceEnd: 1,
-              captionCue: { text: 'hello world', words: [] },
+              captionCue: { text, words: [] },
             },
           ],
         },
@@ -71,15 +71,20 @@ const restyle = (i: number, trackId = 'caption_1') => ({
   arguments: { trackId, captionStyle: { fontScale: 1 + i / 10 } },
 });
 
-async function summaries(calls: NonNullable<AiResponse['toolCalls']>): Promise<string[]> {
+async function summaries(
+  calls: NonNullable<AiResponse['toolCalls']>,
+  text?: string,
+  options: OrchestratorOptions = {},
+): Promise<string[]> {
   const orchestrator = new Orchestrator(new OneTurnProvider(calls), {
     executor: {
       async execute() {
         return { status: 'completed' as const, summary: 'ok' };
       },
     },
+    ...options,
   });
-  const input: ContextInput = { project: captionProject(), userPrompt: 'style the captions' };
+  const input: ContextInput = { project: captionProject(text), userPrompt: 'style the captions' };
   const out: string[] = [];
   for await (const event of orchestrator.streamAgent(input, opts)) {
     if (event.type === 'tool_result' && typeof event.summary === 'string') out.push(event.summary);
@@ -98,5 +103,15 @@ describe('caption restyles', () => {
   it('answers a restyle to the look the track now has as done', async () => {
     const results = await summaries([restyle(1), restyle(1)]);
     expect(results.filter((summary) => /it already looks that way/.test(summary))).toHaveLength(1);
+  });
+
+  it.each([
+    ['says the export misdraws Hindi when the host says nothing of its engine', undefined, true],
+    ['says so when the engine does not shape text', false, true],
+    ['says nothing of it when the engine does', true, false],
+  ])('%s', async (_name, shapes, warned) => {
+    const options = shapes === undefined ? {} : { exportShapesText: () => shapes };
+    const [result] = await summaries([restyle(1)], 'नमस्ते दोस्तों', options);
+    expect(result!.includes('the exported video draws some of those letters')).toBe(warned);
   });
 });

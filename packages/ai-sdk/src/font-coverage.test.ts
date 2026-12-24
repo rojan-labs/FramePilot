@@ -48,12 +48,12 @@ describe('fontCoverageNote', () => {
         clips: [caption('cue_1', 'लूफी यहाँ', { fontFamily: 'Anton' })],
       },
     ]);
-    const note = fontCoverageNote('set_caption_style', doc, { clipId: 'cue_1' });
+    const note = fontCoverageNote('set_caption_style', doc, { clipId: 'cue_1' }, false);
     expect(note).toContain(
       'the font "Anton" has no Devanagari glyphs, and 2 words it draws in this cue',
     );
     expect(note).toContain('Bundled fonts with Devanagari: Poppins, Teko.');
-    expect(fontCoverageNote('set_caption_style', doc, { clipId: 'missing' })).toBe('');
+    expect(fontCoverageNote('set_caption_style', doc, { clipId: 'missing' }, false)).toBe('');
   });
 
   it('warns after a re-caption when the track’s existing look cannot draw the new words', () => {
@@ -65,7 +65,7 @@ describe('fontCoverageNote', () => {
         clips: [caption('cue_1', 'Привет мир')],
       },
     ]);
-    expect(fontCoverageNote('caption_the_edit', doc, { trackId: 'c' })).toContain(
+    expect(fontCoverageNote('caption_the_edit', doc, { trackId: 'c' }, false)).toContain(
       'the font "Bebas Neue" has no Cyrillic glyphs',
     );
   });
@@ -112,7 +112,7 @@ describe('fontCoverageNote', () => {
       },
     ]);
     // The Devanagari line is in Poppins (it has it); the Latin kicker is in Anton (fine).
-    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' })).not.toContain(
+    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' }, false)).not.toContain(
       'WARNING',
     );
     const swapped = project([
@@ -128,7 +128,7 @@ describe('fontCoverageNote', () => {
         ],
       },
     ]);
-    expect(fontCoverageNote('set_text_style', swapped, { clipId: 'text_t_0' })).toContain(
+    expect(fontCoverageNote('set_text_style', swapped, { clipId: 'text_t_0' }, false)).toContain(
       'the font "Anton" has no Devanagari glyphs, and 1 word it draws in this title is Devanagari ("लूफी")',
     );
   });
@@ -137,11 +137,11 @@ describe('fontCoverageNote', () => {
     const doc = project([
       { id: 't', type: 'overlay', clips: [title('text_t_0', 0, { text: 'लूफी' })] },
     ]);
-    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' })).not.toContain(
+    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' }, false)).not.toContain(
       'WARNING',
     );
-    expect(fontCoverageNote('set_track_caption_style', doc, { trackId: 't' })).toBe('');
-    expect(fontCoverageNote('add_clip', doc, null)).toBe('');
+    expect(fontCoverageNote('set_track_caption_style', doc, { trackId: 't' }, false)).toBe('');
+    expect(fontCoverageNote('add_clip', doc, null, false)).toBe('');
   });
 });
 
@@ -177,7 +177,7 @@ describe('text the export cannot shape (issue #172)', () => {
   ]);
 
   it('says so after a re-caption, with how many cues and where the first one is', () => {
-    expect(fontCoverageNote('caption_the_edit', hindi, { trackId: 'c' })).toBe(
+    expect(fontCoverageNote('caption_the_edit', hindi, { trackId: 'c' }, false)).toBe(
       ' — 2 captions use Devanagari (Hindi, Marathi), first at 3.25s: the exported video draws ' +
         'some of those letters separated, misplaced or out of order, whatever the font or ' +
         'style, although the preview shows them correctly.',
@@ -185,29 +185,38 @@ describe('text the export cannot shape (issue #172)', () => {
   });
 
   it('says so for one cue and for a text overlay', () => {
-    expect(fontCoverageNote('set_caption_style', hindi, { clipId: 'cue_3' })).toContain(
+    expect(fontCoverageNote('set_caption_style', hindi, { clipId: 'cue_3' }, false)).toContain(
       '1 caption uses Devanagari (Hindi, Marathi), first at 5s',
     );
     const doc = project([
       { id: 't', type: 'overlay', clips: [title('t1', 2, { text: 'مرحبا', fontFamily: 'Rubik' })] },
     ]);
-    expect(fontCoverageNote('set_text_style', doc, { clipId: 't1' })).toContain(
+    expect(fontCoverageNote('set_text_style', doc, { clipId: 't1' }, false)).toContain(
       '1 text overlay uses Arabic, first at 2s',
     );
   });
 
   it('is silent for text the export draws as the preview does', () => {
-    expect(fontCoverageNote('set_caption_style', hindi, { clipId: 'cue_1' })).toBe('');
-    expect(exportShapingNote([caption('a', 'Привет 你好 안녕 déjà')])).toBe('');
+    expect(fontCoverageNote('set_caption_style', hindi, { clipId: 'cue_1' }, false)).toBe('');
+    expect(exportShapingNote([caption('a', 'Привет 你好 안녕 déjà')], false)).toBe('');
+  });
+
+  it('is silent where the engine shapes text, and still warns about a font without the script', () => {
+    expect(fontCoverageNote('caption_the_edit', hindi, { trackId: 'c' }, true)).toBe('');
+    const anton = project([
+      { id: 't', type: 'overlay', clips: [title('t1', 2, { text: 'नमस्ते', fontFamily: 'Anton' })] },
+    ]);
+    const note = fontCoverageNote('set_text_style', anton, { clipId: 't1' }, true);
+    expect(note).toContain('the font "Anton" has no Devanagari glyphs');
+    expect(note).not.toContain('separated, misplaced');
   });
 
   it('counts captions and text overlays apart and names every script', () => {
     expect(
-      exportShapingNote([
-        caption('a', 'नमस्ते'),
-        title('b', 4, { text: 'नमस्ते' }),
-        title('c', 6, { text: 'שלום' }),
-      ]),
+      exportShapingNote(
+        [caption('a', 'नमस्ते'), title('b', 4, { text: 'नमस्ते' }), title('c', 6, { text: 'שלום' })],
+        false,
+      ),
     ).toContain(
       '1 caption and 2 text overlays use Devanagari (Hindi, Marathi) and Hebrew, first at 0s',
     );

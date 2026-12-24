@@ -211,6 +211,14 @@ jobs:
           BIN=apps/desktop/engine-dist/framepilot-engine
           if [ -f "$BIN.exe" ]; then BIN="$BIN.exe"; fi
           "$BIN" decode-image apps/web-editor/public/elements/stickers/full/fire.webp --expect-alpha
+      # Without FriBiDi in the bundle the export still runs and draws Hindi, Arabic and Thai wrong
+      # (ADR 0210), so only this would notice.
+      - name: Frozen engine shapes text
+        shell: bash
+        run: |
+          BIN=apps/desktop/engine-dist/framepilot-engine
+          if [ -f "$BIN.exe" ]; then BIN="$BIN.exe"; fi
+          "$BIN" check-text-shaping
 
   # ── Cross-runtime professional-operation proof ─────────────────────────────────────
   professional-rendered-evals:

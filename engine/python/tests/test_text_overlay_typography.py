@@ -16,7 +16,6 @@ import numpy as np
 from framepilot_engine.render.captions import (
     MIN_LETTER_SPACING_EM,
     _load_font,
-    basic_layout_features,
     measure_caption_layout,
     render_caption_raster,
 )
@@ -251,7 +250,7 @@ def test_tracking_keeps_the_space_between_words_the_preview_draws() -> None:
         letter_gap, word_gap = gaps[0], gaps[1]
         assert abs(gaps[2] - letter_gap) <= 1, (family, gaps)  # sub-pixel placement
         font = _load_font(family or "Inter", size, weight)
-        space = font.getlength(" ", features=basic_layout_features(font))
+        space = font.getlength(" ")
         # Word gap = letter gap + the space's advance + the space's own tracking.
         assert abs((word_gap - letter_gap) - (space + spacing * size)) <= 2, (family, gaps, space)
 
@@ -264,7 +263,7 @@ def test_the_box_carries_the_last_letters_tracking_as_the_preview_does() -> None
     word = "HEADING"
     size = int(H * 8 / 100)
     font = _load_font("Anton", size, 400)
-    advances = sum(font.getlength(ch, features=basic_layout_features(font)) for ch in word)
+    advances = sum(font.getlength(ch) for ch in word)
     for spacing in (-0.1, 0.0, 0.25):
         style = text_overlay_caption_style({**BASE, "typography": {"letterSpacing": spacing}}, H)
         assert style is not None
