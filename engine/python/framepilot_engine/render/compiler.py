@@ -675,8 +675,8 @@ def _compile_text_clip(
 
     A frosted chip (``typography.background.blur``) comes back as the layer's :class:`_Frost`:
     its coverage placed through the same transform, opacity, fade, wipe and catalog transition
-    as the letters, so the blur beneath follows the text overlay wherever it moves. The mask
-    stack and edge styles qualify the letters' own colours and are not applied to it.
+    and mask stack as the letters, so the blur beneath follows the text overlay wherever it
+    moves and stops where a mask cuts it. Edge styles draw outside the cut and add no glass.
     """
     content = text_overlay_text(clip)
     if content is None:
@@ -741,6 +741,7 @@ def _compile_text_clip(
                 transition,
                 use_legacy,
                 centre,
+                stacks,
                 project_size=project_size,
             ),
             drawn.backdrop_sigma_px,
@@ -757,22 +758,25 @@ def _place_text_backdrop(
     transition: transitions.Transition | None,
     use_legacy: bool,
     centre: tuple[float, float],
+    stacks: ClipMaskStacks | None,
     *,
     project_size: tuple[int, int] | None,
 ) -> Any:
     """A frosted chip's coverage, placed exactly as its text overlay's letters are.
 
     White picture, the coverage as its mask, then the letters' own geometric steps: opacity,
-    fade and wipe (``_attach_mask`` without the stack), the catalog transition and
-    :func:`_place_video_clip`. The desktop compositor runs the same steps on the same coverage
-    (``layer-compositor.ts`` ``frostCoverageStep``).
+    fade, wipe and mask stack (``_attach_mask``), the catalog transition and
+    :func:`_place_video_clip`. A stack holding a key is left out: it qualifies the letters'
+    colours, and this picture is only white. The desktop compositor runs the same steps on the
+    same coverage (``layer-compositor.ts`` ``frostCoverageStep``).
     """
     duration = clip.end - clip.start
     height, width = coverage.shape
     white = np.full((height, width, 3), 255, dtype=np.uint8)
     mask = image_clip_cls(coverage.astype(np.float64) / 255.0, is_mask=True).with_duration(duration)
     backdrop = image_clip_cls(white).with_duration(duration).with_mask(mask)
-    backdrop = _attach_mask(backdrop, clip, transition, None, None, with_stack=False)
+    shaping = None if stacks is None or stacks.alpha_needs_picture else stacks
+    backdrop = _attach_mask(backdrop, clip, transition, None, shaping, with_stack=False)
     backdrop = _apply_catalog_transition(backdrop, clip, use_legacy)
     placed = _place_video_clip(
         backdrop,

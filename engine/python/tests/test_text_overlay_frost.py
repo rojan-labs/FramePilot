@@ -174,3 +174,21 @@ def test_the_frost_moves_with_its_text_overlay(media: Path) -> None:
         return float(cols.mean())
 
     assert grey_centre(left) < WIDTH / 2 < grey_centre(right)
+
+
+def test_the_frost_is_cut_by_its_text_overlays_mask(media: Path) -> None:
+    left_half = {
+        "id": "m1",
+        "kind": "rectangle",
+        "space": "frame",
+        "cx": WIDTH / 4,
+        "cy": HEIGHT / 2,
+        "width": WIDTH / 2,
+        "height": HEIGHT,
+    }
+    whole = _frame(_project(FROSTED), media)
+    masked = _frame(_project(FROSTED, masks=[left_half]), media)
+    background = np.asarray(Image.open(media / "stripes.png").convert("RGB"), dtype=np.int16)
+    middle = WIDTH // 2
+    assert np.array_equal(masked[:, middle + 2 :], background[:, middle + 2 :])
+    assert np.array_equal(masked[:, : middle - 2], whole[:, : middle - 2])
