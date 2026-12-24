@@ -1340,6 +1340,30 @@ def test_apply_color_grade_default_type(ctx: ToolContext, project: Project) -> N
     _assert_patch_ok(result, project)
 
 
+def test_apply_color_grade_grades_the_whole_clip_beside_a_masked_grade(project: Project) -> None:
+    """A grade limited to a mask is a correction (#159); the tool never writes into it."""
+    document = project.model_dump(by_alias=True)
+    clip = document["timeline"]["tracks"][0]["clips"][0]
+    clip["effects"] = [{"id": "grade_A", "type": "color_grade", "params": {"exposure": -0.6}}]
+    clip["masks"] = [
+        {
+            "id": "m1",
+            "kind": "ellipse",
+            "cx": 100,
+            "cy": 100,
+            "rx": 40,
+            "ry": 40,
+            "target": {"kind": "effect", "effectId": "grade_A"},
+        }
+    ]
+    masked = Project.model_validate(document)
+    result = run_tool(
+        "apply_color_grade", {"clipId": "A"}, ToolContext(project=masked, selection=None)
+    )
+    assert result.operations is not None
+    assert result.operations[0]["effect"]["id"] == "grade_A_2"
+
+
 def test_apply_color_grade_explicit(ctx: ToolContext, project: Project) -> None:
     result = run_tool(
         "apply_color_grade",

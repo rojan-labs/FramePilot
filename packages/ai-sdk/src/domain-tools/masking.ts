@@ -19,10 +19,19 @@ import {
   EDGE_STYLE_EFFECT_TYPE,
   masksOf,
   resolveEdgeStyleParams,
+  type Clip,
   type EdgeStyleKind,
   type MaskLayer,
 } from '@framepilot/timeline-schema';
-import { syntheticClipKind, type Operation } from '@framepilot/editor-core';
+import {
+  CLIP_BLUR_EFFECT_TYPE,
+  COLOR_GRADE_EFFECT_TYPE,
+  correctionLimitReason,
+  maskedCorrections,
+  syntheticClipKind,
+  type Operation,
+} from '@framepilot/editor-core';
+import { gradeParamWords } from '../clip-treatments.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
@@ -50,9 +59,14 @@ import {
   MASK_EFFECT_INTENTS,
   MASK_GROW_INTENTS,
   MASK_PURPOSES,
+  MASK_STRENGTH_INTENTS,
   growStepPx,
   matteEdgeFor,
+  resolveEffectIntent,
   shapeEdgeFor,
+  strengthenedParams,
+  type MaskEffectIntent,
+  type MaskStrengthIntent,
 } from '../masking/intent-tables.js';
 import {
   MASK_SHAPES,
@@ -324,6 +338,18 @@ export function removeBackgroundRequest(rawArgs: unknown): CreateMaskIntent {
   };
 }
 
+/** Refuses a masked grade on a shot that already has every correction it can take. */
+function assertRoomForEffect(
+  intent: { readonly clipId: string; readonly effect?: MaskEffectIntent | undefined },
+  ctx: ToolContext,
+): void {
+  if (intent.effect === undefined) return;
+  const resolved = resolveEffectIntent(intent.effect);
+  if (!resolved.ok || resolved.effect.type !== COLOR_GRADE_EFFECT_TYPE) return;
+  const full = correctionLimitReason(clipOnTimeline(ctx.project, intent.clipId));
+  if (full !== null) throw new ToolRefusalError(full);
+}
+
 /**
  * Everything about a host-measured masking call that can be refused BEFORE the host is asked,
  * so a call that cannot land never spends a pack job — minutes of one, for a track or a matte.
@@ -331,9 +357,10 @@ export function removeBackgroundRequest(rawArgs: unknown): CreateMaskIntent {
  * @throws ToolRefusalError with the remedy.
  */
 export function preflightMaskingCall(toolName: string, rawArgs: unknown, ctx: ToolContext): void {
-  if (toolName === CREATE_MASK_TOOL_NAME) createMaskIntent(rawArgs, ctx);
+  if (toolName === CREATE_MASK_TOOL_NAME) assertRoomForEffect(createMaskIntent(rawArgs, ctx), ctx);
   else if (toolName === REMOVE_BACKGROUND_TOOL_NAME) removeBackgroundIntent(rawArgs, ctx);
-  else if (toolName === CREATE_SHAPE_MASK_TOOL_NAME) createShapeMaskIntent(rawArgs, ctx);
+  else if (toolName === CREATE_SHAPE_MASK_TOOL_NAME)
+    assertRoomForEffect(createShapeMaskIntent(rawArgs, ctx), ctx);
   else if (toolName === REFRAME_TO_SUBJECT_TOOL_NAME) reframeToSubjectTarget(ctx.project, rawArgs);
 }
 
@@ -566,14 +593,31 @@ const hostMeasured = (
   parse: (rawArgs) => schema.parse(rawArgs),
 });
 
+/** The effect a mask limits, in words, and a correction's place in the drawing order. */
+function limitedEffectFields(clip: Clip, mask: MaskLayer): Record<string, unknown> {
+  if (mask.target.kind !== 'effect') return {};
+  const { effectId } = mask.target;
+  const effect = clip.effects.find((candidate) => candidate.id === effectId);
+  if (effect === undefined) return {};
+  if (effect.type === CLIP_BLUR_EFFECT_TYPE) {
+    return { does: `blur: amount ${String(effect.params.amount)}` };
+  }
+  if (effect.type !== COLOR_GRADE_EFFECT_TYPE) return { does: effect.type };
+  return {
+    does: `grade: ${gradeParamWords(effect)}`,
+    order: maskedCorrections(clip).indexOf(effect) + 1,
+  };
+}
+
 /** How one mask reads in `get_masks`: what it is, what it limits, and what still needs a look. */
-function maskRow(mask: MaskLayer): Record<string, unknown> {
+function maskRow(clip: Clip, mask: MaskLayer): Record<string, unknown> {
   const review = mask.kind === 'matte' ? mask.review : mask.tracking?.review;
   return {
     maskId: mask.id,
     name: mask.name,
     kind: mask.kind,
     target: mask.target.kind === 'effect' ? `effect:${mask.target.effectId}` : 'clip',
+    ...limitedEffectFields(clip, mask),
     mode: mask.mode,
     inverted: mask.invert,
     enabled: mask.enabled,
@@ -600,8 +644,61 @@ const RefineMaskArgsSchema = z
     invert: boolean().optional(),
     /** MK9.4: `frame` holds a shape still on the output frame while the picture moves under it. */
     space: z.enum(['source', 'frame']).optional(),
+    /** How much the grade or blur this mask limits does: one step per call. */
+    strength: z.enum(MASK_STRENGTH_INTENTS).optional(),
+    /** Where this mask's correction draws among the clip's masked corrections. */
+    order: z.enum(['first', 'last']).optional(),
   })
   .strict();
+
+/** One step on the effect a mask limits, by its own id so its masks and its place stay. */
+function strengthOperation(clip: Clip, mask: MaskLayer, strength: MaskStrengthIntent): Operation {
+  const effectId = mask.target.kind === 'effect' ? mask.target.effectId : undefined;
+  const effect = clip.effects.find((candidate) => candidate.id === effectId);
+  if (effect === undefined) {
+    throw new ToolRefusalError(
+      'This mask limits no effect: it cuts the clip out, so it has no strength to change.',
+    );
+  }
+  const params = strengthenedParams(effect, strength);
+  if (Object.keys(params).length === 0) {
+    throw new NothingToChangeError(
+      `Nothing to change: what this mask limits is already as ${
+        strength === 'stronger' ? 'strong' : 'weak'
+      } as it goes.`,
+      'it is already at its limit',
+    );
+  }
+  return { type: 'set_effect_params', clipId: clip.id, effectId: effect.id, params };
+}
+
+/**
+ * The mask list with one correction's masks moved, so it draws first or last of the corrections.
+ * The list draws from the bottom up; the masks keep their order among themselves, so every other
+ * stack on the clip is unchanged.
+ */
+function orderedMaskIds(clip: Clip, mask: MaskLayer, order: 'first' | 'last'): string[] {
+  const { target } = mask;
+  const corrections = maskedCorrections(clip);
+  if (target.kind !== 'effect' || !corrections.some((effect) => effect.id === target.effectId)) {
+    throw new ToolRefusalError(
+      'Only a masked correction has a drawing order: this mask does not limit a grade.',
+    );
+  }
+  const edge = order === 'first' ? corrections.at(0) : corrections.at(-1);
+  if (edge?.id === target.effectId) {
+    throw new NothingToChangeError(
+      `Nothing to change: this correction is already drawn ${order}.`,
+      `it is already drawn ${order}`,
+    );
+  }
+  const isMoved = (other: MaskLayer): boolean =>
+    other.target.kind === 'effect' && other.target.effectId === target.effectId;
+  const moved = masksOf(clip).filter(isMoved);
+  const others = masksOf(clip).filter((other) => !isMoved(other));
+  const stack = order === 'last' ? [...moved, ...others] : [...others, ...moved];
+  return stack.map(({ id }) => id);
+}
 
 function refineMaskOps(args: z.infer<typeof RefineMaskArgsSchema>, ctx: ToolContext): Operation[] {
   const { clip, size } = clipWithSize(ctx.project, args.clipId);
@@ -624,9 +721,14 @@ function refineMaskOps(args: z.infer<typeof RefineMaskArgsSchema>, ctx: ToolCont
   if (args.mode !== undefined) changes.mode = args.mode;
   if (args.invert !== undefined) changes.invert = args.invert;
   const moveSpace = args.space !== undefined && args.space !== mask.space;
-  if (Object.keys(changes).length === 0 && !moveSpace) {
+  if (
+    Object.keys(changes).length === 0 &&
+    !moveSpace &&
+    args.strength === undefined &&
+    args.order === undefined
+  ) {
     throw new ToolRefusalError(
-      'refine_mask was given nothing to change. Pass edge, grow, mode, invert or space.',
+      'refine_mask was given nothing to change. Pass edge, grow, mode, invert, space, strength or order.',
     );
   }
   const chain = new MaskCommandChain(ctx.project);
@@ -643,6 +745,16 @@ function refineMaskOps(args: z.infer<typeof RefineMaskArgsSchema>, ctx: ToolCont
   // cut-out or a tracked mask follows the picture).
   if (moveSpace) {
     chain.run({ type: 'set_mask_space', clipId: clip.id, maskId: mask.id, space: args.space! });
+  }
+  if (args.strength !== undefined) {
+    chain.append([strengthOperation(clip, mask, args.strength)], 'Change what the mask limits');
+  }
+  if (args.order !== undefined) {
+    chain.run({
+      type: 'reorder_masks',
+      clipId: clip.id,
+      maskIds: orderedMaskIds(clip, mask, args.order),
+    });
   }
   return chain.operations;
 }
@@ -915,7 +1027,9 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
         'Adjust an existing mask by intent: edge (exact, soft, very_soft), grow (tighter, ' +
         'looser — one step per call), mode (add, subtract, intersect), invert, or space ' +
         '(frame: a shape stays still on the frame while the picture moves; source: it moves ' +
-        'with the picture). FramePilot picks the numbers.',
+        'with the picture). For a mask that limits a grade or a blur: strength (weaker, ' +
+        'stronger — one step per call). order (first, last) sets when a masked grade draws ' +
+        "among the clip's masked grades. FramePilot picks the numbers.",
       capabilities: ['masking'],
       hostUiOnly: true,
     },
@@ -980,21 +1094,23 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_masks',
       description:
-        'List the masks on ONE clip: id, kind, what each limits, whether it is tracked, and ' +
-        'how many moments still need a look.',
+        'List the masks on ONE clip: id, kind, what each limits and does, the order masked ' +
+        'grades draw in, whether it is tracked, and how many moments still need a look.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },
     z.object({ clipId: z.string().min(1) }).strict(),
     (args, ctx) => {
       const { clip } = clipWithSize(ctx.project, args.clipId);
-      return { clipId: clip.id, masks: masksOf(clip).map(maskRow) };
+      return { clipId: clip.id, masks: masksOf(clip).map((mask) => maskRow(clip, mask)) };
     },
   ),
   mutateTool(
     {
       name: 'delete_mask',
-      description: 'Remove one mask from a clip. Undo restores it.',
+      description:
+        'Remove one mask from a clip, with the grade or blur that only this mask limited. ' +
+        'Undo restores both.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },
@@ -1002,7 +1118,13 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     (args, ctx) => {
       const { clip } = clipWithSize(ctx.project, args.clipId);
       const chain = new MaskCommandChain(ctx.project);
-      chain.run({ type: 'remove_mask', clipId: clip.id, maskId: maskOnClip(clip, args.maskId).id });
+      chain.run({
+        type: 'remove_mask',
+        clipId: clip.id,
+        maskId: maskOnClip(clip, args.maskId).id,
+        // Left behind, a masked darken or blur would spread over the whole shot.
+        discardEffect: true,
+      });
       return chain.operations;
     },
   ),

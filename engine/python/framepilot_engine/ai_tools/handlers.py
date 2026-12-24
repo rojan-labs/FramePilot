@@ -974,6 +974,22 @@ def punch_in(args: PunchInArgs, ctx: ToolContext) -> Operations:
     ]
 
 
+def _primary_grade_id(project: Project, clip_id: str) -> str:
+    """The id this tool's whole-clip grade is stored under.
+
+    A mask can limit the grade under the usual id; that grade is a correction then, and writing to
+    it would change only the masked part. Mirrors ``primaryGradeId`` in ``clip-grades.ts``.
+    """
+    preferred = _derive_id("grade", clip_id)
+    found = _find_clip(project, clip_id)
+    masks = (found[1].masks or []) if found else []
+    limited = {mask.target.effect_id for mask in masks if mask.target.kind == "effect"}
+    grade_id, n = preferred, 2
+    while grade_id in limited:
+        grade_id, n = f"{preferred}_{n}", n + 1
+    return grade_id
+
+
 def apply_color_grade(args: ApplyColorGradeArgs, ctx: ToolContext) -> Operations:
     grade_type = args.type or "color_grade"
     effect = {
@@ -982,7 +998,7 @@ def apply_color_grade(args: ApplyColorGradeArgs, ctx: ToolContext) -> Operations
         "id": (
             f"{args.clip_id}__blur"
             if grade_type == CLIP_BLUR_EFFECT_TYPE
-            else _derive_id("grade", args.clip_id)
+            else _primary_grade_id(ctx.project, args.clip_id)
         ),
         "type": grade_type,
         "params": args.params or {},

@@ -15,6 +15,7 @@ import {
   UnusableMaskingPayloadError,
   createMaskIntent,
   maskingOpsFromMeasurement,
+  preflightMaskingCall,
   removeBackgroundIntent,
 } from './masking.js';
 import type { MaskCandidate } from '../masking/contracts.js';
@@ -239,10 +240,10 @@ describe('create_mask from a measurement', () => {
     const grade = clip.effects.find((effect) => effect.type === 'color_grade')!;
     expect(grade.params).toMatchObject({ exposure: -0.6 });
     expect(masksOf(clip)[0]!.target).toEqual({ kind: 'effect', effectId: grade.id });
-    expect(grade.id).toBe('shot__grade');
+    expect(grade.id).toBe('shot__grade_2');
   });
 
-  it('leaves the masked grade editable from the Inspector, which writes under its own id', () => {
+  it('leaves the Inspector a whole-shot grade of its own, so grading by hand keeps the correction', () => {
     const p = project();
     const edit = maskingOpsFromMeasurement(
       'create_mask',
@@ -265,9 +266,11 @@ describe('create_mask from a measurement', () => {
     ] as never;
     const clip = clipOf(land(land(p, edit.operations), inspectorEdit));
     const grades = clip.effects.filter((effect) => effect.type === 'color_grade');
-    expect(grades).toHaveLength(1);
-    expect(grades[0]!.params).toMatchObject({ exposure: 0.3 });
-    expect(masksOf(clip)[0]!.target).toEqual({ kind: 'effect', effectId: 'shot__grade' });
+    expect(grades.map((grade) => [grade.id, grade.params.exposure])).toEqual([
+      ['shot__grade_2', -0.6],
+      ['shot__grade', 0.3],
+    ]);
+    expect(masksOf(clip)[0]!.target).toEqual({ kind: 'effect', effectId: 'shot__grade_2' });
   });
 
   it('blurs a face with the clip blur, and a second face adds a mask to the same blur (E2E.4)', () => {
@@ -616,6 +619,127 @@ describe('in-process masking tools', () => {
     const p = project([ellipse]);
     const ops = tool('delete_mask').buildOps!({ clipId: 'shot', maskId: 'm1' }, ctxOf(p));
     expect(masksOf(clipOf(land(p, ops as Operation[])))).toEqual([]);
+  });
+
+  describe('masked corrections on a graded shot (#159)', () => {
+    const grade = (id: string, params: Record<string, number>) => ({
+      id,
+      type: 'color_grade',
+      params,
+      keyframes: [],
+    });
+    const PRIMARY = grade('grade_shot', { temperature: 0.2 });
+    const SKY = grade('shot__grade_2', { exposure: -0.6, highlights: -0.1 });
+    const FACE_FIX = grade('shot__grade_3', { exposure: 0.5 });
+    const limiting = (id: string, name: string, effectId: string) => ({
+      ...ellipse,
+      id,
+      name,
+      target: { kind: 'effect', effectId },
+    });
+    /** Newest mask on top, as every mask tool leaves them: the sky was made first. */
+    const corrected = () =>
+      project(
+        [limiting('m_face', 'Face', FACE_FIX.id), limiting('m_sky', 'Sky', SKY.id)],
+        [PRIMARY, SKY, FACE_FIX],
+      );
+    const call = (name: string, args: Record<string, unknown>, p: Project) =>
+      clipOf(
+        land(
+          p,
+          tool(name).buildOps!({ clipId: 'shot', ...args }, ctxOf(p)) as Operation[],
+        ),
+      );
+    const paramsOf = (p: Project, clip: ReturnType<typeof clipOf>) =>
+      framePlanAt(
+        { ...p.timeline, tracks: [{ ...p.timeline.tracks[0]!, clips: [clip] }] },
+        p.assets,
+        1,
+        p.resolution,
+      ).layers[0]!.effects.map((effect) => effect.params);
+
+    it('takes the correction off with its mask, and a blur with the last mask on it', () => {
+      const p = corrected();
+      expect(call('delete_mask', { maskId: 'm_sky' }, p).effects).toEqual([PRIMARY, FACE_FIX]);
+      const blur = { id: 'shot__blur', type: 'blur', params: { amount: 0.04 }, keyframes: [] };
+      const blurred = project([limiting('m_blur', 'Face', blur.id)], [blur]);
+      expect(call('delete_mask', { maskId: 'm_blur' }, blurred).effects).toEqual([]);
+    });
+
+    it('makes a correction stronger or weaker, and nothing else on the shot', () => {
+      const p = corrected();
+      const stronger = call('refine_mask', { maskId: 'm_sky', strength: 'stronger' }, p);
+      expect(stronger.effects).toEqual([
+        PRIMARY,
+        { ...SKY, params: { exposure: -0.9, highlights: -0.15 } },
+        FACE_FIX,
+      ]);
+      const weaker = call('refine_mask', { maskId: 'm_face', strength: 'weaker' }, p);
+      expect(weaker.effects[2]!.params).toEqual({ exposure: 0.333333 });
+    });
+
+    it('refuses a strength the mask has nothing to scale, or that is already at its limit', () => {
+      const cutout = project([ellipse]);
+      expect(() =>
+        tool('refine_mask').buildOps!(
+          { clipId: 'shot', maskId: 'm1', strength: 'stronger' },
+          ctxOf(cutout),
+        ),
+      ).toThrow(/limits no effect/);
+      const grey = grade('shot__grade_2', { saturation: -1 });
+      const full = project([limiting('m', 'Grey', grey.id)], [grey]);
+      expect(() =>
+        tool('refine_mask').buildOps!(
+          { clipId: 'shot', maskId: 'm', strength: 'stronger' },
+          ctxOf(full),
+        ),
+      ).toThrow(/as strong as it goes/);
+    });
+
+    it('draws a correction first or last among the corrections, always after the base grade', () => {
+      const p = corrected();
+      expect(paramsOf(p, clipOf(p))).toEqual([PRIMARY.params, SKY.params, FACE_FIX.params]);
+      expect(paramsOf(p, call('refine_mask', { maskId: 'm_sky', order: 'last' }, p))).toEqual([
+        PRIMARY.params,
+        FACE_FIX.params,
+        SKY.params,
+      ]);
+      expect(paramsOf(p, call('refine_mask', { maskId: 'm_face', order: 'first' }, p))).toEqual([
+        PRIMARY.params,
+        FACE_FIX.params,
+        SKY.params,
+      ]);
+      expect(() => call('refine_mask', { maskId: 'm_sky', order: 'first' }, p)).toThrow(
+        /already drawn first/,
+      );
+    });
+
+    it('lists what each mask does to the picture and where it draws', () => {
+      const rows = tool('get_masks').read!({ clipId: 'shot' }, ctxOf(corrected())) as {
+        masks: Record<string, unknown>[];
+      };
+      expect(rows.masks.map(({ maskId, does, order }) => [maskId, does, order])).toEqual([
+        ['m_face', 'grade: exposure +0.5', 2],
+        ['m_sky', 'grade: exposure -0.6, highlights -0.1', 1],
+      ]);
+    });
+
+    it('refuses a fifth correction before the host is asked to measure anything', () => {
+      const ids = [2, 3, 4, 5].map((n) => `shot__grade_${String(n)}`);
+      const full = project(
+        ids.map((id) => limiting(`m_${id}`, 'Mask', id)),
+        ids.map((id) => grade(id, { exposure: 0.1 })),
+      );
+      const effect = (name: string) => () =>
+        preflightMaskingCall(
+          'create_shape_mask',
+          { clipId: 'shot', preset: 'gradient', purpose: 'effect', effect: name },
+          ctxOf(full),
+        );
+      expect(effect('darken')).toThrow(/already has 4 masked corrections/);
+      // A blur is not a colour correction, so the cap does not touch it.
+      expect(effect('blur_to_hide')).not.toThrow();
+    });
   });
 
   it('puts text behind a subject only once the background is removed', () => {

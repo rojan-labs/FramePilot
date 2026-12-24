@@ -28,6 +28,7 @@ const CLIP_RESTYLES: ReadonlySet<AnyOperation['type']> = new Set<AnyOperation['t
   'set_clip_crop',
   'set_clip_blend_mode',
   'set_clip_edge_style',
+  'remove_clip_effect',
 ]);
 
 /** Two clips closer than this meet at a cut. */

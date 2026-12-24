@@ -15,11 +15,13 @@
  */
 import {
   CLIP_BLUR_EFFECT_TYPE,
+  COLOR_GRADE_EFFECT_TYPE,
   TRANSITION_EFFECT_TYPE,
   TRANSITION_OUT_EFFECT_TYPE,
   clipAnimation,
+  maskedCorrections,
 } from '@framepilot/editor-core';
-import type { Clip, Track } from '@framepilot/timeline-schema';
+import type { Clip, Effect, Track } from '@framepilot/timeline-schema';
 
 /** Between two treatments of one clip, as between any two facts on a row. */
 export const TREATMENT_SEPARATOR = ' · ';
@@ -64,7 +66,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const finite = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 const trimmed = (value: number): string => String(Math.round(value * 100) / 100);
-const signedDb = (value: number): string => `${value > 0 ? '+' : ''}${trimmed(value)}`;
+const signed = (value: number): string => `${value > 0 ? '+' : ''}${trimmed(value)}`;
 
 function eqWords(eq: unknown): string {
   const bands = isRecord(eq) && Array.isArray(eq.bands) ? eq.bands.filter(isRecord) : [];
@@ -72,7 +74,7 @@ function eqWords(eq: unknown): string {
     .map((band) => {
       const boost = finite(band.gainDb);
       return `${String(band.kind)} ${trimmed(finite(band.frequencyHz) ?? 0)} Hz${
-        boost === undefined ? '' : ` ${signedDb(boost)} dB`
+        boost === undefined ? '' : ` ${signed(boost)} dB`
       }`;
     })
     .join(' + ');
@@ -83,7 +85,7 @@ function compressorWords(dynamics: unknown): string {
   const makeup = finite(dynamics.makeupGainDb) ?? 0;
   return (
     `${trimmed(finite(dynamics.ratio) ?? 1)}:1 at ${trimmed(finite(dynamics.thresholdDb) ?? 0)} dB` +
-    (makeup === 0 ? '' : ` with ${signedDb(makeup)} dB makeup`)
+    (makeup === 0 ? '' : ` with ${signed(makeup)} dB makeup`)
   );
 }
 
@@ -110,10 +112,10 @@ export function soundFacets(clip: Pick<Clip, 'effects'>): SoundFacet[] {
     add(
       'gain',
       'gain',
-      `automated ${signedDb(Math.min(...levels))} to ${signedDb(Math.max(...levels))} dB ` +
+      `automated ${signed(Math.min(...levels))} to ${signed(Math.max(...levels))} dB ` +
         `over ${String(lane.length)} points`,
     );
-  } else if (gainDb !== 0) add('gain', 'gain', `${signedDb(gainDb)} dB`);
+  } else if (gainDb !== 0) add('gain', 'gain', `${signed(gainDb)} dB`);
   const fadeIn = finite(params.fadeInSeconds) ?? 0;
   const fadeOut = finite(params.fadeOutSeconds) ?? 0;
   if (fadeIn > 0) add('fadeIn', 'fade in', `${trimmed(fadeIn)}s`);
@@ -154,9 +156,12 @@ function speedWords(clip: Pick<Clip, 'speed' | 'speedRamp'>): string[] {
 
 function effectWords(clip: Clip): string[] {
   const words: string[] = [];
+  // Said apart from the base grade: a run that read a masked darken as "graded" would take the
+  // shot as already balanced, or grade over a correction it could not see.
+  const corrections = new Set(maskedCorrections(clip));
   for (const effect of clip.effects) {
-    if (EFFECTS_WORDED_ELSEWHERE.has(effect.type)) continue;
-    if (effect.type === 'color_grade') words.push('graded');
+    if (EFFECTS_WORDED_ELSEWHERE.has(effect.type) || corrections.has(effect)) continue;
+    if (effect.type === COLOR_GRADE_EFFECT_TYPE) words.push('graded');
     else if (effect.type === CLIP_BLUR_EFFECT_TYPE) {
       // An amount of 0 is how a blur is turned off.
       if (effect.params.amount !== 0) words.push('blur');
@@ -165,7 +170,17 @@ function effectWords(clip: Clip): string[] {
       words.push(`LUT ${String(effect.params.path).split(/[\\/]/).pop() ?? ''}`);
     } else words.push(effect.type.replace(/_/g, ' '));
   }
-  return [...new Set(words)];
+  const masked = `${String(corrections.size)} masked correction${corrections.size === 1 ? '' : 's'}`;
+  return [...new Set(words), ...(corrections.size === 0 ? [] : [masked])];
+}
+
+/** A grade's offsets as they are read out, `exposure -0.6, highlights -0.1`; zeros say nothing. */
+export function gradeParamWords(grade: Pick<Effect, 'params'>): string {
+  const moved = Object.entries(grade.params).flatMap(([name, value]) => {
+    const offset = finite(value) ?? 0;
+    return offset === 0 ? [] : [`${name} ${signed(offset)}`];
+  });
+  return moved.length === 0 ? 'no change' : moved.join(', ');
 }
 
 /** The halves of a transition across a cut; a clip's own entrance or exit is its animation. */

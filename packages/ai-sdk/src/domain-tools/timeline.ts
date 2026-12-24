@@ -28,6 +28,7 @@ import {
   mapTranscript,
   repeatedSourceOf,
   speechAssetIdsFor,
+  primaryGrades,
 } from '@framepilot/editor-core';
 import type { Operation } from '@framepilot/editor-core';
 import {
@@ -163,7 +164,8 @@ const clipRow = (
   sourceEnd: clip.sourceEnd,
   ...(clip.speed !== undefined ? { speed: clip.speed } : {}),
   cropped: clip.crop !== undefined,
-  graded: clip.effects.some((effect) => effect.type === 'color_grade'),
+  // The whole shot's grade; masked corrections are counted in the treatments.
+  graded: primaryGrades(clip).length > 0,
   effectCount: clip.effects.length,
   keyframeCount: clip.keyframes.length,
   // The dominant shot's facts, when the ledger has any (VU2.5). Omitted entirely when it

@@ -159,6 +159,7 @@ import { estimateUsd, runPricingFor } from './kernel/cost/cost-meter.js';
 import type { TierPrice } from './kernel/cost/cost-meter.js';
 import { toolRole } from './kernel/stage-policy.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
+import { gradeNote } from './kernel/grade-note.js';
 import { soundNote } from './kernel/sound-note.js';
 import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
@@ -6420,7 +6421,9 @@ export class Orchestrator {
           : unchangedNote(normalized, ctx.project)) +
         // What the sound is now set to, so a level is not tuned blind and re-measured to find
         // out (`kernel/sound-note.ts`).
-        soundNote(normalized, ctx.project, applied);
+        soundNote(normalized, ctx.project, applied) +
+        // The base grade and the masked corrections now on a corrected shot (`kernel/grade-note.ts`).
+        gradeNote(normalized, ctx.project, applied);
       orchestratorLog.action('tool produced ops', {
         tool: call.name,
         opCount: normalized.length,
@@ -11268,13 +11271,16 @@ async function maskingOutcomeFromMeasurement(
         : { spotCheck: { verdict: looked.verdict, reason: looked.reason, frames: looked.frames } }),
     };
     // An edit that made no mask (`reframe_to_subject`) says what it did instead of a review.
-    const note = edit.result?.note ?? `${outcome.summary} ${maskReviewSentence(report)}`;
+    const project = reviewOps.length === 0 ? masked : applyProjectPatch(ctx.project, final.patch);
+    const note =
+      (edit.result?.note ?? `${outcome.summary} ${maskReviewSentence(report)}`) +
+      gradeNote(operations, ctx.project, project);
     return {
       ops: operations,
       note,
       summary: outcome.summary,
       status: 'completed',
-      project: reviewOps.length === 0 ? masked : applyProjectPatch(ctx.project, final.patch),
+      project,
       data: edit.result?.data ?? {
         kind: 'mask_review',
         tool: call.name,

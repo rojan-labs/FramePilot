@@ -4707,6 +4707,15 @@
               "subtract"
             ]
           },
+          "order": {
+            "type": [
+              "string"
+            ],
+            "enum": [
+              "first",
+              "last"
+            ]
+          },
           "space": {
             "type": [
               "string"
@@ -4714,6 +4723,15 @@
             "enum": [
               "frame",
               "source"
+            ]
+          },
+          "strength": {
+            "type": [
+              "string"
+            ],
+            "enum": [
+              "stronger",
+              "weaker"
             ]
           }
         }
