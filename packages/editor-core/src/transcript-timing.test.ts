@@ -1,9 +1,9 @@
 /**
  * Recognising a transcript whose word times were estimated, not measured (issue #179).
  *
- * The real transcript is `mission-podcast`'s: 1464 words the local engine wrote before the fix.
- * The fixture was built by hand and dropped the two empty fields the engine sends, so the tests
- * put them back.
+ * The real transcript is `mission-podcast`'s: 1464 words the local engine wrote before the fix,
+ * kept beside this test as word, start, end (the mission project files are not committed, so CI
+ * has none). The two empty fields the engine sends are put back here.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -53,15 +53,9 @@ const CURRENT = [
 describe('assetsWithEstimatedWordTimes', () => {
   it('recognises a real transcript saved before the fix', () => {
     const saved = JSON.parse(
-      readFileSync(
-        new URL(
-          '../../../tests/fixtures/mission/projects/mission-podcast.fp.json',
-          import.meta.url,
-        ),
-        'utf8',
-      ),
-    ) as { transcript: { word: string; start: number; end: number }[] };
-    const words = saved.transcript.map(({ word, start, end }) => local(word, start, end));
+      readFileSync(new URL('./__fixtures__/pre-fix-word-times.json', import.meta.url), 'utf8'),
+    ) as [word: string, start: number, end: number][];
+    const words = saved.map(([word, start, end]) => local(word, start, end));
     expect(words).toHaveLength(1464);
     expect(assetsWithEstimatedWordTimes(words)).toEqual(['interview']);
   });
