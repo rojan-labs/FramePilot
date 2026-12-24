@@ -32,7 +32,7 @@ Recomposing each shot when the frame's shape differs from the source's: 16:9 int
 
 ## Check
 
-- `get_frame { timeSeconds }` at the start, middle and end of every reframed shot: the subject is inside the window throughout, eyes are not riding the top edge, the window has not settled low, no head is cut.
+- `get_frame { times: […] }`, up to 12 moments on one sheet, at the start, middle and end of every reframed shot: the subject is inside the window throughout, eyes are not riding the top edge, the window has not settled low, no head is cut.
 - Captions and text overlays do not sit over a face and stay inside the safe box.
 - The result of `reframe_pan` and `punch_in` states the magnification. Above 1 output pixel per source pixel the picture is upscaled and soft: skip the punch-in, or use the blurred fill.
 - Not checkable from stills: how smooth a pan or a follow feels. A follow result that says steps were slowed means the subject may lead the frame there; look at those moments and tell the editor.

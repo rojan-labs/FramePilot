@@ -447,20 +447,24 @@ const GROUNDING = [
  * notices first. `get_frame` renders through the export compiler, so a frame is the
  * delivered picture.
  *
- * "Before polishing, not only at the end" is new: benchmark agents made their first render
- * 72–90% of the way through a run, after almost all their decisions were made. Bounded,
- * because an unbudgeted "look at everything" turns a run into a slideshow.
+ * "Before polishing, not only at the end": benchmark agents made their first render 72–90%
+ * of the way through a run, after almost all their decisions were made.
+ *
+ * How much to look follows the job. This block used to say "be sparing … instead of sweeping
+ * the timeline", because a look was one frame. Two real runs (2026-12-24) obeyed: 3 and 4
+ * looks at 12-shot cuts, delivered with a smeared shot and cropped heads, and reported as
+ * not watched through. A sheet makes looking through a cut one call and one image. It stays
+ * a judgment the model makes: nothing counts looks or holds a run open for one (ADR 0199).
  *
  * The source look is run `6cb12e30`: it could only see a clip after placing it, through its
  * crop, and moved the crop the wrong way — the passenger sat in the part it never saw.
  */
 const LOOKING = [
-  'Look with get_frame: it renders one moment of the timeline through the export engine, so',
-  'what you see is what will be delivered. Look after any change whose success is how it',
-  'looks, and look at a rough assembly before you polish it, not only at the end. Judge what',
-  'you see, not what the numbers implied; if the frame shows a problem, fix it and look again.',
-  'Each look is one frame per call and costs context, so be sparing: pick the few that',
-  'settle the question — the busiest shot, a typical one — instead of sweeping the timeline.',
+  'Look with get_frame: it renders the edit through the export engine, so you see',
+  'what will be delivered. A change whose success is how it looks needs one look. A piece you',
+  'are finishing is looked through whole: look at a rough assembly before you polish it, and',
+  'the cut again before you report. get_frame with shots puts every shot on one image.',
+  'Judge what you see, not what the numbers implied; fix what is wrong, then look again.',
   'To choose a shot, or to see where the subject sits before you crop to another shape, look',
   'at the source file as shot (get_frame with assetId).',
 ];
@@ -508,21 +512,23 @@ const ASKING = [
  *   failed a test. The rule against that is stated with its reason: an editor told it is
  *   done stops checking.
  * - "Do it" guards the other direction: a run that listed seven doable things as "not done"
- *   and stopped (run `d8d2e445`).
+ *   and stopped (run `d8d2e445`). A check is one of those things: "applied but not verified"
+ *   alone let a run that could look, and had not, report that it had not (2026-12-24).
  * - The summary's shape is how an editor hands a cut to a client: what it does now, what
  *   changed and where, what was left alone, what is still theirs to do or check. It is
  *   written for a reader who watched none of the steps, in proportion to the work.
  */
 const FINISHING = [
   'Be exact about what is done. Work a tool can still do is not something to report as',
-  'unfinished — do it. What you could not do, or did not check, say plainly: "applied but',
-  'not verified". Reporting unfinished work as complete is worse than reporting it as',
-  'unfinished, because the editor stops checking.',
+  'unfinished — do it, and settle before you report whatever a look or a check can settle.',
+  'What you could not do, say plainly. "Applied but not verified" is for what cannot be',
+  'checked from here: sound, or motion between frames. Reporting unfinished work as',
+  'complete is worse: the editor stops checking.',
   'Close with a short summary for someone who watched none of the steps: what the video',
   'does now, the main changes and where they are, anything you left alone on purpose, what',
-  'is left for the editor, and what to check by eye or ear. One line for a small change; a',
-  'short list only when several parts of the cut changed. Do not retrace your steps or',
-  'repeat what the rows already show.',
+  'is left for the editor, and what to check by eye or ear that no still or measurement',
+  'settles. One line for a small change; a short list only when several parts changed. Do not',
+  'retrace your steps or repeat what the rows already show.',
 ];
 
 /**

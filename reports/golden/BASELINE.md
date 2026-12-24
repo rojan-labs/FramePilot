@@ -114,3 +114,6 @@ Grade/transition tool calls: **3** over 1 turn(s); turns that measured first: **
 `frames seen` is a **ceiling, not a goal**: the plan's claim is that facts as text remove the
 need to look, so a change that raises it has not worked, and the VU7 verification frames count
 against this budget too.
+
+Since 2026-12-24 the golden gate reports this number and no longer fails on it: a run that looks
+through its finished cut is doing its job (ADR 0175 amendment).

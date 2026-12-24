@@ -25,9 +25,11 @@ import {
   liveEvidence,
   onProjectRevisionChanged,
   parseWorkingState,
+  recordCutLooks,
   recordDecision,
   recordEvidence,
   recordFact,
+  recordHostRefusal,
   recordObjective,
   recordOperation,
   recordVerification,
@@ -1125,5 +1127,41 @@ describe('clearVerifications (P4.3)', () => {
     ]);
     // Nothing to clear → the same state object, no version bump.
     expect(clearVerifications(next, new Set(['Refs', 'ghost']), 'n')).toBe(next);
+  });
+});
+
+describe('looks at the cut', () => {
+  it('starts with none', () => {
+    expect(base().cutLooks).toEqual({ count: 0, editsSinceLast: 0 });
+  });
+
+  it('counts the edits that land after a look, and starts again at the next one', () => {
+    const looked = recordCutLooks(base(), 1);
+    expect(looked.cutLooks).toEqual({ count: 1, editsSinceLast: 0 });
+    const edited = onProjectRevisionChanged(onProjectRevisionChanged(looked, 4), 5);
+    expect(edited.cutLooks).toEqual({ count: 1, editsSinceLast: 2 });
+    expect(recordCutLooks(edited, 2).cutLooks).toEqual({ count: 3, editsSinceLast: 0 });
+  });
+
+  it('takes back an edit the host refused', () => {
+    const edited = recordOperation(onProjectRevisionChanged(recordCutLooks(base(), 1), 4), {
+      intent: 'trim_clip',
+      status: 'succeeded',
+      patchId: 'p1',
+      projectRevisionBefore: 3,
+      projectRevisionAfter: 4,
+    });
+    expect(recordHostRefusal(edited, 'p1', 'wrong project').cutLooks).toEqual({
+      count: 1,
+      editsSinceLast: 0,
+    });
+  });
+
+  it('survives a durable resume, and a record written before it existed still loads', () => {
+    const state = onProjectRevisionChanged(recordCutLooks(base(), 1), 4);
+    const saved = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
+    expect(parseWorkingState(saved)?.cutLooks).toEqual({ count: 1, editsSinceLast: 1 });
+    delete saved['cutLooks'];
+    expect(parseWorkingState(saved)?.cutLooks).toEqual({ count: 0, editsSinceLast: 0 });
   });
 });

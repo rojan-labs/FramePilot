@@ -8,7 +8,7 @@ models onto the already-built Python ``TOOL_REGISTRY`` without duplicating the r
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -262,6 +262,18 @@ class _GetFrameSourceArgs(BaseModel):
     source_seconds: float | None = Field(default=None, alias="sourceSeconds", ge=0.0)
 
 
+class _GetFrameShotsArgs(BaseModel):
+    model_config = _STRICT
+    start: float | None = Field(default=None, ge=0.0)
+    end: float | None = Field(default=None, ge=0.0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> _GetFrameShotsArgs:
+        if self.end is not None and self.end <= (self.start or 0.0):
+            raise ValueError("shots: end must be greater than start.")
+        return self
+
+
 class _GetFrameArgs(BaseModel):
     model_config = _STRICT
     time_seconds: float | None = Field(default=None, alias="timeSeconds", ge=0.0)
@@ -269,14 +281,21 @@ class _GetFrameArgs(BaseModel):
     source_seconds: float | None = Field(default=None, alias="sourceSeconds", ge=0.0)
     # Several sources as shot on one labelled sheet (engine `render/source_sheet.py`).
     sources: list[_GetFrameSourceArgs] | None = Field(default=None, min_length=1, max_length=12)
+    # The edit on one labelled sheet, by shot or at named moments (`render/edit_sheet.py`).
+    shots: _GetFrameShotsArgs | None = None
+    times: list[Annotated[float, Field(ge=0.0)]] | None = Field(
+        default=None, min_length=1, max_length=12
+    )
     max_dimension: int | None = Field(default=None, alias="maxDimension", ge=128, le=1280)
     burn_captions: bool | None = Field(default=None, alias="burnCaptions")
 
     @model_validator(mode="after")
     def _edit_or_source(self) -> _GetFrameArgs:
-        named = [value is not None for value in (self.time_seconds, self.asset_id, self.sources)]
-        if sum(named) != 1:
-            raise ValueError("get_frame takes exactly one of timeSeconds, assetId or sources.")
+        modes = (self.time_seconds, self.shots, self.times, self.asset_id, self.sources)
+        if sum(value is not None for value in modes) != 1:
+            raise ValueError(
+                "get_frame takes exactly one of timeSeconds, shots, times, assetId or sources."
+            )
         if self.source_seconds is not None and self.asset_id is None:
             raise ValueError("sourceSeconds needs assetId.")
         return self

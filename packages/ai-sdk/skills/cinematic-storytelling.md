@@ -32,7 +32,7 @@ Ordering and timing shots so pictures alone carry a scene: what to show first, w
 
 ## Check
 
-- `get_frame` at the middle of each shot through the key passage, in order: could someone who never saw the footage tell where we are, who is there and what happened? Where it breaks, restore one orienting shot or the missing cause before adding anything else.
+- `get_frame { shots: {} }`, or `shots: { start, end }` for one passage, shows the middle of each shot in order: could someone who never saw the footage tell where we are, who is there and what happened? Where it breaks, restore one orienting shot or the missing cause before adding anything else.
 - `list_edit_boundaries`: every `"size_jump"`, `"jump_cut"` or `"exposure_jump"` left in is one you chose.
 - `get_timeline`: lengths vary, the shortest shots sit at the peak, the first and last shots hold longest, and nothing is under about 1 s by accident.
 - Each cut changes what the viewer knows or feels. If it does neither, the two shots are one too many.

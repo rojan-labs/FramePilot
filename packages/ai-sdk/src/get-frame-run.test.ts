@@ -251,3 +251,81 @@ describe('get_frame through a question run', () => {
     expect(answerTurn).not.toContain(FRAME_BASE64);
   });
 });
+
+/**
+ * The run is told whether it has looked at the cut it is making. Two real interview runs
+ * (2026-12-24) made 27 model calls, never looked, and asked the editor to check that the
+ * captions could be read.
+ */
+describe('looks at the cut, in the briefing of a real run', () => {
+  const trim = (id: string, end: number) => ({
+    text: 'Trimming.',
+    toolCalls: [{ id, name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end } }],
+  });
+  const look = (id: string, args: Record<string, unknown>) => ({
+    text: 'Looking.',
+    toolCalls: [{ id, name: 'get_frame', arguments: args }],
+  });
+
+  /** The line each request carried, in order; `undefined` where there was none. */
+  async function linesOf(
+    responses: readonly AiResponse[],
+    modelId?: string,
+    executor: HostToolExecutor = frameExecutor,
+  ): Promise<readonly (string | undefined)[]> {
+    const provider = new ScriptedProvider(responses, modelId);
+    const orchestrator = new Orchestrator(provider, { executor });
+    for await (const _event of orchestrator.streamAgent(
+      input,
+      { conversationId: 'c', turnId: 't' },
+      { maxSteps: responses.length },
+    )) {
+      // These tests read what the provider received.
+    }
+    return provider.requests.map((request) =>
+      request.messages
+        .at(-1)!
+        .content.split('\n')
+        .find((text) => text.startsWith('Looks at the cut')),
+    );
+  }
+
+  it('is there after an edit, a source look leaves it, and a look at the cut clears it', async () => {
+    const lines = await linesOf([
+      trim('c1', 5),
+      look('c2', { assetId: 'asset_1' }),
+      look('c3', { shots: {} }),
+      trim('c4', 4),
+      { text: 'Done.' },
+    ]);
+    expect(lines).toEqual([
+      undefined,
+      'Looks at the cut this run: none yet.',
+      'Looks at the cut this run: none yet.',
+      undefined,
+      'Looks at the cut this run: 1, the last one 1 edit ago.',
+    ]);
+  });
+
+  it('does not count a look that came back without a picture', async () => {
+    const failing: HostToolExecutor = {
+      run: async () => ({ status: 'failed', summary: 'no engine' }),
+    };
+    const lines = await linesOf(
+      [trim('c1', 5), look('c2', { timeSeconds: 1 }), { text: 'Done.' }],
+      undefined,
+      failing,
+    );
+    expect(lines.at(-1)).toBe('Looks at the cut this run: none yet.');
+  });
+
+  it('is never there for a model that cannot see, or a host that cannot render', async () => {
+    const run = [trim('c1', 5), { text: 'Done.' }];
+    expect(await linesOf(run, 'claude-instant-1.2')).toEqual([undefined, undefined]);
+    const noRoute: HostToolExecutor = {
+      ...frameExecutor,
+      unroutableTools: () => new Set(['get_frame']),
+    };
+    expect(await linesOf(run, undefined, noRoute)).toEqual([undefined, undefined]);
+  });
+});

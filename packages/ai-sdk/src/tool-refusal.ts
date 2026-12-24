@@ -72,24 +72,6 @@ export type RefusalCause =
    */
   | 'hides_a_cutaway'
   /**
-   * `reorder_clips` was handed the order the track is already in, so it would change
-   * nothing.
-   *
-   * Named rather than left to its text because this refusal is the run's evidence that a
-   * positional instruction is being re-derived. `reorder_clips` re-lays the WHOLE track, so
-   * it is the one mutation where "do it again" and "do nothing" are the same call, and an
-   * accepted no-op resets every run-stopper as if a clip had moved. Live run
-   * `reports/golden/vu-ledger-all/cases/reorder-last-first-r1.json`: five accepted reorders,
-   * each re-applying "move the last clip to the front" to the track the previous one had
-   * just changed, rotating five clips back to their original order and reporting
-   * "Applied 5 edits".
-   *
-   * Deliberately NOT in {@link ARRANGEMENT_INDEPENDENT_CAUSES}: a landed edit that moves,
-   * adds or removes a clip changes the track's order, and then the same call is no longer a
-   * no-op. Clearing it on an edit is exactly right.
-   */
-  | 'order_already_applied'
-  /**
    * The tool has no implementation on this surface — `planSidecarCall` routes it
    * nowhere and no host override claims it. `render_preview` and `export_video` on the
    * sidecar executor are the standing cases: the editor renders through its own Export
@@ -246,5 +228,29 @@ export class ToolRefusalError extends Error {
     this.name = 'ToolRefusalError';
     if (options?.refusalCause) this.refusalCause = options.refusalCause;
     if (options?.editorReason) this.editorReason = options.editorReason;
+  }
+}
+
+/**
+ * A valid request the timeline already meets: no filler word to cut, clips already in the
+ * order asked for. The tool read the call, looked, and there is nothing to change.
+ *
+ * Its own type because the two it used to borrow both tell a lie about it. As a plain `Error`
+ * it reached the model as "Invalid arguments"; as a {@link ToolRefusalError} it was counted as
+ * a change the run could not make, so the editor read "Not done: Cutting filler words, never
+ * succeeded" about a recording with no filler in it (runs of 2026-12-24). The run settles this
+ * as a satisfied no-op instead (`AgentCallOutcome.satisfied`): not an edit, not a failure.
+ *
+ * @param message - What was looked for and what is already so, for the MODEL.
+ * @param editorReason - The same fact for the EDITOR, as a clause that reads after what was
+ *   attempted ("Cutting filler words: no filler words were found").
+ */
+export class NothingToChangeError extends Error {
+  public constructor(
+    message: string,
+    public readonly editorReason: string,
+  ) {
+    super(message);
+    this.name = 'NothingToChangeError';
   }
 }

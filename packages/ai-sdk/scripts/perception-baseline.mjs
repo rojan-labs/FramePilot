@@ -188,10 +188,9 @@ function perceptionBlock(totals, runs) {
 if (writeInto) {
   // ARMING THE GATE, from the run's own recorded evidence.
   //
-  // `golden-gate.mjs` reads `framesSeenPerEdit` as its one CEILING. Both sides of that
-  // comparison come from an artifact's `perception` block, and every artifact recorded
-  // before the metric existed has none — so the row printed "n/a — not measured" and the
-  // guard on the plan's central claim never fired. This writes the block that was always
+  // `golden-gate.mjs` reads both sides of its perception rows from an artifact's
+  // `perception` block, and every artifact recorded before the metric existed has none, so
+  // the rows printed "n/a — not measured" and guarded nothing. This writes the block that was always
   // derivable, from `cases/*.json` in the run the artifact was cut from. It is a
   // DERIVATION, not a measurement made up after the fact: every input is a tool-call record
   // the harness wrote at the time, and re-running this command reproduces the same numbers.
