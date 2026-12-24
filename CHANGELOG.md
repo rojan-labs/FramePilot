@@ -37,6 +37,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: matching one shot's colour to another lands much closer. The assistant now renders each graded shot, measures it and corrects it once before applying it, and tells you how close it got. Matches toward dark footage no longer come out far too dark. Evening out brightness and applying a look are checked the same way. (#153)
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit. The pictures now arrive as images; they used to be text no client could show.
 - Captions: cues and lines break where a reader would. A cue no longer ends one word before a comma, stands on screen as a lone "and", or runs from one sentence into the next, and phrases such as "for the first time" stay together. Captions you already have change only when you generate them again.
 - AI: the assistant knows when footage has black bars built into the picture, such as a widescreen film saved in a 16:9 file. It is told how much of the frame the picture fills, warned when a cut still shows those bars, and warned when captions or titles sit half on the picture and half on a bar. Footage you already imported is measured the next time the assistant runs.

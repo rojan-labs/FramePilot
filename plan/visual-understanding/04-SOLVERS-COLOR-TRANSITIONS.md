@@ -47,6 +47,11 @@ of them (which is why "brighter" returns pure exposure and not an unrequested te
 move); and shadows/highlights each move BOTH percentiles, so they are one 2×2 solve rather
 than two nudges.
 
+> **2026-12-24 (#153):** the response constants stay at 1.0 for good. Clipping depends on the
+> footage, so no constant fits two shots; the solved tools render the graded shot, measure it and
+> correct it once instead (the "at most one correction iteration" of VU3.2). Results are in the
+> `color-solver.ts` docstring.
+
 **The coefficients are UNFITTED.** All three response constants sit at 1.0 — the
 no-clipping value — and the fit will move them below. `packages/ai-sdk/scripts/fit-color-response.mjs`
 runs the real fit against a live sidecar and prints the constants to replace. Its header

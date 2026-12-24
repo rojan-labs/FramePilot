@@ -92,6 +92,21 @@ const ScopeEvidenceRequestSchema = RequestBaseSchema.extend({
     message: 'Scope evidence requires increasing frame and legal ranges.',
   });
 
+/**
+ * The shot ledger's own colour facts for the picture in a window, graded as it renders (#153).
+ * Mirrors `temporal_evidence.py#ShotColorEvidenceRequest`. A measurement, never a judgement:
+ * the review plans none of these; the solved colour tools ask where their grade landed.
+ */
+const ShotColorEvidenceRequestSchema = RequestBaseSchema.extend({
+  kind: z.literal('shot_color'),
+  ...frameRangeFields,
+})
+  .strict()
+  .refine((value) => value.endFrame > value.startFrame, {
+    path: ['endFrame'],
+    message: 'Shot colour evidence requires endFrame > startFrame.',
+  });
+
 const MotionEvidenceRequestSchema = RequestBaseSchema.extend({
   kind: z.literal('motion'),
   ...frameRangeFields,
@@ -183,6 +198,7 @@ export const TemporalEvidenceRequestSchema = z.discriminatedUnion('kind', [
   RangeEvidenceRequestSchema,
   ComparisonEvidenceRequestSchema,
   ScopeEvidenceRequestSchema,
+  ShotColorEvidenceRequestSchema,
   MotionEvidenceRequestSchema,
   AudioEvidenceRequestSchema,
   LoudnessEvidenceRequestSchema,
@@ -247,6 +263,21 @@ const FrameSampleSchema = z
   })
   .strict();
 
+/** The colour half of a ledger row (`ledger.ts#MeasuredFacts`), in the ledger's units. */
+const ShotColorSampleSchema = z
+  .object({
+    lumaMean: unitInterval,
+    lumaP10: unitInterval,
+    lumaP90: unitInterval,
+    uMean: finite,
+    vMean: finite,
+    satMean: unitInterval,
+    warmth: finite,
+    contrastIdx: unitInterval,
+  })
+  .strict();
+export type ShotColorSample = z.infer<typeof ShotColorSampleSchema>;
+
 const PointSchema = z.object({ x: finite, y: finite }).strict();
 const BoundsSchema = z.object({ x: finite, y: finite, width: finite, height: finite }).strict();
 
@@ -283,6 +314,10 @@ export const TemporalEvidenceResultSchema = z.discriminatedUnion('kind', [
           .strict(),
       )
       .min(1),
+  }).strict(),
+  RenderedResultBaseSchema.extend({
+    kind: z.literal('shot_color'),
+    sample: ShotColorSampleSchema,
   }).strict(),
   MotionResultBaseSchema.extend({
     kind: z.literal('motion'),

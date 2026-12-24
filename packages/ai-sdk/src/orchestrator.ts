@@ -49,7 +49,7 @@ import {
   automaticTrackingOpsFromMeasurement,
 } from './domain-tools/automatic-tracking.js';
 import { clipCandidates } from './domain-tools/clip-candidates.js';
-import { colorSolveNote } from './domain-tools/solved-color.js';
+import { type LandedGrades, checkColorSolve, colorSolveNote } from './domain-tools/solved-color.js';
 import { magnificationNote } from './domain-tools/magnification-note.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { fontCoverageNote } from './font-coverage.js';
@@ -2082,6 +2082,8 @@ export interface OrchestratorOptions {
 interface HostCallContext {
   /** The run's vision reviewer, for the one look an AI mask may get (masking/spot-check.ts). */
   readonly maskSpotCheck?: MaskSpotCheckControls;
+  /** The run's evidence route, for the render a solved grade is measured on before it is written. */
+  readonly temporalEvidence?: TemporalEvidenceAcquirer;
   /** The run's abort signal — Stop cancels an in-flight host tool too. */
   readonly signal?: AbortSignal;
   /** The sole execution boundary for host I/O, deduplication, and durable observation. */
@@ -6212,6 +6214,22 @@ export class Orchestrator {
         ...(refused ? { rejectedOpCount: 1 } : {}),
       };
     }
+    // Where the solved grades really land, measured on a render before they are written; each
+    // is corrected once for what it missed (#153). With no render the first solve stands.
+    let landedGrades: LandedGrades | undefined;
+    if (ops.length > 0 && host.temporalEvidence !== undefined) {
+      const checked = await checkColorSolve(
+        call.name,
+        toolCtx,
+        call.arguments,
+        host.temporalEvidence,
+        host.signal,
+      );
+      if (checked !== undefined) {
+        ops = [...checked.operations];
+        landedGrades = checked.landed;
+      }
+    }
     try {
       if (ops.length === 0) {
         // A mutating tool can legitimately have nothing to do — e.g. manage_assets
@@ -6347,7 +6365,7 @@ export class Orchestrator {
         // cannot carry them — and a silence reads as "done exactly", which sends the run
         // back to re-grade or to fill in the transitions it withheld on purpose. Computed
         // against `ctx.project`, the pre-patch working copy the tool itself decided from.
-        colorSolveNote(call.name, toolCtx, call.arguments) +
+        colorSolveNote(call.name, toolCtx, call.arguments, landedGrades) +
         transitionsNote(call.name, toolCtx, call.arguments) +
         // How far a zoom magnifies the source, from the export's geometry on the applied
         // state, so a soft upscale is a choice rather than a surprise (magnification-note.ts).
@@ -7651,6 +7669,8 @@ export class Orchestrator {
      * call is merged into it (see `HostCallContext.modelPlan`). Absent ⇒ no plan yet.
      */
     priorModelPlan?: readonly ModelPlanItem[],
+    /** The run's evidence route (see `HostCallContext.temporalEvidence`). */
+    temporalEvidence?: TemporalEvidenceAcquirer,
     /**
      * The run's applied-work counter when the turn began (see {@link callNoveltyKey}).
      * Absent on a question turn, which edits nothing.
@@ -7751,6 +7771,7 @@ export class Orchestrator {
       ...(askUser ? { askUser } : {}),
       ...(rememberDecision ? { rememberDecision } : {}),
       ...(maskSpotCheck ? { maskSpotCheck } : {}),
+      ...(temporalEvidence ? { temporalEvidence } : {}),
       // `analysisBudget` is created once up front (always truthy) and threaded
       // through every turn of this loop — see `HostCallContext.analysisBudget`.
       analysisBudget,
@@ -10503,6 +10524,7 @@ export class Orchestrator {
           review.visionReview,
           planObjectiveKey,
           effect.modelPlan,
+          review.temporalEvidence,
           `${String(revision)}${frameStamp}`,
         );
         // Some calls survived the stream and some did not. The survivors already ran, so the
