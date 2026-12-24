@@ -12019,6 +12019,13 @@ issue with a recommendation instead of being built unasked.
   - Added, changed and removed clips each get their own highlight; a run light sits on the dock.
   - Perf: a highlight adds no render pass, and ending it renders only the touched clips
     (`TimelineView.perf.test.tsx`).
+  - The view follows an edit nobody could see, sideways and down the track stack, until the
+    editor scrolls, zooms, drags or seeks; then an edit out of sight lights the left or right
+    edge (`editor/agent-follow.ts`, `timeline/AgentEditFollow.tsx`). No cue for an edit that is
+    only above or below the visible tracks.
+  - Measured (3,000 clips, 250 patches, vitest on a loaded Mac): deriving a highlight takes
+    1 to 4 ms. Adopting the host snapshot renders every mounted clip (35 ms in jsdom at best),
+    because each clip object is new after the parse. That is the long task, not the highlight.
   - Not built: marking the clips an in-flight tool call works on. A running `tool_call` event
     carries only `argsSummary` text, not its arguments, so it needs an AI event contract change.
   - Seen, not changed: any edit renders every mounted clip once, because the clip handlers

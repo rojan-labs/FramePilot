@@ -125,6 +125,11 @@ press.
   operations: a range delete names no clip, and an added clip's id can be derived later.
 - **The glide is off while a gesture is held or the zoom moves.** An agent run lands edits
   under the editor's hands, so "no edit is committed during a drag" no longer holds.
+- **The view jumps to an edit off screen; it does not scroll smoothly.** Every scrolled pixel
+  renders the timeline and every viewport crossed rebuilds the lanes. A jump rebuilds them once,
+  before the paint, so the highlight starts on lanes already in place.
+- **The editor's input ends the following, not a `scroll` event.** Playback, our own jump and a
+  cut that got shorter all scroll the lanes too. It resumes with the next run.
 
 ## Consequences
 
