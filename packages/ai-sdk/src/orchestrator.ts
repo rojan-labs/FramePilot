@@ -3436,7 +3436,9 @@ export function summarizeReadResult(
               .join(', ')}${runs.length > 8 ? ', …' : ''})`;
       const head = `${words.length} mapped words${dropped}${runPart}, ${String(
         obj.fps ?? '?',
-      )}fps, revision ${String(obj.revision ?? '?')}`;
+      )}fps, revision ${String(obj.revision ?? '?')}${
+        typeof obj.wordTimes === 'string' ? `; ${obj.wordTimes}` : ''
+      }`;
       // Sequence times only: the source times are in the payload for anyone who recalls
       // it, but a cue is authored against the sequence and doubling the numbers here
       // halves how many words fit.

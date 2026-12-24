@@ -15,7 +15,12 @@ import {
 } from './references/images.js';
 import { createLogger, type Seconds } from '@framepilot/shared-types';
 import type { Clip, Project, Timeline } from '@framepilot/timeline-schema';
-import { clipRenderKind, isElementAsset, repeatedSourceOf } from '@framepilot/editor-core';
+import {
+  assetsWithEstimatedWordTimes,
+  clipRenderKind,
+  isElementAsset,
+  repeatedSourceOf,
+} from '@framepilot/editor-core';
 import { projectNames } from './names.js';
 import type { AiImage, AiMessage } from './providers/types.js';
 import type { ContextBudget, ContextTier } from './reliability/types.js';
@@ -711,6 +716,35 @@ export function summarizeOfflineMedia(
 /** How many offline files the block names before it counts the rest. */
 const OFFLINE_NAMED_LIMIT = 8;
 
+/** How many files the word-times block names before it counts the rest. */
+const ESTIMATED_TIMES_NAMED_LIMIT = 4;
+
+/**
+ * The block naming footage whose saved word times are old estimates (#179), or `''`.
+ *
+ * WHY: the words read the same either way, so nothing else tells the model that a cut aimed at
+ * one may miss. A looped transcript is left out: its own statement already says not to use it.
+ */
+function summarizeEstimatedWordTimes(project: Project): string {
+  const estimated = new Set(assetsWithEstimatedWordTimes(project.transcript));
+  const assets = project.assets.filter((asset) => estimated.has(asset.id));
+  if (assets.length === 0 || detectTranscriptLoop(project.transcript)) return '';
+  const names = projectNames(project);
+  const named = assets
+    .slice(0, ESTIMATED_TIMES_NAMED_LIMIT)
+    .map((asset) => `${names.asset(asset.id)} (${asset.id})`)
+    .join(', ');
+  const rest = assets.length - ESTIMATED_TIMES_NAMED_LIMIT;
+  const one = assets.length === 1;
+  return (
+    `Word times are old estimates for ${named}${rest > 0 ? ` and ${String(rest)} more` : ''}: ` +
+    `${one ? 'it was' : 'they were'} transcribed before FramePilot measured when each word is ` +
+    'spoken. A word can start a few tenths of a second away from the time given for it, and ' +
+    `seconds away over noise. Transcribing ${one ? 'it' : 'each'} again measures them. Captions ` +
+    'already on the timeline keep their own text and times until they are made again.'
+  );
+}
+
 export function summarizeMediaBin(project: Project): string {
   const assets = project.assets;
   if (assets.length === 0) return '';
@@ -1300,6 +1334,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // transcript slice a few words instead of all of them.
   const mediaBin = summarizeMediaBin(project);
   const offlineMedia = summarizeOfflineMedia(project, input.offlineMedia);
+  const estimatedWordTimes = summarizeEstimatedWordTimes(project);
   const spentElsewhere = [
     SYSTEM_PROMPT,
     ...mandatory,
@@ -1310,6 +1345,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
     sourceMedia,
     mediaBin,
     offlineMedia,
+    estimatedWordTimes,
     promptBlock,
     ...history.map((m) => m.content),
   ].reduce((sum, text) => sum + estimateTokens(text), 0);
@@ -1381,6 +1417,9 @@ export function assembleContext(input: ContextInput): AssembledContext {
       label: 'transcript slice',
       text: summarizeTranscript(project, selection, allocation.maxTranscriptWords, retrieval),
     });
+  }
+  if (estimatedWordTimes !== '') {
+    tiered.push({ tier: 'transcript', label: 'word times', text: estimatedWordTimes });
   }
   tiered.push(...fixed);
   const cost = (): number => {

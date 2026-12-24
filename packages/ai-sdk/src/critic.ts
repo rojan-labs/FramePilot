@@ -22,6 +22,7 @@ import {
   buildTimelineMap,
   clipIsAudible,
   clipLoop,
+  assetsWithEstimatedWordTimes,
   elementClips,
   elementRectAt,
   elementSampleTimes,
@@ -2480,7 +2481,9 @@ function checkWordSevered(
     (to.speed ?? 1) > 0 &&
     Math.abs(to.sourceStart - from.sourceEnd) <= CONTIGUOUS_SOURCE_FRAMES / fps;
 
-  const severed: { readonly frame: number; readonly word: string; readonly seconds: number }[] = [];
+  const estimatedAssets = new Set(assetsWithEstimatedWordTimes(project.transcript));
+  const severed: SeveredWord[] = [];
+  const guessed: SeveredWord[] = [];
   const judged = new Set<string>();
   for (const boundary of boundaries) {
     const from = byId.get(boundary.fromClipId);
@@ -2490,11 +2493,15 @@ function checkWordSevered(
     if (runsOn(from, to)) continue;
     // Both edges of the cut are real edit points: the outgoing clip may end mid-word, and
     // the incoming clip may begin mid-word, independently.
-    const word =
-      severedWordAt(from, from?.sourceEnd ?? 0) ?? severedWordAt(to, to?.sourceStart ?? 0);
+    const outgoing = severedWordAt(from, from?.sourceEnd ?? 0);
+    const word = outgoing ?? severedWordAt(to, to?.sourceStart ?? 0);
     if (word !== undefined) {
       const frame = secondsToFrame(boundary.at, fps);
-      severed.push({ frame, word, seconds: frameToSeconds(frame, fps) });
+      const cutClip = outgoing === undefined ? to : from;
+      // Under a loop no word is trusted, and the loop's own finding below says why.
+      const isGuess = loop === undefined && estimatedAssets.has(cutClip?.assetId ?? '');
+      const found = isGuess ? guessed : severed;
+      found.push({ frame, word, seconds: frameToSeconds(frame, fps) });
     }
   }
   const aside =
@@ -2509,16 +2516,24 @@ function checkWordSevered(
       edge.stray === undefined &&
       !judged.has(edgeKey(clipId, side)),
   );
-  const open = listEdges(openEdges, describeCutWord);
-  if (severed.length === 0 && openEdges.length > 0) {
-    return check('word_severed', 'No words cut through', 'warn', open);
+  // A cut that lands inside an ESTIMATED word is worth a look and no more: the word may start
+  // tenths of a second from where the transcript puts it (#179). Only measured ones fail.
+  const guesses =
+    guessed.length === 0
+      ? ''
+      : `${String(guessed.length)}${severed.length === 0 ? '' : ' more'} ` +
+        `cut${guessed.length === 1 ? '' : 's'} may land inside a word: ${severedPlaces(guessed)}.`;
+  const open = [guesses, listEdges(openEdges, describeCutWord)].filter(Boolean).join(' ');
+  const guess = estimatedTimesNote(speech);
+  if (severed.length === 0 && open !== '') {
+    return check('word_severed', 'No words cut through', 'warn', `${open}${guess}`);
   }
   if (severed.length === 0 && boundaries.length === 0) {
     return check(
       'word_severed',
       'No words cut through',
       'pass',
-      'Speech starts and stops between words.',
+      `Speech starts and stops between words.${guess}`,
     );
   }
   if (severed.length === 0) {
@@ -2526,13 +2541,10 @@ function checkWordSevered(
       'word_severed',
       'No words cut through',
       'pass',
-      `Every cut lands between words (${boundaries.length} cut(s) against ${real.length} word(s)).${aside}`,
+      `Every cut lands between words (${boundaries.length} cut(s) against ${real.length} word(s)).${aside}${guess}`,
     );
   }
-  const where = severed
-    .slice(0, 4)
-    .map((s) => `frame ${s.frame} = ${round(s.seconds)}s ("${s.word}")`)
-    .join(', ');
+  const where = severedPlaces(severed);
   // A transcript that loops is not a transcript with a bad stretch in it — it is a
   // recording the recogniser could not hear speech in, and the words OUTSIDE the loop are
   // its guesses too. Run `cc907070` (a GoPro take of nothing but wind, "no dialogue
@@ -2546,9 +2558,7 @@ function checkWordSevered(
       'word_severed',
       'No words cut through',
       'warn',
-      `${severed.length} cut(s) land inside a transcribed word: ${where}${
-        severed.length > 4 ? ', …' : ''
-      }. The transcript repeats one phrase over ${String(Math.round(loop.share * 100))}% ` +
+      `${severed.length} cut(s) land inside a transcribed word: ${where}. The transcript repeats one phrase over ${String(Math.round(loop.share * 100))}% ` +
         'of the recording — speech recognition looping over quiet audio — so the words ' +
         'outside the loop cannot be trusted either, and these cuts are not counted as ' +
         `defects. Re-transcribe before cutting on word timings.${aside}`,
@@ -2558,13 +2568,40 @@ function checkWordSevered(
     'word_severed',
     'No words cut through',
     'fail',
-    `${severed.length} cut(s) land inside a word: ${where}${severed.length > 4 ? ', …' : ''}. ` +
+    `${severed.length} cut(s) land inside a word: ${where}. ` +
       "Move each boundary to the nearest word edge: read the word's startFrame/endFrame " +
       'from get_mapped_transcript, then pass that frame DIVIDED BY the project frame rate ' +
       `(${String(fps)}) to trim_clip or split_clip — those take SECONDS, and a second ` +
       'between two frames is rounded to the nearest one, which is how a cut aimed at a ' +
-      `word's edge lands inside it.${open === '' ? '' : ` ${open}`}${aside}`,
+      `word's edge lands inside it.${open === '' ? '' : ` ${open}`}${aside}${guess}`,
   );
+}
+
+/** A cut that lands inside a word, in both units the finding quotes. */
+interface SeveredWord {
+  readonly frame: number;
+  readonly word: string;
+  readonly seconds: number;
+}
+
+/** Cuts named in one finding before the list trails off. */
+const SEVERED_SHOWN = 4;
+
+function severedPlaces(cuts: readonly SeveredWord[]): string {
+  const named = cuts
+    .slice(0, SEVERED_SHOWN)
+    .map((cut) => `frame ${String(cut.frame)} = ${round(cut.seconds)}s ("${cut.word}")`);
+  return [...named, ...(cuts.length > SEVERED_SHOWN ? ['…'] : [])].join(', ');
+}
+
+/** What to add to a word-edge result that rests on old, estimated word times (#179). */
+function estimatedTimesNote(speech: readonly HeardClip[]): string {
+  if (!speech.some((clip) => clip.timesEstimated)) return '';
+  return speech.every((clip) => clip.timesEstimated)
+    ? ' The word times here are estimates from an older transcription, so this is a guess, not a ' +
+        'measurement. Transcribe the footage again to measure it.'
+    : ' Some of this footage has word times estimated by an older transcription, so what is ' +
+        'said about its words is a guess, not a measurement. Transcribe it again to measure them.';
 }
 
 /** One edge of one speech clip, as the two speech-edge checks walk them. */
@@ -2634,15 +2671,16 @@ function checkStrayWords(speech: readonly HeardClip[]): CriticCheck {
   if (speech.length === 0) {
     return check('stray_words', label, 'skipped', 'No transcribed speech is heard in the edit.');
   }
+  const guess = estimatedTimesNote(speech);
   const stray = speechEdges(speech).filter(({ edge }) => edge.stray !== undefined);
   if (stray.length > 0) {
-    return check('stray_words', label, 'warn', listEdges(stray, describeStrayWords));
+    return check('stray_words', label, 'warn', `${listEdges(stray, describeStrayWords)}${guess}`);
   }
   return check(
     'stray_words',
     label,
     'pass',
-    `No leftover words at the edges of ${String(speech.length)} speech clip(s).`,
+    `No leftover words at the edges of ${String(speech.length)} speech clip(s).${guess}`,
   );
 }
 

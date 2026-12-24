@@ -20,6 +20,7 @@
  * asset can be the one speaking.
  */
 import {
+  assetsWithEstimatedWordTimes,
   buildTimelineMap,
   isSentenceEnd,
   mapTranscript,
@@ -101,6 +102,8 @@ export interface HeardClip {
   readonly words: readonly string[];
   readonly start: SpeechEdge;
   readonly end: SpeechEdge;
+  /** Its words carry old, estimated times, so both edges are guesses (#179). */
+  readonly timesEstimated: boolean;
 }
 
 interface SourceWord extends TranscriptWord {
@@ -317,6 +320,7 @@ export function heardClips(
     );
   });
   const wordsOf = wordsByAsset(project);
+  const estimated = new Set(assetsWithEstimatedWordTimes(project.transcript));
   const speaking = heard.flatMap((span) => {
     const range = heardRange(map, span, wordsOf(span.assetId));
     return range === undefined ? [] : [{ span, range }];
@@ -337,6 +341,7 @@ export function heardClips(
         words: range.words.slice(range.first, range.last + 1).map((word) => word.word),
         start: readEdge({ ...shared, side: 'start', neighbour: speaking[before]?.range }),
         end: readEdge({ ...shared, side: 'end', neighbour: speaking[after]?.range }),
+        timesEstimated: estimated.has(span.assetId),
       },
     ];
   });
@@ -438,5 +443,10 @@ function describeChangedSpeech(before: Project, after: Project): string {
   const more = parts.length === 0 ? '' : ' more';
   if (open > 0) parts.push(`${String(open)}${more} start or end mid-sentence`);
   if (clean > 0) parts.push(`${String(clean)}${more} start and end on whole sentences`);
+  if (clips.some((clip) => clip.timesEstimated)) {
+    parts.push(
+      'word times here are old estimates, so where words fall at these edges is approximate',
+    );
+  }
   return ` · plays: ${parts.join('; ')}`;
 }
