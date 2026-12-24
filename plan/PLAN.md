@@ -12329,6 +12329,18 @@ issue with a recommendation instead of being built unasked.
   subject source on Windows, Linux or macOS 13; the MCP server has no ledger, so its crops stay
   centred; `add_clip`'s fill crop and `reframe_coverage` read a rotated phone clip's stored size, not
   its upright one (older than SF1).
+- [x] **WT1** #179 point 3: transcripts saved before word times were measured are recognised, said and
+  redone on request.
+  - No schema change. `assetsWithEstimatedWordTimes` (editor-core) reads it off the saved words: only
+    the local engine writes `confidence` and `speaker` as `null`, and measured starts fall on a 20 ms
+    step. Right on all 19 local transcripts available (16 old, 3 current).
+  - Transcription panel: names the clips, one action transcribes them again through the panel's own
+    path, saving the project once. Captions keep their own text and times, and the notice says so.
+  - Assistant: said in the project view, `get_mapped_transcript` and edit results. `word_severed`
+    warns instead of failing on an estimated word; it still fails on a measured one.
+  - Points 1 (speed) and 2 (voice detection) of #179 were measured and closed with no change.
+- [ ] **WT2** Left from WT1: not yet seen in the desktop app or an agent run. `dead_air`,
+  `marker_labels` and caption checks also read these times and do not say so themselves.
 - [ ] **TW2** Duplicating a text overlay (menu, toolbar, modifier-drag) is refused with "Unknown asset
   '__text__'": the duplicate builders only write `add_clip`, which carries neither effects nor
   keyframes. Older than TW1 and true of every text overlay; found while testing it.
