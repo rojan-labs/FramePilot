@@ -282,7 +282,7 @@ from framepilot_engine.media.derive import (
     generate_thumbnails,
     wrap_audio_in_video,
 )
-from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError
+from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError, whole_file_timeout
 from framepilot_engine.media.probe import MediaInfo, inspect_media
 from framepilot_engine.media.waveform import extract_waveform
 from framepilot_engine.render.caption_legibility import (
@@ -1577,16 +1577,6 @@ _ATTACHED_PICTURE_MIN_FPS = 1000.0
 #: and the carrier is 1 fps); the margin covers a loaded machine. Floored by the media
 #: timeout, so a short clip keeps the usual bound.
 _TL_CARRIER_SECONDS_PER_MEDIA_SECOND = 0.25
-#: ffmpeg bound for tier 0's whole-file passes (the measurement decode, the loudness
-#: pass), per second of media. A decode's cost is proportional to duration, and the flat
-#: media timeout (60 s) failed a 58:51 interview whose measurement takes 72.7 s — so a
-#: long source never got a shot ledger at all. Measured on that 1080x608 H.264 file at
-#: 0.021 s/s; a 4K source is ~13x its pixels and HEVC decodes at about twice H.264's cost
-#: in software, which puts 4K HEVC near 0.5 s/s. One second per media second (a decode
-#: may take as long as the footage plays) leaves 2x over that for a loaded machine. It
-#: is a stuck-process bound, not an expected time, and is floored by the media timeout
-#: so a short clip keeps the usual bound.
-_TIER0_SECONDS_PER_MEDIA_SECOND = 1.0
 #: How long one index slice waits on an asset's tier-0 decodes before yielding with the
 #: cursor kept on that asset. The decodes run on their own thread (``SliceWork``) and
 #: the next slice collects them, so a long source spans several slices instead of
@@ -3709,14 +3699,14 @@ def create_app(
         for the whole of it.
 
         :param timeout: The media timeout. The whole-file passes are bounded by
-            :func:`_tier0_decode_timeout` instead; per-frame seeks keep this one.
+            :func:`whole_file_timeout` instead; per-frame seeks keep this one.
         :returns: ``(stats, phashes, loudness)`` for :func:`shots_from_stats`.
         :raises FFmpegError: When the measurement decode cannot run (the asset's
             failure, collected by the slice that asks next).
         """
         is_image = info.is_image
         duration = info.duration_seconds or 0.0
-        decode_timeout = _tier0_decode_timeout(duration, timeout)
+        decode_timeout = whole_file_timeout(duration, timeout)
         loudness: dict[int, float] = {}
         with decode_gate if decode_gate is not None else contextlib.nullcontext():
             stats = measure_asset(
@@ -9321,16 +9311,6 @@ def _sha256_file(path: Path, *, chunk_bytes: int = 1 << 20) -> str:
         while chunk := handle.read(chunk_bytes):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _tier0_decode_timeout(duration_seconds: float, media_timeout: float) -> float:
-    """The ffmpeg bound for one of tier 0's whole-file passes over ``duration_seconds``.
-
-    Scaled by :data:`_TIER0_SECONDS_PER_MEDIA_SECOND` because a decode costs time in
-    proportion to the footage, and floored by the media timeout so a short clip (or a
-    still, whose duration is a nominal 0.04 s) keeps the usual bound.
-    """
-    return max(media_timeout, duration_seconds * _TIER0_SECONDS_PER_MEDIA_SECOND)
 
 
 def _replace_file_text(path: Path, text: str) -> None:
