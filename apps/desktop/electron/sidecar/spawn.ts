@@ -77,11 +77,15 @@ const BUNDLED_ENGINE_DIR = 'engine';
 /** Binary name; must match the PyInstaller spec's EXE/COLLECT `name`. */
 const BUNDLED_ENGINE_BINARY = 'framepilot-engine';
 /**
- * Helper binaries staged next to the engine and handed to it via env. Only
- * ffprobe is part of the base application; heavyweight intelligence stays in
+ * Helper binaries staged next to the engine and handed to it via env. Both are
+ * small and carry no model: ffprobe, and on macOS the helper that asks the OS
+ * where a source's subject is (ADR 0209). Heavyweight intelligence stays in
  * on-demand Capability Packs.
  */
-const BUNDLED_TOOL_ENV = [{ envVar: 'FRAMEPILOT_FFPROBE', binary: 'ffprobe' }] as const;
+const BUNDLED_TOOL_ENV = [
+  { envVar: 'FRAMEPILOT_FFPROBE', binary: 'ffprobe' },
+  { envVar: 'FRAMEPILOT_VISION_HELPER', binary: 'fp-vision-matte' },
+] as const;
 
 const serveArgs = (host: string, port: number): string[] => [
   'serve',

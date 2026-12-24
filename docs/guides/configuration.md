@@ -193,6 +193,7 @@ is present at `debug` and `info` and dropped at `warn` and above.
 | `FRAMEPILOT_SIDECAR_TIMEOUT_MS` | Startup health-check timeout for the desktop-managed sidecar.                                                                                         |
 | `FRAMEPILOT_FFMPEG`             | Explicit ffmpeg binary path.                                                                                                                          |
 | `FRAMEPILOT_FFPROBE`            | Explicit ffprobe binary path.                                                                                                                         |
+| `FRAMEPILOT_VISION_HELPER`      | macOS: the helper that finds the subject of each source, for crops aimed at it. A checkout uses the one `build.sh` in `workers/smart-mask/native/vision-matte` leaves. |
 
 Development binary resolution checks explicit overrides, `PATH`, and supported fallbacks.
 Packaged builds stage media binaries and inject their paths into the sidecar environment.
