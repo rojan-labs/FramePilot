@@ -231,6 +231,23 @@ describe('editor view state', () => {
   // patches (schema v9) — see `patch-builders.test.ts#markers` for the
   // toggle/round-trip/undo coverage that used to live here as local-only state.
 
+  it('keeps everything an edit did not touch by identity, through undo and redo', () => {
+    const assets = Object.freeze([{ id: 'asset_x', path: 'media/x.mp4', kind: 'video' as const }]);
+    const transcript = Object.freeze([{ word: 'hi', start: 0, end: 1 }]);
+    const opened = createEditorState(demoProject.timeline, {
+      assets,
+      transcript,
+      assetIds: ['loose'],
+    });
+    const edited = applyUserPatch(opened, deleteClipPatch(opened.timeline, 'clip_intro')!);
+    expect(edited.timeline).not.toBe(opened.timeline);
+    for (const state of [edited, undoEdit(edited), redoEdit(undoEdit(edited))]) {
+      expect(state.assets).toBe(opened.assets);
+      expect(state.transcript).toBe(opened.transcript);
+      expect(state.assetIds).toBe(opened.assetIds);
+    }
+  });
+
   it('drops the selection when the selected clip is deleted by a patch', () => {
     const selected = selectClip(createEditorState(demoTimeline, demoAssetIds), 'clip_intro');
     const patch = deleteClipPatch(selected.timeline, 'clip_intro');
