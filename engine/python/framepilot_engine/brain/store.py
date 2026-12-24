@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from framepilot_engine.brain.embeddings import pack_vector, unpack_vector
-from framepilot_engine.brain.fts import SupportsMarker, fts_match_expression
+from framepilot_engine.brain.fts import SupportsMarker, fts_match_expression, fts_text
 from framepilot_engine.brain.ledger_models import (
     SUMMARY_ONLY_MODEL_PREFIX,
     AssetDigest,
@@ -729,7 +729,7 @@ class BrainStore:
             self._conn.execute("DELETE FROM transcript_fts")
             self._conn.executemany(
                 'INSERT INTO transcript_fts (asset_id, start, "end", text) VALUES (?, ?, ?, ?)',
-                [(asset_id, u.start, u.end, u.text) for u in utterances],
+                [(asset_id, u.start, u.end, fts_text(u.text)) for u in utterances],
             )
         return True
 
@@ -748,7 +748,7 @@ class BrainStore:
             self._conn.execute("DELETE FROM markers_fts")
             self._conn.executemany(
                 "INSERT INTO markers_fts (marker_id, time, label) VALUES (?, ?, ?)",
-                [(m.id, m.time, m.label or "") for m in markers],
+                [(m.id, m.time, fts_text(m.label or "")) for m in markers],
             )
         return True
 
@@ -854,7 +854,7 @@ class BrainStore:
             self._conn.executemany(
                 "INSERT INTO captions_fts (asset_id, scene_index, t0, t1, text)"
                 " VALUES (?, ?, ?, ?, ?)",
-                [(c.asset_id, c.scene_index, c.t0, c.t1, c.text) for c in captions],
+                [(c.asset_id, c.scene_index, c.t0, c.t1, fts_text(c.text)) for c in captions],
             )
         return True
 

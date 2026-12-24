@@ -632,14 +632,40 @@ def _derive_clip_id(prefix: str, *parts: str | float) -> str:
     return f"{prefix}__{'_'.join(rendered)}"
 
 
-def text_overlay_clip_id(track_id: str, start: float) -> str:
+#: Mirrors ``SAME_SPOT_SECONDS`` in ``packages/editor-core/src/operations.ts``: ids are
+#: derived before starts snap to the frame grid, so a start within a frame is the same spot.
+_SAME_SPOT_SECONDS = 0.05
+
+
+def _free_clip_id(timeline: Timeline, track_id: str, start: float, clip_id: str) -> str:
+    """``clip_id``, suffixed when a clip that moved away still holds it (``freeClipId``).
+
+    A clip still on ``track_id`` at ``start`` keeps the plain id, so adding the same thing
+    twice is still refused as a duplicate.
+    """
+    held = {
+        clip.id: (track.id, clip.start)
+        for track in timeline.tracks
+        for clip in track.clips
+        if clip.id.startswith(clip_id)
+    }
+    holder = held.get(clip_id)
+    if holder is None or (holder[0] == track_id and abs(holder[1] - start) <= _SAME_SPOT_SECONDS):
+        return clip_id
+    suffix = 2
+    while f"{clip_id}_{suffix}" in held:
+        suffix += 1
+    return f"{clip_id}_{suffix}"
+
+
+def text_overlay_clip_id(timeline: Timeline, track_id: str, start: float) -> str:
     """The id ``add_text_overlay`` gives a text clip it creates on ``track_id``.
 
     Mirrors ``textOverlayClipId`` in ``packages/editor-core/src/operations.ts``. Exported
     so a caller that wants to style the overlay it just added can address the clip — and
     its ``text`` effect — without re-deriving the rule and drifting from it.
     """
-    return _derive_clip_id("text", track_id, start)
+    return _free_clip_id(timeline, track_id, start, _derive_clip_id("text", track_id, start))
 
 
 def text_effect_id(clip_id: str) -> str:
@@ -647,9 +673,9 @@ def text_effect_id(clip_id: str) -> str:
     return f"{clip_id}__text"
 
 
-def shape_clip_id(track_id: str, start: float) -> str:
+def shape_clip_id(timeline: Timeline, track_id: str, start: float) -> str:
     """The id ``add_shape`` gives a shape it creates without an explicit id (``shapeClipId``)."""
-    return _derive_clip_id("shape", track_id, start)
+    return _free_clip_id(timeline, track_id, start, _derive_clip_id("shape", track_id, start))
 
 
 def shape_effect_id(clip_id: str) -> str:
@@ -1229,7 +1255,12 @@ def _apply_reorder_clips(
 def _apply_add_clip(timeline: Timeline, op: AddClip) -> Timeline:
     _assert_positive_range(op.start, op.end, "add_clip")
     _assert_positive_range(op.source_start, op.source_end, "add_clip source")
-    clip_id = op.clip_id or _derive_clip_id("clip", op.track_id, op.asset_id, op.start)
+    clip_id = op.clip_id or _free_clip_id(
+        timeline,
+        op.track_id,
+        op.start,
+        _derive_clip_id("clip", op.track_id, op.asset_id, op.start),
+    )
     clip = Clip(
         id=clip_id,
         asset_id=op.asset_id,
@@ -1244,7 +1275,7 @@ def _apply_add_clip(timeline: Timeline, op: AddClip) -> Timeline:
 
 def _apply_add_text_overlay(timeline: Timeline, op: AddTextOverlay) -> Timeline:
     _assert_positive_range(op.start, op.end, "add_text_overlay")
-    clip_id = op.clip_id or text_overlay_clip_id(op.track_id, op.start)
+    clip_id = op.clip_id or text_overlay_clip_id(timeline, op.track_id, op.start)
     clip = Clip(
         id=clip_id,
         asset_id=TEXT_OVERLAY_ASSET_ID,
@@ -1263,7 +1294,7 @@ def _apply_add_shape(timeline: Timeline, op: AddShape) -> Timeline:
     problem = shape_params_problem(op.params)
     if problem is not None:
         raise OperationError("invalid_style", problem)
-    clip_id = op.clip_id or shape_clip_id(op.track_id, op.start)
+    clip_id = op.clip_id or shape_clip_id(timeline, op.track_id, op.start)
     clip = Clip(
         id=clip_id,
         asset_id=SHAPE_ASSET_ID,
@@ -1285,7 +1316,9 @@ def _apply_add_shape(timeline: Timeline, op: AddShape) -> Timeline:
 
 def _apply_add_caption_layer(timeline: Timeline, op: AddCaptionLayer) -> Timeline:
     _assert_positive_range(op.start, op.end, "add_caption_layer")
-    clip_id = op.clip_id or _derive_clip_id("caption", op.track_id, op.start)
+    clip_id = op.clip_id or _free_clip_id(
+        timeline, op.track_id, op.start, _derive_clip_id("caption", op.track_id, op.start)
+    )
     clip = Clip(
         id=clip_id,
         asset_id=CAPTION_ASSET_ID,

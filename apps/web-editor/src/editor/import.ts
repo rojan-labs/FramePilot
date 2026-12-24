@@ -100,6 +100,16 @@ export async function deriveEngineMedia(
   return media;
 }
 
+/**
+ * Whether `asset` is footage on disk the engine has not finished preparing: no derived media at
+ * all, or a video with no preview proxy. The app closing mid-transcode leaves the first; a long
+ * video imported while proxies stopped at 15 minutes is the second (#176).
+ */
+export function needsEngineMedia(asset: Asset): boolean {
+  if (asset.kind === 'image' || /^(blob|data|https?):/.test(asset.path)) return false;
+  return !asset.media || (asset.kind === 'video' && !asset.media.proxyPath);
+}
+
 /** Production payload size. Shared validation enforces this as a hard host ceiling. */
 export const MEDIA_IMPORT_CHUNK_BYTES = MEDIA_IMPORT_MAX_CHUNK_BYTES;
 
@@ -123,8 +133,7 @@ async function sendMediaChunk(args: {
   readonly payload: Uint8Array;
 }): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
   const bridge = getBridge() as
-    | (ReturnType<typeof getBridge> & Partial<MediaImportChunkBridge>)
-    | null;
+    (ReturnType<typeof getBridge> & Partial<MediaImportChunkBridge>) | null;
   if (bridge?.importMediaChunk) {
     return bridge.importMediaChunk({
       projectId: args.projectId,

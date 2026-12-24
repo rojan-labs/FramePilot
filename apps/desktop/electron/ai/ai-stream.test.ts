@@ -422,6 +422,37 @@ describe('parseAgentOptions', () => {
     expect(() => parseAgentOptions({ targetPlatform: 'myspace' })).toThrow('targetPlatform');
   });
 
+  it('carries an interrupted run to the loop without its edits (#151)', () => {
+    const items = [{ task: 'Warm grade', status: 'pending' }];
+    expect(
+      parseAgentOptions({
+        resume: {
+          ops: [{ type: 'delete_range', trackId: 'video_1', start: 0, end: 3 }],
+          log: ['Step 1: trimmed'],
+          stepsCompleted: 1,
+          working: { not: 'a ledger' },
+          modelPlan: items,
+        },
+      }),
+    ).toEqual({ resume: { log: ['Step 1: trimmed'], stepsCompleted: 1, modelPlan: items } });
+  });
+
+  it('bounds a resumed run log and refuses a malformed checkpoint', () => {
+    const long = parseAgentOptions({
+      resume: { log: Array.from({ length: 900 }, () => 'x'.repeat(5000)), stepsCompleted: 3 },
+    });
+    expect(long?.resume?.log).toHaveLength(500);
+    expect(long?.resume?.log[0]).toHaveLength(2000);
+    for (const resume of [
+      'x',
+      { log: [], stepsCompleted: -1 },
+      { log: [1], stepsCompleted: 1 },
+      { stepsCompleted: 1 },
+    ]) {
+      expect(() => parseAgentOptions({ resume })).toThrow('agentOptions.resume');
+    }
+  });
+
   it('keeps only well-formed earlier plans from the renderer (AL5)', () => {
     const record = {
       objectiveKey: '42:deadbeef',
@@ -993,6 +1024,64 @@ describe('prepareAiEventForTransport', () => {
         images: [{ mediaType: 'image/jpeg', base64: 'QUJD' }],
       }),
     ).toEqual(base);
+  });
+
+  it('publishes an edit with a digest of its diff, never the two whole timelines (#170)', () => {
+    const cue = (index: number, text: string) => ({
+      id: `cue_${String(index)}`,
+      assetId: '__caption__',
+      trackId: 'cc',
+      start: index,
+      end: index + 1,
+      sourceStart: 0,
+      sourceEnd: 1,
+      effects: [{ id: `t${String(index)}`, type: 'caption', params: { text }, keyframes: [] }],
+      keyframes: [],
+    });
+    const cues = Array.from({ length: 330 }, (_, index) => cue(index, 'A caption line'));
+    const timeline = (clips: typeof cues) => ({
+      tracks: [{ id: 'cc', type: 'caption' as const, clips }],
+    });
+    const edit = {
+      patch: {
+        patchId: 'patch_1',
+        createdBy: 'agent' as const,
+        reason: 'Fix one cue',
+        operations: [{ type: 'set_caption_cue' as const, clipId: 'cue_4', text: 'Fixed' }],
+      },
+      validation: { valid: true, issues: [] },
+      text: 'Fixed one cue',
+      diff: {
+        before: timeline(cues),
+        after: timeline(cues.map((entry, index) => (index === 4 ? cue(4, 'Fixed') : entry))),
+        summary: ['Edited caption'],
+      },
+    };
+    const event = {
+      id: 'd1',
+      conversationId: 'c',
+      turnId: 't',
+      ts: 1,
+      type: 'diff',
+      edit,
+      variants: [edit, edit],
+    } as unknown as AiEvent;
+    const published = prepareAiEventForTransport(event);
+    expect(published).toMatchObject({
+      edit: {
+        patch: edit.patch,
+        diffDigest: {
+          summary: ['Edited caption'],
+          firstChange: { clipId: 'cue_4', kind: 'modified' },
+          secondsBefore: 330,
+          secondsAfter: 330,
+        },
+      },
+    });
+    expect(JSON.stringify(published).length).toBeLessThan(3_000);
+    expect(JSON.stringify(event).length).toBeGreaterThan(200_000);
+    // The hub prepares an event a host hook already prepared.
+    expect(prepareAiEventForTransport(published)).toEqual(published);
   });
 
   it('keeps a tool lifecycle but omits project-sized expandable details', () => {

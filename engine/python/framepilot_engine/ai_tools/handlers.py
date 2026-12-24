@@ -669,7 +669,7 @@ def add_shape(args: AddShapeArgs, ctx: ToolContext) -> Operations:
     if problem is not None:
         raise ValueError(problem)
     track_id, ops = _shape_lane(ctx.project, args.start, args.end, args.track_id)
-    clip_id = shape_clip_id(track_id, args.start)
+    clip_id = shape_clip_id(ctx.project.timeline, track_id, args.start)
     ops = [
         *ops,
         {
@@ -794,7 +794,7 @@ def add_text_layer(args: AddTextLayerArgs, ctx: ToolContext) -> Operations:
     # the same order, so an MCP client and Agent mode produce identical patches. The style
     # lives in the effect's params bag because that is where the Inspector writes it, the
     # preview reads it and the renderer resolves it; one vocabulary, three consumers.
-    clip_id = text_overlay_clip_id(args.track_id, args.start)
+    clip_id = text_overlay_clip_id(ctx.project.timeline, args.track_id, args.start)
     ops: Operations = [
         {
             "type": "add_text_overlay",

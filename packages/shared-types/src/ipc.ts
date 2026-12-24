@@ -867,6 +867,20 @@ export interface AiStreamAgentOptions {
    * (`parseModelPlanRecords`); anything malformed is dropped.
    */
   readonly priorPlans?: readonly AiStreamModelPlanRecord[];
+  /**
+   * Continue an interrupted run (the sidebar's Resume): the SDK's `ResumeCheckpoint`.
+   * Carries the run's memory only, never its edits — the project already holds those.
+   * Re-validated and bounded in main.
+   */
+  readonly resume?: AiStreamResumeCheckpoint;
+}
+
+/** An interrupted run's memory on the wire — mirrors the SDK's `ResumeCheckpoint`. */
+export interface AiStreamResumeCheckpoint {
+  readonly log: readonly string[];
+  readonly stepsCompleted: number;
+  readonly working?: unknown;
+  readonly modelPlan?: unknown;
 }
 
 /** One earlier run's plan on the wire — mirrors the SDK's `ModelPlanRecord`. */

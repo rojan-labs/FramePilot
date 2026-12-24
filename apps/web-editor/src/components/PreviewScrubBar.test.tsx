@@ -210,10 +210,10 @@ describe('PreviewScrubBar', () => {
         formatTimeLabel={String}
       />,
     );
-    const ticks = container.querySelectorAll('.preview-scrub-tick');
-    expect(ticks.length).toBe(4);
-    // Positioned by fraction of the timeline, so they align to the picture.
-    expect((ticks[1] as HTMLElement).style.left).toBe('20%');
+    // Positioned by fraction of the timeline (0, 20%, 50%, 100% of 2000), in one shape.
+    expect(container.querySelector('.preview-scrub-ticks path')!.getAttribute('d')).toBe(
+      'M0 0V1M400 0V1M1000 0V1M2000 0V1',
+    );
 
     const { container: empty } = render(
       <PreviewScrubBar
@@ -225,7 +225,7 @@ describe('PreviewScrubBar', () => {
         formatTimeLabel={String}
       />,
     );
-    expect(empty.querySelectorAll('.preview-scrub-tick').length).toBe(0);
+    expect(empty.querySelector('.preview-scrub-ticks')).toBeNull();
   });
 
   it('fills and positions the handle from the playhead fraction', () => {

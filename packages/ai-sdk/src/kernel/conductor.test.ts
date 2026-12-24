@@ -40,7 +40,7 @@ import {
   PLAN_STEP_HEADROOM,
 } from './conductor.js';
 import { type ModelPlanItem, modelPlanObjectiveKey, modelPlanSteps } from './model-plan.js';
-import { isRequestEcho, recordOperation } from './working-state.js';
+import { isRequestEcho, recordFact, recordOperation } from './working-state.js';
 
 /** Exactly `PLAN_APPROVAL_STEP_THRESHOLD` step labels — at the gate, not over it. */
 const labelsAtThreshold = Array.from({ length: PLAN_APPROVAL_STEP_THRESHOLD }, (_, i) => `s${i}`);
@@ -353,20 +353,17 @@ describe('onCommand', () => {
     expect(effects[0]).toMatchObject({ kind: 'run_turn' });
   });
 
-  it('emits a resume effect (resuming phase) when a checkpoint with ops is present', () => {
+  it('emits a resume effect (resuming phase) when a checkpoint with completed steps is present', () => {
     const { state, effects } = onCommand(
       idle,
-      command({ resume: { ops: ops(2), log: ['l'], stepsCompleted: 1 } }),
+      command({ resume: { log: ['l'], stepsCompleted: 1 } }),
     );
     expect(state.phase).toBe('resuming');
     expect(effects).toEqual([{ kind: 'resume' }]);
   });
 
   it('ignores an empty resume checkpoint (falls through to the first turn)', () => {
-    const { effects } = onCommand(
-      idle,
-      command({ resume: { ops: [], log: [], stepsCompleted: 0 } }),
-    );
+    const { effects } = onCommand(idle, command({ resume: { log: [], stepsCompleted: 0 } }));
     expect(effects[0]).toMatchObject({ kind: 'run_turn' });
   });
 
@@ -565,16 +562,10 @@ describe('onEffectResult — approval fold (P11.3)', () => {
 });
 
 describe('onEffectResult — resume fold', () => {
-  it('adopts the prior ops/log and continues from the next step', () => {
-    const s = onCommand(
-      idle,
-      command({ resume: { ops: ops(2), log: ['a'], stepsCompleted: 1 } }),
-    ).state;
-    const { state, effects } = onEffectResult(
-      s,
-      resume({ ok: true, ops: ops(2), log: ['a'], stepsCompleted: 1 }),
-    );
-    expect(state.cumulativeOps).toHaveLength(2);
+  it('keeps the prior log and continues from the next step, counting only its own edits', () => {
+    const s = onCommand(idle, command({ resume: { log: ['a'], stepsCompleted: 1 } })).state;
+    const { state, effects } = onEffectResult(s, resume({ log: ['a'], stepsCompleted: 1 }));
+    expect(state.cumulativeOps).toHaveLength(0);
     expect(state.appliedTurns).toBe(1);
     expect(state.stepIndex).toBe(2);
     expect(effects).toEqual([
@@ -591,40 +582,27 @@ describe('onEffectResult — resume fold', () => {
 
   it('verifies immediately when the checkpoint already spent the step budget', () => {
     const s = started({ config: { maxSteps: 2, maxOpsPerTurn: 40, maxOpsPerRun: 200 } });
-    const { state, effects } = onEffectResult(
-      s,
-      resume({ ok: true, ops: ops(1), log: [], stepsCompleted: 2 }),
-    );
+    const { state, effects } = onEffectResult(s, resume({ log: [], stepsCompleted: 2 }));
     expect(state.phase).toBe('verifying');
     expect(effects).toEqual([{ kind: 'run_verify' }]);
   });
 
-  it('pauses for reconciliation — never silently restarts — when the replay no longer validates (RSI1)', () => {
-    // A checkpoint that no longer validates means the project moved on without this
-    // run's knowledge. Silently restarting from step 1 would execute against a project
-    // state the interrupted run never saw; the run must instead stop for the creator to
-    // reconcile, same as any other integrity failure.
-    const { state, effects, events } = onEffectResult(started(), resume({ ok: false }));
-    expect(state.phase).toBe('review');
-    expect(state.working.integrity.status).not.toBe('valid');
-    expect(effects).toEqual([
-      {
-        kind: 'finalize',
-        ops: [],
-        cancelled: false,
-        failed: true,
-        appliedTurns: 0,
-        rejectedOpCount: 0,
-        rejectionReasons: [],
-        // No drafted ledger travels to the report — see `FinalizeEffect.planSteps`.
-        planSteps: [],
-      },
-    ]);
-    expect(types(events)).toEqual(['warning']);
-    expect(events[0]).toMatchObject({
-      type: 'warning',
-      text: expect.stringContaining('reconciliation'),
+  it('drops what it knew about the arrangement when the project moved after the run stopped', () => {
+    const working = recordFact(started().working, {
+      kind: 'derived',
+      statement: 'The timeline holds two clips.',
+      scope: 'timeline_dependent',
     });
+    const at = (revision: number): Command => {
+      const base = command({ resume: { log: [], stepsCompleted: 1, working } });
+      const { project } = base.input;
+      const timeline = { ...project.timeline, revision };
+      return { ...base, input: { ...base.input, project: { ...project, timeline } } };
+    };
+    const known = (revision: number): number =>
+      onCommand(idle, at(revision)).state.working.facts.length;
+    expect(known(working.currentProjectRevision)).toBe(working.facts.length);
+    expect(known(working.currentProjectRevision + 1)).toBe(0);
   });
 });
 
@@ -3127,7 +3105,7 @@ describe('the model plan across a run boundary (AL5)', () => {
     const resumed = onCommand(
       idle,
       command({
-        resume: { ops: ops(2), log: [], stepsCompleted: 1, modelPlan: saved.modelPlan },
+        resume: { log: [], stepsCompleted: 1, modelPlan: saved.modelPlan },
       }),
     );
     expect(resumed.state.modelPlan).toEqual(carried);
@@ -3136,10 +3114,7 @@ describe('the model plan across a run boundary (AL5)', () => {
     expect(resumed.events).toContainEqual(
       expect.objectContaining({ type: 'plan', steps: modelPlanSteps(carried) }),
     );
-    const next = onEffectResult(
-      resumed.state,
-      resume({ ok: true, ops: ops(2), log: [], stepsCompleted: 1 }),
-    );
+    const next = onEffectResult(resumed.state, resume({ log: [], stepsCompleted: 1 }));
     expect(next.effects[0]).toMatchObject({ kind: 'run_turn', stepIndex: 2, modelPlan: carried });
   });
 
@@ -3147,7 +3122,7 @@ describe('the model plan across a run boundary (AL5)', () => {
     for (const modelPlan of [undefined, 'not a plan', [{ task: 'x', status: 'finished' }]]) {
       const resumed = onCommand(
         idle,
-        command({ resume: { ops: ops(1), log: [], stepsCompleted: 1, modelPlan } }),
+        command({ resume: { log: [], stepsCompleted: 1, modelPlan } }),
       );
       expect(resumed.state.modelPlan).toBeUndefined();
       expect(types(resumed.events)).toEqual(['status']);

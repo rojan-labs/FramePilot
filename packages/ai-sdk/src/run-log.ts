@@ -11,9 +11,29 @@
  * View the log with `artifacts/tests/tool-analytics.html` (open it directly
  * in a browser and pick the JSONL file — nothing served, nothing installed).
  */
-import { createLogger } from '@framepilot/shared-types';
+import { createLogger, sanitizeForLogging } from '@framepilot/shared-types';
 
 const log = createLogger('ai-sdk:run-log');
+
+/** The most JSON one recorded call may add to a run log. */
+export const MAX_RECORDED_INPUT_CHARS = 8_000;
+
+/**
+ * The arguments of a settled call as a run log keeps them: in full (secret-named fields
+ * redacted) when the call failed or warned, nothing when it worked. Past
+ * {@link MAX_RECORDED_INPUT_CHARS} the JSON is cut and says how long it was.
+ *
+ * @param status - How the call settled.
+ * @param args - The arguments the model sent.
+ * @returns The value to record, or `undefined` to record nothing.
+ */
+export function recordedToolInput(status: string, args: unknown): unknown {
+  if (status !== 'failed' && status !== 'warning') return undefined;
+  const redacted = sanitizeForLogging(args);
+  const json = JSON.stringify(redacted) ?? '';
+  if (json.length <= MAX_RECORDED_INPUT_CHARS) return redacted;
+  return { truncated: json.slice(0, MAX_RECORDED_INPUT_CHARS), totalChars: json.length };
+}
 
 export interface RunLogEntry {
   readonly ts: string;
@@ -25,6 +45,8 @@ export interface RunLogEntry {
   readonly summary?: string;
   readonly fromCache?: boolean;
   readonly argsSummary?: string;
+  /** The full arguments of a failed or warned call ({@link recordedToolInput}). */
+  readonly input?: unknown;
   readonly error?: string;
 }
 

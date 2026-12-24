@@ -1990,6 +1990,32 @@ describe('streamAgent', () => {
     expect(summary.length).toBeLessThanOrEqual(81);
   });
 
+  it('records the full arguments of a call that failed, and only of that one (#157)', async () => {
+    const badArguments = {
+      trackId: 'video_1',
+      start: 0,
+      end: 'not a number '.repeat(20),
+      apiKey: 'sk-private',
+    };
+    const provider = new FakeProvider({
+      text: 'edit',
+      toolCalls: [editCall, { ...editCall, id: 'bad', arguments: badArguments }],
+    });
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    const settled = events.flatMap((e) =>
+      e.type === 'tool_call' && e.status !== 'running' ? [e] : [],
+    );
+    expect(settled.find((e) => e.status === 'failed')?.input).toEqual({
+      ...badArguments,
+      apiKey: '[REDACTED]',
+    });
+    expect(settled.find((e) => e.status === 'completed')).not.toHaveProperty('input');
+    const card = reduceEvents(events).nodes.find(
+      (node) => node.kind === 'tool' && node.id === 'bad',
+    );
+    expect(card).toHaveProperty('input.apiKey', '[REDACTED]');
+  });
+
   it('caps the completion report at 10 lines and reports skipped work (U3)', () => {
     // Twelve DISTINCT edits — the cap is about how many different things a report will list.
     // (Identical edits collapse instead; that is the next test.)
@@ -3583,8 +3609,7 @@ describe('streamAgent mid-run steering (P11.4)', () => {
 
 /**
  * Checkpoint + true Resume (R3 C2): an interrupted run emits a resumable checkpoint of
- * the ops applied so far; a Resume run replays those ops and continues from there,
- * ending in one combined diff covering both the resumed and the new edits.
+ * its progress; a Resume run continues from there on the project as it stands.
  */
 describe('streamAgent checkpoint + resume (R3 C2)', () => {
   /** Abort the run right after its first turn applies, so a checkpoint is produced. */
@@ -3614,33 +3639,43 @@ describe('streamAgent checkpoint + resume (R3 C2)', () => {
     expect(events.at(-1)).toMatchObject({ status: 'cancelled' });
   });
 
-  it('resumes from a checkpoint: replays applied ops and surfaces only the NEW turn as a diff', async () => {
-    // Resume with one op already applied; the model then makes one more edit and stops.
-    const provider = new ScriptedProvider([
-      { text: 'more', toolCalls: [deleteRange('b', 8, 9)] }, // the resumed run's next turn
-      { text: 'done' },
-    ]);
-    const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), {
-        resume: {
-          ops: [{ type: 'delete_range', trackId: 'video_1', start: 0, end: 3 } as never],
-          log: ['Step 1: trimmed'],
-          stepsCompleted: 1,
-        },
+  it('continues on the live project and never applies the interrupted run twice (#151)', async () => {
+    // The host committed the first run's cut as it landed, so the project given to the
+    // resumed run already holds it. A replay cut a second three seconds.
+    const controller = new AbortController();
+    const first = await drain(
+      new Orchestrator(new AbortAfterFirstProvider(controller)).streamAgent(input, {
+        ...opts(),
+        signal: controller.signal,
       }),
     );
-    // A resume reasoning summary is surfaced.
-    const reasonings = events.filter((e) => e.type === 'reasoning');
+    const checkpoint = first.find(
+      (e): e is Extract<AiEvent, { type: 'checkpoint' }> => e.type === 'checkpoint',
+    )!;
+    const cut = first.find((e): e is Extract<AiEvent, { type: 'diff' }> => e.type === 'diff')!;
+    const live = applyProjectPatch(input.project, cut.edit.patch);
+
+    const provider = new ScriptedProvider([
+      { text: 'more', toolCalls: [deleteRange('b', 4, 5)] },
+      { text: 'done' },
+    ]);
+    const { goal: _goal, log, stepsCompleted, working } = checkpoint;
+    const events = await drain(
+      new Orchestrator(provider).streamAgent({ ...input, project: live }, opts(), {
+        resume: { log, stepsCompleted, working },
+      }),
+    );
     expect(
-      reasonings.some((e) => e.summaries.some((s) => s.startsWith('Resuming from step 1'))),
+      events.some(
+        (e) =>
+          e.type === 'reasoning' && e.summaries.some((s) => s.startsWith('Resuming after step 1')),
+      ),
     ).toBe(true);
-    // ADR 0056: each op is offered exactly once, at the turn where it landed. The
-    // checkpoint ops were already surfaced as per-turn diffs by the interrupted run,
-    // so the resumed run emits a diff only for its NEW turn.
+    // Exactly the new cut, assembled against the project as it stands.
     const diffs = events.filter((e) => e.type === 'diff');
     expect(diffs).toHaveLength(1);
-    expect(diffs[0]).toMatchObject({ scope: 'turn' });
     expect(diffs[0]?.type === 'diff' && diffs[0].edit.patch.operations).toHaveLength(1);
+    expect(diffs[0]?.type === 'diff' && diffs[0].edit.diff?.before).toEqual(live.timeline);
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
@@ -3684,7 +3719,6 @@ describe('streamAgent checkpoint + resume (R3 C2)', () => {
     const resumed = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), {
         resume: {
-          ops: saved.ops as never,
           log: saved.log,
           stepsCompleted: saved.stepsCompleted,
           working: saved.working,
@@ -3702,54 +3736,9 @@ describe('streamAgent checkpoint + resume (R3 C2)', () => {
     });
   });
 
-  it('resumes multiple kept edits with a default reason and pluralized summary', async () => {
-    const bare: ContextInput = { project: makeProject(), userPrompt: '' };
-    const provider = new ScriptedProvider([{ text: 'done' }]); // model stops immediately
-    const events = await drain(
-      new Orchestrator(provider).streamAgent(bare, opts(), {
-        resume: {
-          ops: [
-            { type: 'delete_range', trackId: 'video_1', start: 0, end: 3 } as never,
-            { type: 'delete_range', trackId: 'video_1', start: 8, end: 9 } as never,
-          ],
-          log: [],
-          stepsCompleted: 2,
-        },
-      }),
-    );
-    const reasonings = events.filter((e) => e.type === 'reasoning');
-    expect(reasonings.some((e) => e.summaries.some((s) => s.includes('kept 2 edits')))).toBe(true);
-    // The kept edits were already offered by the interrupted run's per-turn diffs;
-    // with no new edits this resumed run emits none (ADR 0056).
-    expect(events.some((e) => e.type === 'diff')).toBe(false);
-  });
-
-  it('pauses for reconciliation — never silently restarts — when the checkpoint ops no longer validate (RSI1)', async () => {
-    // An op referencing a non-existent track can't be replayed → honest warning, no
-    // crash. RSI1: the run does NOT quietly start a fresh run from step 1 (that would
-    // execute against a project state the interrupted run never saw) — it pauses as an
-    // integrity failure and preserves the checkpoint's ops for the creator to review.
-    // The `{ text: 'done' }` scripted turn is therefore never requested.
-    const provider = new ScriptedProvider([{ text: 'done' }]);
-    const events = await drain(
-      new Orchestrator(provider).streamAgent(input, opts(), {
-        resume: {
-          ops: [{ type: 'delete_range', trackId: 'no_such_track', start: 0, end: 1 } as never],
-          log: [],
-          stepsCompleted: 1,
-        },
-      }),
-    );
-    expect(events.some((e) => e.type === 'warning' && e.text.includes('Could not resume'))).toBe(
-      true,
-    );
-    expect(provider.requests).toHaveLength(0);
-    expect(events.at(-1)).toMatchObject({ status: 'failed' });
-  });
-
   it('pauses the very next turn, without calling the model, when the resumed task ledger cannot be recovered', async () => {
     // A checkpoint's task-memory ledger (ADR 0075) can itself be corrupt/unrecoverable
-    // (executing with no committed plan) even when its replayed ops are perfectly valid.
+    // (executing with no committed plan).
     // ADR 0080's pre-request invariant check must catch this BEFORE the model is ever
     // consulted — never silently proceeding on an amnesiac ledger.
     const corruptWorking = {
@@ -3785,7 +3774,6 @@ describe('streamAgent checkpoint + resume (R3 C2)', () => {
     const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), {
         resume: {
-          ops: [{ type: 'delete_range', trackId: 'video_1', start: 0, end: 1 } as never],
           log: ['Step 1: trimmed'],
           stepsCompleted: 1,
           working: corruptWorking,

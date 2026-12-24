@@ -1,38 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AnyOperation } from '@framepilot/editor-core';
-import type { Timeline } from '@framepilot/timeline-schema';
 import {
   brewedLabel,
   formatDurationDelta,
   formatRunChangeGroups,
   summarizeRunChanges,
-  timelineDurationSeconds,
 } from './runSummary.js';
-
-const clip = (id: string, start: number, end: number): Record<string, unknown> => ({
-  id,
-  assetId: 'a',
-  trackId: 't1',
-  start,
-  end,
-  sourceStart: 0,
-  sourceEnd: end - start,
-  effects: [],
-  keyframes: [],
-});
-
-const timeline = (...ends: number[]): Timeline =>
-  ({
-    tracks: [
-      {
-        id: 't1',
-        type: 'video',
-        clips: ends.map((end, index) =>
-          clip(`c${String(index)}`, index === 0 ? 0 : ends[index - 1]!, end),
-        ),
-      },
-    ],
-  }) as unknown as Timeline;
 
 const op = (type: string, clipId = 'c0'): AnyOperation =>
   ({ type, clipId }) as unknown as AnyOperation;
@@ -51,15 +24,15 @@ describe('summarizeRunChanges (P8.2 "changed")', () => {
 
   it('reports the programme-length change across the whole run, not per edit', () => {
     const summary = summarizeRunChanges([
-      { operations: [op('trim_clip')], before: timeline(60), after: timeline(50) },
-      { operations: [op('trim_clip')], before: timeline(50), after: timeline(41.5) },
+      { operations: [op('trim_clip')], secondsBefore: 60, secondsAfter: 50 },
+      { operations: [op('trim_clip')], secondsBefore: 50, secondsAfter: 41.5 },
     ]);
     expect(summary.durationAfterSeconds).toBe(41.5);
     expect(summary.durationDeltaSeconds).toBe(-18.5);
   });
 
   // A delta of "unknown" rendering as 0 would be a claim the run changed nothing.
-  it('omits the duration entirely when the edits carried no timelines', () => {
+  it('omits the duration entirely when the edits carried no programme length', () => {
     const summary = summarizeRunChanges([{ operations: [op('set_caption_style')] }]);
     expect(summary.durationDeltaSeconds).toBeUndefined();
     expect(summary.durationAfterSeconds).toBeUndefined();
@@ -69,13 +42,6 @@ describe('summarizeRunChanges (P8.2 "changed")', () => {
     expect(summarizeRunChanges([{ operations: [op('do_something_new')] }]).groups[0]?.action).toBe(
       'Do something new',
     );
-  });
-});
-
-describe('timelineDurationSeconds', () => {
-  it('is the last frame any clip ends on, and 0 for an empty timeline', () => {
-    expect(timelineDurationSeconds(timeline(3, 9))).toBe(9);
-    expect(timelineDurationSeconds({ tracks: [] } as unknown as Timeline)).toBe(0);
   });
 });
 

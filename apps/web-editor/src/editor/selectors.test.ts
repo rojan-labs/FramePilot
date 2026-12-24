@@ -50,8 +50,9 @@ import {
   shouldAutoFollow,
   wheelIntent,
   nextAutoScrollLeft,
-  minimapGeometry,
+  minimapBlocks,
   minimapScrollLeft,
+  minimapViewport,
   MINIMAP_MIN_BLOCK_PX,
   colorGradeCssFilter,
   colorGradeParams,
@@ -2213,7 +2214,7 @@ describe('nextAutoScrollLeft (auto-scroll geometry, M2b-2)', () => {
   });
 });
 
-describe('minimapGeometry / minimapScrollLeft (overview strip, M2b-2)', () => {
+describe('minimapBlocks / minimapViewport / minimapScrollLeft (overview strip, M2b-2)', () => {
   // One track, clip [0,2]s; at 40px/s content = 400px; minimap = 100px → scale 0.25.
   const mc = (id: string, trackId: string, start: number, end: number): Clip => ({
     ...sampleClip,
@@ -2236,21 +2237,20 @@ describe('minimapGeometry / minimapScrollLeft (overview strip, M2b-2)', () => {
   const MINI = 100;
 
   it('compresses each clip to a minimap block on its row', () => {
-    const geo = minimapGeometry(tl, order, PPS, CONTENT, 0, 200, MINI);
-    expect(geo.rows).toBe(2);
-    expect(geo.blocks).toHaveLength(3);
+    const blocks = minimapBlocks(tl, order, PPS, CONTENT, MINI);
+    expect(blocks).toHaveLength(3);
     // c0 [0,2]s → minimap px [0, 2×40×(100/400)=20].
-    const c0 = geo.blocks.find((b) => b.clipId === 'c0')!;
+    const c0 = blocks.find((b) => b.clipId === 'c0')!;
     expect(c0.x).toBe(0);
     expect(c0.width).toBeCloseTo(20, 5);
     expect(c0.row).toBe(0);
-    expect(geo.blocks.find((b) => b.clipId === 'c2')!.row).toBe(1);
+    expect(blocks.find((b) => b.clipId === 'c2')!.row).toBe(1);
   });
   it('maps the viewport scroll/width onto the window rect', () => {
     // scrollLeft 100px → window x = 100 × 0.25 = 25; clientWidth 200 → width = 50.
-    const geo = minimapGeometry(tl, order, PPS, CONTENT, 100, 200, MINI);
-    expect(geo.viewport.x).toBe(25);
-    expect(geo.viewport.width).toBeCloseTo(50, 5);
+    const geo = minimapViewport(CONTENT, 100, 200, MINI);
+    expect(geo.x).toBe(25);
+    expect(geo.width).toBeCloseTo(50, 5);
   });
   it('marks a shape clip as a graphic so it keeps its lane colour', () => {
     const withShape: Timeline = {
@@ -2259,18 +2259,18 @@ describe('minimapGeometry / minimapScrollLeft (overview strip, M2b-2)', () => {
         ...tl.tracks,
       ],
     };
-    const geo = minimapGeometry(withShape, ['o', ...order], PPS, CONTENT, 0, 200, MINI);
-    expect(geo.blocks.find((b) => b.clipId === 's')!.graphic).toBe(true);
-    expect(geo.blocks.find((b) => b.clipId === 'c0')!.graphic).toBe(false);
+    const blocks = minimapBlocks(withShape, ['o', ...order], PPS, CONTENT, MINI);
+    expect(blocks.find((b) => b.clipId === 's')!.graphic).toBe(true);
+    expect(blocks.find((b) => b.clipId === 'c0')!.graphic).toBe(false);
   });
   it('keeps a tiny clip at least the minimum block width', () => {
     const tiny: Timeline = { tracks: [{ id: 'a', type: 'video', clips: [mc('t', 'a', 0, 0.01)] }] };
-    const geo = minimapGeometry(tiny, ['a'], PPS, CONTENT, 0, 200, MINI);
-    expect(geo.blocks[0]!.width).toBeGreaterThanOrEqual(MINIMAP_MIN_BLOCK_PX);
+    const blocks = minimapBlocks(tiny, ['a'], PPS, CONTENT, MINI);
+    expect(blocks[0]!.width).toBeGreaterThanOrEqual(MINIMAP_MIN_BLOCK_PX);
   });
   it('is empty for a zero content or minimap width', () => {
-    expect(minimapGeometry(tl, order, PPS, 0, 0, 200, MINI).blocks).toEqual([]);
-    expect(minimapGeometry(tl, order, PPS, CONTENT, 0, 200, 0).blocks).toEqual([]);
+    expect(minimapBlocks(tl, order, PPS, 0, MINI)).toEqual([]);
+    expect(minimapBlocks(tl, order, PPS, CONTENT, 0)).toEqual([]);
   });
   it('maps a minimap click back to a centred, clamped scrollLeft', () => {
     // Click at minimap x=50 → content px = 50 × (400/100) = 200; centre on it for a

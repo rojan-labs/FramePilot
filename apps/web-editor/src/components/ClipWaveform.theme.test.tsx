@@ -21,7 +21,12 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe(): void {}
+      constructor(private readonly report: ResizeObserverCallback) {}
+      // The browser reports the size it has as soon as it is asked to watch.
+      observe(): void {
+        const entry = { contentRect: { width: 96, height: 32 } } as ResizeObserverEntry;
+        this.report([entry], this as never);
+      }
       disconnect(): void {}
     },
   );

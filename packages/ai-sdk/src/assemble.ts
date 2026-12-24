@@ -13,6 +13,7 @@ import {
   type TimelineDiff,
   type ValidationIssue,
   type ValidationResult,
+  type ChangedRegion,
   PatchError,
   applyProjectPatch,
   assertOperationContract,
@@ -20,9 +21,10 @@ import {
   elementClips,
   elementEverOnFrame,
   isProjectOperation,
+  structuredDiffTimeline,
   validatePatch,
 } from '@framepilot/editor-core';
-import type { Project } from '@framepilot/timeline-schema';
+import type { Project, Timeline } from '@framepilot/timeline-schema';
 import { describeOperation } from './describe.js';
 import { normalizeOperationTimes, operationTimeChanged } from './frame-time.js';
 
@@ -31,8 +33,61 @@ const log = createLogger('ai-sdk:assemble');
 export interface EditResult {
   readonly patch: Patch;
   readonly validation: ValidationResult;
+  /** The whole timeline before and after. In-process only: see {@link withDiffDigest}. */
   readonly diff?: TimelineDiff;
+  /** What a stored or transported edit keeps of its diff. */
+  readonly diffDigest?: DiffDigest;
   readonly text: string;
+}
+
+/** What a finished edit's card and run summary need of its diff, a few hundred bytes. */
+export interface DiffDigest {
+  /** One line per change. */
+  readonly summary: readonly string[];
+  /** The first clip that changed, where "Jump to timeline" goes. */
+  readonly firstChange?: ChangedRegion;
+  /** Programme length before and after the edit, in seconds. */
+  readonly secondsBefore: number;
+  readonly secondsAfter: number;
+}
+
+/** Programme length: the last instant any clip on any track ends on. */
+function timelineSeconds(timeline: Timeline): number {
+  return timeline.tracks.reduce(
+    (end, track) => track.clips.reduce((latest, clip) => Math.max(latest, clip.end), end),
+    0,
+  );
+}
+
+/**
+ * The digest of a diff.
+ *
+ * @param diff - The full before/after diff.
+ * @returns Its summary, first change and the programme length on each side.
+ */
+export function digestDiff(diff: TimelineDiff): DiffDigest {
+  const firstChange = structuredDiffTimeline(diff.before, diff.after)[0];
+  return {
+    summary: diff.summary,
+    ...(firstChange === undefined ? {} : { firstChange }),
+    secondsBefore: timelineSeconds(diff.before),
+    secondsAfter: timelineSeconds(diff.after),
+  };
+}
+
+/**
+ * `edit` with its two whole timelines replaced by their digest.
+ *
+ * Every applied edit is published over IPC, logged in the run's WAL and saved with the
+ * conversation. The timelines made each of those copies hundreds of kilobytes on a captioned
+ * project (#170); undo and commit use only the patch.
+ *
+ * @param edit - An assembled edit.
+ * @returns The edit to publish. An edit without a diff comes back unchanged.
+ */
+export function withDiffDigest(edit: EditResult): EditResult {
+  const { diff, ...rest } = edit;
+  return diff === undefined ? edit : { ...rest, diffDigest: digestDiff(diff) };
 }
 
 /** Deterministic patch id from operation content (no clock/random). */

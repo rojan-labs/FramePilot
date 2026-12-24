@@ -38,6 +38,7 @@ export {
   type ModelPlanRecord,
   MAX_PRIOR_MODEL_PLANS,
   modelPlanRecordsFromEvents,
+  parseModelPlan,
   parseModelPlanRecords,
 } from './model-plan.js';
 export * from './commit-ledger.js';

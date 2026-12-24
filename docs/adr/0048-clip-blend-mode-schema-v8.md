@@ -290,3 +290,15 @@ un-premultiplying MoviePy's internal composite before reading it back, which
 is a materially bigger change than this slice's scope; a future pass can
 revisit if feathered-edge blend-mode compositing turns out to matter in
 practice.
+
+## Addendum 2026-12-24: one compositor, one rule (#160)
+
+The progressive fold above is gone. `_composite_one_by_one` (the compositor frosted overlays
+already used) draws the layers playing at an instant, each over the frame beneath it. The no-op
+rule is now per instant on both sides: the lowest layer **playing** draws as normal, whether it is
+the bottom track's or everything beneath it has ended. Before, the export blended a clip that
+outlived its base over that base's last frame, held, and the monitor blended it over black.
+
+The lone clip draws as itself rather than over black because a `multiply` clip over black is a
+black frame, which nobody asks for. Rounding is to the nearest code, as the monitor's is; the fold
+truncated.

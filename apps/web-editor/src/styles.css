@@ -2727,6 +2727,17 @@ g.mask-canvas-draft circle {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Rename and delete, under a style the creator saved. */
+.text-tile-manage {
+  display: flex;
+  justify-content: flex-end;
+}
+.text-tile-manage .ov-row-del {
+  opacity: 1;
+}
+.text-tile .ov-row-input {
+  width: 100%;
+}
 /* Restyle the selected text overlay: shown on hover and keyboard focus, always reachable by Tab. */
 .text-tile-apply {
   position: absolute;
@@ -5067,14 +5078,18 @@ g.mask-canvas-draft circle {
 /* Cut ticks: where the sequence actually changes. Sized to read as marks on the
    rail rather than bars spanning the whole hit band, and behind the fill so the
    elapsed portion still wins. */
-.preview-scrub-tick {
+.preview-scrub-ticks {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  width: 1px;
-  transform: translateX(-50%);
-  background: var(--ruler-tick);
+  inset: 3px 0;
+  width: 100%;
+  height: calc(100% - 6px);
+  overflow: visible;
   pointer-events: none;
+}
+.preview-scrub-ticks path {
+  stroke: var(--ruler-tick);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
 }
 
 /* Compact monitor volume. Narrow on purpose — it is a monitoring trim, not a
@@ -7176,30 +7191,22 @@ section.timeline .timeline-tool:focus-visible {
   outline-offset: -2px;
 }
 
-/* One block per clip, banded by lane.
-
-   The band separator is an inset shadow rather than a margin or a border: the row
-   height arrives as a percentage from the geometry selector, so anything that ate
-   into the box would make the rows stop tiling the strip exactly. Without it a
-   full sequence painted every band edge-to-edge and the strip read as one grey
-   bar — the lane structure it exists to summarise, erased. */
-.mm-block {
+/* Every clip, drawn as one shape (see `MinimapBlocks`). */
+.mm-blocks {
   position: absolute;
-  min-width: 2px;
-  background: var(--text-tertiary);
-  opacity: 0.55;
-  border-radius: 1px;
-  box-shadow: inset 0 -1px 0 var(--bg-panel);
-  /* Drawn as a line through the middle of its band, not the whole band: with one lane a
-     full-height block turned the strip into a solid grey bar across the window that read
-     as a second scrollbar. Scaling keeps the percentage rows tiling exactly (the band
-     box is unchanged); only the paint shrinks, and the strip stays a full-height target. */
-  transform: scaleY(0.35);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.mm-block {
+  fill: var(--text-tertiary);
+  fill-opacity: 0.55;
 }
 /* Element graphics (shapes) keep their lane colour on the overview (plan/elements 02 §6). */
 .mm-block[data-graphic='true'] {
-  background: var(--clip-graphic-border);
-  opacity: 0.8;
+  fill: var(--clip-graphic-border);
+  fill-opacity: 0.8;
 }
 
 /* The viewport window. It is a WINDOW: what matters is where its edges are, so

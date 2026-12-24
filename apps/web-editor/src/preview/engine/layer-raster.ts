@@ -422,7 +422,7 @@ export function pictureRasterStep(
 /**
  * `_attach_mask`, `_apply_transition_blur` and `_apply_catalog_transition` for one clip layer:
  * the alpha, legacy blur/wipe and catalog transitions the export applies before placement. The
- * same for a video, a still and a title (plan/elements EL2a); an under-layer takes none of them.
+ * same for a video, a still and a title (plan/elements EL2a); an under-layer takes only its opacity.
  *
  * @param placed - The layer's size at this stage (after crop), which the blur radius scales with.
  * @param alphaStack - Whether an alpha-target mask stack draws, which forces the alpha step.
@@ -433,7 +433,12 @@ function layerAlphaWork(
   placed: PixelSize,
   alphaStack: boolean,
 ): Pick<PictureRasterStep, 'opacity' | 'blurRadius' | 'wipe' | 'transitions'> {
-  if (layer.role !== 'clip') return { opacity: null, blurRadius: 0, wipe: null, transitions: [] };
+  if (layer.role !== 'clip') {
+    const opacity = attachesOpacityMask(clip, layer)
+      ? Math.min(1, Math.max(0, layer.opacity))
+      : null;
+    return { opacity, blurRadius: 0, wipe: null, transitions: [] };
+  }
   const legacy = legacyEnvelope(clip);
   const wiping = legacy !== null && affectsWipe(legacy);
   const opacity =

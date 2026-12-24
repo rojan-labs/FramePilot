@@ -926,6 +926,36 @@ const deriveClipId = (prefix: string, ...parts: (string | number)[]): string =>
   `${prefix}__${parts.map((p) => (typeof p === 'number' ? Math.round(p * 1000) : p)).join('_')}`;
 
 /**
+ * How far a clip's start may sit from the one its id was derived from and still be the same
+ * spot. Ids are derived before starts snap to the frame grid, so this covers a frame.
+ */
+const SAME_SPOT_SECONDS = 0.05;
+
+/**
+ * `id` for a clip being created on `trackId` at `start`, suffixed when another clip holds it.
+ *
+ * WHY: ids embed the lane and start a clip was CREATED at, and a clip keeps its id when it
+ * moves. A new clip in the spot it left derived the same id, and the ops that followed styled
+ * whichever of the two came first in the timeline (#143). A clip still in that very spot
+ * keeps the plain id, so adding the same thing twice is still refused as a duplicate.
+ */
+const freeClipId = (timeline: Timeline, trackId: string, start: number, id: string): string => {
+  const held = new Map(
+    timeline.tracks.flatMap((track) =>
+      track.clips
+        .filter((clip) => clip.id.startsWith(id))
+        .map((clip) => [clip.id, { trackId: track.id, start: clip.start }] as const),
+    ),
+  );
+  const holder = held.get(id);
+  if (holder === undefined) return id;
+  if (holder.trackId === trackId && Math.abs(holder.start - start) <= SAME_SPOT_SECONDS) return id;
+  let suffix = 2;
+  while (held.has(`${id}_${suffix}`)) suffix += 1;
+  return `${id}_${suffix}`;
+};
+
+/**
  * The id `add_text_overlay` will give a text clip it creates on `trackId` at `start`.
  *
  * Exported so a caller that wants to style the overlay it just added can address the
@@ -933,19 +963,27 @@ const deriveClipId = (prefix: string, ...parts: (string | number)[]): string =>
  * `add_text_layer` uses this to follow the overlay with a `set_effect_params` in the same
  * patch, which is how the agent authors size, colour and position.
  */
-export const textOverlayClipId = (trackId: string, start: number): string =>
-  deriveClipId('text', trackId, start);
+export const textOverlayClipId = (timeline: Timeline, trackId: string, start: number): string =>
+  freeClipId(timeline, trackId, start, deriveClipId('text', trackId, start));
 
 /** The id of the `text` effect on a text overlay clip. */
 export const textEffectId = (clipId: string): string => `${clipId}__text`;
 
 /** The id `add_clip` gives a clip of `assetId` it creates on `trackId` at `start` without one. */
-export const addClipId = (trackId: string, assetId: string, start: number): string =>
-  deriveClipId('clip', trackId, assetId, start);
+export const addClipId = (
+  timeline: Timeline,
+  trackId: string,
+  assetId: string,
+  start: number,
+): string => freeClipId(timeline, trackId, start, deriveClipId('clip', trackId, assetId, start));
 
 /** The id `add_shape` gives a shape it creates on `trackId` at `start` without an explicit id. */
-export const shapeClipId = (trackId: string, start: number): string =>
-  deriveClipId('shape', trackId, start);
+export const shapeClipId = (timeline: Timeline, trackId: string, start: number): string =>
+  freeClipId(timeline, trackId, start, deriveClipId('shape', trackId, start));
+
+/** The id `add_caption_layer` gives a cue it creates on `trackId` at `start` without one. */
+const captionClipId = (timeline: Timeline, trackId: string, start: number): string =>
+  freeClipId(timeline, trackId, start, deriveClipId('caption', trackId, start));
 
 /** The id of the `shape` effect on a shape clip. */
 export const shapeEffectId = (clipId: string): string => `${clipId}__shape`;
@@ -2153,7 +2191,7 @@ function applyReorderClips(
 function applyAddClip(timeline: Timeline, op: AddClipOp): Timeline {
   assertPositiveRange(op.start, op.end, 'add_clip');
   assertPositiveRange(op.sourceStart, op.sourceEnd, 'add_clip source');
-  const id = op.clipId ?? deriveClipId('clip', op.trackId, op.assetId, op.start);
+  const id = op.clipId ?? addClipId(timeline, op.trackId, op.assetId, op.start);
   const clip: Clip = {
     id,
     assetId: op.assetId,
@@ -2170,7 +2208,7 @@ function applyAddClip(timeline: Timeline, op: AddClipOp): Timeline {
 
 function applyAddTextOverlay(timeline: Timeline, op: AddTextOverlayOp): Timeline {
   assertPositiveRange(op.start, op.end, 'add_text_overlay');
-  const id = op.clipId ?? deriveClipId('text', op.trackId, op.start);
+  const id = op.clipId ?? textOverlayClipId(timeline, op.trackId, op.start);
   const clip: Clip = {
     id,
     assetId: TEXT_OVERLAY_ASSET_ID,
@@ -2189,7 +2227,7 @@ function applyAddShape(timeline: Timeline, op: AddShapeOp): Timeline {
   assertPositiveRange(op.start, op.end, 'add_shape');
   const problem = shapeParamsProblem(op.params);
   if (problem !== null) throw new OperationError('invalid_style', problem);
-  const id = op.clipId ?? shapeClipId(op.trackId, op.start);
+  const id = op.clipId ?? shapeClipId(timeline, op.trackId, op.start);
   const clip: Clip = {
     id,
     assetId: SHAPE_ASSET_ID,
@@ -2231,7 +2269,7 @@ function assertCaptionTrack(assetId: string, track: Track, operation: string): v
 function applyAddCaptionLayer(timeline: Timeline, op: AddCaptionLayerOp): Timeline {
   assertPositiveRange(op.start, op.end, 'add_caption_layer');
   assertCaptionTrack(CAPTION_ASSET_ID, findTrack(timeline, op.trackId).track, 'add_caption_layer');
-  const id = op.clipId ?? deriveClipId('caption', op.trackId, op.start);
+  const id = op.clipId ?? captionClipId(timeline, op.trackId, op.start);
   const clip: Clip = {
     id,
     assetId: CAPTION_ASSET_ID,

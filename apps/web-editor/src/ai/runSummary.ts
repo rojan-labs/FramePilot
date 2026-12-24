@@ -20,13 +20,12 @@
  */
 import { describeOperation, type ProjectNames } from '@framepilot/ai-sdk';
 import type { AnyOperation } from '@framepilot/editor-core';
-import type { Timeline } from '@framepilot/timeline-schema';
 
-/** One run's edit, as the summary needs it: its operations and the timelines around them. */
+/** One run's edit, as the summary needs it: its operations and the programme length around them. */
 export interface RunEdit {
   readonly operations: readonly AnyOperation[];
-  readonly before?: Timeline | undefined;
-  readonly after?: Timeline | undefined;
+  readonly secondsBefore?: number | undefined;
+  readonly secondsAfter?: number | undefined;
 }
 
 /** One semantic action and how many times the run performed it. */
@@ -40,20 +39,11 @@ export interface RunChangeSummary {
   readonly groups: readonly RunChangeGroup[];
   /**
    * Programme length after the run, and the change from before it — omitted when
-   * the run's edits carried no before/after timelines (some fixtures and older
+   * the run's edits carried no programme length (some fixtures and older
    * events do not), because a delta of "unknown" must not render as 0.
    */
   readonly durationAfterSeconds?: number;
   readonly durationDeltaSeconds?: number;
-}
-
-/** Programme length: the last frame any clip on any track ends on. */
-export function timelineDurationSeconds(timeline: Timeline): number {
-  let end = 0;
-  for (const track of timeline.tracks) {
-    for (const clip of track.clips) if (clip.end > end) end = clip.end;
-  }
-  return end;
 }
 
 /**
@@ -80,16 +70,10 @@ export function summarizeRunChanges(
     .map(([action, count]) => ({ action, count }))
     .sort((a, b) => b.count - a.count);
 
-  const before = edits.find((edit) => edit.before !== undefined)?.before;
-  const after = [...edits].reverse().find((edit) => edit.after !== undefined)?.after;
-  if (!before || !after) return { groups };
-
-  const afterSeconds = timelineDurationSeconds(after);
-  return {
-    groups,
-    durationAfterSeconds: afterSeconds,
-    durationDeltaSeconds: afterSeconds - timelineDurationSeconds(before),
-  };
+  const before = edits.find((edit) => edit.secondsBefore !== undefined)?.secondsBefore;
+  const after = [...edits].reverse().find((edit) => edit.secondsAfter !== undefined)?.secondsAfter;
+  if (before === undefined || after === undefined) return { groups };
+  return { groups, durationAfterSeconds: after, durationDeltaSeconds: after - before };
 }
 
 /** `Trimmed clip ×2 · Added transition` — empty string when the run changed nothing. */

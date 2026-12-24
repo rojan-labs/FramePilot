@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -92,6 +93,7 @@ from framepilot_engine.analysis.tiers import (
 )
 from framepilot_engine.analysis.visual_sampler import (
     SAMPLER_VERSION,
+    VisualSpan,
 )
 from framepilot_engine.audio.asr import (
     DEFAULT_ASR_MODEL,
@@ -152,6 +154,7 @@ from framepilot_engine.brain.local_visual_embed import (
     CAPABILITY_EMBED,
     CAPABILITY_TEXT,
     LOCAL_MODEL_ID,
+    MAX_SHOTS_PER_REQUEST,
     LocalVisualEmbedClient,
     ShotLabelling,
 )
@@ -244,6 +247,7 @@ from framepilot_engine.brain.twelvelabs_index import (
 from framepilot_engine.brain.vector_store import VisualVectorStore
 from framepilot_engine.brain.visual_embed import (
     MODEL_ID,
+    EmbedResult,
     VisualEmbedClient,
     VisualEmbedderResolution,
     VisualEmbedError,
@@ -282,7 +286,7 @@ from framepilot_engine.media.derive import (
     generate_thumbnails,
     wrap_audio_in_video,
 )
-from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError
+from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError, whole_file_timeout
 from framepilot_engine.media.probe import MediaInfo, inspect_media
 from framepilot_engine.media.waveform import extract_waveform
 from framepilot_engine.render.caption_legibility import (
@@ -1577,16 +1581,6 @@ _ATTACHED_PICTURE_MIN_FPS = 1000.0
 #: and the carrier is 1 fps); the margin covers a loaded machine. Floored by the media
 #: timeout, so a short clip keeps the usual bound.
 _TL_CARRIER_SECONDS_PER_MEDIA_SECOND = 0.25
-#: ffmpeg bound for tier 0's whole-file passes (the measurement decode, the loudness
-#: pass), per second of media. A decode's cost is proportional to duration, and the flat
-#: media timeout (60 s) failed a 58:51 interview whose measurement takes 72.7 s — so a
-#: long source never got a shot ledger at all. Measured on that 1080x608 H.264 file at
-#: 0.021 s/s; a 4K source is ~13x its pixels and HEVC decodes at about twice H.264's cost
-#: in software, which puts 4K HEVC near 0.5 s/s. One second per media second (a decode
-#: may take as long as the footage plays) leaves 2x over that for a loaded machine. It
-#: is a stuck-process bound, not an expected time, and is floored by the media timeout
-#: so a short clip keeps the usual bound.
-_TIER0_SECONDS_PER_MEDIA_SECOND = 1.0
 #: How long one index slice waits on an asset's tier-0 decodes before yielding with the
 #: cursor kept on that asset. The decodes run on their own thread (``SliceWork``) and
 #: the next slice collects them, so a long source spans several slices instead of
@@ -1596,6 +1590,12 @@ _TIER0_SECONDS_PER_MEDIA_SECOND = 1.0
 TIER0_SLICE_WAIT_SECONDS = 30.0
 #: The ``pending`` reason while tier 0's decodes are still running.
 TIER0_MEASURING_REASON = "measuring"
+#: Tier 1's share of the same bargain: how long one index slice waits on an asset's
+#: built-in tier-1 work (scene detection, frame sampling and embedding, or the local
+#: pack's per-shot keyframes) before it yields with the cursor kept on that asset.
+TIER1_SLICE_WAIT_SECONDS = 30.0
+#: The ``pending`` reason while tier 1's work is still running.
+TIER1_LABELLING_REASON = "labelling"
 #: Why a tier did not run when the CALLER left it out of ``tiers``. Distinct from every
 #: capability reason: "you did not ask for this" is not a missing key.
 NOT_REQUESTED_REASON = "tier not requested"
@@ -3376,13 +3376,22 @@ def create_app(
         return info if info.has_audio and not moving_picture else None
 
     def _scene_cuts_for(
-        store: BrainStore, asset_id: str, media_path: Path, content_hash: str, timeout: float
-    ) -> list[float]:
+        store: BrainStore,
+        asset_id: str,
+        media_path: Path,
+        content_hash: str,
+        timeout: float,
+        *,
+        budget: float,
+    ) -> list[float] | Pending:
         """Scene-cut times for an asset, reusing the cached analysis when present.
 
         Keyed by the same ``analysis_params_hash`` the ``/analyze`` scenes pass
         uses, so an already-analysed asset never re-runs ffmpeg; a fresh detect
         is cached back so a later analysis pass hits the same row.
+
+        :param timeout: The whole-file bound for the detection decode.
+        :param budget: Seconds this slice may wait for a detection it has to run.
         """
         params_hash = analysis_params_hash(
             AnalysisKind.SCENES,
@@ -3392,7 +3401,13 @@ def create_app(
         cached = store.get_analysis(asset_id, kind=AnalysisKind.SCENES, params_hash=params_hash)
         if cached is not None:
             return [float(c["time"]) for c in cached.result.get("cuts", [])]
-        cuts = detect_scenes(media_path, timeout=timeout)
+        cuts = slice_work.run(
+            ("tier1-scenes", str(media_path), content_hash, params_hash),
+            lambda: detect_scenes(media_path, timeout=timeout),
+            budget=budget,
+        )
+        if isinstance(cuts, Pending):
+            return cuts
         store.record_analysis(
             asset_id,
             kind=AnalysisKind.SCENES,
@@ -3410,7 +3425,7 @@ def create_app(
         asset_id: str,
         resolved_root: Path,
         timeout: float,
-    ) -> VisualIndexItem:
+    ) -> VisualIndexItem | Pending:
         """Sample → embed → store one asset's NEW spans (plan MI4.1).
 
         Embedding ONLY. Tier 2 used to ride on this pass — the same keyframes were sent to
@@ -3423,6 +3438,14 @@ def create_app(
         skipped (resume), and a changed ``content_hash`` wipes the stale index
         first (re-index). Raises :class:`KeyRingExhaustedError` up to the route so
         a mid-batch key failure stops the slice without corrupting progress.
+
+        Scene detection, sampling and embedding all scale with the media, so they run on
+        :class:`SliceWork` threads and this call waits at most
+        :data:`TIER1_SLICE_WAIT_SECONDS` for them together. The threads touch the file
+        and the network only; every brain write stays here.
+
+        :returns: The asset's item, or :data:`PENDING` while the work is still running
+            (the caller keeps the cursor on the asset).
         """
         asset = store.get_asset(asset_id)
         if asset is None:
@@ -3464,32 +3487,52 @@ def create_app(
         # e.g. the still-image `-ss` decode quirk) and `FFmpegError` (a non-zero
         # exit, timeout, or missing binary — `media/ffmpeg.py`'s `run_bytes`)
         # are per-asset failures, never a reason to crash the request.
+        deadline = time.monotonic() + TIER1_SLICE_WAIT_SECONDS
         try:
             scene_cuts = (
                 []
                 if is_image
-                else _scene_cuts_for(store, asset_id, media_path, content_hash, timeout)
+                else _scene_cuts_for(
+                    store,
+                    asset_id,
+                    media_path,
+                    content_hash,
+                    whole_file_timeout(duration, timeout),
+                    budget=TIER1_SLICE_WAIT_SECONDS,
+                )
             )
-            spans = sample_asset(
-                media_path,
-                duration_seconds=duration,
-                scene_cuts=scene_cuts,
-                is_image=is_image,
-                timeout=timeout,
-            )
-        except (FrameExtractionError, FFmpegError) as exc:
-            return VisualIndexItem(asset_id=asset_id, ok=False, reason=str(exc))
-        todo = [s for s in spans if s.t0 not in existing_keys]
-        if not todo:
-            return VisualIndexItem(asset_id=asset_id, ok=True, indexed=0)
+            if isinstance(scene_cuts, Pending):
+                return scene_cuts
+            cuts = scene_cuts
 
-        try:
-            keyframes = {
-                s.t0: extract_keyframe_jpeg(media_path, s.keyframe_t, timeout=timeout) for s in todo
-            }
+            def _sample_and_embed() -> tuple[list[VisualSpan], EmbedResult | None]:
+                spans = sample_asset(
+                    media_path,
+                    duration_seconds=duration,
+                    scene_cuts=cuts,
+                    is_image=is_image,
+                    timeout=timeout,
+                )
+                fresh = [s for s in spans if s.t0 not in existing_keys]
+                if not fresh:
+                    return [], None
+                keyframes = [
+                    extract_keyframe_jpeg(media_path, s.keyframe_t, timeout=timeout) for s in fresh
+                ]
+                return fresh, embedder.embed_passages(keyframes)
+
+            embedded = slice_work.run(
+                ("tier1-embed", asset_id, str(media_path), content_hash, SAMPLER_VERSION),
+                _sample_and_embed,
+                budget=deadline - time.monotonic(),
+            )
         except (FrameExtractionError, FFmpegError) as exc:
             return VisualIndexItem(asset_id=asset_id, ok=False, reason=str(exc))
-        result = embedder.embed_passages([keyframes[s.t0] for s in todo])
+        if isinstance(embedded, Pending):
+            return embedded
+        todo, result = embedded
+        if result is None:
+            return VisualIndexItem(asset_id=asset_id, ok=True, indexed=0)
         if result.dim is None:  # pragma: no cover - non-empty input always sets dim
             return VisualIndexItem(asset_id=asset_id, ok=False, reason="embedder returned no dim")
         dim = result.dim
@@ -3709,14 +3752,14 @@ def create_app(
         for the whole of it.
 
         :param timeout: The media timeout. The whole-file passes are bounded by
-            :func:`_tier0_decode_timeout` instead; per-frame seeks keep this one.
+            :func:`whole_file_timeout` instead; per-frame seeks keep this one.
         :returns: ``(stats, phashes, loudness)`` for :func:`shots_from_stats`.
         :raises FFmpegError: When the measurement decode cannot run (the asset's
             failure, collected by the slice that asks next).
         """
         is_image = info.is_image
         duration = info.duration_seconds or 0.0
-        decode_timeout = _tier0_decode_timeout(duration, timeout)
+        decode_timeout = whole_file_timeout(duration, timeout)
         loudness: dict[int, float] = {}
         with decode_gate if decode_gate is not None else contextlib.nullcontext():
             stats = measure_asset(
@@ -3854,7 +3897,12 @@ def create_app(
         ``TIER1_VERSION`` for the current bytes are a resume, not repeated work. Bumping
         the prompt bank version is what re-labels a library without re-measuring it.
 
-        :returns: The tier's disposition; ``shots`` counts rows written THIS call.
+        Worked through one worker request (:data:`MAX_SHOTS_PER_REQUEST` shots) at a
+        time, each on a :class:`SliceWork` thread and written as it lands, so a long
+        asset spans several slices instead of holding one request open.
+
+        :returns: The tier's disposition; ``shots`` counts rows written THIS call, and
+            ``pending`` with ``complete`` False means shots are still being labelled.
         """
         asset = store.get_asset(asset_id)
         if asset is None:
@@ -3897,23 +3945,60 @@ def create_app(
         if duration <= 0.0:
             return _TierOutcome("skipped", "asset has no duration")
         fps = info.fps or 1.0
-        try:
-            labelled = client.embed_shots(
+        deadline = time.monotonic() + TIER1_SLICE_WAIT_SECONDS
+        written = 0
+        for start in range(0, len(pending), MAX_SHOTS_PER_REQUEST):
+            batch = pending[start : start + MAX_SHOTS_PER_REQUEST]
+            keyframes = [
+                (shot.shot_index, min(shot.keyframe_t, max(duration - _KEYFRAME_EPSILON, 0.0)))
+                for shot in batch
+            ]
+            embed_batch = functools.partial(
+                client.embed_shots,
                 asset_id=asset_id,
                 media_path=str(media_path),
-                shots=[
-                    (shot.shot_index, min(shot.keyframe_t, max(duration - _KEYFRAME_EPSILON, 0.0)))
-                    for shot in pending
-                ],
+                shots=keyframes,
                 duration_seconds=duration,
                 fps=fps,
             )
-        except PackWorkerError as exc:
-            _log.warning(
-                "tier 1 labelling failed: asset=%s code=%s reason=%s", asset_id, exc.code, exc
-            )
-            return _TierOutcome("failed", f"{exc.code}: {exc}")
-        by_index = {shot.shot_index: shot for shot in pending}
+            try:
+                labelled = slice_work.run(
+                    # The keyframes too: a re-measure can move a shot without changing
+                    # the bytes, and the old picture's labels must not land on it.
+                    ("tier1-local", asset_id, content_hash, TIER1_VERSION, tuple(keyframes)),
+                    embed_batch,
+                    budget=deadline - time.monotonic(),
+                )
+            except PackWorkerError as exc:
+                _log.warning(
+                    "tier 1 labelling failed: asset=%s code=%s reason=%s", asset_id, exc.code, exc
+                )
+                return _TierOutcome("failed", f"{exc.code}: {exc}", shots=written)
+            if isinstance(labelled, Pending):
+                return _TierOutcome(
+                    "pending", TIER1_LABELLING_REASON, shots=written, complete=False
+                )
+            try:
+                _persist_tier1_local(store, asset_id, content_hash, batch, labelled, duration)
+            except BrainError as exc:
+                return _TierOutcome("failed", str(exc), shots=written)
+            written += len(labelled)
+        return _TierOutcome("ok", shots=written)
+
+    def _persist_tier1_local(
+        store: BrainStore,
+        asset_id: str,
+        content_hash: str,
+        shots: Sequence[ShotRecord],
+        labelled: Sequence[ShotLabelling],
+        duration: float,
+    ) -> None:
+        """Write one labelled batch: ledger rows, local vector space, entities, digest.
+
+        :param shots: The measured shots the batch was asked about.
+        :raises BrainError: If the store refuses a write.
+        """
+        by_index = {shot.shot_index: shot for shot in shots}
         entities_by_shot = _cluster_local_entities(store, asset_id, labelled)
         rows = [
             by_index[item.shot_index].model_copy(
@@ -3932,51 +4017,46 @@ def create_app(
             )
             for item in labelled
         ]
-        dimension = client.dim or (len(labelled[0].vector) if labelled else 0)
-        try:
-            store.upsert_shots(asset_id, content_hash, "labelled", rows)
-            store.upsert_visual_spans(
-                [
-                    VisualSpanRow(
-                        asset_id=asset_id,
-                        model=LOCAL_MODEL_ID,
-                        sampler_version=SAMPLER_VERSION,
-                        t0=by_index[item.shot_index].t0,
-                        t1=by_index[item.shot_index].t1,
-                        scene_index=item.shot_index,
-                        keyframe_t=by_index[item.shot_index].keyframe_t,
-                        phash=_shot_phash(by_index[item.shot_index]),
-                        content_hash=content_hash,
-                        frame_count=1,
-                    )
-                    for item in labelled
-                ]
-            )
-            store.upsert_visual_vectors(
-                [
-                    VisualVectorRow(
-                        asset_id=asset_id,
-                        model=LOCAL_MODEL_ID,
-                        sampler_version=SAMPLER_VERSION,
-                        t0=by_index[item.shot_index].t0,
-                        dim=dimension,
-                        vector=item.vector,
-                    )
-                    for item in labelled
-                ]
-            )
-            store.upsert_asset_digest(
-                digest_from_shots(
-                    asset_id,
-                    content_hash,
-                    _asset_shots(store, asset_id),
-                    duration_s=duration,
-                    has_speech=bool(store.list_analysis(asset_id, kind=AnalysisKind.TRANSCRIPTION)),
+        store.upsert_shots(asset_id, content_hash, "labelled", rows)
+        store.upsert_visual_spans(
+            [
+                VisualSpanRow(
+                    asset_id=asset_id,
+                    model=LOCAL_MODEL_ID,
+                    sampler_version=SAMPLER_VERSION,
+                    t0=by_index[item.shot_index].t0,
+                    t1=by_index[item.shot_index].t1,
+                    scene_index=item.shot_index,
+                    keyframe_t=by_index[item.shot_index].keyframe_t,
+                    phash=_shot_phash(by_index[item.shot_index]),
+                    content_hash=content_hash,
+                    frame_count=1,
                 )
+                for item in labelled
+            ]
+        )
+        store.upsert_visual_vectors(
+            [
+                VisualVectorRow(
+                    asset_id=asset_id,
+                    model=LOCAL_MODEL_ID,
+                    sampler_version=SAMPLER_VERSION,
+                    t0=by_index[item.shot_index].t0,
+                    dim=len(item.vector),
+                    vector=item.vector,
+                )
+                for item in labelled
+            ]
+        )
+        store.upsert_asset_digest(
+            digest_from_shots(
+                asset_id,
+                content_hash,
+                _asset_shots(store, asset_id),
+                duration_s=duration,
+                has_speech=bool(store.list_analysis(asset_id, kind=AnalysisKind.TRANSCRIPTION)),
             )
-        except BrainError as exc:
-            return _TierOutcome("failed", str(exc))
-        return _TierOutcome("ok", shots=len(rows))
+        )
 
     def _cluster_local_entities(
         store: BrainStore, asset_id: str, labelled: Sequence[ShotLabelling]
@@ -4735,6 +4815,18 @@ def create_app(
         advanced: bool
         stop_reason: str | None = None
 
+    def _labelling_outcome(asset_id: str, tiers: dict[str, str]) -> _AssetOutcome:
+        """An asset whose built-in tier 1 is still running: not failed, cursor kept."""
+        return _AssetOutcome(
+            item=VisualIndexItem(
+                asset_id=asset_id,
+                ok=True,
+                reason=TIER1_LABELLING_REASON,
+                tiers={**tiers, "labelled": f"pending: {TIER1_LABELLING_REASON}"},
+            ),
+            advanced=False,
+        )
+
     def _prepare_slice(
         slice_ids: Sequence[str],
         prepare: Callable[[BrainStore, VisualVectorStore, str], _AssetOutcome],
@@ -4840,7 +4932,7 @@ def create_app(
         asset_id: str,
         resolved_root: Path,
         timeout: float,
-    ) -> VisualIndexItem:
+    ) -> VisualIndexItem | Pending:
         """Prepare one still photo on the built-in path while TwelveLabs is active.
 
         TwelveLabs cannot index a still into its video index, so a photo project
@@ -5105,6 +5197,8 @@ def create_app(
                 still_item = _tl_still_image_item(
                     store, vstore, embed_res, asset_id, resolved_root, timeout
                 )
+                if isinstance(still_item, Pending):
+                    return _labelling_outcome(asset_id, tiers)
                 # A still is the one asset the hosted backend cannot describe at all, so
                 # tier 2 runs locally for it — the same producer the built-in route uses,
                 # writing the same `shots.described` rows.
@@ -5132,6 +5226,10 @@ def create_app(
                         store, embed_res.local, asset_id, resolved_root, timeout
                     )
                     item.tiers = {**item.tiers, "labelled": tier1.label()}
+                    if not tier1.complete:
+                        # Tier 2 waits, as on the built-in route: two local models at once
+                        # is what the governor exists to prevent.
+                        return _AssetOutcome(item=item, advanced=False)
                 if tier_states["described"] == "ok" and describe_producer is not None:
                     tier2 = _describe_tier2(
                         store, describe_producer, asset_id, resolved_root, timeout
@@ -5425,7 +5523,8 @@ def create_app(
         Bounded by per-step budgets, not by the media. A step whose cost scales with
         the file — tier 0's whole-file decode, a TwelveLabs upload — is started by a
         slice on its own thread (``SliceWork``) and waited on for a budget
-        (:data:`TIER0_SLICE_WAIT_SECONDS`, then
+        (:data:`TIER0_SLICE_WAIT_SECONDS`, :data:`TIER1_SLICE_WAIT_SECONDS` for the
+        built-in tier 1's scene detection, sampling and embedding, then
         :data:`~framepilot_engine.brain.twelvelabs_index.TL_SLICE_POLL_BUDGET_SECONDS`
         for the upload and the same again for task polling; tier 2 has its own
         per-asset budget). Still running when the budget expires, the asset keeps the
@@ -5434,10 +5533,6 @@ def create_app(
         58:51, 1.05 GB source held one request open through a 72.7 s decode (which
         failed its flat 60 s bound) and a 5.3-minute upload, the host gave up at 300 s,
         and the asset was never indexed.
-
-        Not yet bounded this way: the built-in tier-1 arms (``_index_one_asset``'s
-        scene detection, sampling and embedding; ``_label_tier1_local``'s per-shot
-        keyframes) still run inside the call and scale with the asset.
         """
         with _visual_index_lock(req.project_id):
             root = settings.projects_root
@@ -5700,16 +5795,18 @@ def create_app(
                         store, local_client, asset_id, resolved_root, timeout
                     )
                     tiers = {**tiers, "labelled": tier1.label()}
-                    return _with_tier2(
-                        VisualIndexItem(
-                            asset_id=asset_id,
-                            ok=tier0.ok and tier1.ok,
-                            reason=None if tier1.ok else tier1.reason,
-                            indexed=tier1.shots,
-                            tiers=tiers,
-                        ),
-                        advanced=True,
+                    labelled_item = VisualIndexItem(
+                        asset_id=asset_id,
+                        ok=tier0.ok and tier1.ok,
+                        reason=None if tier1.ok and tier1.complete else tier1.reason,
+                        indexed=tier1.shots,
+                        tiers=tiers,
                     )
+                    if not tier1.complete:
+                        # Tier 2 waits: two local models at once is what the governor
+                        # exists to prevent.
+                        return _AssetOutcome(item=labelled_item, advanced=False)
+                    return _with_tier2(labelled_item, advanced=True)
                 if embed_client is None or current.phase == MEASURED_PHASE:
                     # No embedder, or the tier-0 pass: tier 1 is absent coverage, not a
                     # dead job. The cursor still advances, so a keyless project measures
@@ -5755,6 +5852,8 @@ def create_app(
                         advanced=False,
                         stop_reason=reason,
                     )
+                if isinstance(item, Pending):
+                    return _labelling_outcome(asset_id, tiers)
                 # `ok` keeps meaning "this asset's indexing produced something", so a
                 # tier-0 failure alongside a successful embed does NOT flip it: the tiers
                 # degrade independently, and a measured hole is reported as a hole
@@ -9321,16 +9420,6 @@ def _sha256_file(path: Path, *, chunk_bytes: int = 1 << 20) -> str:
         while chunk := handle.read(chunk_bytes):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def _tier0_decode_timeout(duration_seconds: float, media_timeout: float) -> float:
-    """The ffmpeg bound for one of tier 0's whole-file passes over ``duration_seconds``.
-
-    Scaled by :data:`_TIER0_SECONDS_PER_MEDIA_SECOND` because a decode costs time in
-    proportion to the footage, and floored by the media timeout so a short clip (or a
-    still, whose duration is a nominal 0.04 s) keeps the usual bound.
-    """
-    return max(media_timeout, duration_seconds * _TIER0_SECONDS_PER_MEDIA_SECOND)
 
 
 def _replace_file_text(path: Path, text: str) -> None:

@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
+from typing import Final, Literal
 
 from pydantic import BaseModel, Field
 
@@ -35,7 +36,13 @@ from framepilot_engine.analysis.black import (
     parse_black_seconds as parse_black_seconds,
 )
 from framepilot_engine.analysis.silence import SilentRange, parse_silence_ranges
-from framepilot_engine.media.ffmpeg import FFmpegError, Runner, find_ffmpeg, run_logs
+from framepilot_engine.media.ffmpeg import (
+    FFmpegError,
+    Runner,
+    find_ffmpeg,
+    run_logs,
+    whole_file_timeout,
+)
 from framepilot_engine.media.probe import MediaInfo, inspect_media
 from framepilot_engine.validation.perceptual_thresholds import (
     EXPORT_MAX_AUDIO_DBFS,
@@ -275,13 +282,17 @@ def tail_seconds(spans: list[BlackRange] | list[SilentRange], duration: float) -
 # --- Top-level validation ----------------------------------------------------
 
 
+#: The bound each analysis pass keeps on a short file (:func:`whole_file_timeout`).
+_MIN_PASS_TIMEOUT_SECONDS: Final = 60.0
+
+
 def validate_render(
     path: Path,
     expected: ExpectedRender,
     *,
     probe: ProbeFn | None = None,
     log_runner: Runner | None = None,
-    timeout: float | None = 60.0,
+    timeout: float | Literal["scaled"] | None = "scaled",
 ) -> ValidationReport:
     """Validate a rendered file against expectations (PRD §9.4).
 
@@ -295,11 +306,11 @@ def validate_render(
         :func:`framepilot_engine.media.probe.inspect_media`.
     :param log_runner: ffmpeg stderr runner; defaults to
         :func:`framepilot_engine.media.ffmpeg.run_logs`.
-    :param timeout: Per-ffmpeg-call timeout in seconds.
+    :param timeout: Per-ffmpeg-call timeout in seconds; ``None`` is unbounded. ``"scaled"``
+        grows with the probed duration, since every pass decodes the whole file.
     :returns: A :class:`ValidationReport` (``ok`` derived from the checks).
     """
     probe = probe or inspect_media
-    log_runner = log_runner or (lambda argv: run_logs(argv, timeout=timeout))
     checks: list[ValidationCheck] = []
 
     # 1. File exists — without it nothing else can be checked.
@@ -325,6 +336,13 @@ def validate_render(
     except FFmpegError as exc:
         checks.append(ValidationCheck(name="probe", status=CheckStatus.FAIL, detail=str(exc)))
         return ValidationReport.from_checks(str(path), checks)
+
+    pass_timeout = (
+        whole_file_timeout(info.duration_seconds or 0.0, _MIN_PASS_TIMEOUT_SECONDS)
+        if timeout == "scaled"
+        else timeout
+    )
+    log_runner = log_runner or (lambda argv: run_logs(argv, timeout=pass_timeout))
 
     checks.append(_video_stream_check(info, expected))
     checks.append(_audio_stream_check(info, expected))

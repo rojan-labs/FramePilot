@@ -1342,7 +1342,7 @@ function DiffCard({
   const firstRef = actions.flatMap((a) => a.refs)[0];
   // The timeline position of the first change — where "Jump to timeline" seeks and
   // where preview should start (product ask: begin ON the change, not at 0:00).
-  const region = card.changedRegions[0];
+  const region = card.firstChange;
   const jumpTarget = region?.afterRange?.start ?? region?.beforeRange?.start;
   // The card is a RECEIPT, not a decision: the edit is already on the timeline by the
   // time this renders. Collapsed by default — the header's summary is enough for an edit

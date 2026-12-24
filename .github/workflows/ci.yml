@@ -213,7 +213,9 @@ jobs:
 
   # ── Cross-runtime professional-operation proof ─────────────────────────────────────
   professional-rendered-evals:
-    name: Professional operations · rendered proofs
+    # The `main` ruleset requires this context by name. Renaming the job leaves the required check
+    # permanently unreported and blocks every merge; change the ruleset in the same step.
+    name: Professional operations · 33 rendered proofs
     runs-on: ubuntu-latest
     needs: [node-quality, python-engine]
     steps:

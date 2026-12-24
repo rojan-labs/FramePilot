@@ -32,6 +32,7 @@ import {
   type MappedRun,
   type MappedWord,
   MAX_CAPTION_CUE_WORDS,
+  MAX_CUE_SHIFT_SECONDS,
 } from '@framepilot/editor-core';
 import type { Clip, Project, Track } from '@framepilot/timeline-schema';
 import {
@@ -144,7 +145,7 @@ const at = (n: number): string => `${+n.toFixed(3)}s`;
  * ## The rule
  *
  * A word belongs to the LAST cue that begins at or before it, allowing one frame of slack
- * for exactly the quantisation above, and only when the word is still inside that cue.
+ * for exactly the quantisation above ({@link cueHasBegun} says when a cue begins), and only when the word is still inside that cue.
  * That reproduces the segmenter's partition — it walks words in order and opens a new cue
  * at a word boundary — and it partitions: every word has at most one owner, so the sync
  * check, the currency check and the coverage figure can no longer disagree with each
@@ -167,6 +168,26 @@ interface CaptionOwnership {
  * absorbed by it.
  */
 const frameSlack = (fps: number): number => (Number.isFinite(fps) && fps > 0 ? 1 / fps : 1 / 30);
+
+/**
+ * Whether `cue` has begun by the time `word` starts.
+ *
+ * `borrowHoldTime` moves a cue up to {@link MAX_CUE_SHIFT_SECONDS} off its first word, either
+ * way, to keep a neighbour readable. Judged by the clip start alone, a shift late handed that
+ * word to the previous cue and a shift early claimed the previous cue's last word, so the
+ * builder's own output was reported stale (#174). Near its start a cue therefore begins at
+ * the word it records first. Matched by text, because the recorded time of a word the cue
+ * starts after is clamped to the cue.
+ */
+function cueHasBegun(cue: Clip, word: MappedWord, slack: number): boolean {
+  const first = cue.captionCue?.words[0];
+  const offset = word.start - cue.start;
+  if (first === undefined || Math.abs(offset) > MAX_CUE_SHIFT_SECONDS + 1e-6) {
+    return offset >= -slack;
+  }
+  if (first.word.toLowerCase() === word.word.toLowerCase()) return true;
+  return offset >= 0 && first.start <= word.start + 1e-6;
+}
 
 function assignWordsToCues(
   cues: readonly Clip[],
@@ -195,7 +216,7 @@ function assignWordsToCues(
   let begun = -1;
   for (const word of sortedWords) {
     // Advance to the last cue that has begun by the time this word starts.
-    while (begun + 1 < ordered.length && (ordered[begun + 1] as Clip).start <= word.start + slack) {
+    while (begun + 1 < ordered.length && cueHasBegun(ordered[begun + 1] as Clip, word, slack)) {
       begun += 1;
     }
     // Walk back from there to the latest cue the word is still inside — the one a viewer

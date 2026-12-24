@@ -17,7 +17,7 @@ reading of "this clip blends *onto* what's beneath it".
 Every formula operates elementwise on ``np.ndarray`` inputs of identical shape
 (typically ``(H, W, 3)``, values in ``[0, 1]``) and returns an array of the
 same shape, also in ``[0, 1]`` (compositing then applies the clip's own alpha
-on top of this blended RGB — see :func:`framepilot_engine.render.compiler._blend_layer_over`,
+on top of this blended RGB — see :func:`framepilot_engine.render.compiler._draw_layer_on`,
 which still respects opacity/masks; blend mode only changes *how* the RGB
 combines, not whether alpha compositing still applies).
 """

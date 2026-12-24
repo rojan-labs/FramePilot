@@ -12,7 +12,7 @@
  * whether the handles appear for the right clip and commit the right patch.
  */
 import type { JSX } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { Timeline } from '@framepilot/timeline-schema';
 import { useEditor } from '../editor/useEditor.js';
@@ -383,5 +383,55 @@ describe('program monitor — transport on the layer compositor', () => {
     // Re-render the host so its playhead readout reflects the committed seek.
     fireEvent.click(screen.getByRole('button', { name: 'select c1' }));
     expect(Number(screen.getByTestId('playhead').textContent)).toBeCloseTo(1 / 30, 6);
+  });
+});
+
+describe('program monitor: who draws a typed text overlay (#142)', () => {
+  type RasterHook = { __fpTextRasterSource?: unknown };
+  afterEach(() => {
+    delete (window as unknown as RasterHook).__fpTextRasterSource;
+  });
+
+  const typedTimeline: Timeline = {
+    tracks: timelineWithText.tracks.map((track) => ({
+      ...track,
+      clips: track.clips.map((candidate) =>
+        candidate.id !== 'text_1'
+          ? candidate
+          : {
+              ...candidate,
+              keyframes: [
+                { id: 'k', time: 0, property: 'opacity', value: 0.5, easing: 'linear' as const },
+              ],
+              effects: candidate.effects.map((effect) => ({
+                ...effect,
+                params: {
+                  ...(effect.params as object),
+                  color: '#ff0000',
+                  typography: { textTransform: 'uppercase' },
+                },
+              })),
+            },
+      ),
+    })),
+  };
+  const words = () => screen.getByRole('button', { name: 'select text overlay text_1 in preview' });
+
+  it('draws the typed look in the DOM when no engine can rasterise it', () => {
+    render(<Host editorTimeline={typedTimeline} />);
+    expect(words().style.color).not.toBe('transparent');
+    expect(words().style.textTransform).toBe('uppercase');
+    expect(words().style.opacity).toBe('0.5');
+  });
+
+  it('leaves the drawing to the engine raster when there is one', () => {
+    (window as unknown as RasterHook).__fpTextRasterSource = () => new Promise(() => undefined);
+    render(<Host editorTimeline={typedTimeline} />);
+    expect(words().style.color).toBe('transparent');
+  });
+
+  it('keeps an untyped overlay on the canvas', () => {
+    render(<Host editorTimeline={timelineWithText} />);
+    expect(words().style.color).toBe('transparent');
   });
 });

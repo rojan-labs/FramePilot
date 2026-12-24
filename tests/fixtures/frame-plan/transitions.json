@@ -5688,6 +5688,652 @@
       ]
     },
     {
+      "id": "transitions-underlay-retimed",
+      "row": "Transitions: under-layer of a retimed, faded shot (#161)",
+      "description": "The shot under a ramp keeps its own speed (slow, reversed, ramped) and its keyframed opacity past the cut.",
+      "burnCaptions": false,
+      "probe": {
+        "fps": {
+          "four3": 30,
+          "land": 30
+        }
+      },
+      "project": {
+        "id": "fp-transitions-underlay-retimed",
+        "name": "transitions-underlay-retimed",
+        "version": 1,
+        "fps": 30,
+        "resolution": {
+          "width": 1280,
+          "height": 720
+        },
+        "assets": [
+          {
+            "id": "four3",
+            "path": "media/four3.mp4",
+            "kind": "video",
+            "media": {
+              "width": 1440,
+              "height": 1080,
+              "proxyPath": "proxies/four3.mp4"
+            },
+            "durationSeconds": 60.0
+          },
+          {
+            "id": "land",
+            "path": "media/land.mp4",
+            "kind": "video",
+            "media": {
+              "width": 1920,
+              "height": 1080,
+              "proxyPath": "proxies/land.mp4"
+            },
+            "durationSeconds": 60.0
+          }
+        ],
+        "timeline": {
+          "tracks": [
+            {
+              "id": "v1",
+              "type": "video",
+              "clips": [
+                {
+                  "id": "r0",
+                  "assetId": "land",
+                  "trackId": "v1",
+                  "start": 0.0,
+                  "end": 2.0,
+                  "sourceStart": 10.0,
+                  "sourceEnd": 11.0,
+                  "effects": [],
+                  "keyframes": [
+                    {
+                      "id": "r0o0",
+                      "time": 0.0,
+                      "property": "opacity",
+                      "value": 1.0
+                    },
+                    {
+                      "id": "r0o1",
+                      "time": 2.0,
+                      "property": "opacity",
+                      "value": 0.6
+                    }
+                  ],
+                  "speed": 0.5
+                },
+                {
+                  "id": "r1",
+                  "assetId": "four3",
+                  "trackId": "v1",
+                  "start": 2.0,
+                  "end": 4.0,
+                  "sourceStart": 10.0,
+                  "sourceEnd": 12.0,
+                  "effects": [
+                    {
+                      "id": "r1__transition",
+                      "type": "transition",
+                      "params": {
+                        "kind": "cross-dissolve",
+                        "durationSeconds": 0.5,
+                        "fromClipId": "r0"
+                      },
+                      "keyframes": []
+                    },
+                    {
+                      "id": "r1__transition_out",
+                      "type": "transition_out",
+                      "params": {
+                        "kind": "wipe-left",
+                        "durationSeconds": 0.5,
+                        "toClipId": "r2",
+                        "alignment": "end"
+                      },
+                      "keyframes": []
+                    }
+                  ],
+                  "keyframes": []
+                },
+                {
+                  "id": "r2",
+                  "assetId": "land",
+                  "trackId": "v1",
+                  "start": 4.0,
+                  "end": 6.0,
+                  "sourceStart": 20.0,
+                  "sourceEnd": 22.0,
+                  "effects": [],
+                  "keyframes": [],
+                  "speed": -1.0
+                },
+                {
+                  "id": "r3",
+                  "assetId": "four3",
+                  "trackId": "v1",
+                  "start": 6.0,
+                  "end": 8.0,
+                  "sourceStart": 30.0,
+                  "sourceEnd": 32.0,
+                  "effects": [
+                    {
+                      "id": "r3__transition",
+                      "type": "transition",
+                      "params": {
+                        "kind": "cross-dissolve",
+                        "durationSeconds": 0.5,
+                        "fromClipId": "r2"
+                      },
+                      "keyframes": []
+                    },
+                    {
+                      "id": "r3__transition_out",
+                      "type": "transition_out",
+                      "params": {
+                        "kind": "wipe-left",
+                        "durationSeconds": 0.5,
+                        "toClipId": "r4",
+                        "alignment": "end"
+                      },
+                      "keyframes": []
+                    }
+                  ],
+                  "keyframes": []
+                },
+                {
+                  "id": "r4",
+                  "assetId": "land",
+                  "trackId": "v1",
+                  "start": 8.0,
+                  "end": 10.0,
+                  "sourceStart": 40.0,
+                  "sourceEnd": 44.0,
+                  "effects": [],
+                  "keyframes": [],
+                  "speedRamp": [
+                    {
+                      "id": "p0",
+                      "sourceTime": 0.0,
+                      "rate": 2.0,
+                      "easing": "linear"
+                    },
+                    {
+                      "id": "p1",
+                      "sourceTime": 4.0,
+                      "rate": 2.0,
+                      "easing": "linear"
+                    }
+                  ]
+                },
+                {
+                  "id": "r5",
+                  "assetId": "four3",
+                  "trackId": "v1",
+                  "start": 10.0,
+                  "end": 12.0,
+                  "sourceStart": 14.0,
+                  "sourceEnd": 16.0,
+                  "effects": [
+                    {
+                      "id": "r5__transition",
+                      "type": "transition",
+                      "params": {
+                        "kind": "cross-dissolve",
+                        "durationSeconds": 0.5,
+                        "fromClipId": "r4"
+                      },
+                      "keyframes": []
+                    }
+                  ],
+                  "keyframes": []
+                }
+              ]
+            }
+          ]
+        },
+        "transcript": []
+      },
+      "samples": [
+        2.25,
+        3.75,
+        6.25,
+        7.75,
+        10.25
+      ],
+      "expected": [
+        {
+          "time": 2.25,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "underlay",
+              "trackId": "v1",
+              "clipId": "r0",
+              "forClipId": "r1",
+              "localTime": 0.25,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 11.125,
+                "frame": 333
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 0.6,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": []
+            },
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "r1",
+              "forClipId": null,
+              "localTime": 0.25,
+              "source": {
+                "assetId": "four3",
+                "assetKind": "video",
+                "time": 10.25,
+                "frame": 307
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 160.0,
+                "top": 0.0,
+                "width": 960.0,
+                "height": 720.0
+              },
+              "opacity": 0.5,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": [
+                {
+                  "role": "in",
+                  "kind": "cross-dissolve",
+                  "path": "legacy",
+                  "renderKind": "",
+                  "progress": 0.5,
+                  "eased": 0.5
+                }
+              ]
+            }
+          ],
+          "frameEffects": []
+        },
+        {
+          "time": 3.75,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "underlay",
+              "trackId": "v1",
+              "clipId": "r2",
+              "forClipId": "r1",
+              "localTime": 0.25,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 22.241666666666664,
+                "frame": 667
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": []
+            },
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "r1",
+              "forClipId": null,
+              "localTime": 1.75,
+              "source": {
+                "assetId": "four3",
+                "assetKind": "video",
+                "time": 11.75,
+                "frame": 352
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 160.0,
+                "top": 0.0,
+                "width": 960.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": [
+                {
+                  "role": "out",
+                  "kind": "wipe-left",
+                  "path": "catalog",
+                  "renderKind": "wipe-linear",
+                  "progress": 0.5,
+                  "eased": 0.5
+                }
+              ]
+            }
+          ],
+          "frameEffects": []
+        },
+        {
+          "time": 6.25,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "underlay",
+              "trackId": "v1",
+              "clipId": "r2",
+              "forClipId": "r3",
+              "localTime": 0.25,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 19.716666666666665,
+                "frame": 591
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": []
+            },
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "r3",
+              "forClipId": null,
+              "localTime": 0.25,
+              "source": {
+                "assetId": "four3",
+                "assetKind": "video",
+                "time": 30.25,
+                "frame": 907
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 160.0,
+                "top": 0.0,
+                "width": 960.0,
+                "height": 720.0
+              },
+              "opacity": 0.5,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": [
+                {
+                  "role": "in",
+                  "kind": "cross-dissolve",
+                  "path": "legacy",
+                  "renderKind": "",
+                  "progress": 0.5,
+                  "eased": 0.5
+                }
+              ]
+            }
+          ],
+          "frameEffects": []
+        },
+        {
+          "time": 7.75,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "underlay",
+              "trackId": "v1",
+              "clipId": "r4",
+              "forClipId": "r3",
+              "localTime": 0.25,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 39.45,
+                "frame": 1183
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": []
+            },
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "r3",
+              "forClipId": null,
+              "localTime": 1.75,
+              "source": {
+                "assetId": "four3",
+                "assetKind": "video",
+                "time": 31.75,
+                "frame": 952
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 160.0,
+                "top": 0.0,
+                "width": 960.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": [
+                {
+                  "role": "out",
+                  "kind": "wipe-left",
+                  "path": "catalog",
+                  "renderKind": "wipe-linear",
+                  "progress": 0.5,
+                  "eased": 0.5
+                }
+              ]
+            }
+          ],
+          "frameEffects": []
+        },
+        {
+          "time": 10.25,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "underlay",
+              "trackId": "v1",
+              "clipId": "r4",
+              "forClipId": "r5",
+              "localTime": 0.25,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 44.5,
+                "frame": 1335
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": []
+            },
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "r5",
+              "forClipId": null,
+              "localTime": 0.25,
+              "source": {
+                "assetId": "four3",
+                "assetKind": "video",
+                "time": 14.25,
+                "frame": 427
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 160.0,
+                "top": 0.0,
+                "width": 960.0,
+                "height": 720.0
+              },
+              "opacity": 0.5,
+              "blendMode": "normal",
+              "effects": [],
+              "mask": null,
+              "transitions": [
+                {
+                  "role": "in",
+                  "kind": "cross-dissolve",
+                  "path": "legacy",
+                  "renderKind": "",
+                  "progress": 0.5,
+                  "eased": 0.5
+                }
+              ]
+            }
+          ],
+          "frameEffects": []
+        }
+      ]
+    },
+    {
       "id": "still-transitions",
       "row": "Transitions: stills with legacy and catalog transitions (EL2a)",
       "description": "PNG stills over video entering with a fade, a zoom, a wipe and a catalog soft dissolve.",

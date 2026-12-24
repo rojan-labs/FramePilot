@@ -9,6 +9,8 @@
  *   the playhead and selects it, so the Inspector and the on-canvas box are ready to edit it; a
  *   tile dragged onto a lane adds it there. With a text overlay selected, every tile also offers Apply,
  *   which restyles that text overlay and leaves its text and place alone.
+ *   **Your styles** holds looks the creator saved from an overlay (`savedTextStyles.ts`), kept
+ *   per user rather than in the project.
  * - **Fonts:** every bundled caption font (`TextFontsTab`). A click sets the selected text overlay's
  *   font, or adds a heading in it.
  *
@@ -19,7 +21,16 @@
  * The list under the styles holds the text overlays already on the timeline: click to go to one and
  * select it, double-click to edit its words, or delete it.
  */
-import { type JSX, memo, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  type JSX,
+  type ReactNode,
+  memo,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import type { Clip, Timeline } from '@framepilot/timeline-schema';
 import {
   DEFAULT_TEXT_OVERLAY_STYLE_ID,
@@ -39,8 +50,17 @@ import {
   setTextParamsPatch,
   textEffectOf,
   textOverlayLookParams,
+  type AppliableTextStyle,
   type TextOverlayParams,
 } from '../editor/patch-builders.js';
+import {
+  MAX_SAVED_TEXT_STYLES,
+  MAX_SAVED_TEXT_STYLE_NAME,
+  SAVED_TEXT_STYLES_KEY,
+  coerceSavedTextStyles,
+  savedTextStyle,
+  textStyleFromOverlay,
+} from '../editor/savedTextStyles.js';
 import { textOverlayLineBlocks, textOverlayTypographyCss } from '../editor/textOverlay.js';
 import { useSettings } from '../editor/useSettings.js';
 import { useViewPreference } from '../editor/useViewPreference.js';
@@ -48,7 +68,7 @@ import { textOverlayFontParams } from '../editor/textOverlayFonts.js';
 import { useTileGrid } from './elements/useTileGrid.js';
 import { TextFontsTab } from './TextFontsTab.js';
 import { TextOverlayContent } from './TextOverlayContent.js';
-import { Check, ICON_SIZE, Trash2 } from './icons.js';
+import { Check, ICON_SIZE, Pencil, Trash2 } from './icons.js';
 
 export interface OverlaysPanelProps {
   readonly editor: UseEditor;
@@ -58,14 +78,15 @@ export interface OverlaysPanelProps {
 
 /**
  * DnD payload type for dragging a text overlay template from this panel onto a timeline lane. The
- * payload is a text overlay template id; anything else (older builds sent `text` / `text overlay`) adds the
+ * payload is a text overlay template id or a saved style's id; anything else (older builds sent `text` / `text overlay`) adds the
  * default template. Mirrors `ASSET_DND_TYPE` / `TRANSITION_DND_TYPE`.
  */
 export const TEXT_OVERLAY_DND_TYPE = 'application/x-framepilot-text-overlay';
 
-/** The template a dropped payload names, or the default one for a payload from an older build. */
-export function textOverlayStyleForDrop(payload: string): string {
-  return getTextOverlayStyle(payload) ? payload : DEFAULT_TEXT_OVERLAY_STYLE_ID;
+/** The style a dropped payload names, or the default one for a payload from an older build. */
+export function textOverlayStyleForDrop(payload: string): string | AppliableTextStyle {
+  if (getTextOverlayStyle(payload)) return payload;
+  return savedTextStyle(payload) ?? DEFAULT_TEXT_OVERLAY_STYLE_ID;
 }
 
 type CategoryChip = 'all' | TextOverlayStyleCategory;
@@ -133,39 +154,44 @@ interface TileLook {
  * A tile's sample text, drawn by the same caption CSS the text overlay will be, scaled to the tile. The
  * size keeps the template's proportion (a big number reads bigger than a lower third) inside a
  * legible range. A lockup's lines draw themselves (`TextOverlayContent`), in ems of this size.
- * Built once per template: the catalog is static.
  */
+function tileLook(template: AppliableTextStyle, category: TextOverlayStyleCategory): TileLook {
+  const params: TextOverlayParams = {
+    ...DEFAULT_TEXT_PARAMS,
+    ...textOverlayLookParams(template.look, template.id),
+    text: template.sampleText,
+  };
+  const lockup = textOverlayLineBlocks(params) !== null;
+  const css = lockup ? {} : (textOverlayTypographyCss(params) ?? {});
+  const style: CSSProperties = {
+    ...css,
+    textAlign: template.look.align,
+    maxWidth: '92%',
+    fontSize: `clamp(8px, ${(template.look.fontSizePercent * 1.3).toFixed(2)}cqh, 22px)`,
+    overflowWrap: 'break-word',
+  };
+  const backdrop: CSSProperties = {
+    backgroundImage: `${TILE_SCRIM}, url(${tilePhotoUrl(category)})`,
+  };
+  const blocks = textOverlayLineBlocks(params);
+  const visibleSample = blocks ? blocks.map((block) => block.text).join('') : template.sampleText;
+  return { params, style, backdrop, visibleSample };
+}
+
+/** The catalog's tiles, built once: the catalog is static. */
 const TILE_LOOKS: ReadonlyMap<string, TileLook> = new Map(
-  TEXT_OVERLAY_STYLE_CATALOG.map((template) => {
-    const params: TextOverlayParams = {
-      ...DEFAULT_TEXT_PARAMS,
-      ...textOverlayLookParams(template.look, template.id),
-      text: template.sampleText,
-    };
-    const lockup = textOverlayLineBlocks(params) !== null;
-    const css = lockup ? {} : (textOverlayTypographyCss(params) ?? {});
-    const style: CSSProperties = {
-      ...css,
-      textAlign: template.look.align,
-      maxWidth: '92%',
-      fontSize: `clamp(8px, ${(template.look.fontSizePercent * 1.3).toFixed(2)}cqh, 22px)`,
-      overflowWrap: 'break-word',
-    };
-    const backdrop: CSSProperties = {
-      backgroundImage: `${TILE_SCRIM}, url(${tilePhotoUrl(template.category)})`,
-    };
-    const blocks = textOverlayLineBlocks(params);
-    const visibleSample = blocks
-      ? blocks.map((block) => block.text).join('')
-      : template.sampleText;
-    return [template.id, { params, style, backdrop, visibleSample }];
-  }),
+  TEXT_OVERLAY_STYLE_CATALOG.map((template) => [
+    template.id,
+    tileLook(template, template.category),
+  ]),
 );
 
+/** The photograph behind a saved style, which belongs to no category. */
+const SAVED_STYLE_PHOTO: TextOverlayStyleCategory = 'basic';
+
 /** The tile button's visible text, whitespace-collapsed: its sample, a space, then its name. */
-function tileVisibleText(template: TextOverlayStyle, look: TileLook | undefined): string {
-  const sample = look?.visibleSample ?? template.sampleText;
-  return `${sample} ${template.label}`.replace(/\s+/g, ' ').trim();
+function tileVisibleText(template: AppliableTextStyle, look: TileLook): string {
+  return `${look.visibleSample} ${template.label}`.replace(/\s+/g, ' ').trim();
 }
 
 const CATEGORY_LABEL: ReadonlyMap<string, string> = new Map(
@@ -209,6 +235,11 @@ export function OverlaysPanel({ editor, onOpenElements }: OverlaysPanelProps): J
     [],
     coerceRecent,
   );
+  const [saved, setSaved] = useViewPreference<readonly AppliableTextStyle[]>(
+    SAVED_TEXT_STYLES_KEY,
+    [],
+    coerceSavedTextStyles,
+  );
   const [editing, setEditing] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
@@ -219,18 +250,26 @@ export function OverlaysPanel({ editor, onOpenElements }: OverlaysPanelProps): J
   );
   const appliedTemplateId = selectedTitle ? readTextParams(selectedTitle).templateId : undefined;
 
-  const remember = (templateId: string): void =>
+  const styleById = (id: string): AppliableTextStyle | undefined =>
+    getTextOverlayStyle(id) ?? saved.find((style) => style.id === id);
+
+  /** Saved styles are already at the top of the tab, so only catalog ones join Recent. */
+  const remember = (templateId: string): void => {
+    if (!getTextOverlayStyle(templateId)) return;
     setRecent((current) =>
       [templateId, ...current.filter((id) => id !== templateId)].slice(0, RECENT_LIMIT),
     );
+  };
 
   const add = (templateId: string): void => {
+    const style = styleById(templateId);
+    if (!style) return;
     const start = editor.getPlayhead();
     // No lane named: the first overlay lane with room, or a new one on top.
     const built = addTextOverlayFromStylePatch(
       timeline,
       undefined,
-      templateId,
+      style,
       start,
       start + settings.defaultOverlaySeconds,
     );
@@ -238,18 +277,17 @@ export function OverlaysPanel({ editor, onOpenElements }: OverlaysPanelProps): J
     editor.applyPatch(built.patch);
     editor.select(built.clipId);
     remember(templateId);
-    setNotice(`${getTextOverlayStyle(templateId)?.label ?? 'Text overlay'} added at the playhead.`);
+    setNotice(`${style.label} added at the playhead.`);
   };
 
   const apply = (templateId: string): void => {
-    if (!selectedTitle) return;
-    const patch = applyTextOverlayStylePatch(timeline, selectedTitle.id, templateId);
+    const style = styleById(templateId);
+    if (!selectedTitle || !style) return;
+    const patch = applyTextOverlayStylePatch(timeline, selectedTitle.id, style);
     if (!patch) return;
     editor.applyPatch(patch);
     remember(templateId);
-    setNotice(
-      `Selected text overlay restyled as ${getTextOverlayStyle(templateId)?.label ?? 'a template'}.`,
-    );
+    setNotice(`Selected text overlay restyled as ${style.label}.`);
   };
 
   /** Fonts tab: set the selected text overlay's font, or add a heading in it at the playhead. */
@@ -375,6 +413,14 @@ export function OverlaysPanel({ editor, onOpenElements }: OverlaysPanelProps): J
       )}
 
       <div className="text-panel-scroll">
+        <SavedStyles
+          saved={saved}
+          query={trimmed}
+          source={selectedTitle}
+          tileProps={tileProps}
+          onChange={setSaved}
+          onNotice={setNotice}
+        />
         <TemplateSections query={trimmed} chip={chip} recent={recent} tileProps={tileProps} />
 
         <section className="text-panel-section" aria-label="text overlays on the timeline">
@@ -469,6 +515,179 @@ interface TileProps {
   readonly onApply: (templateId: string) => void;
 }
 
+/**
+ * The creator's own styles: save the selected overlay's look, rename it, delete it. Hidden until
+ * there is something to save or show, so a new user's tab starts with the catalog.
+ */
+function SavedStyles({
+  saved,
+  query,
+  source,
+  tileProps,
+  onChange,
+  onNotice,
+}: {
+  readonly saved: readonly AppliableTextStyle[];
+  readonly query: string;
+  /** The selected text overlay, whose look would be saved. */
+  readonly source: Clip | undefined;
+  readonly tileProps: TileProps;
+  readonly onChange: (
+    next: (current: readonly AppliableTextStyle[]) => readonly AppliableTextStyle[],
+  ) => void;
+  readonly onNotice: (message: string) => void;
+}): JSX.Element | null {
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<{
+    readonly style: AppliableTextStyle;
+    readonly index: number;
+  } | null>(null);
+  const shown = query === '' ? saved : saved.filter((style) => matchesSavedQuery(style, query));
+  const canSave = source !== undefined && query === '';
+  if (shown.length === 0 && !canSave && deleted === null) return null;
+  const full = saved.length >= MAX_SAVED_TEXT_STYLES;
+
+  const save = (): void => {
+    if (!source) return;
+    const style = textStyleFromOverlay(readTextParams(source), saved);
+    onChange((current) => [style, ...current]);
+    setDeleted(null);
+    setRenaming(style.id);
+    onNotice(`${style.label} saved to your styles.`);
+  };
+  const rename = (id: string, label: string): void => {
+    setRenaming(null);
+    const name = label.trim().slice(0, MAX_SAVED_TEXT_STYLE_NAME);
+    if (name === '') return;
+    onChange((current) =>
+      current.map((style) => (style.id === id ? { ...style, label: name } : style)),
+    );
+  };
+  const remove = (style: AppliableTextStyle): void => {
+    setDeleted({ style, index: saved.indexOf(style) });
+    onChange((current) => current.filter(({ id }) => id !== style.id));
+    onNotice(`${style.label} deleted from your styles.`);
+  };
+  const restore = (): void => {
+    if (!deleted) return;
+    onChange((current) => [
+      ...current.slice(0, deleted.index),
+      deleted.style,
+      ...current.slice(deleted.index),
+    ]);
+    setDeleted(null);
+    onNotice(`${deleted.style.label} restored.`);
+  };
+
+  return (
+    <section className="text-panel-section" aria-label="your text styles">
+      <h3 className="text-panel-heading">Your styles</h3>
+      {canSave && (
+        <button
+          type="button"
+          className="text-quick-add text-quick-add--body"
+          disabled={full}
+          onClick={save}
+        >
+          {full
+            ? `Delete a style to save another (${String(saved.length)} saved)`
+            : 'Save this look'}
+        </button>
+      )}
+      {deleted && (
+        <p className="text-panel-hint">
+          {deleted.style.label} deleted.{' '}
+          <button type="button" className="link-button" onClick={restore}>
+            Undo
+          </button>
+        </p>
+      )}
+      {shown.length > 0 && (
+        <TemplateGrid
+          label="Your text styles"
+          templates={shown}
+          {...tileProps}
+          renderFooter={(style, tabbable) =>
+            renaming === style.id ? (
+              <SavedStyleName
+                label={style.label}
+                onCommit={(label) => rename(style.id, label)}
+                onCancel={() => setRenaming(null)}
+              />
+            ) : (
+              <span className="text-tile-manage">
+                <button
+                  type="button"
+                  className="ov-row-del"
+                  tabIndex={tabbable ? 0 : -1}
+                  aria-label={`rename ${style.label}`}
+                  title="Rename"
+                  onClick={() => setRenaming(style.id)}
+                >
+                  <Pencil size={ICON_SIZE.sm} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="ov-row-del"
+                  tabIndex={tabbable ? 0 : -1}
+                  aria-label={`delete ${style.label} from your styles`}
+                  title="Delete"
+                  onClick={() => remove(style)}
+                >
+                  <Trash2 size={ICON_SIZE.sm} aria-hidden="true" />
+                </button>
+              </span>
+            )
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function matchesSavedQuery(style: AppliableTextStyle, query: string): boolean {
+  const haystack = `${style.label} ${style.sampleText} ${style.look.fontFamily}`.toLowerCase();
+  return query
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
+}
+
+/** The rename field: Enter or leaving it keeps the name, Escape puts the old one back. */
+function SavedStyleName({
+  label,
+  onCommit,
+  onCancel,
+}: {
+  readonly label: string;
+  readonly onCommit: (label: string) => void;
+  readonly onCancel: () => void;
+}): JSX.Element {
+  const settled = useRef(false);
+  return (
+    <input
+      type="text"
+      className="ov-row-input"
+      defaultValue={label}
+      maxLength={MAX_SAVED_TEXT_STYLE_NAME}
+      autoFocus
+      aria-label={`name for ${label}`}
+      onFocus={(event) => event.target.select()}
+      onKeyDown={(event) => {
+        // The grid's arrow keys and the editor's shortcuts must not act on typing.
+        event.stopPropagation();
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        settled.current = true;
+        if (event.key === 'Enter') onCommit(event.currentTarget.value);
+        else onCancel();
+      }}
+      onBlur={(event) => {
+        if (!settled.current) onCommit(event.target.value);
+      }}
+    />
+  );
+}
+
 function TemplateSections({
   query,
   chip,
@@ -542,10 +761,13 @@ function TemplateSection({
 function TemplateGrid({
   label,
   templates,
+  renderFooter,
   ...tileProps
 }: TileProps & {
   readonly label: string;
-  readonly templates: readonly TextOverlayStyle[];
+  readonly templates: readonly AppliableTextStyle[];
+  /** Extra controls under a tile (a saved style's rename and delete). */
+  readonly renderFooter?: (style: AppliableTextStyle, tabbable: boolean) => ReactNode;
 }): JSX.Element {
   const { gridRef, focusIndex, setActive, onGridKey } = useTileGrid(
     templates.length,
@@ -564,6 +786,7 @@ function TemplateGrid({
           canApply={tileProps.canApply}
           onAdd={tileProps.onAdd}
           onApply={tileProps.onApply}
+          footer={renderFooter?.(template, index === focusIndex)}
         />
       ))}
     </ul>
@@ -579,8 +802,10 @@ const TemplateTile = memo(function TemplateTile({
   onFocus,
   onAdd,
   onApply,
+  footer,
 }: {
-  readonly template: TextOverlayStyle;
+  readonly footer?: ReactNode;
+  readonly template: AppliableTextStyle;
   readonly index: number;
   readonly tabbable: boolean;
   readonly applied: boolean;
@@ -589,7 +814,10 @@ const TemplateTile = memo(function TemplateTile({
   readonly onAdd: (templateId: string) => void;
   readonly onApply: (templateId: string) => void;
 }): JSX.Element {
-  const look = TILE_LOOKS.get(template.id);
+  const look = useMemo(
+    () => TILE_LOOKS.get(template.id) ?? tileLook(template, SAVED_STYLE_PHOTO),
+    [template],
+  );
   return (
     <li className={`text-tile${applied ? ' is-applied' : ''}`}>
       <button
@@ -608,9 +836,9 @@ const TemplateTile = memo(function TemplateTile({
         onFocus={() => onFocus(index)}
         onClick={() => onAdd(template.id)}
       >
-        <span className="text-tile-preview" aria-hidden="true" style={look?.backdrop}>
-          <span className="text-tile-sample" style={look?.style}>
-            {look ? <TextOverlayContent params={look.params} /> : template.sampleText}
+        <span className="text-tile-preview" aria-hidden="true" style={look.backdrop}>
+          <span className="text-tile-sample" style={look.style}>
+            <TextOverlayContent params={look.params} />
           </span>
         </span>{' '}
         <span className="text-tile-name">
@@ -629,6 +857,7 @@ const TemplateTile = memo(function TemplateTile({
           Apply
         </button>
       )}
+      {footer}
     </li>
   );
 });

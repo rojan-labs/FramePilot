@@ -13,7 +13,7 @@
  * correctly through its own `[start,end]` ↔ `[sourceStart,sourceEnd]`. The FIRST clip
  * that windows the time wins (a source moment placed twice seeks to its first use).
  */
-import type { Timeline } from '@framepilot/timeline-schema';
+import type { Clip, Timeline } from '@framepilot/timeline-schema';
 
 /** A point in an asset's own source time — what a footage-map chapter/highlight uses. */
 export interface SourcePoint {
@@ -49,17 +49,53 @@ export function sourceToTimeline(point: SourcePoint, timeline: Timeline): number
  */
 export function timelineToSource(playhead: number, timeline: Timeline): SourcePoint | undefined {
   for (const track of timeline.tracks) {
-    for (const clip of track.clips) {
-      const { start, end, sourceStart, sourceEnd } = clip;
-      if (playhead < start || playhead >= end) continue;
-      const tlLen = end - start;
-      if (tlLen <= 0) continue;
-      const frac = (playhead - start) / tlLen;
-      return {
-        assetId: clip.assetId,
-        sourceSeconds: sourceStart + frac * (sourceEnd - sourceStart),
-      };
-    }
+    const covering = track.clips.find((clip) => covers(clip, playhead));
+    if (covering) return sourcePointIn(covering, playhead);
   }
   return undefined;
+}
+
+const covers = (clip: Clip, time: number): boolean => time >= clip.start && time < clip.end;
+
+const sourcePointIn = (clip: Clip, time: number): SourcePoint => ({
+  assetId: clip.assetId,
+  sourceSeconds:
+    clip.sourceStart +
+    ((time - clip.start) / (clip.end - clip.start)) * (clip.sourceEnd - clip.sourceStart),
+});
+
+/**
+ * {@link timelineToSource} for many times against one timeline: a binary search per track
+ * instead of a walk over every clip. Asking it for each word of an hour's transcript was the
+ * largest single cost of an edit.
+ */
+export function sourceLookup(timeline: Timeline): (time: number) => SourcePoint | undefined {
+  const lanes = timeline.tracks.map((track) => {
+    const clips = track.clips
+      .filter((clip) => clip.end > clip.start)
+      .sort((a, b) => a.start - b.start);
+    const overlapping = clips.some((clip, i) => i > 0 && clip.start < clips[i - 1]!.end);
+    return { clips, declared: overlapping ? track.clips : null };
+  });
+  return (time) => {
+    for (const { clips, declared } of lanes) {
+      const covering = declared
+        ? declared.find((clip) => covers(clip, time))
+        : lastStartingBy(clips, time);
+      if (covering && covers(covering, time)) return sourcePointIn(covering, time);
+    }
+    return undefined;
+  };
+}
+
+/** The last of `clips` (sorted by start) that has started by `time`. */
+function lastStartingBy(clips: readonly Clip[], time: number): Clip | undefined {
+  let low = 0;
+  let high = clips.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (clips[middle]!.start <= time) low = middle + 1;
+    else high = middle;
+  }
+  return clips[low - 1];
 }

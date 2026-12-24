@@ -2359,49 +2359,32 @@ export interface MinimapViewport {
   readonly width: number;
 }
 
-/** The full minimap model: every clip block plus the draggable viewport window. */
-export interface MinimapGeometry {
-  readonly blocks: readonly MinimapBlock[];
-  readonly viewport: MinimapViewport;
-  /** Number of rows (visible tracks), so the strip can size its row band. */
-  readonly rows: number;
-}
-
 /** Smallest a clip block may shrink to on the minimap so it stays visible. */
 export const MINIMAP_MIN_BLOCK_PX = 2;
 
 /**
- * Compress the whole sequence to a `minimapWidth`-px overview: each clip maps to a
- * tiny block (scaled by `minimapWidth / contentWidth`) on its track's row, and the
- * lane viewport maps to a window rect. All px values are minimap-relative and
- * clamped into `[0, minimapWidth]`. Pure (no DOM): the component supplies the
- * width and the live scroll metrics, so this is unit-tested in isolation.
+ * Compress the whole sequence to a `minimapWidth`-px overview: each clip maps to a tiny block
+ * (scaled by `minimapWidth / contentWidth`) on its track's row, clamped into
+ * `[0, minimapWidth]`. Walks every clip, so it takes nothing that changes while scrolling;
+ * {@link minimapViewport} is the part that does.
  *
  * @param timeline - Current timeline.
  * @param trackOrder - Visible track ids, top→bottom (matches the rendered rows).
  * @param pxPerSecond - Current zoom, mapping clip times → content px.
  * @param contentWidth - Total lane width in px at the current zoom.
- * @param scrollLeft - Current viewport scroll offset, px.
- * @param clientWidth - Viewport width, px.
  * @param minimapWidth - The minimap strip's width, px.
  */
-export function minimapGeometry(
+export function minimapBlocks(
   timeline: Timeline,
   trackOrder: readonly string[],
   pxPerSecond: number,
   contentWidth: number,
-  scrollLeft: number,
-  clientWidth: number,
   minimapWidth: number,
-): MinimapGeometry {
-  const rows = trackOrder.length;
-  if (contentWidth <= 0 || minimapWidth <= 0) {
-    return { blocks: [], viewport: { x: 0, width: minimapWidth }, rows };
-  }
+): readonly MinimapBlock[] {
+  if (contentWidth <= 0 || minimapWidth <= 0) return [];
   // One scale folds the two hops together: a clip *time* (s) → content px
   // (× pxPerSecond) → minimap px (× minimapWidth / contentWidth).
   const timeToMinimap = (pxPerSecond * minimapWidth) / contentWidth;
-  const scrollScale = minimapWidth / contentWidth; // content px → minimap px
   const clampX = (value: number): number => Math.max(0, Math.min(minimapWidth, value));
   const blocks: MinimapBlock[] = [];
   trackOrder.forEach((trackId, row) => {
@@ -2419,9 +2402,20 @@ export function minimapGeometry(
       });
     }
   });
-  const viewportX = clampX(scrollLeft * scrollScale);
-  const viewportWidth = Math.min(minimapWidth - viewportX, Math.max(0, clientWidth) * scrollScale);
-  return { blocks, viewport: { x: viewportX, width: viewportWidth }, rows };
+  return blocks;
+}
+
+/** The lane viewport as a window rect on the minimap, clamped into `[0, minimapWidth]`. */
+export function minimapViewport(
+  contentWidth: number,
+  scrollLeft: number,
+  clientWidth: number,
+  minimapWidth: number,
+): MinimapViewport {
+  if (contentWidth <= 0 || minimapWidth <= 0) return { x: 0, width: minimapWidth };
+  const scrollScale = minimapWidth / contentWidth; // content px → minimap px
+  const x = Math.max(0, Math.min(minimapWidth, scrollLeft * scrollScale));
+  return { x, width: Math.min(minimapWidth - x, Math.max(0, clientWidth) * scrollScale) };
 }
 
 /**

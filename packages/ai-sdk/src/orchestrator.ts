@@ -175,6 +175,7 @@ import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
+import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
 import { recordHostRefusal } from './kernel/working-state.js';
 import type { RunStage, RunWorkingState } from './kernel/working-state.js';
@@ -329,7 +330,7 @@ import { concurrencySafe, getTool, toolDescriptors } from './tool-registry.js';
 import type { EditorVoice } from './editor-voice.js';
 import { editorVoiceFor } from './editor-voice-registry.js';
 import { skippedChange, tallied, whyNotApplied } from './editor-reason.js';
-import { recordToolRun } from './run-log.js';
+import { recordToolRun, recordedToolInput } from './run-log.js';
 import { IMPLICIT_ONLY_TOOL_NAMES, QUESTION_ROUTE_PERMISSIONS, selectTools } from './tool-scope.js';
 
 /**
@@ -6325,9 +6326,11 @@ export class Orchestrator {
       // reconnaissance again. A ripple delete cannot change the words that were spoken.
       // The tool's name rides along so a reading this retires can say WHAT retired it
       // ("measured before normalize_exposure changed the picture"), not just that it is gone.
+      const windows = repaintedWindows(ctx.project.timeline, normalized);
       host.evidence?.invalidate(
         normalized.map((op) => op.type),
         call.name,
+        windows === undefined ? undefined : { windows, fps: ctx.project.fps },
       );
       return {
         ops: normalized,
@@ -7628,7 +7631,7 @@ export class Orchestrator {
        * `ea8e46ec` showed the editor sixty-one "Added clip Video 1 · 0s–0.5s" rows, in the
        * past tense, for clips that never reached the timeline, six times over.
        */
-      proposalCards: { id: string; name: string }[];
+      proposalCards: ProposalCard[];
       /**
        * The last plan an `update_plan` call recorded this turn (the list is replaced
        * whole, so the last one wins). Absent when the turn did not touch the plan.
@@ -7656,7 +7659,7 @@ export class Orchestrator {
     const rejectionNotes: string[] = [];
     /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
     const rejectionLabels: string[] = [];
-    const proposalCards: { id: string; name: string }[] = [];
+    const proposalCards: ProposalCard[] = [];
     // The turn's speculative working copy: each validated mutating call advances it,
     // so the NEXT call is validated against the timeline as it will actually exist
     // (a second overlay landing on an occupied range fails ITS card immediately, and
@@ -7872,9 +7875,11 @@ export class Orchestrator {
           /* v8 ignore stop */
           yield emit.toolCall(call.id, call.name, 'running', cardExtra);
         }
+        const failedInput = recordedToolInput(outcome.status, call.arguments);
         yield emit.toolCall(call.id, call.name, outcome.status, {
           runtimeMs,
           ...cardExtra,
+          ...(failedInput === undefined ? {} : { input: failedInput }),
         });
         // Card gets the SHORT summary; the popup gets the FULL result (`data`), and a
         // picture the model is about to be shown goes with it, so the editor can open the
@@ -7904,7 +7909,9 @@ export class Orchestrator {
         // rejected (e.g. a trim that overlaps its neighbour), so a run could show a
         // wall of "Trimmed clip" rows yet produce an EMPTY combined diff with nothing
         // to apply. Actions now reflect what actually landed.
-        if (outcome.ops.length > 0) proposalCards.push({ id: call.id, name: call.name });
+        if (outcome.ops.length > 0) {
+          proposalCards.push({ id: call.id, name: call.name, arguments: call.arguments });
+        }
         turnOps.push(...outcome.ops);
         notes.push(outcome.note);
         turnStatuses.push(outcome.status);
@@ -7923,6 +7930,7 @@ export class Orchestrator {
             summary: outcome.summary,
             fromCache: outcome.fromCache === true,
             ...(argsSummary ? { argsSummary } : {}),
+            ...(failedInput === undefined ? {} : { input: failedInput }),
             ...(outcome.status === 'failed' && typeof outcome.data === 'string'
               ? { error: outcome.data }
               : {}),
@@ -9859,57 +9867,28 @@ export class Orchestrator {
         return { kind: 'draft_plan', labels: [...drafted.steps], endSeq: emit.seq() };
       },
 
-      // R3 C2: rebuild the working copy from the checkpoint's ops so the loop continues
-      // from the interruption point; fall back to a fresh run with an honest notice if
-      // those ops no longer validate against the (changed) project.
+      // R3 C2: continue an interrupted run. The project already holds its edits (ADR 0122), so
+      // there is nothing to replay — only the run's own memory to restore.
       resume: async function* (
         _effect: ResumeEffect,
         state: ConductorState,
       ): AsyncGenerator<AiEvent, ConductorResult> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
         activeEmit = emit;
-        // onCommand only emits `resume` when a resume checkpoint with ops is present.
+        // onCommand only emits `resume` when a checkpoint is present.
         const checkpoint = agentOptions.resume!;
-        const replay = assembleEdit(
-          input.project,
-          [...checkpoint.ops],
-          input.userPrompt || 'Resume',
-          'agent',
-        );
-        if (replay.validation.valid) {
-          working = applyProjectPatch(input.project, replay.patch);
-          // A resumed run's clips exist from its first event on; name them now.
-          voice.observe(working);
-          cumulativeOps.push(...checkpoint.ops);
-          appliedPatchIds.add(replay.patch.patchId);
-          log.push(...checkpoint.log);
-          // A settled, informational reasoning block keyed to its own node so it doesn't
-          // collide with the per-step thinking blocks (no per-run reasoning node anymore).
-          yield emit.reasoning(
-            [
-              `Resuming from step ${checkpoint.stepsCompleted} — kept ${checkpoint.ops.length} edit${checkpoint.ops.length === 1 ? '' : 's'}`,
-            ],
-            true,
-            'resume',
-          );
-          return {
-            kind: 'resume',
-            ok: true,
-            ops: [...checkpoint.ops],
-            log: [...log],
-            stepsCompleted: checkpoint.stepsCompleted,
-            endSeq: emit.seq(),
-          };
-        }
-        yield emit.warning(
-          'Could not resume the previous run (the project changed) — pausing for reconciliation.',
+        log.push(...checkpoint.log);
+        // A settled, informational reasoning block keyed to its own node so it doesn't
+        // collide with the per-step thinking blocks (no per-run reasoning node anymore).
+        yield emit.reasoning(
+          [`Resuming after step ${checkpoint.stepsCompleted} — your earlier edits are kept`],
+          true,
+          'resume',
         );
         return {
           kind: 'resume',
-          ok: false,
-          ops: [],
-          log: [],
-          stepsCompleted: 0,
+          log: [...log],
+          stepsCompleted: checkpoint.stepsCompleted,
           endSeq: emit.seq(),
         };
       },
@@ -10922,6 +10901,13 @@ export class Orchestrator {
   }
 }
 
+/** A call that proposed operations: its card may still have to settle again as `failed`. */
+interface ProposalCard {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+}
+
 /**
  * Re-settle the cards of the calls that proposed a rejected turn's operations as `failed`.
  *
@@ -10938,9 +10924,13 @@ export class Orchestrator {
  */
 function* settleProposalCards(
   emit: ReturnType<typeof createTurnEmitter>,
-  cards: readonly { readonly id: string; readonly name: string }[],
+  cards: readonly ProposalCard[],
 ): Generator<AiEvent> {
-  for (const card of cards) yield emit.toolCall(card.id, card.name, 'failed');
+  for (const card of cards) {
+    yield emit.toolCall(card.id, card.name, 'failed', {
+      input: recordedToolInput('failed', card.arguments),
+    });
+  }
 }
 
 /**

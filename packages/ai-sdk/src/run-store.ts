@@ -171,7 +171,8 @@ export interface StoredRun {
 interface CachedRun {
   snapshot: RunSnapshot | null;
   readonly events: RunEventEnvelope[];
-  readonly eventSignatures: Map<string, string>;
+  /** The held events by id: what makes a repeated append a no-op. */
+  readonly eventsById: Map<string, RunEventEnvelope>;
   walChars: number;
   /** Budget tiers that have already skipped a record and said so (one warning each). */
   readonly budgetWarned: Set<DurableRecordTier>;
@@ -289,15 +290,15 @@ export class RunStore {
     assertSafeRunId(event.runId);
     return this.withRunLane(event.runId, async () => {
       const stored = await this.loadUnlocked(event.runId);
-      const eventSignature = JSON.stringify(event);
-      const duplicateSignature = stored.eventSignatures.get(event.eventId);
-      if (duplicateSignature !== undefined) {
-        if (duplicateSignature !== eventSignature) {
+      const eventJson = JSON.stringify(event);
+      const duplicate = stored.eventsById.get(event.eventId);
+      if (duplicate !== undefined) {
+        if (JSON.stringify(duplicate) !== eventJson) {
           throw new RunStoreConflictError(
             `Event id "${event.eventId}" already exists with different content.`,
           );
         }
-        return stored.events.find((candidate) => candidate.eventId === event.eventId)!;
+        return duplicate;
       }
 
       const lastEvent = stored.events.at(-1);
@@ -315,7 +316,7 @@ export class RunStore {
         );
       }
 
-      const record = `${eventSignature}\n`;
+      const record = `${eventJson}\n`;
       const tier = durableRecordTier(event);
       if (stored.walChars + record.length > this.walLimitFor(tier)) {
         if (tier === 'integrity' || lastEvent === undefined) {
@@ -332,7 +333,7 @@ export class RunStore {
         throw new RunStoreIOError(event.runId, 'append to', error);
       }
       stored.events.push(event);
-      stored.eventSignatures.set(event.eventId, eventSignature);
+      stored.eventsById.set(event.eventId, event);
       stored.walChars += record.length;
       this.pageValidation.delete(event.runId);
       this.evictBeyondCapacity(event.runId);
@@ -567,7 +568,7 @@ export class RunStore {
       const stored: CachedRun = {
         snapshot,
         events,
-        eventSignatures: new Map(events.map((event) => [event.eventId, JSON.stringify(event)])),
+        eventsById: new Map(events.map((event) => [event.eventId, event])),
         walChars: walRaw?.length ?? 0,
         budgetWarned: new Set<DurableRecordTier>(),
       };

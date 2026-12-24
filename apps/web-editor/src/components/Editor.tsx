@@ -527,14 +527,19 @@ export function Editor({
   // interaction work. The common commit/redo case reuses history.entries by reference;
   // undo/time-travel slices only the currently applied prefix. `persistProject` owns
   // collapse + count/byte bounds when a real checkpoint is written.
+  const mirroredHistory = useRef(editor.state.history);
   useEffect(() => {
+    const { timeline, assets, folders, markers, transcript, history } = editor.state;
+    // An edit or undo that changes no slice (it set a value to what it was) still moves history.
+    const historyMoved = history !== mirroredHistory.current;
+    mirroredHistory.current = history;
     if (!onProjectChange) return;
     if (skipProjectLift.current) {
       skipProjectLift.current = false;
       return;
     }
-    const { timeline, assets, folders, markers, transcript, history } = editor.state;
     if (
+      historyMoved ||
       timeline !== project.timeline ||
       assets !== project.assets ||
       folders !== project.folders ||

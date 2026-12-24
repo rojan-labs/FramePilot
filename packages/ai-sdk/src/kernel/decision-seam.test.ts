@@ -95,7 +95,7 @@ const DECISIONS = [
     (s: ConductorState) =>
       onResumeResult(
         s,
-        { kind: 'resume', ok: false, ops: [], log: [], stepsCompleted: 0, endSeq: s.seq },
+        { kind: 'resume', log: [], stepsCompleted: 0, endSeq: s.seq },
         emitterFor(s),
       ),
   ],

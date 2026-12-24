@@ -580,7 +580,7 @@ export interface DraftPlanEffect {
   readonly kind: 'draft_plan';
 }
 
-/** Replay a resume checkpoint's ops onto the working copy (validate → apply). */
+/** Pick an interrupted run up again: restore its log and say where it continues from. */
 export interface ResumeEffect {
   readonly kind: 'resume';
 }
@@ -697,9 +697,6 @@ export interface DraftPlanResult {
 /** The distilled outcome of a {@link ResumeEffect}. */
 export interface ResumeResult {
   readonly kind: 'resume';
-  /** The prior ops still validate against the current project — the replay applied. */
-  readonly ok: boolean;
-  readonly ops: readonly AnyOperation[];
   readonly log: readonly string[];
   readonly stepsCompleted: number;
   readonly endSeq: number;
@@ -1325,16 +1322,16 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
       ),
     );
   }
-  if (state.cancelled && state.cumulativeOps.length > 0) {
+  if (state.cancelled && state.appliedTurns > 0) {
     events.push(
       em.checkpoint({
         goal: state.goal,
         ops: state.cumulativeOps as readonly unknown[],
         log: [...state.log],
         stepsCompleted: state.appliedTurns,
-        // Carry the task memory across the interruption (ADR 0075). Replaying `ops`
-        // restores the project; this restores the run — so a resumed run picks up at
-        // the stage it reached instead of re-orienting from scratch.
+        // Carry the task memory across the interruption (ADR 0075). The project already
+        // holds the edits; this restores the run — so a resumed run picks up at the stage
+        // it reached instead of re-orienting from scratch.
         working: state.working,
         // And its own to-do list (AL5): a resumed run without it re-planned from the brief.
         ...(state.modelPlan ? { modelPlan: [...state.modelPlan] } : {}),
@@ -1569,13 +1566,25 @@ export function onCommand(state: ConductorState, command: Command): ConductorSte
   // moment a limit is actually reached.
   const events: AiEvent[] = [em.status('thinking')];
 
-  const resuming = !!(ao.resume && ao.resume.ops.length > 0);
+  const resuming = ao.resume !== undefined && ao.resume.stepsCompleted > 0;
   const inheritedPlan = inheritedModelPlan(ao, resuming);
   // A run that carries a plan forward already has one; drafting another would be a model
   // call spent on a list the model's own then draws over.
   const planning =
     !resuming && inheritedPlan === undefined && !!ao.planFirst && !command.stream.signal?.aborted;
-  const restored = resuming ? parseWorkingState(ao.resume?.working) : null;
+  const checkpointed = resuming ? parseWorkingState(ao.resume?.working) : null;
+  // The editor may have undone or changed things since the run stopped, so what it knew about
+  // the arrangement holds only if the project has not moved.
+  const restored =
+    checkpointed === null
+      ? null
+      : onProjectRevisionChanged(
+          checkpointed,
+          Math.max(
+            checkpointed.baseProjectRevision,
+            command.input.project.timeline.revision ?? checkpointed.currentProjectRevision,
+          ),
+        );
   // What the run is actually being asked to do. A message that only says "continue"
   // names no work of its own, so it resolves to the request underneath it: seeding the
   // objective from the literal nudge made "contine" the run's outcome, its acceptance
@@ -1888,33 +1897,17 @@ export function onApprovalResult(
 }
 
 /**
- * Fold a resume replay: on success adopt the prior ops/log and continue from the next
- * step (verifying immediately when the checkpoint already spent the step budget). On
- * failure the run does NOT silently start over from step 1 (RSI1) — the checkpoint's
- * ops no longer validating means the project moved on without this run's knowledge, so
- * blindly restarting risks executing against a project state the interrupted run never
- * saw. Instead the run pauses for reconciliation: a `PROJECT_REVISION_STALE` diagnostic
- * is recorded and the run finalizes as an integrity failure, preserving whatever the
- * interrupted run had already applied for the creator to review.
+ * Fold a resume: continue from the step after the last one that landed, verifying
+ * immediately when the interrupted run already spent the step budget.
+ *
+ * `cumulativeOps` starts empty: those are the edits THIS run made. The interrupted run's are
+ * part of the project it was given, and were reported when they landed.
  */
 export function onResumeResult(state: ConductorState, r: ResumeResult, em: Emitter): ConductorStep {
-  if (!r.ok) {
-    const working = addDiagnostic(state.working, {
-      code: 'PROJECT_REVISION_STALE',
-      message: 'The interrupted run no longer matches the current project revision.',
-      stage: state.working.stage,
-      blocking: true,
-    });
-    return finalize({ ...state, working, integrityFailed: true }, em, [
-      em.warning('Resume paused for reconciliation; no additional edits were applied.'),
-    ]);
-  }
   const startIndex = r.stepsCompleted + 1;
   const next: ConductorState = {
     ...state,
     phase: 'executing',
-    cumulativeOps: [...r.ops],
-    derivedOpTotal: 0,
     appliedTurns: r.stepsCompleted,
     stepIndex: startIndex,
     log: [...r.log],

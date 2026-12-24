@@ -29,6 +29,7 @@ import {
   createTaskLimiter,
   DERIVE_CONCURRENCY,
   deriveEngineMedia,
+  needsEngineMedia,
   placeImportedMedia,
   probeMediaFile,
 } from '../editor/import.js';
@@ -64,7 +65,7 @@ import {
   useMediaBinView,
 } from '../editor/useMediaBinView.js';
 import { useViewPreference } from '../editor/useViewPreference.js';
-import { getBridge } from '../editor/bridge.js';
+import { getBridge, isDesktop } from '../editor/bridge.js';
 import { relinkAsset, relinkStatusMessage } from '../editor/relinkAsset.js';
 import {
   relinkOfflineAsset,
@@ -800,6 +801,14 @@ type BinRow =
   /** The "Empty folder" placeholder shown inside an expanded, empty folder. */
   | { readonly kind: 'empty'; readonly folderId: string; readonly depth: number };
 
+/**
+ * Files whose engine media was asked for this session. Module-level because the bin unmounts
+ * when another rail tab opens, and a second transcode of a file still in flight would write the
+ * same proxy twice.
+ */
+const askedFor = new Set<string>();
+const askKey = (projectId: string, asset: Asset): string => `${projectId}\n${asset.path}`;
+
 export function MediaBin({
   editor,
   project,
@@ -891,6 +900,9 @@ export function MediaBin({
   // Read the bin straight from the store (the source of truth) so the tree
   // reflects edits/undo immediately, without waiting for the lift-up to App.
   const assets = editor.state.assets;
+  // The bin as it is NOW, for work that outlives the render that started it.
+  const assetsRef = useRef(assets);
+  assetsRef.current = assets;
   const folders = editor.state.folders;
   const transcript = project.transcript;
 
@@ -1088,11 +1100,15 @@ export function MediaBin({
   const [preparing, setPreparing] = useState(0);
   const deriveInBackground = useCallback(
     (asset: Asset): void => {
+      askedFor.add(askKey(project.id, asset));
       setPreparing((count) => count + 1);
       void deriveLimiterRef
         .current(() => deriveEngineMedia(asset.path, { projectId: project.id, assetId: asset.id }))
         .then((media) => {
-          if (media !== undefined) editor.setDerivedMedia(asset.id, asset.path, media);
+          if (media === undefined) return;
+          editor.setDerivedMedia(asset.id, asset.path, media);
+          // Prepared: forget it, so a result dropped by a project switch is asked for again.
+          if (!needsEngineMedia({ ...asset, media })) askedFor.delete(askKey(project.id, asset));
         })
         .catch(() => undefined)
         .finally(() => setPreparing((count) => count - 1));
@@ -1100,10 +1116,26 @@ export function MediaBin({
     [editor, project.id],
   );
 
+  // Finish what an earlier session did not (#176): the app closed mid-transcode, or the clip
+  // predates proxies for long footage. Each file is asked for once a session, so one the
+  // engine cannot prepare is not transcoded in a loop; a relinked file gets a fresh try.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    for (const asset of editor.state.assets) {
+      if (offlineMedia.has(asset.path)) {
+        askedFor.delete(askKey(project.id, asset));
+        continue;
+      }
+      if (askedFor.has(askKey(project.id, asset)) || !needsEngineMedia(asset)) continue;
+      deriveInBackground(asset);
+    }
+  }, [editor.state.assets, offlineMedia, deriveInBackground, project.id]);
+
   const importFiles = useCallback(
     async (files: readonly File[], folderId: string | null = null) => {
       if (files.length === 0) return;
       const importedIds: string[] = [];
+      const failures: string[] = [];
       // Show one placeholder card per file up front, then retire each as its own
       // import settles — so a 12-file drop visibly drains rather than freezing.
       const pending: readonly PendingImport[] = files.map((file) => ({
@@ -1127,24 +1159,36 @@ export function MediaBin({
           // import still succeeds — the timeline simply draws a skeleton. The
           // asset id is computed up front so the sidecar can record the import
           // in the project brain under the same id (plan B0.4).
-          const existingIds = [...assets.map((a) => a.id), ...importedIds];
+          // Read after the placement above: the agent can add an asset while a file is copied.
+          const existingIds = [...assetsRef.current.map((a) => a.id), ...importedIds];
           // The card goes in now; the engine's waveform, thumbnails and proxy follow
           // (ADR 0201). A proxy is minutes of transcode for long 4K footage, and the card
           // used to wait for it — that wait, file after file, was most of an import.
           const asset = buildAsset(media, existingIds);
-          editor.applyPatch(addAssetPatch(folderId ? { ...asset, folderId } : asset));
+          const refused = editor.applyPatchChecked(
+            addAssetPatch(folderId ? { ...asset, folderId } : asset),
+          );
+          if (refused.length > 0) {
+            throw new Error(
+              `Couldn't add ${file.name} to the bin: ${refused.map((i) => i.message).join(' ')}`,
+            );
+          }
           importedIds.push(asset.id);
           deriveInBackground(asset);
         } catch (error) {
-          setStatus(error instanceof Error ? error.message : String(error));
+          failures.push(error instanceof Error ? error.message : String(error));
         } finally {
           // Always retire the placeholder — a failed probe must not leave a card
           // shimmering forever (the error surfaces in the status line instead).
           retire(pendingId);
         }
       }
+      const imported =
+        importedIds.length === 0
+          ? []
+          : [`Imported ${importedIds.length} file${importedIds.length === 1 ? '' : 's'}.`];
+      setStatus([...imported, ...failures].join(' '));
       if (importedIds.length > 0) {
-        setStatus(`Imported ${importedIds.length} file${importedIds.length === 1 ? '' : 's'}.`);
         // No visual-index call here. Enrolment is the desktop main process's job now
         // (ADR 0175): `deriveEngineMedia` above already told main this file is asset
         // `assetId` of this project, and main's single batching enroller queues it —
@@ -1166,7 +1210,6 @@ export function MediaBin({
       }
     },
     [
-      assets,
       editor,
       deriveInBackground,
       project.id,
@@ -1358,7 +1401,8 @@ export function MediaBin({
       onAdd: (asset) => addToTimeline(asset),
       onAddOverlay: (asset) => addAsOverlay(asset),
       onRemove: (asset) => removeFromBin(asset),
-      ...(getBridge()?.projectChooseRelinkFile === undefined && getBridge()?.relinkMedia === undefined
+      ...(getBridge()?.projectChooseRelinkFile === undefined &&
+      getBridge()?.relinkMedia === undefined
         ? {}
         : { onRelink: (asset: Asset) => void relinkFromBin(asset) }),
       onMove: (fromId, delta) => {

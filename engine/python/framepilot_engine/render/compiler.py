@@ -43,7 +43,7 @@ A clip's optional ``crop`` rect (schema v7) is applied via :func:`_apply_crop`
 (MoviePy's ``vfx.Crop``) right after subclipping and before speed/color-grade/
 mask/placement, so the crop is the frame every later stage operates on. A clip's
 optional ``blend_mode`` (schema v8) changes *how* its picture layer composites
-against whatever is beneath it: :func:`_blend_layer_over` folds it in with the
+against whatever is beneath it: :func:`_composite_one_by_one` folds it in with the
 :mod:`framepilot_engine.render.blend` per-channel formulas (see that module and
 ``docs/adr/0048-clip-blend-mode-schema-v8.md`` for the base/blend layer
 convention), still respecting the clip's own alpha. When no clip in the
@@ -69,7 +69,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -134,7 +134,6 @@ from framepilot_engine.render.edge_styles import (
 from framepilot_engine.render.frame_effects import apply_effect_layers
 from framepilot_engine.render.frame_masks import layer_mask_stack
 from framepilot_engine.render.frame_plan import (
-    LayerMatteSources,
     back_to_front,
     caption_tracks,
     clips_in_sequence,
@@ -192,9 +191,7 @@ from framepilot_engine.render.mattes import (
     prepare_matte,
 )
 from framepilot_engine.render.picture_window import (
-    REACH_SLACK_SECONDS,
     PictureWindow,
-    clip_reach,
 )
 from framepilot_engine.render.presets import ExportPreset
 from framepilot_engine.render.pts_reader import (
@@ -675,8 +672,8 @@ def _compile_text_clip(
 
     A frosted chip (``typography.background.blur``) comes back as the layer's :class:`_Frost`:
     its coverage placed through the same transform, opacity, fade, wipe and catalog transition
-    as the letters, so the blur beneath follows the text overlay wherever it moves. The mask
-    stack and edge styles qualify the letters' own colours and are not applied to it.
+    and mask stack as the letters, so the blur beneath follows the text overlay wherever it
+    moves and stops where a mask cuts it. Edge styles draw outside the cut and add no glass.
     """
     content = text_overlay_text(clip)
     if content is None:
@@ -741,6 +738,7 @@ def _compile_text_clip(
                 transition,
                 use_legacy,
                 centre,
+                stacks,
                 project_size=project_size,
             ),
             drawn.backdrop_sigma_px,
@@ -757,22 +755,25 @@ def _place_text_backdrop(
     transition: transitions.Transition | None,
     use_legacy: bool,
     centre: tuple[float, float],
+    stacks: ClipMaskStacks | None,
     *,
     project_size: tuple[int, int] | None,
 ) -> Any:
     """A frosted chip's coverage, placed exactly as its text overlay's letters are.
 
     White picture, the coverage as its mask, then the letters' own geometric steps: opacity,
-    fade and wipe (``_attach_mask`` without the stack), the catalog transition and
-    :func:`_place_video_clip`. The desktop compositor runs the same steps on the same coverage
-    (``layer-compositor.ts`` ``frostCoverageStep``).
+    fade, wipe and mask stack (``_attach_mask``), the catalog transition and
+    :func:`_place_video_clip`. A stack holding a key is left out: it qualifies the letters'
+    colours, and this picture is only white. The desktop compositor runs the same steps on the
+    same coverage (``layer-compositor.ts`` ``frostCoverageStep``).
     """
     duration = clip.end - clip.start
     height, width = coverage.shape
     white = np.full((height, width, 3), 255, dtype=np.uint8)
     mask = image_clip_cls(coverage.astype(np.float64) / 255.0, is_mask=True).with_duration(duration)
     backdrop = image_clip_cls(white).with_duration(duration).with_mask(mask)
-    backdrop = _attach_mask(backdrop, clip, transition, None, None, with_stack=False)
+    shaping = None if stacks is None or stacks.alpha_needs_picture else stacks
+    backdrop = _attach_mask(backdrop, clip, transition, None, shaping, with_stack=False)
     backdrop = _apply_catalog_transition(backdrop, clip, use_legacy)
     placed = _place_video_clip(
         backdrop,
@@ -968,9 +969,10 @@ def _underlay_layer(
 ) -> Any:
     """Build the picture that sits UNDER a transition ramp, from the neighbour's handle.
 
-    The neighbour keeps playing (or, when it has no material left, holds its edge frame) for
-    exactly the ramp, framed and graded exactly as it is on the timeline — so a dissolve
-    resolves into the shot the editor actually cut from, and a whip pan whips off it.
+    The neighbour keeps playing at its own speed (or, when it has no material left, holds its
+    edge frame) for exactly the ramp, framed, graded and as opaque as it is on the timeline — so
+    a dissolve resolves into the shot the editor actually cut from, and a whip pan whips off it.
+    Its mask stack is not drawn: a matte artifact covers only the frames the clip itself shows.
 
     :param neighbour: The clip on the other side of the cut, whose material and look the
         under-layer borrows.
@@ -990,11 +992,16 @@ def _underlay_layer(
     opened.append(reader)
     # Which handle (past the out-point for "in", before the in-point for "out") and whether
     # any is left is decided in `frame_plan.underlay_material`, the same call the plan makes.
-    plan = underlay_material(neighbour, role, window, float(reader.duration))
+    plan = underlay_material(neighbour, role, window, float(reader.duration), float(reader.fps))
+    if plan is None:  # pragma: no cover - the reader's rate is always known here
+        raise CompileError(f"Clip {neighbour.id!r}: its handle could not be resolved.")
     span = plan.span
+    clock = underlay_clock_offset(neighbour, window)
 
-    if plan.mode == "subclip":
+    if plan.mode == "subclip" and plan.rate == 1.0:
         material = reader.subclipped(plan.handle_start, plan.handle_start + span)
+    elif plan.mode == "subclip":
+        material = reader.time_transform(plan.source_time).with_duration(span)
     else:
         # No handle left (the neighbour is cut to the very edge of its asset). Hold its edge
         # frame rather than reveal black: a held frame under a fast ramp reads as continuous;
@@ -1005,6 +1012,7 @@ def _underlay_layer(
 
     material = _apply_crop(material, neighbour)
     material = _apply_color_grade(material, neighbour, lut_base_dir)
+    material = _attach_mask(material, neighbour, None, with_stack=False, clock_offset=clock)
     # Placed as the NEIGHBOUR places itself, but without its transition (an under-layer is
     # plain picture: it is the thing being revealed, never a second reveal). Its keyframed
     # reframe is read on its own clip clock, carried across the cut, so it holds its last
@@ -1016,7 +1024,7 @@ def _underlay_layer(
         target,
         None,
         project_size=project_size,
-        clock_offset=underlay_clock_offset(neighbour, window),
+        clock_offset=clock,
     )
     return placed.with_start(start).with_duration(span)
 
@@ -1714,6 +1722,7 @@ def _attach_mask(
     stacks: ClipMaskStacks | None = None,
     *,
     with_stack: bool = True,
+    clock_offset: float = 0.0,
 ) -> VideoClip:
     """Wrap ``source`` in its alpha: opacity * fade * wipe * the alpha-target mask stack.
 
@@ -1723,6 +1732,8 @@ def _attach_mask(
 
     :param with_stack: ``False`` for layers whose mask stack the export does not draw yet
         (stills and titles, plan/elements EL2a); the stack is then neither computed nor applied.
+    :param clock_offset: Added to the layer's time to read the clip's opacity: an under-layer's
+        clock is its neighbour's, carried across the cut.
     """
     from framepilot_engine.render.lazy_frames import FrameClip
 
@@ -1748,7 +1759,7 @@ def _attach_mask(
         return source
 
     def opacity_at(t: float) -> float:
-        return layer_opacity_at(clip, t, transition)
+        return layer_opacity_at(clip, t + clock_offset, transition)
 
     if wipe_transition:
         assert transition is not None
@@ -2189,10 +2200,9 @@ def compile_timeline(
     builds the picture layers of the clips it names and nothing else — no other clip's
     reader, and no sound at all — so the composite's frame at ``window.time`` is the full
     compile's frame at that instant, for the cost of the clips in it. The returned clip's
-    ``duration`` is then where its picture layers end: past it, the full compile's caption
-    compositor would hold ITS picture's last frame, which this composite does not have, so a
-    caller must not read at or beyond it. Raises :class:`PictureWindowMiss` when the window
-    builds no picture layer.
+    ``duration`` is then where its picture layers end: only the full compile knows whether the
+    picture goes on past it, so a caller must not read at or beyond it. Raises
+    :class:`PictureWindowMiss` when the window builds no picture layer.
 
     ``decoder_threads`` caps each source reader's ffmpeg decoder threads
     (:mod:`framepilot_engine.render.video_reader`); the preview and evidence composites pass
@@ -2239,40 +2249,21 @@ def compile_timeline(
             on_progress(min(1.0, prepared / total_clips))
 
     picture_by_track: list[list[_PictureLayer]] = []
-    # A window's layers in the full compile's order, with the blended layers it leaves out
-    # (`_window_blend_guard`); one list per track, like `picture_by_track`.
-    blend_plan_by_track: list[list[_PictureLayer | _SkippedBlend]] = []
-    may_frost_elsewhere = False
     audio_layers: list[Any] = []
     opened: list[Any] = []
     try:
         for track in project.timeline.tracks:
             track_pictures: list[_PictureLayer] = []
-            track_plan: list[_PictureLayer | _SkippedBlend] = []
-            synced = 0
             # Clips in sequence order, so a transition can find the shot on the other side of
             # its cut and borrow that shot's material for the ramp (see `_underlay_layer`).
             ordered = clips_in_sequence(track)
             for position, clip in enumerate(ordered):
-                # The layers the previous clip built, in the order it built them.
-                track_plan.extend(track_pictures[synced:])
-                synced = len(track_pictures)
                 _prepared_one()
                 kind = clip_kind(clip, asset_kinds)
                 if window is not None and clip.id not in window.clip_ids:
                     # Still in `ordered`, so a windowed clip's transition finds this one as
                     # its neighbour and borrows its handle exactly as the full compile does.
                     _refuse_like_the_full_compile(clip, kind, track, asset_index)
-                    if not track.hidden:
-                        track_plan.extend(
-                            _SkippedBlend(end)
-                            for end in _skipped_blend_ends(
-                                track.id, clip, position, ordered, kind, asset_kinds, matte_sources
-                            )
-                        )
-                        may_frost_elsewhere = may_frost_elsewhere or (
-                            kind == "text" and _may_frost(clip)
-                        )
                     continue
                 if kind in _PICTURE_KINDS:
                     if track.hidden:
@@ -2427,22 +2418,11 @@ def compile_timeline(
                             layer_mattes.add(track.id, clip.id, graphic.picture)
                         else:
                             track_pictures.append(graphic)
-            track_plan.extend(track_pictures[synced:])
             picture_by_track.append(track_pictures)
-            blend_plan_by_track.append(track_plan)
 
         video_layers: list[_PictureLayer] = []
         for track_pictures in back_to_front(picture_by_track):
             video_layers.extend(track_pictures)
-        window_guard = (
-            None
-            if window is None
-            else _window_blend_guard(
-                [entry for plan in back_to_front(blend_plan_by_track) for entry in plan],
-                may_frost_elsewhere,
-            )
-        )
-
         if not video_layers and audio_layers:
             video_layers.append(
                 _PictureLayer(
@@ -2464,15 +2444,10 @@ def compile_timeline(
                 "Timeline has no renderable video clips; rendering requires at least "
                 "one video clip (caption/overlay-only timelines come later)."
             )
-        has_blend_mode = any(
-            layer.blend_mode is not None and layer.blend_mode != "normal" for layer in video_layers
-        )
-        if any(layer.frost is not None for layer in video_layers):
-            # A frosted text overlay blurs the picture composited BENEATH it, which no MoviePy
-            # layer can see: the layers are composited one by one, frosting first.
-            composite = _composite_frosted(video_layers, target, fps)
-        elif has_blend_mode:
-            composite = _composite_with_blend_modes(video_layers, target, fps)
+        if any(layer.frost is not None or _blends(layer.blend_mode) for layer in video_layers):
+            # A frosted overlay or a blend mode reads the picture composited BENEATH it, which no
+            # MoviePy layer can see: the layers are composited one by one.
+            composite = _composite_one_by_one(video_layers, target, fps)
         else:
             composite = BoundedCompositeVideoClip(
                 [layer.picture for layer in video_layers], size=target, bg_color=(0, 0, 0)
@@ -2488,20 +2463,13 @@ def compile_timeline(
         # while the monitor showed them crisp.
         if burn_captions:
             captions = _caption_layers(project, target, None if window is None else window.clip_ids)
-            if any(caption.backdrop is not None for caption in captions):
-                # A frosted-glass chip blurs the DELIVERED picture behind it, which no
-                # MoviePy layer can see; the caption compositor draws each playing
-                # caption over the frame beneath it, frosting first (schema v24).
+            if any(
+                caption.backdrop is not None or _blends(caption.blend_mode) for caption in captions
+            ):
+                # A frosted-glass chip blurs the DELIVERED picture behind it, and a blend mode
+                # mixes with it; no MoviePy layer can see either, so the caption compositor
+                # draws each playing caption over the frame beneath it (schema v24).
                 composite = _composite_captions(composite, captions, fps)
-            elif any(caption.blend_mode not in (None, "normal") for caption in captions):
-                composite = _composite_with_blend_modes(
-                    [
-                        _PictureLayer(composite, None),
-                        *(_PictureLayer(c.picture, c.blend_mode) for c in captions),
-                    ],
-                    target,
-                    fps,
-                )
             elif captions:
                 composite = BoundedCompositeVideoClip(
                     [composite, *(caption.picture for caption in captions)],
@@ -2513,8 +2481,6 @@ def compile_timeline(
         if window is not None and picture_end is not None:
             # See the docstring: only instants before the picture's end are the full frame.
             composite = composite.with_duration(float(picture_end))
-        if window_guard is not None:
-            composite._framepilot_window_guard = window_guard
         return composite
     except BaseException:
         for clip_obj in opened:
@@ -2546,173 +2512,18 @@ class _PictureLayer(NamedTuple):
     frost: _Frost | None = None
 
 
-#: `_blend_layer_over` reads the frame beneath a blended layer at ``min(t, end - 1e-6)``.
-_HOLD_EPSILON = 1e-6
-
-
-class _SkippedBlend(NamedTuple):
-    """A blended layer the full compile builds that a picture window leaves out, and its end."""
-
-    end: float
-
-
 def _blends(mode: str | None) -> bool:
     return mode is not None and mode != "normal"
-
-
-def _skipped_blend_ends(
-    track_id: str,
-    clip: Clip,
-    position: int,
-    ordered: Sequence[Clip],
-    kind: str,
-    asset_kinds: Mapping[str, str | None],
-    matte_sources: LayerMatteSources,
-) -> list[float]:
-    """When the blended layers the full compile builds for ``clip`` can end, in placement order.
-
-    A video's transition under-layers (placed before it, each taking its NEIGHBOUR's mode, and
-    ending with its ramp), then its own layer (as far as :func:`clip_reach` lets it play). Layers
-    consumed as a track matte are never composited and are not counted.
-    """
-    if kind not in (*_PICTURE_KINDS, "text", "shape"):
-        return []
-    ends: list[float] = []
-    if kind == "video":
-        for planned in transition_underlays(clip, position, ordered, asset_kinds):
-            neighbour = planned.neighbour
-            if _blends(neighbour.blend_mode) and not matte_sources.consumes(
-                track_id, neighbour.id, clip.id
-            ):
-                ends.append(float(planned.window[1]) + REACH_SLACK_SECONDS)
-    if _blends(clip.blend_mode) and not matte_sources.consumes(track_id, clip.id, None):
-        ends.append(clip_reach(clip, kind)[1])
-    return ends
-
-
-def _may_frost(clip: Clip) -> bool:
-    """Whether a text overlay may draw a frosted chip (``typography.background.blur``)."""
-    content = text_overlay_text(clip)
-    if content is None:
-        return False
-    typography = content[1].get("typography")
-    chip = typography.get("background") if isinstance(typography, Mapping) else None
-    blur = chip.get("blur") if isinstance(chip, Mapping) else None
-    return isinstance(blur, (int, float)) and not isinstance(blur, bool) and blur > 0
-
-
-def _plan_end(entry: _PictureLayer | _SkippedBlend) -> float:
-    if isinstance(entry, _SkippedBlend):
-        return entry.end
-    end = entry.picture.end
-    return math.inf if end is None else float(end)
-
-
-def _window_blend_guard(
-    plan: Sequence[_PictureLayer | _SkippedBlend], may_frost_elsewhere: bool
-) -> Callable[[float], bool] | None:
-    """The instants at which a window's blend composite is the export's, or ``None``: all.
-
-    ``plan`` is the full compile's layers in composite order: the window's, built, and the
-    blended ones it left out. :func:`_composite_with_blend_modes` puts the first layer on without
-    its mode, and blends a layer that outlives everything beneath it over their last frame,
-    held; a layer that is not playing changes nothing (an 8-bit frame survives its float round
-    trip, and a blend at alpha 0 is the base). So when every blended layer that has not ended by
-    ``t`` has a layer beneath it, built here, lasting past ``t``, no blended layer playing at
-    ``t`` is first or holds a frame — in the export or in the window — and both are the
-    composite of the layers playing at ``t``. A window holding a frosted overlay is the export's
-    at every instant: both go through the frost compositor, which composites exactly those.
-
-    :raises PictureWindowMiss: The export goes through the frost compositor for an overlay the
-        window leaves out, which rounds a blend differently from the window's compositor.
-    """
-    blended = [
-        index
-        for index, entry in enumerate(plan)
-        if isinstance(entry, _SkippedBlend) or _blends(entry.blend_mode)
-    ]
-    if not blended:
-        return None
-    if any(isinstance(entry, _PictureLayer) and entry.frost is not None for entry in plan):
-        return None
-    if may_frost_elsewhere:
-        raise PictureWindowMiss(
-            "A blended layer is composited through a frosted text overlay outside the window."
-        )
-
-    def answers(t: float) -> bool:
-        for index in blended:
-            if _plan_end(plan[index]) <= t:
-                continue
-            if not any(
-                isinstance(entry, _PictureLayer) and _plan_end(entry) > t + _HOLD_EPSILON
-                for entry in plan[:index]
-            ):
-                return False
-        return True
-
-    return answers
 
 
 def window_answers(composition: Any, at: float) -> bool:
     """Whether a windowed composite gives the full compile's frame at ``at``.
 
     A windowed composite is cached by the clips it holds and read at every instant of them, but
-    it is the export's frame only before its picture ends, and — when a layer is blended — only
-    where :func:`_window_blend_guard` says so. A caller composites the whole timeline elsewhere.
+    it is the export's frame only before its picture ends. A caller composites the whole timeline
+    elsewhere.
     """
-    if composition.duration is not None and at >= float(composition.duration):
-        return False
-    guard = getattr(composition, "_framepilot_window_guard", None)
-    return guard is None or bool(guard(at))
-
-
-def _composite_with_blend_modes(
-    video_layers: Sequence[_PictureLayer], target: tuple[int, int], fps: float
-) -> VideoClip:
-    from framepilot_engine.render.bounded_composite import BoundedCompositeVideoClip
-
-    running: VideoClip = BoundedCompositeVideoClip(
-        [video_layers[0].picture], size=target, bg_color=(0, 0, 0)
-    )
-    for layer, mode, _frost in video_layers[1:]:
-        if mode is None or mode == "normal":
-            running = BoundedCompositeVideoClip([running, layer], size=target, bg_color=(0, 0, 0))
-        else:
-            running = _blend_layer_over(running, layer, mode, target)
-    return running.with_fps(fps)
-
-
-def _blend_layer_over(base: VideoClip, layer: Any, mode: str, target: tuple[int, int]) -> VideoClip:
-    from moviepy import CompositeVideoClip as _CompositeVideoClip
-
-    from framepilot_engine.render.lazy_frames import FrameClip
-
-    canvas = _CompositeVideoClip([layer], size=target)
-    base_duration = float(base.duration)
-    canvas_duration = float(canvas.duration)
-    new_duration = max(base_duration, canvas_duration)
-    blend_mode = mode
-
-    def frame_at(t: float) -> np.ndarray:
-        base_t = min(max(t, 0.0), max(base_duration - 1e-6, 0.0))
-        base_rgb = base.get_frame(base_t).astype(np.float64) / 255.0
-        if t < 0.0 or t >= canvas_duration:
-            return cast(np.ndarray, np.clip(base_rgb * 255.0, 0, 255).astype(np.uint8))
-        blend_rgb = canvas.get_frame(t).astype(np.float64) / 255.0
-        alpha = canvas.mask.get_frame(t).astype(np.float64)
-        blended = apply_blend_mode(base_rgb, blend_rgb, blend_mode)
-        alpha3 = alpha[..., np.newaxis]
-        out = base_rgb * (1.0 - alpha3) + blended * alpha3
-        return cast(np.ndarray, np.clip(out * 255.0, 0, 255).astype(np.uint8))
-
-    # The base's frames are the composite's size.
-    result = FrameClip(frame_at, size=target).with_duration(new_duration)
-    # `base` and `canvas` (and, through it, `layer`) are only reachable from `frame_at`'s
-    # closure, not from any attribute `close_clip_tree` walks — without this, every blend-mode
-    # composite would leak the ffmpeg readers underneath it on every close.
-    result._framepilot_children = [base, canvas]
-    return result
+    return composition.duration is None or at < float(composition.duration)
 
 
 def _keep_inside(start: float, inner: int, extent: int) -> int:
@@ -3014,12 +2825,17 @@ def _composite_captions(base: VideoClip, captions: Sequence[_CaptionLayer], fps:
     from framepilot_engine.render.lazy_frames import FrameClip, size_of
 
     base_duration = float(base.duration)
+    ends = [float(caption.picture.end) for caption in captions if caption.picture.end is not None]
 
     def frame_at(t: float) -> np.ndarray:
         from PIL import Image
 
-        base_t = min(max(t, 0.0), max(base_duration - 1e-6, 0.0))
-        frame = Image.fromarray(np.asarray(base.get_frame(base_t), dtype=np.uint8)).convert("RGBA")
+        if t < base_duration:
+            under = Image.fromarray(np.asarray(base.get_frame(max(t, 0.0)), dtype=np.uint8))
+        else:
+            # Past the picture there is nothing: black, as the plain composite draws it.
+            under = Image.new("RGB", size_of(base), (0, 0, 0))
+        frame = under.convert("RGBA")
         for caption in captions:
             if not caption.picture.is_playing(t):
                 continue
@@ -3028,7 +2844,8 @@ def _composite_captions(base: VideoClip, captions: Sequence[_CaptionLayer], fps:
             frame = _draw_caption_on(frame, caption, t)
         return np.asarray(frame.convert("RGB"), dtype=np.uint8)
 
-    result = FrameClip(frame_at, size=size_of(base)).with_duration(base_duration).with_fps(fps)
+    duration = max([base_duration, *ends])
+    result = FrameClip(frame_at, size=size_of(base)).with_duration(duration).with_fps(fps)
     # Only reachable from `frame_at`'s closure; `close_clip_tree` walks this list.
     result._framepilot_children = [
         base,
@@ -3038,15 +2855,19 @@ def _composite_captions(base: VideoClip, captions: Sequence[_CaptionLayer], fps:
     return result
 
 
-def _composite_frosted(
+def _composite_one_by_one(
     layers: Sequence[_PictureLayer], target: tuple[int, int], fps: float
 ) -> VideoClip:
-    """Composite the picture layers one by one, blurring beneath each frosted chip first.
+    """Composite the picture layers one by one, each over the frame beneath it.
 
     WHY a compositor of its own: a frosted text overlay replaces the picture composited beneath
-    it with a blurred copy of that picture, and a MoviePy layer only sees its own pixels. Each
-    layer is drawn with MoviePy's own ``compose_on`` (the geometry the plain composite uses) and
-    its blend mode; only a timeline with a frosted chip takes this path.
+    it with a blurred copy of that picture, and a blend mode mixes with that picture; a MoviePy
+    layer only sees its own pixels. Each layer is placed as the plain composite places it; only a
+    timeline with a frosted chip or a blend mode takes this path.
+
+    A blend mode needs a picture to blend with (ADR 0048): the lowest layer PLAYING at an instant
+    is drawn as normal, whether it is the bottom track's or everything beneath it has ended. The
+    monitor applies the same rule (``layer-compositor.ts``).
     """
     from PIL import Image
 
@@ -3057,13 +2878,15 @@ def _composite_frosted(
 
     def frame_at(t: float) -> np.ndarray:
         frame = Image.new("RGBA", target, (0, 0, 0, 255))
+        beneath = False
         for layer in layers:
             if not layer.picture.is_playing(t):
                 continue
             frost = layer.frost
             if frost is not None and frost.backdrop.is_playing(t):
                 frame = _frost_under_layer(frame, frost.backdrop, t, frost.sigma_px)
-            frame = _draw_layer_on(frame, layer.picture, layer.blend_mode, t)
+            frame = _draw_layer_on(frame, layer.picture, layer.blend_mode if beneath else None, t)
+            beneath = True
         return np.asarray(frame.convert("RGB"), dtype=np.uint8)
 
     result = FrameClip(frame_at, size=target).with_duration(duration).with_fps(fps)
@@ -3154,8 +2977,10 @@ def _draw_layer_on(frame: Any, picture: Any, mode: str | None, t: float) -> Any:
     """Composite one placed layer over ``frame``, honouring its blend mode."""
     from PIL import Image
 
+    from framepilot_engine.render.bounded_composite import compose_layer_on
+
     if mode is None or mode == "normal":
-        return picture.compose_on(frame, t)
+        return compose_layer_on(picture, frame, t)
     layer = picture.compose_on(Image.new("RGBA", frame.size, (0, 0, 0, 0)), t)
     top = np.asarray(layer, dtype=np.float64) / 255.0
     base = np.asarray(frame.convert("RGB"), dtype=np.float64) / 255.0

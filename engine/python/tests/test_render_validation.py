@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -12,6 +12,7 @@ from framepilot_engine.analysis.black import BlackRange
 from framepilot_engine.analysis.silence import SilentRange
 from framepilot_engine.media.ffmpeg import FFmpegError
 from framepilot_engine.media.probe import MediaInfo, StreamInfo, inspect_media
+from framepilot_engine.validation import render_validation
 from framepilot_engine.validation.render_validation import (
     CheckStatus,
     ExpectedRender,
@@ -586,3 +587,27 @@ def test_validate_real_black_tail_flagged(
     assert _status(report, "black_frames") == CheckStatus.PASS
     assert _status(report, "black_tail") == CheckStatus.FAIL
     assert not report.ok
+
+
+@pytest.mark.parametrize(
+    ("duration", "timeout", "expected"),
+    [(5.0, "scaled", 60.0), (3600.0, "scaled", 3600.0), (3600.0, 12.0, 12.0), (3600.0, None, None)],
+)
+def test_validate_scales_the_pass_timeout_with_the_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    duration: float,
+    timeout: float | Literal["scaled"] | None,
+    expected: float | None,
+) -> None:
+    out = tmp_path / "out.mp4"
+    out.write_bytes(b"data")
+    seen: set[float | None] = set()
+
+    def logs(argv: Sequence[str], *, timeout: float | None = None) -> str:
+        seen.add(timeout)
+        return _ok_logs(argv)
+
+    monkeypatch.setattr(render_validation, "run_logs", logs)
+    validate_render(out, ExpectedRender(), probe=lambda _p: _media(duration), timeout=timeout)
+    assert seen == {expected}

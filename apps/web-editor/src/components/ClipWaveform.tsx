@@ -17,10 +17,12 @@ import type { AssetMedia } from '@framepilot/timeline-schema';
 import { useWaveformPeaks } from '../editor/useWaveformPeaks.js';
 import { renderWaveform, type WaveformStyle } from '../editor/waveformRenderer.js';
 import { LruCache } from '../editor/lruCache.js';
+import { observeCanvasBox, type CanvasBox } from '../editor/canvasBox.js';
 import { subscribeThemeChange } from '../editor/theme-change.js';
 
 // ── ImageBitmap cache ──────────────────────────────────────────────────────
-// Key: "{assetId}:{bucketW}:{physH}:{colours}". One bitmap per asset × bucketed width × palette.
+// Key: "{source}:{bucketW}:{physH}:{colours}", where the source is an asset AND the range of it
+// the clip plays: two clips cut from one recording at the same width are different waveforms.
 //
 // A continuous zoom gesture resizes every clip every animation frame, so keying
 // on the EXACT physical width minted a brand-new ImageBitmap per frame — an
@@ -65,14 +67,14 @@ const bucketWidth = (physW: number): number =>
 const EMPTY_MARKERS: readonly number[] = [];
 
 function cacheKey(
-  assetId: string,
+  source: string,
   bucketW: number,
   physH: number,
   style: Partial<WaveformStyle>,
 ): string {
   // The colours are part of the picture: the same peaks painted teal (a video band)
   // and blue (an audio clip), or in the other theme, are different bitmaps.
-  return `${assetId}:${bucketW}:${physH}:${style.barColor ?? ''}:${style.background ?? ''}`;
+  return `${source}:${bucketW}:${physH}:${style.barColor ?? ''}:${style.background ?? ''}`;
 }
 
 /**
@@ -113,6 +115,9 @@ export function waveformStyleFor(
 
 // ── Render pipeline ────────────────────────────────────────────────────────
 
+/** The latest paint of each canvas, so a bitmap that decodes late never lands on a newer one. */
+const latestPaint = new WeakMap<HTMLCanvasElement, symbol>();
+
 /**
  * Paint one waveform canvas, serving and populating the bounded bitmap cache.
  *
@@ -125,20 +130,23 @@ export async function paintCanvas(
   canvas: HTMLCanvasElement,
   peaks: readonly number[],
   markers: readonly number[],
-  assetId: string,
+  source: string,
   style: Partial<WaveformStyle> = {},
+  box: CanvasBox = { width: canvas.offsetWidth, height: canvas.offsetHeight },
 ): Promise<void> {
   const dpr = window.devicePixelRatio || 1;
-  const cssW = canvas.offsetWidth;
-  const cssH = canvas.offsetHeight;
+  const { width: cssW, height: cssH } = box;
   if (cssW <= 0 || cssH <= 0 || peaks.length === 0) return;
+
+  const paint = Symbol('waveform paint');
+  latestPaint.set(canvas, paint);
 
   const physW = Math.min(Math.round(cssW * dpr), MAX_WAVEFORM_BACKING_PX);
   const physH = Math.round(cssH * dpr);
   // Render/cache at a bucketed width so continuous zoom reuses one bitmap; the
   // exact-size canvas backing store then scales it on blit (drawImage stretch).
   const bucketW = bucketWidth(physW);
-  const key = cacheKey(assetId, bucketW, physH, style);
+  const key = cacheKey(source, bucketW, physH, style);
 
   // ── Cache hit: instant blit (scaled from the bucket size to the exact size) ─
   const cached = bitmapCache.get(key);
@@ -157,8 +165,8 @@ export async function paintCanvas(
     renderWaveform(ctx, peaks, bucketW, physH, markers, style);
     const bmp = await createImageBitmap(offscreen);
     bitmapCache.set(key, bmp);
-    // Guard: canvas may have been resized again while we were awaiting.
-    if (canvas.offsetWidth === cssW && canvas.offsetHeight === cssH) {
+    // Guard: the canvas may have been painted again while we were awaiting.
+    if (latestPaint.get(canvas) === paint) {
       canvas.width = physW;
       canvas.height = physH;
       canvas.getContext('2d')?.drawImage(bmp, 0, 0, physW, physH);
@@ -180,14 +188,14 @@ function paintWithFallback(
   canvas: HTMLCanvasElement,
   peaks: readonly number[],
   markers: readonly number[],
-  assetId: string,
-  variant: 'full' | 'band',
+  source: string,
+  style: Partial<WaveformStyle>,
+  box: CanvasBox,
 ): void {
-  const style = waveformStyleFor(canvas, variant);
-  paintCanvas(canvas, peaks, markers, assetId, style).catch(() => {
+  paintCanvas(canvas, peaks, markers, source, style, box).catch(() => {
     const dpr = window.devicePixelRatio || 1;
-    const physW = Math.min(Math.round(canvas.offsetWidth * dpr), MAX_WAVEFORM_BACKING_PX);
-    const physH = Math.round(canvas.offsetHeight * dpr);
+    const physW = Math.min(Math.round(box.width * dpr), MAX_WAVEFORM_BACKING_PX);
+    const physH = Math.round(box.height * dpr);
     canvas.width = physW;
     canvas.height = physH;
     const ctx = canvas.getContext('2d');
@@ -224,10 +232,12 @@ export function ClipWaveform({
   variant = 'full',
 }: ClipWaveformProps): JSX.Element | null {
   const { peaks } = useWaveformPeaks(assetId, media, assetPath, sourceStart, sourceEnd);
+  const source = `${assetId}:${String(sourceStart)}:${String(sourceEnd)}`;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Stable ref so ResizeObserver callback always sees latest peaks/markers.
   const peaksRef = useRef<readonly number[]>(peaks);
   const markersRef = useRef<readonly number[]>(markers);
+  const boxRef = useRef<CanvasBox | null>(null);
   peaksRef.current = peaks;
   markersRef.current = markers;
 
@@ -243,37 +253,46 @@ export function ClipWaveform({
 
     let rafId = 0;
     const scheduleRepaint = (): void => {
+      const box = boxRef.current;
+      if (!box) return;
+      // Read here, not in the frame callback: there another clip has already painted, and
+      // reading a style after a paint makes the browser recalculate it.
+      const style = waveformStyleFor(canvas, variant);
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        paintWithFallback(canvas, peaksRef.current, markersRef.current, assetId, variant);
+        paintWithFallback(canvas, peaksRef.current, markersRef.current, source, style, box);
       });
     };
 
-    const ro = new ResizeObserver(scheduleRepaint);
-    ro.observe(canvas);
+    const stop = observeCanvasBox(canvas, (box) => {
+      boxRef.current = box;
+      scheduleRepaint();
+    });
     // A theme switch changes the colours `waveformStyleFor` reads but not the canvas
-    // size, so the ResizeObserver never fires for it. One shared theme watcher (not one
+    // size, so no resize is ever reported for it. One shared theme watcher (not one
     // per clip) schedules the repaint; the new palette is a new cache key.
     const unsubscribeTheme = subscribeThemeChange(scheduleRepaint);
-    // Initial paint (peaks may already be loaded from cache).
-    scheduleRepaint();
 
     return () => {
-      ro.disconnect();
+      stop();
       unsubscribeTheme();
       cancelAnimationFrame(rafId);
     };
-  }, [assetId, variant, hasPeaks]);
+  }, [source, variant, hasPeaks]);
 
   // ── Repaint when peaks arrive / change ────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || peaks.length === 0) return;
+    // Not laid out yet: the first size report paints it.
+    const box = boxRef.current;
+    if (!box) return;
+    const style = waveformStyleFor(canvas, variant);
     const rafId = requestAnimationFrame(() => {
-      paintWithFallback(canvas, peaks, markers, assetId, variant);
+      paintWithFallback(canvas, peaks, markers, source, style, box);
     });
     return () => cancelAnimationFrame(rafId);
-  }, [peaks, markers, assetId, variant]);
+  }, [peaks, markers, source, variant]);
 
   // No peaks yet and no skeleton — return null so the clip background shows.
   if (peaks.length === 0) return null;

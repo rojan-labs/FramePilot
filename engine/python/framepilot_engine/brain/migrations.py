@@ -18,6 +18,8 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 
+from framepilot_engine.brain.fts import fts_text
+
 Migration = Callable[[sqlite3.Connection], None]
 
 
@@ -323,8 +325,57 @@ def fts5_available(conn: sqlite3.Connection) -> bool:
     return True
 
 
+#: Combining marks (``M*``) join the FTS5 defaults (``L* N* Co``). Without them a Devanagari
+#: vowel sign or virama splits its word, so "लूफी" and "लोकी" index as loose consonants.
+_FTS_TOKENIZER = "unicode61 categories 'L* N* Co M*'"
+
+#: Column declarations per FTS table; an ``UNINDEXED`` column is stored but not searched.
+_FTS_COLUMNS: dict[str, tuple[str, ...]] = {
+    "transcript_fts": ("asset_id UNINDEXED", "start UNINDEXED", '"end" UNINDEXED', "text"),
+    "markers_fts": ("marker_id UNINDEXED", "time UNINDEXED", "label"),
+    "captions_fts": (
+        "asset_id UNINDEXED",
+        "scene_index UNINDEXED",
+        "t0 UNINDEXED",
+        "t1 UNINDEXED",
+        "text",
+    ),
+}
+
+
+def _fts_table_is_current(conn: sqlite3.Connection, table: str) -> bool:
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (table,)).fetchone()
+    return row is not None and _FTS_TOKENIZER in row[0]
+
+
+def _ensure_fts_table(conn: sqlite3.Connection, table: str, columns: tuple[str, ...]) -> None:
+    """Create ``table``, or rebuild it in place when an older tokenizer made its terms.
+
+    FTS5 fixes the tokenizer at creation, so the stored rows are re-inserted into a new
+    table. They are carried over rather than dropped because ``captions_fts`` can only be
+    rebuilt by paying for the media index again.
+    """
+    if _fts_table_is_current(conn, table):
+        return
+    # Table and column names are the trusted constants above, never input.
+    declaration = ", ".join((*columns, f'tokenize="{_FTS_TOKENIZER}"'))
+    create = f"CREATE VIRTUAL TABLE {table} USING fts5({declaration})"
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone()
+    if exists is None:
+        conn.execute(create)
+        return
+    stored = conn.execute(f"SELECT * FROM {table}").fetchall()
+    conn.execute(f"DROP TABLE {table}")
+    conn.execute(create)
+    placeholders = ", ".join("?" * len(columns))
+    conn.executemany(
+        f"INSERT INTO {table} VALUES ({placeholders})",
+        [(*values[:-1], fts_text(values[-1])) for values in map(tuple, stored)],
+    )
+
+
 def ensure_fts_tables(conn: sqlite3.Connection) -> bool:
-    """Create the contentless FTS5 indexes when the runtime supports them.
+    """Create the FTS5 indexes when the runtime supports them, re-tokenising older ones.
 
     ``transcript_fts``/``markers_fts`` are *indexes over canonical project
     data* (rebuilt from ``project.fp.json`` — invariant 1), so their absence on
@@ -339,16 +390,12 @@ def ensure_fts_tables(conn: sqlite3.Connection) -> bool:
     """
     if not fts5_available(conn):
         return False
+    # Every open runs this, so an up-to-date brain must not take the write lock. A brain that
+    # needs work is checked again under the lock: another connection may have done it first.
+    if all(_fts_table_is_current(conn, table) for table in _FTS_COLUMNS):
+        return True
+    conn.execute("BEGIN IMMEDIATE")
     with conn:
-        conn.executescript(
-            """
-            CREATE VIRTUAL TABLE IF NOT EXISTS transcript_fts
-                USING fts5(asset_id UNINDEXED, start UNINDEXED, "end" UNINDEXED, text);
-            CREATE VIRTUAL TABLE IF NOT EXISTS markers_fts
-                USING fts5(marker_id UNINDEXED, time UNINDEXED, label);
-            CREATE VIRTUAL TABLE IF NOT EXISTS captions_fts
-                USING fts5(asset_id UNINDEXED, scene_index UNINDEXED,
-                           t0 UNINDEXED, t1 UNINDEXED, text);
-            """
-        )
+        for table, columns in _FTS_COLUMNS.items():
+            _ensure_fts_table(conn, table, columns)
     return True

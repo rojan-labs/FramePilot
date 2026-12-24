@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Text: **Your styles**. Select a text overlay you have tuned and save its look as your own style, then add it, apply it, rename it or delete it from the top of the Styles tab, in any project. (#145)
 - Editor: a full visual pass. One typeface (Geist) for all interface text, layered shadows that make menus and dialogs float, and one press, hover and focus behaviour for every button. Menus grow out of the control that opened them, dialogs rise into place, and notifications settle in. Scrollbars are thin and stay out of the way.
 - Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
 - Editor: the AI panel shows a short tip when your setup works against you: the offline mock is selected (it cannot edit), Chat is open on a project with no transcript, or you edit with Claude without a TwelveLabs key (TwelveLabs has a free plan and lets Claude see your footage more accurately). Each tip has one button that fixes it, and dismissing a tip keeps it away.
@@ -19,6 +20,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Timeline: zooming and scrolling do far less work per clip on screen.
+- Editor: edits and undo on long captioned projects render in about half the time.
+- Editor: long projects are much faster to work in. On an hour-long edit with 3,150 clips and captions, dragging a clip is about 6 times faster, scrolling 4 times and zooming 6 times, and playback no longer drops to a few frames a second.
+- AI: an applied edit is stored and sent to the panel without two full copies of the timeline. On a captioned project each edit in a conversation was several hundred kilobytes; it is now the patch plus a few hundred bytes. (#170)
 - **Electron 45.** The desktop app moves from Electron 42 to 45, with that line's Chromium security fixes. Electron 44 drops macOS 12, so FramePilot now needs macOS 13 (Ventura) or newer.
 - Desktop: Open Project starts in your projects folder. Electron 43 stopped remembering the last folder, so the dialog would otherwise open in Downloads.
 - Export: renders run on ffmpeg 9.0 (imageio-ffmpeg 0.8, up from ffmpeg 7.1).
@@ -26,10 +31,27 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.
+- AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)
+- Blend modes: a blended clip that outlasts the picture beneath it draws as itself, in the monitor and the export. The export used to blend it over a frozen last frame and the monitor over black. Exports with a blend mode are also faster, since each frame touches only the clips playing in it. (#160)
+- Transitions: the outgoing shot keeps its own speed and opacity while the next one arrives. A slow-motion, reversed, ramped or faded shot used to jump to normal speed and full opacity for the length of the transition. (#161)
+- Media: opening a project finishes preparing clips that were left half done. A clip whose preview was still being made when the app closed never got a waveform or proxy, and long recordings imported before proxies covered them stayed slow to play and silent. (#176)
+- AI: Resume continues a stopped run on the project as it stands. On desktop it started again from the first step, and in the browser it could apply the earlier edits a second time.
+- Browser preview: a styled text overlay shows its own font, weight and colours when it is not selected. It used to fall back to a plain look until you clicked it. The desktop monitor was already right. (#142)
+- Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)
+- Media: understanding a long recording without a TwelveLabs key no longer holds one request open until it times out. Scene detection, frame embedding and local labelling run in the background and are collected a step at a time. (#177)
+- AI: an exported conversation and the run logs keep the full arguments of a tool call that failed or warned, so a bug report shows what was asked for. Fields named like a key or password are redacted. (#157)
+- AI: grading one shot no longer makes the assistant measure every other shot's colour again. Only readings of the frames the edit repainted are retired. (#158)
+- Media: the bin no longer says "Imported" for a file it refused, and a file no longer loses its place when the assistant adds media while it is being imported. (#171)
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
+- Search: Hindi words that share consonants no longer match each other in transcript, marker and caption search. Existing projects are re-indexed the next time they open.
 - AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.
+- AI: one-word captions on fast speech no longer fail the assistant's own caption check, which sent it round a regenerate loop.
+- Editor: adding a text, shape or clip where another one used to be no longer restyles the one that moved.
+- Captions without a background wrap at the same word in the editor as in the export.
 - Editor: the media bin's Video, Audio and Images filters no longer cut off their labels.
+- Engine: `framepilot validate-render` and `POST /validate-render` no longer time out on files longer than about 20 minutes. The time limit grows with the file.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.
 - Website: a build without `NEXT_PUBLIC_SITE_URL` now defaults to framepilot.rojanacharya.com instead of framepilot.app, which belongs to another product.

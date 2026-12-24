@@ -146,14 +146,19 @@ const PLACEHOLDER_META: Omit<
  */
 export const EDITOR_FPS = PLACEHOLDER_META.fps;
 
-/** Build a {@link Project} view of the editable state for the patch engine. */
+/**
+ * Build a {@link Project} view of the editable state for the patch engine. The arrays are the
+ * state's own, not copies: the engine never mutates its input and returns what it did not touch
+ * by identity, so an edit to the timeline leaves everything derived from the bin or the
+ * transcript valid. The casts drop `readonly`, which the schema's inferred types cannot express.
+ */
 const toProject = (state: EditorState): Project => ({
   ...PLACEHOLDER_META,
   timeline: state.timeline,
-  assets: [...state.assets],
-  folders: [...state.folders],
-  markers: [...state.markers],
-  transcript: [...state.transcript],
+  assets: state.assets as Asset[],
+  folders: state.folders as Folder[],
+  markers: state.markers as Marker[],
+  transcript: state.transcript as TranscriptWord[],
 });
 
 /** Recompute the add_clip allow-list: bin asset ids ∪ loose registered ids. */
@@ -163,8 +168,14 @@ const mergeAssetIds = (
 ): readonly string[] => [...new Set([...assets.map((a) => a.id), ...looseIds])];
 
 /** Ids in `assetIds` not backed by a full asset object (e.g. test/registered ids). */
-const looseIdsOf = (state: EditorState): readonly string[] =>
-  state.assetIds.filter((id) => !state.assets.some((a) => a.id === id));
+const looseIdsOf = (state: EditorState): readonly string[] => {
+  const known = new Set(state.assets.map((asset) => asset.id));
+  return state.assetIds.filter((id) => !known.has(id));
+};
+
+/** The allow-list after the project's assets became `assets`: the same array when they did not. */
+const nextAssetIds = (state: EditorState, assets: readonly Asset[]): readonly string[] =>
+  assets === state.assets ? state.assetIds : mergeAssetIds(assets, looseIdsOf(state));
 
 const clampZoom = (px: number): number =>
   Math.min(MAX_PX_PER_SECOND, Math.max(MIN_PX_PER_SECOND, px));
@@ -262,7 +273,6 @@ export function applyUserPatch(
   }
 
   try {
-    const loose = looseIdsOf(state);
     const step = commitProjectPatch(toProject(state), state.history, patch, now);
     const { timeline, assets, folders, markers, transcript } = step.project;
     // Drop any selected clips the edit removed (e.g. a batch delete/ripple), so
@@ -279,7 +289,7 @@ export function applyUserPatch(
       folders,
       markers,
       transcript,
-      assetIds: mergeAssetIds(assets, loose),
+      assetIds: nextAssetIds(state, assets),
       history: step.history,
       issues: [],
       selection,
@@ -302,7 +312,6 @@ export function applyUserPatch(
 
 /** Undo the most recent edit. No-op when there is nothing to undo. */
 export function undoEdit(state: EditorState): EditorState {
-  const loose = looseIdsOf(state);
   const step = undoProject(toProject(state), state.history);
   const { timeline, assets, folders, markers, transcript } = step.project;
   return {
@@ -312,7 +321,7 @@ export function undoEdit(state: EditorState): EditorState {
     folders,
     markers,
     transcript,
-    assetIds: mergeAssetIds(assets, loose),
+    assetIds: nextAssetIds(state, assets),
     history: step.history,
     issues: [],
   };
@@ -320,7 +329,6 @@ export function undoEdit(state: EditorState): EditorState {
 
 /** Redo the next undone edit. No-op when there is nothing to redo. */
 export function redoEdit(state: EditorState): EditorState {
-  const loose = looseIdsOf(state);
   const step = redoProject(toProject(state), state.history);
   const { timeline, assets, folders, markers, transcript } = step.project;
   return {
@@ -330,7 +338,7 @@ export function redoEdit(state: EditorState): EditorState {
     folders,
     markers,
     transcript,
-    assetIds: mergeAssetIds(assets, loose),
+    assetIds: nextAssetIds(state, assets),
     history: step.history,
     issues: [],
   };
@@ -343,7 +351,6 @@ export function redoEdit(state: EditorState): EditorState {
  * clip a jump removed.
  */
 export function gotoEdit(state: EditorState, targetCursor: number): EditorState {
-  const loose = looseIdsOf(state);
   const step = gotoProject(toProject(state), state.history, targetCursor);
   const { timeline, assets, folders, markers, transcript } = step.project;
   const selectedIds = state.selectedIds.filter((id) => findClip(timeline, id) !== null);
@@ -358,7 +365,7 @@ export function gotoEdit(state: EditorState, targetCursor: number): EditorState 
     folders,
     markers,
     transcript,
-    assetIds: mergeAssetIds(assets, loose),
+    assetIds: nextAssetIds(state, assets),
     history: step.history,
     issues: [],
     selection,
