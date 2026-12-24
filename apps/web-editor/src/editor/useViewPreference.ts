@@ -52,8 +52,14 @@ export function oneOf<T extends string>(values: readonly T[]): (raw: unknown) =>
   return (raw) => (typeof raw === 'string' && allowed.has(raw) ? (raw as T) : undefined);
 }
 
-/** Read one preference, tolerating absence, corruption, and a disabled store. */
-function load<T>(key: string, coerce: (raw: unknown) => T | undefined): T | undefined {
+/**
+ * Read one preference outside its owning component (a drop handler, say), tolerating absence,
+ * corruption, and a disabled store.
+ */
+export function readViewPreference<T>(
+  key: string,
+  coerce: (raw: unknown) => T | undefined,
+): T | undefined {
   try {
     const raw = localStorage.getItem(PREFIX + key);
     if (raw === null) return undefined;
@@ -89,7 +95,7 @@ export function useViewPreference<T>(
   fallback: T,
   coerce: (raw: unknown) => T | undefined,
 ): [T, (next: T | ((current: T) => T)) => void] {
-  const [value, setValue] = useState<T>(() => load(key, coerce) ?? fallback);
+  const [value, setValue] = useState<T>(() => readViewPreference(key, coerce) ?? fallback);
 
   const set = useCallback(
     (next: T | ((current: T) => T)): void => {

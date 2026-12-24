@@ -54,6 +54,7 @@ import {
   getTextOverlayStyle,
   parseTextOverlayTypography,
   textOverlayLookParams,
+  type TextOverlayStyle,
   type TextOverlayTypography,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import {
@@ -1328,13 +1329,7 @@ export function setKeyframeEasingPatch(
  * one would produce keyframes the render ignores. See the sub-plan's Phase 3 note.
  */
 export type ClipTransformProperty =
-  | 'scale'
-  | 'scaleX'
-  | 'scaleY'
-  | 'x'
-  | 'y'
-  | 'rotation'
-  | 'opacity';
+  'scale' | 'scaleX' | 'scaleY' | 'x' | 'y' | 'rotation' | 'opacity';
 
 /**
  * Set a clip's BASE transform (H4 canvas handles): writes `scale`/`x`/`y`/`rotation`
@@ -1986,6 +1981,13 @@ function textOverlayLane(
   };
 }
 
+/** What adding or applying a style needs; catalog styles and the creator's saved ones have it. */
+export type AppliableTextStyle = Pick<TextOverlayStyle, 'id' | 'label' | 'sampleText' | 'look'>;
+
+/** A catalog style by id, or the style itself when the caller holds one (a saved style). */
+const resolveTextStyle = (style: string | AppliableTextStyle): AppliableTextStyle | undefined =>
+  typeof style === 'string' ? getTextOverlayStyle(style) : style;
+
 /**
  * Add a text overlay in a template's look spanning `[start, end]` — `add_text_overlay` followed by the
  * look as a `set_effect_params` on the clip it creates, one patch and so one undo (the pattern
@@ -1997,13 +1999,13 @@ function textOverlayLane(
 export function addTextOverlayFromStylePatch(
   timeline: Timeline,
   trackId: string | undefined,
-  templateId: string,
+  style: string | AppliableTextStyle,
   start: number,
   end: number,
   text?: string,
   overrides: Partial<TextOverlayParams> = {},
 ): { readonly patch: Patch; readonly clipId: string } | null {
-  const template = getTextOverlayStyle(templateId);
+  const template = resolveTextStyle(style);
   const body = text?.trim() ? text : template?.sampleText;
   if (!template || !body) return null;
   if (trackId !== undefined && !timeline.tracks.some((t) => t.id === trackId)) return null;
@@ -2043,9 +2045,9 @@ export function addTextOverlayFromStylePatch(
 export function applyTextOverlayStylePatch(
   timeline: Timeline,
   clipId: string,
-  templateId: string,
+  style: string | AppliableTextStyle,
 ): Patch | null {
-  const template = getTextOverlayStyle(templateId);
+  const template = resolveTextStyle(style);
   const loc = findClip(timeline, clipId);
   const effect = loc ? textEffectOf(loc.clip) : undefined;
   if (!template || !loc || !effect) return null;

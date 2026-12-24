@@ -11926,7 +11926,7 @@ issue with a recommendation instead of being built unasked.
 - [x] **#144** Chipless captions wrap earlier in the export.
   Triage: fix: reserve the engine's inset in the caption CSS.
 
-- [ ] **#145** Saved user text styles.
+- [x] **#145** Saved user text styles.
   Triage: feature: per-user store beside the other editor preferences, no schema change.
 
 - [x] **#146** `title_metrics` / `subject_layout` measure the plain layout.

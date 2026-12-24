@@ -26,6 +26,10 @@ The panel has two tabs, **Styles** and **Fonts**.
   **Drag a tile** onto a lane to add it at the drop point.
 - **Apply** (on a tile, while a text overlay is selected) restyles that text overlay and keeps its words, its
   place and its wrap width.
+- **Your styles** (top of the tab) holds looks you saved. Select a text overlay and press **Save this
+  look**, then name it. A saved style adds, applies and drags like any other tile; the pencil renames
+  it and the bin deletes it, with Undo. Styles are kept with your other editor preferences on this
+  computer (up to 48), not in the project file, so every project has them.
 - **On the timeline** lists every text overlay. Click one to go to it and select it, double-click to edit
   its words, or delete it.
 

@@ -2727,6 +2727,17 @@ g.mask-canvas-draft circle {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Rename and delete, under a style the creator saved. */
+.text-tile-manage {
+  display: flex;
+  justify-content: flex-end;
+}
+.text-tile-manage .ov-row-del {
+  opacity: 1;
+}
+.text-tile .ov-row-input {
+  width: 100%;
+}
 /* Restyle the selected text overlay: shown on hover and keyboard focus, always reachable by Tab. */
 .text-tile-apply {
   position: absolute;
