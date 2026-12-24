@@ -206,6 +206,17 @@ def test_a_decoder_opened_for_a_clip_nothing_read_is_released() -> None:
     assert (unread.released, read.released) == (1, 0)
 
 
+def test_a_decoder_is_closed_when_the_playhead_passes_its_clip() -> None:
+    decoders = IdleDecoders()
+    first, second = _Reader(), _Reader()
+    decoders.expect(first, _playing_clip(first, 0.0), 0.0, 1.0)
+    decoders.expect(second, _playing_clip(second, 0.0), 1.0, 2.0)
+    for t, closed in ((0.0, 0), (29 / 30, 0), (1.0, 1), (1.5, 1)):
+        decoders.used(first if t < 1 else second)
+        decoders.playhead(t, 30)
+        assert (first.released, second.released) == (closed, 0)
+
+
 # --- The composition, one frame ahead of the encoder ---------------------------------------------
 
 

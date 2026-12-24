@@ -12190,6 +12190,39 @@ issue with a recommendation instead of being built unasked.
   - Left: reading each decoder one frame ahead on a thread looked faster at 4K but the machine was
     too noisy to say; a shot hidden under b-roll is still decoded and graded, because skipping it
     makes the reader seek later, and a seek is not provably the same frame.
+- [x] **EXPW** An export decodes, composes and encodes side by side, with the same bytes to the encoder.
+  - A 4K frame was read, composed and written in turn: about 55 ms, where the encoder alone needs 21
+    and a decoder 11. At each cut the export also stood still while the next decoder started
+    (0.37 s) and the last one shut down (0.2 s).
+  - `render/frames_ahead.py`: each playing decoder is read one frame ahead, and the next frame is
+    composed while the encoder takes the current one. `render/idle_decoders.py`: a cut's decoder
+    starts up to a second early, at the instant its clip will read (asked for any other frame, it
+    is dropped and opened as before), and is closed when the playhead passes its clip.
+  - `render/channel_resize.py`: a large resize does its three channels on three threads (80 to
+    40 ms for 1080p drawn at 4K). Saturation, shadows/highlights and LUT grades run in strips on
+    four (75 to 26 ms a 4K frame). A video wholly under an opaque layer is read, not graded.
+  - Medians of 4 rounds on an M1 Pro, before to after, wall / engine CPU / peak memory of the
+    whole process tree:
+
+    | Export | Wall | CPU | Memory |
+    | --- | --- | --- | --- |
+    | 4K layered, 1 s cuts, 8 s | 16.0 to 9.3 s | 7.2 to 9.5 s | 3.3 to 2.6 GB |
+    | 4K layered, 4 s cuts, 8 s | 15.0 to 9.3 s | 9.9 to 13.2 s | 2.5 to 2.4 GB |
+    | 4K layered, 0.25 s cuts, 4 s (one round) | 19.4 to 9.3 s | 4.9 to 6.3 s | 5.0 to 3.2 GB |
+    | 4K plain, 1 s cuts, 4 s | 6.1 to 4.2 s | 1.4 to 1.7 s | 2.9 to 2.0 GB |
+    | 4K, saturated shot under b-roll, 4 s | 12.6 to 5.5 s | 9.0 to 8.9 s | 2.7 to 2.6 GB |
+    | 1080p layered, 1 s cuts, 8 s | 8.4 to 5.4 s | 1.4 to 1.7 s | 2.2 to 1.6 GB |
+
+  - What each part is worth on the first row, switched off alone: early opening 2.5 s, the resize
+    1.4 s (3 s with 4 s cuts), killing decoders 0.4 s, composing ahead 0.4 s (0.7 s), reading on
+    ahead about 0.3 s. One uncut 4K take is bound by the encoder and gains nothing from the last two.
+  - Every frame handed to the encoder hashed equal before and after: plain and full at 4K and
+    1080p, 0.25 s and 0.5 s cuts, the covered shot. `test_render_frames_ahead.py` holds it, with no
+    thread or process left after success, failure and interruption.
+  - The `select.poll` time was not polling: it is ffprobe and ffmpeg being waited for, nearly all of
+    it the black-frame check decoding the finished file (0.8 s for 4 s of 4K). Left as it is.
+  - Tried and dropped: a socket instead of a pipe from the decoder (10.9 to 9.1 ms a frame alone,
+    a wait that reading ahead already hides).
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

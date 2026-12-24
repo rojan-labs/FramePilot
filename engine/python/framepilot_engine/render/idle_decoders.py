@@ -8,7 +8,8 @@ A reader nothing has asked for in a while goes back to its unopened state. That 
 timeline because an unopened reader is what the compiler built in the first place: if the clip is
 read again, it opens as it did the first time. "A while" is counted in reads, not seconds: with
 ``n`` decoders open, a layer still playing is read at least once every ``n`` reads, however many
-layers play together, so only a clip the playhead has left can go unread for longer.
+layers play together, so only a clip the playhead has left can go unread for longer. A picture whose
+place on the timeline is known (``expect``) is closed as soon as the playhead passes its end.
 
 WHY open early. A decoder decodes from the keyframe before the clip's in-point up to it before it
 has a frame to give, about 0.4 s for a 4K source, and the export stood still for that at every cut.
@@ -34,8 +35,8 @@ import numpy as np
 _IDLE_READS_PER_OPEN = 2
 _IDLE_READS_FLOOR = 32
 
-#: How far ahead of the playhead a clip's decoder is started. A 4K export composes about 30 frames
-#: in the time a 4K decoder needs for its first.
+#: How far ahead of the playhead a clip's decoder is started: over twice what a 4K one needs, in an
+#: export that runs at about the speed the timeline plays.
 _OPEN_AHEAD_SECONDS = 1.0
 #: Decoders started and not yet playing: a cut and a layer over it. Each is a whole ffmpeg, so a
 #: run of very short cuts must not start one for every cut of the next second.
@@ -86,6 +87,7 @@ class IdleDecoders:
         self._reads = 0
         self._upcoming: list[_Upcoming] = []
         self._opened_ahead: list[tuple[float, _Reader]] = []
+        self._open_until: list[tuple[float, _Reader]] = []
 
     def used(self, reader: _Reader) -> None:
         """``reader`` is about to be read. A newly opened one closes those gone idle."""
@@ -109,7 +111,12 @@ class IdleDecoders:
         insort(self._upcoming, _Upcoming(start, end, reader, source), key=lambda clip: clip.start)
 
     def playhead(self, t: float, fps: float) -> None:
-        """The export has composed ``t``: open what plays soon, drop what was opened in vain."""
+        """The export has composed ``t``: close what has played, open what plays soon."""
+        for end, reader in self._open_until:
+            if end <= t:
+                self._last_read.pop(reader, None)
+                reader.release()
+        self._open_until = [(end, reader) for end, reader in self._open_until if end > t]
         waiting = []
         for at, reader in self._opened_ahead:
             if reader in self._last_read:
@@ -125,6 +132,7 @@ class IdleDecoders:
             and len(self._opened_ahead) < _MAX_OPENED_AHEAD
         ):
             clip = self._upcoming.pop(0)
+            self._open_until.append((clip.end, clip.reader))
             first = clip.first_read(fps)
             if first is None or first[0] <= t:
                 continue

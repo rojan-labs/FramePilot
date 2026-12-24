@@ -2502,7 +2502,10 @@ def compile_timeline(
                         source = _subclipped_source(reader, clip)
                         source = _apply_crop(source, clip)
                         source = _apply_speed(source, clip)
-                        if decoders is not None:
+                        if decoders is not None and not matte_sources.consumes(
+                            track.id, clip.id, None
+                        ):
+                            # A matte's source plays when the clip that reads it does.
                             decoders.expect(reader.reader, source, clip.start, clip.end)
                         read = source.get_frame
                         if not track.muted and source.audio is not None:
