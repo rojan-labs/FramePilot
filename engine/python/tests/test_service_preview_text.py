@@ -454,3 +454,72 @@ def test_caption_frames_refuse_what_they_cannot_draw(tmp_path: Path) -> None:
     assert client.post("/preview/caption-frames", json=none).status_code == 422
     empty_span = {**_frames_request({"templateId": "pop"}, [1.2], (640, 360)), "clip_end": 1.0}
     assert client.post("/preview/caption-frames", json=empty_span).status_code == 422
+
+
+# --- a text overlay typing itself in (schema v28, #152) -----------------------------------------
+
+_TYPED = {
+    "text": "Type it",
+    "color": "#ffcc00",
+    "reveal": {"kind": "typewriter", "durationSeconds": 1.0},
+}
+
+
+def _typed_request(times: list[float], **extra: Any) -> dict[str, Any]:
+    return {
+        "params": _TYPED,
+        "clip_start": 2.0,
+        "clip_end": 6.0,
+        "frame_times": times,
+        "frame_width": 640,
+        "frame_height": 360,
+        **extra,
+    }
+
+
+def test_typed_text_frames_are_the_exports_rasters_each_sent_once(tmp_path: Path) -> None:
+    client = TestClient(create_app(Settings(projects_root=tmp_path)))
+    # Six letters over one second from 2 s: none, one, still one, three, then the whole text.
+    times = [2.0, 2.05, 2.1, 2.5, 3.0, 5.0]
+    response = client.post("/preview/caption-frames", json=_typed_request(times))
+    assert response.status_code == 200, response.text
+    header, rasters = _decode_frames(response.content)
+    assert header["animated"] is True
+    assert header["index"] == [0, 1, 1, 2, 3, 3]
+    expected = [
+        rasterize_text_overlay("Type it", _TYPED, 640, 360, revealed=count)
+        for count in (0, 1, 3, None)
+    ]
+    for raster, want in zip(rasters, expected, strict=True):
+        assert np.array_equal(raster["pixels"], want)
+        # The frame plan places a text overlay, so its raster carries no position.
+        assert raster["x"] is None and raster["y"] is None
+
+
+def test_one_frame_of_typed_text_and_the_finished_raster(tmp_path: Path) -> None:
+    client = TestClient(create_app(Settings(projects_root=tmp_path)))
+    size = {"kind": "text", "params": _TYPED, "frame_width": 640, "frame_height": 360}
+    typing = client.post(
+        "/preview/text-raster",
+        json={**size, "clip_start": 2.0, "clip_end": 6.0, "frame_time": 2.5, "rotates": True},
+    ).json()
+    assert typing["animated"] is True
+    want = rasterize_text_overlay("Type it", _TYPED, 640, 360, rotates=True, revealed=3)
+    assert np.array_equal(_pixels(typing), want)
+    # Without a frame time the route answers the finished text, one raster for the rest.
+    finished = client.post("/preview/text-raster", json=size).json()
+    assert finished["animated"] is False
+    assert np.array_equal(_pixels(finished), rasterize_text_overlay("Type it", _TYPED, 640, 360))
+
+
+def test_typed_text_frames_refuse_what_they_cannot_draw(tmp_path: Path) -> None:
+    client = TestClient(create_app(Settings(projects_root=tmp_path)))
+
+    def status_of(**extra: Any) -> int:
+        body = _typed_request([2.0], **extra)
+        return client.post("/preview/caption-frames", json=body).status_code
+
+    assert status_of(params={"text": "  "}) == 422
+    assert status_of(clip_end=2.0) == 422
+    # A caption and a text overlay are different requests; one body cannot be both.
+    assert status_of(text="Hello", track_style={"templateId": "bold-pop"}) == 422

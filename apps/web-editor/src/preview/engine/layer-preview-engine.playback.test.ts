@@ -716,6 +716,81 @@ describe('LayerPreviewEngine text during playback', () => {
     expect(engine.debugStats().textStale).toBeGreaterThan(0);
     engine.dispose();
   });
+
+  it('asks for a typing text at its frames only while it types, and once for the rest (#152)', async () => {
+    const asked: PreviewTextRasterRequest[] = [];
+    (window as unknown as { __fpTextRasterSource: unknown }).__fpTextRasterSource = async (
+      req: PreviewTextRasterRequest,
+    ): Promise<PreviewTextRasterResult> => {
+      asked.push(req);
+      const raster = (t: number | undefined) => ({
+        width: 1,
+        height: 1,
+        // The finished raster is 255; a typing frame says which frame of the project it is.
+        rgba: new Uint8Array([t === undefined ? 255 : Math.round(t * 30), 0, 0, 255]),
+        x: null,
+        y: null,
+      });
+      const times = req.frameTimes;
+      return {
+        ok: true,
+        ...raster(times?.[0] ?? req.frameTime),
+        animated: req.frameTime !== undefined,
+        ...(times
+          ? { sequence: { index: times.map((_, i) => i), rasters: times.map((t) => raster(t)) } }
+          : {}),
+      };
+    };
+    const typing = {
+      id: 'txt',
+      type: 'overlay',
+      clips: [
+        clip('t1', 1, 5, {
+          assetId: '__text__',
+          trackId: 'txt',
+          effects: [
+            {
+              id: 't1__text',
+              type: 'text',
+              params: {
+                text: 'Hello',
+                reveal: { kind: 'typewriter', durationSeconds: 1 },
+              },
+              keyframes: [],
+            },
+          ],
+        }),
+      ],
+    };
+    const engine = new LayerPreviewEngine(canvas());
+    await engine.setProject(project({ timeline: timeline([typing]) }));
+    const shown = (): number | undefined => {
+      const layers = compositor.renders.at(-1)!.layers as {
+        source: { key: string; image?: { data: Uint8ClampedArray } };
+      }[];
+      return layers.find((layer) => layer.source.key.startsWith('text:'))?.source.image?.data[0];
+    };
+    // Paused part-way through: this very frame's raster. Paused past it: the finished text.
+    await engine.seek(1.5);
+    expect(shown()).toBe(45);
+    await engine.seek(3);
+    expect(shown()).toBe(255);
+    await engine.seek(0.9);
+    await engine.play();
+    for (const t of [0.9, 1.1, 1.2]) {
+      refresh(t);
+      await settle();
+    }
+    expect(shown()).toBe(36);
+    // The typing was fetched ahead of the playhead, in windows of its frames and no others.
+    const frames = asked.flatMap((req) => req.frameTimes ?? []);
+    expect(frames.length).toBeGreaterThan(1);
+    expect(Math.min(...frames)).toBeCloseTo(1, 6);
+    expect(Math.max(...frames)).toBeLessThan(2);
+    // The finished text is one raster for the rest of the clip, asked for once.
+    expect(asked.filter((req) => req.frameTime === undefined)).toHaveLength(1);
+    engine.dispose();
+  });
 });
 
 describe('LayerPreviewEngine source replacement', () => {

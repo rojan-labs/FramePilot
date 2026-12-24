@@ -46,7 +46,7 @@ import type {
   Timeline,
   TranscriptWord,
 } from '@framepilot/timeline-schema';
-import { SHAPE_EFFECT_TYPE } from '@framepilot/timeline-schema';
+import { SHAPE_EFFECT_TYPE, textRevealOf, textRevealSeconds } from '@framepilot/timeline-schema';
 import { createLogger, type PreviewTextRasterRequest } from '@framepilot/shared-types';
 import {
   DecodeWorkerClient,
@@ -102,6 +102,7 @@ import type { FlaggedRange, MatteLookup } from '../masks/matte-source.js';
 import {
   EngineTextRasters,
   resolveTextRasterSource,
+  staticTextRasterKey,
   textRasterKey,
   type TextRasterLookupMode,
 } from './engine-text-rasters.js';
@@ -340,6 +341,40 @@ function timelineForCanvas(timeline: Timeline, ratio: number): Timeline {
       ),
     })),
   };
+}
+
+/** `text`'s request at `frameTime` of its typing (#152): the span and time the engine counts by. */
+const typingRequest = (
+  text: PreviewTextRasterRequest,
+  clip: Clip,
+  frameTime: number,
+): PreviewTextRasterRequest => ({
+  ...text,
+  clipStart: clip.start,
+  clipEnd: clip.end,
+  frameTime,
+});
+
+/** The timeline second a text overlay has typed itself in by, or `null` when it does not type. */
+function textTypingEnd(clip: Clip): number | null {
+  const effect = clip.effects.find((candidate) => candidate.type === 'text');
+  const reveal = effect === undefined ? null : textRevealOf(effect.params);
+  return reveal === null ? null : clip.start + textRevealSeconds(reveal, clip.end - clip.start);
+}
+
+/** The export frames `k / fps` in `[start, end)`, from the playhead's to the horizon's. */
+function framesBetween(
+  start: number,
+  end: number,
+  playheadFrame: number,
+  horizonSec: number,
+  fps: number,
+): number[] {
+  const from = Math.max(playheadFrame, Math.ceil(start * fps - 1e-6));
+  const to = Math.min(Math.floor(horizonSec * fps + 1e-6), Math.ceil(end * fps - 1e-6) - 1);
+  const frames: number[] = [];
+  for (let frame = from; frame <= to; frame++) frames.push(frame);
+  return frames;
 }
 
 /**
@@ -1256,7 +1291,12 @@ export class LayerPreviewEngine {
     const effect = clip.effects.find((candidate) => candidate.type === 'text')!;
     const engine = this.engineTexts.lookup(request, mode);
     if (engine.state === 'pending') return 'pending';
+    // Keyed by the characters on screen, not the frame: the frames one letter holds are one
+    // picture, and a neighbour's raster standing in never passes for this frame's own.
+    const typed = layer.revealedCharacters ?? null;
     if (engine.state === 'ready') {
+      if (engine.stale === true) this.dbg.textStale++;
+      const key = `${staticTextRasterKey(request)}|${String(typed)}|${String(engine.stale === true)}`;
       const raster = engine.raster;
       const layout = textOverlayLayout(effect.params, size.width, size.height);
       const step = textRasterStep(
@@ -1272,7 +1312,7 @@ export class LayerPreviewEngine {
         step,
         source: {
           kind: 'image',
-          key: `text:${textRasterKey(request)}`,
+          key: `text:${key}`,
           image: raster.image,
           width: raster.width,
           height: raster.height,
@@ -1281,7 +1321,7 @@ export class LayerPreviewEngine {
           ? {}
           : {
               frost: {
-                key: `text-frost:${textRasterKey(request)}`,
+                key: `text-frost:${key}`,
                 coverage: frostCoverageImage(raster.backdrop.coverage, raster.width, raster.height),
                 width: raster.width,
                 height: raster.height,
@@ -1292,10 +1332,10 @@ export class LayerPreviewEngine {
     }
     if (!this.textFontReady) return null;
     const rotates = clip.keyframes.some((keyframe) => keyframe.property === 'rotation');
-    const key = `${size.width}x${size.height}|${String(rotates)}|${JSON.stringify(effect.params)}`;
+    const key = `${size.width}x${size.height}|${String(rotates)}|${String(typed)}|${JSON.stringify(effect.params)}`;
     let raster = this.textRasters.get(key);
     if (raster === undefined) {
-      const drawn = rasterizeTextOverlay(effect.params, size.width, size.height);
+      const drawn = rasterizeTextOverlay(effect.params, size.width, size.height, typed);
       raster = drawn !== null && rotates ? rotationSafe(drawn) : drawn;
       if (this.textRasters.size > 64) this.textRasters.clear();
       this.textRasters.set(key, raster);
@@ -1378,11 +1418,19 @@ export class LayerPreviewEngine {
     };
   }
 
-  /** The engine raster request for a text layer, or `null` when it draws nothing. */
+  /**
+   * The engine raster request for a text layer, or `null` when it draws nothing. While the text
+   * types itself in (#152) it is asked for at this frame, as a styled caption is; at every other
+   * instant it is the finished text's one raster.
+   */
   private textRequest(layer: FramePlanLayer, size: PixelSize): PreviewTextRasterRequest | null {
     if (layer.kind !== 'text' || layer.clipId === null) return null;
     const clip = this.clipsById.get(layer.clipId);
-    return clip ? this.textRequestFor(clip, size) : null;
+    const request = clip ? this.textRequestFor(clip, size) : null;
+    if (clip === undefined || request === null || layer.revealedCharacters === undefined) {
+      return request;
+    }
+    return typingRequest(request, clip, clip.start + layer.localTime);
   }
 
   private textRequestFor(clip: Clip, size: PixelSize): PreviewTextRasterRequest | null {
@@ -2374,8 +2422,8 @@ export class LayerPreviewEngine {
 
   /**
    * Fetch ahead what text playback will draw in the next {@link TEXT_PREFETCH_HORIZON_SEC}:
-   * each title and shape once, and each styled caption cue as windows of its frames (at the
-   * render size playback composites at).
+   * each title and shape once, and each styled caption cue, and the typing of each text overlay
+   * that types itself in, as windows of its frames (at the render size playback composites at).
    */
   private prefetchText(nowSec: number): void {
     const project = this.project;
@@ -2388,8 +2436,14 @@ export class LayerPreviewEngine {
     for (const clip of this.textPrefetchOverlays) {
       if (clip.start > horizonSec) break;
       if (clip.end <= nowSec) continue;
-      const request = this.textRequestFor(clip, size) ?? this.shapeRequestFor(clip, size);
+      const text = this.textRequestFor(clip, size);
+      const request = text ?? this.shapeRequestFor(clip, size);
       if (request !== null) singles.push(request);
+      const typingEnd = textTypingEnd(clip);
+      if (text === null || typingEnd === null || typingEnd <= nowSec) continue;
+      const frames = framesBetween(clip.start, typingEnd, playheadFrame, horizonSec, fps);
+      const typing = typingRequest(text, clip, clip.start);
+      if (frames.length > 0) this.engineTexts.prefetch(typing, frames, playheadFrame);
     }
     for (const cue of this.textPrefetchCues) {
       const { clip } = cue;
@@ -2401,16 +2455,8 @@ export class LayerPreviewEngine {
         singles.push(request);
         continue;
       }
-      // The export frames `k / fps` the cue is on screen for, from the playhead to the horizon.
-      const from = Math.max(playheadFrame, Math.ceil(clip.start * fps - 1e-6));
-      const to = Math.min(
-        Math.floor(horizonSec * fps + 1e-6),
-        Math.ceil(clip.end * fps - 1e-6) - 1,
-      );
-      if (to < from) continue;
-      const frames: number[] = [];
-      for (let frame = from; frame <= to; frame++) frames.push(frame);
-      this.engineTexts.prefetch(request, frames, playheadFrame);
+      const frames = framesBetween(clip.start, clip.end, playheadFrame, horizonSec, fps);
+      if (frames.length > 0) this.engineTexts.prefetch(request, frames, playheadFrame);
     }
     if (singles.length > 0) void this.engineTexts.ensure(singles);
   }

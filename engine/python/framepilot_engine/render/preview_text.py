@@ -28,7 +28,11 @@ from framepilot_engine.render.captions import render_caption_image
 from framepilot_engine.render.composition_cache import CompositionCache
 from framepilot_engine.render.shape_catalog import shape_params_problem
 from framepilot_engine.render.shape_raster import rasterize_shape
-from framepilot_engine.render.text_overlay import rasterize_text_overlay_layers
+from framepilot_engine.render.text_overlay import (
+    TextOverlayRaster,
+    rasterize_text_overlay_layers,
+)
+from framepilot_engine.render.text_reveal import revealed_characters
 from framepilot_engine.timeline.synthetic_assets import CAPTION_ASSET_ID
 
 #: Largest output frame edge the route rasterises for (the export's own 8K ceiling).
@@ -102,17 +106,28 @@ def text_overlay_raster(
     :param rotates: the clip animates rotation: the rotation-safe square the export draws.
     :raises PreviewTextError: If the text is empty or too long, or the frame size is invalid.
     """
+    text = _overlay_text(params, frame_width, frame_height)
+    drawn = rasterize_text_overlay_layers(text, params, frame_width, frame_height, rotates=rotates)
+    return _overlay_raster(drawn)
+
+
+def _overlay_text(params: Mapping[str, Any], frame_width: int, frame_height: int) -> str:
+    """The words of a text overlay's params, checked with the frame they are drawn for."""
     _check_frame(frame_width, frame_height)
     raw = params.get("text")
     text = "" if raw is None else str(raw)
     _check_text(text)
-    drawn = rasterize_text_overlay_layers(text, params, frame_width, frame_height, rotates=rotates)
+    return text
+
+
+def _overlay_raster(drawn: TextOverlayRaster, *, animated: bool = False) -> PreviewTextRaster:
     # A frosted chip's coverage rides along, the size of the raster: the monitor places it with
     # the letters' own transform and blurs the picture beneath through it, as the export does.
     return PreviewTextRaster(
         rgba=drawn.image,
         x=None,
         y=None,
+        animated=animated,
         backdrop=drawn.backdrop,
         backdrop_sigma_px=drawn.backdrop_sigma_px,
     )
@@ -435,6 +450,57 @@ def styled_caption_frames(
             rasters.append(raster)
             total_bytes += size
     return PreviewCaptionFrames(rasters=tuple(rasters), index=tuple(index), animated=animated)
+
+
+def typed_text_frames(
+    params: Mapping[str, Any],
+    frame_width: int,
+    frame_height: int,
+    *,
+    clip_start: float,
+    clip_end: float,
+    frame_times: Sequence[float],
+    rotates: bool = False,
+) -> PreviewCaptionFrames:
+    """A text overlay typing itself in (schema v28, #152) at each of ``frame_times``.
+
+    One raster per distinct character count, drawn by the call the export's compiler makes for
+    that count, so a window of frames costs its new letters and not its frames. Only the frames
+    of the typing need this: before and after it :func:`text_overlay_raster` is the picture.
+
+    :param frame_times: Timeline seconds of the frames wanted, at most :data:`MAX_CAPTION_FRAMES`.
+    :raises PreviewTextError: As :func:`text_overlay_raster`, or on an empty span, or on no or
+        too many frame times.
+    """
+    text = _overlay_text(params, frame_width, frame_height)
+    if not (clip_end > clip_start):
+        raise PreviewTextError(f"Text span {clip_start}..{clip_end} is empty.")
+    if not frame_times:
+        raise PreviewTextError("Ask for at least one frame.")
+    if len(frame_times) > MAX_CAPTION_FRAMES:
+        raise PreviewTextError(f"Ask for at most {MAX_CAPTION_FRAMES} frames at once.")
+    rasters: list[PreviewTextRaster] = []
+    index: list[int] = []
+    slots: dict[int | None, int] = {}
+    total_bytes = 0
+    for frame_time in frame_times:
+        count = revealed_characters(text, params, frame_time - clip_start, clip_end - clip_start)
+        slot = slots.get(count)
+        if slot is None:
+            raster = _overlay_raster(
+                rasterize_text_overlay_layers(
+                    text, params, frame_width, frame_height, rotates=rotates, revealed=count
+                ),
+                animated=True,
+            )
+            size = raster.rgba.nbytes + (0 if raster.backdrop is None else raster.backdrop.nbytes)
+            if rasters and total_bytes + size > MAX_CAPTION_FRAMES_BYTES:
+                break
+            slot = slots[count] = len(rasters)
+            rasters.append(raster)
+            total_bytes += size
+        index.append(slot)
+    return PreviewCaptionFrames(rasters=tuple(rasters), index=tuple(index), animated=True)
 
 
 def _raster_digest(raster: PreviewTextRaster) -> bytes:

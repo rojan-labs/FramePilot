@@ -12,7 +12,8 @@
  * (`POST /preview/caption-frames`: one build of the cue, each distinct raster once) and kept per
  * cue by project frame index. Playback never waits on one: a frame whose raster has not arrived is
  * drawn with the nearest one of the same cue (`lookup(..., 'playback')`), and a paused frame waits
- * for its exact raster (`ensure`).
+ * for its exact raster (`ensure`). A text overlay typing itself in (#152) takes the same path for
+ * the frames of its typing only; its finished raster is a single one, like any other text's.
  *
  * Without an engine (plain browser), when the engine refuses a request, or when it stays
  * unreachable, the caller falls back to the canvas rasteriser and the monitor says "Preview text
@@ -147,13 +148,14 @@ export function staticTextRasterKey(req: PreviewTextRasterRequest): string {
   ]);
 }
 
-/** A styled caption: the engine builds it at a frame time (everything else is one raster). */
+/**
+ * A styled caption, or a text overlay asked for at a moment of its typewriter reveal (#152): the
+ * engine draws it at a frame time (everything else is one raster).
+ */
 function movesWithTime(req: PreviewTextRasterRequest): boolean {
-  return (
-    req.kind === 'caption' &&
-    req.frameTime !== undefined &&
-    (req.trackStyle !== undefined || req.clipStyle !== undefined)
-  );
+  if (req.frameTime === undefined) return false;
+  if (req.kind === 'text') return true;
+  return req.kind === 'caption' && (req.trackStyle !== undefined || req.clipStyle !== undefined);
 }
 
 /** One styled cue's rasters, by project frame index. */

@@ -270,6 +270,62 @@ describe('caption frame windows', () => {
     expect(second.backdropSigmaPx).toBe(2);
   });
 
+  it('asks for the frames of a text overlay typing itself in the same way (#152)', async () => {
+    const fetchFn = vi.fn(async () => new Response(twoRasters, { status: 200 })) as never;
+    const params = { text: 'Hi', reveal: { kind: 'typewriter', durationSeconds: 1 } };
+    const typing = {
+      kind: 'text',
+      params,
+      rotates: true,
+      frameWidth: 640,
+      frameHeight: 360,
+      clipStart: 2,
+      clipEnd: 6,
+    } as const;
+    const frameTimes = [2, 2.0333, 2.0667];
+    const bodies = (): unknown[] =>
+      (fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls.map(
+        ([url, init]) => [url, JSON.parse(String(init.body))],
+      );
+    const result = await previewTextRasterViaSidecar(
+      'http://e',
+      { ...typing, frameTimes, frameTime: 2 },
+      fetchFn,
+    );
+    if (!result.ok) throw new Error(result.error);
+    expect(result.sequence?.index).toEqual([0, 1, 1]);
+    const wire = { params, rotates: true, frame_width: 640, frame_height: 360 };
+    expect(bodies()).toEqual([
+      [
+        'http://e/preview/caption-frames',
+        { ...wire, clip_start: 2, clip_end: 6, frame_times: frameTimes },
+      ],
+    ]);
+    for (const bad of [{ clipEnd: 2 }, { frameTimes: [] }, { frameTime: Number.NaN }]) {
+      const refused = await previewTextRasterViaSidecar(
+        'http://e',
+        { ...typing, frameTimes, ...bad },
+        fetchFn,
+      );
+      expect(refused.ok).toBe(false);
+    }
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it('asks for one moment of a typing text, and its finished raster without one', async () => {
+    const fetchFn = ok({ width: 1, height: 1, rgba_base64: 'AQIDBA==', animated: true });
+    const params = { text: 'Hi', reveal: { kind: 'typewriter', durationSeconds: 1 } };
+    const text = { kind: 'text', params, frameWidth: 640, frameHeight: 360 } as const;
+    const moment = { clipStart: 2, clipEnd: 6, frameTime: 2.5 };
+    await previewTextRasterViaSidecar('http://e', { ...text, ...moment }, fetchFn);
+    await previewTextRasterViaSidecar('http://e', text, fetchFn);
+    const sent = (
+      fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }
+    ).mock.calls.map(([, init]) => JSON.parse(String(init.body)) as unknown);
+    const wire = { kind: 'text', params, frame_width: 640, frame_height: 360 };
+    expect(sent).toEqual([{ ...wire, clip_start: 2, clip_end: 6, frame_time: 2.5 }, wire]);
+  });
+
   it('refuses bad frame times without calling the engine', async () => {
     const fetchFn = vi.fn() as never;
     for (const frameTimes of [[], [Number.NaN], Array.from({ length: 121 }, () => 1)]) {

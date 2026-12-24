@@ -24,6 +24,8 @@
  * converted to that representation before it is composited.
  */
 
+import { revealedPrefix } from '@framepilot/timeline-schema';
+
 /** The family name the export's text font is registered under. */
 export const EXPORT_TEXT_FONT_FAMILY = 'FramePilotExportText';
 const FONT_URL = '/fonts/Aileron-Regular.ttf';
@@ -307,11 +309,23 @@ export interface TextRaster {
   readonly layout: TextOverlayLayout;
 }
 
+/** The part of each laid-out line that `revealed` characters fill, first line first. */
+export function typedLines(lines: readonly string[], revealed: number): string[] {
+  let left = revealed;
+  return lines.map((line) => {
+    const { prefix, used } = revealedPrefix(line, left);
+    left -= used;
+    return prefix;
+  });
+}
+
 const css = ([r, g, b, a]: Rgba): string => `rgba(${r}, ${g}, ${b}, ${a / 255})`;
 
 /**
  * `render_text_overlay_image`, on a 2D canvas.
  *
+ * @param revealed - How many characters a text typing itself in shows (the frame plan's
+ *   `revealedCharacters`), laid out as the whole text is; `null` draws it all.
  * @returns The RGBA raster (Pillow's stored representation) and its layout, or `null` when the
  *   text is empty or no 2D context is available.
  */
@@ -319,6 +333,7 @@ export function rasterizeTextOverlay(
   params: Readonly<Record<string, unknown>>,
   frameWidth: number,
   frameHeight: number,
+  revealed: number | null = null,
   createCanvas: (width: number, height: number) => OffscreenCanvas | HTMLCanvasElement = (w, h) =>
     new OffscreenCanvas(w, h),
   metrics: PillowFontMetrics | null = loadedMetrics,
@@ -372,10 +387,11 @@ export function rasterizeTextOverlay(
     const y = pad + index * (lineHeight + lineGap);
     return [x - boxes[index]![0], y - boxes[index]![1]] as const;
   });
-  lines.forEach((line, i) =>
+  const shown = revealed === null ? lines : typedLines(lines, revealed);
+  shown.forEach((line, i) =>
     drawLine(ctx, measure, line, origins[i]![0], origins[i]![1], 'stroke'),
   );
-  lines.forEach((line, i) => drawLine(ctx, measure, line, origins[i]![0], origins[i]![1], 'fill'));
+  shown.forEach((line, i) => drawLine(ctx, measure, line, origins[i]![0], origins[i]![1], 'fill'));
 
   const image = ctx.getImageData(0, 0, width, height);
   const data = image.data;

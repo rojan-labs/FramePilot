@@ -8,6 +8,7 @@ import {
   parsePillowMetrics,
   rotationSafe,
   textOverlayLayout,
+  typedLines,
 } from './text-raster.js';
 
 const metrics = parsePillowMetrics(
@@ -101,5 +102,15 @@ describe('rotationSafe mirrors render/text_overlay.py rotation_safe (EL2b.4)', (
     expect(alphaAt(3, 3)).toBe(255);
     expect(alphaAt(4, 3)).toBe(0);
     expect(alphaAt(2, 4)).toBe(0);
+  });
+});
+
+describe('a text typing itself in (#152)', () => {
+  it('fills the laid-out lines in reading order, whatever is still to come', () => {
+    const lines = ['Type it', 'out 👍🏽'];
+    expect(typedLines(lines, 0)).toEqual(['', '']);
+    expect(typedLines(lines, 5)).toEqual(['Type i', '']);
+    expect(typedLines(lines, 8)).toEqual(['Type it', 'ou']);
+    expect(typedLines(lines, 10)).toEqual(['Type it', 'out 👍🏽']);
   });
 });
