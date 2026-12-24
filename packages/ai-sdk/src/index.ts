@@ -92,7 +92,7 @@ export * from './tool-context.js';
 export * from './tool-executor.js';
 // The desktop masking executor runs ai-sdk's own builders host-side and has to tell a refusal
 // written for the model apart from a bug.
-export { ToolRefusalError } from './tool-refusal.js';
+export { NothingToChangeError, ToolRefusalError } from './tool-refusal.js';
 export * from './sidecar-executor.js';
 export * from './brain-client.js';
 export * from './visual-index-client.js';

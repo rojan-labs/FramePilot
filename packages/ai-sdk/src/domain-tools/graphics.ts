@@ -51,7 +51,7 @@ import {
 import { verifyTransitions } from '../verify.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
-import { ToolRefusalError } from '../tool-refusal.js';
+import { ALREADY_LOOKS_THAT_WAY, NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import { shapeColour } from './elements.js';
 import type { ToolContext } from '../tool-context.js';
 import {
@@ -1258,15 +1258,19 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
           ),
           ...TYPOGRAPHY_ARG_NAMES.filter((name) => a[name as keyof TypographyArgs] !== undefined),
         ];
+        if (named.length > 0) {
+          throw new NothingToChangeError(
+            `${a.clipId} already has the ${named.join(', ')} you gave, so nothing changed — ` +
+              'it is done. Restyle it only with a value different from what it has.',
+            ALREADY_LOOKS_THAT_WAY,
+          );
+        }
+        // Not done: a call that names no change asked for nothing, so there is nothing to meet.
         throw new ToolRefusalError(
-          named.length > 0
-            ? `${a.clipId} already has the ${named.join(', ')} you gave, so nothing changed — ` +
-                'it is done. Restyle it only with a value different from what it has.'
-            : `Nothing to change on ${a.clipId}: name at least one of text, style, sizePercent, ` +
-                'color, background, align, boxWidthPercent, xPercent, yPercent, fontFamily, ' +
-                `fontWeight or ${TYPOGRAPHY_ARG_NAMES.join(', ')}.`,
-          // The model is told which arguments matched; the editor is told what that means.
-          { editorReason: 'it already looks that way, so nothing changed' },
+          `Nothing to change on ${a.clipId}: name at least one of text, style, sizePercent, ` +
+            'color, background, align, boxWidthPercent, xPercent, yPercent, fontFamily, ' +
+            `fontWeight or ${TYPOGRAPHY_ARG_NAMES.join(', ')}.`,
+          { editorReason: 'no new look was given' },
         );
       }
       return [{ type: 'set_effect_params', clipId: clip.id, effectId: effect.id, params }];

@@ -12235,6 +12235,18 @@ issue with a recommendation instead of being built unasked.
     full frame. The checks fire on the five NASA cuts and on none of the four travel cuts.
   - Not claimed: black on all four sides, which reads the same as an object shot on black.
 
+- [x] **ARL5** A restyle to the look something already has is done, not skipped.
+  - `set_text_style`, `set_track_caption_style` and `set_caption_style` throw
+    `NothingToChangeError`. Text used to land on the Skipped card (left alone in ARL4); an
+    identical caption restyle was counted as an applied edit.
+  - The assistant still hears which cues a track look cannot reach and which fonts cannot draw the
+    words. The row in an exported run still names the id.
+  - A quick edit completes when the look is already there, and one such call no longer discards the
+    others. MCP answers `{ applied: false, nothingToChange }`.
+  - Still a refusal: a clip that is not text, a font that does not exist, a restyle naming no change.
+  - Left alone: `set_shape_style` and `auto_emphasize_captions`, which still count an identical
+    call as an edit.
+
 **Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)

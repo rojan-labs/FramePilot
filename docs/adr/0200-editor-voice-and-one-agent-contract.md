@@ -113,3 +113,11 @@ Three of the follow-ups are closed: track names come from one shared lane-name r
 (`editor-core/lane-names.ts`), a level change keeps a clip's fades and duck, and a solved
 colour grade measured from the rendered shot is added to the existing grade, not written over
 it.
+
+## Amendment, 2026-12-24: a restyle to the look already there is done
+
+The run that opened this ADR put "it already looks that way, so nothing changed" on the Skipped
+card, and this decision kept it there. The editor asked for a look and has it, so listing it as
+work that did not go through was wrong. It is now a satisfied no-op (`NothingToChangeError`), for
+text overlays and captions alike, and shows only on its own row. The Skipped card keeps real
+refusals, such as restyling a clip that is not text.

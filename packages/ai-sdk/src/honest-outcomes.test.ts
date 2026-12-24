@@ -4,6 +4,7 @@
  * test is assembled from the tool boundary, the reducer and the receipt together.
  */
 import { describe, expect, it } from 'vitest';
+import { applyProjectPatch } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import { makeProject } from './__fixtures__/project.js';
 import type { AiEvent } from './events.js';
@@ -114,6 +115,168 @@ describe('a valid request that has nothing to change', () => {
     const fillers = call('remove_filler_words', {});
     const { events } = await run([turn(fillers)], { ...makeProject(), transcript: [] });
     expect(lastStatusOf(events, fillers.id)).toBe('failed');
+  });
+});
+
+describe('a restyle to the look something already has', () => {
+  const LOOK = { color: '#ffffff', yPercent: 20 };
+  const CAPTION_LOOK = { fontScale: 1.2, xPercent: 50, yPercent: 80 };
+  /** A white title at 12 s, a styled caption track, and one cue with a look of its own. */
+  const styled = async (): Promise<Project> => {
+    const base = makeProject();
+    const edit = await new Orchestrator(
+      new ScriptedProvider([
+        turn(
+          call('add_text_layer', {
+            trackId: 'video_1',
+            text: 'WANDER',
+            start: 12,
+            end: 15,
+            ...LOOK,
+          }),
+        ),
+      ]),
+    ).edit({ project: base, userPrompt: 'add a title' });
+    const project = applyProjectPatch(base, edit.patch);
+    return {
+      ...project,
+      timeline: {
+        ...project.timeline,
+        tracks: [
+          ...project.timeline.tracks,
+          {
+            id: 'captions',
+            type: 'caption' as const,
+            captionStyle: CAPTION_LOOK,
+            clips: [
+              {
+                id: 'cue_1',
+                assetId: null,
+                trackId: 'captions',
+                start: 0,
+                end: 1,
+                sourceStart: 0,
+                sourceEnd: 1,
+                effects: [],
+                keyframes: [],
+                captionStyle: { fontScale: 1.5 },
+                captionCue: { text: 'hello world', words: [] },
+              },
+              {
+                id: 'cue_2',
+                assetId: null,
+                trackId: 'captions',
+                start: 1,
+                end: 2,
+                sourceStart: 1,
+                sourceEnd: 2,
+                effects: [],
+                keyframes: [],
+                captionCue: { text: 'again', words: [] },
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as Project;
+  };
+  const titleId = (project: Project): string =>
+    project.timeline.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.effects.some((effect) => effect.type === 'text'))!.id;
+
+  it.each([
+    ['a text overlay', (id: string) => call('set_text_style', { clipId: id, ...LOOK })],
+    [
+      'a caption track, its fields in another order',
+      () =>
+        call('set_track_caption_style', {
+          trackId: 'captions',
+          captionStyle: { yPercent: 80, xPercent: 50, fontScale: 1.2 },
+        }),
+    ],
+    [
+      'one caption',
+      () => call('set_caption_style', { clipId: 'cue_1', captionStyle: { fontScale: 1.5 } }),
+    ],
+    [
+      'one caption with no look of its own, cleared',
+      () => call('set_caption_style', { clipId: 'cue_2', captionStyle: null }),
+    ],
+  ])('is done, not skipped and not a change: %s', async (_what, restyle) => {
+    const project = await styled();
+    const request = restyle(titleId(project));
+    const { events, provider } = await run([turn(trim()), turn(request)], project);
+
+    expect(lastStatusOf(events, request.id)).toBe('warning');
+    expect(cards(events).join('\n')).toContain('it already looks that way');
+    expect(receipt(events)).toContain('**Applied 1 edit**');
+    expect(receipt(events)).not.toMatch(/Not done|Skipped/);
+    expect(warnings(events)).not.toContain('did not land');
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+    // The assistant hears that it is finished, so it does not send the look again.
+    const heard = JSON.stringify(provider.requests[2]!.messages);
+    expect(heard).toContain('so nothing changed — it is done');
+    expect(heard).not.toMatch(/Refused|Invalid arguments/);
+  });
+
+  it('tells the assistant which captions a track look cannot reach', async () => {
+    const { provider } = await run(
+      [turn(call('set_track_caption_style', { trackId: 'captions', captionStyle: CAPTION_LOOK }))],
+      await styled(),
+    );
+    expect(JSON.stringify(provider.requests[1]!.messages)).toContain(
+      '1 of 2 cues keep their own fontScale',
+    );
+  });
+
+  it.each([
+    [
+      'a font that does not exist',
+      (id: string) => call('set_text_style', { clipId: id, fontFamily: 'Nope Sans' }),
+    ],
+    [
+      'a clip that is not text',
+      () => call('set_text_style', { clipId: 'clip_a', color: '#ffffff' }),
+    ],
+    ['nothing to restyle', (id: string) => call('set_text_style', { clipId: id })],
+    [
+      'a caption that is not there',
+      () => call('set_caption_style', { clipId: 'cue_9', captionStyle: null }),
+    ],
+  ])('still reports a real refusal: %s', async (_what, restyle) => {
+    const project = await styled();
+    const request = restyle(titleId(project));
+    const { events } = await run([turn(trim()), turn(request)], project);
+    expect(lastStatusOf(events, request.id)).toBe('failed');
+    expect(receipt(events)).toMatch(/Not done|Skipped/);
+    expect(receipt(events)).not.toContain('it already looks that way');
+  });
+
+  it('completes a quick edit that asked for the look already there', async () => {
+    const project = await styled();
+    const provider = new ScriptedProvider([
+      turn(call('set_text_style', { clipId: titleId(project), ...LOOK })),
+    ]);
+    const events: AiEvent[] = [];
+    for await (const event of new Orchestrator(provider).streamEdit(
+      { project, userPrompt: 'make the title white' },
+      { conversationId: 'c', turnId: 't', now: () => 1000 },
+    )) {
+      events.push(event);
+    }
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(warnings(events)).toContain('it already looks that way');
+  });
+
+  it('keeps the rest of a quick edit when one call asks for the look already there', async () => {
+    const project = await styled();
+    const provider = new ScriptedProvider([
+      turn(call('set_text_style', { clipId: titleId(project), ...LOOK }), trim()),
+    ]);
+    const edit = await new Orchestrator(provider).edit({ project, userPrompt: 'tidy' });
+    expect(edit.patch.operations.map((op) => op.type)).toEqual(['trim_clip']);
   });
 });
 

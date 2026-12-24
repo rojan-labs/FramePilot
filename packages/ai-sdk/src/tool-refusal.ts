@@ -231,6 +231,9 @@ export class ToolRefusalError extends Error {
   }
 }
 
+/** What an editor reads about a restyle to the look something already has. */
+export const ALREADY_LOOKS_THAT_WAY = 'it already looks that way, so nothing changed';
+
 /**
  * A valid request the timeline already meets: no filler word to cut, clips already in the
  * order asked for. The tool read the call, looked, and there is nothing to change.

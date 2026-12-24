@@ -2117,9 +2117,20 @@ describe('per-clip styling edits (schema v5–v8) — caption/speed/crop/blend',
     expect(build('set_caption_style', { clipId: 'clip_a', captionStyle: style })).toEqual([
       { type: 'set_caption_style', clipId: 'clip_a', captionStyle: style },
     ]);
-    expect(build('set_caption_style', { clipId: 'clip_a', captionStyle: null })).toEqual([
-      { type: 'set_caption_style', clipId: 'clip_a', captionStyle: null },
-    ]);
+    const styled = applyProjectPatch(
+      ctx.project,
+      assembleEdit(
+        ctx.project,
+        [{ type: 'set_caption_style', clipId: 'clip_a', captionStyle: style }],
+        'style one cue',
+      ).patch,
+    );
+    expect(
+      getTool('set_caption_style')!.buildOps!(
+        { clipId: 'clip_a', captionStyle: null },
+        { ...ctx, project: styled },
+      ),
+    ).toEqual([{ type: 'set_caption_style', clipId: 'clip_a', captionStyle: null }]);
     // A malformed highlight animation is rejected by the reused CaptionStyleSchema.
     expect(() =>
       build('set_caption_style', {

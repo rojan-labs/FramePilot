@@ -40,6 +40,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: asking for a look that text or captions already have is now reported as done. For text it used to be listed under "Skipped", and for captions it was counted as an edit that changed nothing.
 - AI: matching one shot's colour to another lands much closer. The assistant now renders each graded shot, measures it and corrects it once before applying it, and tells you how close it got. Matches toward dark footage no longer come out far too dark. Evening out brightness and applying a look are checked the same way. (#153)
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit. The pictures now arrive as images; they used to be text no client could show.
 - Captions: cues and lines break where a reader would. A cue no longer ends one word before a comma, stands on screen as a lone "and", or runs from one sentence into the next, and phrases such as "for the first time" stay together. Captions you already have change only when you generate them again.

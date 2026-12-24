@@ -16,6 +16,7 @@ import { z } from 'zod/v4';
 import {
   CaptionStyleSchema,
   type CaptionStyle,
+  type Clip,
   type Project,
   type Track,
 } from '@framepilot/timeline-schema';
@@ -38,7 +39,7 @@ import {
 import type { ToolSpec } from '../tool-registry.js';
 import { DEFAULT_CAPTION_TOLERANCE_SECONDS, verifyCaptions } from '../verify.js';
 import { analysisTool, mutateTool, readTool } from './tool-factories.js';
-import { ToolRefusalError } from '../tool-refusal.js';
+import { ALREADY_LOOKS_THAT_WAY, NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import {
   CAPTION_STYLE_UNITS,
   MIN_CAPTION_CUE_SECONDS,
@@ -50,6 +51,17 @@ import {
 } from '../caption-style-facts.js';
 import { blankEntriesToUndefined, filterString, id, numeric, seconds } from './tool-args.js';
 import { unheardSpeechNote } from '../unheard-speech.js';
+
+/**
+ * Whether a caption look is the one already stored. Both sides go through the schema, which
+ * writes fields in one order, so a look sent with its fields shuffled is still the same look.
+ */
+function isSameLook(wanted: CaptionStyle | null, stored: CaptionStyle | null | undefined): boolean {
+  const canonical = (style: CaptionStyle | null | undefined): string =>
+    JSON.stringify(style ? CaptionStyleSchema.parse(style) : null);
+  return canonical(wanted) === canonical(stored);
+}
+
 /**
  * CSS font-weight keywords, in the numeric vocabulary the schema and the font files use.
  *
@@ -811,6 +823,15 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
       assertCaptionStyleUnits(a.captionStyle, ctx.project.resolution);
       const track = ctx.project.timeline.tracks.find((candidate) => candidate.id === a.trackId);
       const captionStyle = keepGroundedKeywords(a.captionStyle, track?.captionStyle?.accent);
+      if (track !== undefined && isSameLook(captionStyle, track.captionStyle)) {
+        throw new NothingToChangeError(
+          captionStyle === null
+            ? `The captions on ${a.trackId} have no shared look to clear, so nothing changed — it is done.`
+            : `The captions on ${a.trackId} already have that look, so nothing changed — it is ` +
+                'done. Restyle them only with a value different from what they have.',
+          ALREADY_LOOKS_THAT_WAY,
+        );
+      }
       return [{ type: 'set_track_caption_style', trackId: a.trackId, captionStyle }];
     },
   ),
@@ -869,9 +890,11 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
       assertCaptionStyleUnits(a.captionStyle, ctx.project.resolution);
       // The keywords this cue accents now: its own override's, else its track's.
       let current: CaptionStyle['accent'] | undefined;
+      let cue: Clip | undefined;
       for (const track of ctx.project.timeline.tracks) {
         const clip = track.clips.find((candidate) => candidate.id === a.clipId);
         if (clip === undefined) continue;
+        cue = clip;
         current =
           clip.captionStyle?.accent?.keywords !== undefined
             ? clip.captionStyle.accent
@@ -879,6 +902,15 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
         break;
       }
       const captionStyle = keepGroundedKeywords(a.captionStyle, current);
+      if (cue !== undefined && isSameLook(captionStyle, cue.captionStyle)) {
+        throw new NothingToChangeError(
+          captionStyle === null
+            ? `${a.clipId} has no look of its own to clear, so nothing changed — it is done.`
+            : `${a.clipId} already has that look, so nothing changed — it is done. Restyle it ` +
+                'only with a value different from what it has.',
+          ALREADY_LOOKS_THAT_WAY,
+        );
+      }
       return [{ type: 'set_caption_style', clipId: a.clipId, captionStyle }];
     },
   ),
