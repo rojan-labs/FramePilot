@@ -1357,7 +1357,11 @@ export function PreviewPlayer({
                       }
                     }}
                   >
-                    <TextOverlayContent params={o.params} text={o.text} />
+                    <TextOverlayContent
+                      params={o.params}
+                      text={o.text}
+                      at={{ timeInClip: o.timeInClip, duration: o.duration }}
+                    />
                   </p>
                 ),
               )}

@@ -59,9 +59,10 @@ from pydantic import BaseModel, Field, field_validator
 # v26 made the ``audio_gain`` duck a list of trigger tracks (``duckUnderTrackIds``
 # replaces ``duckUnderTrackId``; the TS migration lifts every single trigger, ADR 0021);
 # v27 added optional ``Asset.originalName`` (the file name the editor imported, #171), which
-# the engine only round-trips;
+# the engine only round-trips; v28 added the optional ``reveal`` of a text clip's ``text`` effect
+# (a :class:`TextReveal`: the typewriter entrance, #152);
 # the engine rejects any file whose envelope version exceeds this.
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 
 
 class ProjectFileError(Exception):
@@ -225,6 +226,20 @@ class Effect(BaseModel):
     type: str = Field(description="Effect type, e.g. 'transform' or 'color_grade'.")
     params: dict[str, Any] = Field(default_factory=dict)
     keyframes: list[Keyframe] = Field(default_factory=list)
+
+
+class TextReveal(BaseModel):
+    """``params.reveal`` of a text clip's ``text`` effect (schema v28, #152).
+
+    Mirrors the TS ``TextRevealSchema`` (``project.schema.json`` ``$defs.TextReveal``): the
+    text's characters appear one by one over ``duration_seconds`` from the clip's start.
+    ``render/text_reveal.py`` says exactly which are on screen when.
+    """
+
+    kind: Literal["typewriter"]
+    duration_seconds: float = Field(
+        alias="durationSeconds", gt=0.0, allow_inf_nan=False, strict=True
+    )
 
 
 class ShapeStrokeStyle(StrEnum):

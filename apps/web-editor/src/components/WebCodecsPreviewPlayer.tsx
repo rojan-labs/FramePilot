@@ -1473,6 +1473,10 @@ export function WebCodecsPreviewPlayer({
                     <TextOverlayContent
                       params={overlay.params}
                       hitTarget={!domOverlayIds.has(overlay.id)}
+                      at={{
+                        timeInClip: editor.state.playhead - overlay.start,
+                        duration: overlay.end - overlay.start,
+                      }}
                     />
                   </p>
                 ),

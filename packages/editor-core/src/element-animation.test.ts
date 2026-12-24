@@ -201,3 +201,94 @@ describe('planElementAnimation', () => {
     if (!plan.ok) expect(plan.detail).toContain('already animated');
   });
 });
+
+describe('a text overlay that types itself in (#152)', () => {
+  const plain: Clip = {
+    ...title,
+    effects: [{ id: 'ti__text', type: 'text', params: { text: 'HELLO' }, keyframes: [] }],
+  };
+  const withText: Timeline = {
+    tracks: [
+      { id: 'o2', type: 'overlay', clips: [plain] },
+      { id: 'o1', type: 'overlay', clips: [sticker] },
+    ],
+  };
+  const textOf = (tl: Timeline): Clip => tl.tracks[0]!.clips[0]!;
+  const apply = (tl: Timeline, request: ElementAnimationRequest) => {
+    const plan = planElementAnimation(tl, 'ti', request, FRAME);
+    if (!plan.ok) throw new Error(plan.detail);
+    const patch: Patch = { id: 'p', reason: 'animate', operations: [...plan.operations] };
+    expect(
+      validatePatch(tl, patch, { assetIds: ['element_fluent3d_fire', 'land'] }).issues,
+    ).toEqual([]);
+    return { patch, next: applyPatch(tl, patch) };
+  };
+
+  it('stores the reveal with the text, reports it as the In, and undoes in one step', () => {
+    const { patch, next } = apply(withText, { in: { kind: 'typewriter', seconds: 1.2 } });
+    expect(textOf(next).effects).toEqual([
+      {
+        id: 'ti__text',
+        type: 'text',
+        params: { text: 'HELLO', reveal: { kind: 'typewriter', durationSeconds: 1.2 } },
+        keyframes: [],
+      },
+    ]);
+    expect(clipAnimation(textOf(next)).in).toEqual({ kind: 'typewriter', seconds: 1.2 });
+    const undone = applyPatch(next, invertPatch(withText, patch));
+    expect(textOf(undone).effects).toEqual(plain.effects);
+  });
+
+  it('takes one second when no length is given', () => {
+    const { next } = apply(withText, { in: { kind: 'typewriter' } });
+    expect(clipAnimation(textOf(next)).in).toEqual({ kind: 'typewriter', seconds: 1 });
+  });
+
+  it('is limited to half the clip instead of being refused', () => {
+    const { next } = apply(withText, { in: { kind: 'typewriter', seconds: 20 } });
+    expect(clipAnimation(textOf(next)).in).toEqual({ kind: 'typewriter', seconds: 1.5 });
+  });
+
+  it('takes the place of another In, and gives way to one', () => {
+    const faded = apply(withText, { in: { kind: 'fade', seconds: 0.5 } }).next;
+    const typed = apply(faded, { in: { kind: 'typewriter', seconds: 1 } }).next;
+    expect(textOf(typed).effects.map((effect) => effect.type)).toEqual(['text']);
+    const slid = apply(typed, { in: { kind: 'slide-up', seconds: 0.5 } }).next;
+    expect(clipAnimation(textOf(slid)).in).toEqual({ kind: 'slide-up', seconds: 0.5 });
+    expect(textOf(slid).effects.find((e) => e.type === 'text')?.params).toEqual({ text: 'HELLO' });
+  });
+
+  it('retires the old In of a text overlay and leaves its Out alone', () => {
+    const { next } = apply(timeline, { in: { kind: 'typewriter', seconds: 1 } });
+    expect(textOf(next).effects[0]!.params).toEqual({
+      text: 'HELLO',
+      outAnimation: 'fade',
+      animDurationSeconds: 0.4,
+      reveal: { kind: 'typewriter', durationSeconds: 1 },
+    });
+  });
+
+  it('is removed by a null In, and untouched by an Out or a loop', () => {
+    const typed = apply(withText, { in: { kind: 'typewriter', seconds: 1 } }).next;
+    const leaving = apply(typed, { out: { kind: 'fade', seconds: 0.5 }, loop: null }).next;
+    expect(clipAnimation(textOf(leaving)).in).toEqual({ kind: 'typewriter', seconds: 1 });
+    const removed = apply(leaving, { in: null }).next;
+    expect(clipAnimation(textOf(removed)).in).toBeNull();
+    expect(clipAnimation(textOf(removed)).out).toEqual({ kind: 'fade', seconds: 0.5 });
+  });
+
+  it('is only an entrance, and only for text', () => {
+    const out = planElementAnimation(
+      withText,
+      'ti',
+      { out: { kind: 'typewriter' as never } },
+      FRAME,
+    );
+    expect(out).toMatchObject({ ok: false });
+    const onSticker = planElementAnimation(withText, 'st', { in: { kind: 'typewriter' } }, FRAME);
+    expect(onSticker).toEqual({
+      ok: false,
+      detail: 'Only a text overlay can type itself in. Pick another In for this one.',
+    });
+  });
+});

@@ -17,12 +17,13 @@
 import { z } from 'zod/v4';
 import { decodeFloat64Array } from './float-array-codec.js';
 import { ShapeParamsSchema } from './shape-params.js';
+import { TextRevealSchema } from './text-reveal.js';
 
 /**
  * Bump on any breaking change to the schema. A migration is required before the
  * schema can change in a way that invalidates existing `project.fp.json` files.
  */
-export const SCHEMA_VERSION = 27 as const;
+export const SCHEMA_VERSION = 28 as const;
 
 // ---------------------------------------------------------------------------
 // Primitives
@@ -2003,14 +2004,19 @@ export const safeParseProject = (input: unknown) => ProjectSchema.safeParse(inpu
  */
 export const buildProjectJsonSchema = (): Record<string, unknown> => {
   const project = projectJsonSchema();
-  // A shape's params ride the open `Effect.params` record, so the project tree never reaches
-  // them. Declared here so the engine's Pydantic twin is held to them like every other model.
+  // A shape's params and a text's reveal ride the open `Effect.params` record, so the project
+  // tree never reaches them. Declared here so the engine's Pydantic twins are held to them like
+  // every other model.
   const { $schema: _dropped, ...shapeParams } = z.toJSONSchema(ShapeParamsSchema) as Record<
     string,
     unknown
   >;
+  const { $schema: _droppedToo, ...textReveal } = z.toJSONSchema(TextRevealSchema) as Record<
+    string,
+    unknown
+  >;
   const defs = (project.$defs ?? {}) as Record<string, unknown>;
-  return { ...project, $defs: { ...defs, ShapeParams: shapeParams } };
+  return { ...project, $defs: { ...defs, ShapeParams: shapeParams, TextReveal: textReveal } };
 };
 
 const projectJsonSchema = (): Record<string, unknown> =>
@@ -2041,3 +2047,5 @@ export * from './edge-styles.js';
 export * from './shape-catalog.js';
 export * from './shape-search.js';
 export * from './shape-params.js';
+// The typewriter entrance of a text overlay (schema v28, #152).
+export * from './text-reveal.js';

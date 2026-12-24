@@ -503,6 +503,8 @@ class SetShapeStyleArgs(_ShapeStyleArgs):
 AnimationKindName = Literal[
     "fade", "pop", "slide-left", "slide-right", "slide-up", "slide-down", "wipe", "blur"
 ]
+#: What an In takes: any of those, or the reveal only a text overlay has (#152).
+EntranceKindName = Literal[AnimationKindName, "typewriter"]
 LoopPresetName = Literal["pulse", "float", "wiggle", "bounce", "spin", "blink"]
 
 
@@ -511,6 +513,14 @@ class AnimationEdgeArg(BaseModel):
 
     model_config = _STRICT
     kind: AnimationKindName
+    seconds: float | None = Field(default=None, gt=0)
+
+
+class EntranceEdgeArg(BaseModel):
+    """The In of an element's animation (TS ``entranceEdge``)."""
+
+    model_config = _STRICT
+    kind: EntranceKindName
     seconds: float | None = Field(default=None, gt=0)
 
 
@@ -528,7 +538,7 @@ class SetElementAnimationArgs(BaseModel):
 
     model_config = _STRICT
     clip_id: str = Field(alias="clipId", min_length=1)
-    in_: AnimationEdgeArg | None = Field(default=None, alias="in")
+    in_: EntranceEdgeArg | None = Field(default=None, alias="in")
     out: AnimationEdgeArg | None = None
     loop: LoopArg | None = None
 

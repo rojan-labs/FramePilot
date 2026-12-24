@@ -982,7 +982,8 @@ export interface PreviewTextRasterRequest {
   readonly frameWidth: number;
   readonly frameHeight: number;
   // A STYLED caption (kind `caption` with a track or clip style): the engine builds it through
-  // the compiler's own caption layer and samples it at `frameTime`.
+  // the compiler's own caption layer and samples it at `frameTime`. A text overlay typing itself
+  // in (kind `text`, `params.reveal`) is asked for the same way, by its span and `frameTime`.
   /** The caption track's default style, as the project stores it. */
   readonly trackStyle?: Readonly<Record<string, unknown>>;
   /** The cue's own style override. */
@@ -993,13 +994,13 @@ export interface PreviewTextRasterRequest {
     readonly start: number;
     readonly end: number;
   }[];
-  /** The cue's span on the timeline, in seconds. */
+  /** The cue's or the typing text's span on the timeline, in seconds. */
   readonly clipStart?: number;
   readonly clipEnd?: number;
   /** Timeline seconds of the frame to draw (motion and word states). */
   readonly frameTime?: number;
   /**
-   * A styled caption only: the timeline seconds of a window of frames to draw in ONE call (the
+   * A styled caption or a typing text only: the timeline seconds of a window of frames to draw in ONE call (the
    * monitor's playback prefetch; at most {@link PREVIEW_CAPTION_MAX_FRAMES}). The result then
    * carries `sequence`, and its top-level raster is the first of these frames. A host that cannot
    * answer a window answers `frameTime` alone and leaves `sequence` out; the monitor then asks per
@@ -1035,7 +1036,7 @@ export interface PreviewTextRasterImage {
 export type PreviewTextRasterResult =
   | (PreviewTextRasterImage & {
       ok: true;
-      /** True when a styled caption's raster changes with the frame time. */
+      /** True when the raster (a styled caption's, a typing text's) changes with the frame time. */
       readonly animated?: boolean;
       /**
        * With `frameTimes`: each distinct raster once, and which one each requested time shows

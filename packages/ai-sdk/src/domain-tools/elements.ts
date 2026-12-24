@@ -13,14 +13,15 @@
 import { z } from 'zod/v4';
 import {
   ANIMATION_KINDS,
+  TEXT_ENTRANCE_KINDS,
   LOOP_PRESETS,
   buildAddShapeOps,
   planElementAnimation,
   setShapeParamsOp,
   shapeBounds,
   shapeClipParams,
-  type AnimationEdge,
   type AnimationKind,
+  type EntranceKind,
   type Operation,
 } from '@framepilot/editor-core';
 import {
@@ -237,13 +238,23 @@ function shapeClip(ctx: ToolContext, clipId: string) {
   return clip;
 }
 
+const ANIMATION_KIND_IDS = Object.keys(ANIMATION_KINDS) as [AnimationKind, ...AnimationKind[]];
+const TEXT_ENTRANCE_KIND_IDS = Object.keys(
+  TEXT_ENTRANCE_KINDS,
+) as (keyof typeof TEXT_ENTRANCE_KINDS)[];
+
 /** One end of an element's animation, as the model names it. */
 const animationEdge = z
   .object({
-    kind: z.enum(Object.keys(ANIMATION_KINDS) as [AnimationKind, ...AnimationKind[]]),
+    kind: z.enum(ANIMATION_KIND_IDS),
     seconds: numeric(z.number().positive()).optional(),
   })
   .strict();
+
+/** The In, which also takes what only a text overlay can enter with. */
+const entranceEdge = animationEdge.extend({
+  kind: z.enum([...ANIMATION_KIND_IDS, ...TEXT_ENTRANCE_KIND_IDS]),
+});
 
 const PRESET_LIST = FEATURED.map(({ preset }) => `${preset.id} (${preset.name})`).join(', ');
 const FEATURED_IDS = FEATURED_SHAPE_PRESET_IDS.join(', ');
@@ -532,7 +543,8 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
         'Animate one sticker, shape, text overlay or picture laid over the edit: ' +
         'how it comes in (in), how it leaves (out), and a loop while it is on ' +
         'screen (loop). In/out kinds: fade, pop, slide-left, slide-right, slide-up, ' +
-        'slide-down (named by the way it travels), wipe, blur; seconds defaults to ' +
+        'slide-down (named by the way it travels), wipe, blur; in on a text overlay ' +
+        'also takes typewriter (letter by letter). seconds defaults to ' +
         'the kind\'s own length, at most half the clip. Loop presets: pulse, float, ' +
         'wiggle, bounce, spin, blink, with period (seconds per cycle) and amount ' +
         '(pulse: share of its size; float and bounce: share of the frame height; ' +
@@ -543,7 +555,7 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     z
       .object({
         clipId: z.string().min(1),
-        in: animationEdge.nullable().optional(),
+        in: entranceEdge.nullable().optional(),
         out: animationEdge.nullable().optional(),
         loop: z
           .object({
@@ -557,7 +569,10 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
       })
       .strict(),
     (a, ctx) => {
-      const edge = (value: NonNullable<typeof a.in>): AnimationEdge => ({
+      const edge = <Kind extends EntranceKind>(value: {
+        readonly kind: Kind;
+        readonly seconds?: number | undefined;
+      }) => ({
         kind: value.kind,
         ...(value.seconds === undefined ? {} : { seconds: value.seconds }),
       });

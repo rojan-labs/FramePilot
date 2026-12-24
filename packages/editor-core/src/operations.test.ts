@@ -16,6 +16,7 @@ import {
   splitClipRightId,
   type Operation,
 } from './operations.js';
+import { clipAnimation } from './element-animation.js';
 import { CAPTION_ASSET_ID, TEXT_OVERLAY_ASSET_ID } from './synthetic-assets.js';
 import { evaluateKeyframes } from './keyframes.js';
 import { clipTimelineDuration } from './speed-curve.js';
@@ -3642,5 +3643,68 @@ describe('edge ops are speed-aware (ADR 0046 known limitation, fixed in v15)', (
     const a = findClipById(after, 'a')!;
     expect(a.sourceStart).toBe(0);
     expect(a.sourceEnd).toBe(8);
+  });
+});
+
+describe('a text overlay with a typewriter reveal under edits (#152)', () => {
+  const reveal = { kind: 'typewriter', durationSeconds: 2 };
+  const typed = (): Timeline => ({
+    tracks: [
+      {
+        id: 'overlay_1',
+        type: 'overlay',
+        clips: [
+          clip({
+            id: 'tx',
+            trackId: 'overlay_1',
+            assetId: TEXT_OVERLAY_ASSET_ID,
+            effects: [
+              { id: 'tx__text', type: 'text', params: { text: 'Hello', reveal }, keyframes: [] },
+            ],
+          }),
+        ],
+      },
+    ],
+  });
+  const reveals = (tl: Timeline): unknown[] =>
+    tl.tracks[0]!.clips.map((c) => c.effects[0]!.params.reveal ?? null);
+  const reversible = (op: Operation): Timeline => {
+    const before = typed();
+    const after = applyOperation(before, op);
+    const undone = invertOperation(before, op).reduce(
+      (current, inverse) => applyOperation(current, inverse),
+      after,
+    );
+    expect(undone.tracks).toEqual(before.tracks);
+    return after;
+  };
+
+  it('a split types on the left half only: the right half continues the finished text', () => {
+    const after = reversible({ type: 'split_clip', clipId: 'tx', at: 1 });
+    expect(reveals(after)).toEqual([reveal, null]);
+    expect(after.tracks[0]!.clips[1]!.effects[0]!.params).toEqual({ text: 'Hello' });
+  });
+
+  it('a hole cut out of the middle does not make the rest type again', () => {
+    const after = reversible({ type: 'delete_range', trackId: 'overlay_1', start: 4, end: 6 });
+    expect(reveals(after)).toEqual([reveal, null]);
+  });
+
+  it('a trimmed start still types in, from where the text now starts', () => {
+    const after = reversible({ type: 'trim_clip', clipId: 'tx', start: 1, end: 10 });
+    expect(reveals(after)).toEqual([reveal]);
+  });
+
+  it('a clip sped up types for at most half of what is left, and keeps the length asked for', () => {
+    const faster = reversible({ type: 'set_clip_speed', clipId: 'tx', speed: 4 });
+    const clip4x = faster.tracks[0]!.clips[0]!;
+    // 10 s of clip at 4x lasts 2.5 s, so the 2 s reveal is held to 1.25 s of it.
+    expect([clip4x.start, clip4x.end]).toEqual([0, 2.5]);
+    expect(clipAnimation(clip4x).in).toEqual({ kind: 'typewriter', seconds: 1.25 });
+    const slower = applyOperation(faster, { type: 'set_clip_speed', clipId: 'tx', speed: null });
+    expect(clipAnimation(slower.tracks[0]!.clips[0]!).in).toEqual({
+      kind: 'typewriter',
+      seconds: 2,
+    });
   });
 });

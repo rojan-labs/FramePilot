@@ -46,7 +46,7 @@ import logging
 import math
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 from importlib import resources
 
@@ -54,6 +54,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from framepilot_engine.render.caption_templates import resolve_caption_style
+from framepilot_engine.render.text_reveal import revealed_prefix
 from framepilot_engine.timeline.models import CaptionStyle, Clip, TranscriptWord
 
 _log = logging.getLogger(__name__)
@@ -251,6 +252,7 @@ def render_caption_raster(
     style: CaptionStyle | None = None,
     words: Sequence[TranscriptWord] | None = None,
     frame_time: float = 0.0,
+    revealed: int | None = None,
 ) -> CaptionRaster:
     """:func:`render_caption_image` plus the frosted-glass backdrop mask (schema v24).
 
@@ -258,6 +260,9 @@ def render_caption_raster(
     behind it, which a caption image alone cannot carry — so the image and the mask
     of where to blur come out of one layout pass and share every transform.
 
+    :param revealed: For a text overlay typing itself in (``render/text_reveal.py``): draw only
+        the first this many characters, laid out as the whole text is. ``None`` draws it all.
+        Only styled text has it: a caption types through its own style, never this.
     :raises ValueError: If ``text`` is empty/whitespace.
     """
     if not text.strip():
@@ -265,7 +270,9 @@ def render_caption_raster(
 
     if style is None:
         return CaptionRaster(_render_baseline_caption_image(text, frame_width, frame_height))
-    return _render_styled_caption(text, frame_width, frame_height, style, words or [], frame_time)
+    return _render_styled_caption(
+        text, frame_width, frame_height, style, words or [], frame_time, revealed
+    )
 
 
 @dataclass(frozen=True)
@@ -1075,6 +1082,21 @@ def _plan_tokens(
     return plans
 
 
+def _typed_tokens(text: str, transform: str, revealed: int) -> list[str]:
+    """What each word of ``text`` shows once ``revealed`` characters are typed (``""``: nothing).
+
+    Counted on the words as authored and cased afterwards, so a letter whose capital is two
+    letters is still one character, as the preview counts it.
+    """
+    shown: list[str] = []
+    left = revealed
+    for raw in text.split():
+        prefix, used = revealed_prefix(raw, left)
+        left -= used
+        shown.append(_transform_token(prefix, transform))
+    return shown
+
+
 def _wrap_plans(
     plans: Sequence[_TokenPlan],
     max_width: float,
@@ -1497,6 +1519,7 @@ def _render_styled_caption(
     style: CaptionStyle,
     words: Sequence[TranscriptWord],
     frame_time: float,
+    revealed: int | None = None,
 ) -> CaptionRaster:
     """Render ``text`` via the data-driven template interpreter (schema v10).
 
@@ -1584,6 +1607,7 @@ def _render_styled_caption(
         )
 
     block_start = min((p.word.start for p in plans if p.word is not None), default=None)
+    typed = None if revealed is None else _typed_tokens(text, resolved.text_transform, revealed)
 
     see_through = resolved.text_opacity < 1.0
     layers = _WordLayers(
@@ -1602,11 +1626,12 @@ def _render_styled_caption(
         else:
             x_cursor = margin + pad_x + (block_w - line_width) / 2
         for plan in line:
-            if plan.index in visible:
+            if plan.index in visible and (typed is None or typed[plan.index]):
                 motion = _word_motion(plan, resolved, frame_time, block_start, font_size)
                 _draw_planned_word(
                     layers,
-                    plan,
+                    # The word keeps the finished word's width, so nothing reflows as it types.
+                    plan if typed is None else replace(plan, text=typed[plan.index]),
                     x_cursor,
                     baseline,
                     resolved,

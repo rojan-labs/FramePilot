@@ -1305,3 +1305,42 @@ def test_speed_ramp_keep_duration_fits_the_curve_into_the_slot() -> None:
     )
     grown_a = next(c for c in _clips(grown, "v") if c.id == "A")
     assert grown_a.end == pytest.approx(8.0, abs=1e-6)
+
+
+def _typed_text_timeline() -> Timeline:
+    """One text overlay with a typewriter reveal, on 0-10 s."""
+    text = Effect(
+        id="tx__text",
+        type="text",
+        params={"text": "Hello", "reveal": {"kind": "typewriter", "durationSeconds": 2}},
+    )
+    clip = Clip(
+        id="tx",
+        asset_id=TEXT_OVERLAY_ASSET_ID,
+        track_id="overlay_1",
+        start=0,
+        end=10,
+        source_start=0,
+        source_end=10,
+        effects=[text],
+    )
+    return Timeline(tracks=[Track(id="overlay_1", type=TrackType.OVERLAY, clips=[clip])])
+
+
+@pytest.mark.parametrize(
+    ("operation", "typing"),
+    [
+        (SplitClip(clip_id="tx", at=1), [True, False]),
+        (DeleteRange(track_id="overlay_1", start=4, end=6), [True, False]),
+        (TrimClip(clip_id="tx", start=1, end=10), [True]),
+    ],
+    ids=["split", "hole in the middle", "trimmed start"],
+)
+def test_only_the_part_that_starts_the_text_types_it(
+    operation: Operation, typing: list[bool]
+) -> None:
+    """A divided text overlay does not type its words again at the cut (#152)."""
+    after = apply_operation(_typed_text_timeline(), operation)
+    params = [clip.effects[0].params for clip in after.tracks[0].clips]
+    assert ["reveal" in entry for entry in params] == typing
+    assert [entry["text"] for entry in params] == ["Hello"] * len(typing)

@@ -940,6 +940,25 @@ def _truncate_clip(clip: Clip, new_start: float, new_end: float, clip_id: str) -
     return base.model_copy(update=update)
 
 
+def _without_text_reveal(clip: Clip) -> Clip:
+    """The later part of a divided clip, without its text's typewriter reveal (v28, #152).
+
+    The reveal is the text's entrance and the earlier part has played it; kept, a cut would type
+    the same words a second time. Mirrors ``operations.ts#withoutTextReveal``.
+    """
+    if not any(effect.type == "text" and "reveal" in effect.params for effect in clip.effects):
+        return clip
+    effects = [
+        effect.model_copy(
+            update={"params": {k: v for k, v in effect.params.items() if k != "reveal"}}
+        )
+        if effect.type == "text"
+        else effect
+        for effect in clip.effects
+    ]
+    return clip.model_copy(update={"effects": effects})
+
+
 def _subtract_range(clip: Clip, start: float, end: float) -> list[Clip]:
     """Remove timeline range [start, end) from a clip, returning 0-2 clips."""
     overlaps = clip.start < end - _EPSILON and clip.end > start + _EPSILON
@@ -949,8 +968,13 @@ def _subtract_range(clip: Clip, start: float, end: float) -> list[Clip]:
     if clip.start < start - _EPSILON:
         pieces.append(_truncate_clip(clip, clip.start, start, f"{clip.id}__l"))
     if clip.end > end + _EPSILON:
-        right_id = f"{clip.id}__r" if pieces else clip.id
-        pieces.append(_truncate_clip(clip, end, clip.end, right_id))
+        # With a left piece this is the rest of a clip that already played its start; without
+        # one it is the clip itself, starting later.
+        pieces.append(
+            _without_text_reveal(_truncate_clip(clip, end, clip.end, f"{clip.id}__r"))
+            if pieces
+            else _truncate_clip(clip, end, clip.end, clip.id)
+        )
     return pieces
 
 
@@ -1139,8 +1163,8 @@ def _apply_split(timeline: Timeline, op: SplitClip) -> Timeline:
     left = _truncate_clip(clip, clip.start, op.at, clip.id).model_copy(
         update={"keyframes": left_keyframes}
     )
-    right = _truncate_clip(
-        clip, op.at, clip.end, _derive_clip_id(clip.id, "split", op.at)
+    right = _without_text_reveal(
+        _truncate_clip(clip, op.at, clip.end, _derive_clip_id(clip.id, "split", op.at))
     ).model_copy(update={"keyframes": right_keyframes})
     clips = list(loc.track.clips)
     clips[loc.clip_index : loc.clip_index + 1] = [left, right]

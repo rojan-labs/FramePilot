@@ -360,6 +360,7 @@ from framepilot_engine.render.preview_text import (
     styled_caption_frames,
     styled_caption_raster,
     text_overlay_raster,
+    typed_text_frames,
 )
 from framepilot_engine.render.queue import JobStatus, RenderQueue, RenderTask
 from framepilot_engine.render.queue import RenderRequest as QueuedRenderRequest
@@ -1479,11 +1480,24 @@ class PreviewTextRasterResponse(BaseModel):
 
 
 class PreviewCaptionFramesRequest(BaseModel):
-    """Request body for ``POST /preview/caption-frames``: one styled cue at several frames."""
+    """Request body for ``POST /preview/caption-frames``: one styled cue at several frames.
+
+    Or one text overlay typing itself in (``params``, #152), which also is a raster per frame.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(max_length=2000, description="The cue's resolved text.")
+    text: str | None = Field(
+        default=None, max_length=2000, description="A caption cue's resolved text."
+    )
+    params: dict[str, Any] | None = Field(
+        default=None,
+        description="A text overlay's `text` effect params, in place of a cue's text and style.",
+    )
+    rotates: bool = Field(
+        default=False,
+        description="With `params`: the clip animates rotation (the rotation-safe square).",
+    )
     frame_width: int = Field(ge=1, le=8192, description="Output frame width in pixels.")
     frame_height: int = Field(ge=1, le=8192, description="Output frame height in pixels.")
     track_style: dict[str, Any] | None = Field(
@@ -7988,7 +8002,21 @@ def create_app(
         single layer; no project, media or MoviePy.
         """
         try:
-            if req.kind == "text":
+            if req.kind == "text" and req.frame_time is not None:
+                if req.clip_start is None or req.clip_end is None:
+                    raise PreviewTextError(
+                        "Text at a frame time needs its clip_start and clip_end."
+                    )
+                raster = typed_text_frames(
+                    req.params or {},
+                    req.frame_width,
+                    req.frame_height,
+                    clip_start=req.clip_start,
+                    clip_end=req.clip_end,
+                    frame_times=[req.frame_time],
+                    rotates=req.rotates,
+                ).rasters[0]
+            elif req.kind == "text":
                 raster = text_overlay_raster(
                     req.params or {}, req.frame_width, req.frame_height, rotates=req.rotates
                 )
@@ -8032,25 +8060,39 @@ def create_app(
         The desktop monitor prefetches the frames playback is about to show (every caption
         template moves with time), so it never waits on a raster per frame. The body is binary
         (see :func:`~framepilot_engine.render.preview_text.encode_caption_frames`): distinct
-        rasters once each, and which one each requested frame shows.
+        rasters once each, and which one each requested frame shows. A text overlay typing itself
+        in is asked for the same way, by its ``params``.
         """
-        if not (req.track_style or req.clip_style):
+        styled = bool(req.track_style or req.clip_style)
+        if styled == (req.params is not None):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "Caption frames are for a styled caption; an unstyled cue is one raster.",
+                "Frames are for a styled caption or a text overlay's params, one of the two; "
+                "an unstyled cue is one raster.",
             )
         try:
-            frames = styled_caption_frames(
-                text=req.text,
-                words=req.words,
-                track_style=req.track_style,
-                clip_style=req.clip_style,
-                clip_start=req.clip_start,
-                clip_end=req.clip_end,
-                frame_width=req.frame_width,
-                frame_height=req.frame_height,
-                frame_times=req.frame_times,
-            )
+            if req.params is not None:
+                frames = typed_text_frames(
+                    req.params,
+                    req.frame_width,
+                    req.frame_height,
+                    clip_start=req.clip_start,
+                    clip_end=req.clip_end,
+                    frame_times=req.frame_times,
+                    rotates=req.rotates,
+                )
+            else:
+                frames = styled_caption_frames(
+                    text=req.text or "",
+                    words=req.words,
+                    track_style=req.track_style,
+                    clip_style=req.clip_style,
+                    clip_start=req.clip_start,
+                    clip_end=req.clip_end,
+                    frame_width=req.frame_width,
+                    frame_height=req.frame_height,
+                    frame_times=req.frame_times,
+                )
         except PreviewTextError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
         return Response(

@@ -14,6 +14,7 @@ import {
 } from '@framepilot/editor-core';
 import { presetShapeParams, type Project } from '@framepilot/timeline-schema';
 import { assembleEdit } from '../assemble.js';
+import { clipTreatments } from '../clip-treatments.js';
 import { getTool } from '../tool-registry.js';
 import { makeProject } from '../__fixtures__/project.js';
 import { ToolRefusalError } from '../tool-refusal.js';
@@ -500,6 +501,54 @@ describe('set_element_animation (EL7)', () => {
     expect(() =>
       run('set_element_animation', { clipId: shape(on).id, in: { kind: 'teleport' } }, on),
     ).toThrow();
+  });
+});
+
+describe('set_element_animation typing a text overlay in (#152)', () => {
+  const withText = (): Project =>
+    apply(
+      project(),
+      run('add_text_layer', { trackId: 'o1', text: 'Hello you', start: 0, end: 4 }, project()),
+    );
+  const text = (on: Project) =>
+    on.timeline.tracks.flatMap((track) => track.clips).find((c) => c.assetId === '__text__')!;
+  const reveal = (on: Project) =>
+    text(on).effects.find((effect) => effect.type === 'text')!.params.reveal;
+
+  it('types it in over the seconds asked for, and takes it off with null', () => {
+    const on = withText();
+    const typed = apply(
+      on,
+      run(
+        'set_element_animation',
+        { clipId: text(on).id, in: { kind: 'typewriter', seconds: 1.5 } },
+        on,
+      ),
+    );
+    expect(reveal(typed)).toEqual({ kind: 'typewriter', durationSeconds: 1.5 });
+    expect(clipTreatments(text(typed))).toEqual(['in: typewriter']);
+    const plain = apply(
+      typed,
+      run('set_element_animation', { clipId: text(on).id, in: null }, typed),
+    );
+    expect(reveal(plain)).toBeUndefined();
+  });
+
+  it('is an In only, and only a text overlay has it', () => {
+    const on = withText();
+    expect(() =>
+      run('set_element_animation', { clipId: text(on).id, out: { kind: 'typewriter' } }, on),
+    ).toThrow();
+    const shaped = apply(
+      project(),
+      run('add_shape', { shape: 'line-arrow/red', start: 0, end: 3 }, project()),
+    );
+    const shape = shaped.timeline.tracks
+      .flatMap((track) => track.clips)
+      .find((c) => c.assetId === '__shape__')!;
+    expect(() =>
+      run('set_element_animation', { clipId: shape.id, in: { kind: 'typewriter' } }, shaped),
+    ).toThrow('Only a text overlay can type itself in. Pick another In for this one.');
   });
 });
 

@@ -149,11 +149,17 @@ project, media or MoviePy.
   "backdrop_base64": null, "backdrop_sigma_px": null }
 ```
 
-`kind` is `text` (a text clip's `text` effect params), `caption` (a cue: `text`, or a styled cue
+`kind` is `text` (a text clip's `text` effect params; with `clip_start`, `clip_end` and
+`frame_time`, as far as a typewriter reveal has typed it by then), `caption` (a cue: `text`, or a styled cue
 with `track_style`/`clip_style`, `words`, `clip_start`, `clip_end`, `frame_time`) or `shape` (a
 shape clip's `shape` effect params). `rotates: true` — for a title or shape that animates
 rotation — draws it centred in a transparent square as wide as its diagonal, so a turn keeps every
 pixel. Parameters the engine cannot draw return `422` with the reason.
+
+`POST /preview/caption-frames` answers a window of frames of one layer at once, each distinct
+raster sent once: a styled cue, or, given `params` (and `rotates`) in place of the cue's fields, a
+text overlay while it types itself in. The monitor asks for a text overlay's frames only for the
+length of the reveal; the finished text is one `text-raster` like any other.
 
 ### `POST /validate-render`
 

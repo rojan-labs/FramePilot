@@ -67,6 +67,26 @@ Everything that names an asset goes through `editor-core`'s `asset-names.ts`:
 when it differs) and `distinctAssetNames` (for lists: two assets with one name read
 `ro.mp4` and `ro.mp4 (stored as ro_2.mp4)`).
 
+### A text overlay that types itself in (schema v28)
+
+A text clip's `text` effect may carry `params.reveal = { kind: "typewriter", durationSeconds }`.
+Its characters appear one by one, in reading order, from the clip's start (#152).
+
+- A character is a grapheme cluster, so an emoji or an accented letter is never cut in two.
+  Spaces and line breaks take no time. A lockup types across its lines, top to bottom.
+- `ceil(characters × elapsed / duration)` are on screen: none at the first instant, all from the
+  end of the reveal on.
+- It never takes more than half its clip. That limit is applied when the reveal is read, so
+  `durationSeconds` keeps the length that was asked for through a trim or a speed change.
+- Splitting the clip keeps the reveal on the left piece only: the right one goes on with the
+  finished text. A clip trimmed at its head types from its new start.
+- Absent, or anything the schema does not accept, means the plain overlay. The migration changes
+  nothing in an older project.
+
+The one definition is `text-reveal.ts`, with its Python twin `render/text_reveal.py`; both are held
+to `tests/fixtures/text-reveal/vectors.json`. Set it through `planElementAnimation` as the
+overlay's In, which also removes any other In.
+
 ### Asset provenance (schema v20)
 
 An `Asset` fetched from a third-party media provider carries an optional `source` recording

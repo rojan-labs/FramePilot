@@ -63,6 +63,24 @@ const timelineWith = (clip: Clip): Timeline => ({
   ],
 });
 
+/** A text overlay on the same lane, 4 s long. */
+const text = (): Clip =>
+  sticker({
+    assetId: '__text__',
+    keyframes: [],
+    effects: [{ id: 'st__text', type: 'text', params: { text: 'Hello you' }, keyframes: [] }],
+  });
+
+const storedReveal = (): unknown =>
+  editor.state.timeline.tracks[0]!.clips[0]!.effects[0]!.params.reveal;
+
+const optionsOf = (combobox: string): (string | null)[] => {
+  act(() => {
+    fireEvent.click(screen.getByRole('combobox', { name: combobox }));
+  });
+  return screen.getAllByRole('option').map((option) => option.textContent);
+};
+
 let editor: UseEditor;
 
 function Host({ initial }: { readonly initial: Timeline }): JSX.Element {
@@ -100,6 +118,52 @@ describe('AnimationInspector', () => {
     act(() => editor.undo());
     act(() => editor.undo());
     expect(current().in).toBeNull();
+  });
+
+  it('types a text overlay in, for as long as it is told, and undoes each edit (#152)', () => {
+    render(<Host initial={timelineWith(text())} />);
+    pick('In animation', 'Typewriter');
+    expect(storedReveal()).toEqual({ kind: 'typewriter', durationSeconds: 1 });
+    const seconds = screen.getByLabelText('In duration') as HTMLInputElement;
+    expect(seconds.value).toBe('1');
+    act(() => {
+      fireEvent.change(seconds, { target: { value: '1.6' } });
+      fireEvent.blur(seconds);
+    });
+    expect(storedReveal()).toEqual({ kind: 'typewriter', durationSeconds: 1.6 });
+    // Another In takes its place, and undo brings it back.
+    pick('In animation', 'Fade');
+    expect(storedReveal()).toBeUndefined();
+    act(() => editor.undo());
+    expect(storedReveal()).toEqual({ kind: 'typewriter', durationSeconds: 1.6 });
+    pick('In animation', 'None');
+    expect(storedReveal()).toBeUndefined();
+    act(() => editor.undo());
+    act(() => editor.undo());
+    act(() => editor.undo());
+    expect(current().in).toBeNull();
+  });
+
+  it('offers Typewriter only as the In of a text overlay (#152)', () => {
+    const { unmount } = render(<Host initial={timelineWith(text())} />);
+    expect(optionsOf('In animation')).toContain('Typewriter');
+    unmount();
+    const again = render(<Host initial={timelineWith(text())} />);
+    expect(optionsOf('Out animation')).not.toContain('Typewriter');
+    again.unmount();
+    render(<Host initial={timelineWith(sticker())} />);
+    expect(optionsOf('In animation')).not.toContain('Typewriter');
+  });
+
+  it('lets a long clip type for longer than the other Ins may last (#152)', () => {
+    render(<Host initial={timelineWith({ ...text(), end: 21, sourceEnd: 20 })} />);
+    pick('In animation', 'Typewriter');
+    const seconds = screen.getByLabelText('In duration');
+    act(() => {
+      fireEvent.change(seconds, { target: { value: '6' } });
+      fireEvent.blur(seconds);
+    });
+    expect(current().in).toEqual({ kind: 'typewriter', seconds: 6 });
   });
 
   it('removes an end with None', () => {

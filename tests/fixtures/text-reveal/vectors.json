@@ -1,0 +1,144 @@
+{
+  "about": "The typewriter reveal of a text overlay (schema v28, #152), written by hand and required of both packages/timeline-schema/src/text-reveal.ts and engine/python/framepilot_engine/render/text_reveal.py.",
+  "characters": [
+    { "text": "Hi there", "characters": ["H", "i", "t", "h", "e", "r", "e"] },
+    { "text": "  one\n two\u00a0", "characters": ["o", "n", "e", "t", "w", "o"] },
+    { "text": "", "characters": [] },
+    { "text": "cafe\u0301!", "characters": ["c", "a", "f", "e\u0301", "!"] },
+    { "text": "👍🏽 ok", "characters": ["👍🏽", "o", "k"] },
+    { "text": "a👨‍👩‍👧b", "characters": ["a", "👨‍👩‍👧", "b"] },
+    { "text": "❤️‍🔥x", "characters": ["❤️‍🔥", "x"] },
+    { "text": "🇳🇵🇯🇵", "characters": ["🇳🇵", "🇯🇵"] },
+    { "text": "1️⃣2", "characters": ["1️⃣", "2"] },
+    { "text": "🏴󠁧󠁢󠁥󠁮󠁧󠁿!", "characters": ["🏴󠁧󠁢󠁥󠁮󠁧󠁿", "!"] },
+    { "text": "नमस्ते", "characters": ["न", "म", "स्ते"] },
+    { "text": "한국", "characters": ["한", "국"] },
+    { "text": "\u1112\u1161\u11ab\u1100", "characters": ["\u1112\u1161\u11ab", "\u1100"] },
+    { "text": "กำ", "characters": ["กำ"] }
+  ],
+  "counts": [
+    {
+      "id": "first instant shows nothing",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0,
+      "shown": 0
+    },
+    {
+      "id": "the first letter follows at once",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0.05,
+      "shown": 1
+    },
+    {
+      "id": "a letter's time ends exactly on its share",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0.6,
+      "shown": 3
+    },
+    {
+      "id": "a share reached by a different sum",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0.6000000000000005,
+      "shown": 3
+    },
+    {
+      "id": "spaces take no time",
+      "text": "ab c\nde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0.6,
+      "shown": 3
+    },
+    {
+      "id": "the last letter completes the text",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0.9,
+      "shown": null
+    },
+    {
+      "id": "complete at the end",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 1,
+      "shown": null
+    },
+    {
+      "id": "complete afterwards",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 3.5,
+      "shown": null
+    },
+    {
+      "id": "longer than half the clip: done at half",
+      "text": "abcde",
+      "durationSeconds": 10,
+      "clipSeconds": 4,
+      "local": 1,
+      "shown": 3
+    },
+    {
+      "id": "longer than half the clip: complete at half",
+      "text": "abcde",
+      "durationSeconds": 10,
+      "clipSeconds": 4,
+      "local": 2,
+      "shown": null
+    },
+    {
+      "id": "before the clip",
+      "text": "abcde",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": -0.5,
+      "shown": 0
+    },
+    {
+      "id": "no visible characters",
+      "text": "  \n",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0,
+      "shown": null
+    },
+    {
+      "id": "emoji count as one",
+      "text": "👨‍👩‍👧ab",
+      "durationSeconds": 1,
+      "clipSeconds": 4,
+      "local": 0.3,
+      "shown": 1
+    }
+  ],
+  "prefixes": [
+    { "text": "ab cd", "count": 0, "prefix": "", "used": 0 },
+    { "text": "ab cd", "count": 2, "prefix": "ab", "used": 2 },
+    { "text": "ab cd", "count": 3, "prefix": "ab c", "used": 3 },
+    { "text": "ab cd", "count": 9, "prefix": "ab cd", "used": 4 },
+    { "text": "x👨‍👩‍👧 y", "count": 2, "prefix": "x👨‍👩‍👧", "used": 2 },
+    { "text": " ab", "count": 1, "prefix": " a", "used": 1 }
+  ],
+  "malformed": [
+    null,
+    "typewriter",
+    {},
+    { "kind": "typewriter" },
+    { "kind": "typewriter", "durationSeconds": 0 },
+    { "kind": "typewriter", "durationSeconds": -1 },
+    { "kind": "typewriter", "durationSeconds": "1" },
+    { "kind": "typewriter", "durationSeconds": true },
+    { "kind": "matrix", "durationSeconds": 1 }
+  ]
+}

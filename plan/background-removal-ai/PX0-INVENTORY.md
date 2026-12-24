@@ -107,7 +107,7 @@ Findings, not tuned away:
 ## Inventory
 
 <!-- px0:inventory:start -->
-**115 cases.** WebCodecs canvas: 26 · DOM PreviewPlayer: 89 · WebCodecs, overlays disabled: 0 · blank: 0
+**117 cases.** WebCodecs canvas: 26 · DOM PreviewPlayer: 91 · WebCodecs, overlays disabled: 0 · blank: 0
 
 | Matrix row | Case | Today’s program monitor | Why (first gate that decided) | Known divergence vs export (derived) | Pixel diff vs `frame_grab` |
 | --- | --- | --- | --- | --- | --- |
@@ -207,6 +207,8 @@ Findings, not tuned away:
 | Text: an outline and a shadow traced around a title (EL2b) | `text/text-outline-shadow` | DOM PreviewPlayer | decoded-audio admission (selectors.ts): a clip whose asset has no duration — synthetic text/caption ids count — or over the PCM budget | none derived | not measured (PX4.3) |
 | Text: titles sliding and dissolving in (EL2b) | `text/text-slide-in` | DOM PreviewPlayer | decoded-audio admission (selectors.ts): a clip whose asset has no duration — synthetic text/caption ids count — or over the PCM budget | catalog transition pass: DOM player only has the legacy envelopes (transition-envelope.ts), no GL transition chain | not measured (PX4.3) |
 | Text: a title turning through a right angle keeps its letters (EL2b.4) | `text/text-rotated` | DOM PreviewPlayer | decoded-audio admission (selectors.ts): a clip whose asset has no duration — synthetic text/caption ids count — or over the PCM budget | none derived | not measured (PX4.3) |
+| Text: a text overlay typing itself in (#152) | `text/text-typewriter` | DOM PreviewPlayer | decoded-audio admission (selectors.ts): a clip whose asset has no duration — synthetic text/caption ids count — or over the PCM budget | none derived | not measured (PX4.3) |
+| Text: a typewriter longer than half its clip, with an exit (#152) | `text/text-typewriter-clamped` | DOM PreviewPlayer | decoded-audio admission (selectors.ts): a clip whose asset has no duration — synthetic text/caption ids count — or over the PCM budget | none derived | not measured (PX4.3) |
 | Time: constant speed 0.25x | `time/speed-0.25x` | DOM PreviewPlayer | canvas gate: speed ≠ 1 | retimed clip: DOM maps element time 1:1, so source frames drift from the export (H1.2h) | passes (min PSNR Infinity dB, min 100% within 8/255) |
 | Time: constant speed 0.5x | `time/speed-0.5x` | DOM PreviewPlayer | canvas gate: speed ≠ 1 | retimed clip: DOM maps element time 1:1, so source frames drift from the export (H1.2h) | passes (min PSNR Infinity dB, min 100% within 8/255) |
 | Time: constant speed 2x | `time/speed-2x` | DOM PreviewPlayer | canvas gate: speed ≠ 1 | retimed clip: DOM maps element time 1:1, so source frames drift from the export (H1.2h) | passes (min PSNR Infinity dB, min 100% within 8/255) |

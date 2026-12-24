@@ -50,8 +50,32 @@ function invalid(req: unknown): string | null {
     if (r.rotates !== undefined && typeof r.rotates !== 'boolean') return 'Invalid shape params.';
   } else if (r.rotates !== undefined && typeof r.rotates !== 'boolean') {
     return 'Invalid text params.';
+  } else if (r.frameTime !== undefined || r.frameTimes !== undefined) {
+    // A text overlay typing itself in (#152): drawn at a frame time, like a styled caption.
+    if (JSON.stringify(r.params).length > MAX_STYLE_JSON_LENGTH) return 'Invalid text params.';
+    return invalidTiming(r);
   }
   return null;
+}
+
+const finite = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/** The span and frame times of a raster that changes with the frame. */
+function invalidTiming(r: Partial<PreviewTextRasterRequest>): string | null {
+  const what = r.kind === 'text' ? 'text' : 'caption';
+  if (!finite(r.clipStart) || !finite(r.clipEnd) || !(r.clipEnd > r.clipStart)) {
+    return `Invalid ${what} span.`;
+  }
+  if (r.frameTime !== undefined && !finite(r.frameTime)) return `Invalid ${what} frame time.`;
+  if (r.frameTimes === undefined) return null;
+  const times: unknown = r.frameTimes;
+  const ok =
+    Array.isArray(times) &&
+    times.length > 0 &&
+    times.length <= PREVIEW_CAPTION_MAX_FRAMES &&
+    times.every(finite);
+  return ok ? null : `Invalid ${what} frame times.`;
 }
 
 /** The styled-caption half of the request: styles, words and the times they are drawn at. */
@@ -63,23 +87,8 @@ function invalidStyled(r: Partial<PreviewTextRasterRequest>): string | null {
       !Array.isArray(value) &&
       JSON.stringify(value).length <= MAX_STYLE_JSON_LENGTH);
   if (!styleOk(r.trackStyle) || !styleOk(r.clipStyle)) return 'Invalid caption style.';
-  const finite = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isFinite(value);
-  if (!finite(r.clipStart) || !finite(r.clipEnd) || !(r.clipEnd > r.clipStart)) {
-    return 'Invalid caption span.';
-  }
-  if (r.frameTime !== undefined && !finite(r.frameTime)) return 'Invalid caption frame time.';
-  if (r.frameTimes !== undefined) {
-    const times: unknown = r.frameTimes;
-    if (
-      !Array.isArray(times) ||
-      times.length === 0 ||
-      times.length > PREVIEW_CAPTION_MAX_FRAMES ||
-      !times.every(finite)
-    ) {
-      return 'Invalid caption frame times.';
-    }
-  }
+  const timing = invalidTiming(r);
+  if (timing !== null) return timing;
   const words = r.words ?? [];
   if (!Array.isArray(words) || words.length > MAX_CUE_WORDS) return 'Invalid caption words.';
   const wordOk = (word: unknown): boolean => {
@@ -104,6 +113,9 @@ export function previewTextWireBody(r: PreviewTextRasterRequest): Record<string,
       params: r.params,
       ...(r.rotates === true ? { rotates: true } : {}),
       ...frame,
+      ...(r.frameTime === undefined
+        ? {}
+        : { clip_start: r.clipStart, clip_end: r.clipEnd, frame_time: r.frameTime }),
     };
   }
   if (r.kind === 'shape') {
@@ -142,7 +154,8 @@ export async function previewTextRasterViaSidecar(
   const reason = invalid(req);
   if (reason !== null) return { ok: false, error: reason };
   const r = req as PreviewTextRasterRequest;
-  if (r.frameTimes !== undefined && (r.trackStyle !== undefined || r.clipStyle !== undefined)) {
+  const moves = r.kind === 'text' || r.trackStyle !== undefined || r.clipStyle !== undefined;
+  if (r.frameTimes !== undefined && moves) {
     return captionFramesViaSidecar(baseUrl, r, r.frameTimes, fetchFn);
   }
   let response: Response;
@@ -212,13 +225,15 @@ function refusal(status: number): PreviewTextRasterResult {
   };
 }
 
-/** The sidecar's wire body for a window of one styled cue's frames. */
+/** The sidecar's wire body for a window of one styled cue's, or one typing text's, frames. */
 function captionFramesWireBody(
   r: PreviewTextRasterRequest,
   frameTimes: readonly number[],
 ): Record<string, unknown> {
-  const { frame_time: _single, kind: _kind, ...styled } = previewTextWireBody(r);
-  return { ...styled, words: styled.words ?? [], frame_times: [...frameTimes] };
+  const { frame_time: _single, kind: _kind, ...layer } = previewTextWireBody(r);
+  const span = { clip_start: r.clipStart, clip_end: r.clipEnd };
+  const words = r.kind === 'text' ? {} : { words: layer.words ?? [] };
+  return { ...layer, ...span, ...words, frame_times: [...frameTimes] };
 }
 
 interface WireRaster {
