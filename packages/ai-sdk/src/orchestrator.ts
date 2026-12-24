@@ -175,6 +175,7 @@ import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
+import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
 import { recordHostRefusal } from './kernel/working-state.js';
 import type { RunStage, RunWorkingState } from './kernel/working-state.js';
@@ -6325,9 +6326,11 @@ export class Orchestrator {
       // reconnaissance again. A ripple delete cannot change the words that were spoken.
       // The tool's name rides along so a reading this retires can say WHAT retired it
       // ("measured before normalize_exposure changed the picture"), not just that it is gone.
+      const windows = repaintedWindows(ctx.project.timeline, normalized);
       host.evidence?.invalidate(
         normalized.map((op) => op.type),
         call.name,
+        windows === undefined ? undefined : { windows, fps: ctx.project.fps },
       );
       return {
         ops: normalized,

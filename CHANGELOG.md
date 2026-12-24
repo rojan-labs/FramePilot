@@ -26,6 +26,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: grading one shot no longer makes the assistant measure every other shot's colour again. Only readings of the frames the edit repainted are retired. (#158)
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
 - AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.
