@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MaskLayerSchema,
   ProjectSchema,
+  masksOf,
   type Clip,
   type Project,
 } from '@framepilot/timeline-schema';
@@ -319,5 +320,17 @@ describe('the frames the export plans under a transition', () => {
       }
     }
     expect(checked).toBeGreaterThan(30);
+  });
+
+  it('are the frames the handle vector pins its cut-out over', () => {
+    const vector = cases.find(({ id }) => id === 'transitions-underlay-matte-handle')!;
+    const parsed = ProjectSchema.parse(vector.project);
+    const clip = parsed.timeline.tracks[0]!.clips[0]!;
+    const [mask] = masksOf(clip);
+    if (mask?.kind !== 'matte') throw new Error('the vector lost its cut-out');
+    const made = sourceRangeWithHandles(parsed, clip);
+    expect(made.sourceStart).toBe(mask.artifact.coverage.sourceStart);
+    expect(made.sourceEnd).toBeCloseTo(mask.artifact.coverage.sourceEnd, 9);
+    expect(cutoutHeldUnderTransition(parsed, clip)).toBe(false);
   });
 });

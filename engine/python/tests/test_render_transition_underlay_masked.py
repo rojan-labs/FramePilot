@@ -3,8 +3,9 @@
 The clip on the other side of the ramp is fully transparent here, so the frame during the ramp is
 the under-layer alone. For a mask that is a function of time (a shape, a key, a track, a track
 matte) the oracle is the shot itself, uncut: the two frames must be equal. A background removal
-has frames for its own shot only, so there the oracle is the frame number written into the matte:
-past the shot it must be the nearest frame the artifact holds, never an unmasked picture.
+is made over a range of frames, its shot and a handle each side, so there the oracle is the frame
+number written into the matte: inside the range it must be the picture's own, and past the range
+the nearest frame the artifact holds, never an unmasked picture.
 """
 
 from __future__ import annotations
@@ -385,13 +386,33 @@ def _picture_and_matte(frame: np.ndarray) -> tuple[int, int]:
 @pytest.mark.parametrize(
     ("shot", "covers", "expected"),
     [
-        # Frames 6-20 are the shot; 0.3 s past the cut its picture is frame 30, its matte is 20.
+        # Frames 6-20 are the shot and all the artifact has (made before handles, or for a slower
+        # shot); 0.3 s past the cut its picture is frame 30, its matte is 20.
         pytest.param(
             {"sourceStart": 0.2, "sourceEnd": 0.7}, (6, 15), (30, 20), id="plays-on-holds-the-last"
         ),
-        # The shot was trimmed after its matte was made, so the frames past the cut exist.
+        # Made with a handle: the frames past the cut exist, and each picture reads its own.
         pytest.param(
             {"sourceStart": 0.2, "sourceEnd": 0.7}, (6, 40), (30, 30), id="covered-is-exact"
+        ),
+        # Twice the speed plays twice the source: 0.6 s past the cut is frame 51.
+        pytest.param(
+            {"sourceStart": 0.1, "sourceEnd": 1.1, "speed": 2.0},
+            (3, 57),
+            (51, 51),
+            id="fast-covered-is-exact",
+        ),
+        pytest.param(
+            {"sourceStart": 0.1, "sourceEnd": 1.1, "speed": 2.0},
+            (3, 40),
+            (51, 42),
+            id="fast-past-its-handle-holds-the-last",
+        ),
+        pytest.param(
+            {"sourceStart": 1.0, "sourceEnd": 1.5, "speed": -1.0},
+            (15, 30),
+            (20, 20),
+            id="reversed-covered-is-exact",
         ),
         pytest.param(
             {"sourceStart": 1.0, "sourceEnd": 1.5, "speed": -1.0},
@@ -413,6 +434,22 @@ def test_a_cutout_stays_cut_out_through_the_ramp(
     # A reversed read sits a frame boundary away from the forward one; the matte has no such slack.
     assert abs(picture - expected[0]) <= 1
     assert matte == expected[1] if expected[0] != expected[1] else matte == picture
+
+
+@pytest.mark.parametrize("first", [3, 6, 10])
+def test_the_same_cutout_is_exact_after_a_trim_or_slip_inside_its_handle(
+    first: int, root: Path
+) -> None:
+    """One artifact over frames 3-42, whichever 15 of them the shot shows: no new job, no slip."""
+    start = first / FPS
+    shot = {"sourceStart": start, "sourceEnd": start + CUT, "masks": [_matte(root, 3, 40)]}
+    own, carried = _frames(_carried(shot), root, 0.25, AT)
+    # A picture sampled on a frame boundary may be either frame; its matte is always that one's.
+    assert abs(_picture_and_matte(own)[0] - (first + 7)) <= 1
+    assert abs(_picture_and_matte(carried)[0] - (first + 24)) <= 1
+    for frame in (own, carried):
+        picture, matte = _picture_and_matte(frame)
+        assert matte == picture
 
 
 def test_a_held_cutout_still_takes_its_edge_colour_from_the_foreground(root: Path) -> None:
