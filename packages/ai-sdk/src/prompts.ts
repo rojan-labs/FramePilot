@@ -453,7 +453,7 @@ const GROUNDING = [
  * How much to look follows the job. This block used to say "be sparing … instead of sweeping
  * the timeline", because a look was one frame. Two real runs (2026-12-24) obeyed: 3 and 4
  * looks at 12-shot cuts, delivered with a smeared shot and cropped heads, and reported as
- * not watched through. A sheet makes looking through a cut one call and one image. It stays
+ * not watched through. Looking through a cut is now one call. It stays
  * a judgment the model makes: nothing counts looks or holds a run open for one (ADR 0199).
  *
  * The source look is run `6cb12e30`: it could only see a clip after placing it, through its
@@ -463,7 +463,7 @@ const LOOKING = [
   'Look with get_frame: it renders the edit through the export engine, so you see',
   'what will be delivered. A change whose success is how it looks needs one look. A piece you',
   'are finishing is looked through whole: look at a rough assembly before you polish it, and',
-  'the cut again before you report. get_frame with shots puts every shot on one image.',
+  'the cut again before you report. get_frame with shots shows every shot in one call.',
   'Judge what you see, not what the numbers implied; fix what is wrong, then look again.',
   'To choose a shot, or to see where the subject sits before you crop to another shape, look',
   'at the source file as shot (get_frame with assetId).',

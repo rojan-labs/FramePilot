@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseProject, type Project } from '@framepilot/timeline-schema';
 import { pictureChanges } from './domain-tools/picture-layers.js';
-import { EDIT_SHEET_MAX_TILES, planEditSheet } from './edit-sheet.js';
+import { EDIT_LOOK_MAX_SHEETS, EDIT_SHEET_MAX_TILES, planEditSheet } from './edit-sheet.js';
 import { frameBody, unwrapFrame } from './sidecar-executor.js';
 import { getTool } from './tool-registry.js';
 import { parseToolArguments } from './tool-input-contract.js';
@@ -177,35 +177,43 @@ describe('planEditSheet — which moments go on the sheet', () => {
     expect(plan.tiles.map((tile) => tile.seconds)).toEqual([5, 5.5, 7, 7.96]);
   });
 
-  it('fits ten shots whole and pages an eleventh, never leaving only the ending behind', () => {
-    expect(EDIT_SHEET_MAX_TILES).toBe(12);
-    const ten = planEditSheet(reel(10), { shots: {} });
-    expect(ten.tiles).toHaveLength(12);
-    expect(ten.remaining).toBeUndefined();
+  it('fits 34 shots in one call and pages a 35th, never leaving only the ending behind', () => {
+    expect(EDIT_SHEET_MAX_TILES * EDIT_LOOK_MAX_SHEETS).toBe(36);
+    expect(getTool('get_frame')!.description).toContain('One call shows up to 34 shots');
+    for (const [shots, tiles] of [
+      [14, 16],
+      [30, 32],
+      [34, 36],
+    ] as const) {
+      const plan = planEditSheet(reel(shots), { shots: {} });
+      expect(plan.tiles).toHaveLength(tiles);
+      expect(plan.tiles.at(-1)?.seconds).toBeCloseTo(shots - 0.04);
+      expect(plan.remaining).toBeUndefined();
+    }
 
-    const eleven = planEditSheet(reel(11), { shots: {} });
-    expect(eleven.tiles).toHaveLength(11);
-    expect(eleven.remaining).toEqual({ shots: 1, start: 10, end: 11 });
+    const paged = planEditSheet(reel(35), { shots: {} });
+    expect(paged.tiles).toHaveLength(35);
+    expect(paged.remaining).toEqual({ shots: 1, start: 34, end: 35 });
   });
 
-  it('covers every shot of a long cut when each sheet is followed by the rest it names', () => {
-    const project = reel(30);
+  it('covers every shot of a long cut when each look is followed by the rest it names', () => {
+    const project = reel(60);
     const shown = new Set<string>();
     let start = 0;
     let calls = 0;
     for (;;) {
       const plan = planEditSheet(project, { shots: { start } });
       calls += 1;
-      expect(plan.tiles.length).toBeLessThanOrEqual(12);
+      expect(plan.tiles.length).toBeLessThanOrEqual(36);
       for (const tile of plan.tiles) for (const id of tile.clipIds) shown.add(id);
       if (!plan.remaining) {
-        expect(plan.tiles.at(-1)?.seconds).toBeCloseTo(29.96);
+        expect(plan.tiles.at(-1)?.seconds).toBeCloseTo(59.96);
         break;
       }
       start = plan.remaining.start;
     }
-    expect(shown.size).toBe(30);
-    expect(calls).toBe(3);
+    expect(shown.size).toBe(60);
+    expect(calls).toBe(2);
   });
 
   it('keeps an explicit list in the order asked', () => {
@@ -259,19 +267,35 @@ describe('get_frame { shots } / { times } — the call', () => {
 });
 
 describe('get_frame { shots } — what comes back', () => {
-  const answer = (times: readonly number[], failed: readonly number[] = []) => ({
-    media_type: 'image/jpeg',
-    base64: 'AAECAw==',
-    width: 1024,
-    height: 600,
-    time_seconds: 0,
-    duration_seconds: 10,
-    edit_tiles: times.map((time, i) => ({
-      index: i + 1,
-      time_seconds: time,
-      ...(failed.includes(i + 1) ? { error: 'boom' } : {}),
-    })),
-  });
+  /** The engine's answer: twelve tiles to a sheet, the first sheet at the top level. */
+  const answer = (times: readonly number[], failed: readonly number[] = []) => {
+    const picture = (sheet: number) => ({
+      media_type: 'image/jpeg',
+      base64: `AAECAw${String(sheet)}=`,
+      width: 1024,
+      height: 600,
+    });
+    const sheets = Math.ceil(times.length / 12);
+    return {
+      ...picture(1),
+      time_seconds: 0,
+      duration_seconds: 10,
+      edit_tiles: times.map((time, i) => ({
+        index: i + 1,
+        sheet: Math.floor(i / 12) + 1,
+        time_seconds: time,
+        ...(failed.includes(i + 1) ? { error: 'boom' } : {}),
+      })),
+      more_sheets: Array.from({ length: Math.max(0, sheets - 1) }, (_, i) => picture(i + 2)),
+    };
+  };
+
+  const lookThrough = (project: Project) =>
+    unwrapFrame(
+      { shots: {} },
+      answer(planEditSheet(project, { shots: {} }).tiles.map((tile) => tile.seconds)),
+      project,
+    );
 
   it('maps every tile number to its time and clip, in one image', () => {
     const outcome = unwrapFrame({ shots: {} }, answer([0, 2, 5, 8, 9.96]), cutaway());
@@ -282,21 +306,62 @@ describe('get_frame { shots } — what comes back', () => {
         'Every shot in that range is on it.\n' +
         'Tile, time, clip: 1 0s talk; 2 2s talk; 3 5s cut; 4 8s talk; 5 9.96s talk',
     );
-    expect(JSON.stringify(outcome.data)).not.toContain('AAECAw==');
+    expect(JSON.stringify(outcome.data)).not.toContain('AAECAw');
   });
 
-  it('says how much is not on the sheet and the call that shows it', () => {
-    const project = reel(18);
-    const plan = planEditSheet(project, { shots: {} });
-    const outcome = unwrapFrame(
-      { shots: {} },
-      { ...answer(plan.tiles.map((tile) => tile.seconds)), duration_seconds: 18 },
-      project,
+  it('shows a 14-shot cut in one call, on two sheets with running tile numbers', () => {
+    const outcome = lookThrough(reel(14));
+    expect(outcome.images?.map((image) => [image.base64, image.label])).toEqual([
+      ['AAECAw1=', 'sheet 1 of 2: 12 moments of the edit, 0.00s to 10.50s, tiles 1 to 12'],
+      ['AAECAw2=', 'sheet 2 of 2: 4 moments of the edit, 11.50s to 13.96s, tiles 13 to 16'],
+    ]);
+    expect((outcome.data as { reading: string }).reading).toBe(
+      '16 moments of the edit on 2 sheets, 0s to 13.96s of 14s, attached to this turn as images. ' +
+        'Every shot in that range is on them.\n' +
+        'Tile, time, clip. Sheet 1: 1 0s s1; 2 0.5s s1; 3 1.5s s2; 4 2.5s s3; 5 3.5s s4; ' +
+        '6 4.5s s5; 7 5.5s s6; 8 6.5s s7; 9 7.5s s8; 10 8.5s s9; 11 9.5s s10; 12 10.5s s11\n' +
+        'Sheet 2: 13 11.5s s12; 14 12.5s s13; 15 13.5s s14; 16 13.96s s14',
+    );
+    expect(outcome.summary).toBe('Looked through the cut: 16 moments, 0.00s to 13.96s');
+  });
+
+  it('shows a 30-shot cut in one call, on three sheets', () => {
+    const outcome = lookThrough(reel(30));
+    expect(outcome.images).toHaveLength(3);
+    expect(outcome.images?.[2]?.label).toBe(
+      'sheet 3 of 3: 8 moments of the edit, 23.50s to 29.96s, tiles 25 to 32',
     );
     expect((outcome.data as { reading: string }).reading).toContain(
-      'Not on it: 7 more shots, 11s to 18s; get_frame { shots: { start: 11 } } shows them.',
+      '32 moments of the edit on 3 sheets, 0s to 29.96s of 30s, attached to this turn as images. ' +
+        'Every shot in that range is on them.',
     );
-    expect(outcome.summary).toContain('7 later shots not on this sheet');
+  });
+
+  it('says how much is past the cap and the call that shows it', () => {
+    const outcome = lookThrough(reel(40));
+    expect(outcome.images).toHaveLength(3);
+    expect((outcome.data as { reading: string }).reading).toContain(
+      'Not on them: 5 more shots, 35s to 40s; get_frame { shots: { start: 35 } } shows them.',
+    );
+    expect(outcome.summary).toBe(
+      'Looked through the cut: 36 moments, 0.00s to 34.50s; 5 later shots not shown',
+    );
+  });
+
+  it('says which moments of the edit each picture shows, leaving out a tile with none', () => {
+    const outcome = unwrapFrame({ shots: {} }, answer([0, 2, 5, 8, 9.96], [3]), cutaway());
+    expect(outcome.images?.map((image) => image.timelineSeconds)).toEqual([[0, 2, 8, 9.96]]);
+    const one = unwrapFrame({ timeSeconds: 2 }, { ...answer([]), time_seconds: 2 }, cutaway());
+    expect(one.images?.[0]?.timelineSeconds).toEqual([2]);
+    const source = unwrapFrame({ assetId: 'aroll' }, answer([]), cutaway());
+    expect(source.images?.[0]).not.toHaveProperty('timelineSeconds');
+  });
+
+  it('fails honestly when a sheet the tiles name has no picture', () => {
+    const project = reel(14);
+    const times = planEditSheet(project, { shots: {} }).tiles.map((tile) => tile.seconds);
+    const outcome = unwrapFrame({ shots: {} }, { ...answer(times), more_sheets: [] }, project);
+    expect(outcome.status).toBe('failed');
   });
 
   it('names black, a stacked picture, a clamped time and a tile that failed', () => {

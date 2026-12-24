@@ -3285,24 +3285,14 @@ describe('the model plan across a run boundary (AL5)', () => {
 describe('looks at the cut (the fact, never a gate)', () => {
   const landed = { applied: true, appliedOps: ops(1), describedActions: [] };
 
-  it('makes a look stale when an edit lands after it, in a later turn or the same one', () => {
-    const looked = onEffectResult(started(), turn({ cutLooks: { count: 1, editedSince: false } }));
-    expect(looked.state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 0 });
-    const next = onEffectResult(looked.state, turn({ stepIndex: 2, ...landed }));
-    expect(next.state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 1 });
-    const same = onEffectResult(
-      started(),
-      turn({ ...landed, cutLooks: { count: 1, editedSince: true } }),
+  it('adds up what the looks showed, through the edits that land between them', () => {
+    const looked = onEffectResult(started(), turn({ cutLooks: { count: 1, seen: ['a', 'b'] } }));
+    expect(looked.state.working.cutLooks).toEqual({ count: 1, seen: ['a', 'b'] });
+    const edited = onEffectResult(
+      looked.state,
+      turn({ stepIndex: 2, ...landed, cutLooks: { count: 1, seen: ['c'] } }),
     );
-    expect(same.state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 1 });
-  });
-
-  it('keeps a look current when it was taken after the edits of its own turn', () => {
-    const { state } = onEffectResult(
-      started(),
-      turn({ ...landed, cutLooks: { count: 1, editedSince: false } }),
-    );
-    expect(state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 0 });
+    expect(edited.state.working.cutLooks).toEqual({ count: 2, seen: ['a', 'b', 'c'] });
   });
 
   it('ends a run that never looked exactly as it ends one that did', () => {

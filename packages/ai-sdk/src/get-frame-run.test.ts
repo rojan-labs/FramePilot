@@ -17,6 +17,7 @@ import type { AiCompletionRequest, AiProvider, AiResponse } from './providers/ty
 import type { HostToolExecutor, HostToolOutcome } from './tool-executor.js';
 import type { ContextInput } from './context-builder.js';
 import { makeProject } from './__fixtures__/project.js';
+import { frameBody, unwrapFrame } from './sidecar-executor.js';
 
 const FRAME_BASE64 = 'ZmFrZS1qcGVn';
 
@@ -267,11 +268,33 @@ describe('looks at the cut, in the briefing of a real run', () => {
     toolCalls: [{ id, name: 'get_frame', arguments: args }],
   });
 
+  /** The sidecar's side of a look: the real request and reading around a stand-in engine. */
+  const lookingExecutor: HostToolExecutor = {
+    async run(call, { project }): Promise<HostToolOutcome> {
+      const body = frameBody(project, call.arguments);
+      const times = body.times as readonly number[] | undefined;
+      const picture = { media_type: 'image/jpeg', base64: FRAME_BASE64, width: 512, height: 288 };
+      return unwrapFrame(
+        call.arguments,
+        {
+          ...picture,
+          time_seconds: (body.time_seconds as number | undefined) ?? 0,
+          edit_tiles: times?.map((seconds, i) => ({
+            index: i + 1,
+            sheet: 1,
+            time_seconds: seconds,
+          })),
+        },
+        project,
+      );
+    },
+  };
+
   /** The line each request carried, in order; `undefined` where there was none. */
   async function linesOf(
     responses: readonly AiResponse[],
     modelId?: string,
-    executor: HostToolExecutor = frameExecutor,
+    executor: HostToolExecutor = lookingExecutor,
   ): Promise<readonly (string | undefined)[]> {
     const provider = new ScriptedProvider(responses, modelId);
     const orchestrator = new Orchestrator(provider, { executor });
@@ -290,7 +313,7 @@ describe('looks at the cut, in the briefing of a real run', () => {
     );
   }
 
-  it('is there after an edit, a source look leaves it, and a look at the cut clears it', async () => {
+  it('is there after an edit, a source look leaves it, and a look through the cut clears it', async () => {
     const lines = await linesOf([
       trim('c1', 5),
       look('c2', { assetId: 'asset_1' }),
@@ -298,12 +321,48 @@ describe('looks at the cut, in the briefing of a real run', () => {
       trim('c4', 4),
       { text: 'Done.' },
     ]);
+    // clip_b still stands as it was seen; the trimmed clip_a and the hole after it do not.
     expect(lines).toEqual([
       undefined,
       'Looks at the cut this run: none yet.',
       'Looks at the cut this run: none yet.',
       undefined,
-      'Looks at the cut this run: 1, the last one 1 edit ago.',
+      'Looks at the cut this run: 1, covering 1 of 3 shots as it now stands (not seen: 0:00-0:06).',
+    ]);
+  });
+
+  it('still says what a look at one frame left unseen', async () => {
+    const lines = await linesOf([
+      trim('c1', 5),
+      look('c2', { timeSeconds: 8 }),
+      look('c3', { times: [1, 5.5] }),
+      { text: 'Done.' },
+    ]);
+    expect(lines.slice(2)).toEqual([
+      'Looks at the cut this run: 1, covering 1 of 3 shots as it now stands (not seen: 0:00-0:06).',
+      undefined,
+    ]);
+  });
+
+  it('measures a look against the cut it was taken of, not an edit later in the same turn', async () => {
+    const lookThenTrim = {
+      text: 'Looking, then trimming.',
+      toolCalls: [
+        { id: 'c2', name: 'get_frame', arguments: { shots: {} } },
+        { id: 'c3', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 4 } },
+      ],
+    };
+    const trimThenLook = {
+      text: 'Trimming, then looking.',
+      toolCalls: [
+        { id: 'c4', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 3 } },
+        { id: 'c5', name: 'get_frame', arguments: { shots: {} } },
+      ],
+    };
+    const lines = await linesOf([trim('c1', 5), lookThenTrim, trimThenLook, { text: 'Done.' }]);
+    expect(lines.slice(2)).toEqual([
+      'Looks at the cut this run: 1, covering 1 of 3 shots as it now stands (not seen: 0:00-0:06).',
+      undefined,
     ]);
   });
 
@@ -323,7 +382,7 @@ describe('looks at the cut, in the briefing of a real run', () => {
     const run = [trim('c1', 5), { text: 'Done.' }];
     expect(await linesOf(run, 'claude-instant-1.2')).toEqual([undefined, undefined]);
     const noRoute: HostToolExecutor = {
-      ...frameExecutor,
+      ...lookingExecutor,
       unroutableTools: () => new Set(['get_frame']),
     };
     expect(await linesOf(run, undefined, noRoute)).toEqual([undefined, undefined]);

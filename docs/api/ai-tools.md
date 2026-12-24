@@ -447,7 +447,7 @@ update_plan({
 ### Looking through the cut: `get_frame { shots }`
 
 `get_frame` has five exclusive modes: `timeSeconds` (a moment of the edit), `shots` (the edit
-shot by shot on one sheet), `times` (moments of the edit you name, on one sheet), `assetId`
+shot by shot, on up to three sheets), `times` (moments of the edit you name, on one sheet), `assetId`
 (+ `sourceSeconds`, one source file as shot), and `sources` (several source files on one sheet).
 
 ```ts
@@ -462,23 +462,33 @@ get_frame({ times: [2.5, 6, 9.2] }); // moments side by side
   stretch in which the visible picture does not change: an overlay that covers the frame starts
   a new one, a hidden layer does not, and a gap (black) counts, because the viewer sees it. A
   split nobody re-cut counts as two.
-- **At most 12 tiles.** At the 1280 px ceiling 12 tiles are about 220 px wide in portrait and
-  315 px in landscape, where a face and a burned-in caption can still be read; more would need a
-  second look anyway. A longer edit shows its first shots, and the result says how many are
-  missing, the seconds they cover and the call that shows them.
-- **Cost:** about 1,070 image tokens in landscape and 1,550 in portrait, against about 200 for
-  a single 512 px look. On 4K HEVC and 1080p camera files a 12-tile sheet took 4.4 to 4.7 s and
-  peaked near 700 MB including ffmpeg.
+- **At most 12 tiles to a sheet, 3 sheets to a call.** At the 1280 px ceiling 12 tiles are about
+  220 px wide in portrait and 315 px in landscape, where a face and a burned-in caption can still
+  be read, so a longer cut gets more sheets and never smaller tiles. Each sheet is its own image
+  in the one result, and tile numbers run on across them. Three sheets hold 34 shots with the
+  first and last frame; a 30 to 60 s social cut has 12 to 25. Past that the result says how
+  many are missing, the seconds they cover and the call that shows them. `times` stays at 12.
+- **Cost:** a full sheet is about 1,070 image tokens in landscape and 1,550 in portrait (4,650
+  for three), against about 200 for a single 512 px look. On 4K HEVC and 1080p camera files, in
+  portrait with captions, one sheet took 4.7 s and peaked at 612 MB including ffmpeg; three took
+  10.1 s and 688 MB.
 - **Engine:** `framepilot_engine/render/edit_sheet.py`. Each tile is the single look's own
-  composite, shrunk, so a sheet and a close look cannot disagree. Two tiles are built at a time
-  through the process-wide heavy-build gate, at most two composites are kept, and all are closed
+  composite, shrunk, so a sheet and a close look cannot disagree. Sheets are rendered one after
+  the other. Two tiles are built at a time through the process-wide heavy-build gate, at most two composites are kept, and all are closed
   before the call returns. Which moments to show is worked out in TypeScript
   (`edit-sheet.ts`); the engine is sent plain times.
 - **Errors:** a tile that fails is drawn as a labelled error and named in the result.
-- **The run knows whether it has looked.** `timeSeconds`, `shots` and `times` count as looks at
-  the cut once a picture comes back; `assetId` and `sources` do not. `RunWorkingState.cutLooks`
-  holds the count and the edits landed since, survives a durable resume, and becomes one line
-  in the turn's briefing beside WHERE YOU STAND. Nothing gates on it.
+- **The run knows how much of its cut it has seen.** `timeSeconds`, `shots` and `times` count as
+  looks at the cut once a picture comes back; `assetId` and `sources` do not. Each picture
+  carries the moments it shows, and a moment counts for the shot it lands in. A seen shot is kept
+  in `RunWorkingState.cutLooks` as a digest of everything drawn in it (`cut-coverage.ts`), and
+  every turn the cut is measured against those digests. So an edited shot is unseen again, a shot
+  that only moved along the timeline is still seen, and an undo restores the match. A clip counts
+  whole: trimming the end of a long take makes every shot that take appears in unseen. Sound does
+  not count. The briefing says it in one line beside WHERE YOU STAND, "Looks at the cut this run:
+  2, covering 11 of 14 shots as it now stands (not seen: 0:22-0:30)", and says nothing once every
+  shot has been seen. Nothing gates on it.
+- **MCP:** the pictures come back as image content, one block per sheet, after the JSON text.
 
 ### Looking at many sources: `get_frame { sources }`
 

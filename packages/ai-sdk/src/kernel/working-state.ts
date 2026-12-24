@@ -386,22 +386,22 @@ export const WorkingStateSchema = z.object({
   currentProjectRevision: ProjectRevisionSchema,
   /**
    * How often the model has looked at the CUT this run (`get_frame` on the timeline, not on a
-   * source file), and how many edits have landed since the last look.
+   * source file), and which shots those looks showed (`cut-coverage.ts#shotsShownAt`).
    *
    * WHY: an interview run told to look through its cut never did, across 27 model calls, and
    * handed the check to the editor (2026-12-24). Nothing in the run's state said so. This
    * says it, in the briefing. Nothing reads it to decide anything (ADR 0199).
    *
-   * The distance is counted rather than derived from two revisions, because a resume may set
-   * `currentProjectRevision` to the project's own counter, which counts something else.
-   * Defaulted, so state persisted before this field loads without a version bump.
+   * An edit changes nothing here. A shot is kept as a digest of what was drawn in it, so an
+   * edited one stops matching the cut by itself, and an undone one matches again. Defaulted,
+   * so state persisted before this field loads without a version bump.
    */
   cutLooks: z
     .object({
       count: z.number().int().nonnegative().default(0),
-      editsSinceLast: z.number().int().nonnegative().default(0),
+      seen: z.array(z.string()).default([]),
     })
-    .default({ count: 0, editsSinceLast: 0 }),
+    .default({ count: 0, seen: [] }),
   /**
    * How many ids of each kind this run has ever minted.
    *
@@ -477,7 +477,7 @@ export function initialWorkingState(args: {
     integrity: { status: 'valid', diagnostics: [] },
     baseProjectRevision: revision,
     currentProjectRevision: revision,
-    cutLooks: { count: 0, editsSinceLast: 0 },
+    cutLooks: { count: 0, seen: [] },
     minted: { fact: 0, decision: 0, objective: 0, op: 0, verify: 0 },
   };
 }
@@ -1168,11 +1168,6 @@ export function recordHostRefusal(
   return bump(state, {
     operations,
     currentProjectRevision: Math.min(state.currentProjectRevision, rewound),
-    // One refused patch, one edit that never landed.
-    cutLooks: {
-      ...state.cutLooks,
-      editsSinceLast: Math.max(0, state.cutLooks.editsSinceLast - 1),
-    },
   });
 }
 
@@ -1261,21 +1256,34 @@ export function onProjectRevisionChanged(
   if (dropped > 0) {
     log.debug('timeline-dependent knowledge invalidated', { revision, dropped });
   }
-  const { count, editsSinceLast } = state.cutLooks;
-  // Until there is a look, there is nothing to count from.
-  const cutLooks = { count, editsSinceLast: count > 0 ? editsSinceLast + 1 : 0 };
-  return bump(state, { facts, evidence, cutLooks, currentProjectRevision: revision });
+  return bump(state, { facts, evidence, currentProjectRevision: revision });
+}
+
+/** Looks at the cut: how many, and the shots they showed (`cut-coverage.ts#shotsShownAt`). */
+export interface CutLooks {
+  readonly count: number;
+  readonly seen: readonly string[];
 }
 
 /**
- * Record that the model was shown the cut as it stands now.
- *
- * @param state - The run's working state, at the revision the pictures show.
- * @param looks - How many times it looked.
+ * Most shots remembered as seen. Far past any cut a run looks through, so it only bounds what
+ * a very long run persists; a shot that falls out reads as not seen.
  */
-export function recordCutLooks(state: RunWorkingState, looks: number): RunWorkingState {
+const MAX_SEEN_SHOTS = 500;
+
+/**
+ * Record looks at the cut that came back with a picture.
+ *
+ * @param state - The run's working state.
+ * @param looks - The looks to add to those already taken.
+ */
+export function recordCutLooks(state: RunWorkingState, looks: CutLooks): RunWorkingState {
+  const { count, seen } = state.cutLooks;
   return bump(state, {
-    cutLooks: { count: state.cutLooks.count + looks, editsSinceLast: 0 },
+    cutLooks: {
+      count: count + looks.count,
+      seen: [...new Set([...seen, ...looks.seen])].slice(-MAX_SEEN_SHOTS),
+    },
   });
 }
 
