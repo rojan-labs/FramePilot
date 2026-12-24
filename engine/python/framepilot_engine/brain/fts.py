@@ -21,6 +21,7 @@ as truth.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -31,6 +32,8 @@ __all__ = [
     "SupportsMarker",
     "SupportsWord",
     "fts_match_expression",
+    "fts_text",
+    "is_word_char",
     "segment_utterances",
 ]
 
@@ -97,20 +100,34 @@ def segment_utterances(words: Sequence[SupportsWord]) -> list[TranscriptUtteranc
     return utterances
 
 
+def is_word_char(ch: str) -> bool:
+    """Whether ``ch`` belongs to a word: a letter, a number or a combining mark.
+
+    ``str.isalnum`` is False for combining marks, which cuts a Devanagari word at every
+    vowel sign. Mirrors the FTS tables' own tokenizer categories (``migrations.py``).
+    """
+    return unicodedata.category(ch)[0] in "LNM"
+
+
+def fts_text(text: str) -> str:
+    """Compose ``text`` so both spellings of one character index and query as one term."""
+    return unicodedata.normalize("NFC", text)
+
+
 def fts_match_expression(query: str) -> str:
     """Reduce an untrusted query to a safe FTS5 MATCH expression.
 
-    Every alphanumeric token is double-quoted (FTS5 string syntax: a quoted
+    Every word token (:func:`is_word_char`) is double-quoted (FTS5 string syntax: a quoted
     token is always a term, never an operator/column filter) and the tokens are
     joined with implicit AND — "all words, any order". Quote characters cannot
-    escape because non-alphanumeric characters are treated as separators and
+    escape because every other character is treated as a separator and
     dropped. An empty result means "nothing searchable" and callers MUST skip
     the MATCH entirely rather than send an empty expression (FTS5 errors on it).
     """
     tokens: list[str] = []
     current: list[str] = []
-    for ch in query:
-        if ch.isalnum():
+    for ch in fts_text(query):
+        if is_word_char(ch):
             current.append(ch)
         elif current:
             tokens.append("".join(current))
