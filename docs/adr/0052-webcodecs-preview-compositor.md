@@ -206,3 +206,29 @@ B-frame footage with a still and separate music bed; decode-ring counters alone
 are not accepted as proof of visible continuity. Pure
 selectors (`canvasPreviewEligible`, `clipCompositing`, `overlayClips`,
 `wrapLines`, …) are unit-tested and part of the default suite.
+
+## Amendment (2026-12-24): the decoder is chosen per source; the encoder stays libx264
+
+An hour of 1080x608 H.264 took 302.7 s to import. Decoding it through VideoToolbox, with no encode at
+all, took 300.7 s: the hardware decoder handles one stream at a few hundred frames a second whatever
+their size, and each frame is then copied back out. The encoder was never the cost.
+
+Whole proxy transcodes on an M1 Pro, wall seconds (CPU seconds):
+
+| Source | hardware decode + libx264 | software decode + libx264 | software decode + `h264_videotoolbox` |
+| --- | --- | --- | --- |
+| H.264 1080x608, 120 s | 9.9 (17) | **2.7** (20) | 6.7 (12) |
+| H.264 1080p60, 10 s | 3.1 (3) | **1.2** (7) | 1.6 (7) |
+| H.264 1080p30, 10 s | 1.9 (2) | **0.9** (5) | 0.9 (4) |
+| H.264 4K, 8 s | **2.9** (2) | 1.9 (10) | not measured |
+| HEVC 4K 8-bit, 10 s | **2.7** (4) | 3.0 (16) | 3.7 (16) |
+| HEVC 4K 10-bit, 8 s | **1.6** (4) | 3.0 (23) | not measured |
+
+- **Decoder:** the CPU for H.264 up to 1080p, VideoToolbox for the rest. 4K H.264 stays on the
+  hardware although the CPU is faster: five times the CPU for a second saved is the wrong trade while
+  someone is editing.
+- **`PROXY_ENCODE_VERSION` does not change.** The proxy is byte-identical whichever decoder ran, so
+  every existing proxy stays valid.
+- **The hardware encoder is rejected.** It is slower than libx264 `veryfast` at 540p on long H.264 and
+  within noise elsewhere, and it would have changed the pixels of a contract that did not need to move.
+- **Thumbnails are at most 540 pixels tall.** A full-size PNG of a 4K frame took 2 s to write.

@@ -3,6 +3,7 @@ import type { Asset, AssetMedia } from '@framepilot/timeline-schema';
 import {
   encodeMediaImportChunk,
   MEDIA_IMPORT_MAX_CHUNK_BYTES,
+  type ImportAssetResult,
   type MediaImportChunkBridge,
   type MediaImportDestination,
 } from '@framepilot/shared-types';
@@ -55,13 +56,40 @@ export function buildAsset(
   return engineMedia ? { ...asset, media: engineMedia } : asset;
 }
 
+/** How a caller follows a derivation that takes minutes. */
+export interface DeriveMediaWatcher {
+  /** What is ready so far (waveform and thumbnails come first) and the proxy's 0..1 progress. */
+  readonly onPartial?: (media: AssetMedia | undefined, proxyProgress: number) => void;
+  /** Checked between steps; `false` stops asking, and the engine then stops the work. */
+  readonly isWanted?: () => boolean;
+}
+
+/**
+ * Derive a file's waveform, thumbnails and preview proxy in the engine (desktop only).
+ *
+ * @returns The finished media, or `undefined` when there is none (browser build, engine down,
+ *   nothing derived) or the caller stopped wanting it.
+ */
 export async function deriveEngineMedia(
   onDiskPath: string,
   brainRef?: { projectId: string; assetId: string },
+  watcher: DeriveMediaWatcher = {},
 ): Promise<AssetMedia | undefined> {
   if (!isDesktop()) return undefined;
-  const result = await importAsset({ inputPath: onDiskPath, proxy: true, ...brainRef });
-  if (!result.ok) return undefined;
+  for (;;) {
+    const result = await importAsset({ inputPath: onDiskPath, proxy: true, ...brainRef });
+    if (!result.ok) return undefined;
+    const media = toAssetMedia(result.media);
+    if (result.pending !== true) return media;
+    if (watcher.isWanted?.() === false) return undefined;
+    watcher.onPartial?.(media, result.proxyProgress ?? 0);
+  }
+}
+
+/** The engine's answer as the document stores it, or `undefined` when it holds nothing. */
+function toAssetMedia(
+  derived: Extract<ImportAssetResult, { ok: true }>['media'],
+): AssetMedia | undefined {
   const {
     width,
     height,
@@ -71,7 +99,7 @@ export async function deriveEngineMedia(
     peaksPerSecond,
     thumbnailPaths,
     proxyPath,
-  } = result.media;
+  } = derived;
   if (
     width === undefined &&
     height === undefined &&

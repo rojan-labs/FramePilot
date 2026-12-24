@@ -88,6 +88,7 @@ monitor fetches it again without a restart.
   - the cap went from 15 minutes to 4 hours;
   - the timeout became a floor scaled to the source.
   This closes PB10.1.
+  *Amended 2026-12-24:* only where the hardware is worth it. See ADR 0052, "Amendment: the decoder".
 - **The agent knows which footage is offline.** The desktop reads it before each run, and the
   context carries a "Media offline" block. The engine's own refusal names the file and the
   remedy.

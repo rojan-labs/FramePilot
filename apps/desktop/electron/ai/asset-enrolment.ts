@@ -74,6 +74,8 @@ export function enrolmentTargetFor(
   // A failed derivation wrote no brain row, and the visual index answers `asset not known
   // to brain` for anything that has none — enrolling would burn the id on a certain miss.
   if (!result.ok) return null;
+  // The brain row is the last thing the sidecar writes, so a partial answer has none yet.
+  if (result.pending === true) return null;
   // Without both ids the sidecar was explicitly told to skip the brain write.
   if (request.projectId === undefined || request.assetId === undefined) return null;
   // The ledger is a ledger of PICTURES. A track is recorded in the brain by the same call

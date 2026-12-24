@@ -18,8 +18,11 @@ thumbnails. AI sidebar attachments are always copied.
 
 The card appears as soon as the file is linked. Its waveform, thumbnails and preview proxy are
 prepared in the background, two files at a time; the bin shows **Preparing previews for N
-files… You can edit meanwhile.** On a Mac, proxies decode on the hardware video decoder, and
-sources up to 4 hours get one.
+files… 42% You can edit meanwhile.** The waveform and thumbnails appear first, then the proxy.
+Removing a clip while its proxy is being made stops the work. Sources up to 4 hours get a proxy.
+
+On a Mac the engine picks the decoder that is faster for the file: the processor for H.264 up to
+1080p, the hardware video decoder for 4K and HEVC. The proxy is the same either way.
 
 The bin, the timeline and the assistant call a file by the name it had when you imported it, even
 when the project stores it under another one (a second import of `ro.mp4` is stored as

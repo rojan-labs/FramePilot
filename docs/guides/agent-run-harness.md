@@ -72,7 +72,8 @@ The harness edits a copy of a project that already exists. To verify an edit on 
 build that project first with `apps/desktop/scripts/import-project.ts`. It takes each file
 through the path a desktop import takes, so the run sees what an editor's project would hold:
 - the file lands in `media/<projectId>/` (an APFS clone) under the app's naming rules;
-- `/asset-media` makes the proxy, peaks, thumbnails and the brain row;
+- `/asset-media` makes the proxy, peaks, thumbnails and the brain row, waited on with the app's own
+  short repeated requests, so footage of any length imports here if it does in the app;
 - the visual-index enrolment runs with the tiers and credentials the app uses (TwelveLabs
   and hosted labels when Settings → AI has them, so this spends those credits as an
   import would).

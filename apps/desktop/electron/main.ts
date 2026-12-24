@@ -279,10 +279,7 @@ import { resolveMediaWithin, resolveWithin } from '@framepilot/shared-types/safe
 import { exportViaSidecar } from './render/export-client.js';
 import { ExportHub } from './render/export-hub.js';
 import { saveExportAs } from './render/export-save.js';
-import {
-  importAssetViaSidecar,
-  inspectMediaDurationViaSidecar,
-} from './media/asset-media-client.js';
+import { inspectMediaDurationViaSidecar, pollAssetViaSidecar } from './media/asset-media-client.js';
 import { previewTextRasterViaSidecar } from './render/preview-text-client.js';
 import { cacheDerivedMedia, sidecarDerive } from './media/derived-media-cache.js';
 import { MusicService } from './media/music-service.js';
@@ -2169,7 +2166,9 @@ function registerIpcHandlers(): void {
         const request = req as ImportAssetRequest;
         const guard = sandboxMediaPath(await ensureProjectsDir(), request?.inputPath);
         if (!guard.ok) return guard;
-        const derived = await importAssetViaSidecar(
+        // One bounded step; the renderer asks again while `pending`, which is also how the
+        // engine learns the clip is still wanted.
+        const derived = await pollAssetViaSidecar(
           engineBaseUrl,
           { ...request, inputPath: guard.path },
           electronFetch,

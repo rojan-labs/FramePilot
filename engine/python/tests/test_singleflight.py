@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from framepilot_engine.singleflight import AsyncSingleFlight, SingleFlight
+from framepilot_engine.singleflight import AsyncLeasedFlight, InFlight, LeasedWork, SingleFlight
 
 
 def test_five_concurrent_identical_calls_compute_once() -> None:
@@ -64,23 +64,82 @@ def test_followers_see_the_leaders_exception() -> None:
 
 
 def test_async_flavour_coalesces_awaiters() -> None:
-    async def scenario() -> tuple[list[int], int, int]:
-        flight: AsyncSingleFlight[int] = AsyncSingleFlight()
+    async def scenario() -> tuple[list[int | InFlight[int]], int]:
+        flight: AsyncLeasedFlight[int] = AsyncLeasedFlight(lease_seconds=1.0)
         calls = 0
 
-        async def compute() -> int:
+        async def compute(_work: LeasedWork[int]) -> int:
             nonlocal calls
             calls += 1
             await asyncio.sleep(0.02)
             return 7
 
         results = await asyncio.gather(*(flight.join("media:/x.mov", compute) for _ in range(5)))
-        return list(results), calls, flight.coalesced
+        return list(results), calls
 
-    results, calls, coalesced = asyncio.run(scenario())
+    results, calls = asyncio.run(scenario())
     assert results == [7] * 5
     assert calls == 1
-    assert coalesced == 4
+
+
+def test_a_bounded_wait_reports_the_snapshot_and_a_later_call_collects() -> None:
+    async def scenario() -> tuple[object, object, int]:
+        flight: AsyncLeasedFlight[str] = AsyncLeasedFlight(lease_seconds=5.0)
+        release = asyncio.Event()
+        calls = 0
+
+        async def compute(work: LeasedWork[str]) -> str:
+            nonlocal calls
+            calls += 1
+            work.latest = "half"
+            await release.wait()
+            return "whole"
+
+        first = await flight.join("k", compute, budget=0.02)
+        release.set()
+        await asyncio.sleep(0.02)  # it finishes while nobody is waiting
+        return first, await flight.join("k", compute, budget=0.02), calls
+
+    first, second, calls = asyncio.run(scenario())
+    assert first == InFlight("half")
+    assert second == "whole"
+    assert calls == 1
+
+
+def test_work_nobody_asks_for_is_told_to_stop_and_forgotten() -> None:
+    async def scenario() -> tuple[bool, object, int]:
+        flight: AsyncLeasedFlight[str] = AsyncLeasedFlight(lease_seconds=0.03)
+        works: list[LeasedWork[str]] = []
+
+        async def compute(work: LeasedWork[str]) -> str:
+            works.append(work)
+            while len(works) == 1 and not work.cancelled.is_set():
+                await asyncio.sleep(0.005)
+            return f"run {len(works)}"
+
+        assert await flight.join("k", compute, budget=0.0) == InFlight(None)
+        await asyncio.sleep(0.1)
+        return works[0].cancelled.is_set(), await flight.join("k", compute), len(works)
+
+    cancelled, answer, runs = asyncio.run(scenario())
+    assert cancelled
+    assert answer == "run 2"  # started again, never the abandoned run's answer
+    assert runs == 2
+
+
+def test_a_caller_still_waiting_keeps_the_work_alive() -> None:
+    async def scenario() -> object:
+        flight: AsyncLeasedFlight[str] = AsyncLeasedFlight(lease_seconds=0.02)
+
+        async def compute(work: LeasedWork[str]) -> str:
+            await asyncio.sleep(0.1)
+            return "stopped" if work.cancelled.is_set() else "finished"
+
+        waiting = asyncio.create_task(flight.join("k", compute))
+        await flight.join("k", compute, budget=0.0)  # a poller that comes and goes
+        return await waiting
+
+    assert asyncio.run(scenario()) == "finished"
 
 
 def test_a_caller_arriving_in_the_hand_off_window_still_joins() -> None:
