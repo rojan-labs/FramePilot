@@ -26,6 +26,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: an exported conversation and the run logs keep the full arguments of a tool call that failed or warned, so a bug report shows what was asked for. Fields named like a key or password are redacted. (#157)
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
 - AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.

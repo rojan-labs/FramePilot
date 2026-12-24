@@ -331,3 +331,15 @@ describe('exported attachments', () => {
     expect(toMarkdown(conversation)).not.toContain('📎');
   });
 });
+
+it('prints every argument of a failed tool call (#157)', () => {
+  const em = emitter();
+  const markdown = toMarkdown(
+    conversationOf([
+      em.toolCall('t1', 'set_clip_speed_ramp', 'running', { argsSummary: 'ramp: [{"source…' }),
+      em.toolCall('t1', 'set_clip_speed_ramp', 'failed', { input: { ramp: [{ rate: 0.123 }] } }),
+    ]),
+  );
+  expect(markdown).toContain('#### Full arguments');
+  expect(markdown).toContain('0.123');
+});

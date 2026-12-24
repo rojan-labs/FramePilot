@@ -274,7 +274,8 @@
       "toolName": "unbuilt_tool",
       "status": "failed",
       "runtimeMs": 0,
-      "title": "Unbuilt tool"
+      "title": "Unbuilt tool",
+      "input": {}
     },
     {
       "id": "turn_golden:result:4",

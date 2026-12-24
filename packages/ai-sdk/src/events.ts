@@ -205,6 +205,11 @@ export interface ToolCallEvent extends AiEventBase {
   readonly title?: string;
   /** Compact one-line rendering of the call's arguments (U4 card fidelity). */
   readonly argsSummary?: string;
+  /**
+   * The full arguments, on a call that settled `failed` or `warning` only: a rejected call
+   * cannot be diagnosed from {@link argsSummary}. See {@link recordedToolInput}.
+   */
+  readonly input?: unknown;
 }
 
 /**
@@ -681,6 +686,8 @@ export interface ToolNode {
   readonly title?: string;
   /** Compact one-line rendering of the call's arguments (U4). */
   readonly argsSummary?: string;
+  /** The full arguments of a call that failed or warned ({@link ToolCallEvent.input}). */
+  readonly input?: unknown;
   /** The expandable detail, attached when its {@link ToolResultEvent} arrives. */
   readonly result?: ToolResultEvent;
   /**
@@ -1109,6 +1116,7 @@ export function createConversationViewBuilder(): ConversationViewBuilder {
         const startTs = prev?.kind === 'tool' ? prev.ts : event.ts;
         const argsSummary =
           event.argsSummary ?? (prev?.kind === 'tool' ? prev.argsSummary : undefined);
+        const toolInput = event.input ?? (prev?.kind === 'tool' ? prev.input : undefined);
         // The question outlives the call settling. Dropping it here turned every answered
         // `ask_user` back into an ordinary tool row, which the host then rendered as the
         // raw `{ question, answer }` result payload.
@@ -1123,6 +1131,7 @@ export function createConversationViewBuilder(): ConversationViewBuilder {
           ...(event.runtimeMs !== undefined ? { runtimeMs: event.runtimeMs } : {}),
           ...(event.title !== undefined ? { title: event.title } : {}),
           ...(argsSummary !== undefined ? { argsSummary } : {}),
+          ...(toolInput !== undefined ? { input: toolInput } : {}),
           ...(result !== undefined ? { result } : {}),
           ...(ask !== undefined ? { ask } : {}),
         });
@@ -1423,7 +1432,7 @@ export interface TurnEmitter {
     id: string,
     toolName: string,
     status: ToolStatus,
-    extra?: { runtimeMs?: number; title?: string; argsSummary?: string },
+    extra?: { runtimeMs?: number; title?: string; argsSummary?: string; input?: unknown },
   ): ToolCallEvent;
   toolResult(toolCallId: string, detail: ToolResultDetail): ToolResultEvent;
   /** The model's question to the editor; the run waits for the answer (P12). */
@@ -1571,6 +1580,7 @@ export function createTurnEmitter(ref: TurnRef, startSeq = 0): TurnEmitter {
       ...(extra?.runtimeMs !== undefined ? { runtimeMs: extra.runtimeMs } : {}),
       ...(extra?.title !== undefined ? { title: extra.title } : {}),
       ...(extra?.argsSummary !== undefined ? { argsSummary: extra.argsSummary } : {}),
+      ...(extra?.input !== undefined ? { input: extra.input } : {}),
     }),
     toolResult: (toolCallId, detail) => ({
       ...base(seqId('result')),

@@ -3206,6 +3206,11 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "argsSummary": "clipId: "clip_a", start: 0, end: 8",
       "conversationId": "conv_1",
       "id": "1",
+      "input": {
+        "clipId": "clip_a",
+        "end": 8,
+        "start": 0,
+      },
       "runtimeMs": 0,
       "status": "failed",
       "title": "Trimming a.mp4",
@@ -6783,6 +6788,11 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "a",
+      "input": {
+        "end": 2,
+        "start": 0,
+        "trackId": "video_1",
+      },
       "status": "failed",
       "toolName": "delete_range",
       "ts": 1000,
@@ -6792,6 +6802,11 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
     {
       "conversationId": "conv_1",
       "id": "b",
+      "input": {
+        "end": 5,
+        "start": 4,
+        "trackId": "video_1",
+      },
       "status": "failed",
       "toolName": "delete_range",
       "ts": 1000,

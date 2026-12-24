@@ -141,6 +141,7 @@ function renderTool(node: Extract<ViewNode, { kind: 'tool' }>): readonly string[
       ['Tool', node.toolName],
       ['Arguments', node.argsSummary ? `\`${node.argsSummary}\`` : undefined],
     ]),
+    ...jsonSection('Full arguments', node.input),
     ...(node.ask ? renderAsk(node.ask) : []),
     ...(node.result ? renderToolResult(node.result) : []),
   ];
