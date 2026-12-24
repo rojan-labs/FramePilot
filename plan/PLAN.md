@@ -11935,9 +11935,9 @@ issue with a recommendation instead of being built unasked.
 - [x] **#151** Desktop Resume restarts from scratch.
   Triage: fix: parse `resume` with the durable checkpoint schema, bounded, re-validated on apply.
 
-- [ ] **#152** Per-letter / per-word text reveals.
+- [x] **#152** Per-letter / per-word text reveals.
   Triage: needs a schema version + migration.
-  Left for the maintainer: recommendation on the issue.
+  Letter by letter shipped as **TW1**. Word by word and blur-to-sharp are left out.
 
 - [ ] **#153** Colour solver reads luma code as light.
   Triage: fix part 1 (light conversion); parts 2 and 3 need footage measurement.
@@ -12288,6 +12288,23 @@ issue with a recommendation instead of being built unasked.
 - [ ] **IP2** A proxy of an untagged source carries the BT.709 matrix tag but "unknown" primaries and
   transfer, although `generate_proxy` asks for all three. Fixing it changes the encode, so it needs a
   `PROXY_ENCODE_VERSION` bump and every proxy made again; do it with the next change that needs one.
+
+- [x] **TW1** #152: a text overlay can type itself in (schema v28).
+  - `params.reveal = { kind: 'typewriter', durationSeconds }` on the text effect, set as the
+    overlay's In by `planElementAnimation` (Inspector, `set_element_animation`). Not a transition:
+    those are cloned by a split (ADR 0194, amendment).
+  - One count, in `text-reveal.ts` and `render/text_reveal.py`, held to shared vectors: grapheme
+    clusters, no caret, at most half the clip, the layout whole from the first frame.
+  - Export: a raster per new character, none after the last, then pixel for pixel the plain
+    overlay. Monitor: the caption window route for the typing only, no new IPC field. Browser: the
+    letters to come are hidden in place.
+  - Measured at 1080p on an M1 Pro, 28 characters over 1 s: a new character draws in 2.7 ms plain,
+    18.5 ms with outline and shadow; a composed export frame goes from 5.0 to 6.7 ms and from 6.2 to
+    23.7 ms while it types, and is unchanged after.
+  - Not yet seen: the desktop app itself, PX4 pixel parity for the two new cases (CI), an agent run.
+- [ ] **TW2** Duplicating a text overlay (menu, toolbar, modifier-drag) is refused with "Unknown asset
+  '__text__'": the duplicate builders only write `add_clip`, which carries neither effects nor
+  keyframes. Older than TW1 and true of every text overlay; found while testing it.
 
 **Last updated:** 2026-12-24
 
