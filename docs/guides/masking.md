@@ -39,6 +39,12 @@ expansion and inner/outer feather.
   (strength is a share of the picture, so it looks the same at every resolution); press **Add
   mask** on the blur's row and draw — that is a face or plate blur. Track the mask and the blur
   stays on the face. One blur per clip; each face is its own mask on it.
+- **Masked colour corrections.** Grade the whole shot first, then correct parts of it: a darkened
+  sky, a brightened face. A shot takes four corrections, and each draws over the base grade and over
+  the ones made before it. **Inspector → Color** lists them with what each one does. Choose one to
+  point the Light and Color controls at it, or remove it with its mask. Reorder them by dragging
+  their masks. Matching or evening out colour changes the base grade and leaves the corrections on
+  top. Copying a correction's mask to another shot brings its grade along.
 - **Edge styles** on a cut-out: outline, glow, drop shadow. A photo, a sticker or a title needs no
   mask for them: they trace its own shape (a sticker's art, a title's letters), and on an opaque
   photo an outline is a border.

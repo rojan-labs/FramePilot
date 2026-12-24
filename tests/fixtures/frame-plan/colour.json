@@ -1517,6 +1517,218 @@
           "frameEffects": []
         }
       ]
+    },
+    {
+      "id": "masked-corrections",
+      "row": "Colour: masked corrections over a primary",
+      "description": "Two colour grades on one clip, as the agent leaves after correcting its own grade: both apply, in order.",
+      "burnCaptions": false,
+      "probe": {
+        "fps": {
+          "land": 30
+        }
+      },
+      "project": {
+        "id": "fp-stacked-grades",
+        "name": "stacked-grades",
+        "version": 1,
+        "fps": 30,
+        "resolution": {
+          "width": 1280,
+          "height": 720
+        },
+        "assets": [
+          {
+            "id": "land",
+            "path": "media/land.mp4",
+            "kind": "video",
+            "media": {
+              "width": 1920,
+              "height": 1080,
+              "proxyPath": "proxies/land.mp4"
+            },
+            "durationSeconds": 60.0
+          }
+        ],
+        "timeline": {
+          "tracks": [
+            {
+              "id": "v1",
+              "type": "video",
+              "clips": [
+                {
+                  "id": "c1",
+                  "assetId": "land",
+                  "trackId": "v1",
+                  "start": 0.0,
+                  "end": 4.0,
+                  "sourceStart": 0.0,
+                  "sourceEnd": 4.0,
+                  "effects": [
+                    {
+                      "id": "c1__grade_2",
+                      "type": "color_grade",
+                      "params": {
+                        "exposure": -0.6,
+                        "highlights": -0.1
+                      },
+                      "keyframes": []
+                    },
+                    {
+                      "id": "c1__grade_3",
+                      "type": "color_grade",
+                      "params": {
+                        "exposure": 0.5,
+                        "shadows": 0.1
+                      },
+                      "keyframes": []
+                    },
+                    {
+                      "id": "color__c1__primary",
+                      "type": "color_grade",
+                      "params": {
+                        "temperature": 0.25,
+                        "contrast": 0.15
+                      },
+                      "keyframes": []
+                    }
+                  ],
+                  "keyframes": [],
+                  "masks": [
+                    {
+                      "id": "face",
+                      "kind": "ellipse",
+                      "featherOuterPx": 43.2,
+                      "target": {
+                        "kind": "effect",
+                        "effectId": "c1__grade_3"
+                      },
+                      "cx": 960.0,
+                      "cy": 594.0,
+                      "rx": 230.39999999999998,
+                      "ry": 270.0
+                    },
+                    {
+                      "id": "sky",
+                      "kind": "gradient",
+                      "shape": "linear",
+                      "startX": 960.0,
+                      "startY": 0,
+                      "endX": 960.0,
+                      "endY": 540.0,
+                      "target": {
+                        "kind": "effect",
+                        "effectId": "c1__grade_2"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "transcript": []
+      },
+      "samples": [
+        1.0
+      ],
+      "expected": [
+        {
+          "time": 1.0,
+          "width": 1280,
+          "height": 720,
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "layers": [
+            {
+              "kind": "picture",
+              "role": "clip",
+              "trackId": "v1",
+              "clipId": "c1",
+              "forClipId": null,
+              "localTime": 1.0,
+              "source": {
+                "assetId": "land",
+                "assetKind": "video",
+                "time": 1.0,
+                "frame": 30
+              },
+              "text": null,
+              "crop": null,
+              "geometry": {
+                "baseScale": 0.6666666666666666,
+                "scale": 0.6666666666666666,
+                "anchorX": 640.0,
+                "anchorY": 360.0,
+                "rotation": 0.0,
+                "left": 0.0,
+                "top": 0.0,
+                "width": 1280.0,
+                "height": 720.0
+              },
+              "opacity": 1.0,
+              "blendMode": "normal",
+              "effects": [
+                {
+                  "type": "color_grade",
+                  "params": {
+                    "temperature": 0.25,
+                    "contrast": 0.15
+                  }
+                },
+                {
+                  "type": "color_grade",
+                  "params": {
+                    "exposure": -0.6,
+                    "highlights": -0.1
+                  }
+                },
+                {
+                  "type": "color_grade",
+                  "params": {
+                    "exposure": 0.5,
+                    "shadows": 0.1
+                  }
+                }
+              ],
+              "mask": {
+                "sourceTime": 1.0,
+                "layers": [
+                  {
+                    "id": "face",
+                    "kind": "ellipse",
+                    "mode": "add",
+                    "invert": false,
+                    "space": "source",
+                    "featherModel": "distance",
+                    "target": {
+                      "kind": "effect",
+                      "effectId": "c1__grade_3"
+                    }
+                  },
+                  {
+                    "id": "sky",
+                    "kind": "gradient",
+                    "mode": "add",
+                    "invert": false,
+                    "space": "source",
+                    "featherModel": "distance",
+                    "target": {
+                      "kind": "effect",
+                      "effectId": "c1__grade_2"
+                    }
+                  }
+                ]
+              },
+              "transitions": []
+            }
+          ],
+          "frameEffects": []
+        }
+      ]
     }
   ]
 }

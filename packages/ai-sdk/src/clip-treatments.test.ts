@@ -158,6 +158,25 @@ describe('clipTreatments', () => {
       'animated scale+x',
     ]);
     expect(clipTreatments(clip('c', 0, { speed: -1 }))).toEqual(['reversed']);
+    // A masked grade is a correction over the base, not another grade of the whole shot (#159).
+    const limiting = (id: string, effectId: string) => ({
+      id,
+      target: { kind: 'effect', effectId },
+    });
+    const corrected = {
+      effects: [
+        { ...effect('color_grade', { exposure: 0.2 }), id: 'base' },
+        { ...effect('color_grade', { exposure: -0.6 }), id: 'sky' },
+        { ...effect('color_grade', { exposure: 0.5 }), id: 'face' },
+      ],
+      masks: [limiting('m2', 'face'), limiting('m1', 'sky')],
+    } as unknown as Partial<Clip>;
+    expect(clipTreatments(clip('c', 0, corrected))).toEqual(['graded', '2 masked corrections']);
+    expect(
+      clipTreatments(
+        clip('c', 0, { ...corrected, effects: corrected.effects!.slice(1, 2) } as Partial<Clip>),
+      ),
+    ).toEqual(['1 masked correction']);
     expect(clipTreatments(clip('c', 0, { speed: -0.5 }))).toEqual(['reversed 0.5× speed']);
     expect(clipTreatments(clip('c', 0, { speed: 0 }))).toEqual(['frozen frame']);
     expect(

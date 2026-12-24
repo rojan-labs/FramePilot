@@ -38,6 +38,8 @@ import {
   type SourceShape,
   TRANSITION_OUT_EFFECT_TYPE,
   type ClipRenderKind,
+  primaryGradeId,
+  primaryGrades,
 } from '@framepilot/editor-core';
 
 // The one asset-naming rule, shared with the assistant (#171).
@@ -1952,9 +1954,24 @@ const GRADE_AXES = [
   'highlights',
 ] as const;
 
-/** Read a clip's current `color_grade` effect params (identity when none). */
-export function colorGradeParams(clip: Clip): ColorGradeParams {
-  const effect = clip.effects.find((e) => e.type === 'color_grade');
+/**
+ * The id of the grade the Adjust controls show and write for the whole shot: the clip's base
+ * grade, whoever wrote it (the assistant's solve included), so grading by hand changes what is
+ * shown instead of stacking a second grade beside it. Never a grade a mask limits.
+ */
+export function baseGradeId(clip: Clip): string {
+  return primaryGrades(clip)[0]?.id ?? primaryGradeId(clip, `${clip.id}__grade`);
+}
+
+/**
+ * Read one grade's params: the base grade's, or a masked correction's by id. Identity when the
+ * clip has no such grade.
+ */
+export function colorGradeParams(
+  clip: Clip,
+  gradeId: string = baseGradeId(clip),
+): ColorGradeParams {
+  const effect = clip.effects.find((e) => e.id === gradeId && e.type === 'color_grade');
   if (!effect) return { ...IDENTITY_GRADE };
   const params = effect.params as Record<string, unknown>;
   const read = (key: string): number => {

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from functools import partial
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -13,6 +16,9 @@ from framepilot_engine.render.color import (
     color_grade_from_params,
     parse_cube_lut,
 )
+from framepilot_engine.render.frame_plan import picture_effects
+from framepilot_engine.render.mask_stack import masked_pixels, mix_by_alpha
+from framepilot_engine.timeline.models import Clip
 
 W, H = 8, 8
 
@@ -216,3 +222,79 @@ def test_a_grey_still_grades_by_the_same_arithmetic() -> None:
     grey = np.arange(256, dtype=np.uint8).reshape(16, 16)
     grade = ColorGrade(exposure=0.5, contrast=0.2)
     assert np.array_equal(apply_color_grade(grey, grade), _defined_grade(grey, grade))
+
+
+# --- masked corrections (#159) -----------------------------------------------
+
+
+def _corrected_clip(effects: list[dict[str, Any]], masks: list[dict[str, Any]]) -> Clip:
+    return Clip.model_validate(
+        {
+            "id": "c1",
+            "assetId": "a1",
+            "trackId": "v1",
+            "start": 0,
+            "end": 4,
+            "sourceStart": 0,
+            "sourceEnd": 4,
+            "effects": [
+                {"type": "color_grade", "keyframes": [], "params": {}, **effect}
+                for effect in effects
+            ],
+            "keyframes": [],
+            "masks": [
+                {
+                    "kind": "rectangle",
+                    "cx": 32,
+                    "cy": 24,
+                    "width": 64,
+                    "height": 48,
+                    **mask,
+                }
+                for mask in masks
+            ],
+        }
+    )
+
+
+def _limits(mask_id: str, effect_id: str, **over: Any) -> dict[str, Any]:
+    return {"id": mask_id, "target": {"kind": "effect", "effectId": effect_id}, **over}
+
+
+def test_the_primary_draws_before_the_corrections_whatever_order_they_were_written_in() -> None:
+    clip = _corrected_clip(
+        [{"id": "sky"}, {"id": "face"}, {"id": "primary"}],
+        [_limits("m_face", "face"), _limits("m_sky", "sky")],
+    )
+    assert [effect.id for effect in picture_effects(clip)] == ["primary", "sky", "face"]
+
+
+def test_a_correction_with_its_mask_off_keeps_its_place() -> None:
+    clip = _corrected_clip(
+        [{"id": "sky"}, {"id": "primary"}], [_limits("m_sky", "sky", enabled=False)]
+    )
+    assert [effect.id for effect in picture_effects(clip)] == ["primary", "sky"]
+
+
+@pytest.mark.parametrize(
+    ("params", "box"),
+    [
+        ({"exposure": -0.6, "highlights": -0.1}, (0, 0, 24, 64)),
+        ({"exposure": 0.5}, (10, 20, 30, 41)),
+        ({"saturation": -1.0}, (0, 0, 48, 64)),
+        ({"exposure": 1.0}, (0, 0, 0, 0)),
+    ],
+)
+def test_a_masked_grade_gives_the_bytes_of_grading_and_mixing_the_whole_frame(
+    params: dict[str, float], box: tuple[int, int, int, int]
+) -> None:
+    rng = np.random.default_rng(159)
+    frame = rng.integers(0, 256, size=(48, 64, 3), dtype=np.uint8)
+    alpha = np.zeros((48, 64), dtype=np.float64)
+    top, left, bottom, right = box
+    alpha[top:bottom, left:right] = rng.random((bottom - top, right - left))
+    apply = partial(apply_color_grade, grade=color_grade_from_params(params))
+    untouched = frame.copy()
+    got = masked_pixels(frame, apply, alpha)
+    np.testing.assert_array_equal(got, mix_by_alpha(frame, apply(frame), alpha))
+    np.testing.assert_array_equal(frame, untouched)

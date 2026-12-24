@@ -176,6 +176,7 @@ from framepilot_engine.render.mask_stack import (
     ClipMaskStacks,
     MaskStackRefusal,
     clip_mask_stacks,
+    masked_pixels,
     mix_by_alpha,
 )
 from framepilot_engine.render.matte_edges import decontaminate
@@ -2103,7 +2104,9 @@ def _apply_color_grade(
             lut = _load_lut(_resolve_lut_path(effect.params, lut_base_dir, clip.id), clip.id)
             apply = partial(apply_lut, lut=lut)
         if stacks is not None and stacks.by_effect.get(effect.id):
-            source = _masked_effect(source, stacks, effect.id, apply)
+            # A blur reads its neighbours, so it still runs on the whole frame.
+            pointwise = effect.type != CLIP_BLUR_EFFECT_TYPE
+            source = _masked_effect(source, stacks, effect.id, apply, pointwise=pointwise)
         elif isinstance(source, ImageClip):
             # A still's grade is computed once, on its one picture (MoviePy's ImageClip path).
             source = source.image_transform(apply)
@@ -2126,11 +2129,14 @@ def _masked_effect(
     stacks: ClipMaskStacks,
     effect_id: str,
     apply: Callable[[np.ndarray], np.ndarray],
+    *,
+    pointwise: bool,
 ) -> VideoClip:
     """Apply an effect only where its mask stack lets it through (v22 effect-target masks).
 
-    The effect runs on the whole frame and is mixed with the untouched frame by the stack's
-    alpha at the clip's source instant, so a face blur or sky grade stays glued to the picture.
+    The effect is mixed with the untouched frame by the stack's alpha at the clip's source
+    instant, so a face blur or sky grade stays glued to the picture. A ``pointwise`` effect (a
+    grade, a LUT) runs only on the box the mask covers, to the same bytes.
     """
     from framepilot_engine.render.lazy_frames import same_size_transform
 
@@ -2150,10 +2156,13 @@ def _masked_effect(
             if static_alpha is not None
             else stacks.effect_alpha_at(effect_id, t, width, height, lambda: frame)
         )
-        effected = apply(frame)
         if alpha is None:
-            return effected
-        mixed: np.ndarray = mix_by_alpha(frame, effected, alpha)
+            return apply(frame)
+        mixed: np.ndarray = (
+            masked_pixels(frame, apply, alpha)
+            if pointwise
+            else mix_by_alpha(frame, apply(frame), alpha)
+        )
         return mixed
 
     return same_size_transform(source, masked)

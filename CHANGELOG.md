@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Colour: correct part of a shot on top of its grade. Balance the shot, then darken the sky, brighten a face, and so on, up to four masked corrections. Inspector → Color lists them, and you can adjust or remove each one there. You can also ask the assistant, which can make one stronger or weaker, reorder them, and take one off. The preview and the export draw them the same way. (#159)
 - Timeline: you can watch the assistant edit. A new clip appears as a skeleton that a light crosses before the clip shows, a changed clip gets one sweep of light, and a removed clip gives way where it stood. When one edit touches many clips they play in a quick wave along the timeline. While the assistant works, a light travels along the timeline's top edge. With reduced motion turned on, touched clips only fade.
 - Timeline: the view follows the assistant. When it edits a part of the timeline you cannot see, the timeline goes there. As soon as you scroll, zoom, drag or move the playhead, the view is yours until the next run, and an edit out of sight only lights the edge it is behind.
 - Text: **Typewriter**. Pick it as a text overlay's In and the words type themselves in, letter by letter, for as long as you set. The layout stays still while it types, multi-font lockups type line by line, and the export matches the monitor. You can also ask the assistant for it. (#152)
@@ -45,6 +46,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Colour: matching or re-balancing a shot no longer covers up a darkened sky or a brightened face you had already added. Those corrections always draw on top. (#159)
+- Colour: deleting the mask of a darkened or brightened area removes that change too. It used to spread over the whole shot. (#159)
+- Colour: the Inspector's Light and Color controls change the grade the shot already has, including one the assistant made, instead of adding a second one on top. (#159)
+- Masks: copying a mask that limits a grade to another shot brings the grade along. It used to be refused. (#159)
+- Export: a grade limited to part of the picture is drawn only there, so a corrected face costs about a tenth of what it did. (#159)
 - AI: asking for a look that text or captions already have is now reported as done. For text it used to be listed under "Skipped", and for captions it was counted as an edit that changed nothing.
 - AI: removing your own list of filler words now works in Hindi, Arabic and other scripts, where it used to cut every word. Two fillers said back to back no longer clip the start of the word after them.
 - AI: matching one shot's colour to another lands much closer. The assistant now renders each graded shot, measures it and corrects it once before applying it, and tells you how close it got. Matches toward dark footage no longer come out far too dark. Evening out brightness and applying a look are checked the same way. (#153)

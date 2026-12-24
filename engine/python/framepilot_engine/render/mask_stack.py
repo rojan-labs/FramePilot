@@ -1217,6 +1217,26 @@ def clip_mask_stacks(
     )
 
 
+def masked_pixels(frame: Any, apply: Callable[[Any], Any], alpha: FloatArray) -> Any:
+    """``frame`` with ``apply`` mixed in by ``alpha``, computed only where ``alpha`` is not zero.
+
+    For a stage that reads one pixel at a time (a grade, a LUT): outside the mask the mix returns
+    the frame's own bytes, so a corrected face costs the face and not the frame.
+    """
+    rows = np.flatnonzero(alpha.any(axis=1))
+    if rows.size == 0:
+        return frame
+    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    columns = np.flatnonzero(alpha[top:bottom].any(axis=0))
+    left, right = int(columns[0]), int(columns[-1]) + 1
+    region = frame[top:bottom, left:right]
+    mixed = frame.copy()
+    mixed[top:bottom, left:right] = mix_by_alpha(
+        region, apply(region), alpha[top:bottom, left:right]
+    )
+    return mixed
+
+
 def mix_by_alpha(original: Any, effected: Any, alpha: FloatArray) -> Any:
     """``original + (effected - original) * alpha`` per pixel, back in the input's dtype."""
     base = np.asarray(original, dtype=np.float64)

@@ -59,6 +59,7 @@ import {
   type TextOverlayTypography,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import {
+  baseGradeId,
   assetKind,
   clipKind,
   downstreamClips,
@@ -2270,42 +2271,61 @@ export function applyColorGradePatch(
       {
         type: 'apply_color_grade',
         clipId,
-        effect: { id: `${clipId}__grade`, type: 'color_grade', params, keyframes: [] },
+        effect: { id: baseGradeId(found.clip), type: 'color_grade', params, keyframes: [] },
       },
     ],
   };
 }
 
 /**
- * Set a clip's full color grade from the inspector. Unlike a one-click preset
- * (which patches partial params), this writes every axis under a stable effect
- * id so the grade updates in place rather than stacking — the engine's
- * `apply_color_grade` replaces an effect with the same id. Returns `null` when
- * the clip is missing.
+ * Set one of a clip's grades from the inspector: its base grade, or the masked
+ * correction named by `gradeId`. Unlike a one-click preset (which patches partial
+ * params), this writes every axis under the grade's own id so it updates in place
+ * rather than stacking — the engine's `apply_color_grade` replaces an effect with
+ * the same id, and the masks limiting that id keep limiting it. Returns `null`
+ * when the clip is missing.
  */
 export function setColorGradePatch(
   timeline: Timeline,
   clipId: string,
   params: Record<string, number>,
+  gradeId?: string,
 ): Patch | null {
   const found = findClip(timeline, clipId);
   if (!found) {
     return null;
   }
+  const id = gradeId ?? baseGradeId(found.clip);
   const paramKey = Object.entries(params)
     .map(([k, v]) => `${k}${Math.round(v * 100)}`)
     .join('_');
   return {
-    patchId: patchId(`gradeset_${clipId}_${paramKey}`),
+    patchId: patchId(`gradeset_${clipId}_${id}_${paramKey}`),
     createdBy: 'user',
     reason: `Set color grade on "${clipId}"`,
     operations: [
       {
         type: 'apply_color_grade',
         clipId,
-        effect: { id: `${clipId}__grade`, type: 'color_grade', params, keyframes: [] },
+        effect: { id, type: 'color_grade', params, keyframes: [] },
       },
     ],
+  };
+}
+
+/** Take a grade or another picture effect off a clip, with the masks that limited it. */
+export function removeClipEffectPatch(
+  timeline: Timeline,
+  clipId: string,
+  effectId: string,
+): Patch | null {
+  const found = findClip(timeline, clipId);
+  if (!found?.clip.effects.some((effect) => effect.id === effectId)) return null;
+  return {
+    patchId: patchId(`effectremove_${clipId}_${effectId}`),
+    createdBy: 'user',
+    reason: `Remove an effect from "${clipId}"`,
+    operations: [{ type: 'remove_clip_effect', clipId, effectId }],
   };
 }
 

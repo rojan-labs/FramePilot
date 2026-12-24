@@ -98,6 +98,7 @@ export function postValidationScope(
     case 'set_clip_crop':
     case 'set_clip_blend_mode':
     case 'set_clip_edge_style':
+    case 'remove_clip_effect':
     case 'add_layer':
     case 'remove_layer':
     case 'move_layer':

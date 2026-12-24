@@ -414,6 +414,28 @@ describe('match_color beside a grade the clip already carries', () => {
     expect(whole.effect.params.exposure).toBeCloseTo((alone.exposure ?? 0) + 1.1, 6);
   });
 
+  it('grades the whole shot when the solved grade itself has been limited to a mask (#159)', () => {
+    const primaryId = professionalColorEffectId('shot_b');
+    const graded = withGradesOnB([{ id: primaryId, params: { exposure: 0.4 } }]);
+    const clipB = graded.timeline.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.id === 'shot_b')!;
+    clipB.masks = [
+      MaskLayerSchema.parse({
+        id: 'mask_1',
+        kind: 'ellipse',
+        cx: 960,
+        cy: 540,
+        rx: 200,
+        ry: 200,
+        target: { kind: 'effect', effectId: primaryId },
+      }),
+    ];
+    const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];
+    expect(op.effect.id).toBe(`${primaryId}_2`);
+    expect(op.effect.params).toEqual(solveAlone());
+  });
+
   it('holds the written primary inside the renderer range', () => {
     const graded = withGradesOnB([{ id: 'grade_shot_b', params: { exposure: 4.5 } }]);
     const [op] = ops('match_color', args, ledgerCtx(graded)) as [GradeOp];

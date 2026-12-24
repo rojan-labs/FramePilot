@@ -357,6 +357,36 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     expect(step?.mask?.stack.byEffect.has('c__grade_2')).toBe(true);
   });
 
+  it('keeps each correction on its own mask when the base grade was written after it (#159)', () => {
+    const land = video('land', 1920, 1080);
+    const limiting = (id: string, effectId: string) =>
+      MaskLayerSchema.parse({
+        id,
+        kind: 'ellipse',
+        cx: 960,
+        cy: 540,
+        rx: 200,
+        ry: 200,
+        target: { kind: 'effect', effectId },
+      });
+    const host = {
+      ...clip('c', 'land'),
+      effects: [
+        { id: 'sky', type: 'color_grade', params: { exposure: -0.6 } },
+        { id: 'face', type: 'color_grade', params: { exposure: 0.5 } },
+        { id: 'base', type: 'color_grade', params: { temperature: 0.2 } },
+      ],
+      masks: [limiting('m_face', 'face'), limiting('m_sky', 'sky')],
+    } as unknown as Clip;
+    const step = stepFor(host, land);
+    expect(step?.effects.map((effect) => effect.params)).toEqual([
+      { temperature: 0.2 },
+      { exposure: -0.6 },
+      { exposure: 0.5 },
+    ]);
+    expect(step?.effectIds).toEqual(['base', 'sky', 'face']);
+  });
+
   it('stretches the upright height of a quarter-turned anamorphic source (PX2.11)', () => {
     // Upright storage 1080x1440 (stored 1440x1080, turned 90), PAR 4/3: displays 1080x1920.
     expect(readerDecodeSize({ width: 1080, height: 1440 }, null, null, 4 / 3, 90)).toEqual({

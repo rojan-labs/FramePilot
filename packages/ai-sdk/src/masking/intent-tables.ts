@@ -17,9 +17,13 @@
  */
 import {
   CLIP_BLUR_EFFECT_TYPE,
+  COLOR_GRADE_EFFECT_TYPE,
+  COLOR_GRADE_PARAMETER_CONTRACTS,
   DEFAULT_CLIP_BLUR_AMOUNT,
+  MAX_CLIP_BLUR_AMOUNT,
   type DisplaySize,
 } from '@framepilot/editor-core';
+import type { Effect } from '@framepilot/timeline-schema';
 
 /** How soft the mask edge is. The model never supplies pixels. */
 export const MASK_EDGE_INTENTS = ['exact', 'soft', 'very_soft'] as const;
@@ -28,6 +32,10 @@ export type MaskEdgeIntent = (typeof MASK_EDGE_INTENTS)[number];
 /** A relative size adjustment. */
 export const MASK_GROW_INTENTS = ['tighter', 'looser'] as const;
 export type MaskGrowIntent = (typeof MASK_GROW_INTENTS)[number];
+
+/** A relative change to how much the effect a mask limits does. */
+export const MASK_STRENGTH_INTENTS = ['weaker', 'stronger'] as const;
+export type MaskStrengthIntent = (typeof MASK_STRENGTH_INTENTS)[number];
 
 /** What the mask is for; decides what it targets and whether it is inverted. */
 export const MASK_PURPOSES = ['cutout', 'hide', 'effect'] as const;
@@ -49,6 +57,9 @@ const EDGE_FEATHER_FRACTION: Readonly<Record<MaskEdgeIntent, number>> = {
   soft: 0.01,
   very_soft: 0.03,
 };
+
+/** One `stronger` step multiplies an effect's amounts by this; `weaker` divides, so they cancel. */
+const STRENGTH_STEP = 1.5;
 
 /** One `tighter`/`looser` step, as a fraction of the picture's smaller side. */
 const GROW_STEP_FRACTION = 0.01;
@@ -88,6 +99,34 @@ export function matteEdgeFor(
 export function growStepPx(grow: MaskGrowIntent, size: DisplaySize): number {
   const step = GROW_STEP_FRACTION * smallerSide(size);
   return grow === 'looser' ? step : -step;
+}
+
+/**
+ * The parameters of a grade or a blur one step stronger or weaker, held in the renderer's range.
+ *
+ * @returns Only the parameters that moved: empty when every one is already at its limit, or when
+ *   the effect does nothing to begin with.
+ */
+export function strengthenedParams(
+  effect: Pick<Effect, 'type' | 'params'>,
+  strength: MaskStrengthIntent,
+): Record<string, number> {
+  const factor = strength === 'stronger' ? STRENGTH_STEP : 1 / STRENGTH_STEP;
+  const moved: Record<string, number> = {};
+  for (const [name, value] of Object.entries(effect.params)) {
+    const range =
+      effect.type === CLIP_BLUR_EFFECT_TYPE && name === 'amount'
+        ? { min: 0, max: MAX_CLIP_BLUR_AMOUNT }
+        : effect.type === COLOR_GRADE_EFFECT_TYPE
+          ? COLOR_GRADE_PARAMETER_CONTRACTS[name]
+          : undefined;
+    if (range === undefined || typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const next = Math.min(range.max, Math.max(range.min, value * factor));
+    // Six decimals: a parameter is read back by the model and by the editor's slider.
+    const settled = Math.round(next * 1e6) / 1e6;
+    if (settled !== value) moved[name] = settled;
+  }
+  return moved;
 }
 
 /** Extra expansion a `hide` shape mask starts with. */

@@ -2,6 +2,7 @@
 import { z } from 'zod/v4';
 import {
   COLOR_GRADE_PARAMETER_CONTRACTS,
+  primaryGradeId,
   professionalColorEffectId,
   type ColorCommand,
   type ProfessionalColorAdjustments,
@@ -468,8 +469,10 @@ export function addMatchDeltaToPrimaryGrade(
   const clip = project.timeline.tracks
     .flatMap((track) => track.clips)
     .find((candidate) => candidate.id === clipId);
+  const primaryId =
+    clip === undefined ? undefined : primaryGradeId(clip, professionalColorEffectId(clipId));
   const primary = clip?.effects.find(
-    (effect) => effect.id === professionalColorEffectId(clipId) && effect.type === 'color_grade',
+    (effect) => effect.id === primaryId && effect.type === 'color_grade',
   );
   return Object.fromEntries(
     Object.entries(delta).map(([name, value]) => {

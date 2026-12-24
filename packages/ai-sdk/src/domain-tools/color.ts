@@ -10,13 +10,14 @@
  * are the primitive surfaces it and the legacy paths share.
  */
 import { z } from 'zod/v4';
-import type { Effect } from '@framepilot/timeline-schema';
+import type { Effect, Project } from '@framepilot/timeline-schema';
 import type { ToolSpec } from '../tool-registry.js';
 import {
   CLIP_BLUR_EFFECT_TYPE,
   COLOR_GRADE_PARAMETER_CONTRACTS,
   MAX_CLIP_BLUR_AMOUNT,
   clipBlurEffectId,
+  primaryGradeId,
 } from '@framepilot/editor-core';
 import { analysisTool, mutateTool } from './tool-factories.js';
 import { id } from './tool-args.js';
@@ -42,6 +43,18 @@ const measureColorSchema = z.object({ clipId: z.string().trim().min(1) }).strict
 const GRADE_PARAMS = Object.entries(COLOR_GRADE_PARAMETER_CONTRACTS)
   .map(([name, { min, max }]) => `${name} (${String(min)}..${String(max)})`)
   .join(', ');
+
+/**
+ * The id this tool's whole-clip grade is stored under. An editor can mask the grade under the
+ * usual id; that grade is a correction then, so the whole clip is graded beside it.
+ */
+function wholeClipGradeId(project: Project, clipId: string): string {
+  const gradeId = id('grade', clipId);
+  const clip = project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((candidate) => candidate.id === clipId);
+  return clip === undefined ? gradeId : primaryGradeId(clip, gradeId);
+}
 
 export const COLOR_TOOLS: readonly ToolSpec[] = [
   mutateTool(
@@ -75,13 +88,16 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
         params: z.record(z.string(), z.unknown()).optional(),
       })
       .strict(),
-    (a) => {
+    (a, ctx) => {
       const type = a.type ?? 'color_grade';
       const effect: Effect = {
         // A blur takes the id the Inspector's Blur control writes (`clip-blur.ts`), so the two
         // edit one effect and a second call replaces the first rather than stacking a blur on
         // a grade's id — which would have REPLACED the grade.
-        id: type === CLIP_BLUR_EFFECT_TYPE ? clipBlurEffectId(a.clipId) : id('grade', a.clipId),
+        id:
+          type === CLIP_BLUR_EFFECT_TYPE
+            ? clipBlurEffectId(a.clipId)
+            : wholeClipGradeId(ctx.project, a.clipId),
         type,
         params: a.params ?? {},
         keyframes: [],

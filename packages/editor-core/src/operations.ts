@@ -28,6 +28,7 @@ import type {
   Effect,
   EffectLayer,
   Keyframe,
+  MaskTarget,
   SpeedPoint,
   Timeline,
   Track,
@@ -579,6 +580,19 @@ export interface SetClipEdgeStyleOp {
 }
 
 /**
+ * Take one picture effect (a grade, a LUT, a blur) off a clip, with every mask that limited it.
+ *
+ * The masks go in the same operation because neither survives alone: a mask cannot limit an effect
+ * the clip no longer has, and an effect whose mask went first spreads to the whole frame, which is
+ * how deleting a "darken the sky" mask used to darken the shot. The inverse is the track snapshot.
+ */
+export interface RemoveClipEffectOp {
+  readonly type: 'remove_clip_effect';
+  readonly clipId: string;
+  readonly effectId: string;
+}
+
+/**
  * Set a track's editing/render flags (schema v4). Only the provided fields
  * change; omitted fields are left as-is. Operates on track metadata, not clips,
  * so its inverse is a same-shape `set_track_flags` carrying the prior values.
@@ -820,6 +834,7 @@ export type Operation =
   | SetClipCropOp
   | SetClipBlendModeOp
   | SetClipEdgeStyleOp
+  | RemoveClipEffectOp
   | AddLayerOp
   | RemoveLayerOp
   | MoveLayerOp
@@ -1017,6 +1032,7 @@ export class OperationError extends Error {
       | 'duplicate_clip'
       | 'duplicate_layer'
       | 'missing_effect'
+      | 'invalid_effect'
       | 'invalid_style'
       | 'invalid_cue'
       | 'invalid_speed'
@@ -1201,6 +1217,8 @@ function applyOperationInner(
       return applySetEffectParams(timeline, op);
     case 'set_clip_edge_style':
       return applySetClipEdgeStyle(timeline, op);
+    case 'remove_clip_effect':
+      return applyRemoveClipEffect(timeline, op);
     case 'adjust_audio':
       return applyAdjustAudio(timeline, op);
     case 'add_transition':
@@ -2450,6 +2468,33 @@ function applySetClipEdgeStyle(timeline: Timeline, op: SetClipEdgeStyleOp): Time
   return replaceClipAt(timeline, loc, { ...loc.clip, effects });
 }
 
+function applyRemoveClipEffect(timeline: Timeline, op: RemoveClipEffectOp): Timeline {
+  const loc = findClip(timeline, op.clipId);
+  const effect = loc.clip.effects.find((candidate) => candidate.id === op.effectId);
+  if (effect === undefined) {
+    throw new OperationError(
+      'missing_effect',
+      `remove_clip_effect references effect ${op.effectId} not on clip ${op.clipId}`,
+    );
+  }
+  if (!(SUPPORTED_COLOR_GRADE_EFFECTS as readonly string[]).includes(effect.type)) {
+    throw new OperationError(
+      'invalid_effect',
+      `remove_clip_effect takes off a picture effect (${SUPPORTED_COLOR_GRADE_EFFECTS.join(', ')}), ` +
+        `not '${effect.type}'.`,
+    );
+  }
+  const limitsIt = (target: MaskTarget): boolean =>
+    target.kind === 'effect' && target.effectId === effect.id;
+  return replaceClipAt(timeline, loc, {
+    ...loc.clip,
+    effects: loc.clip.effects.filter((candidate) => candidate !== effect),
+    ...(loc.clip.masks === undefined
+      ? {}
+      : { masks: loc.clip.masks.filter((mask) => !limitsIt(mask.target)) }),
+  });
+}
+
 function applyAdjustAudio(timeline: Timeline, op: AdjustAudioOp): Timeline {
   const loc = findClip(timeline, op.clipId);
   const prior = loc.clip.effects.find((e) => e.type === 'audio_gain');
@@ -3384,6 +3429,7 @@ export function invertOperation(
     case 'apply_color_grade':
     case 'set_effect_params':
     case 'set_clip_edge_style':
+    case 'remove_clip_effect':
     case 'adjust_audio':
     case 'track_object':
       return [restoreFor(findClip(timelineBefore, op.clipId).track)];

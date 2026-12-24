@@ -10,6 +10,7 @@ import {
   assetDisplaySize,
   compileMaskCommand,
   encodeMaskPath,
+  maskedCorrections,
   MEASURE_MEDIA_FIRST,
   maskSourceTime,
   type MaskClipboard,
@@ -209,5 +210,11 @@ export function copyMasks(
     height: size.height,
     sourceStart: clip.sourceStart,
     masks: structuredClone(masks),
+    // A mask that limits a grade is half of a correction: the grade goes with it.
+    effects: structuredClone(
+      maskedCorrections(clip).filter((grade) =>
+        masks.some(({ target }) => target.kind === 'effect' && target.effectId === grade.id),
+      ),
+    ),
   };
 }

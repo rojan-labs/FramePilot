@@ -14,7 +14,12 @@ import {
   type ColorMeasurement,
   type Patch,
 } from '@framepilot/editor-core';
-import { parseProject, type Clip, type Project } from '@framepilot/timeline-schema';
+import {
+  MaskLayerSchema,
+  parseProject,
+  type Clip,
+  type Project,
+} from '@framepilot/timeline-schema';
 import { editorVoiceFor } from '../editor-voice-registry.js';
 import type { AiEvent } from '../events.js';
 import type { LedgerSnapshot, MeasuredFacts } from '../ledger.js';
@@ -413,6 +418,37 @@ describe('what the check renders', () => {
     const [before, after] = engine.acquired[0]!.project.timeline.tracks[0]!.clips;
     expect(before!.effects).toEqual([]);
     expect(after!.effects.map((effect) => effect.id)).toContain('old');
+  });
+
+  it('leaves masked corrections out of every shot it measures, and says so (#159)', async () => {
+    const engine = fakeEngine();
+    const corrected = project((clip) => ({
+      ...clip,
+      effects: [{ id: 'sky', type: 'color_grade', params: { exposure: -0.6 }, keyframes: [] }],
+      masks: [
+        MaskLayerSchema.parse({
+          id: 'm_sky',
+          kind: 'gradient',
+          shape: 'linear',
+          startX: 960,
+          startY: 0,
+          endX: 960,
+          endY: 540,
+          target: { kind: 'effect', effectId: 'sky' },
+        }),
+      ],
+    }));
+    const { told, card } = await run('match_color', MATCH, engine.acquire, corrected);
+    const measured = engine.acquired.flatMap(({ project: sent }) => sent.timeline.tracks[0]!.clips);
+    expect(measured.length).toBeGreaterThan(0);
+    for (const clip of measured) {
+      expect(clip.masks).toBeUndefined();
+      expect(clip.effects.map((effect) => effect.id)).not.toContain('sky');
+    }
+    const sentence = 'masked corrections were left out of the measurement and still draw on top';
+    expect(told).toContain(sentence);
+    expect(card).toContain(sentence);
+    expect((await run('match_color', MATCH, fakeEngine().acquire)).told).not.toContain(sentence);
   });
 
   it('renders portrait and landscape shots separately, so neither is measured with bars', async () => {

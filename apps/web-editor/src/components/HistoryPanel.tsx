@@ -102,6 +102,7 @@ function opIcon(type: string): JSX.Element {
     case 'set_caption_style':
       return <Captions size={size} aria-hidden="true" />;
     case 'apply_color_grade':
+    case 'remove_clip_effect':
       return <Palette size={size} aria-hidden="true" />;
     case 'adjust_audio':
       return <Volume2 size={size} aria-hidden="true" />;

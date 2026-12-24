@@ -244,6 +244,21 @@ def _track_artifact(root: Path) -> dict[str, str]:
             [GRADE],
             id="limits-a-grade",
         ),
+        pytest.param(
+            [
+                {**SLIDING, "id": "part", "target": {"kind": "effect", "effectId": "g"}},
+                {**SLIDING, "id": "rest", "invert": True}
+                | {"target": {"kind": "effect", "effectId": "fix"}},
+            ],
+            PLAIN,
+            # The base is written last, as re-solving it leaves it (#159).
+            [
+                GRADE,
+                {**GRADE, "id": "fix", "params": {"exposure": -0.5}},
+                {**GRADE, "id": "base", "params": {"contrast": 0.3}},
+            ],
+            id="corrections-over-a-base-grade",
+        ),
         pytest.param([{**SLIDING, "space": "frame"}], PLAIN, [], id="fixed-to-the-frame"),
         pytest.param(
             [

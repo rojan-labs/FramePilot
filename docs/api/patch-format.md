@@ -250,6 +250,16 @@ Adjusts volume/fades/ducking on an audio clip.
 Adds a transition between adjacent clips (`cut`, `fade`, `cross_dissolve`, `push`, `zoom`,
 `blur`).
 
+### `remove_clip_effect`
+
+```json
+{ "type": "remove_clip_effect", "clipId": "clip_001", "effectId": "clip_001__grade_2" }
+```
+
+Takes one picture effect (`color_grade`, `lut`, `blur`) off a clip, together with every mask that
+limited it. Neither works alone: a mask cannot limit an effect that is gone, and an effect without
+its mask covers the whole frame. The inverse restores the clip. (#159)
+
 ### `add_mask` and the mask operations (schema v22)
 
 `add_mask { clipId, mask: MaskLayer, index? }` adds one mask to a clip's stack (a duplicate id is

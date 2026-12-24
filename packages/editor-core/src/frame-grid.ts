@@ -299,6 +299,7 @@ export function normalizeOperationTime(
     case 'set_ai_memory':
     case 'set_effect_params':
     case 'set_clip_edge_style':
+    case 'remove_clip_effect':
     case 'set_track_flags':
     case 'set_track_caption_style':
     case 'set_caption_style':

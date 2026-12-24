@@ -37,7 +37,7 @@
  */
 import { z } from 'zod/v4';
 import { createLogger } from '@framepilot/shared-types';
-import { masksOf, type Effect, type Track } from '@framepilot/timeline-schema';
+import { masksOf, type Clip, type Effect, type Track } from '@framepilot/timeline-schema';
 import {
   type ColorAttempt,
   type ColorMeasurement as SolverMeasurement,
@@ -54,7 +54,9 @@ import {
   colorMissDistance,
   lightFromLedgerLuma,
   lookReference,
+  maskedCorrections,
   measurementMovedByStops,
+  primaryGradeId,
   professionalColorEffectId,
   solveColorMatch,
   solveExposureNormalize,
@@ -185,9 +187,28 @@ function pictureClipsOfTrack(ctx: ToolContext, trackId: string, tool: string): T
   return [...track.clips].sort((a, b) => a.start - b.start);
 }
 
+const clipIn = (ctx: ToolContext, clipId: string): Clip | undefined =>
+  ctx.project.timeline.tracks
+    .flatMap((track) => track.clips)
+    .find((candidate) => candidate.id === clipId);
+
+/**
+ * The id a solve reads and writes: `professionalColorEffectId`, unless the editor has masked the
+ * grade under that id. A solve is for the whole shot, so it never lands inside a correction.
+ */
+function solvedPrimaryId(ctx: ToolContext, clipId: string): string {
+  const clip = clipIn(ctx, clipId);
+  const id = professionalColorEffectId(clipId);
+  return clip === undefined ? id : primaryGradeId(clip, id);
+}
+
 /** The `apply_color_grade` operation for one solved grade. */
-function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): Operation {
-  // The canonical technical-correction node (`professionalColorEffectId`), NOT a fresh id
+function gradeOperation(
+  ctx: ToolContext,
+  clipId: string,
+  params: ProfessionalColorAdjustments,
+): Operation {
+  // The canonical technical-correction node ({@link solvedPrimaryId}), NOT a fresh id
   // per call. Two consequences that both matter: a second solve replaces or is folded into
   // the first rather than piling up beside it (`gradeToWrite`), and a solved grade lands on
   // the same layer `professional_color` writes, so the creative LUT/look layers above it
@@ -195,7 +216,7 @@ function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): O
   // `apply_color_grade` — are not ours to remove; the renderer draws every one of them, so
   // `gradeToWrite` allows for them instead.
   const effect: Effect = {
-    id: professionalColorEffectId(clipId),
+    id: solvedPrimaryId(ctx, clipId),
     type: 'color_grade',
     params: { ...params },
     keyframes: [],
@@ -210,10 +231,8 @@ function gradeOperation(clipId: string, params: ProfessionalColorAdjustments): O
  * mask, so it is left out and stays a local move on top of the solve.
  */
 function otherGrades(ctx: ToolContext, clipId: string): readonly Effect[] {
-  const primaryId = professionalColorEffectId(clipId);
-  const clip = ctx.project.timeline.tracks
-    .flatMap((track) => track.clips)
-    .find((candidate) => candidate.id === clipId);
+  const primaryId = solvedPrimaryId(ctx, clipId);
+  const clip = clipIn(ctx, clipId);
   if (clip === undefined) return [];
   const masked = new Set(
     masksOf(clip).flatMap((mask) =>
@@ -287,10 +306,8 @@ function wholeGradeBesideOthers(
  */
 function gradeToWrite(ctx: ToolContext, grade: SolvedGrade): ProfessionalColorAdjustments {
   if (grade.provenance !== 'rendered') return wholeGradeBesideOthers(ctx, grade);
-  const existing = ctx.project.timeline.tracks
-    .flatMap((track) => track.clips)
-    .find((clip) => clip.id === grade.clipId)
-    ?.effects.find((effect) => effect.id === professionalColorEffectId(grade.clipId));
+  const primaryId = solvedPrimaryId(ctx, grade.clipId);
+  const existing = clipIn(ctx, grade.clipId)?.effects.find((effect) => effect.id === primaryId);
   if (existing?.type !== 'color_grade') return grade.params;
   // The axes this solve did not move keep the value they have; the ones it moved are summed.
   const kept = Object.fromEntries(
@@ -308,7 +325,7 @@ function gradeToWrite(ctx: ToolContext, grade: SolvedGrade): ProfessionalColorAd
 function operationsOf(ctx: ToolContext, plan: ColorPlan): Operation[] {
   return plan.grades
     .filter((grade) => Object.keys(grade.params).length > 0)
-    .map((grade) => gradeOperation(grade.clipId, gradeToWrite(ctx, grade)));
+    .map((grade) => gradeOperation(ctx, grade.clipId, gradeToWrite(ctx, grade)));
 }
 
 function solvedGrade(
@@ -473,6 +490,15 @@ export function colorSolveNote(
   );
   if (plan.aimNote !== undefined && (unchecked.length > 0 || plan.grades.length === 0)) {
     parts.push(plan.aimNote);
+  }
+
+  // The check renders each shot without them, so a sky that is still dark is not read as a miss.
+  const correctionsLeftOut = plan.grades.some((grade) => {
+    const clip = clipIn(ctx, grade.clipId);
+    return landed.has(grade.clipId) && clip !== undefined && maskedCorrections(clip).length > 0;
+  });
+  if (correctionsLeftOut) {
+    parts.push('masked corrections were left out of the measurement and still draw on top');
   }
 
   const clamped = plan.grades.filter((grade) => grade.clampedParameters.length > 0);
@@ -923,7 +949,7 @@ export async function checkColorSolve(
         aim: grade.aim,
         solvedUngraded: grade.provenance === 'ledger',
         write: (solution) =>
-          gradeOperation(grade.clipId, gradeToWrite(ctx, withSolution(grade, solution))),
+          gradeOperation(ctx, grade.clipId, gradeToWrite(ctx, withSolution(grade, solution))),
       })),
       acquire,
       signal,

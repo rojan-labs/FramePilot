@@ -1,6 +1,7 @@
 /** Deterministic professional color commands compiled into reversible timeline patches. */
 import type { PatchId } from '@framepilot/shared-types';
 import type { Asset, Effect, Timeline } from '@framepilot/timeline-schema';
+import { primaryGradeId } from './clip-grades.js';
 import { colorGradeContractIssues } from './edit-value-contracts.js';
 import { applyPatch, invertPatch, type Patch } from './patch.js';
 import { validatePatch } from './validator.js';
@@ -124,7 +125,7 @@ function compileCorrectShot(
     );
   }
 
-  const effectId = professionalColorEffectId(command.clipId);
+  const effectId = primaryGradeId(found.clip, professionalColorEffectId(command.clipId));
   const existing = found.clip.effects.find((effect) => effect.id === effectId);
   const params = {
     ...(existing?.type === 'color_grade' ? existing.params : {}),
