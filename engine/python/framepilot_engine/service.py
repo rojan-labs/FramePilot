@@ -292,8 +292,13 @@ from framepilot_engine.media.derive import (
     generate_thumbnails,
     wrap_audio_in_video,
 )
-from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError, whole_file_timeout
-from framepilot_engine.media.probe import MediaInfo, inspect_media
+from framepilot_engine.media.ffmpeg import (
+    FFmpegCancelledError,
+    FFmpegError,
+    NoAudioStreamError,
+    whole_file_timeout,
+)
+from framepilot_engine.media.probe import MediaInfo, StreamInfo, inspect_media
 from framepilot_engine.media.waveform import extract_waveform
 from framepilot_engine.render.caption_legibility import (
     DEFAULT_SAMPLES as CAPTION_LEGIBILITY_DEFAULT_SAMPLES,
@@ -370,7 +375,12 @@ from framepilot_engine.safety import (
     resolve_media_within,
     resolve_within,
 )
-from framepilot_engine.singleflight import AsyncSingleFlight, SingleFlight
+from framepilot_engine.singleflight import (
+    AsyncLeasedFlight,
+    InFlight,
+    LeasedWork,
+    SingleFlight,
+)
 from framepilot_engine.timeline.models import Asset, Project, ProjectFile, ProjectFileError
 from framepilot_engine.validation.render_validation import (
     ExpectedRender,
@@ -782,6 +792,17 @@ class AssetMediaRequest(BaseModel):
         alias="assetId",
         description="The project asset id the imported media belongs to.",
     )
+    wait_seconds: float | None = Field(
+        default=None,
+        alias="waitSeconds",
+        ge=0,
+        le=60,
+        description=(
+            "Answer after at most this long, with `pending` set and whatever is ready if "
+            "the work is still running; repeat the same request to go on waiting. Work "
+            "nobody asks for is stopped. Omitted → answer once, when all of it is done."
+        ),
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -792,7 +813,18 @@ class AssetMediaResponse(BaseModel):
     Serialized with the TS camelCase aliases the renderer expects."""
 
     duration_seconds: float | None = Field(default=None, alias="durationSeconds")
-    kind: str = Field(description="One of 'video' | 'audio' | 'image'.")
+    kind: str | None = Field(
+        default=None,
+        description="One of 'video' | 'audio' | 'image'. Null only while not probed yet.",
+    )
+    pending: bool = Field(
+        default=False, description="The work is still running; the fields so far are final."
+    )
+    proxy_progress: float | None = Field(
+        default=None,
+        alias="proxyProgress",
+        description="How much of the proxy is transcoded, 0..1, while pending.",
+    )
     #: Source pixel dimensions (schema v21). Absent for audio, and for anything ffprobe
     #: could not measure — never guessed. The renderer FITS a clip into the frame, so a
     #: landscape source in a portrait sequence letterboxes unless the clip is cropped, and
@@ -1631,6 +1663,10 @@ _ATTACHED_PICTURE_MIN_FPS = 1000.0
 #: and the carrier is 1 fps); the margin covers a loaded machine. Floored by the media
 #: timeout, so a short clip keeps the usual bound.
 _TL_CARRIER_SECONDS_PER_MEDIA_SECOND = 0.25
+#: How long an asset-media derivation goes on with nobody asking for it. The desktop asks
+#: again the moment each bounded answer arrives, so a gap this long means the asset was
+#: removed or the window is gone, and an hour-long 4K transcode should not finish for no one.
+ASSET_MEDIA_LEASE_SECONDS = 30.0
 #: How long one index slice waits on an asset's tier-0 decodes before yielding with the
 #: cursor kept on that asset. The decodes run on their own thread (``SliceWork``) and
 #: the next slice collects them, so a long source spans several slices instead of
@@ -2758,7 +2794,10 @@ def create_app(
     _picture_area_gate = threading.BoundedSemaphore(PICTURE_AREA_READ_DECODES)
     # P5.4: identical requests that arrive while one is already running share its answer
     # instead of spawning their own ffmpeg. Keyed on the request's inputs; nothing cached.
-    _asset_media_flight: AsyncSingleFlight[AssetMediaResponse] = AsyncSingleFlight()
+    # A long proxy outlives the request that started it, on a lease (see the route).
+    _asset_media_flight: AsyncLeasedFlight[AssetMediaResponse] = AsyncLeasedFlight(
+        ASSET_MEDIA_LEASE_SECONDS
+    )
     _analysis_flight: SingleFlight[Any] = SingleFlight()
 
     def _visual_index_lock(project_id: str) -> threading.Lock:
@@ -2773,6 +2812,8 @@ def create_app(
     async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
         """Stop the queue's worker threads when the sidecar process shuts down."""
         yield
+        # A transcode is minutes of work the exit would otherwise sit behind.
+        _asset_media_flight.close()
         render_queue.shutdown(wait=False)  # pragma: no cover - exercised via process exit
 
     app = FastAPI(
@@ -2987,7 +3028,15 @@ def create_app(
 
         return [p.relative_to(resolved_root).as_posix() for p in thumb_paths]
 
-    def derive_proxy_path(input_path: Path, kind: str, duration: float | None) -> str | None:
+    def derive_proxy_path(
+        input_path: Path,
+        kind: str,
+        duration: float | None,
+        *,
+        video: StreamInfo | None,
+        on_progress: Callable[[float], None],
+        cancelled: threading.Event,
+    ) -> str | None:
         """Derive (or reuse) a low-res preview proxy for a video asset (H3).
 
         The proxy lives beside the other derived data
@@ -3000,7 +3049,12 @@ def create_app(
         Sources longer than ``settings.proxy_max_duration_seconds`` (4 h) are
         skipped. The desktop bin asks for this AFTER the card is in (ADR 0201), so
         a long transcode delays only the proxy, never the import. Any failure
-        degrades to ``None`` — the preview then plays the original.
+        degrades to ``None`` — the preview then plays the original. A cancelled
+        transcode raises instead: nobody is waiting for an answer.
+
+        :param video: The probed video stream, which picks the decoder.
+        :param on_progress: Called with the fraction transcoded, 0..1.
+        :param cancelled: Once set, the transcode stops.
         """
         root = settings.projects_root
         if root is None:
@@ -3040,7 +3094,17 @@ def create_app(
                 float(settings.proxy_timeout_seconds),
                 duration * PROXY_TIMEOUT_PER_SOURCE_SECOND,
             )
-            generate_proxy(input_path, output, timeout=timeout)
+            generate_proxy(
+                input_path,
+                output,
+                video=video,
+                timeout=timeout,
+                on_progress=lambda seconds: on_progress(min(1.0, seconds / duration)),
+                cancelled=cancelled,
+            )
+        except FFmpegCancelledError:
+            _log.info("ACT proxy stopped, no longer wanted: %r", rel_source)
+            raise
         except (FFmpegError, OSError) as exc:
             _log.warning("Proxy derivation failed for %r; continuing: %s", rel_source, exc)
             return None
@@ -8383,15 +8447,29 @@ def create_app(
         temporal-evidence gate above, and the same failure it was added to stop. The
         wait happens in the event loop, NOT on a threadpool thread: a queued caller
         costs nothing while it waits, which is the whole point of gating here rather
-        than with a blocking semaphore inside the sync body."""
+        than with a blocking semaphore inside the sync body.
 
-        async def _derive() -> AssetMediaResponse:
+        BOUNDED per request when the caller sets ``waitSeconds``. A proxy's cost scales
+        with the footage, and an hour of it held one silent request open for 302.7 s,
+        past the 300 s at which Node's fetch gives up. The work runs on its own task:
+        each call waits its share, answers ``pending`` with the waveform and thumbnails as
+        soon as they exist, and the next call goes on waiting for the same work."""
+
+        async def _derive(work: LeasedWork[AssetMediaResponse]) -> AssetMediaResponse:
             async with _asset_media_gate:
-                return await run_in_threadpool(_derive_asset_media, req)
+                if work.cancelled.is_set():
+                    raise FFmpegCancelledError("Asset-media was dropped before it started.")
+                return await run_in_threadpool(_derive_asset_media, req, work)
 
-        return await _asset_media_flight.join(f"asset-media:{req.model_dump_json()}", _derive)
+        key = req.model_dump_json(exclude={"wait_seconds"})
+        answer = await _asset_media_flight.join(key, _derive, budget=req.wait_seconds)
+        if isinstance(answer, InFlight):
+            return answer.latest or AssetMediaResponse(pending=True)
+        return answer
 
-    def _derive_asset_media(req: AssetMediaRequest) -> AssetMediaResponse:
+    def _derive_asset_media(
+        req: AssetMediaRequest, work: LeasedWork[AssetMediaResponse]
+    ) -> AssetMediaResponse:
         """The derivation itself, run on a threadpool thread under the gate above."""
         # Loopback-only route; the path is sandbox-checked before any disk access.
         derive_timeout = float(settings.asset_media_timeout_seconds)
@@ -8416,7 +8494,12 @@ def create_app(
         peaks: list[float] | None = None
         peaks_per_second: float | None = None
         try:
-            waveform = extract_waveform(input_path, buckets=req.buckets, timeout=derive_timeout)
+            # Reads the whole file, so its bound follows the footage like the proxy's.
+            waveform = extract_waveform(
+                input_path,
+                buckets=req.buckets,
+                timeout=whole_file_timeout(duration or 0.0, derive_timeout),
+            )
             peaks = waveform.peaks
             if waveform.duration_seconds > 0:
                 peaks_per_second = waveform.bucket_count / waveform.duration_seconds
@@ -8428,10 +8511,8 @@ def create_app(
         thumbnail_paths = derive_thumbnails(
             input_path, kind, duration, req.thumbnails, timeout=derive_timeout
         )
-        proxy_path = derive_proxy_path(input_path, kind, duration) if req.proxy else None
-        brain_recorded = record_asset_in_brain(input_path, req.project_id, req.asset_id, info)
-
-        return AssetMediaResponse(
+        ready = AssetMediaResponse(
+            pending=True,
             durationSeconds=duration,
             kind=kind,
             # Already probed above for `has_video`/`is_image`; carrying the two numbers
@@ -8443,8 +8524,27 @@ def create_app(
             peaks=peaks,
             peaksPerSecond=peaks_per_second,
             thumbnailPaths=thumbnail_paths,
-            proxyPath=proxy_path,
-            brainRecorded=brain_recorded,
+        )
+        work.latest = ready
+
+        def report(fraction: float) -> None:
+            work.latest = ready.model_copy(update={"proxy_progress": fraction})
+
+        proxy_path = (
+            derive_proxy_path(
+                input_path,
+                kind,
+                duration,
+                video=info.video_streams[0] if has_video else None,
+                on_progress=report,
+                cancelled=work.cancelled,
+            )
+            if req.proxy
+            else None
+        )
+        brain_recorded = record_asset_in_brain(input_path, req.project_id, req.asset_id, info)
+        return ready.model_copy(
+            update={"pending": False, "proxy_path": proxy_path, "brain_recorded": brain_recorded}
         )
 
     def inline_media_base() -> Path:

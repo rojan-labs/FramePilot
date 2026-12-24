@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+import time
 from collections.abc import Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -19,8 +22,14 @@ from framepilot_engine.media.derive import (
     thumbnail_timestamps,
     wrap_audio_in_video,
 )
-from framepilot_engine.media.ffmpeg import FFmpegError
-from framepilot_engine.media.probe import inspect_media
+from framepilot_engine.media.ffmpeg import (
+    FFmpegCancelledError,
+    FFmpegError,
+    find_ffmpeg,
+    run,
+    run_transcode,
+)
+from framepilot_engine.media.probe import StreamInfo, inspect_media
 
 # --- pure timestamp helper ---------------------------------------------------
 
@@ -231,6 +240,19 @@ def test_generate_thumbnails_real(tmp_path: Path, media_factory: Callable[..., P
     assert [p.name for p in paths] == ["thumb_000.png", "thumb_001.png", "thumb_002.png"]
 
 
+@pytest.mark.usefixtures("require_ffprobe")
+def test_thumbnails_of_large_footage_are_small_and_never_enlarged(
+    tmp_path: Path, media_factory: Callable[..., Path]
+) -> None:
+    """A full-size PNG of a 4K frame takes 2 s to write, for a tile a few dozen pixels tall."""
+    large = media_factory("thumb_4k.mp4", seconds=1.0, size="3840x2160", with_audio=False)
+    small = media_factory("thumb_sd.mp4", seconds=1.0, size="320x240", with_audio=False)
+    [of_large] = generate_thumbnails(large, tmp_path / "large", count=1)
+    [of_small] = generate_thumbnails(small, tmp_path / "small", count=1)
+    assert (inspect_media(of_large).width, inspect_media(of_large).height) == (960, 540)
+    assert (inspect_media(of_small).width, inspect_media(of_small).height) == (320, 240)
+
+
 def test_generate_thumbnails_no_duration_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -321,6 +343,97 @@ def test_proxy_decodes_in_hardware_on_macos_only(tmp_path: Path) -> None:
     decode = proxy_decode_args()
     assert argv[2 : 2 + len(decode)] == decode
     assert argv[2 + len(decode)] == "-i"
+
+
+def _video(codec: str, width: int, height: int) -> StreamInfo:
+    return StreamInfo(index=0, codec_type="video", codec_name=codec, width=width, height=height)
+
+
+@pytest.mark.parametrize(
+    ("codec", "width", "height", "expected"),
+    [
+        # Measured on an M1 Pro: VideoToolbox decodes these 1.2x to 7x slower than software.
+        ("h264", 1080, 608, []),
+        ("h264", 1920, 1080, []),
+        ("h264", 1080, 1920, []),
+        ("h264", 1920, 1088, []),
+        # 4K costs five times the CPU in software; HEVC up to six.
+        ("h264", 3840, 2160, ["-hwaccel", "videotoolbox"]),
+        ("hevc", 1920, 1080, ["-hwaccel", "videotoolbox"]),
+        ("hevc", 3840, 2160, ["-hwaccel", "videotoolbox"]),
+    ],
+)
+def test_proxy_decoder_follows_the_source_on_macos(
+    codec: str, width: int, height: int, expected: list[str]
+) -> None:
+    assert proxy_decode_args("darwin", _video(codec, width, height)) == expected
+    assert proxy_decode_args("linux", _video(codec, width, height)) == []
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_proxy_packets_keep_the_scrubbing_contract(
+    tmp_path: Path, media_factory: Callable[..., Path]
+) -> None:
+    """Half-second GOPs, no reordering, constant 30 fps and the BT.709 matrix, off the file."""
+    source = media_factory("proxy_contract.mp4", seconds=2.0, size="640x360", with_audio=False)
+    out = generate_proxy(source, tmp_path / "proxy.mp4", height=120)
+    ffprobe = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "csv=p=0"]
+    rows = run([*ffprobe, "-show_entries", "packet=pts,dts,duration,flags", str(out)]).split()
+    packets = [row.split(",") for row in rows]
+    assert len(packets) == 60
+    assert [i for i, packet in enumerate(packets) if "K" in packet[3]] == [0, 15, 30, 45]
+    assert all(packet[0] == packet[1] for packet in packets)
+    assert len({packet[2] for packet in packets}) == 1
+    assert run([*ffprobe, "-show_entries", "stream=color_space", str(out)]).strip() == "bt709"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="VideoToolbox is macOS only")
+@pytest.mark.usefixtures("require_ffprobe")
+def test_the_decoder_does_not_change_the_proxy(
+    tmp_path: Path, media_factory: Callable[..., Path]
+) -> None:
+    """Why a decoder choice needs no ``PROXY_ENCODE_VERSION`` bump: the bytes are the same."""
+    source = media_factory("proxy_decoders.mp4", seconds=1.0, size="640x360", with_audio=False)
+    software = generate_proxy(source, tmp_path / "sw.mp4", video=_video("h264", 640, 360))
+    hardware = generate_proxy(source, tmp_path / "hw.mp4", video=_video("hevc", 640, 360))
+    assert software.read_bytes() == hardware.read_bytes()
+
+
+# --- a transcode that reports, and can be stopped ---------------------------------
+
+
+def _slow_transcode() -> list[str]:
+    """A transcode paced at realtime, so ten seconds of picture takes ten seconds."""
+    source = ["-re", "-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=10"]
+    return [find_ffmpeg(), "-y", *source, "-f", "null", "-"]
+
+
+def test_run_transcode_reports_how_far_it_has_got(tmp_path: Path) -> None:
+    seen: list[float] = []
+    source = ["-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=2"]
+    run_transcode([find_ffmpeg(), "-y", *source, "-f", "null", "-"], on_progress=seen.append)
+    assert seen[-1] == pytest.approx(2.0, abs=0.1)
+    assert seen == sorted(seen)
+
+
+def test_run_transcode_stops_when_cancelled() -> None:
+    cancelled = Event()
+    started = time.monotonic()
+    with pytest.raises(FFmpegCancelledError):
+        run_transcode(
+            _slow_transcode(), on_progress=lambda _seconds: cancelled.set(), cancelled=cancelled
+        )
+    assert time.monotonic() - started < 5.0
+
+
+def test_run_transcode_times_out() -> None:
+    with pytest.raises(FFmpegError, match="Timed out after"):
+        run_transcode(_slow_transcode(), timeout=0.5)
+
+
+def test_run_transcode_carries_ffmpegs_own_error(tmp_path: Path) -> None:
+    with pytest.raises(FFmpegError, match="No such file"):
+        run_transcode([find_ffmpeg(), "-i", str(tmp_path / "gone.mp4"), "-f", "null", "-"])
 
 
 # --- a file that ends before its stated duration --------------------------------

@@ -15,15 +15,27 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from framepilot_engine.media.ffmpeg import FFmpegError, Runner, find_ffmpeg, run_logs
-from framepilot_engine.media.probe import inspect_media
+from framepilot_engine.media.ffmpeg import (
+    FFmpegError,
+    Runner,
+    find_ffmpeg,
+    run_logs,
+    run_transcode,
+)
+from framepilot_engine.media.probe import StreamInfo, inspect_media
 
 _log = logging.getLogger(__name__)
 
 # Default proxy height — 540p is smooth to scrub while a fraction of source size.
 DEFAULT_PROXY_HEIGHT = 540
+
+#: Tallest timeline thumbnail. They fill tiles a few dozen pixels tall, and a full-size PNG of
+#: a 4K frame took 2 s to write: 10.6 s of a 40 s clip's import went into five of them.
+THUMBNAIL_MAX_HEIGHT = 540
 
 # CFR target: kills the variable-frame-rate passthrough that made the frame-queue
 # math (and any future WebCodecs decode-ahead consumer) unreliable — screen/
@@ -67,8 +79,11 @@ def generate_proxy(
     *,
     height: int = DEFAULT_PROXY_HEIGHT,
     fps: int = DEFAULT_PROXY_FPS,
+    video: StreamInfo | None = None,
     runner: Runner | None = None,
     timeout: float | None = 300.0,
+    on_progress: Callable[[float], None] | None = None,
+    cancelled: threading.Event | None = None,
 ) -> Path:
     """Transcode ``source`` to a fast, low-res proxy at ``output`` (plan 2.1, P-1).
 
@@ -86,10 +101,14 @@ def generate_proxy(
     :param output: Destination proxy path (parent dirs are created).
     :param height: Target proxy height in pixels.
     :param fps: Target constant frame rate.
+    :param video: The source's probed video stream; picks the faster decoder.
     :param runner: ffmpeg invoker; defaults to the real subprocess runner.
     :param timeout: Hard timeout for the transcode.
+    :param on_progress: Called with the source seconds transcoded so far.
+    :param cancelled: Once set, the transcode is killed.
     :returns: ``output``.
     :raises FileNotFoundError: If ``source`` does not exist.
+    :raises FFmpegCancelledError: If ``cancelled`` was set first.
     :raises FFmpegError: If the transcode fails.
 
     The transcode writes to a hidden sibling and is renamed onto ``output`` only
@@ -102,11 +121,19 @@ def generate_proxy(
         raise FileNotFoundError(f"Source media does not exist: {source}")
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_name(f".{output.stem}.partial{output.suffix}")
-    invoke = runner or _default_runner(timeout)
-    keyframe_interval = max(1, fps // 2)
+
+    def transcode(argv: Sequence[str]) -> str:
+        return run_transcode(argv, timeout=timeout, on_progress=on_progress, cancelled=cancelled)
+
     try:
         _invoke_proxy_transcode(
-            invoke, source, partial, height=height, fps=fps, keyframe_interval=keyframe_interval
+            runner or transcode,
+            source,
+            partial,
+            height=height,
+            fps=fps,
+            keyframe_interval=max(1, fps // 2),
+            decode_args=proxy_decode_args(video=video),
         )
     except BaseException:
         partial.unlink(missing_ok=True)
@@ -122,16 +149,42 @@ def generate_proxy(
 PROXY_TIMEOUT_PER_SOURCE_SECOND = 1.0
 
 
-def proxy_decode_args(platform: str = sys.platform) -> list[str]:
-    """Decoder flags for the proxy transcode: VideoToolbox on macOS, nothing elsewhere.
+#: Largest H.264 picture the CPU decodes for a proxy on macOS: 1080p, whose coded height is
+#: 1088 rows.
+_SOFTWARE_DECODE_MAX_PIXELS = 1920 * 1088
 
-    The decode of a 4K camera original is most of a proxy's cost, and macOS decodes H.264
-    and HEVC in hardware: measured 2x faster on 4K 10-bit HEVC, and the proxy came out
-    bit-identical (PSNR inf, rotated sources too) because the encoder is unchanged. A codec
-    the hardware cannot decode (MPEG-2, ProRes on older Macs) falls back to software inside
-    ffmpeg, so this never fails a transcode that worked without it.
+
+def _decodes_faster_in_software(video: StreamInfo | None) -> bool:
+    """Whether the CPU outruns VideoToolbox on ``video`` at a price worth paying.
+
+    Measured on an M1 Pro, whole transcodes, software against VideoToolbox:
+
+    - H.264 up to 1080p: 1.2x to 3.7x faster. The hardware decoder works one stream at a few
+      hundred frames a second whatever their size, and every frame is copied back out. An
+      hour at 1080x608 took 300 s of decoding, longer than decoding and encoding on the CPU.
+    - H.264 at 4K: 1.5x faster for five times the CPU. Left to the hardware.
+    - HEVC: 4K 10-bit is 2x slower in software, 4K 8-bit equal, 1080p faster by a fraction
+      of a second, all for three to six times the CPU. Left to the hardware.
     """
-    return ["-hwaccel", "videotoolbox"] if platform == "darwin" else []
+    if video is None or video.codec_name != "h264" or not video.width or not video.height:
+        return False
+    return video.width * video.height <= _SOFTWARE_DECODE_MAX_PIXELS
+
+
+def proxy_decode_args(platform: str = sys.platform, video: StreamInfo | None = None) -> list[str]:
+    """Decoder flags for the proxy transcode: VideoToolbox on macOS where it pays, else none.
+
+    The choice moves only time and CPU. The proxy comes out byte-identical either way (same
+    encoder, same frames), so it is not part of :data:`PROXY_ENCODE_VERSION`. A codec the
+    hardware cannot decode (MPEG-2, ProRes on older Macs) falls back to software inside
+    ffmpeg, so this never fails a transcode that worked without it.
+
+    :param platform: ``sys.platform`` of the machine.
+    :param video: The source's probed video stream; unknown keeps the hardware decoder.
+    """
+    if platform != "darwin" or _decodes_faster_in_software(video):
+        return []
+    return ["-hwaccel", "videotoolbox"]
 
 
 def _invoke_proxy_transcode(
@@ -142,13 +195,14 @@ def _invoke_proxy_transcode(
     height: int,
     fps: int,
     keyframe_interval: int,
+    decode_args: Sequence[str],
 ) -> None:
     """Run the proxy ffmpeg command, writing to ``output`` (see :func:`generate_proxy`)."""
     invoke(
         [
             find_ffmpeg(),
             "-y",
-            *proxy_decode_args(),
+            *decode_args,
             "-i",
             str(source),
             "-vf",
@@ -197,6 +251,7 @@ def extract_frame(
     output: Path,
     *,
     time_seconds: float = 0.0,
+    max_height: int | None = None,
     runner: Runner | None = None,
     timeout: float | None = 60.0,
 ) -> Path:
@@ -205,6 +260,7 @@ def extract_frame(
     :param source: Input media path (must exist).
     :param output: Destination image path (parent dirs are created).
     :param time_seconds: Seek position of the frame.
+    :param max_height: Scale a taller picture down to this height; ``None`` keeps its size.
     :param runner: ffmpeg invoker; defaults to the real subprocess runner.
     :param timeout: Hard timeout for the extraction.
     :returns: ``output``.
@@ -215,6 +271,7 @@ def extract_frame(
         raise FileNotFoundError(f"Source media does not exist: {source}")
     output.parent.mkdir(parents=True, exist_ok=True)
     invoke = runner or _default_runner(timeout)
+    scale = [] if max_height is None else ["-vf", f"scale=-2:min({max_height}\\,ih)"]
     invoke(
         [
             find_ffmpeg(),
@@ -223,6 +280,7 @@ def extract_frame(
             f"{time_seconds}",
             "-i",
             str(source),
+            *scale,
             "-frames:v",
             "1",
             "-update",
@@ -275,7 +333,14 @@ def generate_thumbnails(
     for index, ts in enumerate(thumbnail_timestamps(info.duration_seconds, count)):
         out = output_dir / f"thumb_{index:03d}.png"
         try:
-            extract_frame(source, out, time_seconds=ts, runner=runner, timeout=timeout)
+            extract_frame(
+                source,
+                out,
+                time_seconds=ts,
+                max_height=THUMBNAIL_MAX_HEIGHT,
+                runner=runner,
+                timeout=timeout,
+            )
         except FFmpegError as exc:
             # Leave out only the frame ffmpeg could not produce, so the asset never lists a
             # thumbnail that was not written, and keep the ones before it.

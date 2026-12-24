@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from framepilot_engine.audio.asr import AsrSetupTracker, ModelDownload
 from framepilot_engine.config import Settings
+from framepilot_engine.media.ffmpeg import FFmpegCancelledError, FFmpegError
 from framepilot_engine.render.pipeline import RenderJob, RenderState
 from framepilot_engine.render.queue import JobCancelled, RenderQueue
 from framepilot_engine.render.queue import RenderRequest as QueuedRenderRequest
@@ -1392,7 +1393,9 @@ def test_asset_media_proxy_derives_and_reuses(
     _fake_media_module(monkeypatch, has_video=True, duration=8.0)
     calls: list[Path] = []
 
-    def _fake_proxy(source: Path, output: Path, *, timeout: float | None = None) -> Path:
+    def _fake_proxy(
+        source: Path, output: Path, *, timeout: float | None = None, **_: object
+    ) -> Path:
         calls.append(source)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"mp4")
@@ -1430,7 +1433,9 @@ def test_asset_media_proxy_cache_invalidates_on_encode_version_bump(
     _fake_media_module(monkeypatch, has_video=True, duration=8.0)
     calls: list[Path] = []
 
-    def _fake_proxy(source: Path, output: Path, *, timeout: float | None = None) -> Path:
+    def _fake_proxy(
+        source: Path, output: Path, *, timeout: float | None = None, **_: object
+    ) -> Path:
         calls.append(source)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"mp4")
@@ -1480,7 +1485,9 @@ def test_asset_media_proxy_skips_over_cap_sources(
 
     _fake_media_module(monkeypatch, has_video=True, duration=100.0)
 
-    def _fail_proxy(source: Path, output: Path, *, timeout: float | None = None) -> Path:
+    def _fail_proxy(
+        source: Path, output: Path, *, timeout: float | None = None, **_: object
+    ) -> Path:
         raise AssertionError("proxy must not be generated past the duration cap")
 
     monkeypatch.setattr(service_module, "generate_proxy", _fail_proxy)
@@ -1502,7 +1509,7 @@ def test_asset_media_proxy_failure_degrades_to_none(
 
     _fake_media_module(monkeypatch, has_video=True, duration=8.0)
 
-    def _boom(source: Path, output: Path, *, timeout: float | None = None) -> Path:
+    def _boom(source: Path, output: Path, *, timeout: float | None = None, **_: object) -> Path:
         raise FFmpegError("transcode failed")
 
     monkeypatch.setattr(service_module, "generate_proxy", _boom)
@@ -1512,6 +1519,100 @@ def test_asset_media_proxy_failure_degrades_to_none(
     )
     assert resp.status_code == 200
     assert resp.json()["proxyPath"] is None
+
+
+def _held_proxy(release: threading.Event, stopped: threading.Event) -> Callable[..., Path]:
+    """A transcode that reports half way and then runs until released or cancelled."""
+
+    def _fake(
+        source: Path,
+        output: Path,
+        *,
+        on_progress: Callable[[float], None],
+        cancelled: threading.Event,
+        **_: object,
+    ) -> Path:
+        on_progress(1766.0)
+        while not release.wait(timeout=0.01):
+            if cancelled.is_set():
+                stopped.set()
+                raise FFmpegCancelledError("stopped")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"mp4")
+        return output
+
+    return _fake
+
+
+@pytest.mark.asyncio
+async def test_a_long_proxy_never_holds_the_request_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An hour of footage used to keep one request silent for five minutes, and Node's fetch
+    gave up at 300 s. Now each call is bounded and carries what is ready so far."""
+    import framepilot_engine.service as service_module
+    from framepilot_engine.service import AssetMediaRequest
+
+    _fake_media_module(monkeypatch, has_video=True, duration=3532.0)
+    release, stopped = threading.Event(), threading.Event()
+    monkeypatch.setattr(service_module, "generate_proxy", _held_proxy(release, stopped))
+    src = tmp_path / "reel.mp4"
+    src.write_bytes(b"fake media bytes")
+    endpoint = _asset_media_endpoint(create_app(Settings(projects_root=tmp_path)))
+    request = AssetMediaRequest(input_path=str(src), thumbnails=0, proxy=True, wait_seconds=0.3)
+
+    first = await endpoint(request)
+    release.set()
+    second = await endpoint(request)
+
+    assert (first.pending, first.proxy_progress, first.proxy_path) == (True, 0.5, None)
+    assert first.kind == "video" and first.peaks == [0.0, 0.5, 1.0]
+    assert (second.pending, second.proxy_progress) == (False, None)
+    assert second.proxy_path is not None and (tmp_path / second.proxy_path).is_file()
+
+
+@pytest.mark.asyncio
+async def test_a_proxy_nobody_asks_for_any_more_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import framepilot_engine.service as service_module
+    from framepilot_engine.service import AssetMediaRequest
+
+    _fake_media_module(monkeypatch, has_video=True, duration=3532.0)
+    monkeypatch.setattr(service_module, "ASSET_MEDIA_LEASE_SECONDS", 0.05)
+    release, stopped = threading.Event(), threading.Event()
+    monkeypatch.setattr(service_module, "generate_proxy", _held_proxy(release, stopped))
+    src = tmp_path / "reel.mp4"
+    src.write_bytes(b"fake media bytes")
+    endpoint = _asset_media_endpoint(create_app(Settings(projects_root=tmp_path)))
+
+    await endpoint(
+        AssetMediaRequest(input_path=str(src), thumbnails=0, proxy=True, wait_seconds=0.2)
+    )
+    assert not stopped.is_set()
+    await asyncio.sleep(0.3)
+
+    assert stopped.is_set()
+    assert not list(tmp_path.rglob("proxy.mp4"))
+
+
+def test_a_long_waveform_gets_time_in_proportion_to_the_footage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The waveform reads the whole file: a flat 60 s left long camera originals without one."""
+    import framepilot_engine.service as service_module
+
+    _fake_media_module(monkeypatch, has_video=True, duration=3532.0)
+    budgets: list[float | None] = []
+
+    def _waveform(_path: Path, *, buckets: int, timeout: float | None = None) -> object:
+        budgets.append(timeout)
+        raise FFmpegError("no audio stream")
+
+    monkeypatch.setattr(service_module, "extract_waveform", _waveform)
+    client, src = _sandboxed_client_with_source(tmp_path, "reel.mp4")
+    client.post("/asset-media", json={"input_path": str(src), "thumbnails": 0})
+    assert budgets == [3532.0]
 
 
 # --- /detect-beats + inline-project analysis (plan AGENT-NATIVE-UX T3/T6) -----
@@ -2190,7 +2291,9 @@ def test_asset_media_proxy_timeout_scales_with_long_sources(
     _fake_media_module(monkeypatch, has_video=True, duration=1800.0)
     budgets: list[float | None] = []
 
-    def _fake_proxy(source: Path, output: Path, *, timeout: float | None = None) -> Path:
+    def _fake_proxy(
+        source: Path, output: Path, *, timeout: float | None = None, **_: object
+    ) -> Path:
         budgets.append(timeout)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"mp4")

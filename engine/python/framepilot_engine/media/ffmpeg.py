@@ -25,9 +25,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
+import threading
+import time
 from collections.abc import Callable, Sequence
 
-from framepilot_engine.subprocess_safety import validate_safe_argv
+from framepilot_engine.subprocess_safety import popen_argv, validate_safe_argv
 
 # A Runner takes a fully-resolved argv (binary first) and returns captured
 # stdout as text, raising FFmpegError on a non-zero exit or timeout. Injecting
@@ -40,6 +43,10 @@ _FFMPEG_ENV = "FRAMEPILOT_FFMPEG"
 
 class FFmpegError(RuntimeError):
     """An ffprobe/ffmpeg invocation failed (non-zero exit or timeout)."""
+
+
+class FFmpegCancelledError(FFmpegError):
+    """An ffmpeg run was stopped because its result is no longer wanted."""
 
 
 class FFmpegNotFoundError(FFmpegError):
@@ -209,3 +216,82 @@ def run_bytes(argv: Sequence[str], *, timeout: float | None = None) -> bytes:
     :raises FFmpegError: On non-zero exit, timeout, or a missing binary.
     """
     return _run_checked(argv, timeout).stdout
+
+
+#: How often a running transcode is checked for its deadline and for cancellation.
+_TRANSCODE_POLL_SECONDS = 0.1
+
+
+def _output_seconds(progress_line: str) -> float | None:
+    """The media time in one ``-progress`` line, or ``None`` for any other line."""
+    name, _, value = progress_line.strip().partition("=")
+    if name != "out_time_us" or not value.lstrip("-").isdigit():
+        return None  # "N/A" until the first frame is written
+    return max(0, int(value)) / 1_000_000
+
+
+def run_transcode(
+    argv: Sequence[str],
+    *,
+    timeout: float | None = None,
+    on_progress: Callable[[float], None] | None = None,
+    cancelled: threading.Event | None = None,
+) -> str:
+    """Run a long ffmpeg command that reports how far it has got and can be stopped.
+
+    :param argv: Full ffmpeg argument vector with the binary as ``argv[0]``.
+    :param timeout: Optional hard timeout in seconds.
+    :param on_progress: Called with the media seconds written so far, about twice a second,
+        from a reader thread.
+    :param cancelled: Once set, the process is killed.
+    :returns: Captured stderr decoded as UTF-8 (errors replaced).
+    :raises FFmpegCancelledError: If ``cancelled`` was set before the run ended.
+    :raises FFmpegError: On non-zero exit, timeout, or a missing binary.
+    """
+    binary, *operands = argv
+    deadline = None if timeout is None else time.monotonic() + timeout
+    # stderr goes to a file: nothing reads it until the end, and a full pipe would stall ffmpeg.
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = popen_argv(
+                binary,
+                ["-nostats", "-progress", "pipe:1", *operands],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=errors,
+                text=True,
+            )
+        except FileNotFoundError as exc:
+            raise FFmpegNotFoundError(f"Binary not found: {binary!r}") from exc
+
+        def read_progress() -> None:
+            assert process.stdout is not None  # opened as a pipe above
+            for line in process.stdout:
+                seconds = _output_seconds(line)
+                if seconds is not None and on_progress is not None:
+                    on_progress(seconds)
+
+        with process:
+            reader = threading.Thread(target=read_progress, name="ffmpeg-progress", daemon=True)
+            reader.start()
+            try:
+                while True:
+                    try:
+                        process.wait(timeout=_TRANSCODE_POLL_SECONDS)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                    if cancelled is not None and cancelled.is_set():
+                        raise FFmpegCancelledError(f"Stopped: {binary!r}")
+                    if deadline is not None and time.monotonic() > deadline:
+                        raise FFmpegError(f"Timed out after {timeout}s: {binary!r}")
+            finally:
+                process.kill()  # does nothing once the process has exited
+                reader.join()
+        errors.seek(0)
+        stderr = errors.read().decode("utf-8", errors="replace")
+    if process.returncode != 0:
+        raise FFmpegError(
+            f"{binary!r} exited {process.returncode}: {stderr.strip() or '<no stderr>'}"
+        )
+    return stderr
