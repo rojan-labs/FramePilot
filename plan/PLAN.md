@@ -12012,6 +12012,27 @@ issue with a recommendation instead of being built unasked.
     camera files, unpackaged Electron): opens in 0.45 to 0.67 s, edits at 100 to 120 fps while
     proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export runs at 1.06x real
     time on a plain cut and 0.85x with every layer on (upscaled source; no before figure taken).
+  - Before and after, same project and script (2026-12-24): the 1,800-clip real-footage project
+    in the unpackaged desktop app, three alternating passes each, the renderer built from
+    `b9d2920f` (before this work) against main. Both passes use today's main process and engine.
+
+    | Action | Before | After |
+    | --- | --- | --- |
+    | Open the project | 0.82 to 0.84 s | 0.52 to 0.55 s |
+    | Select a clip | 69 to 81 fps | 118 to 121 fps |
+    | Nudge ten times | 62 to 65 fps | 119 to 122 fps |
+    | Delete | 44 to 61 fps | 111 to 112 fps |
+    | Undo | 51 to 54 fps | 115 to 117 fps |
+    | Drag a clip | 30 to 31 fps | 117 fps |
+    | Scroll | 25 to 28 fps | 109 fps |
+    | Zoom | 15 to 18 fps | 93 to 99 fps |
+    | Play 5 s | 25 to 26 fps | 120 fps |
+
+    Long tasks (over 50 ms) before: 2.3 to 5.1 s in total per drag, scroll, zoom or playback
+    step. After: none, except one of 54 to 58 ms on delete.
+  - 4K export on a quiet machine (8 s clip, upscaled source): 1.6x real time on a plain cut, 0.67x
+    with captions, b-roll and grades. Reading each source a frame ahead gained about 5% on the
+    layered cut and nothing on the plain one over six alternating rounds, so it was not built.
 
 - [x] **ALOOK** The agent looks through its whole cut.
   `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
