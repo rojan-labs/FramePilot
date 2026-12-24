@@ -1693,6 +1693,19 @@ const IDENTITY_PREFIX_RESERVE_CHARS = 160; // room for `${runId}:${planId}:${dec
 const SIGNATURE_PREFIX_CHARS = MAX_IDENTITY_KEY_CHARS - IDENTITY_PREFIX_RESERVE_CHARS;
 
 /**
+ * `@revision` for a call that asks about the timeline, `''` for every other call: the one
+ * definition of when the same words are a new question. {@link turnSignature} says why each
+ * kind of call falls on its side.
+ *
+ * @param call - The call, by name.
+ * @param revision - The run's applied-work counter when the call was made.
+ */
+function timelineStamp(call: ToolCall, revision: number | string): string {
+  const { role, scope } = classifyTool(call.name, getTool(call.name)?.kind);
+  return scope === 'timeline_dependent' && role !== 'mutation' ? `@${String(revision)}` : '';
+}
+
+/**
  * A stable, bounded signature of a turn's tool calls (names, arguments, and — for a call
  * whose answer depends on the timeline — the revision it was asked at), used to detect a
  * *spinning* agent: a turn that made no progress and repeats a signature we have already
@@ -1733,12 +1746,7 @@ const SIGNATURE_PREFIX_CHARS = MAX_IDENTITY_KEY_CHARS - IDENTITY_PREFIX_RESERVE_
  */
 function turnSignature(calls: readonly ToolCall[], revision: number): string {
   const full = calls
-    .map((c) => {
-      const { role, scope } = classifyTool(c.name, getTool(c.name)?.kind);
-      const asksTheTimeline = scope === 'timeline_dependent' && role !== 'mutation';
-      const at = asksTheTimeline ? `@${String(revision)}` : '';
-      return `${c.name}${at}:${JSON.stringify(c.arguments)}`;
-    })
+    .map((c) => `${c.name}${timelineStamp(c, revision)}:${JSON.stringify(c.arguments)}`)
     .join('|');
   return boundedKeySegment(full, SIGNATURE_PREFIX_CHARS);
 }
@@ -1906,6 +1914,11 @@ function appliedCallKey(call: ToolCall): string {
  * arguments (`clipId`, `assetId`, `name`, …) are KEPT, so reading a different clip, asset
  * or skill stays genuinely novel.
  *
+ * A question about the TIMELINE also carries the run's applied-work counter
+ * ({@link timelineStamp}): a finishing pass re-reads the cut after the run's own edits, and
+ * each answer is new. Without it, four turns of checking the work ended the run as stalled.
+ * Asked twice with no edit between, it is still one question.
+ *
  * Note this only governs how much *runway* a repeat buys the run. The model still gets
  * correct, fresh data for the window it asked for — that is {@link callMemoKey}'s job.
  */
@@ -1930,12 +1943,13 @@ function askQuestionFor(
   }
 }
 
-export function callNoveltyKey(call: ToolCall): string {
+export function callNoveltyKey(call: ToolCall, revision: number | string = 0): string {
   const tool = getTool(call.name);
+  const asked = `${call.name}${timelineStamp(call, revision)}`;
   // `add_sticker` is analysis-KIND only because the desktop host runs it; it PLACES a sticker,
   // and its `start`/`end` say where, not how closely to look. Dropped as tuning arguments, the
   // same emoji at two moments keyed as one call and the second placement "learned nothing".
-  if (call.name === 'add_sticker') return `${call.name}:${identifyingArgs(call, NO_ARG_KEYS)}`;
+  if (call.name === 'add_sticker') return `${asked}:${identifyingArgs(call, NO_ARG_KEYS)}`;
   // The model's plan tells the run nothing about the footage or the timeline — the model
   // wrote it. Keyed on the name alone, so rewriting the plan never reads as LEARNING (only
   // the run's first call is ever first-seen) and a run that does nothing but re-plan still
@@ -1946,7 +1960,7 @@ export function callNoveltyKey(call: ToolCall): string {
     const assetId = (call.arguments as { assetId?: unknown }).assetId;
     // An asseted analysis keys on the asset alone — see the doc above: re-running
     // `detect_beats` on the same track at a new sensitivity is one question asked twice.
-    if (typeof assetId === 'string') return `${call.name}:${assetId}`;
+    if (typeof assetId === 'string') return `${asked}:${assetId}`;
     // An analysis with NO asset is a different animal, and collapsing it to `name:*` was
     // a real, run-ending bug. `search_music` / `search_stock` / `search_media` /
     // `search_visual` / `find_similar` are `analysis`-kind but take no `assetId`: their
@@ -1964,12 +1978,12 @@ export function callNoveltyKey(call: ToolCall): string {
     // untouched: a re-run of the SAME query still produces the same key, and an
     // argument-free analysis (`map_footage` over the whole project) still collapses to
     // one key exactly as before.
-    return `${call.name}:${identifyingArgs(call, ANALYSIS_TUNING_ARG_KEYS)}`;
+    return `${asked}:${identifyingArgs(call, ANALYSIS_TUNING_ARG_KEYS)}`;
   }
   if (tool?.kind === 'read') {
-    return `${call.name}:${identifyingArgs(call, WINDOW_ARG_KEYS)}`;
+    return `${asked}:${identifyingArgs(call, WINDOW_ARG_KEYS)}`;
   }
-  return `${call.name}:${JSON.stringify(call.arguments)}`;
+  return `${asked}:${JSON.stringify(call.arguments)}`;
 }
 
 /**
@@ -6831,7 +6845,7 @@ export class Orchestrator {
         // Parity with the streaming loop's `executeToolCalls` (K1.2): both control paths
         // must judge progress identically, or the parity harness diverges.
         callFacts.push({
-          key: callNoveltyKey(call),
+          key: callNoveltyKey(call, cumulativeOps.length),
           status,
           fromCache: fromCache === true,
           role: toolRole(call.name, getTool(call.name)?.mutates === true),
@@ -7590,6 +7604,11 @@ export class Orchestrator {
      * call is merged into it (see `HostCallContext.modelPlan`). Absent ⇒ no plan yet.
      */
     priorModelPlan?: readonly ModelPlanItem[],
+    /**
+     * The run's applied-work counter when the turn began (see {@link callNoveltyKey}).
+     * Absent on a question turn, which edits nothing.
+     */
+    appliedWork: number | string = 0,
   ): AsyncGenerator<
     AiEvent,
     {
@@ -7724,7 +7743,7 @@ export class Orchestrator {
       // Duplicate calls never share a batch: the later one lands in a later batch, so
       // the memo (`evidence`/Effect Runtime) still answers it and marks it non-novel —
       // exactly the serial semantics the spin guard's callFacts depend on.
-      callNoveltyKey,
+      (call) => callNoveltyKey(call),
     );
     // `process` always exists under the test runner; the typeof guard is for browser
     // bundles (same defensive stance as providers/index.ts#readEnv).
@@ -7964,7 +7983,7 @@ export class Orchestrator {
           });
           const failureKey = deterministicFailureKey(call.name, outcome);
           callFacts.push({
-            key: callNoveltyKey(call),
+            key: callNoveltyKey(call, appliedWork),
             status: outcome.status,
             fromCache: outcome.fromCache === true,
             role,
@@ -10302,9 +10321,9 @@ export class Orchestrator {
         // A frame change is not an applied edit, so the revision does not move with it; the
         // count does, so an identical edit re-sent after the switch (a reframe for the new
         // shape) is a new edit rather than "already landed".
-        const signature =
-          turnSignature(turn.calls, taskMemory?.currentProjectRevision ?? 0) +
-          (frameChanges > 0 ? `#frame${String(frameChanges)}` : '');
+        const revision = taskMemory?.currentProjectRevision ?? 0;
+        const frameStamp = frameChanges > 0 ? `#frame${String(frameChanges)}` : '';
+        const signature = turnSignature(turn.calls, revision) + frameStamp;
         /* v8 ignore next 5 -- taskMemory is always defined on the live path (see the effect.working guard above), so the `undefined` side never runs. */
         const decisionId = taskMemory
           ? taskMemory.plan.decisionIds[Math.min(stepIdx, taskMemory.plan.decisionIds.length - 1)]
@@ -10398,6 +10417,7 @@ export class Orchestrator {
           review.visionReview,
           planObjectiveKey,
           effect.modelPlan,
+          `${String(revision)}${frameStamp}`,
         );
         // Some calls survived the stream and some did not. The survivors already ran, so the
         // turn is usable — but the model must be told which of its asks never arrived, or it

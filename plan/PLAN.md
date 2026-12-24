@@ -12010,6 +12010,15 @@ issue with a recommendation instead of being built unasked.
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
     open decoders. Not measured: real camera media on the packaged app, and 4K export.
 
+- [x] **ARL2** Looking the cut over again after an edit counts as learning something.
+  - Cause: the novelty key of a read had no notion of the timeline having changed, so four turns
+    of a finishing pass ended the run as stalled. It now carries the applied-work counter for the
+    calls `turnSignature` already stamped, from one shared rule (`timelineStamp`). The same
+    question twice with no edit between is still a repeat.
+  - Left alone: the diminishing-returns stop ends six no-edit turns in a row of under 120 output
+    tokens each, whatever they looked at. In eight real runs (2026-12-24) the longest look-only
+    stretch after an edit was two turns, so it does not reach a review today.
+
 - [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
   Built and unit-tested; open until it is seen in the desktop app on a real run.
   - Cause of "no animation": the host groups a run's edits and persisted history folds a group
