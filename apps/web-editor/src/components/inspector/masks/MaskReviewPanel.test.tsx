@@ -29,6 +29,7 @@ vi.mock('../../../editor/bridge.js', async (importOriginal) => ({
 
 const KEY = 'a'.repeat(64);
 const SHA = 'b'.repeat(64);
+const COVERAGE = { sourceStart: 0, sourceEnd: 4 };
 
 const assets: readonly Asset[] = [
   {
@@ -70,7 +71,7 @@ function timeline(review: {
                   files: [{ name: 'matte.mkv', sha256: SHA }],
                   width: 64,
                   height: 36,
-                  coverage: { sourceStart: 0, sourceEnd: 4 },
+                  coverage: COVERAGE,
                   packId: 'smart-mask',
                   packVersion: '1',
                   modelDigests: [SHA],
@@ -185,7 +186,7 @@ describe('MaskReviewPanel', () => {
     expect(bridge.matteSaveCorrection).not.toHaveBeenCalled();
   });
 
-  it('saves a drawn stroke as a correction and re-runs only the flagged window', async () => {
+  it('saves a drawn stroke as a correction and re-runs the cut-out from it', async () => {
     bridge.matteSaveCorrection.mockResolvedValue({
       ok: true,
       reference: { kind: 'brush', sourceTime: 1.2, sha256: SHA },
@@ -227,9 +228,10 @@ describe('MaskReviewPanel', () => {
       previousArtifactKey: string;
       prompts: { kind: string }[];
     };
-    // Only the window around the moment, not the whole clip again.
-    expect(intent.sourceStart).toBeCloseTo(0.5, 5);
-    expect(intent.sourceEnd).toBeCloseTo(2, 5);
+    // Everything the cut-out covers, handles included: the job makes a matte for exactly the range
+    // asked, and one that covered only the moment could not stand in for this one (#161). The pack
+    // re-does only the frames the fix changes.
+    expect({ sourceStart: intent.sourceStart, sourceEnd: intent.sourceEnd }).toEqual(COVERAGE);
     expect(intent.previousArtifactKey).toBe(KEY);
     expect(intent.prompts.some((prompt) => prompt.kind === 'brush')).toBe(true);
     expect(store.getState().correctionStrokes).toHaveLength(0);

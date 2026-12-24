@@ -13,7 +13,7 @@
  *   job merely finished.
  * - **Approving is one reversible edit**, like any other change to the project.
  * - **A brush stroke is a draft.** It paints nothing until [Apply fix] stores it as a correction
- *   input and re-runs the affected window, so an unapplied stroke cannot change a frame of output.
+ *   input and re-runs the affected frames, so an unapplied stroke cannot change a frame of output.
  * - **No correction path needs a mouse.** Looks right, Lock and the range keys work from the
  *   keyboard; the brush is the only pointer-only tool, and it is never the only way through.
  */
@@ -37,9 +37,6 @@ import { matteJobStore, type MatteJobStore } from './matteJobStore.js';
 import { maskToolStore, useMaskTools, type MaskToolStore } from './useMaskTools.js';
 
 const log = createLogger('web-editor:mask-review');
-
-/** Source seconds kept either side of a fixed moment when the window is re-run. */
-const FIX_WINDOW_PADDING_SECONDS = 0.5;
 
 export interface Range {
   readonly start: number;
@@ -165,7 +162,12 @@ export function MaskReviewPanel({
   };
 
   /**
-   * Save the drawn strokes as a correction input and re-run only the window around the moment.
+   * Save the drawn strokes as a correction input and re-run the cut-out from it.
+   *
+   * The job asks for everything the current matte covers, because it makes a matte for exactly the
+   * range asked and that matte replaces this one, handles included (#161). It is not the whole
+   * work again: with `previousArtifactKey` the pack re-does only the frames the fix changes and
+   * keeps every other one bit for bit.
    *
    * The stroke is rasterised here rather than on a canvas: the host accepts exactly four values
    * (keep, remove, edge, untouched) and a canvas would antialias the edge into values it refuses.
@@ -175,7 +177,7 @@ export function MaskReviewPanel({
     const size = assetDisplaySize(
       editor.state.assets.find((asset) => asset.id === clip.assetId)?.media,
     );
-    if (artifactKey === null || size === null || !bridge?.matteSaveCorrection) {
+    if (mask.kind !== 'matte' || size === null || !bridge?.matteSaveCorrection) {
       setMessage('Saving a fix needs the FramePilot desktop app.');
       return;
     }
@@ -193,7 +195,7 @@ export function MaskReviewPanel({
         size.height,
       );
       const saved = await bridge.matteSaveCorrection({
-        artifactKey,
+        artifactKey: mask.artifact.key,
         sourceTime: at,
         kind: 'brush',
         png,
@@ -203,18 +205,17 @@ export function MaskReviewPanel({
         return;
       }
       store.clearCorrectionStrokes();
-      const range = flagged[current];
       const refusal = await jobs.start({
         assetId: clip.assetId,
         clipId: clip.id,
         maskId: mask.id,
-        sourceStart: Math.max(0, (range?.start ?? at) - FIX_WINDOW_PADDING_SECONDS),
-        sourceEnd: (range?.end ?? at) + FIX_WINDOW_PADDING_SECONDS,
+        sourceStart: mask.artifact.coverage.sourceStart,
+        sourceEnd: mask.artifact.coverage.sourceEnd,
         prompts: [
-          ...(mask.kind === 'matte' ? mask.prompts : []),
+          ...mask.prompts,
           { kind: 'brush', sourceTime: at, sha256: saved.reference.sha256 },
         ],
-        previousArtifactKey: artifactKey,
+        previousArtifactKey: mask.artifact.key,
         timelineRevision: editor.state.timeline.revision ?? 0,
       });
       setMessage(refusal ?? 'Fixing that moment…');
