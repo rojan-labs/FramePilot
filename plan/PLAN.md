@@ -12144,6 +12144,17 @@ issue with a recommendation instead of being built unasked.
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
 
+- [x] **CB1** Captions break on phrases (`editor-core/captions/segment.ts`, the only segmenter).
+  - Four causes, each seen in real runs: packing took one cue at a time and never looked at what
+    it left ("for the first | time", "awesome." alone); the reading-speed split took any holdable
+    break ("And then at that | point,") and never checked the second half ("camera view," 0.4 s);
+    a pause is a hard split, so "and" said before one became a cue; a fragment too short to hold
+    merged across a sentence end ("yesterday. And").
+  - Packing now scores every way to cut a run. Six delivered cuts, before to after: 273 to 255
+    cues, one-word cues 9 to 1, sentence-spanning 1 to 0, longest reading rate 39.5 to 32.9
+    characters a second (the speech itself is that fast; splitting cannot slow it).
+  - One-word captions are unchanged. No language is stored on a transcript, so the function-word
+    lists stay English and match word by word.
 - [~] **BPA** The assistant knows when footage has black bars baked into the picture.
   Built, unit-tested and checked on recorded cuts; open until a real agent run acts on it.
   - Cause: every check read a source's frame as all picture. A 2.39:1 film in a 16:9 file shipped
