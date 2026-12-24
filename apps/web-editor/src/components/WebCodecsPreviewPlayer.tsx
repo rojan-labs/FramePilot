@@ -11,6 +11,7 @@
  * (P1's single-clip version had to translate; P2's multi-clip EDL doesn't).
  */
 import {
+  type CSSProperties,
   type JSX,
   useEffect,
   useLayoutEffect,
@@ -20,11 +21,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { Asset, CaptionStyle, TranscriptWord } from '@framepilot/timeline-schema';
+import type { Asset, CaptionStyle, Keyframe, TranscriptWord } from '@framepilot/timeline-schema';
 import { SHAPE_EFFECT_TYPE, shapeDescriptor } from '@framepilot/timeline-schema';
 import { createLogger } from '@framepilot/shared-types';
 import {
   effectLayerMaskOwner,
+  evaluateKeyframes,
   framePlanAt,
   resolveCaptionCue,
   shapeClipParams,
@@ -48,6 +50,7 @@ import {
   setClipTransformPatch,
   setShapeParamsPatch,
   setTextParamsPatch,
+  type OverlayClip,
 } from '../editor/patch-builders.js';
 import { useSettings } from '../editor/useSettings.js';
 import { activeTimedItemsAt, buildTemporalIndex } from '../preview/temporal-index.js';
@@ -195,6 +198,42 @@ function webCodecsRuntimeAvailable(): boolean {
     typeof AudioContext !== 'undefined' &&
     typeof Worker !== 'undefined'
   );
+}
+
+/**
+ * Text overlays the DOM layer draws instead of the canvas. A typed overlay needs the engine's
+ * raster; where no engine is reachable (plain browser) the canvas fallback knows only the untyped
+ * look, while the DOM draws the same typography CSS as the Text panel's tiles.
+ */
+function domDrawnOverlayIds(overlays: readonly OverlayClip[]): ReadonlySet<string> {
+  if (resolveTextRasterSource() !== null) return new Set();
+  return new Set(
+    overlays
+      .filter((overlay) => overlay.params.typography !== undefined)
+      .map((overlay) => overlay.id),
+  );
+}
+
+/**
+ * An unselected overlay's DOM box, placed with the clip's own transform. When the canvas drew the
+ * letters it only covers them; when the DOM draws them it carries the clip's opacity too.
+ */
+function overlayObjectStyle(
+  overlay: OverlayClip,
+  timeInClip: number,
+  keyframes: readonly Keyframe[],
+  resolution: { readonly width: number; readonly height: number },
+  drawnInDom: boolean,
+): CSSProperties {
+  const style = textOverlayStyle(
+    overlay.params,
+    timeInClip,
+    overlay.end - overlay.start,
+    textOverlayClipTransform(transformAt(keyframes, timeInClip), resolution),
+  );
+  if (!drawnInDom) return { ...style, ...TEXT_HIT_TARGET_STYLE };
+  const clipOpacity = evaluateKeyframes(keyframes, 'opacity', timeInClip) ?? 1;
+  return { ...style, opacity: Number(style.opacity ?? 1) * clipOpacity };
 }
 
 export function WebCodecsPreviewPlayer({
@@ -607,9 +646,14 @@ export function WebCodecsPreviewPlayer({
   // A selected text object moves from the canvas painter into the DOM editor.
   // Excluding it here prevents doubled glyphs while preserving pixel-identical
   // canvas rendering for every object that is not being manipulated.
+  const domOverlayIds = useMemo(() => domDrawnOverlayIds(overlays), [overlays]);
+  const hiddenOverlayIds = useMemo(
+    () => new Set(selectedOverlay ? [...domOverlayIds, selectedOverlay.id] : domOverlayIds),
+    [domOverlayIds, selectedOverlay?.id],
+  );
   const canvasOverlays = useMemo(
-    () => overlays.filter((overlay) => overlay.id !== selectedOverlay?.id),
-    [overlays, selectedOverlay?.id],
+    () => overlays.filter((overlay) => !hiddenOverlayIds.has(overlay.id)),
+    [overlays, hiddenOverlayIds],
   );
   const overlaySignature = useMemo(() => JSON.stringify(canvasOverlays), [canvasOverlays]);
 
@@ -974,10 +1018,6 @@ export function WebCodecsPreviewPlayer({
     for (const asset of assets) urls.set(asset.id, previewMediaSrc(asset));
     return urls;
   }, [assets, mediaRevision]);
-  const hiddenOverlayIds = useMemo(
-    () => new Set(selectedOverlay ? [selectedOverlay.id] : []),
-    [selectedOverlay?.id],
-  );
   useEffect(() => {
     const engine = engineRef.current;
     if (!layered || !(engine instanceof LayerPreviewEngine)) return;
@@ -1406,23 +1446,13 @@ export function WebCodecsPreviewPlayer({
                   <p
                     key={overlay.id}
                     className="preview-overlay-object-hit"
-                    style={{
-                      ...textOverlayStyle(
-                        overlay.params,
-                        editor.state.playhead - overlay.start,
-                        overlay.end - overlay.start,
-                        // Placed with the clip's own transform, so the target covers the letters
-                        // the compositor drew there.
-                        textOverlayClipTransform(
-                          transformAt(
-                            keyframesById.get(overlay.id) ?? [],
-                            editor.state.playhead - overlay.start,
-                          ),
-                          resolution,
-                        ),
-                      ),
-                      ...TEXT_HIT_TARGET_STYLE,
-                    }}
+                    style={overlayObjectStyle(
+                      overlay,
+                      editor.state.playhead - overlay.start,
+                      keyframesById.get(overlay.id) ?? [],
+                      resolution,
+                      domOverlayIds.has(overlay.id),
+                    )}
                     role="button"
                     tabIndex={0}
                     aria-label={`select text overlay ${overlay.id} in preview`}
@@ -1440,7 +1470,10 @@ export function WebCodecsPreviewPlayer({
                       editor.select(overlay.id);
                     }}
                   >
-                    <TextOverlayContent params={overlay.params} hitTarget />
+                    <TextOverlayContent
+                      params={overlay.params}
+                      hitTarget={!domOverlayIds.has(overlay.id)}
+                    />
                   </p>
                 ),
               )}
