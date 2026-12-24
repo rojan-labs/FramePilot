@@ -1421,7 +1421,7 @@ def test_remove_filler_words(project: Project) -> None:
     # The "uh" cut stops short of "built" (source 2.32), padded on its open side only.
     assert any(abs(op["end"] - 2.3) < 0.05 for op in result.operations)
     _assert_patch_ok(result, spoken)
-    with pytest.raises(Exception, match="no filler words"):
+    with pytest.raises(Exception, match="None of those words"):
         run_tool("remove_filler_words", {"words": ["never"]}, ctx)
     with pytest.raises(Exception, match="no transcript"):
         run_tool(
@@ -1458,7 +1458,7 @@ def test_remove_filler_words_skips_freeze_clips(project: Project) -> None:
             ],
         }
     )
-    with pytest.raises(Exception, match="no filler words"):
+    with pytest.raises(Exception, match="No filler words"):
         run_tool("remove_filler_words", {"trackId": "v"}, ToolContext(project=frozen))
 
 

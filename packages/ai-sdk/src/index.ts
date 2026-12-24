@@ -130,4 +130,5 @@ export * from './references/directives.js';
 export * from './references/analyze-client.js';
 export * from './references/images.js';
 export * from './silence-cut.js';
+export * from './filler-words.js';
 export { titleFaceLines } from './title-face-lines.js';

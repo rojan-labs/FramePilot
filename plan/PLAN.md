@@ -12244,6 +12244,18 @@ issue with a recommendation instead of being built unasked.
     note, refusals and receipts. Two assets with one name are told apart by the stored one.
   - Stock, music and sticker downloads carry no original name: the bin already shows their file.
 
+- [x] **SF1** `remove_filler_words` has an opt-in level for spoken filler (`spokenFillers`).
+  - The default is unchanged: hesitation sounds only. Its result now lists the spoken filler still
+    in, each with its timeline second and three words either side, for the assistant only.
+  - The call names the seconds to cut, or says `"all"`. A second with no filler at it is refused
+    with the list of what is there.
+  - Rules in `ai-sdk/filler-words.ts`, mirrored in `ai_tools/filler_words.py`; both read
+    `tests/fixtures/spoken-fillers.json`. They skip uses that carry meaning ("what kind of", "as
+    you know", "so far"). English only.
+  - Fixed on the way: a `words` list in a non-Latin script matched every word, and two fillers
+    under 0.08 s apart produced overlapping ripples that cut into the next word.
+  - Open until a real agent run: whether the assistant picks the right phrases from the list.
+
 **Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
