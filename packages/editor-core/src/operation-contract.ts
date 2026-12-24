@@ -285,6 +285,7 @@ export function assertOperationContract(timeline: Timeline, op: Operation): void
     case 'set_clip_speed_ramp':
     case 'set_clip_crop':
     case 'set_clip_blend_mode':
+    case 'remove_clip_effect':
       assertClipUnlocked(timeline, op.clipId, op.type);
       return;
     case 'set_clip_edge_style': {

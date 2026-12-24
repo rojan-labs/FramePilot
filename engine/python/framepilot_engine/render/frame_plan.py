@@ -357,20 +357,33 @@ def underlay_material(
     return material(handle_start, source_start - handle_start, source_start)
 
 
+def _grades_in_draw_order(clip: Clip) -> list[Effect]:
+    """The clip's grades: unmasked first, then the masked ones, bottom of the mask list up."""
+    grades = [effect for effect in clip.effects if effect.type == "color_grade"]
+    targets = (mask.target for mask in reversed(clip.masks or []))
+    # A dict and not a set: a grade two masks limit draws once, at its first place.
+    limited = dict.fromkeys(target.effect_id for target in targets if target.kind == "effect")
+    primary = [effect for effect in grades if effect.id not in limited]
+    return primary + [effect for id_ in limited for effect in grades if effect.id == id_]
+
+
 def picture_effects(clip: Clip) -> list[Effect]:
     """The per-clip picture effects the compiler applies, in apply order (grade, LUT, blur).
 
-    EVERY ``color_grade`` applies, in the clip's own order. editor-core appends a grade with
-    a new id ("additive use"), and three writers use three ids (the Inspector's
-    ``<clip>__grade``, the agent's ``grade_<clip>``, the colour solver's
-    ``color__<clip>__primary``). Taking only the first dropped the rest silently: the Nike
-    spot's "darker" look never reached the preview or the export. A LUT and a blur stay
-    one per clip (the blur has one shared id; the first LUT is the one drawn).
+    EVERY ``color_grade`` applies: the ones no mask limits first (the primary), then each masked
+    correction, from the bottom of the clip's mask list up (ADR 0208). A mask that is switched
+    off still marks its grade as a correction, so the order does not move with the switch. The
+    stored order cannot decide this: re-solving the primary puts it last on the clip, which drew
+    the base grade on top of its corrections. The TypeScript twin is ``gradesInDrawOrder``
+    (``clip-grades.ts``), held to this one by the frame-plan vectors.
+
+    A LUT and a blur stay one per clip (the blur has one shared id; the first LUT is the one
+    drawn).
     """
     found: list[Effect] = []
     for effect_type in PICTURE_EFFECT_ORDER:
         if effect_type == "color_grade":
-            found.extend(e for e in clip.effects if e.type == effect_type)
+            found.extend(_grades_in_draw_order(clip))
             continue
         effect = next((e for e in clip.effects if e.type == effect_type), None)
         if effect is not None:

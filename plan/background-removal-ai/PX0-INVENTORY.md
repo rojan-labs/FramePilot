@@ -107,7 +107,7 @@ Findings, not tuned away:
 ## Inventory
 
 <!-- px0:inventory:start -->
-**117 cases.** WebCodecs canvas: 26 · DOM PreviewPlayer: 91 · WebCodecs, overlays disabled: 0 · blank: 0
+**118 cases.** WebCodecs canvas: 27 · DOM PreviewPlayer: 91 · WebCodecs, overlays disabled: 0 · blank: 0
 
 | Matrix row | Case | Today’s program monitor | Why (first gate that decided) | Known divergence vs export (derived) | Pixel diff vs `frame_grab` |
 | --- | --- | --- | --- | --- | --- |
@@ -143,6 +143,7 @@ Findings, not tuned away:
 | Colour: LUT | `colour/lut` | WebCodecs canvas | all gates pass | none derived | passes (min PSNR Infinity dB, min 100% within 8/255) |
 | Colour: blend modes over non-opaque layers | `colour/blend-modes` | DOM PreviewPlayer | canvas gate: stacked pictures the front clip does not hide (ADR 0169/0170) | export stacks up to 2 pictures; DOM player shows only the front-most active clip (PreviewPlayer.tsx videoLocation) | passes (min PSNR 75.31 dB, min 100% within 8/255) |
 | Colour: stacked grades | `colour/stacked-grades` | WebCodecs canvas | all gates pass | none derived | not measured (PX4.3) |
+| Colour: masked corrections over a primary | `colour/masked-corrections` | WebCodecs canvas | all gates pass | clip mask: canvas paints the stack raster (paintMaskRaster); pixel agreement unmeasured | not measured (PX4.3) |
 | Effects: every EFFECT_CATALOG kind (effect layers, schema v13) | `effects/effect-kinds` | WebCodecs canvas | all gates pass | effect layers: export applies them to the finished frame incl. burned captions; canvas pass runs after text but the caption DOM layer is not covered | passes (min PSNR 60.19 dB, min 100% within 8/255) |
 | Effects: effect layer between picture tracks | `effects/effect-layer-between` | DOM PreviewPlayer | canvas gate: stacked pictures the front clip does not hide (ADR 0169/0170) | export stacks up to 2 pictures; DOM player shows only the front-most active clip (PreviewPlayer.tsx videoLocation)<br>effect layers: export applies them to the finished frame; DOM overlay sits below text and captions (PreviewEffectOverlay) | passes (min PSNR 64.77 dB, min 100% within 8/255) |
 | Effects: every EFFECT_CATALOG kind limited by a frame-space mask (MK5.2) | `effects/effect-kinds-masked` | WebCodecs canvas | all gates pass | effect layers: export applies them to the finished frame incl. burned captions; canvas pass runs after text but the caption DOM layer is not covered | passes (min PSNR 68.52 dB, min 100% within 8/255) |

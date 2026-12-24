@@ -12,6 +12,8 @@
  * Pure: no GL, no decoding. `layer-compositor.ts` executes the steps.
  */
 import {
+  COLOR_GRADE_EFFECT_TYPE,
+  gradesInDrawOrder,
   readAlignment,
   titleEnvelopeAnimates,
   type FramePlanEdgeStyle,
@@ -493,8 +495,9 @@ function layerAlphaWork(
 /** The clip's `transition` envelope when it takes the legacy compiler path, else `null`. */
 /**
  * The clip effect id behind each planned picture effect, in plan order: the n-th planned
- * effect of a type is the clip's n-th effect of that type. The plan draws every `color_grade`
- * in clip order (and only the first LUT and blur), so matching by type alone gave every grade
+ * effect of a type is the clip's n-th effect of that type. The plan draws every `color_grade`,
+ * the primary and then its corrections (`gradesInDrawOrder`), and only the first LUT and blur.
+ * Matching by type alone gave every grade
  * the FIRST grade's id, and a mask limiting a later grade was ignored in the preview while the
  * export (`_masked_effect`, keyed by `effect.id`) honoured it.
  */
@@ -506,7 +509,11 @@ export function plannedEffectIds(
   return planned.map(({ type }) => {
     const nth = seen.get(type) ?? 0;
     seen.set(type, nth + 1);
-    return clip.effects.filter((effect) => effect.type === type)[nth]?.id ?? null;
+    const drawn =
+      type === COLOR_GRADE_EFFECT_TYPE
+        ? gradesInDrawOrder(clip)
+        : clip.effects.filter((effect) => effect.type === type);
+    return drawn[nth]?.id ?? null;
   });
 }
 

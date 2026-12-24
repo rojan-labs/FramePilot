@@ -18,6 +18,7 @@ import {
   masksOf,
   type Asset,
   type Clip,
+  type Effect,
   type EffectLayer,
   type MaskKeyframeInput,
   type MaskLayer,
@@ -31,6 +32,14 @@ import {
   type Timeline,
   type Track,
 } from '@framepilot/timeline-schema';
+import {
+  COLOR_GRADE_EFFECT_TYPE,
+  MAX_MASKED_CORRECTIONS,
+  correctionLimitReason,
+  maskedCorrections,
+  nextCorrectionId,
+  primaryGrades,
+} from './clip-grades.js';
 import { segmentProgress } from './keyframes.js';
 import { MEASURE_MEDIA_FIRST, maskScalarAt, nextMaskId } from './mask-builders.js';
 import {
@@ -59,6 +68,7 @@ import {
   sandwichCutout,
   type MaskOperation,
 } from './mask-operations.js';
+import type { Operation } from './operations.js';
 import { applyPatch, invertPatch, type Patch, type PatchAuthor } from './patch.js';
 import { validatePatch } from './validator.js';
 
@@ -406,9 +416,16 @@ export interface MoveMaskKeyframesCommand extends MaskCommandBase {
   readonly deltaSeconds: number;
 }
 
+/**
+ * Delete a mask. The grade it alone limited goes with it when the shot has another grade: that
+ * grade was a masked correction, and without its mask it would change the whole frame. On a shot
+ * with no other grade the grade stays and covers the whole shot again.
+ */
 export interface RemoveMaskCommand extends MaskCommandBase {
   readonly type: 'remove_mask';
   readonly maskId: string;
+  /** Always take the effect this mask alone limited (a grade or a blur) off with it. */
+  readonly discardEffect?: boolean;
 }
 
 /** Put the stack in this order (top first). */
@@ -445,6 +462,8 @@ export interface MaskClipboard {
   readonly height: number;
   readonly sourceStart: number;
   readonly masks: readonly MaskLayer[];
+  /** The grades those masks limit, so a pasted correction arrives with what it does. */
+  readonly effects?: readonly Effect[];
 }
 
 export interface PasteMasksCommand extends MaskCommandBase {
@@ -654,6 +673,7 @@ export type MaskCommandRejectionCode =
   | 'too_few_vertices'
   | 'nothing_to_change'
   | 'cutout_draws_nothing'
+  | 'too_many_corrections'
   | 'invalid_patch';
 
 export type MaskCommandCompileResult =
@@ -728,13 +748,34 @@ function findMask(clip: Clip, maskId: string): MaskLayer {
  * leaves no half-built patch behind.
  */
 function assertTarget(clip: Clip, target: MaskTarget): MaskTarget {
-  if (target.kind === 'effect' && !clip.effects.some((effect) => effect.id === target.effectId)) {
+  if (target.kind !== 'effect') return target;
+  const effect = clip.effects.find((candidate) => candidate.id === target.effectId);
+  if (effect === undefined) {
     throw new Rejection(
       'missing_effect',
       `Effect "${target.effectId}" is not on clip "${clip.id}". Add the effect first.`,
     );
   }
+  if (effect.type === COLOR_GRADE_EFFECT_TYPE && !maskedCorrections(clip).includes(effect)) {
+    const full = correctionLimitReason(clip);
+    if (full !== null) throw new Rejection('too_many_corrections', full);
+  }
   return target;
+}
+
+/** The effect that goes when `mask` does (see {@link RemoveMaskCommand}), or `null`. */
+function effectToRemoveWith(clip: Clip, mask: MaskLayer, discard: boolean): string | null {
+  if (mask.target.kind !== 'effect') return null;
+  const { effectId } = mask.target;
+  const stillLimited = masksOf(clip).some(
+    (other) =>
+      other !== mask && other.target.kind === 'effect' && other.target.effectId === effectId,
+  );
+  const effect = clip.effects.find((candidate) => candidate.id === effectId);
+  if (stillLimited || effect === undefined) return null;
+  const isCorrection =
+    effect.type === COLOR_GRADE_EFFECT_TYPE && primaryGrades(clip).length > 0;
+  return discard || isCorrection ? effectId : null;
 }
 
 function clipDisplaySize(clip: Clip, assets: readonly Pick<Asset, 'id' | 'media'>[]): DisplaySize {
@@ -857,7 +898,7 @@ const KIND_NAMES: Readonly<Record<EditableMaskKind | AnalyticMaskGeometry['kind'
 // ---------------------------------------------------------------------------
 
 interface Built {
-  readonly operations: readonly MaskOperation[];
+  readonly operations: readonly Operation[];
   readonly reason: string;
 }
 
@@ -1544,18 +1585,56 @@ function buildDuplicate(input: CompileMaskCommandInput, command: DuplicateMaskCo
   };
 }
 
+/**
+ * The clipboard's masks, and a copy of each grade they limit that this clip does not have yet,
+ * under an id of its own: the source clip's id would belong to a clip this one can outlive.
+ */
+function pastedCorrections(
+  clip: Clip,
+  clipboard: MaskClipboard,
+): { readonly effects: readonly Effect[]; readonly masks: readonly MaskLayer[] } {
+  const effects: Effect[] = [];
+  const idFor = new Map<string, string>();
+  const masks = clipboard.masks.map((mask): MaskLayer => {
+    if (mask.target.kind !== 'effect') return mask;
+    const { effectId } = mask.target;
+    if (clip.effects.some((effect) => effect.id === effectId)) return mask;
+    const copied = clipboard.effects?.find((effect) => effect.id === effectId);
+    if (copied === undefined) return mask;
+    let id = idFor.get(effectId);
+    if (id === undefined) {
+      id = nextCorrectionId({ id: clip.id, effects: [...clip.effects, ...effects] });
+      idFor.set(effectId, id);
+      effects.push({ ...structuredClone(copied), id });
+    }
+    return { ...mask, target: { kind: 'effect', effectId: id } };
+  });
+  if (maskedCorrections(clip).length + effects.length > MAX_MASKED_CORRECTIONS) {
+    throw new Rejection(
+      'too_many_corrections',
+      `That would put more than ${String(MAX_MASKED_CORRECTIONS)} masked corrections on this ` +
+        'shot, the most a shot can have. Remove one first, or copy fewer masks.',
+    );
+  }
+  return { effects, masks };
+}
+
 function buildPaste(input: CompileMaskCommandInput, command: PasteMasksCommand): Built {
   const clip = findClip(input.timeline, command.clipId);
   const size = clipDisplaySize(clip, input.assets);
   if (command.clipboard.masks.length === 0) {
     throw new Rejection('nothing_to_change', 'Copy a mask first.');
   }
+  const brought = pastedCorrections(clip, command.clipboard);
   return {
     operations: [
+      ...brought.effects.map(
+        (effect): Operation => ({ type: 'apply_color_grade', clipId: clip.id, effect }),
+      ),
       {
         type: 'paste_masks',
         clipId: clip.id,
-        masks: command.clipboard.masks,
+        masks: brought.masks,
         from: {
           assetId: command.clipboard.assetId,
           width: command.clipboard.width,
@@ -1814,8 +1893,13 @@ function build(input: CompileMaskCommandInput): Built {
     case 'remove_mask': {
       const clip = findClip(input.timeline, command.clipId);
       const mask = findMask(clip, command.maskId);
+      const effectId = effectToRemoveWith(clip, mask, command.discardEffect === true);
       return {
-        operations: [{ type: 'remove_mask', clipId: clip.id, maskId: mask.id }],
+        operations: [
+          effectId === null
+            ? { type: 'remove_mask', clipId: clip.id, maskId: mask.id }
+            : { type: 'remove_clip_effect', clipId: clip.id, effectId },
+        ],
         reason: `Delete mask "${mask.name || mask.id}"`,
       };
     }
@@ -1839,7 +1923,11 @@ function build(input: CompileMaskCommandInput): Built {
             type: 'set_mask_target',
             clipId: clip.id,
             maskId: mask.id,
-            target: assertTarget(clip, command.target),
+            // Counted without this mask, so moving it off a full clip's correction frees that one.
+            target: assertTarget(
+              { ...clip, masks: masksOf(clip).filter((other) => other !== mask) },
+              command.target,
+            ),
           },
         ],
         reason: `Change what mask "${mask.name || mask.id}" limits`,
@@ -1988,7 +2076,7 @@ function findEffectLayer(timeline: Timeline, layerId: string): EffectLayer {
 }
 
 /** An operation the clip builders addressed to the stand-in, readdressed to the lane. */
-function toLayerOperation(op: MaskOperation, layerId: string): MaskOperation {
+function toLayerOperation(op: Operation, layerId: string): Operation {
   if (!('clipId' in op) || op.clipId !== layerId) return op;
   if (op.type === 'add_mask') {
     return {

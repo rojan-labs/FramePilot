@@ -39,6 +39,7 @@ import {
 import { getTransition } from '@framepilot/timeline-schema/transition-catalog';
 import { TRANSITION_EXIT_BY_MASK } from '@framepilot/timeline-schema/transition-params';
 import { resolveCaptionCue } from './captions/cue.js';
+import { COLOR_GRADE_EFFECT_TYPE, gradesInDrawOrder } from './clip-grades.js';
 import { assetDisplaySize } from './mask-geometry.js';
 import { applyEasing, evaluateSortedCurve } from './keyframes.js';
 import {
@@ -1003,12 +1004,12 @@ function cropJson(clip: Clip): FramePlanLayer['crop'] {
 function effectsJson(clip: Clip): FramePlanLayer['effects'] {
   const found: { type: string; params: Record<string, unknown> }[] = [];
   for (const type of PICTURE_EFFECT_ORDER) {
-    // Every grade applies, in the clip's order (`frame_plan.picture_effects`): editor-core
-    // appends a grade with a new id, and the Inspector, the agent and the colour solver each
-    // write their own. Only the first used to draw, so the others were dropped silently.
+    // Every grade applies, the primary first and then each masked correction over it
+    // (`frame_plan.picture_effects`). The stored order cannot decide this: re-solving the
+    // primary puts it last on the clip, which drew the base grade on top of its corrections.
     const effects =
-      type === 'color_grade'
-        ? clip.effects.filter((effect) => effect.type === type)
+      type === COLOR_GRADE_EFFECT_TYPE
+        ? gradesInDrawOrder(clip)
         : [effectOfType(clip, type)].filter((effect) => effect !== undefined);
     for (const effect of effects) found.push({ type: effect.type, params: { ...effect.params } });
   }

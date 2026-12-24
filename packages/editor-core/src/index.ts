@@ -40,6 +40,7 @@ export * from './edit-boundaries.js';
 export * from './professional-commands.js';
 export * from './motion-commands.js';
 export * from './color-commands.js';
+export * from './clip-grades.js';
 export * from './clip-blur.js';
 export * from './track-follow.js';
 // Loop motion for stickers, shapes and titles as keyframes (plan/elements EL7.2).
