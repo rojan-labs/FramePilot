@@ -2007,6 +2007,11 @@ describe('clipFilmstripFrames', () => {
     ]);
   });
 
+  it('gives a clip with room for one frame the first frame of its window', () => {
+    const thumbs = Array.from({ length: 10 }, (_, i) => `t${i}.jpg`);
+    expect(clipFilmstripFrames(withThumbs(thumbs, 10), 2, 5, 1)).toEqual(['t2.jpg']);
+  });
+
   it('clamps a window that overruns the strip and never returns an empty slice', () => {
     const thumbs = ['a.jpg', 'b.jpg'];
     // sourceStart beyond the strip would slice empty → falls back to the first frame.

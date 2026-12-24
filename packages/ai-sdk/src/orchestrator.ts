@@ -24,6 +24,7 @@ import {
   type ValidationIssue,
   applyProjectPatch,
   isElementAsset,
+  pictureEndSeconds,
   pictureOccupancySignature,
   projectChanged,
 } from '@framepilot/editor-core';
@@ -208,6 +209,7 @@ import {
   type VisionMediaEgressConsent,
   type VisionReviewerIdentity,
 } from './vision-review.js';
+import { looksAtCut } from './edit-sheet.js';
 import { type ProjectNames, projectNames } from './names.js';
 import {
   AGENT_PLAN_DRAFT_INSTRUCTION,
@@ -3798,6 +3800,8 @@ export function summarizeReadResult(
     case 'get_frame': {
       // The picture rides as an image part on this turn; the digest is the FACTS about it,
       // because that is what the text-only action log keeps once the image is gone.
+      // A sheet of the cut wrote its own: which clip is on which tile, and what is not on it.
+      if (typeof obj.reading === 'string') return obj.reading;
       if (typeof obj.timeSeconds !== 'number') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const size =
         typeof obj.width === 'number' && typeof obj.height === 'number' && obj.width > 0
@@ -4586,6 +4590,15 @@ export class Orchestrator {
     return supportsVision(this.provider.name, this.provider.modelId);
   }
 
+  /** Whether this run is offered `get_frame` and there is picture in the edit to look at. */
+  private canLookAtCut(project: Project): boolean {
+    return (
+      this.canSeeFrames() &&
+      !this.unroutableToolNames().has('get_frame') &&
+      pictureEndSeconds(project.timeline) > 0
+    );
+  }
+
   public agentTools(
     scope: AgentToolScope = 'agent',
     /**
@@ -4935,6 +4948,7 @@ export class Orchestrator {
           taskMemory,
           standingFindings(working, this.critiqueOptions(input, agentOptions, true), input.project),
           modelPlan,
+          this.canLookAtCut(working),
         )
       : '';
     const turnMessage: AiMessage = {
@@ -7153,16 +7167,23 @@ export class Orchestrator {
       };
     }
     /* v8 ignore stop */
-    // The patch id is a hash of the operations, so an identical id means this turn
-    // recomputed an edit the run already applied — the timeline already says what the turn
-    // was asking it to say. That is a NO-OP, and the distinction from a rejection matters
-    // more than it looks: the reducer files a landed-nothing turn as a `failed` operation,
-    // which the state briefing renders under "FAILED — fix the cause, do not retry
-    // unchanged". In the captured run that told the model its caption emphasis had failed
-    // twenty-four times, when in fact it had succeeded and was sitting on the timeline. The
-    // model dutifully looked for a cause to fix, found none, and tried again. `satisfied`
-    // carries the truth through to the reducer so the run is told it is DONE, not broken.
-    if (appliedPatchIds.has(edit.patch.patchId)) {
+    // Apply at project scope so a turn may organize the bin (add_asset /
+    // manage_assets) and edit the timeline in the same run.
+    const nextWorking: Project = applyProjectPatch(working, edit.patch);
+    // An id this run already applied, whose effect is still on the timeline, is a NO-OP, and
+    // the distinction from a rejection matters more than it looks: the reducer files a
+    // landed-nothing turn as a `failed` operation, which the state briefing renders under
+    // "FAILED — fix the cause, do not retry unchanged". In the captured run that told the
+    // model its caption emphasis had failed twenty-four times, when in fact it had succeeded
+    // and was sitting on the timeline. The model dutifully looked for a cause to fix, found
+    // none, and tried again. `satisfied` carries the truth through to the reducer so the run
+    // is told it is DONE, not broken.
+    //
+    // The id alone cannot say that: it hashes the operations and nothing else, so an edit
+    // that returns to an earlier value (−18 dB, −6 dB, −18 dB again) has the id of the first
+    // one while the timeline holds the second. The project answers instead, as the desktop
+    // host's `repeatWouldChangeNothing` does.
+    if (appliedPatchIds.has(edit.patch.patchId) && !projectChanged(working, nextWorking)) {
       return {
         record: {
           index,
@@ -7179,9 +7200,6 @@ export class Orchestrator {
     }
 
     appliedPatchIds.add(edit.patch.patchId);
-    // Apply at project scope so a turn may organize the bin (add_asset /
-    // manage_assets) and edit the timeline in the same run.
-    const nextWorking: Project = applyProjectPatch(working, edit.patch);
     return {
       record: { index, rationale, toolCalls, patch: edit.patch, applied: true, note: baseNote },
       applied: true,
@@ -7640,6 +7658,8 @@ export class Orchestrator {
        * attach as real image content. Empty on every turn that did not look at a frame.
        */
       frames: AiImage[];
+      /** See `AgentTurnResult.cutLooks`. */
+      cutLooks?: { readonly count: number; readonly editedSince: boolean };
       /**
        * The cards of the calls that PROPOSED this turn's operations, so a whole-turn
        * rejection can settle them honestly (see `settleProposalCards`).
@@ -7669,6 +7689,9 @@ export class Orchestrator {
     let withheldCallCount = 0;
     /** Frames this turn's `get_frame` calls rendered, for the NEXT request's images. */
     const frames: AiImage[] = [];
+    /** Looks at the cut this turn, and how many operations it had proposed at the last one. */
+    let cutLookCount = 0;
+    let opsAtLastCutLook = 0;
     const callFacts: TurnCallFact[] = [];
     const toolAttempts: ToolAttempt[] = [];
     // Per-call validator rejections (ops proposed but refused) — the honest
@@ -7958,6 +7981,11 @@ export class Orchestrator {
         // Frames ride their own channel to the next request as real image content; the
         // action log gets only the FACTS about them (see `AgentCallOutcome.images`).
         if (outcome.images) frames.push(...outcome.images);
+        // Only a look that came back with a picture: the model saw nothing otherwise.
+        if (call.name === 'get_frame' && outcome.images?.length && looksAtCut(call.arguments)) {
+          cutLookCount += 1;
+          opsAtLastCutLook = turnOps.length;
+        }
         // The three facts the reducer needs to tell reconnaissance from spinning. They are
         // only knowable HERE — the novelty key, the settled status, and whether the memo
         // served the call — so they travel with the turn instead of being recomputed.
@@ -8057,6 +8085,9 @@ export class Orchestrator {
       callFacts,
       toolAttempts,
       frames,
+      ...(cutLookCount === 0
+        ? {}
+        : { cutLooks: { count: cutLookCount, editedSince: turnOps.length > opsAtLastCutLook } }),
       proposalCards,
       ...(modelPlan === undefined ? {} : { modelPlan }),
     };
@@ -10385,6 +10416,7 @@ export class Orchestrator {
           callFacts,
           toolAttempts: turnToolAttempts,
           frames,
+          cutLooks,
           proposalCards,
           modelPlan: turnModelPlan,
         } = yield* self.executeToolCalls(
@@ -10450,6 +10482,7 @@ export class Orchestrator {
           rationale: turn.text,
           signature,
           callFacts,
+          ...(cutLooks === undefined ? {} : { cutLooks }),
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
@@ -10553,6 +10586,7 @@ export class Orchestrator {
             // (see conductor.ts's `ledgerLength > 0`), so stamping one here would point the
             // host at a step that does not exist on screen and the receipt would vanish.
             const planStepId = plan && plan.length > 0 ? planSteps[stepIdx]?.id : undefined;
+            agentOptions.commitLedger?.reopen(applied.edit.patch.patchId);
             yield emit.diff(applied.edit, undefined, {
               scope: 'turn',
               turnIndex: index,

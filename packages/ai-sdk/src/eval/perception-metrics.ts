@@ -9,10 +9,10 @@
  * (`reports/golden/BASELINE.md`, reproducible with `scripts/perception-baseline.mjs`). The
  * agent edits the geometry it can read and guesses everything it cannot.
  *
- * These metrics turn that into a number a change can move, and they are deliberately hostile
- * to the easy fix — sending a frame with every model call would push `framesSeenPerEdit` UP,
- * not down, and that is the point: the plan's claim is that the agent should need FEWER
- * pixels, because the facts reached it as text.
+ * These metrics turn that into a number a change can move. `framesSeenPerEdit` says how much
+ * a run looked, not whether that was good: choosing a shot from facts should need fewer
+ * pixels, and checking a finished cut needs some. The golden gate reports it and gates what
+ * the looking costs (ADR 0175, amended 2026-12-24).
  *
  * Pure, like every other metric module here: events and applied operations in, numbers out.
  * A metric that cannot be computed from the evidence is `null`, never 0 — `null` means "this
@@ -24,8 +24,8 @@ import type { AiEvent } from '../events.js';
 /**
  * Looking at the composited timeline: the model's own eyes on its own edit (ADR 0096).
  *
- * Counted per FRAME, not per call, because the cost the plan is arguing about is image
- * tokens. A vision review asks for several frames in one call.
+ * Counted per IMAGE, not per call, because the cost is image tokens. A vision review asks for
+ * several in one call; a `get_frame` sheet of twelve shots is one image, so it counts as one.
  */
 export const FRAME_TOOLS: ReadonlySet<string> = new Set(['get_frame']);
 
@@ -99,7 +99,7 @@ function terminalCalls(events: readonly AiEvent[]): TerminalCall[] {
 
 /** Frames a single `get_frame`/vision call put in front of the model. */
 function framesOf(event: AiEvent & { type: 'tool_call' }): number {
-  // `get_frame` renders exactly one composited frame per call (ADR 0096). A vision review
+  // `get_frame` returns exactly one image per call, a sheet included. A vision review
   // asks for up to MAX_VISION_FRAMES in one call; when a host records the count in the
   // args summary we read it, and otherwise we count the call as one frame rather than
   // inventing a number.
@@ -249,7 +249,7 @@ export function pictureFactsInPrompt(timelineSliceText: string): {
 }
 
 export interface PerceptionSummary {
-  /** Frames shown per accepted edit — the number the plan must NOT increase. */
+  /** Images shown per accepted edit: how much the run looked. Reported, not a target. */
   readonly framesSeenPerEdit: number | null;
   readonly framesSeen: number;
   readonly perceptionCallsPerRun: number | null;

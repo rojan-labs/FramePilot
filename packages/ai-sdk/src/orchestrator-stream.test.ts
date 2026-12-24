@@ -1076,6 +1076,73 @@ describe('streamAgent — an identical edit re-sent (run 001be135)', () => {
   });
 });
 
+describe('streamAgent — an edit that returns to an earlier value', () => {
+  const gain = (id: string, gainDb: number) => ({
+    id,
+    name: 'adjust_audio',
+    arguments: { clipId: 'clip_a', gainDb },
+  });
+  /** The gain each published patch sets, in order: what a host would commit. */
+  const gainsOf = (events: readonly AiEvent[]): unknown[] =>
+    events.flatMap((e) =>
+      e.type === 'diff'
+        ? e.edit.patch.operations.map((op) => (op as { gainDb?: number }).gainDb)
+        : [],
+    );
+  const thereAndBack = () =>
+    new ScriptedProvider([
+      { text: 'Setting the music back.', toolCalls: [gain('g1', -18)] },
+      { text: 'A little louder.', toolCalls: [gain('g2', -6)] },
+      { text: 'No, back down.', toolCalls: [gain('g3', -18)] },
+      { text: 'Done.', toolCalls: [] },
+    ]);
+
+  it('applies all three edits, so the timeline ends on the value asked for last', async () => {
+    const events = await drain(new Orchestrator(thereAndBack()).streamAgent(input, opts()));
+    expect(gainsOf(events)).toEqual([-18, -6, -18]);
+    const final = events
+      .flatMap((e) => (e.type === 'diff' ? [e.edit.patch] : []))
+      .reduce((project, patch) => applyProjectPatch(project, patch), input.project);
+    const clip = final.timeline.tracks.flatMap((t) => t.clips).find((c) => c.id === 'clip_a');
+    expect(clip?.effects.map((effect) => effect.params['gainDb'])).toEqual([-18]);
+    const told = events.filter((e) => e.type === 'tool_result' && e.toolCallId === 'g3');
+    expect(JSON.stringify(told)).not.toMatch(/already/);
+  });
+
+  it('waits for the host to rule on the repeat, not on the first time the edit was made', async () => {
+    // Same operations, same patch id: a verdict recorded for the first commit is not a
+    // verdict on the third edit, and reading it as one hides a refusal.
+    const ledger = new InMemoryPatchCommitLedger();
+    const events: AiEvent[] = [];
+    let proposals = 0;
+    for await (const event of new Orchestrator(thereAndBack()).streamAgent(input, opts(), {
+      commitLedger: ledger,
+      maxSteps: 5,
+    })) {
+      if (event.type === 'diff') {
+        proposals += 1;
+        const refused = proposals === 3;
+        // The desktop rules after the event leaves the run's queue, so the run may ask first.
+        setTimeout(() => {
+          ledger.record(
+            event.edit.patch.patchId,
+            refused
+              ? { state: 'stale', reason: 'this project is not open in FramePilot' }
+              : { state: 'committed', revision: 1 },
+          );
+        }, 0);
+      }
+      events.push(event);
+    }
+    expect(proposals).toBe(3);
+    expect(JSON.stringify(events)).toContain('this project is not open in FramePilot');
+    const state = events.filter((e) => e.type === 'run_state').at(-1);
+    const working = state?.type === 'run_state' ? state.working : undefined;
+    // Two edits landed and the third did not: the project stands where the second left it.
+    expect(working?.currentProjectRevision).toBe(2);
+  });
+});
+
 describe('streamAgent', () => {
   it('streams per-step reasoning/tool/action events and a terminal diff + completed', async () => {
     const events = await drain(new Orchestrator(new MockProvider()).streamAgent(input, opts()));

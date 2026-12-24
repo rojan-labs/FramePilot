@@ -12008,7 +12008,10 @@ issue with a recommendation instead of being built unasked.
   - Export: packed frames for the encoder (#269); decoders closed once the export has read past
     them (60 cuts with sound: 120 ffmpeg processes and 3 GB before, 4 processes after).
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
-    open decoders. Not measured: real camera media on the packaged app, and 4K export.
+    open decoders. Real-footage desktop run (1,800 clips, five
+    camera files, unpackaged Electron): opens in 0.45 to 0.67 s, edits at 100 to 120 fps while
+    proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export runs at 1.06x real
+    time on a plain cut and 0.85x with every layer on (upscaled source; no before figure taken).
 
 - [x] **ARL2** Looking the cut over again after an edit counts as learning something.
   - Cause: the novelty key of a read had no notion of the timeline having changed, so four turns
@@ -12019,6 +12022,13 @@ issue with a recommendation instead of being built unasked.
     tokens each, whatever they looked at. In eight real runs (2026-12-24) the longest look-only
     stretch after an edit was two turns, so it does not reach a review today.
 
+- [x] **ALOOK** The agent looks through its whole cut.
+  `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
+  the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;
+  the golden gate reports frames looked at and no longer fails on them (ADR 0175 amendment).
+  - Two real runs: the travel montage used the sheet in part, the interview never looked in 27
+    model calls. So the briefing now states looks at the cut and edits since the last one.
+  - Left: a real run to see whether that line changes it; re-record the golden floor then.
 - [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
   Built and unit-tested; open until it is seen in the desktop app on a real run.
   - Cause of "no animation": the host groups a run's edits and persisted history folds a group
@@ -12040,6 +12050,14 @@ issue with a recommendation instead of being built unasked.
   - Seen, not changed: any edit renders every mounted clip once, because the clip handlers
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
+
+- [x] **ARL1** An edit that returns to an earlier value is applied, not reported as done.
+  - Cause: a patch id hashes the operations only, and the run took a known id to mean "still on
+    the timeline". -18 dB, -6 dB, -18 dB dropped the third edit. The project is now asked, as the
+    desktop host already did (`applyAgentTurn`, `projectChanged`).
+  - Same id, second offer: the run reopens the host's verdict before publishing
+    (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
+    a refusal of the repeat no longer winds the project back to before both.
 
 **Last updated:** 2026-12-24
 

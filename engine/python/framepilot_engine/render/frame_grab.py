@@ -56,6 +56,7 @@ from framepilot_engine.render.composition_cache import (
     COMPOSITION_CACHE,
     FRAME_WINDOW_CACHE,
     HEAVY_BUILD_GATE,
+    CompositionCache,
     composition_key,
     read_frame,
 )
@@ -144,14 +145,15 @@ def _windowed_frame(
     *,
     burn_captions: bool,
     decode_budget: int | None,
+    cache: CompositionCache,
 ) -> Any | None:
     """The frame at ``window.time`` composited from the clips in ``window`` alone.
 
     ``None`` when the window cannot give the full compile's frame (it built no picture
     layer, or its picture ends at or before this instant); the caller composites the whole
     timeline instead. The composite is cached by the clips it holds, so every instant of the
-    same shot reuses it — and is kept apart from whole-timeline composites
-    (``FRAME_WINDOW_CACHE``), so a grab does not evict a background review's build. Its build
+    same shot reuses it — and is kept apart from whole-timeline composites (``cache``, a
+    grab's ``FRAME_WINDOW_CACHE``), so a grab does not evict a background review's build. Its build
     takes a slot of the process-wide ``HEAVY_BUILD_GATE``, which leaves one free beside a
     review's (reviews run one batch at a time).
     """
@@ -182,7 +184,7 @@ def _windowed_frame(
         window=window.clip_ids,
     )
     try:
-        with FRAME_WINDOW_CACHE.borrow(key, build) as composition:
+        with cache.borrow(key, build) as composition:
             # A composite cached for another instant of these clips may not answer this one:
             # its picture may end before it.
             if not window_answers(composition, at):
@@ -327,6 +329,7 @@ def _composite_pixels(
     *,
     burn_captions: bool,
     lossless: bool,
+    window_cache: CompositionCache = FRAME_WINDOW_CACHE,
 ) -> tuple[Any, str]:
     """The composited RGB(A) pixels at ``at`` and which composite answered (for the ACT line)."""
     asset_index = index_assets([asset.model_dump() for asset in project.assets], base_dir=base_dir)
@@ -358,6 +361,7 @@ def _composite_pixels(
             window,
             burn_captions=burn_captions,
             decode_budget=decode_budget,
+            cache=window_cache,
         )
     )
     # Which composite answered: a grab that silently fell back to the whole timeline is the
@@ -374,6 +378,38 @@ def _composite_pixels(
         decode_budget=decode_budget,
     )
     return pixels, "timeline"
+
+
+def render_edit_pixels(
+    project: Project,
+    base_dir: Path,
+    time_seconds: float,
+    *,
+    burn_captions: bool,
+    window_cache: CompositionCache,
+) -> tuple[Any, float]:
+    """The pixels :func:`grab_frame` would encode at ``time_seconds``: ``(pixels, at)``.
+
+    For the sheet of the edit (:mod:`framepilot_engine.render.edit_sheet`), which shrinks them
+    into a tile. Always composited at :data:`DEFAULT_MAX_DIMENSION`, never at the tile's size:
+    caption text is fitted in whole pixels, so a cue laid out at 200 px can wrap where the
+    export does not, and a tile has to be the look the model would get on its own.
+
+    :param window_cache: Where the windowed composites are kept. The sheet passes its own, so
+        a dozen shots looked at once never evict the ones the model keeps returning to.
+    """
+    at, _duration = _clamped_time(project, time_seconds)
+    preset = _resolve_preset(project, DEFAULT_MAX_DIMENSION)
+    pixels, _composited = _composite_pixels(
+        project,
+        base_dir,
+        at,
+        preset,
+        burn_captions=burn_captions,
+        lossless=False,
+        window_cache=window_cache,
+    )
+    return pixels, at
 
 
 def render_frame_pixels_uncached(
