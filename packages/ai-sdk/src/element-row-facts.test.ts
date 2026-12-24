@@ -68,11 +68,9 @@ const clip = (p: Project, assetId: string) =>
   p.timeline.tracks.flatMap((t) => t.clips).find((c) => c.assetId === assetId)!;
 
 describe('element row facts', () => {
-  it('names a sticker, where it sits in add_sticker’s units, and its animation', () => {
+  it('names a sticker and where it sits in add_sticker’s units', () => {
     const p = project();
-    expect(elementFactFor(p, clip(p, fire.id))).toBe(
-      'sticker "Fire" at 75%, 25%, 30% high · in: pop',
-    );
+    expect(elementFactFor(p, clip(p, fire.id))).toBe('sticker "Fire" at 75%, 25%, 30% high');
   });
 
   it('names a shape by its kind, colours and box in add_shape’s units', () => {
@@ -86,7 +84,8 @@ describe('element row facts', () => {
     const p = project();
     const facts = withElementFacts(p, undefined)!;
     const summary = summarizeTimeline(p.timeline, new Map(), undefined, Infinity, undefined, facts);
-    expect(summary).toContain('sticker "Fire"');
+    // Its animation follows on the same row, worded with every other clip's treatments.
+    expect(summary).toContain('sticker "Fire" at 75%, 25%, 30% high · in: pop');
     expect(summary).toContain('shape rounded-rect');
     const plain = summarizeTimeline(p.timeline);
     const perElement = (estimateTokens(summary) - estimateTokens(plain)) / 2;

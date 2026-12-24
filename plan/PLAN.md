@@ -11993,9 +11993,27 @@ issue with a recommendation instead of being built unasked.
   Triage: needs a persistent-session design; measure first.
   Left for the maintainer: recommendation on the issue.
 
+- [x] **ARL4** The end-of-run account says what did not happen, and only that.
+  - A valid request with nothing to change (`remove_filler_words` with none to cut, `reorder_clips`
+    already in order, `tighten_clips` already short, removing an outline that is not there) throws
+    `NothingToChangeError` and settles as `satisfied`: not an edit, not a refusal.
+  - A refusal a later call made good is taken back out of the count. Matched on the calls' own
+    arguments (`kernel/edit-targets.ts`), never on message text; an unsure match stays reported.
+  - A run the model closed with a reply no longer ends on advice that contradicts the reply.
+  - Left alone: restyling text to the look it has stays on the Skipped card
+    (`editor-facing-text.gate.test.ts` pins it). Offline media already reaches the desktop run
+    (`offlineMediaFor`, ADR 0201); the headless harness builds its hub without it.
+
 - [ ] **#179** Local whisper speed, VAD, old transcripts.
   Triage: measure; the VAD model is a maintainer decision.
   Measured: the hallucination flag costs about 1.45x and no local setting was a clear win.
+
+- [x] **ARL3** A host refusal takes back its own operations, not the whole run's.
+  - Cause: the reducer emptied `cumulativeOps` on any refusal while the runtime rewound only the
+    refused tail, so the receipt, the self-check and the "nothing changed" notices forgot every
+    edit that had landed. The refusal now carries its operation counts (`withHostRefusals`).
+  - Found on the way: a refusal of the run's last edit was collected by the self-check and never
+    told to anyone; the receipt listed the edit as applied. `VerifyResult` carries it now.
 
 - [x] **PF** Performance pass on a large project: baseline, limiter, treatment, regression gate.
   Synthetic 1 h project: 3,150 clips, 200 assets, 9,000 transcript words.
@@ -12012,7 +12030,44 @@ issue with a recommendation instead of being built unasked.
     camera files, unpackaged Electron): opens in 0.45 to 0.67 s, edits at 100 to 120 fps while
     proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export runs at 1.06x real
     time on a plain cut and 0.85x with every layer on (upscaled source; no before figure taken).
+  - Before and after, same project and script (2026-12-24): the 1,800-clip real-footage project
+    in the unpackaged desktop app, three alternating passes each, the renderer built from
+    `b9d2920f` (before this work) against main. Both passes use today's main process and engine.
 
+    | Action | Before | After |
+    | --- | --- | --- |
+    | Open the project | 0.82 to 0.84 s | 0.52 to 0.55 s |
+    | Select a clip | 69 to 81 fps | 118 to 121 fps |
+    | Nudge ten times | 62 to 65 fps | 119 to 122 fps |
+    | Delete | 44 to 61 fps | 111 to 112 fps |
+    | Undo | 51 to 54 fps | 115 to 117 fps |
+    | Drag a clip | 30 to 31 fps | 117 fps |
+    | Scroll | 25 to 28 fps | 109 fps |
+    | Zoom | 15 to 18 fps | 93 to 99 fps |
+    | Play 5 s | 25 to 26 fps | 120 fps |
+
+    Long tasks (over 50 ms) before: 2.3 to 5.1 s in total per drag, scroll, zoom or playback
+    step. After: none, except one of 54 to 58 ms on delete.
+  - 4K export on a quiet machine (8 s clip, upscaled source): 1.6x real time on a plain cut, 0.67x
+    with captions, b-roll and grades. Reading each source a frame ahead gained about 5% on the
+    layered cut and nothing on the plain one over six alternating rounds, so it was not built.
+
+- [x] **ARL2** Looking the cut over again after an edit counts as learning something.
+  - Cause: the novelty key of a read had no notion of the timeline having changed, so four turns
+    of a finishing pass ended the run as stalled. It now carries the applied-work counter for the
+    calls `turnSignature` already stamped, from one shared rule (`timelineStamp`). The same
+    question twice with no edit between is still a repeat.
+  - Left alone: the diminishing-returns stop ends six no-edit turns in a row of under 120 output
+    tokens each, whatever they looked at. In eight real runs (2026-12-24) the longest look-only
+    stretch after an edit was two turns, so it does not reach a review today.
+
+- [x] **ALOOK** The agent looks through its whole cut.
+  `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
+  the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;
+  the golden gate reports frames looked at and no longer fails on them (ADR 0175 amendment).
+  - Two real runs: the travel montage used the sheet in part, the interview never looked in 27
+    model calls. So the briefing now states looks at the cut and edits since the last one.
+  - Left: a real run to see whether that line changes it; re-record the golden floor then.
 - [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
   Built and unit-tested; open until it is seen in the desktop app on a real run.
   - Cause of "no animation": the host groups a run's edits and persisted history folds a group
@@ -12035,6 +12090,52 @@ issue with a recommendation instead of being built unasked.
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
 
+- [~] **ACT** The assistant sees what it did to a clip's sound and picture (ADR 0199: facts, no
+  gates). Built and unit-tested; open until a real run stops misreporting its own fades.
+  - Cause: the settings were in the project, but neither the edit result nor the per-turn timeline
+    view worded them, and the read tools gave a bare effect count.
+  - One formatter (`ai-sdk/clip-treatments.ts`) words the view, `get_clips`, `get_clip` and
+    `get_timeline`. What a whole layer shares is said once in its head.
+  - An audio or track-flag edit's result ends with the values it left, and what they were
+    (`kernel/sound-note.ts`). The editor's card is unchanged.
+  - Cost on five finished runs: 19 to 36 tokens a request, all below the cache boundary.
+  - Seen, not changed: a track of adjustment effects still reads as "empty" in the view.
+  - Seen, not changed: `measure_loudness` takes 2 s cold and 0.6 s warm on those projects; the
+    9 to 12 s calls ran beside picture-review renders. Caching each clip's processed sound would
+    save about 1 s when only a level changes.
+- [~] **VDC** The self-check judges what a viewer sees and hears.
+  Built and unit-tested; open until it is seen on a real agent run.
+  - Cause: `jump_cut` measured the source between two neighbours on one lane. A join under b-roll
+    warned, a bare one with ten seconds gone passed, and a punch-in was not read. Nothing measured
+    a flash frame, a hole under 30 frames, or how the music ends.
+  - `jump_cut`, `flash_frame` and `short_black` read the frame plan the export composites, at the
+    frames either side of an edit (`ai-sdk/screen-defects.ts`). `sound_end` reads the clip's fader
+    and waveform (`ai-sdk/audible-sound.ts`). All warn; none gates.
+  - Past 60 source frames `jump_cut` asks for speech on both sides, so a montage cut from one long
+    file is not one finding per cut. A silent locked-off shot with a long removal is missed.
+  - Read back over seven recorded runs (four interviews, three travel reels): nothing fires, and
+    nothing should. Every interview cut is under b-roll and every reel's music has a fade. With
+    the b-roll or the fade taken out of those same projects, the matching finding fires.
+  - Cost: 5 to 14 ms more per review on 900 to 1,350 clips.
+  - [ ] Found, not fixed: the reels' summaries told the editor to add a fade-out the assistant had
+    already added. The receipt says only "Adjusted audio" and the timeline rows it reads each turn
+    carry times, not fades.
+- [~] **HCE** The assistant knows which words each speech clip plays.
+  Built and unit-tested; open until it is seen on a real agent run.
+  - Cause: a headless run closed an interview cut on "yesterday. And". A placement result gave
+    source seconds only, and `word_severed` judged only cuts where two clips abut.
+  - An edit that changes what a speech clip plays now quotes its first and last words in the
+    model's copy of the result, and says when an edge cuts a word or strands one
+    (`ai-sdk/heard-speech.ts`). A batch quotes at most six clips and counts the rest.
+  - `word_severed` also judges the first and last heard edge, an edge at a gap, and speech on a
+    sound track (warnings). A split with nothing removed is no longer counted as a cut word.
+  - New check `stray_words`: one or two words of the neighbouring sentence at an edge (warning).
+    A mid-sentence start is quoted, never reported.
+  - Silent when it could be wrong: looped transcripts, unattributed words that more than one
+    asset could have spoken, muted, hidden, reversed or frozen clips, music and effects tracks,
+    and less than 50 ms of a word.
+  - Read back over four recorded interview runs: the reported one is caught, the three clean ones
+    raise nothing.
 - [x] **ARL1** An edit that returns to an earlier value is applied, not reported as done.
   - Cause: a patch id hashes the operations only, and the run took a known id to mean "still on
     the timeline". -18 dB, -6 dB, -18 dB dropped the third edit. The project is now asked, as the
@@ -12049,6 +12150,32 @@ issue with a recommendation instead of being built unasked.
   - The clone dropped dangling links and copied live ones through the link. `cloneProjectMedia`
     recreates each link under the app's own rule for what a media link may point at.
   - `--asr-provider whisper-cli` forces local speech-to-text; any other value is refused.
+- [x] **CB1** Captions break on phrases (`editor-core/captions/segment.ts`, the only segmenter).
+  - Four causes, each seen in real runs: packing took one cue at a time and never looked at what
+    it left ("for the first | time", "awesome." alone); the reading-speed split took any holdable
+    break ("And then at that | point,") and never checked the second half ("camera view," 0.4 s);
+    a pause is a hard split, so "and" said before one became a cue; a fragment too short to hold
+    merged across a sentence end ("yesterday. And").
+  - Packing now scores every way to cut a run. Six delivered cuts, before to after: 273 to 255
+    cues, one-word cues 9 to 1, sentence-spanning 1 to 0, longest reading rate 39.5 to 32.9
+    characters a second (the speech itself is that fast; splitting cannot slow it).
+  - One-word captions are unchanged. No language is stored on a transcript, so the function-word
+    lists stay English and match word by word.
+- [~] **BPA** The assistant knows when footage has black bars baked into the picture.
+  Built, unit-tested and checked on recorded cuts; open until a real agent run acts on it.
+  - Cause: every check read a source's frame as all picture. A 2.39:1 film in a 16:9 file shipped
+    its bars in every recorded run, with captions across the picture's edge, and nothing said so.
+  - The engine measures each source's picture area from 12 sampled frames
+    (`analysis/picture_area.py`), once per file, stored as an `analysis_results` row. No schema
+    change. Import measures it; an older project gets it on its next ledger read.
+  - One module words it (`ai-sdk/picture-area.ts`): the source list, `list_assets`,
+    `reframe_coverage` (names the crop that fills the frame and the one that keeps the wide shape)
+    and `safe_area` (text half on the picture, half on a bar). Warnings only.
+  - A run that starts on an empty timeline now sees its refreshed ledger in later turns and in the
+    closing check; both read the run-start one.
+  - Measured on the 20 recorded sources: both NASA files 75% of the height, all 18 travel clips
+    full frame. The checks fire on the five NASA cuts and on none of the four travel cuts.
+  - Not claimed: black on all four sides, which reads the same as an object shot on black.
 
 **Last updated:** 2026-12-24
 

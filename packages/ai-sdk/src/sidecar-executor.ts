@@ -15,6 +15,12 @@
  */
 import { createLogger } from '@framepilot/shared-types';
 import type { Project } from '@framepilot/timeline-schema';
+import {
+  editSheetReading,
+  isEditSheetCall,
+  planEditSheet,
+  readEditSheetTiles,
+} from './edit-sheet.js';
 import { toEngineProject } from './engine-view.js';
 import { compactFootageChapters, footageMapSchema, pendingFootageMapNote } from './footage-map.js';
 import { indexFor } from './project-index.js';
@@ -1172,12 +1178,43 @@ export function frameBody(
   project: Project,
   args: Record<string, unknown>,
 ): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    // The agent's in-memory working copy, not a saved path: the frame is being asked for
-    // to check an edit that has not been saved yet.
-    project,
-  };
-  if (Array.isArray(args.sources)) {
+  // The agent's in-memory working copy, not a saved path: the frame is being asked for to
+  // check an edit that has not been saved yet.
+  return { project, ...frameRequest(shotsAsTimes(project, args)) };
+}
+
+/**
+ * Replace a `shots` range with the moments that show it.
+ *
+ * The engine is sent moments: which picture shows when is worked out from the project here,
+ * where the clip names in the answer come from too.
+ *
+ * @param project - The edit being looked at.
+ * @param args - Validated `get_frame` args, any mode.
+ * @returns The same args, with `times` in place of `shots`.
+ */
+export function shotsAsTimes(
+  project: Project,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (args.shots === undefined) return args;
+  const { shots: _range, ...rest } = args;
+  return { ...rest, times: planEditSheet(project, args).tiles.map((tile) => tile.seconds) };
+}
+
+/**
+ * Map `get_frame` args to a `/render/frame` body, without the project it is about.
+ *
+ * Shared with the MCP server, which names a saved project instead of sending one.
+ *
+ * @param args - Validated `get_frame` args after {@link shotsAsTimes}.
+ */
+export function frameRequest(args: Record<string, unknown>): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (Array.isArray(args.times)) {
+    // Moments of the edit on one sheet (`render/edit_sheet.py`).
+    body.times = args.times;
+  } else if (Array.isArray(args.sources)) {
     // Several sources as shot on one labelled sheet (`render/source_sheet.py`). An omitted
     // time is left out, not zeroed: the engine shows the middle of the source.
     body.sources = (args.sources as readonly Record<string, unknown>[]).map((source) => ({
@@ -1212,10 +1249,17 @@ const FORWARDABLE_IMAGE_TYPES: ReadonlySet<string> = new Set([
  * when it was taken, how big it is — which is exactly what the action log should say, and
  * what a text-only fallback still learns.
  */
-export function unwrapFrame(args: Record<string, unknown>, data: unknown): HostToolOutcome {
+export function unwrapFrame(
+  args: Record<string, unknown>,
+  data: unknown,
+  project?: Project,
+): HostToolOutcome {
   const record = (data ?? {}) as Record<string, unknown>;
   const base64 = typeof record.base64 === 'string' ? record.base64 : '';
   const mediaType = typeof record.media_type === 'string' ? record.media_type : '';
+  if (project !== undefined && isEditSheetCall(args)) {
+    return unwrapEditSheet(args, record, base64, mediaType, project);
+  }
   if (Array.isArray(args.sources)) return unwrapSourceSheet(record, base64, mediaType);
   const at = typeof record.time_seconds === 'number' ? record.time_seconds : 0;
   const source = typeof args.assetId === 'string' ? args.assetId : undefined;
@@ -1343,6 +1387,60 @@ function unwrapSourceSheet(
         mediaType: mediaType as AiImage['mediaType'],
         base64,
         label,
+        ...(width > 0 && height > 0 ? { width, height } : {}),
+      },
+    ],
+  };
+}
+
+/**
+ * The cut on one sheet (`get_frame { shots }` / `{ times }`): one image, and the reading that
+ * turns "tile 7" back into a time and a clip and says which shots are not on it.
+ *
+ * The clip ids are in `data`, which the model reads; `summary` and the image label are what
+ * the editor sees, so they carry times only (ADR 0200).
+ */
+function unwrapEditSheet(
+  args: Record<string, unknown>,
+  record: Record<string, unknown>,
+  base64: string,
+  mediaType: string,
+  project: Project,
+): HostToolOutcome {
+  const tiles = readEditSheetTiles(record.edit_tiles);
+  if (base64 === '' || !FORWARDABLE_IMAGE_TYPES.has(mediaType) || tiles.length === 0) {
+    const reason = unreadableEngineAnswer(
+      `the engine returned no usable sheet of the edit (media type ${mediaType || 'missing'}, ` +
+        `${String(tiles.length)} tiles)`,
+    );
+    return { status: 'failed', summary: `"get_frame" failed: ${reason}`, data: reason };
+  }
+  const width = typeof record.width === 'number' ? record.width : 0;
+  const height = typeof record.height === 'number' ? record.height : 0;
+  const plan = planEditSheet(project, args);
+  const failed = tiles.filter((tile) => tile.error !== undefined).length;
+  const times = tiles.map((tile) => tile.seconds);
+  const span = `${Math.min(...times).toFixed(2)}s to ${Math.max(...times).toFixed(2)}s`;
+  const moments = `${String(tiles.length)} moment${tiles.length === 1 ? '' : 's'}`;
+  const summary = [
+    `Looked through the cut: ${moments}, ${span}`,
+    ...(failed > 0 ? [`${String(failed)} could not be rendered`] : []),
+    ...(plan.remaining
+      ? [
+          `${String(plan.remaining.shots)} later shot${plan.remaining.shots === 1 ? '' : 's'} ` +
+            'not on this sheet',
+        ]
+      : []),
+  ].join('; ');
+  return {
+    status: 'completed',
+    summary,
+    data: { reading: editSheetReading(project, plan, tiles), width, height },
+    images: [
+      {
+        mediaType: mediaType as AiImage['mediaType'],
+        base64,
+        label: `${moments} of the edit, ${span}, tiles numbered in order`,
         ...(width > 0 && height > 0 ? { width, height } : {}),
       },
     ],
@@ -1847,7 +1945,7 @@ export function planSidecarCall(
     return {
       route: RENDER_FRAME_ROUTE,
       body: frameBody(project, args),
-      interpret: (data) => unwrapFrame(args, data),
+      interpret: (data) => unwrapFrame(args, data, project),
     };
   }
   if (name === 'session_context') {

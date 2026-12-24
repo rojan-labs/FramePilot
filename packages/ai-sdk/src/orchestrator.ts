@@ -24,6 +24,7 @@ import {
   type ValidationIssue,
   applyProjectPatch,
   isElementAsset,
+  pictureEndSeconds,
   pictureOccupancySignature,
   projectChanged,
 } from '@framepilot/editor-core';
@@ -119,6 +120,7 @@ import type { Command } from './kernel/commands.js';
 import type {
   AgentTurnResult,
   AwaitApprovalEffect,
+  CallEdit,
   ConductorResult,
   ConductorState,
   DescribedAction,
@@ -155,7 +157,10 @@ import { estimateUsd, runPricingFor } from './kernel/cost/cost-meter.js';
 import type { TierPrice } from './kernel/cost/cost-meter.js';
 import { toolRole } from './kernel/stage-policy.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
+import { soundNote } from './kernel/sound-note.js';
+import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
+import { heardWordsNote } from './heard-speech.js';
 import { classifyTool } from './tool-classification.js';
 import { buildStateBriefing, distil } from './kernel/briefing.js';
 import {
@@ -177,6 +182,7 @@ import { describeUnrecovered, ensureContextInvariants } from './kernel/context/i
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
+import { editTargets } from './kernel/edit-targets.js';
 import { recordHostRefusal } from './kernel/working-state.js';
 import type { RunStage, RunWorkingState } from './kernel/working-state.js';
 import { type ConductorHandlers, runAgentGraph } from './kernel/agent-graph.js';
@@ -208,6 +214,7 @@ import {
   type VisionMediaEgressConsent,
   type VisionReviewerIdentity,
 } from './vision-review.js';
+import { looksAtCut } from './edit-sheet.js';
 import { type ProjectNames, projectNames } from './names.js';
 import {
   AGENT_PLAN_DRAFT_INSTRUCTION,
@@ -261,6 +268,7 @@ import type {
   ProjectFrame,
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
+import { bakedPictureAreas } from './picture-area.js';
 import { aspectLabel } from './state-block.js';
 import { indexFor } from './project-index.js';
 import { pictureFor } from './kernel/semantic-index/picture.js';
@@ -1693,6 +1701,19 @@ const IDENTITY_PREFIX_RESERVE_CHARS = 160; // room for `${runId}:${planId}:${dec
 const SIGNATURE_PREFIX_CHARS = MAX_IDENTITY_KEY_CHARS - IDENTITY_PREFIX_RESERVE_CHARS;
 
 /**
+ * `@revision` for a call that asks about the timeline, `''` for every other call: the one
+ * definition of when the same words are a new question. {@link turnSignature} says why each
+ * kind of call falls on its side.
+ *
+ * @param call - The call, by name.
+ * @param revision - The run's applied-work counter when the call was made.
+ */
+function timelineStamp(call: ToolCall, revision: number | string): string {
+  const { role, scope } = classifyTool(call.name, getTool(call.name)?.kind);
+  return scope === 'timeline_dependent' && role !== 'mutation' ? `@${String(revision)}` : '';
+}
+
+/**
  * A stable, bounded signature of a turn's tool calls (names, arguments, and — for a call
  * whose answer depends on the timeline — the revision it was asked at), used to detect a
  * *spinning* agent: a turn that made no progress and repeats a signature we have already
@@ -1733,12 +1754,7 @@ const SIGNATURE_PREFIX_CHARS = MAX_IDENTITY_KEY_CHARS - IDENTITY_PREFIX_RESERVE_
  */
 function turnSignature(calls: readonly ToolCall[], revision: number): string {
   const full = calls
-    .map((c) => {
-      const { role, scope } = classifyTool(c.name, getTool(c.name)?.kind);
-      const asksTheTimeline = scope === 'timeline_dependent' && role !== 'mutation';
-      const at = asksTheTimeline ? `@${String(revision)}` : '';
-      return `${c.name}${at}:${JSON.stringify(c.arguments)}`;
-    })
+    .map((c) => `${c.name}${timelineStamp(c, revision)}:${JSON.stringify(c.arguments)}`)
     .join('|');
   return boundedKeySegment(full, SIGNATURE_PREFIX_CHARS);
 }
@@ -1906,6 +1922,11 @@ function appliedCallKey(call: ToolCall): string {
  * arguments (`clipId`, `assetId`, `name`, …) are KEPT, so reading a different clip, asset
  * or skill stays genuinely novel.
  *
+ * A question about the TIMELINE also carries the run's applied-work counter
+ * ({@link timelineStamp}): a finishing pass re-reads the cut after the run's own edits, and
+ * each answer is new. Without it, four turns of checking the work ended the run as stalled.
+ * Asked twice with no edit between, it is still one question.
+ *
  * Note this only governs how much *runway* a repeat buys the run. The model still gets
  * correct, fresh data for the window it asked for — that is {@link callMemoKey}'s job.
  */
@@ -1930,12 +1951,13 @@ function askQuestionFor(
   }
 }
 
-export function callNoveltyKey(call: ToolCall): string {
+export function callNoveltyKey(call: ToolCall, revision: number | string = 0): string {
   const tool = getTool(call.name);
+  const asked = `${call.name}${timelineStamp(call, revision)}`;
   // `add_sticker` is analysis-KIND only because the desktop host runs it; it PLACES a sticker,
   // and its `start`/`end` say where, not how closely to look. Dropped as tuning arguments, the
   // same emoji at two moments keyed as one call and the second placement "learned nothing".
-  if (call.name === 'add_sticker') return `${call.name}:${identifyingArgs(call, NO_ARG_KEYS)}`;
+  if (call.name === 'add_sticker') return `${asked}:${identifyingArgs(call, NO_ARG_KEYS)}`;
   // The model's plan tells the run nothing about the footage or the timeline — the model
   // wrote it. Keyed on the name alone, so rewriting the plan never reads as LEARNING (only
   // the run's first call is ever first-seen) and a run that does nothing but re-plan still
@@ -1946,7 +1968,7 @@ export function callNoveltyKey(call: ToolCall): string {
     const assetId = (call.arguments as { assetId?: unknown }).assetId;
     // An asseted analysis keys on the asset alone — see the doc above: re-running
     // `detect_beats` on the same track at a new sensitivity is one question asked twice.
-    if (typeof assetId === 'string') return `${call.name}:${assetId}`;
+    if (typeof assetId === 'string') return `${asked}:${assetId}`;
     // An analysis with NO asset is a different animal, and collapsing it to `name:*` was
     // a real, run-ending bug. `search_music` / `search_stock` / `search_media` /
     // `search_visual` / `find_similar` are `analysis`-kind but take no `assetId`: their
@@ -1964,12 +1986,12 @@ export function callNoveltyKey(call: ToolCall): string {
     // untouched: a re-run of the SAME query still produces the same key, and an
     // argument-free analysis (`map_footage` over the whole project) still collapses to
     // one key exactly as before.
-    return `${call.name}:${identifyingArgs(call, ANALYSIS_TUNING_ARG_KEYS)}`;
+    return `${asked}:${identifyingArgs(call, ANALYSIS_TUNING_ARG_KEYS)}`;
   }
   if (tool?.kind === 'read') {
-    return `${call.name}:${identifyingArgs(call, WINDOW_ARG_KEYS)}`;
+    return `${asked}:${identifyingArgs(call, WINDOW_ARG_KEYS)}`;
   }
-  return `${call.name}:${JSON.stringify(call.arguments)}`;
+  return `${asked}:${JSON.stringify(call.arguments)}`;
 }
 
 /**
@@ -2394,13 +2416,14 @@ export function arrangementLine(project: Project): string {
       const noRoom = blocked.has(track.id)
         ? ` — hidden behind picture 0–${round2(end)}s (a clip added here lands on a new front layer)`
         : '';
-      // The mix role is part of the arrangement: it is what `professional_audio` ducks
-      // by, and a run that cannot see it re-labels the same track every turn.
-      const kind = track.role === undefined ? track.type : `${track.type} role:${track.role}`;
-      if (track.clips.length === 0) return `${track.id} [${kind}] empty${noRoom}`;
+      // The mix role and flags are part of the arrangement: the role is what
+      // `professional_audio` ducks by, and a run that cannot see it re-labels the same track
+      // every turn; a muted track that reads like a heard one gets captioned and ducked under.
+      const kind = trackBracket(track);
+      if (track.clips.length === 0) return `${track.id} ${kind} empty${noRoom}`;
       const first = track.clips.reduce((m, c) => Math.min(m, c.start), Infinity);
       const last = track.clips.reduce((m, c) => Math.max(m, c.end), 0);
-      return `${track.id} [${kind}] ${String(track.clips.length)} clips ${round2(first)}–${round2(last)}s${noRoom}`;
+      return `${track.id} ${kind} ${String(track.clips.length)} clips ${round2(first)}–${round2(last)}s${noRoom}`;
     })
     .join('; ');
   return `Timeline now: sequence ${round2(end)}s, ${String(tracks.length)} tracks, ${String(clipCount)} clips — ${rows}`;
@@ -2408,20 +2431,25 @@ export function arrangementLine(project: Project): string {
 const round3 = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 const round4 = (n: number): string => (Math.round(n * 10_000) / 10_000).toString();
 
-/** One line per asset: id + kind + duration + folder + filename. Ids are never elided. */
-function assetLine(a: Asset): string {
+/**
+ * One line per asset: id + kind + duration + folder + filename, and the bars baked into it when
+ * `list_assets` found any. Ids are never elided.
+ */
+function assetLine(a: Asset & { readonly blackBars?: string }): string {
   // A sticker is an image the agent must never treat as footage (plan/elements G9).
   const parts = [a.id, isElementAsset(a) ? 'sticker' : a.kind];
   if (typeof a.durationSeconds === 'number') parts.push(`${round2(a.durationSeconds)}s`);
   if (a.folderId) parts.push(`in:${a.folderId}`);
-  return `${parts.join(' ')} (${baseName(a.path)})`;
+  return `${parts.join(' ')} (${baseName(a.path)})${a.blackBars ? ` · ${a.blackBars}` : ''}`;
 }
 
 const folderLine = (f: Folder): string =>
   `${f.id} "${f.name}"${f.parentId ? ` under ${f.parentId}` : ''}`;
 
 const clipLine = (c: Clip): string =>
-  `${c.id} asset=${c.assetId} ${round2(c.start)}–${round2(c.end)}s`;
+  [`${c.id} asset=${c.assetId} ${round2(c.start)}–${round2(c.end)}s`, treatmentSummary(c)]
+    .filter((part) => part !== undefined)
+    .join(TREATMENT_SEPARATOR);
 
 /**
  * One line per clip record that carries SOURCE timing — the `get_clips` row shape and the
@@ -2436,13 +2464,16 @@ const clipLine = (c: Clip): string =>
  * trap, and the only cure is to print the real number.
  *
  * `speed` is shown only when it is not 1x: at 1x it is noise on every row, and off 1x it
- * is the reason source and sequence spans disagree.
+ * is the reason source and sequence spans disagree. A row that carries `treatments`
+ * (`clip-treatments.ts`) has the speed worded in them, so it is not said twice.
  */
 function sourceTimedClipLine(record: Record<string, unknown>): string {
   const id = String(record.id ?? record.clipId ?? 'unknown-clip');
   const num = (value: unknown): string => (typeof value === 'number' ? round2(value) : '?');
   const speed = typeof record.speed === 'number' ? record.speed : 1;
-  const rate = speed === 1 ? '' : ` ×${round2(speed)}`;
+  const treatments =
+    typeof record.treatments === 'string' ? `${TREATMENT_SEPARATOR}${record.treatments}` : '';
+  const rate = speed === 1 || treatments !== '' ? '' : ` ×${round2(speed)}`;
   const effects =
     typeof record.effectCount === 'number' && record.effectCount > 0
       ? ` fx=${record.effectCount}`
@@ -2454,7 +2485,7 @@ function sourceTimedClipLine(record: Record<string, unknown>): string {
   return (
     `- ${id} asset=${String(record.assetId ?? '?')} track=${String(record.trackId ?? '?')} ` +
     `seq ${num(record.start)}–${num(record.end)}s ` +
-    `src ${num(record.sourceStart)}–${num(record.sourceEnd)}s${rate}${effects}${keyframes}`
+    `src ${num(record.sourceStart)}–${num(record.sourceEnd)}s${rate}${effects}${keyframes}${treatments}`
   );
 }
 
@@ -2777,16 +2808,8 @@ function timelineDigest(tracks: readonly Track[]): string {
   return [head]
     .concat(
       tracks.map((t) => {
-        const flags = [
-          t.role !== undefined && `role:${t.role}`,
-          t.locked && 'locked',
-          t.hidden && 'hidden',
-          t.muted && 'muted',
-        ]
-          .filter(Boolean)
-          .join(',');
         const style = t.captionStyle ? ` style: ${captionStyleLine(t.captionStyle)}` : '';
-        const trackHead = `${t.id} [${t.type}${flags ? ` ${flags}` : ''}]${style}`;
+        const trackHead = `${t.id} ${trackBracket(t)}${style}`;
         const body =
           t.clips.length === 0 ? 'empty' : `\n${boundedRecords(t.clips, clipLine, 'clips')}`;
         return `${trackHead}: ${body}`;
@@ -3324,7 +3347,7 @@ export function summarizeReadResult(
       return `${head}:\n${boundedRecords(
         tracks,
         (t) =>
-          `${String(t.id)} [${String(t.type)}${typeof t.role === 'string' ? ` role:${t.role}` : ''}] ${String(t.clipCount ?? 0)} clips${
+          `${String(t.id)} ${trackBracket(t as unknown as Track)} ${String(t.clipCount ?? 0)} clips${
             typeof t.firstClipStart === 'number' && typeof t.lastClipEnd === 'number'
               ? ` ${round2(t.firstClipStart)}–${round2(t.lastClipEnd)}s`
               : ''
@@ -3345,7 +3368,8 @@ export function summarizeReadResult(
       const clip = (obj.clip ?? {}) as Record<string, unknown>;
       if (typeof clip.id !== 'string') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const cue = clip.captionCue as Record<string, unknown> | undefined;
-      const lines = [`${sourceTimedClipLine(clip)} on ${String(obj.trackId ?? clip.trackId)}`];
+      const row = sourceTimedClipLine({ ...clip, treatments: obj.treatments });
+      const lines = [`${row} on ${String(obj.trackId ?? clip.trackId)}`];
       const effects = (Array.isArray(clip.effects) ? clip.effects : []) as Record<
         string,
         unknown
@@ -3784,6 +3808,8 @@ export function summarizeReadResult(
     case 'get_frame': {
       // The picture rides as an image part on this turn; the digest is the FACTS about it,
       // because that is what the text-only action log keeps once the image is gone.
+      // A sheet of the cut wrote its own: which clip is on which tile, and what is not on it.
+      if (typeof obj.reading === 'string') return obj.reading;
       if (typeof obj.timeSeconds !== 'number') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const size =
         typeof obj.width === 'number' && typeof obj.height === 'number' && obj.width > 0
@@ -4392,6 +4418,7 @@ export class Orchestrator {
     const medianShotTargetSeconds = directives.medianShotSeconds;
     const medianShotToleranceSeconds = shotLengthTolerance(directives);
     const medianShotSource = directives.applied.find((c) => c.line.startsWith('Pacing:'));
+    const pictureAreas = bakedPictureAreas(input.ledger);
     return {
       userPrompt: input.userPrompt,
       ...(producedChanges !== undefined ? { producedChanges } : {}),
@@ -4406,6 +4433,7 @@ export class Orchestrator {
       ...(options.render !== undefined ? { render: options.render } : {}),
       ...(evidence ? measuredSilences(evidence) : {}),
       ...(evidence ? measuredSubjects(evidence) : {}),
+      ...(pictureAreas === undefined ? {} : { pictureAreas }),
     };
   }
 
@@ -4570,6 +4598,15 @@ export class Orchestrator {
    */
   public canSeeFrames(): boolean {
     return supportsVision(this.provider.name, this.provider.modelId);
+  }
+
+  /** Whether this run is offered `get_frame` and there is picture in the edit to look at. */
+  private canLookAtCut(project: Project): boolean {
+    return (
+      this.canSeeFrames() &&
+      !this.unroutableToolNames().has('get_frame') &&
+      pictureEndSeconds(project.timeline) > 0
+    );
   }
 
   public agentTools(
@@ -4921,6 +4958,7 @@ export class Orchestrator {
           taskMemory,
           standingFindings(working, this.critiqueOptions(input, agentOptions, true), input.project),
           modelPlan,
+          this.canLookAtCut(working),
         )
       : '';
     const turnMessage: AiMessage = {
@@ -6117,6 +6155,17 @@ export class Orchestrator {
     try {
       ops = this.operationsFor(call, toolCtx);
     } catch (error) {
+      // The timeline already meets the request. An answer, and nothing lost: no rejected
+      // operation to report, nothing for the "Not done" list, no failure to remember.
+      if (error instanceof ToolInvocationError && error.code === 'nothing_to_change') {
+        return {
+          ops: [],
+          note: `${desc}: ${error.message}`,
+          summary: `${desc}: ${error.editorSummary}`,
+          status: 'warning',
+          satisfied: true,
+        };
+      }
       // `operationsForCall` only ever throws `ToolInvocationError` (unknown/unavailable/
       // invalid args/refusal) — all four are the model's to act on and all four are worth
       // banking.
@@ -6262,7 +6311,9 @@ export class Orchestrator {
         // The model's copy also carries what the clips hold, so it can set a different
         // value without a read; the card keeps the sentence (`kernel/placement-note.ts`).
         const holds = currentPlacement(normalized, ctx.project);
-        const note = holds === '' ? summary : `${summary} It holds: ${holds}.`;
+        const note =
+          (holds === '' ? summary : `${summary} It holds: ${holds}.`) +
+          soundNote(normalized, ctx.project, ctx.project);
         orchestratorLog.warn('withheld a repeated call that changed nothing', {
           tool: call.name,
           opCount: normalized.length,
@@ -6313,8 +6364,14 @@ export class Orchestrator {
       const note =
         outcomeLine +
         (changed
-          ? placementNote(normalized, ctx.project, applied)
-          : unchangedNote(normalized, ctx.project));
+          ? placementNote(normalized, ctx.project, applied) +
+            // The words the touched clips now play: source seconds alone let a run describe a
+            // closing line its clip ran past (`heard-speech.ts`).
+            heardWordsNote(ctx.project, applied)
+          : unchangedNote(normalized, ctx.project)) +
+        // What the sound is now set to, so a level is not tuned blind and re-measured to find
+        // out (`kernel/sound-note.ts`).
+        soundNote(normalized, ctx.project, applied);
       orchestratorLog.action('tool produced ops', {
         tool: call.name,
         opCount: normalized.length,
@@ -6831,7 +6888,7 @@ export class Orchestrator {
         // Parity with the streaming loop's `executeToolCalls` (K1.2): both control paths
         // must judge progress identically, or the parity harness diverges.
         callFacts.push({
-          key: callNoveltyKey(call),
+          key: callNoveltyKey(call, cumulativeOps.length),
           status,
           fromCache: fromCache === true,
           role: toolRole(call.name, getTool(call.name)?.mutates === true),
@@ -7594,6 +7651,11 @@ export class Orchestrator {
      * call is merged into it (see `HostCallContext.modelPlan`). Absent ⇒ no plan yet.
      */
     priorModelPlan?: readonly ModelPlanItem[],
+    /**
+     * The run's applied-work counter when the turn began (see {@link callNoveltyKey}).
+     * Absent on a question turn, which edits nothing.
+     */
+    appliedWork: number | string = 0,
   ): AsyncGenerator<
     AiEvent,
     {
@@ -7611,6 +7673,8 @@ export class Orchestrator {
       rejectionNotes: string[];
       /** The same rejections for the editor, one per note. */
       rejectionLabels: string[];
+      /** What each editing call set out to change, in call order (see `CallEdit`). */
+      callEdits: CallEdit[];
       /** Per-call progress facts the reducer folds (see `TurnCallFact`). */
       callFacts: TurnCallFact[];
       /**
@@ -7625,6 +7689,8 @@ export class Orchestrator {
        * attach as real image content. Empty on every turn that did not look at a frame.
        */
       frames: AiImage[];
+      /** See `AgentTurnResult.cutLooks`. */
+      cutLooks?: { readonly count: number; readonly editedSince: boolean };
       /**
        * The cards of the calls that PROPOSED this turn's operations, so a whole-turn
        * rejection can settle them honestly (see `settleProposalCards`).
@@ -7654,6 +7720,9 @@ export class Orchestrator {
     let withheldCallCount = 0;
     /** Frames this turn's `get_frame` calls rendered, for the NEXT request's images. */
     const frames: AiImage[] = [];
+    /** Looks at the cut this turn, and how many operations it had proposed at the last one. */
+    let cutLookCount = 0;
+    let opsAtLastCutLook = 0;
     const callFacts: TurnCallFact[] = [];
     const toolAttempts: ToolAttempt[] = [];
     // Per-call validator rejections (ops proposed but refused) — the honest
@@ -7663,6 +7732,7 @@ export class Orchestrator {
     const rejectionNotes: string[] = [];
     /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
     const rejectionLabels: string[] = [];
+    const callEdits: CallEdit[] = [];
     const proposalCards: ProposalCard[] = [];
     // The turn's speculative working copy: each validated mutating call advances it,
     // so the NEXT call is validated against the timeline as it will actually exist
@@ -7728,7 +7798,7 @@ export class Orchestrator {
       // Duplicate calls never share a batch: the later one lands in a later batch, so
       // the memo (`evidence`/Effect Runtime) still answers it and marks it non-novel —
       // exactly the serial semantics the spin guard's callFacts depend on.
-      callNoveltyKey,
+      (call) => callNoveltyKey(call),
     );
     // `process` always exists under the test runner; the typeof guard is for browser
     // bundles (same defensive stance as providers/index.ts#readEnv).
@@ -7943,6 +8013,11 @@ export class Orchestrator {
         // Frames ride their own channel to the next request as real image content; the
         // action log gets only the FACTS about them (see `AgentCallOutcome.images`).
         if (outcome.images) frames.push(...outcome.images);
+        // Only a look that came back with a picture: the model saw nothing otherwise.
+        if (call.name === 'get_frame' && outcome.images?.length && looksAtCut(call.arguments)) {
+          cutLookCount += 1;
+          opsAtLastCutLook = turnOps.length;
+        }
         // The three facts the reducer needs to tell reconnaissance from spinning. They are
         // only knowable HERE — the novelty key, the settled status, and whether the memo
         // served the call — so they travel with the turn instead of being recomputed.
@@ -7968,7 +8043,7 @@ export class Orchestrator {
           });
           const failureKey = deterministicFailureKey(call.name, outcome);
           callFacts.push({
-            key: callNoveltyKey(call),
+            key: callNoveltyKey(call, appliedWork),
             status: outcome.status,
             fromCache: outcome.fromCache === true,
             role,
@@ -7998,17 +8073,22 @@ export class Orchestrator {
           // The same refusal for the editor: what was attempted, then why it did not
           // happen. `data` over `note` for the reason `toolAttempts` gives above — it is
           // the original error, where the note may be the repeat guard's wrapper.
-          rejectionLabels.push(
-            skippedChange(
-              describeToolCall(call, turnNames),
-              outcome.editorReason ??
-                whyNotApplied(
-                  typeof outcome.data === 'string' && outcome.data.trim() !== ''
-                    ? outcome.data
-                    : outcome.note,
-                ),
-            ),
+          const label = skippedChange(
+            describeToolCall(call, turnNames),
+            outcome.editorReason ??
+              whyNotApplied(
+                typeof outcome.data === 'string' && outcome.data.trim() !== ''
+                  ? outcome.data
+                  : outcome.note,
+              ),
           );
+          rejectionLabels.push(label);
+          callEdits.push({
+            targets: editTargets(call),
+            refusal: { opCount: outcome.rejectedOpCount, label },
+          });
+        } else if (outcome.ops.length > 0 || outcome.satisfied === true) {
+          callEdits.push({ targets: editTargets(call) });
         }
         if (outcome.derivedOpCount) derivedOpCount += outcome.derivedOpCount;
         if (outcome.project) {
@@ -8039,9 +8119,13 @@ export class Orchestrator {
       derivedOpCount,
       rejectionNotes,
       rejectionLabels,
+      callEdits,
       callFacts,
       toolAttempts,
       frames,
+      ...(cutLookCount === 0
+        ? {}
+        : { cutLooks: { count: cutLookCount, editedSince: turnOps.length > opsAtLastCutLook } }),
       proposalCards,
       ...(modelPlan === undefined ? {} : { modelPlan }),
     };
@@ -9609,6 +9693,7 @@ export class Orchestrator {
       intent: string;
       workingBefore: Project;
       opCount: number;
+      derivedOpCount: number;
     }[] = [];
     const hostRefusals: HostPatchRefusal[] = [];
     /**
@@ -9643,7 +9728,13 @@ export class Orchestrator {
         // patch was validated against a timeline that only ever existed in this run's own
         // copy. Reported as the same loss, because that is what it is.
         const cause = reason ?? verdicts[firstRefused]!.reason!;
-        hostRefusals.push({ patchId: patch.patchId, intent: patch.intent, reason: cause });
+        hostRefusals.push({
+          patchId: patch.patchId,
+          intent: patch.intent,
+          reason: cause,
+          opCount: patch.opCount,
+          derivedOpCount: patch.derivedOpCount,
+        });
         log.push(`The editor could not write "${patch.intent}" — ${cause}`);
         // FORGET the id as well as the ops. `patchIdFor` is a pure content hash of the
         // normalized operations, so the corrected retry of a refused edit — which is very
@@ -10072,7 +10163,9 @@ export class Orchestrator {
           self.agentMessages(
             // The self-check's "before" (`standingFindings`) is the baseline, so it carries a
             // frame the editor switched to; `working` is passed separately for everything else.
-            baselineProject === input.project ? input : { ...input, project: baselineProject },
+            // The ledger is the run's current one: a run that started on an empty timeline
+            // read nothing about its footage until it placed some.
+            { ...input, project: baselineProject, ...(ledger === undefined ? {} : { ledger }) },
             working,
             log,
             loadedSkills,
@@ -10241,9 +10334,14 @@ export class Orchestrator {
                 explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
               }),
             );
-            if (state.cumulativeOps.length > 0) {
-              log.push(`Step ${index}: empty model response — keeping the edits already applied.`);
-              yield emit.warning(`${detail} The edits from earlier steps are kept.`);
+            // The closure's list, not the reducer's: a refusal collected at the start of this
+            // turn has not been folded yet, and work the host refused is not "kept". That turn
+            // still returns, because it is what carries the refusal to the editor.
+            if (cumulativeOps.length > 0 || hostRefusals.length > 0) {
+              const kept =
+                cumulativeOps.length > 0 ? ' The edits from earlier steps are kept.' : '';
+              log.push(`Step ${index}: empty model response.${kept}`);
+              yield emit.warning(`${detail}${kept}`);
               return turnBase(index, emit.seq(), { done: true, unanswered: true, note: detail });
             }
             log.push(`Step ${index}: empty model response — nothing to apply.`);
@@ -10306,9 +10404,9 @@ export class Orchestrator {
         // A frame change is not an applied edit, so the revision does not move with it; the
         // count does, so an identical edit re-sent after the switch (a reframe for the new
         // shape) is a new edit rather than "already landed".
-        const signature =
-          turnSignature(turn.calls, taskMemory?.currentProjectRevision ?? 0) +
-          (frameChanges > 0 ? `#frame${String(frameChanges)}` : '');
+        const revision = taskMemory?.currentProjectRevision ?? 0;
+        const frameStamp = frameChanges > 0 ? `#frame${String(frameChanges)}` : '';
+        const signature = turnSignature(turn.calls, revision) + frameStamp;
         /* v8 ignore next 5 -- taskMemory is always defined on the live path (see the effect.working guard above), so the `undefined` side never runs. */
         const decisionId = taskMemory
           ? taskMemory.plan.decisionIds[Math.min(stepIdx, taskMemory.plan.decisionIds.length - 1)]
@@ -10367,9 +10465,11 @@ export class Orchestrator {
           derivedOpCount,
           rejectionNotes,
           rejectionLabels,
+          callEdits,
           callFacts,
           toolAttempts: turnToolAttempts,
           frames,
+          cutLooks,
           proposalCards,
           modelPlan: turnModelPlan,
         } = yield* self.executeToolCalls(
@@ -10402,6 +10502,7 @@ export class Orchestrator {
           review.visionReview,
           planObjectiveKey,
           effect.modelPlan,
+          `${String(revision)}${frameStamp}`,
         );
         // Some calls survived the stream and some did not. The survivors already ran, so the
         // turn is usable — but the model must be told which of its asks never arrived, or it
@@ -10434,10 +10535,12 @@ export class Orchestrator {
           rationale: turn.text,
           signature,
           callFacts,
+          ...(cutLooks === undefined ? {} : { cutLooks }),
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
           rejectionLabels,
+          callEdits,
           // E4.1: the turn's real reported usage, so the reducer can measure the
           // output-token delta this turn actually produced (diminishing-returns stop).
           ...(turn.usage ? { usage: turn.usage } : {}),
@@ -10553,6 +10656,7 @@ export class Orchestrator {
               intent: applied.record.note,
               workingBefore,
               opCount: turnOps.length,
+              derivedOpCount,
             });
           }
         }
@@ -10662,9 +10766,9 @@ export class Orchestrator {
         // P4.3: the run's evidence, so the critic reviews with what the run learned rather
         // than with a thinner view than its own planner had.
         const verifyOptions = self.critiqueOptions(
-          input,
+          { ...input, ...(ledger === undefined ? {} : { ledger }) },
           agentOptions,
-          state.cumulativeOps.length > 0,
+          cumulativeOps.length > 0,
           evidence,
         );
         // The self-check grades what the run CHANGED. A defect the footage already had —
@@ -10687,6 +10791,7 @@ export class Orchestrator {
           // Advisory checks reached the editor as a COUNT and nothing else. See
           // `VerifyResult.warnedChecks`.
           warnedChecks: named('warn'),
+          ...(hostRefusals.length > 0 ? { hostRefusals: hostRefusals.splice(0) } : {}),
           endSeq: emit.seq(),
         };
       },

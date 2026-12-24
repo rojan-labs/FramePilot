@@ -18,13 +18,14 @@
  *
  * So instead of asking "have I used N words yet?", this module asks, for every
  * position a cue *could* legally end: "how good a break is this?" — and takes the
- * best one. Linguistic quality outweighs cue fullness, which is why a cue may
- * come out shorter than the limits allow.
+ * best set of breaks for the whole run. Linguistic quality outweighs cue fullness, which is
+ * why a cue may come out shorter than the limits allow.
  *
  * The pipeline, each stage independently testable and pure:
  *
  *   1. {@link splitIntoUtterances} — hard-split at silences and sentence ends
- *   2. {@link packSegment}        — choose the best break inside each run
+ *   1b. {@link carryStrandedWords} — "and [pause] used…" opens the next run, not a cue
+ *   2. {@link packSegment}        — choose the best SET of breaks for each run
  *   3. {@link enforceReadingSpeed} — re-split cues denser than the eye can read
  *   3b. {@link coalesceSubFrameCues} — merge cues that start on one frame
  *   3c. {@link absorbUnreadableCues} — merge cues too brief to ever read
@@ -280,6 +281,7 @@ const TRAILING_FUNCTION_WORDS = new Set([
   'no',
   'every',
   'each',
+  'same',
   // Prepositions
   'of',
   'to',
@@ -300,6 +302,12 @@ const TRAILING_FUNCTION_WORDS = new Set([
   'through',
   'between',
   'against',
+  'towards',
+  'toward',
+  'within',
+  'without',
+  'during',
+  'along',
   // Auxiliaries and copulas
   'is',
   'are',
@@ -340,6 +348,91 @@ const TRAILING_FUNCTION_WORDS = new Set([
   'whom',
   'whose',
   'not',
+  'then',
+  'where',
+  'how',
+  'what',
+  'why',
+  'until',
+  'unless',
+  'although',
+  'though',
+  'whereas',
+  // Subject pronouns: never an object, so the verb always follows
+  'i',
+  'we',
+  'he',
+  'she',
+  'they',
+  // Subject or object: see PRONOUNS_EITHER_WAY
+  'you',
+  'it',
+  // Adverbs that lean on the word they modify
+  'just',
+  'very',
+  'really',
+]);
+
+/**
+ * Contractions that end in an auxiliary ("we're", "it's", "that'll") or a negated one
+ * ("don't"): the verb or complement they govern comes next. A possessive ("the crew's") is
+ * not listed, because the same spelling also closes a phrase.
+ */
+const STRANDED_CONTRACTION =
+  /^(?:(?:i|you|we|they|he|she|it|that|there|who|what|let)'(?:s|re|ll|ve|m|d)|\p{L}+n't)$/u;
+
+/** Words that say how much or which kind, and mean nothing without their "of": "a lot | of". */
+const OF_HEADS = new Set([
+  'lot',
+  'lots',
+  'kind',
+  'sort',
+  'type',
+  'couple',
+  'bit',
+  'part',
+  'out',
+  'instead',
+  'because',
+]);
+
+/** Auxiliaries that can stand for a whole verb phrase: "how they would | in a manual scenario". */
+const ELLIPTICAL_AUXILIARIES = new Set([
+  'do',
+  'does',
+  'did',
+  'will',
+  'would',
+  'can',
+  'could',
+  'should',
+  'might',
+  'must',
+]);
+
+/**
+ * Pronouns that are a subject before a verb ("because it | has") and an object before a phrase
+ * ("see it | in real life", "makes it | the ultimate test").
+ */
+const PRONOUNS_EITHER_WAY = new Set(['you', 'it']);
+
+/** Conjunctions that close whatever came before them: "flipped it over | and", "we did | but". */
+const CONJUNCTIONS = new Set([
+  'and',
+  'but',
+  'or',
+  'nor',
+  'so',
+  'because',
+  'although',
+  'though',
+  'while',
+  'when',
+  'if',
+  'unless',
+  'until',
+  'since',
+  'whereas',
 ]);
 
 /**
@@ -372,6 +465,48 @@ const CLAUSE_STARTERS = new Set([
 ]);
 
 /**
+ * Words that open a phrase inside a clause: a preposition, an infinitive's "to", "just". A weaker
+ * seam than {@link CLAUSE_STARTERS}, and the one that keeps "for the first time" and "from
+ * the ICPS" whole.
+ */
+const PHRASE_STARTERS = new Set([
+  'to',
+  'in',
+  'on',
+  'at',
+  'by',
+  'for',
+  'with',
+  'from',
+  'into',
+  'onto',
+  'over',
+  'under',
+  'about',
+  'through',
+  'between',
+  'against',
+  'towards',
+  'toward',
+  'within',
+  'without',
+  'during',
+  'along',
+  'as',
+  'just',
+]);
+
+/**
+ * Words that also open a phrase, but usually the object of the verb before them ("used | the
+ * hand controllers"), and "of", which leans on the noun before it as much: the weakest seam,
+ * only better than none.
+ */
+const OBJECT_STARTERS = new Set(['the', 'a', 'an', 'my', 'your', 'his', 'our', 'their', 'of']);
+
+/** Words that complete the word before them: "more than", "turned them". */
+const TRAILING_COMPLEMENTS = new Set(['than', 'me', 'him', 'them', 'us', 'it']);
+
+/**
  * Strip punctuation and case, so "The," and "the" classify the same.
  *
  * Combining marks (`\p{M}`) are part of the word, not punctuation. Devanagari writes its
@@ -396,6 +531,43 @@ export function isSentenceEnd(token: string): boolean {
 export function isClauseEnd(token: string): boolean {
   return !isSentenceEnd(token) && CLAUSE_END.test(token);
 }
+
+/** {@link bareWord} with a typographic apostrophe read as the plain one the word lists use. */
+const listWord = (token: string): string => bareWord(token.replace(/’/g, "'"));
+
+/**
+ * True when ending a cue or a line on `words[index]` would strand it from what it governs:
+ * an article from its noun, a preposition from its object, a subject from its verb.
+ *
+ * Punctuation settles it the other way ("I know that, but"), and so does a conjunction next:
+ * a preposition or auxiliary followed by "and" governs nothing ("flipped the vehicle over |
+ * and then"). A word that leans on the conjunction itself is still stranded ("and | when",
+ * "just | because").
+ *
+ * The lists are English. A transcript carries no language, so they are matched word for word:
+ * a script that is not Latin never matches and is left to punctuation and pauses.
+ */
+function strandsWord(words: readonly TranscriptWord[], index: number): boolean {
+  const current = words[index];
+  const next = words[index + 1];
+  if (!current || !next) return false;
+  if (isSentenceEnd(current.word) || isClauseEnd(current.word)) return false;
+  const word = listWord(current.word);
+  const following = listWord(next.word);
+  if (following === 'of' && OF_HEADS.has(word)) return true;
+  if (!TRAILING_FUNCTION_WORDS.has(word) && !STRANDED_CONTRACTION.test(word)) return false;
+  if (CONJUNCTIONS.has(following)) return CONJUNCTIONS.has(word) || word === 'just';
+  if (following === 'just') return true;
+  if (PRONOUNS_EITHER_WAY.has(word))
+    return !opensPhrase(next.word) && !OBJECT_STARTERS.has(following);
+  return !(ELLIPTICAL_AUXILIARIES.has(word) && PHRASE_STARTERS.has(following));
+}
+
+/** True when `token` opens a clause or a phrase, so what comes before it is complete. */
+const opensPhrase = (token: string): boolean => {
+  const word = listWord(token);
+  return CLAUSE_STARTERS.has(word) || PHRASE_STARTERS.has(word);
+};
 
 /** A phrase as the bare words it is matched on — the unit `keepTogether` compares. */
 const phraseWords = (phrase: string): string[] => phrase.split(/\s+/).map(bareWord).filter(Boolean);
@@ -441,9 +613,11 @@ const isFirstPersonI = (token: string): boolean => /^i(?:'|$)/.test(bareWord(tok
  * end, or is the first word we can see) and the second is not the pronoun "I". A comma
  * or clause mark on the first word is a real seam ("Hi, Sam"), so it exempts the break.
  *
+ * A number after a capitalised word is the tail of the name ("Artemis 3"), on the same terms.
+ *
  * A number is exempt when it closes a clause or sentence by punctuation ("…grew to
- * 8,") or the next word opens a new clause ("we had 8 and they had 10"): only then is
- * the number not attached to what follows it.
+ * 8,") or the next word opens a new clause or phrase ("we had 8 and they had 10",
+ * "Artemis 3 | for using it"): only then is the number not attached to what follows it.
  */
 function splitsUnit(words: readonly TranscriptWord[], index: number): boolean {
   const current = words[index];
@@ -453,15 +627,15 @@ function splitsUnit(words: readonly TranscriptWord[], index: number): boolean {
   if (!current || !next) return false;
   if (isSentenceEnd(current.word) || isClauseEnd(current.word)) return false;
 
-  if (isNumericToken(current.word)) return !CLAUSE_STARTERS.has(bareWord(next.word));
+  if (isNumericToken(current.word)) return !opensPhrase(next.word);
 
   const previous = words[index - 1];
   const sentenceInitial = previous === undefined || isSentenceEnd(previous.word);
   return (
     !sentenceInitial &&
     startsCapitalised(current.word) &&
-    startsCapitalised(next.word) &&
-    !isFirstPersonI(next.word)
+    !isFirstPersonI(current.word) &&
+    ((startsCapitalised(next.word) && !isFirstPersonI(next.word)) || isNumericToken(next.word))
   );
 }
 
@@ -544,47 +718,68 @@ function keepTogetherBreaks(
 // ---------------------------------------------------------------------------
 
 /**
- * Break-quality weights. Ordered so that a genuine syntactic seam always beats a
- * fuller cue: {@link FILL_WEIGHT} is deliberately below `CLAUSE_END_SCORE`, so
- * "break at the comma" wins over "cram in two more words", while a merely
- * mid-phrase break still prefers to fill the line.
+ * Break-quality weights, in the order a subtitler prefers them: sentence end, clause
+ * punctuation, a pause, before a conjunction, before a preposition or article.
  */
 const SENTENCE_END_SCORE = 100;
 const CLAUSE_END_SCORE = 60;
 const CLAUSE_START_SCORE = 30;
+const PHRASE_START_SCORE = 15;
+const OBJECT_START_SCORE = 5;
+/** Penalty for a break before a word that completes the one before it. */
+const COMPLEMENT_PENALTY = 15;
 /** Longest pause that still earns proportional credit; beyond it, full credit. */
 const PAUSE_SATURATION_SECONDS = 0.5;
 const PAUSE_MAX_SCORE = 50;
-/** Penalty for stranding an article/preposition/auxiliary at the end of a cue. */
-const DANGLING_WORD_PENALTY = 40;
 /**
- * How much a *full* cue is worth when choosing where to end one.
- *
- * Deliberately well below {@link SENTENCE_END_SCORE}: ending a cue at a sentence
- * boundary is almost always right even when more words would have fit, so
- * fullness must not be able to outvote it. This was tuned against a real case —
- * at a higher weight, "I shipped it on a Friday. that was a mistake. never
- * again." scored a single 12-word cue *equal* to breaking after "Friday.", and
- * the tie-break toward fuller cues then swallowed all three sentences into one.
+ * What a break that strands a function word scores (see {@link strandsWord}) — flat, not a
+ * deduction. A speaker hesitates after "and" or "the" all the time, so a pause there is no
+ * evidence of a seam and must not buy the break back.
  */
-const PACK_FILL_WEIGHT = 30;
+const DANGLING_WORD_PENALTY = 90;
+/**
+ * What each extra cue costs in {@link packSegment}: the bar a break has to clear to be worth
+ * making. Below {@link CLAUSE_END_SCORE}, so a comma always earns its break; above the other
+ * seams alone, so a cue is not cut at every preposition it contains.
+ */
+const CUE_COST = 45;
+/** Cost of a cue that is one word, where the cap allows more: it flashes, and reads as a slip. */
+const ORPHAN_CUE_PENALTY = 70;
+/** Cost of a cue much shorter than one line, falling to nothing as it fills the line. */
+const SHORT_CUE_WEIGHT = 20;
+/** Cost per character per second over the reading-rate ceiling, up to the cap below. */
+const DENSITY_WEIGHT = 1;
+const DENSITY_MAX_PENALTY = 10;
+/**
+ * Cost of running past `maxWordsPerCue`: just under what a stranded word costs with the cue
+ * it opens, so the cap gives way only to avoid one (see {@link DANGLING_OVERFLOW_WORDS}).
+ */
+const OVER_CAP_PENALTY = 80;
+const OVER_CAP_PENALTY_PER_WORD = 10;
+/**
+ * How much of a bad line break counts against the cue that needs it. Part, because both halves
+ * are still on screen together: "in the / Mission Evaluation Room" beats the same break
+ * between two cues.
+ */
+const LAYOUT_COST_SHARE = 0.5;
+/** How far an evenly spread split outranks a lopsided one in {@link enforceReadingSpeed}. */
+const SPLIT_BALANCE_WEIGHT = 30;
 /**
  * Penalty for a break inside a proper name or between a number and its noun (see
  * `splitsUnit`).
  *
- * Sized as the most a break can otherwise earn without punctuation — a saturated pause
- * plus a completely full cue — so neither fullness nor a breath between "Shamra" and
- * "Dotto" can buy a break through the name. Finite on purpose: a name or quantity
- * longer than a whole cue still has to break somewhere, and this only makes that the
- * last resort rather than forbidding it.
+ * More than any pause or phrase seam can earn, and more than stranding a function word: a
+ * reader puts "in the | Mission Evaluation Room" back together, and reads "Mission |
+ * Evaluation Room" as two things. Finite on purpose: a name or quantity longer than a whole
+ * cue still has to break somewhere, and this only makes that the last resort.
  */
-const UNIT_SPLIT_PENALTY = PAUSE_MAX_SCORE + PACK_FILL_WEIGHT;
+const UNIT_SPLIT_PENALTY = 130;
 /**
  * How much an evenly-balanced pair of lines is worth in {@link layoutLines}.
  * Below {@link DANGLING_WORD_PENALTY} on purpose: a line break after "the" is
  * the most visible flaw in a caption, so avoiding it outranks tidy balance.
  */
-const LAYOUT_BALANCE_WEIGHT = 25;
+const LAYOUT_BALANCE_WEIGHT = 20;
 /**
  * Per-character penalty for a line that overruns `maxCharsPerLine` in
  * {@link layoutLines}. Large enough that any non-overflowing split wins, but
@@ -597,6 +792,15 @@ const OVERFLOW_PENALTY_PER_CHAR = 100;
  * weights: it only ever settles a choice the other signals left open.
  */
 const BOTTOM_HEAVY_BONUS = 10;
+/**
+ * Cost of a line that is a single word: a short one ("see / it") looks like a mistake, a long
+ * one ("the hand / controllers,") is only unbalanced, and is still better than ending the
+ * line above on "the".
+ */
+const SHORT_ORPHAN_LINE_PENALTY = 70;
+const ORPHAN_LINE_PENALTY = 20;
+/** Letters up to which a word alone on a line counts as short. */
+const SHORT_WORD_CHARS = 4;
 
 /**
  * How good a break between `words[index]` and `words[index + 1]` is, ignoring
@@ -612,6 +816,10 @@ export function breakQuality(words: readonly TranscriptWord[], index: number): n
   /* v8 ignore next -- callers only pass in-range indices; guards the type */
   if (!current) return 0;
 
+  if (strandsWord(words, index)) {
+    return -DANGLING_WORD_PENALTY - (splitsUnit(words, index) ? UNIT_SPLIT_PENALTY : 0);
+  }
+
   let score = 0;
   if (isSentenceEnd(current.word)) score += SENTENCE_END_SCORE;
   else if (isClauseEnd(current.word)) score += CLAUSE_END_SCORE;
@@ -621,14 +829,13 @@ export function breakQuality(words: readonly TranscriptWord[], index: number): n
     if (gap > 0) {
       score += PAUSE_MAX_SCORE * Math.min(1, gap / PAUSE_SATURATION_SECONDS);
     }
-    if (CLAUSE_STARTERS.has(bareWord(next.word))) score += CLAUSE_START_SCORE;
+    const opening = listWord(next.word);
+    if (CLAUSE_STARTERS.has(opening)) score += CLAUSE_START_SCORE;
+    else if (PHRASE_STARTERS.has(opening)) score += PHRASE_START_SCORE;
+    else if (OBJECT_STARTERS.has(opening)) score += OBJECT_START_SCORE;
+    else if (TRAILING_COMPLEMENTS.has(opening)) score -= COMPLEMENT_PENALTY;
   }
 
-  // Stranding only matters when something follows; the last word of the
-  // transcript ends the cue no matter what it is.
-  if (next && TRAILING_FUNCTION_WORDS.has(bareWord(current.word))) {
-    score -= DANGLING_WORD_PENALTY;
-  }
   if (splitsUnit(words, index)) score -= UNIT_SPLIT_PENALTY;
   return score;
 }
@@ -677,9 +884,78 @@ export function splitIntoUtterances(
   return runs;
 }
 
+/**
+ * The longest silence a stranded word is carried across (see {@link carryStrandedWords}).
+ * Past it, the cue would show the next words well before they are spoken.
+ */
+const MAX_CARRIED_PAUSE_SECONDS = 1;
+
+/**
+ * Move the function words a speaker paused after into the run they open.
+ *
+ * WHY. A pause is a hard split, and people pause after "and": "from the ICPS and [0.56 s]
+ * used the hand controllers" became three cues, the middle one reading only "and". The word
+ * belongs to what follows, so the split goes in front of it and the pause falls inside the
+ * next cue, which starts on the word as spoken. A sentence end is never moved.
+ */
+export function carryStrandedWords(
+  runs: readonly (readonly TranscriptWord[])[],
+  config: CaptionSegmentConfig,
+): readonly (readonly TranscriptWord[])[] {
+  // At one or two words per cue there is no phrase to join the word to.
+  if (config.maxWordsPerCue < MIN_CAP_FOR_PHRASING) return runs;
+  const result: (readonly TranscriptWord[])[] = [];
+  let carried: readonly TranscriptWord[] = [];
+  runs.forEach((run, index) => {
+    const words = [...carried, ...run];
+    carried = [];
+    const next = runs[index + 1]?.[0];
+    let keep = words.length;
+    if (next && next.start - words[words.length - 1]!.end <= MAX_CARRIED_PAUSE_SECONDS) {
+      const joined = [...words, next];
+      while (keep > 0 && strandsWord(joined, keep - 1)) keep -= 1;
+    }
+    carried = words.slice(keep);
+    if (keep > 0) result.push(words.slice(0, keep));
+  });
+  return result;
+}
+
 // ---------------------------------------------------------------------------
-// Stage 2 — choose the best break inside a run
+// Stage 2 — choose the best breaks inside a run
 // ---------------------------------------------------------------------------
+
+/**
+ * Per-word facts about one run of words, computed once: packing scores every legal cue and
+ * every line break inside it, so re-measuring the text each time would be cubic.
+ */
+interface RunFacts {
+  readonly words: readonly TranscriptWord[];
+  /** Rendered length of `words[from..to]` as a single spaced line. */
+  readonly lengthOf: (from: number, to: number) => number;
+  /** {@link breakQuality} of the break after each word. */
+  readonly quality: readonly number[];
+  /** Breaks that tear a unit: a keep-together phrase, a name, a number and its noun. */
+  readonly tearsUnit: (index: number) => boolean;
+  /** Breaks strictly inside a keep-together phrase. */
+  readonly protectedBreaks: ReadonlySet<number>;
+}
+
+function runFacts(words: readonly TranscriptWord[], config: CaptionSegmentConfig): RunFacts {
+  const protectedBreaks = keepTogetherBreaks(words, config.keepTogether);
+  // `upTo[i]` is the length of the first `i` words, each with a trailing space.
+  const upTo = [0];
+  for (const word of words) {
+    upTo.push(upTo[upTo.length - 1]! + renderedLength([word], config.emphasisWords) + 1);
+  }
+  return {
+    words,
+    lengthOf: (from, to) => upTo[to + 1]! - upTo[from]! - 1,
+    quality: words.map((_, index) => breakQuality(words, index)),
+    tearsUnit: (index) => protectedBreaks.has(index) || splitsUnit(words, index),
+    protectedBreaks,
+  };
+}
 
 /** Character length of `words` rendered as a single spaced line. */
 const renderedLength = (
@@ -712,97 +988,6 @@ const emphasisBreakScore = (
 };
 
 /**
- * Rank weights for a candidate cue end in {@link packSegment}. Powers of two, so
- * keeping a phrase whole always outranks holdability however the lower bit falls.
- */
-const KEEPS_PHRASES_RANK = 2;
-const HOLDABLE_RANK = 1;
-
-/**
- * Cut one pause-free run into cues, taking the best-scoring legal break each
- * time. Returns index ranges rather than cues so the caller owns cue shape.
- *
- * Linguistic score is the LAST of three ranks, not the only one. Among the legal
- * ends of a cue, the break taken is:
- *
- *   1. one that keeps every {@link CaptionSegmentConfig.keepTogether} phrase whole,
- *      if any does — the caller asked for it by name, for an accent that can only
- *      land on a phrase sitting on one cue;
- *   2. then one that leaves the cue HOLDABLE, if any does: the next word starts at
- *      least `minCueSeconds` after this cue's first word. That next word is the
- *      ceiling `enforceTiming` can never extend past, so a cue that fails this can
- *      never be shown long enough to read, whatever happens downstream. It is the rule
- *      {@link enforceReadingSpeed} already applies to its own splits, and packing
- *      lacked it: a run opening "Hi, my name is…" broke after the comma — the best
- *      linguistic seam — and "Hi," went on screen for 0.13 s. The run's last word is
- *      exempt; its ceiling is the next run, which packing cannot see;
- *   3. then the best {@link breakQuality} plus fullness, as before.
- *
- * When no candidate satisfies a rank it simply does not discriminate, so the loop
- * still always takes a break and always advances.
- */
-export function packSegment(
-  words: readonly TranscriptWord[],
-  config: CaptionSegmentConfig,
-): readonly (readonly TranscriptWord[])[] {
-  const capacity = config.maxCharsPerLine * config.maxLines;
-  const protectedBreaks = keepTogetherBreaks(words, config.keepTogether);
-  const cues: (readonly TranscriptWord[])[] = [];
-  let from = 0;
-
-  while (from < words.length) {
-    // The furthest this cue may legally reach. Always at least one word, even
-    // when that single word alone exceeds the limits — dropping it would
-    // silently lose speech, and an over-long word is the lesser evil.
-    let furthest = from;
-    for (let to = from + 1; to < words.length; to += 1) {
-      const span = words.slice(from, to + 1);
-      const withinWords = span.length <= config.maxWordsPerCue;
-      const withinChars = renderedLength(span, config.emphasisWords) <= capacity;
-      // `words[to]!` — `to` is bounded by `words.length` above.
-      const withinDuration = words[to]!.end - words[from]!.start <= config.maxCueSeconds;
-      if (!withinWords || !withinChars || !withinDuration) break;
-      furthest = to;
-    }
-
-    // Among every legal end position, take the best break by rank, then score
-    // (see the WHY above). Fullness is a tie-breaker, never the primary signal
-    // (see FILL_WEIGHT).
-    const options = furthest - from;
-    let bestIndex = furthest;
-    let bestRank = -Infinity;
-    let bestScore = -Infinity;
-    for (let to = from; to <= furthest; to += 1) {
-      const keepsPhrases = !protectedBreaks.has(to);
-      const holdable =
-        to === words.length - 1 ||
-        words[to + 1]!.start - words[from]!.start >= config.minCueSeconds;
-      // Phrase integrity outranks holdability, which outranks score. Encoded as
-      // one integer so "better rank, or same rank and at least as good a score"
-      // stays a single comparison.
-      const rank = (keepsPhrases ? KEEPS_PHRASES_RANK : 0) + (holdable ? HOLDABLE_RANK : 0);
-      const fill = options === 0 ? 1 : (to - from) / options;
-      const score =
-        breakQuality(words, to) +
-        emphasisBreakScore(words, from, to, config.emphasisWords) +
-        PACK_FILL_WEIGHT * fill;
-      // `>=` keeps the LATER of two equal breaks, so cues stay as full as the
-      // linguistics allow and the loop always advances.
-      if (rank > bestRank || (rank === bestRank && score >= bestScore)) {
-        bestRank = rank;
-        bestScore = score;
-        bestIndex = to;
-      }
-    }
-
-    bestIndex = rescueDanglingBreak(words, from, bestIndex, furthest, protectedBreaks, config);
-    cues.push(words.slice(from, bestIndex + 1));
-    from = bestIndex + 1;
-  }
-  return cues;
-}
-
-/**
  * Words a cue may run past `maxWordsPerCue` to avoid ending on a function word.
  *
  * WHY. Holdability and a tight word cap together can leave only one legal break, and it
@@ -815,52 +1000,134 @@ export function packSegment(
  */
 const DANGLING_OVERFLOW_WORDS = 2;
 
-/** The smallest `maxWordsPerCue` the rescue applies to (see {@link rescueDanglingBreak}). */
-const MIN_CAP_FOR_DANGLING_RESCUE = 3;
+/**
+ * The smallest `maxWordsPerCue` phrasing applies to. A cap of one or two is a DESIGN (the
+ * one-word and duo templates show exactly that many words), not a constraint to escape.
+ */
+const MIN_CAP_FOR_PHRASING = 3;
 
 /**
- * If the chosen break strands a function word, the best clean break up to
- * {@link DANGLING_OVERFLOW_WORDS} further on, or the chosen break when there is none.
- *
- * "Clean" means everything the in-cap choice had to respect: holdable, not inside a
- * keep-together phrase, within the character capacity and the longest cue, and not itself
- * ending on a function word. Among clean breaks the linguistically best wins, so a
- * sentence end two words on beats a mid-phrase one a word on.
+ * Costs that outrank every linguistic one in {@link packSegment}: far more than moving any
+ * break can gain in wording, so they decide first and the wording decides among what is left.
  */
-function rescueDanglingBreak(
+const TORN_PHRASE_COST = 1e9;
+const UNHOLDABLE_COST = 1e5;
+
+/** The most words one cue may carry, overflow included; never past what verification accepts. */
+function hardWordCap(config: CaptionSegmentConfig): number {
+  const cap = config.maxWordsPerCue;
+  if (cap < MIN_CAP_FOR_PHRASING) return cap;
+  return Math.max(cap, Math.min(cap + DANGLING_OVERFLOW_WORDS, MAX_CAPTION_CUE_WORDS));
+}
+
+/**
+ * Cut one pause-free run into cues, choosing the best SET of breaks for the whole run.
+ *
+ * WHY the whole run and not one cue at a time. Taking the best next break without looking at
+ * what it leaves behind produced, on a real interview, "in real life for the first | time on
+ * orbit" and a sentence whose last cue was the single word "awesome." — each break was the
+ * best available from where it stood. Here every legal way to cut the run is scored and the
+ * best total wins (dynamic programming over the end of each cue, linear in the words).
+ *
+ * Within the hard limits (words, characters, duration), in strict order:
+ *
+ *   1. keep every {@link CaptionSegmentConfig.keepTogether} phrase whole — the caller asked
+ *      for it by name, for an accent that can only land on a phrase sitting on one cue;
+ *   2. leave every cue HOLDABLE: the next word starts at least `minCueSeconds` after this
+ *      cue's first word. That next word is the ceiling `enforceTiming` can never extend
+ *      past, so a cue that fails this can never be shown long enough to read. The run's last
+ *      cue is exempt; its ceiling is the next run, which packing cannot see;
+ *   3. then the wording: {@link breakQuality} at each break, less what the cue's shape costs
+ *      (see {@link cueShapeCost}).
+ */
+export function packSegment(
   words: readonly TranscriptWord[],
-  from: number,
-  chosen: number,
-  furthest: number,
-  protectedBreaks: ReadonlySet<number>,
   config: CaptionSegmentConfig,
-): number {
+): readonly (readonly TranscriptWord[])[] {
+  const facts = runFacts(words, config);
   const last = words.length - 1;
-  // A cap of one or two is a DESIGN (the one-word and duo templates show exactly that many
-  // words), not a constraint to escape; only a reading cap earns the extra words.
-  if (config.maxWordsPerCue < MIN_CAP_FOR_DANGLING_RESCUE) return chosen;
-  if (chosen >= last || !TRAILING_FUNCTION_WORDS.has(bareWord(words[chosen]!.word))) {
-    return chosen;
-  }
-  const capacity = config.maxCharsPerLine * config.maxLines;
-  let best = chosen;
-  let bestScore = -Infinity;
-  const limit = Math.min(last, furthest + DANGLING_OVERFLOW_WORDS);
-  for (let to = chosen + 1; to <= limit; to += 1) {
-    const span = words.slice(from, to + 1);
-    if (renderedLength(span, config.emphasisWords) > capacity) break;
-    if (words[to]!.end - words[from]!.start > config.maxCueSeconds) break;
-    const endsClean = to === last || !TRAILING_FUNCTION_WORDS.has(bareWord(words[to]!.word));
-    const holdable =
-      to === last || words[to + 1]!.start - words[from]!.start >= config.minCueSeconds;
-    if (!endsClean || !holdable || protectedBreaks.has(to)) continue;
-    const score = breakQuality(words, to);
-    if (score > bestScore) {
-      bestScore = score;
-      best = to;
+  // `best[i]` is the best total for `words[i..]`, and `endOf[i]` where its first cue ends.
+  const best = new Array<number>(words.length + 1).fill(0);
+  const endOf = new Array<number>(words.length).fill(0);
+  for (let from = last; from >= 0; from -= 1) {
+    best[from] = -Infinity;
+    for (let to = from; to <= last && isLegalCue(facts, from, to, config); to += 1) {
+      const score = cueScore(facts, from, to, config) + best[to + 1]!;
+      // `>=` keeps the later of two equal breaks, so cues stay as full as the wording allows.
+      if (score >= best[from]!) {
+        best[from] = score;
+        endOf[from] = to;
+      }
     }
   }
-  return best;
+
+  const cues: (readonly TranscriptWord[])[] = [];
+  for (let from = 0; from <= last; from = endOf[from]! + 1) {
+    cues.push(words.slice(from, endOf[from]! + 1));
+  }
+  return cues;
+}
+
+/**
+ * May `words[from..to]` be one cue, given that `words[from..to - 1]` may? One word always may,
+ * even when it alone exceeds the limits — dropping it would silently lose speech, and an
+ * over-long word is the lesser evil.
+ */
+function isLegalCue(
+  facts: RunFacts,
+  from: number,
+  to: number,
+  config: CaptionSegmentConfig,
+): boolean {
+  if (to === from) return true;
+  const { words } = facts;
+  // Checked one word at a time as the cue grows, so the word before `to` is the only new one.
+  if (isSentenceEnd(words[to - 1]!.word)) return false;
+  return (
+    to - from + 1 <= hardWordCap(config) &&
+    facts.lengthOf(from, to) <= config.maxCharsPerLine * config.maxLines &&
+    words[to]!.end - words[from]!.start <= config.maxCueSeconds
+  );
+}
+
+/** What making `words[from..to]` a cue adds to a run's total; see {@link packSegment}. */
+function cueScore(facts: RunFacts, from: number, to: number, config: CaptionSegmentConfig): number {
+  const { words, quality, protectedBreaks } = facts;
+  let score = -cueShapeCost(facts, from, to, config);
+  score += emphasisBreakScore(words, from, to, config.emphasisWords);
+  if (to === words.length - 1) return score;
+  score += quality[to]! - CUE_COST;
+  if (protectedBreaks.has(to)) score -= TORN_PHRASE_COST;
+  if (words[to + 1]!.start - words[from]!.start < config.minCueSeconds) score -= UNHOLDABLE_COST;
+  return score;
+}
+
+/** What a cue costs for how it will look, whatever the break after it is worth. */
+function cueShapeCost(
+  facts: RunFacts,
+  from: number,
+  to: number,
+  config: CaptionSegmentConfig,
+): number {
+  const { words } = facts;
+  // At one or two words per cue the shape is the template's, not ours to judge.
+  if (config.maxWordsPerCue < MIN_CAP_FOR_PHRASING) return 0;
+  const count = to - from + 1;
+  const length = facts.lengthOf(from, to);
+  const emptiness = Math.max(0, 1 - length / config.maxCharsPerLine);
+  let cost = SHORT_CUE_WEIGHT * emptiness ** 2;
+  if (count === 1 && words.length > 1) cost += ORPHAN_CUE_PENALTY;
+  const over = count - config.maxWordsPerCue;
+  if (over > 0) cost += OVER_CAP_PENALTY + OVER_CAP_PENALTY_PER_WORD * over;
+
+  const shownFor = (words[to + 1]?.start ?? words[to]!.end) - words[from]!.start;
+  const excess = length / Math.max(shownFor, config.minCueSeconds) - config.maxCharsPerSecond;
+  cost += Math.min(DENSITY_MAX_PENALTY, DENSITY_WEIGHT * Math.max(0, excess));
+
+  // A cue that can only be laid out badly is a worse cue: count part of what its best line
+  // break costs, never a bonus for a good one, which would favour long cues.
+  const line = bestLineBreak(facts, from, to, config);
+  return cost + (line === undefined ? 0 : LAYOUT_COST_SHARE * Math.max(0, -line.score));
 }
 
 // ---------------------------------------------------------------------------
@@ -891,9 +1158,10 @@ function rescueDanglingBreak(
  * caption patch down with them (run 7d159862).
  *
  * So a split is only taken when both halves can actually be *held* for
- * `minCueSeconds`. When they cannot, the dense cue is kept whole: text slightly
- * above the reading-speed ceiling is read at a glance, whereas the same text torn
- * into sub-frame fragments cannot be read at all. Density is a soft target;
+ * `minCueSeconds` — the right half up to the first word of the cue after it. When
+ * they cannot, the dense cue is kept whole: text slightly above the reading-speed
+ * ceiling is read at a glance, whereas the same text torn into sub-frame fragments
+ * cannot be read at all. Density is a soft target;
  * legibility is not.
  *
  * A single word is never split — there is nothing to split — so this always
@@ -909,6 +1177,7 @@ export function enforceReadingSpeed(
   const pending = [...cues].reverse();
   while (pending.length > 0) {
     const cue = pending.pop()!;
+    const ceiling = pending[pending.length - 1]?.[0]?.start ?? Infinity;
     const duration = cue[cue.length - 1]!.end - cue[0]!.start;
     const readable =
       duration <= 0 ||
@@ -923,32 +1192,34 @@ export function enforceReadingSpeed(
     //
     // A split point fixes the left half's display time for good: its ceiling is
     // the right half's first word, and that is precisely the bound
-    // `enforceTiming` will hit later, so a left half that is already too short
-    // here can never be extended. (The right half inherits this cue's own
-    // ceiling and stays extensible, so it needs no bound.) Scoring holdable
-    // breaks only — rather than picking on linguistics and then vetoing — keeps
-    // a good-but-unholdable seam from suppressing a viable one further along.
+    // `enforceTiming` will hit later. The right half inherits this cue's own
+    // ceiling, the next cue's first word: unchecked, "and the docking | camera
+    // view," left "camera view," 0.4 s on screen. Scoring holdable breaks only —
+    // rather than picking on linguistics and then vetoing — keeps a
+    // good-but-unholdable seam from suppressing a viable one further along.
     //
-    // Nor is a split inside a `keepTogether` phrase, a proper name or a number
-    // and its noun. This stage only ever pursues a soft density target, and
-    // keeping the dense cue whole is always a legal outcome, so tearing a unit is
-    // never the only way forward. As a mere penalty it was: on the real talking
-    // head, "So, welcome to Indian School" had exactly one holdable split — after
-    // "Indian" — and took it, leaving "School" alone on screen.
+    // Nor is a split that tears a unit, strands a function word, or leaves one word
+    // alone. This stage only ever pursues a soft density target, and keeping the dense
+    // cue whole is always a legal outcome, so a bad break is never the only way
+    // forward. When a stranded word was only scored down, "And then at that point,"
+    // had one holdable split and took it: "And then at that | point,".
     const protectedBreaks = keepTogetherBreaks(cue, config.keepTogether);
     let bestIndex = -1;
     let bestScore = -Infinity;
-    for (let index = 0; index < cue.length - 1; index += 1) {
-      if (protectedBreaks.has(index) || splitsUnit(cue, index)) continue;
-      if (cue[index + 1]!.start - cue[0]!.start < config.minCueSeconds) continue;
+    for (let index = 1; index < cue.length - 2; index += 1) {
+      const quality = breakQuality(cue, index);
+      if (protectedBreaks.has(index) || quality < 0) continue;
+      const seam = cue[index + 1]!.start;
+      if (seam - cue[0]!.start < config.minCueSeconds) continue;
+      if (ceiling - seam < config.minCueSeconds) continue;
       const balance = 1 - Math.abs((index + 1) / cue.length - 0.5) * 2;
-      const score = breakQuality(cue, index) + PACK_FILL_WEIGHT * balance;
+      const score = quality + SPLIT_BALANCE_WEIGHT * balance;
       if (score >= bestScore) {
         bestScore = score;
         bestIndex = index;
       }
     }
-    // No break leaves a readable first half: keep the dense cue whole. Text a
+    // No break leaves two readable halves: keep the dense cue whole. Text a
     // little over the reading-speed ceiling is still read at a glance; the same
     // text torn into sub-minimum fragments is not read at all.
     if (bestIndex < 0) {
@@ -971,6 +1242,65 @@ export function enforceReadingSpeed(
 // ---------------------------------------------------------------------------
 
 /**
+ * What splitting a kept-whole unit across a cue's two lines costs in {@link layoutLines}.
+ *
+ * Worth about two and a half characters of overflow ({@link OVERFLOW_PENALTY_PER_CHAR}):
+ * `maxCharsPerLine` is a proxy for the frame width, and a line a character or two over it
+ * still fits the caption box, while "billion / dollar" on two lines reads as two words
+ * that happen to be near each other. A line that would really run out of the frame (three
+ * characters over and more) is still avoided first, and no balance or bottom-heavy weight
+ * can outvote it.
+ */
+const LINE_UNIT_SPLIT_PENALTY = 250;
+
+/**
+ * The best place to break `words[from..to]` into two lines, or `undefined` when it is shown
+ * on one. Used to lay a cue out and, while packing, to tell which cues lay out well.
+ *
+ * Every signal is a penalty or a preference, never a veto, so a cue whose text cannot fit
+ * two lines still renders rather than being dropped.
+ */
+function bestLineBreak(
+  facts: RunFacts,
+  from: number,
+  to: number,
+  config: CaptionSegmentConfig,
+): { readonly index: number; readonly score: number } | undefined {
+  if (config.maxLines <= 1 || to === from) return undefined;
+  if (facts.lengthOf(from, to) <= config.maxCharsPerLine) return undefined;
+  let bestIndex = from;
+  let bestScore = -Infinity;
+  for (let index = from; index < to; index += 1) {
+    const first = facts.lengthOf(from, index);
+    const second = facts.lengthOf(index + 1, to);
+    const overflow =
+      Math.max(0, first - config.maxCharsPerLine) + Math.max(0, second - config.maxCharsPerLine);
+    const balance = 1 - Math.abs(first - second) / Math.max(first, second);
+    const bottomHeavy = second >= first ? 1 : 0;
+    const score =
+      facts.quality[index]! +
+      emphasisBreakScore(facts.words, from, index, config.emphasisWords) +
+      LAYOUT_BALANCE_WEIGHT * balance +
+      BOTTOM_HEAVY_BONUS * bottomHeavy -
+      OVERFLOW_PENALTY_PER_CHAR * overflow -
+      (facts.tearsUnit(index) ? LINE_UNIT_SPLIT_PENALTY : 0) -
+      (index === from ? orphanLinePenalty(facts.words[from]!) : 0) -
+      (index === to - 1 ? orphanLinePenalty(facts.words[to]!) : 0);
+    if (score >= bestScore) {
+      bestScore = score;
+      bestIndex = index;
+    }
+  }
+  return { index: bestIndex, score: bestScore };
+}
+
+/** What a line consisting only of `word` costs. */
+const orphanLinePenalty = (word: TranscriptWord): number =>
+  [...bareWord(word.word)].length <= SHORT_WORD_CHARS
+    ? SHORT_ORPHAN_LINE_PENALTY
+    : ORPHAN_LINE_PENALTY;
+
+/**
  * Lay a cue's words out across at most `maxLines`, returning the display text
  * with explicit `\n` breaks.
  *
@@ -984,59 +1314,16 @@ export function enforceReadingSpeed(
  * shorter first line (the "bottom-heavy" convention: the eye travels down to
  * more text, not less).
  */
-/**
- * What splitting a kept-whole unit across a cue's two lines costs in {@link layoutLines}.
- *
- * Worth about two and a half characters of overflow ({@link OVERFLOW_PENALTY_PER_CHAR}):
- * `maxCharsPerLine` is a proxy for the frame width, and a line a character or two over it
- * still fits the caption box, while "billion / dollar" on two lines reads as two words
- * that happen to be near each other. A line that would really run out of the frame (three
- * characters over and more) is still avoided first, and no balance or bottom-heavy weight
- * can outvote it.
- */
-const LINE_UNIT_SPLIT_PENALTY = 250;
-
 export function layoutLines(
   words: readonly TranscriptWord[],
   config: CaptionSegmentConfig,
 ): string {
   const tokens = words.map((word) => word.word);
-  if (config.maxLines <= 1 || tokens.length < 2) return tokens.join(' ');
-  if (renderedLength(words, config.emphasisWords) <= config.maxCharsPerLine)
-    return tokens.join(' ');
-
-  // The line break honours the same units the cue break does: a phrase the caller asked to
-  // keep whole, a proper name, a number and its noun. Kept whole on one line, "billion
-  // dollar" reads as the phrase the accent is on; split "billion / dollar" it reads as two
-  // words that happen to be near each other. A penalty rather than a veto, so a cue that
-  // cannot fit its lines any other way still renders.
-  const protectedBreaks = keepTogetherBreaks(words, config.keepTogether);
-  let bestIndex = 0;
-  let bestScore = -Infinity;
-  for (let index = 0; index < words.length - 1; index += 1) {
-    const unitPenalty =
-      protectedBreaks.has(index) || splitsUnit(words, index) ? LINE_UNIT_SPLIT_PENALTY : 0;
-    const first = renderedLength(words.slice(0, index + 1), config.emphasisWords);
-    const second = renderedLength(words.slice(index + 1), config.emphasisWords);
-    // Overlong lines are permitted but heavily discouraged, so a cue whose text
-    // cannot fit two lines still renders rather than being dropped.
-    const overflow =
-      Math.max(0, first - config.maxCharsPerLine) + Math.max(0, second - config.maxCharsPerLine);
-    const balance = 1 - Math.abs(first - second) / Math.max(first, second);
-    const bottomHeavy = second >= first ? 1 : 0;
-    const score =
-      breakQuality(words, index) +
-      emphasisBreakScore(words, 0, index, config.emphasisWords) +
-      LAYOUT_BALANCE_WEIGHT * balance +
-      BOTTOM_HEAVY_BONUS * bottomHeavy -
-      OVERFLOW_PENALTY_PER_CHAR * overflow -
-      unitPenalty;
-    if (score >= bestScore) {
-      bestScore = score;
-      bestIndex = index;
-    }
-  }
-  return `${tokens.slice(0, bestIndex + 1).join(' ')}\n${tokens.slice(bestIndex + 1).join(' ')}`;
+  // The line break honours the same units and preferences the cue break does: kept whole on
+  // one line, "billion dollar" reads as the phrase the accent is on.
+  const line = bestLineBreak(runFacts(words, config), 0, words.length - 1, config);
+  if (line === undefined) return tokens.join(' ');
+  return `${tokens.slice(0, line.index + 1).join(' ')}\n${tokens.slice(line.index + 1).join(' ')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1198,6 +1485,10 @@ export function coalesceSubFrameCues(
  */
 const FLOOR_EPSILON_SECONDS = 1e-6;
 
+/** True when a cue's last word ends a sentence, so nothing may be appended to it. */
+const endsSentence = (cue: readonly TranscriptWord[]): boolean =>
+  isSentenceEnd(cue[cue.length - 1]!.word);
+
 /**
  * Merge every cue that can never be on screen for {@link MIN_CAPTION_CUE_SECONDS}
  * into a neighbour.
@@ -1227,6 +1518,8 @@ const FLOOR_EPSILON_SECONDS = 1e-6;
  * @param fps - Supplied, windows are measured on the frame grid the patch boundary
  *   will snap to, so a window that is just over the floor in seconds but under it in
  *   frames is still merged — `verify_captions` reads the snapped clip.
+ * @param options.withinMaxWords - Leave a merge that breaks the preset, or that would join two
+ *   sentences, for {@link borrowHoldTime} to hold instead.
  * @param options.until - The end of the footage these words play over. Supplied, the LAST
  *   cue's window runs to it instead of being unbounded, and a last cue that cannot clear the
  *   floor before it is merged into the cue before it.
@@ -1259,14 +1552,20 @@ export function absorbUnreadableCues(
     const last = cue[cue.length - 1]!;
     const sameSentence =
       !isSentenceEnd(last.word) && next[0]!.start - last.end < config.pauseSeconds;
-    // A merge that breaks the preset (two words in a one-word cue) is left for
-    // `borrowHoldTime` to hold instead; `segmentCaptions` merges only what that cannot.
-    const partner = sameSentence || index === 0 ? next : result[index - 1]!;
-    if (options.withinMaxWords === true && cue.length + partner.length > config.maxWordsPerCue) {
+    // A merge that breaks the preset (two words in a one-word cue) or joins two sentences
+    // is left for `borrowHoldTime` to hold instead; `segmentCaptions` merges only what that
+    // cannot.
+    const forward = sameSentence || index === 0;
+    const partner = forward ? next : result[index - 1]!;
+    const joinsSentences = endsSentence(forward ? cue : partner);
+    if (
+      options.withinMaxWords === true &&
+      (joinsSentences || cue.length + partner.length > config.maxWordsPerCue)
+    ) {
       index += 1;
       continue;
     }
-    if (sameSentence || index === 0) {
+    if (forward) {
       // Re-examine the merged cue at the same index: its window now reaches the
       // cue after `next`, which may still be too close.
       result.splice(index, 2, [...cue, ...next]);
@@ -1308,8 +1607,12 @@ function absorbShortLastCue(
     const previous = result[result.length - 2]!;
     const window = onGrid(until) - onGrid(last[0]!.start);
     if (window >= MIN_CAPTION_CUE_SECONDS - FLOOR_EPSILON_SECONDS) return;
-    // As above: a merge that breaks the preset is left for `borrowHoldTime` to hold.
-    if (options.withinMaxWords === true && previous.length + last.length > config.maxWordsPerCue) {
+    // As above: a merge that breaks the preset or joins two sentences is left for
+    // `borrowHoldTime` to hold.
+    if (
+      options.withinMaxWords === true &&
+      (endsSentence(previous) || previous.length + last.length > config.maxWordsPerCue)
+    ) {
       return;
     }
     result.splice(result.length - 2, 2, [...previous, ...last]);
@@ -1432,11 +1735,17 @@ export function borrowHoldTime(
   const last = cues.length - 1;
   if (end !== undefined && last > 0) {
     // The last cue's ceiling is the end of its footage, which cannot move; only the boundary
-    // with the cue before it can, by the same bounded shift as every other boundary.
+    // with the cue before it can, by the same bounded shift as every other boundary. One
+    // exception: a word or two opening a sentence the cut removes ("yesterday. | And") has
+    // nowhere to merge that does not join two sentences, so it may lead its word by as much
+    // as it needs, as long as the word before it has already been heard starting.
+    const previous = cues[last - 1]!;
+    const spokenBefore = toUnit(previous[previous.length - 1]!.start) + (fps === undefined ? 0 : 1);
+    const lead = endsSentence(previous) ? spokenBefore : earliest[last]!;
     let deficit = floor - (end - starts[last]!);
     if (deficit > tiny) {
       const spare = starts[last]! - starts[last - 1]! - floor;
-      const room = starts[last]! - earliest[last]!;
+      const room = starts[last]! - Math.min(lead, earliest[last]!);
       const take = Math.max(0, Math.min(deficit, spare, room));
       starts[last] = starts[last]! - take;
       deficit -= take;
@@ -1482,7 +1791,7 @@ export function segmentCaptions(
   if (usable.length === 0) return [];
 
   const runs = splitIntoUtterances(usable, config.pauseSeconds);
-  const packed = runs.flatMap((run) => packSegment(run, config));
+  const packed = carryStrandedWords(runs, config).flatMap((run) => packSegment(run, config));
   const readable = enforceReadingSpeed(packed, config);
   const gridded = fps === undefined ? readable : coalesceSubFrameCues(readable, fps);
   // Merge what the preset allows, hold the rest by moving a boundary a frame or two, and

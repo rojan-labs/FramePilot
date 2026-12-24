@@ -245,11 +245,13 @@ describe('agent mode', () => {
       run.steps.some((s) => /already in place|already done, and doing it again/.test(s.note)),
     ).toBe(true);
     expect(run.log.length).toBeGreaterThan(0);
-    // 29: the five element checks joined the battery (32), issue #136 retired the four
-    // checks only request-word readers could trigger (shot_count, treatment_coverage,
-    // cutaway_count, elements_placed), and AL41 added text_collision. `critic.test.ts` is what pins the set itself, by id
-    // and in order; this line only asserts the run carries a full report.
-    expect(run.critique.checks.length).toBe(29);
+    // 33: the five element checks joined the battery, issue #136 retired the four checks only
+    // request-word readers could trigger (shot_count, treatment_coverage, cutaway_count,
+    // elements_placed), AL41 added text_collision, the speech-edge checks added stray_words,
+    // and the viewer checks added flash_frame, short_black and sound_end. `critic.test.ts` is
+    // what pins the set itself, by id and in order; this line only asserts the run carries a
+    // full report.
+    expect(run.critique.checks.length).toBe(33);
   });
 
   it('interleaves asset management and timeline editing in one project-scoped run', async () => {
@@ -1541,6 +1543,31 @@ describe('callNoveltyKey (reconnaissance vs the analysis spin)', () => {
     expect(callNoveltyKey(c('get_clip', { clipId: 'a' }))).not.toBe(
       callNoveltyKey(c('get_clip', { clipId: 'b' })),
     );
+  });
+
+  it('asks a new question of a timeline the run has edited since, whatever kind of look it is', () => {
+    const looks: readonly [string, Record<string, unknown>][] = [
+      ['get_timeline', {}],
+      ['verify_captions', {}],
+      ['measure_loudness', {}],
+      ['get_frame', { timeSeconds: 12 }],
+    ];
+    for (const [name, args] of looks) {
+      expect(callNoveltyKey(c(name, args), 3)).not.toBe(callNoveltyKey(c(name, args), 2));
+      expect(callNoveltyKey(c(name, args), 3)).toBe(callNoveltyKey(c(name, args), 3));
+    }
+  });
+
+  it('an edit makes nothing new of the source media, the transcript, a playbook or a proposal', () => {
+    const steady: readonly [string, Record<string, unknown>][] = [
+      ['detect_beats', { assetId: 'm' }],
+      ['get_transcript', {}],
+      ['load_skill', { name: 'color-grading' }],
+      ['trim_clip', { clipId: 'a', start: 1, end: 4 }],
+    ];
+    for (const [name, args] of steady) {
+      expect(callNoveltyKey(c(name, args), 3)).toBe(callNoveltyKey(c(name, args), 2));
+    }
   });
 
   it('argument ORDER cannot manufacture novelty', () => {
@@ -3017,7 +3044,7 @@ describe('review mode', () => {
   it('returns a deterministic critic report + readable text', async () => {
     const review = await new Orchestrator(new MockProvider()).review(input);
     // The full battery; see the agent-mode count above for why it is 28.
-    expect(review.report.checks.length).toBe(29);
+    expect(review.report.checks.length).toBe(33);
     expect(review.text).toContain(review.report.summary);
     expect(review.text).toMatch(/\[(PASS|WARN|FAIL|SKIPPED)\]/);
   });
