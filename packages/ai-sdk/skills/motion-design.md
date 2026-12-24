@@ -28,7 +28,7 @@ The motion language of a piece (which elements move, how they enter, hold and le
 - `punch_in` runs 1.0 to 1.2, ease-in-out, across the whole clip unless told otherwise (`fromScale`, `toScale`, `easing`, `startTime`, `endTime`), and multiplies any zoom the clip already has.
 - A loop is keyframes on one property (pulse: scale; float and bounce: y; wiggle and spin: rotation; blink: opacity). It is refused when that property is already keyframed, and it covers the clip as it is now: set it again after lengthening the clip.
 - Captions take none of this; their motion is the caption style's animation (`caption-design`).
-- There is no path or stroke drawing, no per-letter or per-word animation on text overlays, and no motion blur on moving graphics. Build the nearest honest version and name the simplification.
+- There is no path or stroke drawing, no word-by-word or per-letter movement on text overlays (letter by letter there is only the `typewriter` in, covered by `text-overlays`), and no motion blur on moving graphics. Build the nearest honest version and name the simplification.
 - Beat-landed entrances: `detect_beats`, then `map_time`, then start the element on that onset.
 - Order of work: list the element roles, give each its in, out and emphasis, animate one representative, look at it, then give the rest the same values.
 
@@ -48,5 +48,5 @@ The motion language of a piece (which elements move, how they enter, hold and le
 - Entrances longer than the text can afford, or text read while it is still moving.
 - Everything arriving at once, or leaving one piece at a time.
 - Several loops on screen, or a loop on something the viewer has to read.
-- Promising path animation, per-letter reveals or motion blur.
+- Promising path animation, letters that move one by one, or motion blur.
 - Animating to rescue an unclear layout; fix the layout first, then remove the lowest-priority motion.
