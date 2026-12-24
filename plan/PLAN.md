@@ -12005,8 +12005,10 @@ issue with a recommendation instead of being built unasked.
   - Measured and left alone: a desktop commit is about 25 ms of CPU without disk time on a 3.6 MB
     project; the first `AudioContext` is about 160 ms at open whatever the project size; the
     conversation list and the project list already read an index or a page.
-  - Gate: CI runs every web-editor `*.perf.test.tsx`. Not measured: real camera media on the
-    packaged app, and export speed.
+  - Export: packed frames for the encoder (#269); decoders closed once the export has read past
+    them (60 cuts with sound: 120 ffmpeg processes and 3 GB before, 4 processes after).
+  - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
+    open decoders. Not measured: real camera media on the packaged app, and 4K export.
 
 **Last updated:** 2026-10-04
 
