@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13093,
+      "usedTokens": 13100,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -211,7 +211,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8088,
+            "tokenEstimate": 8095,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13093,
+          "estimatedInputTokensBeforeSend": 13100,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178715,
+          "estimatedRemainingCapacity": 178708,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -557,7 +557,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13391,
+      "usedTokens": 13398,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -646,7 +646,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8088,
+            "tokenEstimate": 8095,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -654,9 +654,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13391,
+          "estimatedInputTokensBeforeSend": 13398,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178417,
+          "estimatedRemainingCapacity": 178410,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1022,7 +1022,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13437,
+      "usedTokens": 13444,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1111,7 +1111,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8088,
+            "tokenEstimate": 8095,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1119,9 +1119,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13437,
+          "estimatedInputTokensBeforeSend": 13444,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178371,
+          "estimatedRemainingCapacity": 178364,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

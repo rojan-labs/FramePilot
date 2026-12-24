@@ -403,6 +403,8 @@ describe('critique — shape', () => {
       'tracker_motion',
       'shot_length_target',
       'reframe_coverage',
+      // A crop that cuts off the subject the engine measured.
+      'subject_framing',
       'hidden_picture',
       'caption_alignment',
       'safe_area',

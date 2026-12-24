@@ -7,7 +7,14 @@
  * honest failure — no sidecar, a non-2xx, a malformed payload, and an abort.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { LEDGER_PAGE_LIMIT, LedgerClient, type LedgerSnapshotRequest } from './ledger-client.js';
+import type { Project } from '@framepilot/timeline-schema';
+import { makeProject } from './__fixtures__/project.js';
+import {
+  LEDGER_PAGE_LIMIT,
+  LedgerClient,
+  ledgerAssetIds,
+  type LedgerSnapshotRequest,
+} from './ledger-client.js';
 import {
   TIER0_VERSION,
   TIER1_VERSION,
@@ -427,6 +434,44 @@ describe('LedgerClient — the cache is bounded', () => {
   });
 });
 
+describe('ledgerAssetIds', () => {
+  const project = (placed: readonly string[]) =>
+    makeProject({
+      assets: ['a', 'b', 'song', 'c'].map((id) => ({
+        id,
+        path: `media/${id}`,
+        kind: id === 'song' ? 'audio' : 'video',
+      })) as Project['assets'],
+      timeline: {
+        tracks: [
+          {
+            id: 'v',
+            type: 'video',
+            clips: placed.map((assetId, index) => ({
+              id: `clip${String(index)}`,
+              assetId,
+              trackId: 'v',
+              start: index,
+              end: index + 1,
+              sourceStart: 0,
+              sourceEnd: 1,
+              effects: [],
+              keyframes: [],
+            })),
+          },
+        ],
+      },
+    });
+
+  it('covers the whole bin before anything is placed: crops are aimed on placement', () => {
+    expect(ledgerAssetIds(project([]))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts what the timeline shows first, and leaves out what is not in the bin', () => {
+    expect(ledgerAssetIds(project(['c', 'caption:1', 'c']))).toEqual(['c', 'a', 'b']);
+  });
+});
+
 describe('LedgerClient.snapshot — a picture area measured late', () => {
   const area = { x: 0, y: 0.125, width: 1, height: 0.75 };
 
@@ -442,6 +487,22 @@ describe('LedgerClient.snapshot — a picture area measured late', () => {
     expect(first?.digests[0]?.pictureArea).toBeNull();
     expect(second?.digests[0]?.pictureArea).toEqual(area);
     // Same object: nothing moved, so nothing downstream is derived again.
+    expect(third).toBe(second);
+    expect(calls()).toBe(2);
+  });
+
+  it('does the same for the subject of each source', async () => {
+    const subjectTrack = { available: true, looks: [{ t: 1, subjects: [] }] };
+    const { client, calls } = clientFor([
+      page([shot('a1', 0)], [digest('a1', { pictureArea: area, subjectTrack: null })]),
+      page([shot('a1', 0)], [digest('a1', { pictureArea: area, subjectTrack })]),
+    ]);
+    const first = await client.snapshot(request());
+    const second = await client.snapshot(request());
+    const third = await client.snapshot(request());
+
+    expect(first?.digests[0]?.subjectTrack).toBeNull();
+    expect(second?.digests[0]?.subjectTrack).toEqual(subjectTrack);
     expect(third).toBe(second);
     expect(calls()).toBe(2);
   });

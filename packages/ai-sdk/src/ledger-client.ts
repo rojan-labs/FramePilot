@@ -31,6 +31,7 @@
  * abort signal, typed honest failure — so there is one HTTP idiom in this package, not two.
  */
 import { createLogger } from '@framepilot/shared-types';
+import type { Project } from '@framepilot/timeline-schema';
 import {
   parseLedgerSnapshot,
   type AssetDigest,
@@ -173,7 +174,8 @@ function cacheKey(
   const picture = area
     ? `|${String(area.x)},${String(area.y)},${String(area.width)},${String(area.height)}`
     : '';
-  return `${assetId}|${contentHash}|${String(t0)}.${String(t1)}.${String(t2)}${picture}`;
+  const subject = digest?.subjectTrack ? '|subject' : '';
+  return `${assetId}|${contentHash}|${String(t0)}.${String(t1)}.${String(t2)}${picture}${subject}`;
 }
 
 /** Count how many of the served rows carry each tier. */
@@ -187,6 +189,31 @@ function coverageOf(shots: readonly ShotRecord[]): TierCoverage {
     if (shot.described) described += 1;
   }
   return { measured, labelled, described, total: shots.length };
+}
+
+/** Most sources one run asks about; under what a client remembers, so none evicts another. */
+const LEDGER_RUN_ASSETS = 200;
+
+/**
+ * The bin assets a run's ledger snapshot should cover: what the timeline shows, then the rest.
+ *
+ * The rest matters most when the timeline is empty. A run that builds a cut from the bin places
+ * everything in its first calls, and a crop is aimed when a clip is placed: facts asked for only
+ * once the clip is there arrive too late to aim it.
+ *
+ * Only ids the bin holds: a caption or a title clip has an asset id that can never have facts.
+ *
+ * @param project - The project the run starts on.
+ * @returns Asset ids, the timeline's first, at most {@link LEDGER_RUN_ASSETS}.
+ */
+export function ledgerAssetIds(project: Project): string[] {
+  const inBin = new Set(
+    project.assets.filter((asset) => asset.kind !== 'audio').map((asset) => asset.id),
+  );
+  const placed = project.timeline.tracks
+    .flatMap((track) => track.clips.map((clip) => clip.assetId))
+    .filter((assetId) => inBin.has(assetId));
+  return [...new Set([...placed, ...inBin])].slice(0, LEDGER_RUN_ASSETS);
 }
 
 /**
@@ -242,9 +269,13 @@ export class LedgerClient {
     const wanted = [...new Set(request.assetIds)];
     const missing = wanted.filter((assetId) => {
       const entry = this.cache.get(cacheSlot(request.projectId, assetId));
-      // An explicit null is the engine saying it is still measuring the picture area (a
-      // source prepared before that measurement existed); its next answer may have it.
-      return entry === undefined || entry.digest?.pictureArea === null;
+      // An explicit null is the engine saying it is still measuring that fact (a source
+      // prepared before the measurement existed); its next answer may have it.
+      return (
+        entry === undefined ||
+        entry.digest?.pictureArea === null ||
+        entry.digest?.subjectTrack === null
+      );
     });
     let failed = false;
     if (missing.length > 0) {

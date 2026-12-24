@@ -68,6 +68,8 @@ import {
   type DrawnOverlay,
   type PictureAreas,
 } from './picture-area.js';
+import { cutSubjectFinding } from './subject-framing.js';
+import type { SubjectTracks } from './subject-position.js';
 import type { VisionReviewReport } from './vision-review.js';
 import { createLogger } from '@framepilot/shared-types';
 
@@ -132,7 +134,9 @@ export type CheckId =
   /** No blink of black at the head or between two shots. */
   | 'short_black'
   /** Music and effects do not stop dead at the end of the programme. */
-  | 'sound_end';
+  | 'sound_end'
+  /** No measured subject is cut by the edge of the frame, or outside it. */
+  | 'subject_framing';
 
 /** One check's verdict + a human-readable explanation. */
 export interface CriticCheck {
@@ -221,6 +225,11 @@ export interface CritiqueOptions {
    * any, or none was measured: the framing checks then read a source as all picture, as before.
    */
   readonly pictureAreas?: PictureAreas;
+  /**
+   * Where the subject was seen in each source (`subject-position.ts`). Absent when nothing was
+   * measured, and the check on it then says so rather than judging a crop by its shape.
+   */
+  readonly subjectTracks?: SubjectTracks;
 }
 
 /** One measured subject's face, over the timeline span it was measured for. */
@@ -1028,6 +1037,23 @@ function checkPictureFillsFrame(project: Project, options: CritiqueOptions): Cri
   if (options.pictureAreas === undefined) return framing;
   const baked = bakedBarsFinding(project, pictureClips(project), options.pictureAreas);
   return withFinding(framing, baked);
+}
+
+/** Is the subject of each shot in the frame, where the engine measured one? */
+function checkSubjectFraming(project: Project, options: CritiqueOptions): CriticCheck {
+  const label = 'Subject in frame';
+  if (options.subjectTracks === undefined) {
+    return check('subject_framing', label, 'skipped', 'No subject was measured in the footage.');
+  }
+  const finding = cutSubjectFinding(
+    project,
+    pictureClips(project),
+    options.subjectTracks,
+    options.pictureAreas,
+  );
+  return finding === undefined
+    ? check('subject_framing', label, 'pass', 'Every measured subject is in the frame.')
+    : check('subject_framing', label, 'warn', finding);
 }
 
 /** A check with one more finding on it: at least a warning, after what it already found. */
@@ -2999,6 +3025,7 @@ function wholeCutChecks(project: Project, options: CritiqueOptions): CriticCheck
     checkTrackerMotion(project),
     checkShotLengthTarget(project, options),
     checkPictureFillsFrame(project, options),
+    checkSubjectFraming(project, options),
   ];
 }
 

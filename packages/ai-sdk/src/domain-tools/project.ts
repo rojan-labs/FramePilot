@@ -19,6 +19,7 @@ import { type ModelAsset, toModelAssets } from '../model-view.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { readMemory, type MemoryPreferenceKey } from '../memory-store.js';
+import { subjectSourceWords, subjectTracks } from '../subject-position.js';
 import { bakedPictureAreas, pictureAreaWords } from '../picture-area.js';
 import { projectMutateTool, readTool } from './tool-factories.js';
 import { filterString, id, seconds } from './tool-args.js';
@@ -211,8 +212,9 @@ export function letterboxNote(
       `${String(landscape.length)} of these are landscape in a ${frame} portrait project — ` +
         `${idList(landscape)}. Placed as they are they render with black bars above and ` +
         'below: the renderer fits the source into the frame rather than filling it. ' +
-        'add_clip and add_clips centre a fill crop on a measured landscape source when ' +
-        'they place one on a video track, so those land full-bleed; call set_clip_crop ' +
+        'add_clip and add_clips give a measured landscape source a fill crop when they ' +
+        'place one on a video track, on its subject where one was measured and centred ' +
+        'where none was, so those land full-bleed; call set_clip_crop ' +
         'afterwards to choose a different part of the picture, or set_clip_crop with ' +
         'crop: null to keep the whole frame and accept the bars.',
     );
@@ -260,10 +262,16 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
       const model = toModelAssets(assets);
       const letterbox = letterboxNote(model, ctx.project.resolution);
       const areas = bakedPictureAreas(ctx.ledger);
+      const subjects = subjectTracks(ctx.ledger);
       return {
         assets: model.map((asset) => {
           const area = areas?.[asset.id];
-          return area === undefined ? asset : { ...asset, blackBars: pictureAreaWords(area) };
+          const subject = subjectSourceWords(subjects, asset.id);
+          return {
+            ...asset,
+            ...(area === undefined ? {} : { blackBars: pictureAreaWords(area) }),
+            ...(subject === undefined ? {} : { subject }),
+          };
         }),
         folders: ctx.project.folders,
         // A filter that matches nothing and an empty bin are the same `{ assets: [] }`

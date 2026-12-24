@@ -41,7 +41,7 @@ Putting a second picture over the main one: a cutaway that shows what is being s
 - Picture-in-picture: `add_clip` with `crop: null` or a rect, then `add_keyframes` at time 0 (seconds from the clip's start): `scale` 0.3–0.45, and `x`/`y` in project pixels from the frame centre.
 - Split screen: one clip per panel, each cropped to its panel's aspect and moved with an `x` or `y` keyframe. A 9:16 three-up of 16:9 shots: crop `{ x: 0.025391, y: 0, width: 0.949219, height: 1 }` gives 1080×640 panels at `y` −640, 0 and +640.
 - `set_clip_blend_mode`: `normal` for footage; `screen`, `multiply`, `overlay` or `soft-light` for textures; `null` resets. Fade a designed overlay in and out with `opacity` keyframes; a hard pop-on should be a choice.
-- In a portrait project a measured landscape source gets a centred fill crop on the way in; look, then re-centre it on the subject (`vertical-reframe`).
+- In a portrait project a measured landscape source gets a fill crop on the way in, on its measured subject or centred when the result says so; look, and re-aim a centred one (`vertical-reframe`).
 
 ## Check
 
