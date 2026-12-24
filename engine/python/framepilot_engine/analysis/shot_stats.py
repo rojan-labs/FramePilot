@@ -37,7 +37,7 @@ from statistics import median, pstdev
 
 from pydantic import BaseModel, Field
 
-from framepilot_engine.media.ffmpeg import Runner, find_ffmpeg, run_logs
+from framepilot_engine.media.ffmpeg import FFmpegError, Runner, find_ffmpeg, run_logs
 
 __all__ = [
     "BLUR_FULL",
@@ -49,8 +49,10 @@ __all__ = [
     "Tier0Samples",
     "fold_shots",
     "measure_asset",
+    "measure_rendered_frames",
     "motion_class_for",
     "parse_tier0_logs",
+    "rendered_frames_argv",
     "still_argv",
     "tier0_argv",
 ]
@@ -528,6 +530,79 @@ def tier0_argv(
         "null",
         "-",
     ]
+
+
+#: How rendered RGB reaches the planes signalstats reads: the export's own conversion
+#: (``render/encoders.py``) into the encoding camera files, and so the ledger, are written in.
+_RENDERED_TO_LEDGER_PLANES = "out_color_matrix=bt709:out_range=tv,format=yuv420p"
+
+
+def rendered_frames_argv(
+    ffmpeg: str, path: Path, *, frame_width: int, frame_height: int, width: int = ANALYSIS_WIDTH
+) -> list[str]:
+    """The tier-0 statistics chain over raw ``rgb24`` frames the renderer drew (pure).
+
+    The same ``scale``/``signalstats``/``blurdetect`` chain :func:`tier0_argv` runs on a source
+    file, so a graded picture is read in the units the ledger stored the ungraded one in.
+
+    :param ffmpeg: Resolved ffmpeg binary.
+    :param path: Raw file of whole ``rgb24`` frames, back to back.
+    :param frame_width: Width of each stored frame.
+    :param frame_height: Height of each stored frame.
+    :param width: Analysis frame width.
+    :returns: An argument vector writing one block of statistics per frame to stderr.
+    """
+    return [
+        ffmpeg,
+        "-hide_banner",
+        "-nostats",
+        "-f",
+        "rawvideo",
+        "-pixel_format",
+        "rgb24",
+        "-video_size",
+        f"{frame_width}x{frame_height}",
+        "-framerate",
+        f"{STATS_FPS:g}",
+        "-i",
+        str(path),
+        "-vf",
+        f"scale={width}:-2:{_RENDERED_TO_LEDGER_PLANES},"
+        "signalstats,blurdetect,metadata@st=mode=print",
+        "-f",
+        "null",
+        "-",
+    ]
+
+
+def measure_rendered_frames(
+    path: Path,
+    *,
+    frame_count: int,
+    frame_width: int,
+    frame_height: int,
+    runner: Runner | None = None,
+) -> ShotStats:
+    """Tier-0 facts of rendered frames, folded as one shot.
+
+    :param path: Raw file of ``frame_count`` ``rgb24`` frames.
+    :param frame_count: How many frames the file holds.
+    :param frame_width: Width of each stored frame.
+    :param frame_height: Height of each stored frame.
+    :param runner: ffmpeg stderr runner; defaults to the real subprocess runner.
+    :returns: One :class:`ShotStats`; its motion fields are empty, since the frames are samples.
+    :raises FFmpegError: If the pass cannot run, or measured no frame.
+    """
+    invoke = runner or (lambda argv: run_logs(argv, timeout=60.0))
+    argv = rendered_frames_argv(
+        find_ffmpeg(), path, frame_width=frame_width, frame_height=frame_height
+    )
+    # One span over every sample, like a still: these frames are instants of a single shot, and
+    # the scene detector never ran on them.
+    shots = fold_shots(parse_tier0_logs(invoke(argv)), frame_count / STATS_FPS, is_image=True)
+    if not shots:
+        raise FFmpegError(f"signalstats measured none of {frame_count} rendered frame(s)")
+    return shots[0]
 
 
 def measure_asset(

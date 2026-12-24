@@ -34,6 +34,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from framepilot_engine.analysis.loudness import measure_loudness
+from framepilot_engine.analysis.shot_stats import measure_rendered_frames
 from framepilot_engine.effects.keyframes import evaluate_keyframes
 from framepilot_engine.media.assets import AssetIndex, index_assets
 from framepilot_engine.render.color import skin_qualifier_mask
@@ -179,6 +180,18 @@ class ScopeEvidenceRequest(_WindowRequest):
         return self
 
 
+class ShotColorEvidenceRequest(_WindowRequest):
+    """The shot ledger's own colour facts for the picture in a window, graded as it renders.
+
+    ``scope`` reads the float RGB frame at full size for legal-range judgements. This reads the
+    composite the way tier-0 enrolment reads a source file (``analysis/shot_stats.py``), so a
+    solved grade can be compared with the ledger facts it was solved from. Rendered at review
+    size, because those facts are measured at 160 px wide.
+    """
+
+    kind: Literal["shot_color"]
+
+
 class MotionEvidenceRequest(_WindowRequest):
     kind: Literal["motion"]
     target_id: str = Field(min_length=1, max_length=256)
@@ -247,6 +260,7 @@ TemporalEvidenceRequest = Annotated[
     | RangeEvidenceRequest
     | ComparisonEvidenceRequest
     | ScopeEvidenceRequest
+    | ShotColorEvidenceRequest
     | MotionEvidenceRequest
     | AudioEvidenceRequest
     | LoudnessEvidenceRequest,
@@ -273,6 +287,19 @@ class ScopeSample(_ContractModel):
     near_black_ratio: float | None = Field(default=None, ge=0, le=1)
     near_white_ratio: float | None = Field(default=None, ge=0, le=1)
     coverage_ratio: float | None = Field(default=None, ge=0, le=1)
+
+
+class ShotColorSample(_ContractModel):
+    """The colour half of a ledger row, in the units ``shot_stats.ShotStats`` stores."""
+
+    luma_mean: float = Field(ge=0, le=1)
+    luma_p10: float = Field(ge=0, le=1)
+    luma_p90: float = Field(ge=0, le=1)
+    u_mean: float = Field(ge=0, le=255)
+    v_mean: float = Field(ge=0, le=255)
+    sat_mean: float = Field(ge=0, le=1)
+    warmth: float = Field(ge=-1, le=1)
+    contrast_idx: float = Field(ge=0, le=1)
 
 
 class Point(_ContractModel):
@@ -370,6 +397,11 @@ class ScopeEvidenceResult(_ResultBase):
     samples: list[ScopeSample]
 
 
+class ShotColorEvidenceResult(_ResultBase):
+    kind: Literal["shot_color"] = "shot_color"
+    sample: ShotColorSample
+
+
 class MotionEvidenceResult(_ResultBase):
     kind: Literal["motion"] = "motion"
     samples: list[MotionSample]
@@ -390,6 +422,7 @@ TemporalEvidenceResult = (
     | RangeEvidenceResult
     | ComparisonEvidenceResult
     | ScopeEvidenceResult
+    | ShotColorEvidenceResult
     | MotionEvidenceResult
     | AudioEvidenceResult
     | LoudnessEvidenceResult
@@ -514,6 +547,29 @@ def _scope_values(
             )
         )
     return samples
+
+
+def _shot_color_sample(frames: Sequence[npt.NDArray[np.uint8]]) -> ShotColorSample:
+    """``frames`` (one shot's sampled instants) through the ledger's own signalstats chain."""
+    height, width = frames[0].shape[:2]
+    with tempfile.TemporaryDirectory(prefix="framepilot-shot-color-") as directory:
+        raw = Path(directory) / "frames.rgb"
+        with raw.open("wb") as sink:
+            for pixels in frames:
+                sink.write(np.ascontiguousarray(pixels[..., :_FRAME_CHANNELS]).tobytes())
+        stats = measure_rendered_frames(
+            raw, frame_count=len(frames), frame_width=width, frame_height=height
+        )
+    return ShotColorSample(
+        luma_mean=stats.luma_mean,
+        luma_p10=stats.luma_p10,
+        luma_p90=stats.luma_p90,
+        u_mean=stats.u_mean,
+        v_mean=stats.v_mean,
+        sat_mean=stats.sat_mean,
+        warmth=stats.warmth,
+        contrast_idx=stats.contrast_idx,
+    )
 
 
 def _find_clip(project: Project, target_id: str) -> Clip:
@@ -983,6 +1039,15 @@ def _scope_plan(requests: Sequence[TemporalEvidenceRequest]) -> dict[int, set[tu
     return scope_channels
 
 
+def _shot_color_frames(requests: Sequence[TemporalEvidenceRequest]) -> set[int]:
+    return {
+        frame_index
+        for request in requests
+        if isinstance(request, ShotColorEvidenceRequest)
+        for frame_index in _representative_frames(request.start_frame, request.end_frame)
+    }
+
+
 def _validate_requests(project: Project, requests: Sequence[TemporalEvidenceRequest]) -> int:
     if not requests:
         raise TemporalEvidenceError("At least one temporal evidence request is required.")
@@ -1112,7 +1177,7 @@ def _review_windows(
     composite answers the whole run — the frame at each instant is still the full compile's.
     An instant the window cannot reproduce (``picture_window_at`` answers ``None``) is left out
     and reads the whole timeline. ``merge_runs`` treats every frame as one run, for frames that
-    all belong to one shot (:func:`_scope_windows`).
+    all belong to one shot (:func:`_shot_windows`).
     """
     planned: dict[int, PictureWindow] = {}
     runs = [sorted(frames)] if merge_runs and frames else _contiguous_runs(frames)
@@ -1133,12 +1198,12 @@ def _review_windows(
     return planned
 
 
-def _scope_windows(
+def _shot_windows(
     project: Project,
-    requests: Sequence[TemporalEvidenceRequest],
+    requests: Sequence[ScopeEvidenceRequest | ShotColorEvidenceRequest],
     asset_kinds: Mapping[str, str | None],
 ) -> dict[int, PictureWindow]:
-    """One window per scope request: the clips any of its sampled instants can show.
+    """One window per request over one shot: the clips any of its sampled instants can show.
 
     A scope samples three instants of one shot (:func:`_representative_frames`) — its first
     frame, which a transition or the outgoing clip may share, its middle, and its last, which
@@ -1150,8 +1215,6 @@ def _scope_windows(
     """
     planned: dict[int, PictureWindow] = {}
     for request in requests:
-        if not isinstance(request, ScopeEvidenceRequest):
-            continue
         frames = [
             frame_index
             for frame_index in _representative_frames(request.start_frame, request.end_frame)
@@ -1299,7 +1362,8 @@ def acquire_temporal_evidence(
     ordinary_frames = _ordinary_visual_frames(requests)
     scope_plan = _scope_plan(requests)
     scope_frames = set(scope_plan)
-    if len(ordinary_frames | scope_frames) > MAX_RENDERED_FRAMES:
+    shot_color_frames = _shot_color_frames(requests)
+    if len(ordinary_frames | scope_frames | shot_color_frames) > MAX_RENDERED_FRAMES:
         raise TemporalEvidenceError(
             f"A batch may render at most {MAX_RENDERED_FRAMES} distinct frames."
         )
@@ -1348,12 +1412,14 @@ def acquire_temporal_evidence(
     frame_cache: dict[int, npt.NDArray[np.uint8]] = {}
     frame_samples: dict[int, FrameSample] = {}
     scope_cache: dict[tuple[int, tuple[str, ...]], list[ScopeSample]] = {}
+    shot_color_samples: dict[str, ShotColorSample] = {}
     results: list[TemporalEvidenceResult] = []
     borrowed = ExitStack()
     scope_borrowed = ExitStack()
 
     ordinary_source: _ReviewFrames | None = None
     scope_source: _ReviewFrames | None = None
+    shot_color_source: _ReviewFrames | None = None
 
     def whole_programme() -> _CompositionLike:
         nonlocal programme
@@ -1395,7 +1461,7 @@ def acquire_temporal_evidence(
             isinstance(request, AudioEvidenceRequest | LoudnessEvidenceRequest)
             for request in requests
         )
-        if ordinary_frames or needs_audio or scope_frames:
+        if ordinary_frames or needs_audio or scope_frames or shot_color_frames:
             _check_cancelled(cancelled)
             assets = index_assets(
                 [asset.model_dump() for asset in project.assets], base_dir=base_dir
@@ -1454,9 +1520,9 @@ def acquire_temporal_evidence(
                     max_decode_dimension=None,
                     whole=whole_scope,
                     use_windows=True,
-                    windows=_scope_windows(
+                    windows=_shot_windows(
                         project,
-                        requests,
+                        [r for r in requests if isinstance(r, ScopeEvidenceRequest)],
                         {entry.asset_id: entry.kind for entry in assets.entries},
                     ),
                     cancelled=cancelled,
@@ -1485,6 +1551,53 @@ def acquire_temporal_evidence(
             finally:
                 if scope_source is not None:
                     scope_source.close()
+
+        if shot_color_frames:
+            assert assets is not None
+            shot_requests = [r for r in requests if isinstance(r, ShotColorEvidenceRequest)]
+            try:
+                shot_color_source = _ReviewFrames(
+                    project,
+                    base_dir,
+                    assets,
+                    ordinary_preset,
+                    sorted(shot_color_frames),
+                    burn_captions=False,
+                    max_decode_dimension=max(review_width, review_height),
+                    whole=whole_programme,
+                    use_windows=True,
+                    windows=_shot_windows(
+                        project,
+                        shot_requests,
+                        {entry.asset_id: entry.kind for entry in assets.entries},
+                    ),
+                    cancelled=cancelled,
+                    # Each graded shot is looked at once and never again, like a scope's.
+                    cached=False,
+                )
+                for shot_request in shot_requests:
+                    _check_cancelled(cancelled)
+                    shot_color_samples[shot_request.request_id] = _shot_color_sample(
+                        [
+                            shot_color_source.frame(frame_index)
+                            for frame_index in _representative_frames(
+                                shot_request.start_frame, shot_request.end_frame
+                            )
+                        ]
+                    )
+            except TemporalEvidenceCancelled:
+                raise
+            except CompositionBuildCancelled as exc:
+                raise TemporalEvidenceCancelled(
+                    "Temporal evidence acquisition was cancelled."
+                ) from exc
+            except Exception as exc:
+                raise TemporalEvidenceError(
+                    f"Could not render or measure shot colour evidence: {exc}"
+                ) from exc
+            finally:
+                if shot_color_source is not None:
+                    shot_color_source.close()
 
         for request in requests:
             _check_cancelled(cancelled)
@@ -1528,6 +1641,14 @@ def acquire_temporal_evidence(
                         **common,
                         render_settings=scope_settings,
                         samples=samples,
+                    )
+                )
+            elif isinstance(request, ShotColorEvidenceRequest):
+                results.append(
+                    ShotColorEvidenceResult(
+                        **common,
+                        render_settings=role_settings,
+                        sample=shot_color_samples[request.request_id],
                     )
                 )
             elif isinstance(request, MotionEvidenceRequest):
@@ -1610,14 +1731,15 @@ def acquire_temporal_evidence(
 
     _log.info(
         "ACT temporal evidence acquired: revision=%d requests=%d review_frames=%d "
-        "scope_frames=%d windowed_frames=%d whole_timeline=%s",
+        "scope_frames=%d shot_color_frames=%d windowed_frames=%d whole_timeline=%s",
         project_revision,
         len(requests),
         len(ordinary_frames),
         len(scope_frames),
+        len(shot_color_frames),
         sum(
             source.windowed_frames
-            for source in (ordinary_source, scope_source)
+            for source in (ordinary_source, scope_source, shot_color_source)
             if source is not None
         ),
         programme is not None or scope_composition is not None,
