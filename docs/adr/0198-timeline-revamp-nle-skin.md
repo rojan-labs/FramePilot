@@ -110,6 +110,22 @@ re-skin of an existing surface plus a handful of display-only additions. It is n
   the body colour ahead of time instead of drawn translucent. A frame under the bar would
   otherwise change the bar's contrast from clip to clip.
 
+## Amendment (2026-12-24): edit highlights
+
+The highlight over a clip an edit touched lives in this skin, as an overlay on the finished
+clip. The assistant's edits get the full treatment (skeleton, sheen, a trace of what was
+removed). The editor's own edits, undo and redo keep a quiet ring, because they answer a key
+press.
+
+- **Only `transform` and `opacity`, only on the overlay.** Fading or scaling the clip itself
+  would repaint its filmstrip and waveform and defeat `content-visibility`.
+- **CSS keyframes, not framer-motion.** The overlay plays while React renders the edit, and a
+  motion hook in every clip costs all of them, not only the touched ones.
+- **What happened to a clip is read from the timeline before and after,** not from the
+  operations: a range delete names no clip, and an added clip's id can be derived later.
+- **The glide is off while a gesture is held or the zoom moves.** An agent run lands edits
+  under the editor's hands, so "no edit is committed during a drag" no longer holds.
+
 ## Consequences
 
 - Restyling the timeline means editing one scoped file, not three files fighting in the cascade.
