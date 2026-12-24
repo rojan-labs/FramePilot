@@ -103,6 +103,15 @@ test.describe('visual regression @visual', () => {
   });
 
   test('AI sidebar (streamed edit diff)', async ({ page }) => {
+    // The offline-mock tip is hidden while a run is live and shown once it settles, so this
+    // frame depended on whether the mock run had finished when the shot was taken: it passed
+    // on a loaded machine and failed on a quiet one. The idle test above covers the tip.
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        'framepilot.ai.dismissedNudges',
+        JSON.stringify(['offline-mock']),
+      );
+    });
     await openEditor(page);
     await page.getByRole('tab', { name: 'AI' }).click();
     await selectAiMode(page, 'Edit');
