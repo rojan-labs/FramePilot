@@ -12032,6 +12032,14 @@ issue with a recommendation instead of being built unasked.
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
 
+- [x] **ARL1** An edit that returns to an earlier value is applied, not reported as done.
+  - Cause: a patch id hashes the operations only, and the run took a known id to mean "still on
+    the timeline". -18 dB, -6 dB, -18 dB dropped the third edit. The project is now asked, as the
+    desktop host already did (`applyAgentTurn`, `projectChanged`).
+  - Same id, second offer: the run reopens the host's verdict before publishing
+    (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
+    a refusal of the repeat no longer winds the project back to before both.
+
 **Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)

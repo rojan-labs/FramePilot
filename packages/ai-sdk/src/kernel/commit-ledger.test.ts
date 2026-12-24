@@ -52,6 +52,19 @@ describe('InMemoryPatchCommitLedger.settled', () => {
   });
 });
 
+describe('InMemoryPatchCommitLedger.reopen', () => {
+  // -18 dB, -6 dB, -18 dB again: the third edit has the first one's id and its own verdict.
+  it('makes a patch offered a second time wait for its own verdict', async () => {
+    const ledger = new InMemoryPatchCommitLedger();
+    ledger.record('p1', { state: 'committed', revision: 1 });
+    ledger.reopen('p1');
+    expect(ledger.outcomeFor('p1')).toBeUndefined();
+    const second = ledger.settled('p1');
+    ledger.record('p1', { state: 'stale', reason: 'not open' });
+    await expect(second).resolves.toEqual({ state: 'stale', reason: 'not open' });
+  });
+});
+
 describe('InMemoryPatchCommitLedger', () => {
   it('keeps verdicts apart by patch and lets a later one correct an earlier', () => {
     const ledger = new InMemoryPatchCommitLedger();
