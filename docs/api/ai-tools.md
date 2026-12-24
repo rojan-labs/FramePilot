@@ -82,6 +82,9 @@ A read whose **filters** excluded everything must also not read as "this does no
 `list_assets` returns a `note` naming what the bin actually holds whenever a filter matched
 nothing in a non-empty bin.
 
+An asset whose footage has black bars baked in carries `blackBars` in words (`picture fills 75% of
+the frame height (black bars top and bottom)`), the same words the source list in the prompt uses.
+
 ---
 
 ## Core tools (PRD §8.3)
@@ -92,7 +95,7 @@ nothing in a non-empty bin.
 | `get_timeline`                      | Current tracks/clips                                           | read             | yes        |
 | `get_transcript`                    | Word-level transcript (optional `start`/`end` window)          | read             | yes        |
 | `get_timeline_summary`              | Compact per-track overview (counts + spans, no clip bodies)    | read             | yes        |
-| `get_clips`                         | Windowed, paginated compact clip listing                       | read             | yes        |
+| `get_clips`                         | Windowed, paginated clip listing, with each clip's treatments  | read             | yes        |
 | `get_clip`                          | One clip in full detail + its `trackId`                        | read             | yes        |
 | `get_selected_range`                | The user's current selection                                   | read             | yes        |
 | `list_assets`                       | Media-bin assets + folders (kind/folder filterable)            | read             | yes        |
@@ -417,6 +420,10 @@ update_plan({
   draws over it. When the run ends, open items settle as `stopped` ("Not done — the run ended
   first", drawn as "Not done", not a cross), a warning names them, and the completion report lists each unfinished item under
   **Not done** (`— not done` or `— blocked: <note>`).
+- **What the end-of-run account counts.** A refused call is reported as skipped until a later call
+  in the same run lands the same edit: same tool, same thing, read from the call arguments
+  (`kernel/edit-targets.ts`). A tool whose request is already met throws `NothingToChangeError`,
+  which is neither an edit nor a refusal and is not listed.
 - **Across a run boundary (AL5, #149):** the plan used to live in conductor state only, so a
   resumed run and a follow-up on the same request re-planned from the brief and could redo
   finished work. Now:
@@ -697,6 +704,30 @@ was handed. Only picture that HIDES a clip counts as covering it (coverage is a 
 ADR 0170): the A-roll under a picture-in-picture is not buried. Likewise `reframe_coverage`
 does not call a fitted clip letterboxed when frame-filling picture sits behind it for its
 whole span.
+
+Both framing checks read the measured picture inside a source, not the source's own frame.
+`reframe_coverage` warns while a clip shows bars that are part of the footage and names two crops:
+one fills the frame, the other (with `allowLetterbox`) keeps the wide shape. Either settles it, so
+a deliberate letterbox is not warned about again. `safe_area` warns about captions and text
+overlays drawn half on the picture and half on a bar. A source nobody has measured is read as all
+picture, as before.
+**What a viewer notices.** Four Critic checks read the finished frame and the mix rather than one
+lane (`screen-defects.ts`, `audible-sound.ts#choppedEndings`). All are `warn`, and a run sees them
+after every edit with the rest of the standing findings.
+
+- `jump_cut`: a cut the viewer sees between two pieces of one source, framed the same. A cut under
+  a layer that hides it, a change of framing of 10% or more at the cut, and a transition over the
+  cut all pass. Up to 60 source frames removed, any footage counts. Past that both sides must
+  have speech, because a montage cut from one long camera file joins the same source at every cut
+  and those are different shots.
+- `flash_frame`: a shot on screen under 0.06 s, or a leftover under a sixth of a second (a sliver
+  of the shot beside it, or a lower layer showing between two cutaways). A deliberate two-frame
+  flash of another shot passes.
+- `short_black`: a hole under 30 frames at the head or between shots, which `picture_coverage`
+  leaves alone. A fade to or from black there, and text or a shape written for the black, pass.
+- `sound_end`: music or an effect cut off at full level at the end of the programme while its
+  recording goes on. Judged on tracks labelled music or effects, and on audio files with no
+  transcribed speech on unlabelled tracks.
 
 ---
 

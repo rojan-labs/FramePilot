@@ -20,8 +20,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import framepilot_engine.service as service_module
+from framepilot_engine.analysis.picture_area import FULL_FRAME, PictureArea
 from framepilot_engine.analysis.shot_stats import ShotStats
 from framepilot_engine.brain.ledger_models import TIER0_VERSION
+from framepilot_engine.brain.slice_work import SliceWork
 from framepilot_engine.brain.store import open_brain
 from framepilot_engine.brain.twelvelabs import TaskStatus, TwelveLabsClientResolution
 from framepilot_engine.config import Settings
@@ -557,3 +559,125 @@ def test_priority_orders_a_new_jobs_worklist(
 
     assert body["cursor"] == 1
     assert calls[0].name == f"{expected_first}.mp4"
+
+
+# --- The picture area -----------------------------------------------------------
+
+LETTERBOX = PictureArea(x=0.0, y=0.125, width=1.0, height=0.75)
+
+
+def _fake_area(
+    monkeypatch: pytest.MonkeyPatch, answer: PictureArea | Exception = LETTERBOX
+) -> list[str]:
+    """Replace the area decode; returns the file names it was asked about."""
+    asked: list[str] = []
+
+    def _measure(path: Path, **kw: Any) -> PictureArea:
+        asked.append(path.name)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(service_module, "measure_picture_area", _measure)
+    return asked
+
+
+def _areas(client: TestClient) -> dict[str, Any]:
+    body = client.get("/brain/shots", params={"projectId": "p1"}).json()
+    assert body["available"] is True
+    return {digest["assetId"]: digest["pictureArea"] for digest in body["digests"]}
+
+
+def test_indexing_measures_the_picture_area_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    asked = _fake_area(monkeypatch)
+    client = _client(root, monkeypatch)
+
+    _drain(client)
+
+    assert asked == ["a0.mp4"]
+    assert _areas(client) == {"a0": {"x": 0.0, "y": 0.125, "width": 1.0, "height": 0.75}}
+    assert _areas(client) == {"a0": {"x": 0.0, "y": 0.125, "width": 1.0, "height": 0.75}}
+    assert asked == ["a0.mp4"]
+
+
+def test_a_source_measured_before_the_picture_area_existed_gets_it_on_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The desktop indexes at import only, so an existing project is reached here or never."""
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    calls: list[Path] = []
+    asked = _fake_area(monkeypatch)
+    client = _client(root, monkeypatch, calls=calls)
+    _drain(client)
+    with open_brain(root, "p1") as store:
+        store._conn.execute("DELETE FROM analysis_results WHERE kind = 'picture-area'")
+        store._conn.commit()
+
+    assert _areas(client) == {"a0": {"x": 0.0, "y": 0.125, "width": 1.0, "height": 0.75}}
+    assert asked == ["a0.mp4", "a0.mp4"]
+    # The other measurements were not paid for again.
+    assert len(calls) == 1
+
+
+def test_changed_bytes_are_not_answered_with_the_old_files_picture_area(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    _fake_area(monkeypatch)
+    client = _client(root, monkeypatch)
+    _drain(client)
+    with open_brain(root, "p1") as store:
+        store.upsert_asset("a0", path="a0.mp4", content_sha256="sha-changed", probe=_video_probe())
+    _fake_area(monkeypatch, FULL_FRAME)
+
+    assert _areas(client) == {"a0": {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}}
+
+
+def test_a_failed_picture_area_reads_as_not_measured_and_costs_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    _fake_area(monkeypatch, FFmpegError("Only 1 of 12 sampled frames decoded"))
+    client = _client(root, monkeypatch)
+
+    body = _drain(client)
+
+    assert body["items"][0]["tiers"]["measured"] == "ok"
+    assert _areas(client) == {"a0": None}
+
+
+def test_a_picture_area_still_being_measured_reads_as_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run is about to start: it waits a moment for the answer, never for a slow disk."""
+    root = tmp_path / "projects"
+    root.mkdir()
+    _seed_assets(root, root, count=1)
+    _fake_area(monkeypatch, FFmpegError("not at import"))
+    client = _client(root, monkeypatch)
+    _drain(client)
+    _fake_area(monkeypatch)
+    monkeypatch.setattr(service_module, "PICTURE_AREA_READ_WAIT_SECONDS", 0.0)
+    started: list[Any] = []
+    held = TestClient(
+        create_app(
+            Settings(projects_root=root),
+            slice_work=SliceWork(spawn=lambda target, _name: started.append(target)),
+        )
+    )
+
+    assert _areas(held) == {"a0": None}
+    started[0]()
+    assert _areas(held) == {"a0": {"x": 0.0, "y": 0.125, "width": 1.0, "height": 0.75}}
+    assert len(started) == 1

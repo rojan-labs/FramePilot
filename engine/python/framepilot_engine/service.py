@@ -65,6 +65,11 @@ from framepilot_engine.analysis.freeze import (
     detect_freezes,
 )
 from framepilot_engine.analysis.loudness import measure_loudness, measure_shot_loudness
+from framepilot_engine.analysis.picture_area import (
+    PICTURE_AREA_VERSION,
+    PictureArea,
+    measure_picture_area,
+)
 from framepilot_engine.analysis.reference import (
     REFERENCE_STILL_MAX_DIMENSION,
     analysis_to_dict,
@@ -183,6 +188,7 @@ from framepilot_engine.brain.models import (
     VisualVectorRow,
 )
 from framepilot_engine.brain.pack_worker import PackWorkerError, parse_pack_handle
+from framepilot_engine.brain.picture_areas import record_picture_area, stored_picture_area
 from framepilot_engine.brain.sidecars import export_asset_sidecar, import_sidecars
 from framepilot_engine.brain.similar import (
     OWNER_TYPE_CAPTION,
@@ -1634,6 +1640,13 @@ _TL_CARRIER_SECONDS_PER_MEDIA_SECOND = 0.25
 TIER0_SLICE_WAIT_SECONDS = 30.0
 #: The ``pending`` reason while tier 0's decodes are still running.
 TIER0_MEASURING_REASON = "measuring"
+#: How long one read of the ledger waits for picture areas nobody has measured yet. The read
+#: opens an agent run, so this is a moment, not a budget: whatever is still decoding reads as
+#: not measured now and is there for the next read.
+PICTURE_AREA_READ_WAIT_SECONDS = 4.0
+#: Picture-area decodes a ledger read may run at once: a project opened after an upgrade
+#: needs all of its sources at the same moment, and each one is an ffmpeg process.
+PICTURE_AREA_READ_DECODES = 2
 #: Tier 1's share of the same bargain: how long one index slice waits on an asset's
 #: built-in tier-1 work (scene detection, frame sampling and embedding, or the local
 #: pack's per-shot keyframes) before it yields with the cursor kept on that asset.
@@ -2742,6 +2755,7 @@ def create_app(
     # rate-limited endpoint. Sized by the configured concurrency of hosted understanding
     # work, the bound an index slice already puts on TwelveLabs uploads and polls.
     _pegasus_map_gate = threading.BoundedSemaphore(settings.visual_index_concurrency)
+    _picture_area_gate = threading.BoundedSemaphore(PICTURE_AREA_READ_DECODES)
     # P5.4: identical requests that arrive while one is already running share its answer
     # instead of spawning their own ffmpeg. Keyed on the request's inputs; nothing cached.
     _asset_media_flight: AsyncSingleFlight[AssetMediaResponse] = AsyncSingleFlight()
@@ -3758,12 +3772,14 @@ def create_app(
                 duration,
             )
             return _TierOutcome("pending", TIER0_MEASURING_REASON, complete=False)
-        stats, phashes, loudness = measured
+        stats, phashes, loudness, picture_area = measured
         rows = shots_from_stats(
             asset_id, content_hash, stats, phashes=phashes, loudness_lufs=loudness
         )
         try:
             store.upsert_shots(asset_id, content_hash, "measured", rows)
+            if picture_area is not None:
+                record_picture_area(store, asset_id, content_hash, picture_area)
             # Rebuilt from the asset's whole ledger, not from `rows`: a digest that
             # dropped the tiers this pass did not write would describe less footage after
             # a re-measure than before it.
@@ -3786,7 +3802,7 @@ def create_app(
         asset_id: str,
         timeout: float,
         decode_gate: threading.Semaphore | None,
-    ) -> tuple[list[ShotStats], dict[int, str], dict[int, float]]:
+    ) -> tuple[list[ShotStats], dict[int, str], dict[int, float], PictureArea | None]:
         """Tier 0's ffmpeg passes over one asset — and nothing else.
 
         Runs on a :class:`SliceWork` thread, so it touches the FILE only: no brain, no
@@ -3797,7 +3813,8 @@ def create_app(
 
         :param timeout: The media timeout. The whole-file passes are bounded by
             :func:`whole_file_timeout` instead; per-frame seeks keep this one.
-        :returns: ``(stats, phashes, loudness)`` for :func:`shots_from_stats`.
+        :returns: ``(stats, phashes, loudness)`` for :func:`shots_from_stats`, then the
+            source's picture area (``None`` when it could not be measured).
         :raises FFmpegError: When the measurement decode cannot run (the asset's
             failure, collected by the slice that asks next).
         """
@@ -3833,7 +3850,99 @@ def create_app(
                     )
                 except (FFmpegError, OSError) as exc:
                     _log.warning("tier 0 loudness failed: asset=%s reason=%s", asset_id, exc)
-        return stats, phashes, loudness
+            picture_area = _try_picture_area(media_path, info, asset_id, timeout)
+        return stats, phashes, loudness, picture_area
+
+    def _try_picture_area(
+        media_path: Path, info: MediaInfo, asset_id: str, timeout: float
+    ) -> PictureArea | None:
+        """Measure one source's picture area; a failure is logged and reads as not measured.
+
+        Never fatal: a source whose bars nobody could measure is still a source whose shots
+        were. File only, no store, for the same reason as :func:`_tier0_measurements`.
+        """
+        try:
+            return measure_picture_area(
+                media_path,
+                duration=info.duration_seconds or 0.0,
+                is_image=info.is_image,
+                timeout=timeout,
+            )
+        except (FFmpegError, OSError) as exc:
+            _log.warning("picture area not measured: asset=%s reason=%s", asset_id, exc)
+            return None
+
+    def _attach_picture_areas(
+        store: BrainStore, digests: list[LedgerAssetDigest], resolved_root: Path
+    ) -> list[LedgerAssetDigest]:
+        """Fill each digest's picture area, measuring the sources that never had it.
+
+        The desktop indexes media at import only, so a project prepared before this
+        measurement existed is reached HERE or never. The decodes run on
+        :class:`SliceWork` threads: this read waits
+        :data:`PICTURE_AREA_READ_WAIT_SECONDS` for all of them together, and one still
+        running is collected by the next read rather than started again.
+        """
+        areas = {
+            digest.asset_id: stored_picture_area(
+                store,
+                digest.asset_id,
+                _digest_bytes(store.get_asset(digest.asset_id), digest),
+            )
+            for digest in digests
+        }
+        deadline = time.monotonic() + PICTURE_AREA_READ_WAIT_SECONDS
+        missing = [digest for digest in digests if areas[digest.asset_id] is None]
+        # Every decode is started before any is waited for, so they overlap.
+        for wait in (False, True):
+            still_missing: list[LedgerAssetDigest] = []
+            for digest in missing:
+                budget = deadline - time.monotonic() if wait else 0.0
+                area = _measure_missing_area(store, digest, resolved_root, budget)
+                if isinstance(area, Pending):
+                    still_missing.append(digest)
+                else:
+                    areas[digest.asset_id] = area
+            missing = still_missing
+        return [
+            digest.model_copy(update={"picture_area": areas[digest.asset_id]}) for digest in digests
+        ]
+
+    def _digest_bytes(asset: AssetRow | None, digest: LedgerAssetDigest) -> str:
+        """The hash of the bytes the asset holds NOW, which may be newer than its digest."""
+        if asset is not None and asset.content_sha256:
+            return asset.content_sha256
+        return digest.content_hash
+
+    def _measure_missing_area(
+        store: BrainStore, digest: LedgerAssetDigest, resolved_root: Path, budget: float
+    ) -> PictureArea | Pending | None:
+        """Measure and keep one source's picture area, waiting at most ``budget`` seconds."""
+        asset = store.get_asset(digest.asset_id)
+        if asset is None or asset.probe is None:
+            return None
+        try:
+            media_path = resolve_media_within(resolved_root, asset.path)
+            info = MediaInfo.model_validate(asset.probe)
+        except (PathTraversalError, PydanticValidationError) as exc:
+            _log.warning("picture area not measured: asset=%s reason=%s", asset.id, exc)
+            return None
+        content_hash = _digest_bytes(asset, digest)
+
+        def measure() -> PictureArea | None:
+            with _picture_area_gate:
+                return _try_picture_area(
+                    media_path, info, asset.id, float(settings.asset_media_timeout_seconds)
+                )
+
+        area = slice_work.run(
+            ("picture-area", str(media_path), content_hash, PICTURE_AREA_VERSION),
+            measure,
+            budget=budget,
+        )
+        if isinstance(area, PictureArea):
+            record_picture_area(store, asset.id, content_hash, area)
+        return area
 
     #: Nudge a keyframe that lands exactly on the asset's last second back inside the
     #: media handle. The worker refuses a keyframe outside the approved range rather than
@@ -6258,7 +6367,9 @@ def create_app(
                 has_more = len(probed) > page
                 shots = probed[:page]
                 digests: list[LedgerAssetDigest] = (
-                    store.get_asset_digests(asset_ids) if after is None else []
+                    _attach_picture_areas(store, store.get_asset_digests(asset_ids), root.resolve())
+                    if after is None
+                    else []
                 )
                 coverage = store.tier_coverage(asset_ids)
         except (BrainError, BrainSchemaError, PathTraversalError, OSError) as exc:
