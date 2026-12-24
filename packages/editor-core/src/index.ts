@@ -27,6 +27,8 @@ export * from './captions/emphasis.js';
 // The one definition of "what does this caption say?", shared by the editor
 // list, the live preview, and (mirrored) the Python renderer (ADR 0071).
 export * from './captions/cue.js';
+// Text the export draws without shaping: the Export dialog's warning and the agent's (#172).
+export * from './export-text-shaping.js';
 // The one source ↔ sequence time mapping. No other module may compute a
 // timeline offset for a source timestamp (ADR 0076).
 export * from './timeline-map.js';

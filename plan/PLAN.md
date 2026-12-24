@@ -12071,6 +12071,18 @@ issue with a recommendation instead of being built unasked.
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
 
+- [~] **ETS** Text the export cannot shape (issue #172). The warning is done; shaping is not.
+  - Built: one detector (`packages/editor-core/src/export-text-shaping.ts`), read by the Export
+    dialog and by the assistant's caption, text overlay and legibility results.
+  - The rules come from drawing the same text with basic layout and with raqm: combining marks in
+    Indic and South-East Asian scripts, joining and right-to-left scripts, separate accents and
+    jamo are wrong; CJK, Hangul syllables, Cyrillic, Greek and precomposed accents match.
+  - It errs toward warning: some Hindi and Thai words with a single sign over or under the letter
+    draw correctly and are still counted.
+  - Left: shaping in the export. It waits for the maintainer's decision on a native dependency
+    (raqm with fribidi, or uharfbuzz). Captions from before schema v11 and badge labels on shapes
+    are not checked.
+
 **Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)

@@ -257,6 +257,6 @@ describe('the track notes warn when a font cannot draw its words (desktop run 00
     expect(trackStyleNote(doc(teko, hindi), 'c')).not.toContain('WARNING');
     const russian = [cue('a', ['Привет', 'world'])];
     expect(trackStyleNote(doc({ fontFamily: 'Inter' }, russian), 'c')).toBe('');
-    expect(trackStyleNote(doc({}, hindi), 'c')).toBe('');
+    expect(trackStyleNote(doc({}, hindi), 'c')).not.toContain('WARNING');
   });
 });

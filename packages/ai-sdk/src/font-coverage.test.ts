@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Clip, Project } from '@framepilot/timeline-schema';
-import { fontCoverageNote, scriptCoverageWarning } from './font-coverage.js';
+import { exportShapingNote, fontCoverageNote, scriptCoverageWarning } from './font-coverage.js';
 
 const caption = (id: string, text: string, captionStyle?: unknown): Clip =>
   ({
@@ -112,7 +112,9 @@ describe('fontCoverageNote', () => {
       },
     ]);
     // The Devanagari line is in Poppins (it has it); the Latin kicker is in Anton (fine).
-    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' })).toBe('');
+    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' })).not.toContain(
+      'WARNING',
+    );
     const swapped = project([
       {
         id: 't',
@@ -131,11 +133,13 @@ describe('fontCoverageNote', () => {
     );
   });
 
-  it('answers nothing for other tools, or a title with no font named', () => {
+  it('answers nothing for other tools, and no font warning for a title with no font named', () => {
     const doc = project([
       { id: 't', type: 'overlay', clips: [title('text_t_0', 0, { text: 'लूफी' })] },
     ]);
-    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' })).toBe('');
+    expect(fontCoverageNote('set_text_style', doc, { clipId: 'text_t_0' })).not.toContain(
+      'WARNING',
+    );
     expect(fontCoverageNote('set_track_caption_style', doc, { trackId: 't' })).toBe('');
     expect(fontCoverageNote('add_clip', doc, null)).toBe('');
   });
@@ -155,5 +159,57 @@ describe('scriptCoverageWarning', () => {
     expect(
       scriptCoverageWarning([{ family: 'Comic Sans', role: 'font', words: ['лол'] }], 'x'),
     ).toBe('');
+  });
+});
+
+describe('text the export cannot shape (issue #172)', () => {
+  const hindi = project([
+    {
+      id: 'c',
+      type: 'caption',
+      captionStyle: { fontFamily: 'Poppins' },
+      clips: [
+        { ...caption('cue_1', 'hello'), start: 0 },
+        { ...caption('cue_2', 'नमस्ते दोस्तों'), start: 3.25 },
+        { ...caption('cue_3', 'क्या होगा'), start: 5 },
+      ],
+    },
+  ]);
+
+  it('says so after a re-caption, with how many cues and where the first one is', () => {
+    expect(fontCoverageNote('caption_the_edit', hindi, { trackId: 'c' })).toBe(
+      ' — 2 captions use Devanagari (Hindi, Marathi), first at 3.25s: the exported video draws ' +
+        'some of those letters separated, misplaced or out of order, whatever the font or ' +
+        'style, although the preview shows them correctly.',
+    );
+  });
+
+  it('says so for one cue and for a text overlay', () => {
+    expect(fontCoverageNote('set_caption_style', hindi, { clipId: 'cue_3' })).toContain(
+      '1 caption uses Devanagari (Hindi, Marathi), first at 5s',
+    );
+    const doc = project([
+      { id: 't', type: 'overlay', clips: [title('t1', 2, { text: 'مرحبا', fontFamily: 'Rubik' })] },
+    ]);
+    expect(fontCoverageNote('set_text_style', doc, { clipId: 't1' })).toContain(
+      '1 text overlay uses Arabic, first at 2s',
+    );
+  });
+
+  it('is silent for text the export draws as the preview does', () => {
+    expect(fontCoverageNote('set_caption_style', hindi, { clipId: 'cue_1' })).toBe('');
+    expect(exportShapingNote([caption('a', 'Привет 你好 안녕 déjà')])).toBe('');
+  });
+
+  it('counts captions and text overlays apart and names every script', () => {
+    expect(
+      exportShapingNote([
+        caption('a', 'नमस्ते'),
+        title('b', 4, { text: 'नमस्ते' }),
+        title('c', 6, { text: 'שלום' }),
+      ]),
+    ).toContain(
+      '1 caption and 2 text overlays use Devanagari (Hindi, Marathi) and Hebrew, first at 0s',
+    );
   });
 });
