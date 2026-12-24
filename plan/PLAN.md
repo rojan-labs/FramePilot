@@ -12008,7 +12008,10 @@ issue with a recommendation instead of being built unasked.
   - Export: packed frames for the encoder (#269); decoders closed once the export has read past
     them (60 cuts with sound: 120 ffmpeg processes and 3 GB before, 4 processes after).
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
-    open decoders. Not measured: real camera media on the packaged app, and 4K export.
+    open decoders. Real-footage desktop run (1,800 clips, five
+    camera files, unpackaged Electron): opens in 0.45 to 0.67 s, edits at 100 to 120 fps while
+    proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export gains 1.06x on a
+    plain cut and loses to 0.85x with every layer on (upscaled source).
 
 **Last updated:** 2026-10-04
 
