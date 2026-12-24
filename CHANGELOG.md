@@ -36,6 +36,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the assistant knows when footage has black bars built into the picture, such as a widescreen film saved in a 16:9 file. It is told how much of the frame the picture fills, warned when a cut still shows those bars, and warned when captions or titles sit half on the picture and half on a bar. Footage you already imported is measured the next time the assistant runs.
 - AI: an edit that goes back to an earlier value is applied. When the assistant set a level, changed it and then set the first one again in the same run, the last change was skipped and reported as already in place.
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.

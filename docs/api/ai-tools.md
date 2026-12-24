@@ -82,6 +82,9 @@ A read whose **filters** excluded everything must also not read as "this does no
 `list_assets` returns a `note` naming what the bin actually holds whenever a filter matched
 nothing in a non-empty bin.
 
+An asset whose footage has black bars baked in carries `blackBars` in words (`picture fills 75% of
+the frame height (black bars top and bottom)`), the same words the source list in the prompt uses.
+
 ---
 
 ## Core tools (PRD §8.3)
@@ -654,6 +657,13 @@ was handed. Only picture that HIDES a clip counts as covering it (coverage is a 
 ADR 0170): the A-roll under a picture-in-picture is not buried. Likewise `reframe_coverage`
 does not call a fitted clip letterboxed when frame-filling picture sits behind it for its
 whole span.
+
+Both framing checks read the measured picture inside a source, not the source's own frame.
+`reframe_coverage` warns while a clip shows bars that are part of the footage and names two crops:
+one fills the frame, the other (with `allowLetterbox`) keeps the wide shape. Either settles it, so
+a deliberate letterbox is not warned about again. `safe_area` warns about captions and text
+overlays drawn half on the picture and half on a bar. A source nobody has measured is read as all
+picture, as before.
 
 ---
 

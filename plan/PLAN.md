@@ -12040,6 +12040,22 @@ issue with a recommendation instead of being built unasked.
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
 
+- [~] **BPA** The assistant knows when footage has black bars baked into the picture.
+  Built, unit-tested and checked on recorded cuts; open until a real agent run acts on it.
+  - Cause: every check read a source's frame as all picture. A 2.39:1 film in a 16:9 file shipped
+    its bars in every recorded run, with captions across the picture's edge, and nothing said so.
+  - The engine measures each source's picture area from 12 sampled frames
+    (`analysis/picture_area.py`), once per file, stored as an `analysis_results` row. No schema
+    change. Import measures it; an older project gets it on its next ledger read.
+  - One module words it (`ai-sdk/picture-area.ts`): the source list, `list_assets`,
+    `reframe_coverage` (names the crop that fills the frame and the one that keeps the wide shape)
+    and `safe_area` (text half on the picture, half on a bar). Warnings only.
+  - A run that starts on an empty timeline now sees its refreshed ledger in later turns and in the
+    closing check; both read the run-start one.
+  - Measured on the 20 recorded sources: both NASA files 75% of the height, all 18 travel clips
+    full frame. The checks fire on the five NASA cuts and on none of the four travel cuts.
+  - Not claimed: black on all four sides, which reads the same as an object shot on black.
+
 **Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
