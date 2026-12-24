@@ -6,7 +6,7 @@
  * decode, and source reads stop before a large original can be materialized in the
  * renderer. Render-vs-preview rule: this is display data only; it never feeds export.
  */
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AssetMedia } from '@framepilot/timeline-schema';
 import { clipPeaks } from './selectors.js';
 import { mediaSrc } from './media.js';
@@ -154,7 +154,12 @@ export function useWaveformPeaks(
   sourceStart: number,
   sourceEnd: number,
 ): WaveformPeaksResult {
-  const enginePeaks = clipPeaks(media, sourceStart, sourceEnd);
+  // Stable while the clip's range is: a fresh slice each render reads as new peaks, and every
+  // clip then repainted on every step of a zoom.
+  const enginePeaks = useMemo(
+    () => clipPeaks(media, sourceStart, sourceEnd),
+    [media, sourceStart, sourceEnd],
+  );
   const hasEngine = enginePeaks.length > 0;
   const src = assetPath ? mediaSrc(assetPath) : null;
 
@@ -189,16 +194,19 @@ export function useWaveformPeaks(
     };
   }, [assetId, hasEngine, src]);
 
+  const browserPeaks = useMemo(
+    () =>
+      browserFullPeaks
+        ? clipPeaks(
+            { peaks: browserFullPeaks, peaksPerSecond: PEAKS_PER_SECOND },
+            sourceStart,
+            sourceEnd,
+          )
+        : [],
+    [browserFullPeaks, sourceStart, sourceEnd],
+  );
+
   if (hasEngine) return { peaks: enginePeaks, loading: false };
-  if (browserFullPeaks) {
-    return {
-      peaks: clipPeaks(
-        { peaks: browserFullPeaks, peaksPerSecond: PEAKS_PER_SECOND },
-        sourceStart,
-        sourceEnd,
-      ),
-      loading: false,
-    };
-  }
-  return { peaks: [], loading };
+  if (browserFullPeaks) return { peaks: browserPeaks, loading: false };
+  return { peaks: browserPeaks, loading };
 }

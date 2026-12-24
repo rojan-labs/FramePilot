@@ -20,7 +20,12 @@ beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      observe(): void {}
+      constructor(private readonly report: ResizeObserverCallback) {}
+      // The browser reports the size it has as soon as it is asked to watch.
+      observe(): void {
+        const entry = { contentRect: { width: 96, height: 32 } } as ResizeObserverEntry;
+        this.report([entry], this as never);
+      }
       disconnect(): void {}
     },
   );
@@ -33,14 +38,28 @@ beforeEach(() => {
     },
   );
   vi.stubGlobal('createImageBitmap', () => Promise.resolve({ close: () => undefined }));
-  vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(96);
-  vi.spyOn(HTMLCanvasElement.prototype, 'offsetHeight', 'get').mockReturnValue(32);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it('takes its size from the resize report, never by asking for layout', async () => {
+  const asked = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(96);
+  render(
+    <ClipWaveform
+      assetId="talk"
+      media={{ peaks: [0.1, 0.2], peaksPerSecond: 1 }}
+      assetPath={undefined}
+      sourceStart={0}
+      sourceEnd={2}
+    />,
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+  expect(rendered[0]).toEqual([0.1, 0.2]);
+  expect(asked).not.toHaveBeenCalled();
 });
 
 it('does not serve one clip the waveform of another part of the same recording', async () => {
