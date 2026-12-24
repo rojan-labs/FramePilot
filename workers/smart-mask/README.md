@@ -30,7 +30,8 @@ hardware; DirectML and Windows ML are unmeasured (MO-9) and therefore disabled.
 | Cleans up | disagreement between models | background objects Vision fuses into the subject (`BackgroundTwins`), faint islands |
 
 Build the helper with `native/vision-matte/build.sh` (needs the Xcode command line tools); the
-pack build and `scripts/dev-register-smart-mask.sh` do it for you.
+pack build and `scripts/dev-register-smart-mask.sh` do it for you. The desktop build stages the
+same helper beside the engine, which uses it to find the subject of each source (ADR 0209).
 
 ## Pipeline
 

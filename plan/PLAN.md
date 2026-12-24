@@ -12315,6 +12315,20 @@ issue with a recommendation instead of being built unasked.
 - [ ] **MG2** Left from #159: the monitor's GPU time per correction has not been measured (needs a
   real browser); mask presets do not carry the grade a mask limits; the browser's plain video fallback
   shows the base grade only; not yet seen in the desktop app or an agent run.
+- [x] **SF1** Default crops keep the subject in the frame ([ADR 0209](../docs/adr/0209-the-subject-of-a-source-comes-from-the-os-vision-framework.md)).
+  - Measured once per source with the OS Vision framework, on the picture-area pass's own frames
+    (`analysis/subject_track.py`, row `subject-track`). No schema change, dependency or download.
+  - `add_clip` and `add_clips` aim the default fill crop (`subject-framing.ts`), inside baked black
+    bars, and say what they aimed at. The model reads the position in source lists, clip rows and
+    `get_clip`. New check `subject_framing`.
+  - Hosts read the ledger for the whole bin at run start. They asked only about footage already on
+    the timeline, so a run that began empty placed its first clips with no facts.
+  - Four finished travel reels, no model call: 3 or 4 clips each had a cut subject, none after
+    re-aiming. 18 clips: 9.5 s for subjects against 79.5 s for the picture-area pass.
+- [ ] **SF2** Left from SF1: not yet seen in the desktop app, a packaged build or an agent run; no
+  subject source on Windows, Linux or macOS 13; the MCP server has no ledger, so its crops stay
+  centred; `add_clip`'s fill crop and `reframe_coverage` read a rotated phone clip's stored size, not
+  its upright one (older than SF1).
 - [ ] **TW2** Duplicating a text overlay (menu, toolbar, modifier-drag) is refused with "Unknown asset
   '__text__'": the duplicate builders only write `add_clip`, which carries neither effects nor
   keyframes. Older than TW1 and true of every text overlay; found while testing it.
