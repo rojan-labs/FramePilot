@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-24
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -11905,6 +11905,94 @@ Branch `chore/sdk-upgrade-and-nudges-2026-12-21`.
   /`isAsyncEncryptionAvailable` in `secret-crypto`, `ai-config`, `chatgpt-oauth` and
   `license-store` (the sync calls are deprecated in 45, removed in 46; old ciphertext decrypts
   with the async API).
+
+## Issue sweep and performance pass — `[~]` in progress (2026-12-24)
+
+Maintainer: triage every open issue one by one, one PR per issue, then make the app fast on large
+projects, without exhausting the machine's memory. Heavy suites run in CI only. Each row is one
+PR; a row that needs a dependency, a schema version or a new editing domain is triaged on the
+issue with a recommendation instead of being built unasked.
+
+- [x] **IS0** Required check `Professional operations · 33 rendered proofs` reports again (the job
+  had been renamed, so the ruleset blocked every merge).
+
+- [ ] **#141** Frosted chip ignores the overlay's mask stack.
+  Triage: fix: same coverage as the text's own pixels, export + monitor.
+
+- [ ] **#142** Browser-only preview draws typed overlays in the legacy look.
+  Triage: fix: route typed overlays to the DOM/CSS path that already draws them.
+
+- [ ] **#143** Two overlays can derive one clip id.
+  Triage: fix: unique id in the shared derivation.
+
+- [ ] **#144** Chipless captions wrap earlier in the export.
+  Triage: fix: reserve the engine's inset in the caption CSS.
+
+- [ ] **#145** Saved user text styles.
+  Triage: feature: per-user store beside the other editor preferences, no schema change.
+
+- [ ] **#146** `title_metrics` / `subject_layout` measure the plain layout.
+  Triage: fix: measure through the caption raster.
+
+- [ ] **#151** Desktop Resume restarts from scratch.
+  Triage: fix: parse `resume` with the durable checkpoint schema, bounded, re-validated on apply.
+
+- [ ] **#152** Per-letter / per-word text reveals.
+  Triage: needs a schema version + migration.
+
+- [ ] **#153** Colour solver reads luma code as light.
+  Triage: fix part 1 (light conversion); parts 2 and 3 need footage measurement.
+
+- [ ] **#155** `validate-render` 60 s timeout is fixed.
+  Triage: fix: scale with the probed duration.
+
+- [ ] **#157** Run logs keep a truncated `argsSummary`.
+  Triage: fix: bounded sanitized args on failed and warning calls.
+
+- [ ] **#158** A grade retires every colour reading.
+  Triage: fix: retire only readings whose frames the edit can change, unknown op = retire all.
+
+- [ ] **#159** Secondary (masked) grade nodes.
+  Triage: needs a schema version + ADR; new grading domain.
+
+- [ ] **#160** Blend compositor: frozen under-layer, bottom layer's mode ignored.
+  Triage: compare with the monitor first, then make both agree.
+
+- [ ] **#161** Transition underlay ignores speed, opacity keyframes, masks.
+  Triage: fix in the shared frame plan, both renderers.
+
+- [ ] **#170** Persisted `diff` events carry full timelines.
+  Triage: fix: persist the review facts, not the snapshots.
+
+- [ ] **#171** Import reports success after a refused `add_asset`.
+  Triage: fix 1 and 2; 3 (original name) needs a schema field.
+
+- [ ] **#172** Export does not shape Devanagari.
+  Triage: needs a shaping dependency decision.
+
+- [ ] **#173** Brain FTS drops Devanagari marks.
+  Triage: fix: marks are word characters; rebuild the index.
+
+- [ ] **#174** One-word captions shift past the verifier's slack.
+  Triage: fix: one shared bound.
+
+- [ ] **#175** Durable-log memory follow-ups.
+  Triage: fix: hash signatures, no per-batch array copy, document replay.
+
+- [ ] **#176** Long imports never get a proxy.
+  Triage: verify against LM7 (15 min cap became 4 h, derives behind the card), then close.
+
+- [ ] **#177** Built-in tier 1 decodes the whole file in one request.
+  Triage: fix: `SliceWork`, scaled timeout.
+
+- [ ] **#178** claude-agent-sdk writes each call's message to cache.
+  Triage: needs a persistent-session design; measure first.
+
+- [ ] **#179** Local whisper speed, VAD, old transcripts.
+  Triage: measure; the VAD model is a maintainer decision.
+
+- [ ] **PF** Performance pass on a large project: baseline, limiter, treatment, regression gate.
+  Tasks are added here from measurements, not guesses.
 
 **Last updated:** 2026-10-04
 
