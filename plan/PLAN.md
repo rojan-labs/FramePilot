@@ -12010,8 +12010,8 @@ issue with a recommendation instead of being built unasked.
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
     open decoders. Real-footage desktop run (1,800 clips, five
     camera files, unpackaged Electron): opens in 0.45 to 0.67 s, edits at 100 to 120 fps while
-    proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export gains 1.06x on a
-    plain cut and loses to 0.85x with every layer on (upscaled source).
+    proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export runs at 1.06x real
+    time on a plain cut and 0.85x with every layer on (upscaled source; no before figure taken).
 
 **Last updated:** 2026-10-04
 
