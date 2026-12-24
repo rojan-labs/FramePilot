@@ -617,3 +617,24 @@ def test_render_threads_share_one_budget_without_losing_count() -> None:
     kept = [slot.get() for slot in slots]
     assert budget.held_bytes == sum(3 * size for size in kept if size is not None)
     assert budget.held_bytes <= budget.budget_bytes
+
+
+def test_a_frame_under_a_transparent_layer_is_packed_for_the_encoder() -> None:
+    """The frame reaches the encoder as plain RGB rows, with the pixels the RGBA canvas held.
+
+    A view into the RGBA canvas is right pixel for pixel, but the encoder's ``tobytes`` then has
+    to gather it three bytes at a time: about 9 ms a 1080p frame, more than the blend itself.
+    """
+    from moviepy import CompositeVideoClip, ImageClip
+
+    rng = np.random.default_rng(3)
+    size = (64, 48)
+    below = ImageClip(rng.integers(0, 256, (48, 64, 3), dtype=np.uint8), duration=1)
+    layer = ImageClip(rng.integers(0, 256, (20, 30, 4), dtype=np.uint8), duration=1)
+    layers = [below, layer.with_position((7, 9))]
+
+    frame = BoundedCompositeVideoClip(layers, size=size).get_frame(0)
+
+    assert frame.shape == (48, 64, 3)
+    assert frame.flags["C_CONTIGUOUS"]
+    np.testing.assert_array_equal(frame, CompositeVideoClip(layers, size=size).get_frame(0))
