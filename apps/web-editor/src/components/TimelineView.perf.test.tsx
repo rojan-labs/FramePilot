@@ -21,7 +21,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { JSX } from 'react';
+import { useLayoutEffect, type JSX } from 'react';
 import type { Clip, Timeline, Track } from '@framepilot/timeline-schema';
 import { SettingsProvider } from '../editor/useSettings.js';
 import { useEditor } from '../editor/useEditor.js';
@@ -149,5 +149,30 @@ describe('TimelineView perf — caption-heavy timelines', () => {
   it('still offers the affordance at a real cut on a video lane', () => {
     renderTimeline({ tracks: [mediaCuts(2)] });
     expect(document.querySelector('.clip-transition-add')).not.toBeNull();
+  });
+});
+
+describe('TimelineView perf — opening a long project', () => {
+  it('mounts only a window of ruler ticks before the lanes are measured', () => {
+    // A 1 h sequence has thousands of ticks. Mounting them all for the one render before the
+    // viewport is known was the largest style and layout cost of opening a long project.
+    let ticksInFirstCommit = -1;
+    const timeline: Timeline = { tracks: [mediaCuts(900)] };
+    function Host(): JSX.Element {
+      const editor = useEditor(timeline, ['m']);
+      useLayoutEffect(() => {
+        if (ticksInFirstCommit === -1) {
+          ticksInFirstCommit = document.querySelectorAll('.ruler-tick').length;
+        }
+      });
+      return <TimelineView editor={editor} assets={[]} fps={30} />;
+    }
+    render(
+      <SettingsProvider>
+        <Host />
+      </SettingsProvider>,
+    );
+    expect(ticksInFirstCommit).toBeGreaterThan(0);
+    expect(ticksInFirstCommit).toBeLessThan(500);
   });
 });
