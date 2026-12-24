@@ -12013,6 +12013,13 @@ issue with a recommendation instead of being built unasked.
     proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export runs at 1.06x real
     time on a plain cut and 0.85x with every layer on (upscaled source; no before figure taken).
 
+- [x] **ALOOK** The agent looks through its whole cut.
+  `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
+  the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;
+  the golden gate reports frames looked at and no longer fails on them (ADR 0175 amendment).
+  - Two real runs: the travel montage used the sheet in part, the interview never looked in 27
+    model calls. So the briefing now states looks at the cut and edits since the last one.
+  - Left: a real run to see whether that line changes it; re-record the golden floor then.
 - [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
   Built and unit-tested; open until it is seen in the desktop app on a real run.
   - Cause of "no animation": the host groups a run's edits and persisted history folds a group

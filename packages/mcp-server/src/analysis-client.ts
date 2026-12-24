@@ -10,6 +10,8 @@
  * return structured data. `fetch` is injectable so this is unit-tested offline.
  */
 
+import { frameRequest } from '@framepilot/ai-sdk';
+
 /** Raised when the sidecar returns a non-2xx response. */
 export class AnalysisError extends Error {
   public constructor(
@@ -107,10 +109,9 @@ const toBody = (
   // whole request (the sidecar derives the id from the document).
   if (name === 'session_context') return body;
   if (name === 'get_frame') {
-    body.time_seconds = typeof args.timeSeconds === 'number' ? args.timeSeconds : 0;
-    if (typeof args.maxDimension === 'number') body.max_dimension = args.maxDimension;
-    if (typeof args.burnCaptions === 'boolean') body.burn_captions = args.burnCaptions;
-    return body;
+    // The editor's own mapping, so every way of looking works here too. This route once
+    // forwarded `timeSeconds` alone, and answered any other look with the frame at 0.
+    return { ...body, ...frameRequest(args) };
   }
   if (name === 'search_media' || name === 'find_similar') {
     // The sidecar derives the brain's project id from the loaded document.

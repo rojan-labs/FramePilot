@@ -47,6 +47,7 @@ import type { Operation } from '@framepilot/editor-core';
 import {
   buildTimelineMap,
   coverageVerdict,
+  isElementAsset,
   LANE_OVERLAP_EPSILON,
   mapTranscript,
   speechAssetIdsFor,
@@ -58,6 +59,7 @@ import {
   type SourceShape,
 } from '@framepilot/editor-core';
 import { clipKindOf } from '../project-index.js';
+import { timelineDurationSeconds } from '../state-block.js';
 import { ToolRefusalError } from '../tool-refusal.js';
 
 /** Clip kinds that are picture: they composite as layers of the frame. */
@@ -733,6 +735,63 @@ export function visiblePictureSeconds(project: Project, trackIndex: number, clip
     { start: clip.start, end: clip.end },
     pictureSpansInFrontOf(project, trackIndex, assetById, shapedOf(project, clip)),
   );
+}
+
+/** A stretch of the edit over which the viewer sees the same picture layers. */
+export interface PictureOnScreen {
+  readonly start: number;
+  readonly end: number;
+  /** The picture clips that show, nearest the viewer first. Empty where there is no picture. */
+  readonly clipIds: readonly string[];
+}
+
+/**
+ * The edit as the viewer sees it: one entry each time the picture on screen changes.
+ *
+ * Read from what SHOWS, not from any one track: a cutaway over A-roll is its own entry and so
+ * is the A-roll either side of it, a clip buried behind another never appears, and a cut
+ * beneath a picture-in-picture counts because it is seen round the window. A stretch with no
+ * picture is an entry too, because black is what the viewer gets there. Stickers are left out:
+ * one popping on does not change the shot it sits on.
+ *
+ * @param project - The project as it stands.
+ * @returns Entries in time order, covering the timeline from 0 to its end.
+ */
+export function pictureChanges(project: Project): readonly PictureOnScreen[] {
+  const assetById = assetsById(project);
+  const layers = project.timeline.tracks
+    .filter((track) => carriesPicture(track) && track.hidden !== true)
+    .flatMap((track) => track.clips)
+    .filter(
+      (clip) =>
+        PICTURE_KINDS.has(clipKindOf(clip, assetById)) &&
+        !isElementAsset(assetById.get(clip.assetId)),
+    );
+  const end = timelineDurationSeconds(project.timeline);
+  const edges = [...new Set([0, end, ...layers.flatMap((clip) => [clip.start, clip.end])])]
+    .filter((edge) => edge >= 0 && edge <= end)
+    .sort((a, b) => a - b);
+  const halfFrame = 0.5 / project.fps;
+  const changes: { start: number; end: number; clipIds: string[] }[] = [];
+  edges.slice(1).forEach((to, index) => {
+    const from = changes.at(-1)?.end ?? 0;
+    // Float noise between two clips that meet is not a moment anyone sees.
+    if (to - (edges[index] ?? 0) < halfFrame) return;
+    const middle = ((edges[index] ?? 0) + to) / 2;
+    const showing: ShapedClip[] = [];
+    const clipIds: string[] = [];
+    for (const clip of layers) {
+      if (clip.start > middle || clip.end <= middle) continue;
+      const shaped = shapedOf(project, clip);
+      if (showing.some((front) => occludes(project, front, shaped))) continue;
+      showing.push(shaped);
+      clipIds.push(clip.id);
+    }
+    const last = changes.at(-1);
+    if (last && last.clipIds.join() === clipIds.join()) last.end = to;
+    else changes.push({ start: from, end: to, clipIds });
+  });
+  return changes;
 }
 
 /** A clip with its measured source shape, for {@link occludes}. */
