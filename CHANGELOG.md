@@ -29,6 +29,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - AI: Resume continues a stopped run on the project as it stands. On desktop it started again from the first step, and in the browser it could apply the earlier edits a second time.
 - Browser preview: a styled text overlay shows its own font, weight and colours when it is not selected. It used to fall back to a plain look until you clicked it. The desktop monitor was already right. (#142)
 - Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)
+- AI: an exported conversation and the run logs keep the full arguments of a tool call that failed or warned, so a bug report shows what was asked for. Fields named like a key or password are redacted. (#157)
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
 - Search: Hindi words that share consonants no longer match each other in transcript, marker and caption search. Existing projects are re-indexed the next time they open.

@@ -276,7 +276,12 @@
       "status": "failed",
       "runtimeMs": 0,
       "title": "Trimming does not exist",
-      "argsSummary": "clipId: \"does_not_exist\", start: 0, end: 2"
+      "argsSummary": "clipId: \"does_not_exist\", start: 0, end: 2",
+      "input": {
+        "clipId": "does_not_exist",
+        "start": 0,
+        "end": 2
+      }
     },
     {
       "id": "turn_golden:result:4",

@@ -276,7 +276,14 @@
       "status": "failed",
       "runtimeMs": 0,
       "title": "Asking you: Which section should I tighten first?",
-      "argsSummary": "question: \"Which section should I …, options: [\"The intro\",\"The demo\"]"
+      "argsSummary": "question: \"Which section should I …, options: [\"The intro\",\"The demo\"]",
+      "input": {
+        "question": "Which section should I tighten first?",
+        "options": [
+          "The intro",
+          "The demo"
+        ]
+      }
     },
     {
       "id": "turn_golden:result:4",

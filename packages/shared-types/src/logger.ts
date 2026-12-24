@@ -63,7 +63,13 @@ function isObjectLike(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function sanitizeForLogging(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+/**
+ * A copy of `value` safe to write to a log: secret-named fields redacted, cycles cut.
+ *
+ * @param value - Any JSON-like value.
+ * @returns The redacted copy.
+ */
+export function sanitizeForLogging(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value !== 'object') return value;
 

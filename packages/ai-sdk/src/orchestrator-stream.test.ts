@@ -1990,6 +1990,32 @@ describe('streamAgent', () => {
     expect(summary.length).toBeLessThanOrEqual(81);
   });
 
+  it('records the full arguments of a call that failed, and only of that one (#157)', async () => {
+    const badArguments = {
+      trackId: 'video_1',
+      start: 0,
+      end: 'not a number '.repeat(20),
+      apiKey: 'sk-private',
+    };
+    const provider = new FakeProvider({
+      text: 'edit',
+      toolCalls: [editCall, { ...editCall, id: 'bad', arguments: badArguments }],
+    });
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    const settled = events.flatMap((e) =>
+      e.type === 'tool_call' && e.status !== 'running' ? [e] : [],
+    );
+    expect(settled.find((e) => e.status === 'failed')?.input).toEqual({
+      ...badArguments,
+      apiKey: '[REDACTED]',
+    });
+    expect(settled.find((e) => e.status === 'completed')).not.toHaveProperty('input');
+    const card = reduceEvents(events).nodes.find(
+      (node) => node.kind === 'tool' && node.id === 'bad',
+    );
+    expect(card).toHaveProperty('input.apiKey', '[REDACTED]');
+  });
+
   it('caps the completion report at 10 lines and reports skipped work (U3)', () => {
     // Twelve DISTINCT edits — the cap is about how many different things a report will list.
     // (Identical edits collapse instead; that is the next test.)
