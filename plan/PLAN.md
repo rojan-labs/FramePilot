@@ -12010,7 +12010,29 @@ issue with a recommendation instead of being built unasked.
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
     open decoders. Not measured: real camera media on the packaged app, and 4K export.
 
-**Last updated:** 2026-10-04
+- [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
+  Built and unit-tested; open until it is seen in the desktop app on a real run.
+  - Cause of "no animation": the host groups a run's edits and persisted history folds a group
+    into one entry with the first patch's id, so only a run's first edit was detected. Past the
+    history cap none was. Transitions are now read from the member patches
+    (`editor/edit-pulse.ts`, `editor/history-overlap.ts`).
+  - Added, changed and removed clips each get their own highlight; a run light sits on the dock.
+  - Perf: a highlight adds no render pass, and ending it renders only the touched clips
+    (`TimelineView.perf.test.tsx`).
+  - The view follows an edit nobody could see, sideways and down the track stack, until the
+    editor scrolls, zooms, drags or seeks; then an edit out of sight lights the left or right
+    edge (`editor/agent-follow.ts`, `timeline/AgentEditFollow.tsx`). No cue for an edit that is
+    only above or below the visible tracks.
+  - Measured (3,000 clips, 250 patches, vitest on a loaded Mac): deriving a highlight takes
+    1 to 4 ms. Adopting the host snapshot renders every mounted clip (35 ms in jsdom at best),
+    because each clip object is new after the parse. That is the long task, not the highlight.
+  - Not built: marking the clips an in-flight tool call works on. A running `tool_call` event
+    carries only `argsSummary` text, not its arguments, so it needs an AI event contract change.
+  - Seen, not changed: any edit renders every mounted clip once, because the clip handlers
+    depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
+    with it.
+
+**Last updated:** 2026-12-24
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)

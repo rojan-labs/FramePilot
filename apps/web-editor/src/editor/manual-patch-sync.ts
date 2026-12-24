@@ -1,5 +1,6 @@
 import type { HistoryEntry, Patch } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
+import { commonPrefixLength, suffixPrefixOverlap } from './history-overlap.js';
 
 const historyEntries = (history: Project['history']): readonly HistoryEntry[] =>
   (Array.isArray(history) ? history : []) as readonly HistoryEntry[];
@@ -8,40 +9,6 @@ const sameEntry = (left: HistoryEntry, right: HistoryEntry): boolean =>
   left.patch.patchId === right.patch.patchId;
 
 const isUserAuthored = (patch: Patch): boolean => patch.createdBy === 'user';
-
-function commonPrefixLength(
-  previous: readonly HistoryEntry[],
-  next: readonly HistoryEntry[],
-): number {
-  const limit = Math.min(previous.length, next.length);
-  let index = 0;
-  while (index < limit && sameEntry(previous[index]!, next[index]!)) index += 1;
-  return index;
-}
-
-/**
- * Durable history is a bounded suffix. Once it reaches its entry cap, a normal new edit
- * shifts the previous suffix left by one. Detect the longest previous-suffix/next-prefix
- * overlap so dropping an old restart-history entry is never mistaken for an undo.
- */
-function suffixPrefixOverlap(
-  previous: readonly HistoryEntry[],
-  next: readonly HistoryEntry[],
-): number {
-  const limit = Math.min(previous.length, next.length);
-  for (let length = limit; length > 0; length -= 1) {
-    const previousStart = previous.length - length;
-    let matches = true;
-    for (let index = 0; index < length; index += 1) {
-      if (!sameEntry(previous[previousStart + index]!, next[index]!)) {
-        matches = false;
-        break;
-      }
-    }
-    if (matches) return length;
-  }
-  return 0;
-}
 
 /**
  * Translate one editor-history transition into the exact patches that move the host from
@@ -74,7 +41,7 @@ export function manualPatchesForHistoryTransition(
   // result falls through to.
   if (next.length === 0) return [];
 
-  const prefix = commonPrefixLength(previous, next);
+  const prefix = commonPrefixLength(previous, next, sameEntry);
   let candidates: Patch[];
 
   if (prefix === previous.length) {
@@ -93,7 +60,7 @@ export function manualPatchesForHistoryTransition(
       ...next.slice(prefix).map((entry) => entry.patch).filter(isUserAuthored),
     ];
   } else {
-    const overlap = suffixPrefixOverlap(previous, next);
+    const overlap = suffixPrefixOverlap(previous, next, sameEntry);
     if (overlap === 0) return [];
     candidates = next.slice(overlap).map((entry) => entry.patch).filter(isUserAuthored);
   }
