@@ -1972,8 +1972,8 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
     if (turn) void runTurn(turn.text, turn.attachments);
   }, [replayableTurn, runTurn]);
 
-  // R3 C2: Resume continues an interrupted agent run from its persisted checkpoint —
-  // replaying the ops already applied and picking up at the next step — instead of
+  // R3 C2: Resume continues an interrupted agent run from its persisted checkpoint. The
+  // project already holds that run's edits, so it picks up at the next step instead of
   // restarting from scratch like Retry. Runs in agent mode against the same conversation.
   const resumeRun = useCallback(async () => {
     const conversation = active;
@@ -2004,7 +2004,6 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
           maxUsd,
           maxMinutes,
           resume: {
-            ops: cp.ops as readonly AnyOperation[],
             log: cp.log,
             stepsCompleted: cp.stepsCompleted,
             working: cp.working,

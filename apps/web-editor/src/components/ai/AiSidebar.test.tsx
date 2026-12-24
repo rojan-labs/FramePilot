@@ -1362,9 +1362,9 @@ describe('AiSidebar', () => {
       fireEvent.click(resume);
     });
     await waitFor(() => expect(resumes).toHaveLength(1));
-    // Resume forwards the checkpoint's ops/steps so the SDK continues, not restarts.
+    // Resume forwards where the run stopped, never its edits: the project already holds them.
     expect(resumes[0]?.resume).toMatchObject({ stepsCompleted: 1 });
-    expect(resumes[0]?.resume?.ops).toEqual([{ type: 'delete_range' }]);
+    expect(resumes[0]?.resume).not.toHaveProperty('ops');
   });
 
   it('renders a run-level failure (e.g. the desktop max-run timeout) as an error card', async () => {

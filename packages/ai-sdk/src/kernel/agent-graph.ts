@@ -175,7 +175,7 @@ export type DraftPlanHandler = (
   signal?: AbortSignal,
 ) => AsyncGenerator<AiEvent, ConductorResult>;
 
-/** Replay a resume checkpoint: streams the reasoning/warning, returns the replay outcome. */
+/** Pick an interrupted run up again: streams the reasoning, returns where it continues. */
 export type ResumeHandler = (
   effect: ResumeEffect,
   state: ConductorState,

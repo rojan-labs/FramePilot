@@ -206,6 +206,7 @@ export type {
   AiStreamInteractionContext,
   AiStreamUserMemory,
   AiStreamAgentOptions,
+  AiStreamResumeCheckpoint,
   AiStreamEventMessage,
   AiStreamAnswerMessage,
   DurableRunCommandKind,

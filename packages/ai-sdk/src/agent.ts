@@ -12,7 +12,7 @@
  * The loop itself lives on the {@link Orchestrator} (the sole patch assembler);
  * this module only defines the data it returns.
  */
-import type { AnyOperation, Patch } from '@framepilot/editor-core';
+import type { Patch } from '@framepilot/editor-core';
 import type { PatchCommitLedger } from './kernel/commit-ledger.js';
 import type { EditResult } from './assemble.js';
 import type { CritiqueReport, RenderValidationInput } from './critic.js';
@@ -82,6 +82,20 @@ export interface RequestReading {
   readonly continuedPlan?: readonly ModelPlanItem[];
 }
 
+/** What a resumed run carries over from the run it continues; see {@link AgentOptions.resume}. */
+export interface ResumeCheckpoint {
+  readonly log: readonly string[];
+  readonly stepsCompleted: number;
+  /** Canonical causal ledger captured with the checkpoint. Read with `parseWorkingState`. */
+  readonly working?: unknown;
+  /**
+   * The model's plan captured with the checkpoint (`CheckpointEvent.modelPlan`), so the
+   * resumed run carries on with its own list. Read with `parseModelPlan`; anything it cannot
+   * read is dropped and the run plans again.
+   */
+  readonly modelPlan?: unknown;
+}
+
 /** Options controlling an agent run. */
 export interface AgentOptions {
   /**
@@ -149,25 +163,14 @@ export interface AgentOptions {
   /** Results of an auto preview render's validation, fed to the Critic. */
   readonly render?: RenderValidationInput;
   /**
-   * Resume an interrupted run (R3 C2). Carries the operations already applied, the
-   * action log, and how many turns had completed at the interruption point. When
-   * present, {@link Orchestrator.streamAgent} rebuilds the working project from these
-   * ops and continues from the next step instead of starting over. Sourced from the
-   * persisted {@link CheckpointEvent} of a cancelled run.
+   * Resume an interrupted run (R3 C2) from the persisted {@link CheckpointEvent} of a
+   * cancelled one: its action log, how many turns had completed, its task memory and plan.
+   *
+   * The edits are NOT here. Every turn commits as it lands (ADR 0122), so the project the
+   * run is given already holds them, minus any the editor undid since. Replaying them
+   * applied each one twice (#151).
    */
-  readonly resume?: {
-    readonly ops: readonly AnyOperation[];
-    readonly log: readonly string[];
-    readonly stepsCompleted: number;
-    /** Canonical causal ledger captured with the checkpoint; required for safe mutation. */
-    readonly working?: unknown;
-    /**
-     * The model's plan captured with the checkpoint (`CheckpointEvent.modelPlan`), so the
-     * resumed run carries on with its own list. Validated with `parseModelPlan`; anything
-     * it cannot read is dropped and the run plans again.
-     */
-    readonly modelPlan?: unknown;
-  };
+  readonly resume?: ResumeCheckpoint;
   /**
    * The plans earlier runs in this conversation ended with, one per request
    * (`modelPlanRecordsFromEvents` over the conversation log). Read ONLY by `streamAuto`, and

@@ -90,7 +90,7 @@ function handlers(over: Partial<ConductorHandlers> = {}): ConductorHandlers {
     },
     async *resume(_effect, state) {
       yield* [];
-      return { kind: 'resume', ok: false, ops: [], log: [], stepsCompleted: 0, endSeq: state.seq };
+      return { kind: 'resume', log: [], stepsCompleted: 0, endSeq: state.seq };
     },
     async *awaitApproval(_effect, state) {
       yield marker('approval');
@@ -228,13 +228,8 @@ describe('M6.2 — the graph reproduces the kernel byte for byte', () => {
       name: 'resume-checkpoint',
       command: {
         ...command,
-        // `resuming` requires ops.length > 0: an empty checkpoint is not a resume, it is
-        // a fresh run, so an empty `ops` array would quietly take the normal path.
         agentOptions: {
           resume: {
-            ops: [
-              { type: 'trim_clip', clipId: 'clip_a', start: 1, end: 5 },
-            ] as unknown as AgentTurnResult['appliedOps'],
             log: ['trimmed the intro'],
             stepsCompleted: 1,
           },
@@ -245,8 +240,6 @@ describe('M6.2 — the graph reproduces the kernel byte for byte', () => {
           yield marker('resume');
           return {
             kind: 'resume',
-            ok: true,
-            ops: [],
             log: ['trimmed the intro'],
             stepsCompleted: 1,
             endSeq: state.seq + 1,
