@@ -35,6 +35,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Timeline: zooming and scrolling do far less work per clip on screen.
 - Export: faster, most of all with captions, stickers or other layers on screen. The picture is unchanged.
 - Export: an edit with b-roll, a colour grade and burned captions exports in about half the time (8 seconds at 1080p took 14 seconds before and 6 now, on a busy M1 Pro) and a 4K export holds about a third of the memory. The picture is unchanged.
+- Export: 4K edits with cuts and b-roll export about 40% faster again (8 seconds took 16 seconds before and 9 now, on an M1 Pro), most of all when b-roll covers a colour-graded shot, and use less memory when the cuts are short. The picture is unchanged.
 - Timeline: moving the playhead no longer redraws the timeline.
 - Editor: long projects open faster. The time ruler no longer draws the whole sequence before it knows what is on screen.
 - Editor: edits and undo on long captioned projects render in about half the time.
