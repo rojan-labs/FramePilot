@@ -96,7 +96,8 @@ function shotDigester(project: Project): (shot: PictureOnScreen) => string {
     const { start: _start, end: _end, trackId: _trackId, ...rest } = clip;
     return {
       ...rest,
-      effects: clip.effects.filter((effect) => effect.type !== SOUND_EFFECT),
+      // A clip built by hand (tests, an older caller) can lack the list; that is no effects.
+      effects: (clip.effects ?? []).filter((effect) => effect.type !== SOUND_EFFECT),
       path: pathOf.get(clip.assetId),
       // A caption with no text of its own draws the project's transcript.
       ...(track.type === 'caption' && clip.captionCue === undefined
