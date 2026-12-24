@@ -102,6 +102,58 @@ describe('MediaBin import → engine media attach', () => {
   });
 });
 
+describe('MediaBin finishes unprepared footage (#176)', () => {
+  const clip = (name: string, media?: AssetMedia): Asset => ({
+    id: name,
+    path: `media/p/${name}.mp4`,
+    kind: 'video',
+    durationSeconds: 3532,
+    ...(media ? { media } : {}),
+  });
+  let store: ReturnType<typeof useEditor>;
+  function OpenedBin({ assets }: { readonly assets: readonly Asset[] }): JSX.Element {
+    store = useEditor(project.timeline, { assets, folders: [] });
+    return <MediaBin editor={store} project={project} />;
+  }
+
+  beforeEach(() => {
+    deriveEngineMedia.mockReset();
+    window.framepilot = {} as NonNullable<typeof window.framepilot>;
+  });
+  afterEach(() => {
+    delete window.framepilot;
+  });
+
+  it('prepares only the clips an earlier session left without media or a proxy', async () => {
+    deriveEngineMedia.mockImplementation(async (path) => ({ proxyPath: `${path}.proxy` }));
+    const assets = [
+      clip('interrupted'),
+      clip('no_proxy', { peaks: [0.1] }),
+      clip('ready', { proxyPath: 'ready.proxy' }),
+      { id: 'still', path: 'media/p/still.png', kind: 'image' as const },
+    ];
+    await act(async () => void render(<OpenedBin assets={assets} />));
+    expect(deriveEngineMedia.mock.calls).toEqual([
+      ['media/p/interrupted.mp4'],
+      ['media/p/no_proxy.mp4'],
+    ]);
+    expect(store.state.assets[1]!.media).toEqual({
+      peaks: [0.1],
+      proxyPath: 'media/p/no_proxy.mp4.proxy',
+    });
+    expect(store.state.history.entries).toHaveLength(0);
+  });
+
+  it('asks once for a clip the engine cannot prepare, even when the bin is reopened', async () => {
+    deriveEngineMedia.mockResolvedValue({ peaks: [0.2] });
+    const assets = [clip('unproxyable')];
+    await act(async () => void render(<OpenedBin assets={assets} />));
+    cleanup();
+    await act(async () => void render(<OpenedBin assets={assets} />));
+    expect(deriveEngineMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('MediaBin import outcome (#171)', () => {
   const taken: Asset = { id: 'asset_clip', path: 'media/p/other.mp4', kind: 'video' };
   let store: ReturnType<typeof useEditor>;
