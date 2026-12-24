@@ -70,10 +70,9 @@
  *
  * Still open, with the numbers the same run measured (tracked in a follow-up to #107):
  *
- * 1. **Luma is read as code/255, not light.** `EXPOSURE_RESPONSE` measures 0.73-0.82
- *    through `luma.mean` but 0.90-0.97 through light: most of the "clipping" the first
- *    fit saw is the 16-code floor. The exposure, contrast-pivot and zone solves still
- *    read `luma.mean` as light.
+ * 1. **Exposure clipping.** Every stage reads luma as light since #153, where
+ *    `EXPOSURE_RESPONSE` measures 0.90-0.97 (it measured 0.73-0.82 through `luma.mean`,
+ *    whose 16-code floor was most of the "clipping" the first fit saw).
  * 2. **Clipping is material-dependent.** `CONTRAST_RESPONSE` measures 0.64-0.99 and
  *    `SATURATION_RESPONSE` 1.03-1.16; all three stay at 1.0 until there is a per-shot
  *    model.
@@ -264,7 +263,7 @@ const LEDGER_CODE_SCALE = 255;
 // ---------------------------------------------------------------------------
 
 /**
- * Measured `log2(luma.mean)` moved per unit of `exposure`. **Provisional: 1.0.**
+ * Measured `log2(light)` moved per unit of `exposure`. **Provisional: 1.0.**
  *
  * Exactly 1.0 in the renderer's arithmetic — `rgb *= 2**e` scales every sample,
  * so the mean scales with it — and below 1.0 in practice because the final clamp
@@ -325,8 +324,16 @@ function chromaResponse(
  * Clamped rather than trusted below the floor: a full-range still can read under 16,
  * and a negative light would flip the sign of every multiplicative response.
  */
-function lightFromLedgerLuma(lumaFact: number): number {
-  return clamp01((finite(lumaFact) * LEDGER_CODE_SCALE - LEDGER_LUMA_FLOOR) / LEDGER_LUMA_SPAN);
+export function lightFromLedgerLuma(lumaFact: number): number {
+  return clamp01(unclampedLightFromLedgerLuma(lumaFact));
+}
+
+/**
+ * {@link lightFromLedgerLuma} without the clamp, for values a look TARGET may legitimately
+ * push past white: clamping those would hand the solver a residual the look never asked for.
+ */
+function unclampedLightFromLedgerLuma(lumaFact: number): number {
+  return (finite(lumaFact) * LEDGER_CODE_SCALE - LEDGER_LUMA_FLOOR) / LEDGER_LUMA_SPAN;
 }
 
 /** The ledger luma fact normalised light writes: the inverse of {@link lightFromLedgerLuma}. */
@@ -710,9 +717,11 @@ export function solveColorMatch(
     return result.value;
   };
 
-  // 1) Exposure — the luma-mean ratio in stops, through the response.
-  const targetMean = finite(target.luma.mean);
-  const referenceMean = finite(reference.luma.mean);
+  // 1) Exposure — the mean-light ratio in stops, through the response. Light, not the
+  //    luma fact: the renderer multiplies light, and the fact carries a 16-code floor that
+  //    makes one stop read as about 0.6 on a dark frame (#153).
+  const targetMean = lightFromLedgerLuma(target.luma.mean);
+  const referenceMean = Math.max(0, unclampedLightFromLedgerLuma(reference.luma.mean));
   const meanRatio = ratio(referenceMean, targetMean);
   const exposureStops = meanRatio > MEASUREMENT_EPSILON ? Math.log2(meanRatio) : 0;
   grade.exposure = note(
@@ -726,6 +735,8 @@ export function solveColorMatch(
   //    white balance produces is itself scaled by contrast further down the pipe.
   const targetContrastIdx = finite(target.contrastIdx);
   const referenceContrastIdx = finite(reference.contrastIdx);
+  // A spread is a difference, so the floor cancels and the ratio reads the same in facts
+  // as in light.
   const contrastAfterExposure = targetContrastIdx * exposureGain;
   const contrastFactor = ratio(referenceContrastIdx, contrastAfterExposure);
   grade.contrast = note(
@@ -796,10 +807,12 @@ export function solveColorMatch(
   // 4) Shadows and highlights, from the percentile residual that survives 1 and 3.
   //    Both parameters move both percentiles, so this is one system, not two.
   const lowAfter = clamp01(
-    (finite(target.luma.p10) * exposureGain - CONTRAST_PIVOT) * contrastGain + CONTRAST_PIVOT,
+    (unclampedLightFromLedgerLuma(target.luma.p10) * exposureGain - CONTRAST_PIVOT) * contrastGain +
+      CONTRAST_PIVOT,
   );
   const highAfter = clamp01(
-    (finite(target.luma.p90) * exposureGain - CONTRAST_PIVOT) * contrastGain + CONTRAST_PIVOT,
+    (unclampedLightFromLedgerLuma(target.luma.p90) * exposureGain - CONTRAST_PIVOT) * contrastGain +
+      CONTRAST_PIVOT,
   );
   const zones = solve2x2(
     RENDER_ZONE_GAIN * (1 - lowAfter) ** 2,
@@ -810,8 +823,8 @@ export function solveColorMatch(
     // black is unreachable, and solving for it spends a parameter that the render
     // then throws away. This only ever bites on a synthetic look target — a real
     // measurement is already inside the range.
-    clamp01(finite(reference.luma.p10)) - lowAfter,
-    clamp01(finite(reference.luma.p90)) - highAfter,
+    lightFromLedgerLuma(reference.luma.p10) - lowAfter,
+    lightFromLedgerLuma(reference.luma.p90) - highAfter,
   );
   if (zones !== null) {
     grade.shadows = note('shadows', clampToContract('shadows', zones[0]));
@@ -851,7 +864,7 @@ export interface ExposureCorrection {
 }
 
 export interface ExposureNormalizeResult {
-  /** The luma mean everything was measured against. */
+  /** The luma mean everything was measured against, in the ledger's fact units. */
   readonly anchorLumaMean: number;
   /** The shot the anchor came from, when it came from one. */
   readonly anchorId?: string;
@@ -888,22 +901,19 @@ export function solveExposureNormalize(
   shots: readonly MeasuredShot[],
   anchor: ExposureAnchor = 'median',
 ): ExposureNormalizeResult {
-  const usable = shots.filter((shot) => finite(shot.measurement.luma.mean) > MEASUREMENT_EPSILON);
+  const lightOf = (shot: MeasuredShot): number => lightFromLedgerLuma(shot.measurement.luma.mean);
+  const usable = shots.filter((shot) => lightOf(shot) > MEASUREMENT_EPSILON);
   if (usable.length === 0) {
     return { anchorLumaMean: 0, corrections: [], untouchedIds: shots.map((shot) => shot.id) };
   }
 
   const named = anchor === 'median' ? undefined : usable.find((shot) => shot.id === anchor.clipId);
-  const anchorLumaMean =
-    named === undefined
-      ? median(usable.map((shot) => finite(shot.measurement.luma.mean)))
-      : finite(named.measurement.luma.mean);
+  const anchorLight = named === undefined ? median(usable.map(lightOf)) : lightOf(named);
 
   const corrections: ExposureCorrection[] = [];
   const untouchedIds: string[] = [];
   for (const shot of shots) {
-    const mean = finite(shot.measurement.luma.mean);
-    const meanRatio = ratio(anchorLumaMean, mean, Number.NaN);
+    const meanRatio = ratio(anchorLight, lightOf(shot), Number.NaN);
     if (!Number.isFinite(meanRatio) || meanRatio <= MEASUREMENT_EPSILON) {
       untouchedIds.push(shot.id);
       continue;
@@ -928,7 +938,7 @@ export function solveExposureNormalize(
     });
   }
   return {
-    anchorLumaMean,
+    anchorLumaMean: ledgerLumaFromLight(anchorLight),
     ...(named === undefined ? {} : { anchorId: named.id }),
     corrections,
     untouchedIds,
@@ -976,7 +986,7 @@ const LOOK_AMOUNT_SCALE: Readonly<Record<LookAmount, number>> = {
  * amount of warmer on every clip, which is the behaviour VU3 exists to remove.
  */
 interface LookDelta {
-  /** Added to the measured luma mean, in stops. */
+  /** Multiplies the mean light behind the luma fact, in stops. */
   readonly exposureStops?: number;
   /** Added to measured warmth, on the -1..1 scale. */
   readonly warmthDelta?: number;
@@ -984,7 +994,7 @@ interface LookDelta {
   readonly contrastRatio?: number;
   /** Multiplies measured `satMean`. */
   readonly satRatio?: number;
-  /** Added to the measured p10 — a shadow lift the contrast ratio does not give. */
+  /** Added to the light behind the measured p10 — a shadow lift the contrast ratio does not give. */
   readonly shadowLift?: number;
   /** Fraction of the existing colour cast removed. 1 is fully neutral. */
   readonly neutralize?: number;
@@ -1050,11 +1060,16 @@ function lookTarget(baseline: ColorMeasurement, delta: LookDelta, scale: number)
   // look, and it would come back as a temperature move inside a brightness
   // request. The renderer clips on its own, and the clamp report is where that
   // gets said.
-  const baseMean = finite(baseline.luma.mean);
-  const mean = baseMean * gain;
-  const p10 =
-    mean + (finite(baseline.luma.p10) - baseMean) * gain * spread + (delta.shadowLift ?? 0) * scale;
-  const p90 = mean + (finite(baseline.luma.p90) - baseMean) * gain * spread;
+  // Worked in light, which is what the renderer scales, and written back as facts.
+  const baseMean = lightFromLedgerLuma(baseline.luma.mean);
+  const meanLight = baseMean * gain;
+  const spreadFromMean = (percentile: number): number =>
+    (unclampedLightFromLedgerLuma(percentile) - baseMean) * gain * spread;
+  const mean = ledgerLumaFromLight(meanLight);
+  const p10 = ledgerLumaFromLight(
+    meanLight + spreadFromMean(baseline.luma.p10) + (delta.shadowLift ?? 0) * scale,
+  );
+  const p90 = ledgerLumaFromLight(meanLight + spreadFromMean(baseline.luma.p90));
 
   const warmth = Math.max(
     -1,

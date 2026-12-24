@@ -136,13 +136,13 @@ describe('solveColorMatch — clamping is reported, never silent', () => {
     [
       {
         name: 'exposure at the ceiling',
-        target: measurement({ mean: 0.004, p10: 0.001, p90: 0.01, satMean: 0.01 }),
+        target: measurement({ mean: 0.066, p10: 0.063, p90: 0.07, satMean: 0.01 }),
         reference: measurement({ mean: 0.6, p10: 0.3, p90: 0.85 }),
       },
       {
         name: 'exposure at the floor',
         target: measurement({ mean: 0.95, p10: 0.9, p90: 0.99 }),
-        reference: measurement({ mean: 0.01, p10: 0.005, p90: 0.02 }),
+        reference: measurement({ mean: 0.066, p10: 0.063, p90: 0.07 }),
       },
       {
         name: 'temperature at the ceiling',
@@ -303,6 +303,47 @@ describe('skin protection', () => {
   });
 });
 
+describe('luma is solved as light, not as a code value (#153)', () => {
+  /** What the ledger would store for a neutral frame of these light levels. */
+  const greyFacts = (lumaMean: number, lumaP10: number, lumaP90: number): ColorMeasurement =>
+    ledgerMeasurementFromLight({
+      lumaMean,
+      lumaP10,
+      lumaP90,
+      red: lumaMean,
+      blue: lumaMean,
+      satMean: 0.1,
+    });
+
+  it('one stop on a dark frame is solved as one stop', () => {
+    // Read as codes this pair is only 0.62 stops apart, because both carry the 16-code floor.
+    const solution = solveColorMatch(greyFacts(0.08, 0.04, 0.12), {
+      ...greyFacts(0.16, 0.08, 0.24),
+      chroma: { uMean: 128, vMean: 128, satMean: 0.2 },
+    });
+    expect(solution.params).toEqual({ exposure: 1 });
+  });
+
+  it('a brightness look moves exposure by the stops it names on dark and bright footage', () => {
+    for (const facts of [greyFacts(0.08, 0.04, 0.12), greyFacts(0.4, 0.2, 0.6)]) {
+      expect(solveLook('brighter', 'medium', facts).params).toEqual({ exposure: 0.35 });
+    }
+  });
+
+  it('normalising lands every shot on the anchor light', () => {
+    const { corrections } = solveExposureNormalize(
+      [
+        { id: 'anchor', measurement: greyFacts(0.32, 0.2, 0.5) },
+        { id: 'dark', measurement: greyFacts(0.08, 0.04, 0.12) },
+      ],
+      { clipId: 'anchor' },
+    );
+    const contract = COLOR_GRADE_PARAMETER_CONTRACTS.exposure;
+    expect(corrections[0]?.deviationStops).toBe(-2);
+    expect(corrections[0]?.params.exposure).toBe(Math.min(2, contract?.max ?? 0));
+  });
+});
+
 describe('solveExposureNormalize', () => {
   const shot = (id: string, mean: number) => ({
     id,
@@ -373,8 +414,10 @@ describe('solveExposureNormalize', () => {
 
   it('respects the stated tolerance exactly at its edge', () => {
     const anchorMean = 0.4;
-    const justInside = anchorMean * 2 ** (EXPOSURE_OUTLIER_STOPS * 0.99);
-    const justOutside = anchorMean * 2 ** (EXPOSURE_OUTLIER_STOPS * 1.01);
+    // Stops are of LIGHT, so the edge is computed there and written back as a fact.
+    const moved = (stops: number): number => (16 + (anchorMean * 255 - 16) * 2 ** stops) / 255;
+    const justInside = moved(EXPOSURE_OUTLIER_STOPS * 0.99);
+    const justOutside = moved(EXPOSURE_OUTLIER_STOPS * 1.01);
     // Three at the anchor so the median IS the anchor: the tolerance is what is
     // under test here, not the median.
     const result = solveExposureNormalize([
@@ -402,7 +445,7 @@ describe('solveExposureNormalize', () => {
     const result = solveExposureNormalize([
       shot('a', 0.9),
       shot('b', 0.9),
-      { id: 'crushed', measurement: measurement({ mean: 0.001, p10: 0, p90: 0.004 }) },
+      { id: 'crushed', measurement: measurement({ mean: 0.066, p10: 0.063, p90: 0.07 }) },
     ]);
     const crushed = result.corrections.find((c) => c.id === 'crushed');
     expect(crushed?.clamped).toBe(true);

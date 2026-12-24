@@ -205,7 +205,7 @@ describe('match_color', () => {
     // A near-black target against a bright reference asks for far more exposure than the
     // contract allows, so the match cannot be completed and must not be reported as done.
     const ctx = context({
-      ledger: ledger({ a: measured(0.9), b: measured(0.02) }),
+      ledger: ledger({ a: measured(0.9), b: measured(0.066) }),
     });
     const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
     const [op] = ops('match_color', args, ctx) as [{ effect: { params: { exposure: number } } }];

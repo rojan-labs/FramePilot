@@ -41,6 +41,7 @@ import {
   type LookIntent,
   type ProfessionalColorAdjustments,
   COLOR_GRADE_PARAMETER_CONTRACTS,
+  lightFromLedgerLuma,
   professionalColorEffectId,
   solveColorMatch,
   solveExposureNormalize,
@@ -138,8 +139,8 @@ const MEASUREMENT_EPSILON = 1e-6;
 
 /** Δ exposure between two measurements, in stops. `undefined` when either reads black. */
 function stopsBetween(from: SolverMeasurement, to: SolverMeasurement): number | undefined {
-  const a = from.luma.mean;
-  const b = to.luma.mean;
+  const a = lightFromLedgerLuma(from.luma.mean);
+  const b = lightFromLedgerLuma(to.luma.mean);
   if (!(a > MEASUREMENT_EPSILON) || !(b > MEASUREMENT_EPSILON)) return undefined;
   return Math.log2(b / a);
 }
