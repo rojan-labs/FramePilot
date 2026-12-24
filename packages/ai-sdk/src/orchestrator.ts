@@ -157,6 +157,8 @@ import { estimateUsd, runPricingFor } from './kernel/cost/cost-meter.js';
 import type { TierPrice } from './kernel/cost/cost-meter.js';
 import { toolRole } from './kernel/stage-policy.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
+import { soundNote } from './kernel/sound-note.js';
+import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
 import { heardWordsNote } from './heard-speech.js';
 import { classifyTool } from './tool-classification.js';
@@ -2413,13 +2415,14 @@ export function arrangementLine(project: Project): string {
       const noRoom = blocked.has(track.id)
         ? ` — hidden behind picture 0–${round2(end)}s (a clip added here lands on a new front layer)`
         : '';
-      // The mix role is part of the arrangement: it is what `professional_audio` ducks
-      // by, and a run that cannot see it re-labels the same track every turn.
-      const kind = track.role === undefined ? track.type : `${track.type} role:${track.role}`;
-      if (track.clips.length === 0) return `${track.id} [${kind}] empty${noRoom}`;
+      // The mix role and flags are part of the arrangement: the role is what
+      // `professional_audio` ducks by, and a run that cannot see it re-labels the same track
+      // every turn; a muted track that reads like a heard one gets captioned and ducked under.
+      const kind = trackBracket(track);
+      if (track.clips.length === 0) return `${track.id} ${kind} empty${noRoom}`;
       const first = track.clips.reduce((m, c) => Math.min(m, c.start), Infinity);
       const last = track.clips.reduce((m, c) => Math.max(m, c.end), 0);
-      return `${track.id} [${kind}] ${String(track.clips.length)} clips ${round2(first)}–${round2(last)}s${noRoom}`;
+      return `${track.id} ${kind} ${String(track.clips.length)} clips ${round2(first)}–${round2(last)}s${noRoom}`;
     })
     .join('; ');
   return `Timeline now: sequence ${round2(end)}s, ${String(tracks.length)} tracks, ${String(clipCount)} clips — ${rows}`;
@@ -2440,7 +2443,9 @@ const folderLine = (f: Folder): string =>
   `${f.id} "${f.name}"${f.parentId ? ` under ${f.parentId}` : ''}`;
 
 const clipLine = (c: Clip): string =>
-  `${c.id} asset=${c.assetId} ${round2(c.start)}–${round2(c.end)}s`;
+  [`${c.id} asset=${c.assetId} ${round2(c.start)}–${round2(c.end)}s`, treatmentSummary(c)]
+    .filter((part) => part !== undefined)
+    .join(TREATMENT_SEPARATOR);
 
 /**
  * One line per clip record that carries SOURCE timing — the `get_clips` row shape and the
@@ -2455,13 +2460,16 @@ const clipLine = (c: Clip): string =>
  * trap, and the only cure is to print the real number.
  *
  * `speed` is shown only when it is not 1x: at 1x it is noise on every row, and off 1x it
- * is the reason source and sequence spans disagree.
+ * is the reason source and sequence spans disagree. A row that carries `treatments`
+ * (`clip-treatments.ts`) has the speed worded in them, so it is not said twice.
  */
 function sourceTimedClipLine(record: Record<string, unknown>): string {
   const id = String(record.id ?? record.clipId ?? 'unknown-clip');
   const num = (value: unknown): string => (typeof value === 'number' ? round2(value) : '?');
   const speed = typeof record.speed === 'number' ? record.speed : 1;
-  const rate = speed === 1 ? '' : ` ×${round2(speed)}`;
+  const treatments =
+    typeof record.treatments === 'string' ? `${TREATMENT_SEPARATOR}${record.treatments}` : '';
+  const rate = speed === 1 || treatments !== '' ? '' : ` ×${round2(speed)}`;
   const effects =
     typeof record.effectCount === 'number' && record.effectCount > 0
       ? ` fx=${record.effectCount}`
@@ -2473,7 +2481,7 @@ function sourceTimedClipLine(record: Record<string, unknown>): string {
   return (
     `- ${id} asset=${String(record.assetId ?? '?')} track=${String(record.trackId ?? '?')} ` +
     `seq ${num(record.start)}–${num(record.end)}s ` +
-    `src ${num(record.sourceStart)}–${num(record.sourceEnd)}s${rate}${effects}${keyframes}`
+    `src ${num(record.sourceStart)}–${num(record.sourceEnd)}s${rate}${effects}${keyframes}${treatments}`
   );
 }
 
@@ -2796,16 +2804,8 @@ function timelineDigest(tracks: readonly Track[]): string {
   return [head]
     .concat(
       tracks.map((t) => {
-        const flags = [
-          t.role !== undefined && `role:${t.role}`,
-          t.locked && 'locked',
-          t.hidden && 'hidden',
-          t.muted && 'muted',
-        ]
-          .filter(Boolean)
-          .join(',');
         const style = t.captionStyle ? ` style: ${captionStyleLine(t.captionStyle)}` : '';
-        const trackHead = `${t.id} [${t.type}${flags ? ` ${flags}` : ''}]${style}`;
+        const trackHead = `${t.id} ${trackBracket(t)}${style}`;
         const body =
           t.clips.length === 0 ? 'empty' : `\n${boundedRecords(t.clips, clipLine, 'clips')}`;
         return `${trackHead}: ${body}`;
@@ -3343,7 +3343,7 @@ export function summarizeReadResult(
       return `${head}:\n${boundedRecords(
         tracks,
         (t) =>
-          `${String(t.id)} [${String(t.type)}${typeof t.role === 'string' ? ` role:${t.role}` : ''}] ${String(t.clipCount ?? 0)} clips${
+          `${String(t.id)} ${trackBracket(t as unknown as Track)} ${String(t.clipCount ?? 0)} clips${
             typeof t.firstClipStart === 'number' && typeof t.lastClipEnd === 'number'
               ? ` ${round2(t.firstClipStart)}–${round2(t.lastClipEnd)}s`
               : ''
@@ -3364,7 +3364,8 @@ export function summarizeReadResult(
       const clip = (obj.clip ?? {}) as Record<string, unknown>;
       if (typeof clip.id !== 'string') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const cue = clip.captionCue as Record<string, unknown> | undefined;
-      const lines = [`${sourceTimedClipLine(clip)} on ${String(obj.trackId ?? clip.trackId)}`];
+      const row = sourceTimedClipLine({ ...clip, treatments: obj.treatments });
+      const lines = [`${row} on ${String(obj.trackId ?? clip.trackId)}`];
       const effects = (Array.isArray(clip.effects) ? clip.effects : []) as Record<
         string,
         unknown
@@ -6304,7 +6305,9 @@ export class Orchestrator {
         // The model's copy also carries what the clips hold, so it can set a different
         // value without a read; the card keeps the sentence (`kernel/placement-note.ts`).
         const holds = currentPlacement(normalized, ctx.project);
-        const note = holds === '' ? summary : `${summary} It holds: ${holds}.`;
+        const note =
+          (holds === '' ? summary : `${summary} It holds: ${holds}.`) +
+          soundNote(normalized, ctx.project, ctx.project);
         orchestratorLog.warn('withheld a repeated call that changed nothing', {
           tool: call.name,
           opCount: normalized.length,
@@ -6359,7 +6362,10 @@ export class Orchestrator {
             // The words the touched clips now play: source seconds alone let a run describe a
             // closing line its clip ran past (`heard-speech.ts`).
             heardWordsNote(ctx.project, applied)
-          : unchangedNote(normalized, ctx.project));
+          : unchangedNote(normalized, ctx.project)) +
+        // What the sound is now set to, so a level is not tuned blind and re-measured to find
+        // out (`kernel/sound-note.ts`).
+        soundNote(normalized, ctx.project, applied);
       orchestratorLog.action('tool produced ops', {
         tool: call.name,
         opCount: normalized.length,

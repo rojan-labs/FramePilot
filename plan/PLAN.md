@@ -12090,6 +12090,19 @@ issue with a recommendation instead of being built unasked.
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
 
+- [~] **ACT** The assistant sees what it did to a clip's sound and picture (ADR 0199: facts, no
+  gates). Built and unit-tested; open until a real run stops misreporting its own fades.
+  - Cause: the settings were in the project, but neither the edit result nor the per-turn timeline
+    view worded them, and the read tools gave a bare effect count.
+  - One formatter (`ai-sdk/clip-treatments.ts`) words the view, `get_clips`, `get_clip` and
+    `get_timeline`. What a whole layer shares is said once in its head.
+  - An audio or track-flag edit's result ends with the values it left, and what they were
+    (`kernel/sound-note.ts`). The editor's card is unchanged.
+  - Cost on five finished runs: 19 to 36 tokens a request, all below the cache boundary.
+  - Seen, not changed: a track of adjustment effects still reads as "empty" in the view.
+  - Seen, not changed: `measure_loudness` takes 2 s cold and 0.6 s warm on those projects; the
+    9 to 12 s calls ran beside picture-review renders. Caching each clip's processed sound would
+    save about 1 s when only a level changes.
 - [~] **VDC** The self-check judges what a viewer sees and hears.
   Built and unit-tested; open until it is seen on a real agent run.
   - Cause: `jump_cut` measured the source between two neighbours on one lane. A join under b-roll

@@ -38,6 +38,7 @@ import {
   stickerLane,
 } from '@framepilot/editor-core';
 import { maskSummaryFor } from '../masking/mask-row-facts.js';
+import { treatmentSummary } from '../clip-treatments.js';
 import {
   type PictureBlockView,
   cutHasFacts,
@@ -176,7 +177,14 @@ const clipRow = (
   ...(replaysSourceOf === undefined ? {} : { replaysSourceOf }),
   // What the clip's masks do (AM4.1). Omitted when it has none, which is nearly every clip.
   ...maskField(clip),
+  ...treatmentField(clip),
 });
+
+/** What was done to the clip, in the standing timeline view's words. Omitted when nothing was. */
+function treatmentField(clip: Track['clips'][number]): { treatments?: string } {
+  const treatments = treatmentSummary(clip);
+  return treatments === undefined ? {} : { treatments };
+}
 
 function maskField(clip: Track['clips'][number]): { masks?: string } {
   const masks = maskSummaryFor(clip);
@@ -1258,6 +1266,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       return {
         trackId: found.track.id,
         clip: found.clip,
+        ...treatmentField(found.clip),
         ...(picture === undefined ? {} : { picture }),
       };
     },

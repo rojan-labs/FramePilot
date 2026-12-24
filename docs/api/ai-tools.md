@@ -92,7 +92,7 @@ nothing in a non-empty bin.
 | `get_timeline`                      | Current tracks/clips                                           | read             | yes        |
 | `get_transcript`                    | Word-level transcript (optional `start`/`end` window)          | read             | yes        |
 | `get_timeline_summary`              | Compact per-track overview (counts + spans, no clip bodies)    | read             | yes        |
-| `get_clips`                         | Windowed, paginated compact clip listing                       | read             | yes        |
+| `get_clips`                         | Windowed, paginated clip listing, with each clip's treatments  | read             | yes        |
 | `get_clip`                          | One clip in full detail + its `trackId`                        | read             | yes        |
 | `get_selected_range`                | The user's current selection                                   | read             | yes        |
 | `list_assets`                       | Media-bin assets + folders (kind/folder filterable)            | read             | yes        |
