@@ -41,6 +41,7 @@ import type { LedgerSnapshot } from './ledger.js';
 import { pictureFor, type PictureSlice } from './kernel/semantic-index/picture.js';
 import { withElementFacts } from './element-row-facts.js';
 import { withMaskFacts } from './masking/mask-row-facts.js';
+import { TREATMENT_SEPARATOR, collapseTreatments, trackFlags } from './clip-treatments.js';
 import { shotWords } from './kernel/context/shot-words.js';
 import { summarizePictureDigest } from './kernel/context/picture-digest.js';
 
@@ -321,6 +322,9 @@ function clipsSpan(clips: readonly Clip[]): { start: number; end: number } {
  * the listing to `maxClips` (K2.2): a huge unfocused layer shows its first `maxClips`
  * clips and collapses the rest to a count/span, so the context slice stays bounded
  * (O(slice) tokens) instead of growing with the whole timeline.
+ *
+ * What was done to a clip rides on its row in `clip-treatments.ts`'s words, with whatever every
+ * clip of the layer carries returned apart as `shared`, for the layer's head to say once.
  */
 function renderTrackClips(
   clips: readonly Clip[],
@@ -328,14 +332,24 @@ function renderTrackClips(
   maxClips: number = Infinity,
   retrieval?: RetrievalQuery,
   facts?: ReadonlyMap<string, string>,
-): string {
+): { readonly rows: string; readonly shared: readonly string[] } {
   // The row is geometry plus, when the ledger knows the picture, the words for it (ADR
-  // 0175 / VU2.3). A clip with no facts renders byte-for-byte as it always has, so an
-  // unindexed project's prompt — and its cached prefix — does not move at all.
-  const inFull = (c: Clip): string => {
-    const row = `${c.id}[${round(c.start)}–${round(c.end)}s]`;
-    const words = facts?.get(c.id);
-    return words === undefined || words === '' ? row : `${row} · ${words}`;
+  // 0175 / VU2.3), then what was done to the clip. A clip with neither renders byte-for-byte
+  // as it always has, so an unindexed, untreated project's prompt does not move at all.
+  const render = (
+    listed: readonly Clip[],
+    tail?: string,
+  ): { readonly rows: string; readonly shared: readonly string[] } => {
+    const treatments = collapseTreatments(clips, listed);
+    const rows = listed.map((c) =>
+      [`${c.id}[${round(c.start)}–${round(c.end)}s]`, facts?.get(c.id), treatments.rows.get(c.id)]
+        .filter((part) => part !== undefined && part !== '')
+        .join(TREATMENT_SEPARATOR),
+    );
+    return {
+      rows: [...rows, ...(tail === undefined ? [] : [tail])].join(', '),
+      shared: treatments.shared,
+    };
   };
   // P2.1/P2.2: ranked selection. The clips the request is about are chosen first, then the
   // room left over is filled — evenly across the whole timeline for a global request,
@@ -343,32 +357,37 @@ function renderTrackClips(
   // rank, because a timeline read out of order is harder to reason about than one with
   // declared gaps in it.
   if (retrieval) {
-    if (clips.length <= maxClips) return clips.map(inFull).join(', ');
+    if (clips.length <= maxClips) return render(clips);
     const keep = rankedClipIds(clips, retrieval, maxClips);
     const shown = clips.filter((c) => keep.has(c.id));
     const omitted = clips.filter((c) => !keep.has(c.id));
-    if (omitted.length === 0) return shown.map(inFull).join(', ');
+    if (omitted.length === 0) return render(shown);
     const span = clipsSpan(omitted);
-    return `${shown.map(inFull).join(', ')}, …(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s; get_clips lists them)`;
+    return render(
+      shown,
+      `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s; get_clips lists them)`,
+    );
   }
   if (!focus) {
-    if (clips.length <= maxClips) return clips.map(inFull).join(', ');
+    if (clips.length <= maxClips) return render(clips);
     const shown = clips.slice(0, maxClips);
     const omitted = clips.slice(maxClips);
     const span = clipsSpan(omitted);
-    return `${shown.map(inFull).join(', ')}, …(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s; get_clips lists them)`;
+    return render(
+      shown,
+      `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s; get_clips lists them)`,
+    );
   }
   const focusIds = focusedClipIds(clips, focus);
   const shown = clips.filter((c) => focusIds.has(c.id));
   const omitted = clips.filter((c) => !focusIds.has(c.id));
-  const shownStr = shown.map(inFull).join(', ');
-  if (omitted.length === 0) return shownStr;
+  if (omitted.length === 0) return render(shown);
   const span = clipsSpan(omitted);
   const more = `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s, outside the focus; get_clips lists them)`;
   // When any clip is omitted, at least one is always shown (focusedClipIds returns an
-  // overlapping clip or a bounding neighbour whenever clips exist), so `shownStr` is
-  // guaranteed non-empty here — no empty-prefix case to guard.
-  return `${shownStr}, ${more}`;
+  // overlapping clip or a bounding neighbour whenever clips exist), so there is always a
+  // row before the tail — no empty-prefix case to guard.
+  return render(shown, more);
 }
 
 /**
@@ -461,11 +480,23 @@ export function summarizeTimeline(
     // the music track so the duck has a target" in run `cc907070` — and later reported
     // that "no track carries a role label" over a timeline where one did.
     const role = track.role === undefined ? '' : `, role: ${track.role}`;
-    const head = `- Layer ${i + 1}/${count} (${z}, ${kind}${role}) "${track.id}"`;
+    // The flags too: a muted camera track under a voiceover read exactly like one that is
+    // heard, and the run ducked and captioned against it.
+    const flags = trackFlags(track)
+      .map((flag) => `, ${flag}`)
+      .join('');
+    const head = `- Layer ${i + 1}/${count} (${z}, ${kind}${role}${flags}) "${track.id}"`;
     if (track.clips.length === 0) return `${head}: empty`;
     const span = clipsSpan(track.clips);
-    const clips = renderTrackClips(track.clips, focus, maxClipsPerLayer, retrieval, facts);
-    return `${head} (${track.clips.length} clip(s), ${round(span.start)}–${round(span.end)}s): ${clips}`;
+    const { rows, shared } = renderTrackClips(
+      track.clips,
+      focus,
+      maxClipsPerLayer,
+      retrieval,
+      facts,
+    );
+    const every = shared.length === 0 ? '' : `; every clip: ${shared.join(TREATMENT_SEPARATOR)}`;
+    return `${head} (${track.clips.length} clip(s), ${round(span.start)}–${round(span.end)}s${every}): ${rows}`;
   });
   const heading = focus
     ? `Timeline (focused on ${round(focus.start)}–${round(focus.end)}s; layers front→back):`
