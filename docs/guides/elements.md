@@ -255,6 +255,9 @@ section with the keyboard on **In** — or find **Animation** on the Inspector's
   a length (at most half the clip). A slide is named by the way it travels: **Slide left** comes in
   moving left, and as an Out it leaves moving left. A moving Out plays its In backwards, so it
   eases away the way it eased in.
+- **Typewriter**, an In for text overlays only: the characters appear one by one, for as long as you
+  set (at most half the clip). The layout, the chip and the frost are there from the first frame, so
+  nothing moves while it types. See [Text overlays](text-overlays.md#typing-a-text-overlay-in).
 - **Loop:** Pulse (grows and shrinks), Float (drifts up and down), Wiggle (rocks), Bounce (hops),
   Spin or Blink, with its **Cycle** (seconds per cycle: a bigger number is slower) and **Amount**
   (a percentage of its size, of the frame height for Float and Bounce, or of its opacity for

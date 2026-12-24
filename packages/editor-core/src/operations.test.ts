@@ -16,6 +16,7 @@ import {
   splitClipRightId,
   type Operation,
 } from './operations.js';
+import { clipAnimation } from './element-animation.js';
 import { CAPTION_ASSET_ID, TEXT_OVERLAY_ASSET_ID } from './synthetic-assets.js';
 import { evaluateKeyframes } from './keyframes.js';
 import { clipTimelineDuration } from './speed-curve.js';
@@ -3692,5 +3693,18 @@ describe('a text overlay with a typewriter reveal under edits (#152)', () => {
   it('a trimmed start still types in, from where the text now starts', () => {
     const after = reversible({ type: 'trim_clip', clipId: 'tx', start: 1, end: 10 });
     expect(reveals(after)).toEqual([reveal]);
+  });
+
+  it('a clip sped up types for at most half of what is left, and keeps the length asked for', () => {
+    const faster = reversible({ type: 'set_clip_speed', clipId: 'tx', speed: 4 });
+    const clip4x = faster.tracks[0]!.clips[0]!;
+    // 10 s of clip at 4x lasts 2.5 s, so the 2 s reveal is held to 1.25 s of it.
+    expect([clip4x.start, clip4x.end]).toEqual([0, 2.5]);
+    expect(clipAnimation(clip4x).in).toEqual({ kind: 'typewriter', seconds: 1.25 });
+    const slower = applyOperation(faster, { type: 'set_clip_speed', clipId: 'tx', speed: null });
+    expect(clipAnimation(slower.tracks[0]!.clips[0]!).in).toEqual({
+      kind: 'typewriter',
+      seconds: 2,
+    });
   });
 });

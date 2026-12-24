@@ -119,7 +119,7 @@ the frame height (black bars top and bottom)`), the same words the source list i
 | `add_shape`                         | Draw a catalogue shape or icon on an overlay (`add_shape`)     | write            | yes        |
 | `set_shape_style`                   | Restyle or move a shape (`set_effect_params`)                  | write            | yes        |
 | `add_sticker`                       | Copy a library sticker in and place it (desktop host)          | host (desktop)   | yes        |
-| `set_element_animation`             | In / Out (layer transitions) and Loop (keyframes) on a graphic | write            | yes        |
+| `set_element_animation`             | In / Out (transitions, text typewriter) and Loop (keyframes)   | write            | yes        |
 | `add_caption_layer`                 | Add one short mapped caption cue (never a full-song block)     | write            | yes        |
 | `auto_emphasize_captions`           | Ground AI-selected anchors and compose a caption track         | write            | yes        |
 | `set_track_caption_style`           | Set/clear the complete shared caption composition              | write            | yes        |
@@ -328,8 +328,9 @@ measures what the renderer draws (`overlay-fit.ts`): the overlay's own face and 
 a capitalising style draws and, for an overlay with typography (drawn by the caption
 rasterizer), the tracking between glyphs, the italic file, the stroke and the chip padding the
 wrap keeps. `tests/test_title_metrics.py` checks that arithmetic against the rasterizer. A
-style's size and box are fitted the same way as explicit ones. Per-letter and per-word reveals
-do not exist for text overlays yet (#152).
+style's size and box are fitted the same way as explicit ones. `set_element_animation`
+takes `typewriter` as the In of a text overlay (`params.reveal`, schema v28, #152); word-by-word
+entrances do not exist for text overlays.
 
 Two overlays that draw over each other are reported, not prevented (AL41). The critic's
 `text_collision` advisory lays out every text overlay on a visible track with no position,

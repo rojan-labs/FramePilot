@@ -90,3 +90,25 @@ follow-ups above change as follows:
   anything else, so the skill is `text-overlays`, not `titles-and-text`.
 - The remaining follow-ups are tracked as issues: saved user styles (#145), the browser fallback
   raster (#142), and the caption preview's chipless wrap padding (#144).
+
+## Amendment (2026-12-24): a text overlay can type itself in (#152, schema v28)
+
+A text overlay gains one entrance of its own, a typewriter reveal. Until now everything about its
+picture was fixed for the whole clip, which is why it could be one raster.
+
+- **It is the text's param, not a transition.** `params.reveal = { kind, durationSeconds }` sits
+  beside `typography`. The other entrances are layer transitions, which move or fade a finished
+  picture; this changes what is in the picture. A transition is also cloned by a split and refused
+  on a clip that butts against another, and both are wrong for typing. The Inspector and the
+  assistant still set it as the overlay's In, through the same builder.
+- **It does not reuse `CaptionStyle.animation`.** A caption types each word at the moment it is
+  spoken; an overlay has no word times. It takes the captions' rules where they apply: the same
+  `ceil` count, no caret, and letters that hold their place before they show.
+- **One definition, two runtimes.** Grapheme clusters, whitespace uncounted, at most half the clip.
+  The count and the vectors are shared, so preview and export agree on every frame.
+- **Drawn per character, only while typing.** The frame plan carries a count until the last
+  character is out, then nothing, and the layer is the ordinary finished raster, pixel for pixel.
+  At 1080p a new character costs about 3 ms plain and 18 ms with outline and shadow (M1 Pro).
+- The monitor uses the caption window route, with no new IPC field.
+
+Left out: word-by-word stagger, blur-to-sharp, and typing out as an Out.

@@ -130,6 +130,21 @@ See [ADR 0197](../adr/0197-text-overlay-lockups.md).
 - **Position & size:** Stretch X and Stretch Y squash or stretch the letters on top of the uniform
   scale.
 
+## Typing a text overlay in
+
+Pick **Typewriter** as the overlay's **In** (Inspector → Basic → Animation). The characters appear one
+by one in reading order over the length you set, 1 second to begin with.
+
+- Every letter keeps its finished place from the first frame, so lines never reflow or shift, and
+  the chip is whole from the start. No caret is drawn, as in the captions' typewriter.
+- A lockup types through its lines from top to bottom, each in its own look.
+- It takes at most half the clip, so there is always time to read the whole text. Shorten or speed
+  up the clip and the typing shortens with it; lengthen it again and the length you set is back.
+- It takes the place of another In. An Out and a Loop work alongside it.
+- Split the overlay and only the first piece types; the second goes on with the finished text.
+- While the overlay is selected the monitor shows its words whole, as it does for every In. Click
+  away from it to watch it type.
+
 ## On the monitor
 
 The selected text overlay gets the monitor's bounding box ([guide](monitor-bounding-box.md)):
@@ -180,12 +195,17 @@ stroke). Its first typography edit starts from that stroke, so nothing jumps.
 - Fonts: `CAPTION_FONT_CATALOG` (the caption fonts); the font-change rule is
   `apps/web-editor/src/editor/textOverlayFonts.ts`.
 
+- Typing in: `params.reveal` (schema v28), counted by `text-reveal.ts` and its twin
+  `render/text_reveal.py`. The export draws one raster per new character and none after the last;
+  the desktop monitor asks for those frames in one window (`/preview/caption-frames`), and the
+  browser preview hides the letters still to come in place (`TextOverlayContent`).
+
 ## Limits
 
 - Frosted glass ignores the text overlay's masks and edge styles: it frosts the chip's whole area
   ([#141](https://github.com/rojan-labs/FramePilot/issues/141)).
-- No per-word highlight, accent or caption entrance on text overlays. Animate a text overlay with In/Out/Loop
-  (Inspector → Basic → Animation).
+- No per-word highlight, accent or word-by-word entrance on text overlays. Animate a text overlay with
+  In/Out/Loop (Inspector → Basic → Animation); Typewriter is the one In that works letter by letter.
 - The browser-only fallback preview (no engine) draws text overlays without typography and says "Preview
   text approximate" ([#142](https://github.com/rojan-labs/FramePilot/issues/142)). The desktop app is
   exact.
