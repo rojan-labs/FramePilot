@@ -15,8 +15,9 @@
  * each font will actually draw and says what is missing, naming every bundled family that has
  * the script. It warns; it never refuses and never picks a font — that stays the model's call.
  *
- * It also says when the text needs letter shaping the export does not do (issue #172): having the
- * glyphs is not enough for Devanagari, Arabic or Thai, and no font fixes that.
+ * Having the glyphs is not enough for Devanagari, Arabic or Thai: their letters have to be shaped
+ * too, and an engine without FriBiDi cannot (issue #172, ADR 0210). Every note here takes what the
+ * host's engine reported and, where it does not shape, says that no font fixes it.
  */
 import {
   describeUnshapedText,
@@ -183,7 +184,7 @@ export function scriptCoverageWarning(drawings: readonly FontDrawing[], where: s
 }
 
 /**
- * That some text needs letter shaping the export does not do, as a sentence for the model, or
+ * That some text needs letter shaping this engine does not do, as a sentence for the model, or
  * `''` when there is none.
  *
  * @param items - What `unshapedExportText`/`unshapedClipText` found, earliest first.
@@ -198,8 +199,15 @@ export function unshapedTextSentence(items: readonly UnshapedExportText[]): stri
   );
 }
 
-/** {@link unshapedTextSentence} for `clips`, as a suffix for a tool result. */
-export function exportShapingNote(clips: readonly Clip[]): string {
+/**
+ * {@link unshapedTextSentence} for `clips`, as a suffix for a tool result.
+ *
+ * @param clips - The clips whose words are judged.
+ * @param exportShapesText - Whether the engine that renders this project shapes text; then the
+ *   export draws them as the preview does and there is nothing to say.
+ */
+export function exportShapingNote(clips: readonly Clip[], exportShapesText: boolean): string {
+  if (exportShapesText) return '';
   const items = clips
     .flatMap((clip) => unshapedClipText(clip) ?? [])
     .sort((a, b) => a.start - b.start);
@@ -212,7 +220,11 @@ export function exportShapingNote(clips: readonly Clip[]): string {
  * the template's), and whether the export can shape them. `''` for an unknown track or when the
  * export draws its words as the preview does.
  */
-export function captionTrackFontNote(project: Project, trackId: unknown): string {
+export function captionTrackFontNote(
+  project: Project,
+  trackId: unknown,
+  exportShapesText: boolean,
+): string {
   if (typeof trackId !== 'string') return '';
   const track = project.timeline.tracks.find((candidate) => candidate.id === trackId);
   if (track === undefined) return '';
@@ -220,18 +232,19 @@ export function captionTrackFontNote(project: Project, trackId: unknown): string
     scriptCoverageWarning(
       track.clips.flatMap((clip) => cueDrawings(clip, track)),
       'on this track',
-    ) + exportShapingNote(track.clips)
+    ) + exportShapingNote(track.clips, exportShapesText)
   );
 }
 
 /** The script warning for one caption cue (its own override included). */
-function captionCueFontNote(project: Project, clipId: unknown): string {
+function captionCueFontNote(project: Project, clipId: unknown, exportShapesText: boolean): string {
   if (typeof clipId !== 'string') return '';
   for (const track of project.timeline.tracks) {
     const clip = track.clips.find((candidate) => candidate.id === clipId);
     if (clip !== undefined) {
       return (
-        scriptCoverageWarning(cueDrawings(clip, track), 'in this cue') + exportShapingNote([clip])
+        scriptCoverageWarning(cueDrawings(clip, track), 'in this cue') +
+        exportShapingNote([clip], exportShapesText)
       );
     }
   }
@@ -258,10 +271,10 @@ function overlayDrawings(clip: Clip): FontDrawing[] {
   });
 }
 
-function textOverlayFontNote(clips: readonly Clip[]): string {
+function textOverlayFontNote(clips: readonly Clip[], exportShapesText: boolean): string {
   return (
     scriptCoverageWarning(clips.flatMap(overlayDrawings), 'in this title') +
-    exportShapingNote(clips)
+    exportShapingNote(clips, exportShapesText)
   );
 }
 
@@ -290,22 +303,28 @@ function placedOverlays(project: Project, args: Record<string, unknown>): Clip[]
  * @param toolName - The call that produced the operations.
  * @param applied - The project after its patch.
  * @param rawArgs - The call's arguments as the model sent them.
+ * @param exportShapesText - Whether the engine that renders this project shapes text.
  */
-export function fontCoverageNote(toolName: string, applied: Project, rawArgs: unknown): string {
+export function fontCoverageNote(
+  toolName: string,
+  applied: Project,
+  rawArgs: unknown,
+  exportShapesText: boolean,
+): string {
   const args =
     typeof rawArgs === 'object' && rawArgs !== null ? (rawArgs as Record<string, unknown>) : {};
   switch (toolName) {
     case 'caption_the_edit':
-      return captionTrackFontNote(applied, args.trackId);
+      return captionTrackFontNote(applied, args.trackId, exportShapesText);
     case 'set_caption_style':
-      return captionCueFontNote(applied, args.clipId);
+      return captionCueFontNote(applied, args.clipId, exportShapesText);
     case 'add_text_layer':
-      return textOverlayFontNote(placedOverlays(applied, args));
+      return textOverlayFontNote(placedOverlays(applied, args), exportShapesText);
     case 'set_text_style': {
       const clip = applied.timeline.tracks
         .flatMap((track) => track.clips)
         .find((candidate) => candidate.id === args.clipId);
-      return clip === undefined ? '' : textOverlayFontNote([clip]);
+      return clip === undefined ? '' : textOverlayFontNote([clip], exportShapesText);
     }
     default:
       return '';

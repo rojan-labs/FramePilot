@@ -142,6 +142,13 @@ const GLYPH_INDEX: ReadonlyMap<string, number> = new Map(
   [...TITLE_GLYPHS].map((glyph, index) => [glyph, index]),
 );
 
+/** A mark drawn over or under its letter, which adds no width of its own (issue #172). */
+const NONSPACING_MARK = /^\p{Mn}$/u;
+
+/** The characters of `word` that take up width where the export draws them. */
+const spacingGlyphs = (word: string): readonly string[] =>
+  [...word].filter((ch) => !NONSPACING_MARK.test(ch));
+
 type GlyphRow = readonly (readonly [number, number, number])[];
 
 /**
@@ -182,7 +189,7 @@ export function isMeasuredFont(font: TitleFont | undefined): boolean {
 export function wordWidthEm(word: string, font?: TitleFont): number {
   const row = rowOrDefault(font);
   let total = 0;
-  for (const ch of word) {
+  for (const ch of spacingGlyphs(word)) {
     const index = GLYPH_INDEX.get(ch);
     total += index === undefined ? UNKNOWN_ADVANCE_EM : row[index]![0] / 1000;
   }
@@ -197,7 +204,7 @@ export function wordWidthEm(word: string, font?: TitleFont): number {
  */
 export function titleDrawnWidthPx(word: string, fontPx: number, font?: TitleFont): number {
   const row = rowOrDefault(font);
-  const glyphs = [...word];
+  const glyphs = spacingGlyphs(word);
   if (glyphs.length === 0) return 0;
   let advance = 0;
   let inkLeft = 0;
@@ -272,7 +279,7 @@ export function typedTitleWidthsPx(
   unknownEm: number = UNKNOWN_FIT_EM,
 ): { readonly wrapPx: number; readonly inkPx: number } {
   const row = rowOrDefault(font);
-  const glyphs = [...word];
+  const glyphs = spacingGlyphs(word);
   if (glyphs.length === 0) return { wrapPx: 0, inkPx: 0 };
   const spacingPx = Math.max(MIN_TRACKING_EM, typed.letterSpacing) * fontPx;
   const trackedPx = spacingPx * glyphs.length;

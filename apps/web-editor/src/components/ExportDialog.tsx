@@ -50,6 +50,7 @@ import { currentMatteIssues, matteAssetIds, uncheckedMattes } from '../editor/ma
 import { useOpenedMatteIssues } from '../editor/openedMattes.js';
 import { maskToolStore } from './inspector/masks/useMaskTools.js';
 import { getBridge } from '../editor/bridge.js';
+import { probeEngineShapesText, resolveEngineBaseUrl } from '../editor/ai.js';
 import { unshapedTextMessage } from '../editor/unshapedText.js';
 import { offlineExportMessage, offlineTimelineMedia } from '../editor/offlineMedia.js';
 import { exportJobEndPayload } from '../editor/export-telemetry.js';
@@ -498,15 +499,28 @@ export function ExportDialog({
     (value: boolean) => setBurnPreference(value),
     [setBurnPreference],
   );
-  // Text the export draws without joining or reordering its letters (issue #172). Captions count
-  // only when they are burned in; otherwise they are not in the file at all.
-  const unshapedText = useMemo(
+  // Text whose letters join or reorder, which an engine without FriBiDi exports wrong (issue #172,
+  // ADR 0210). Captions count only when they are burned in; otherwise they are not in the file.
+  const textToShape = useMemo(
     () =>
       timeline === undefined || !open
         ? []
         : unshapedExportText(timeline).filter((item) => burnCaptions || item.kind === 'text'),
     [timeline, open, burnCaptions],
   );
+  const mustShapeText = textToShape.length > 0;
+  // Unknown until the engine answers, so nothing flashes up that is about to go away again.
+  const [exportShapesText, setExportShapesText] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!mustShapeText) return;
+    let current = true;
+    void probeEngineShapesText(resolveEngineBaseUrl()).then((shapes) => {
+      if (current) setExportShapesText(shapes);
+    });
+    return () => {
+      current = false;
+    };
+  }, [mustShapeText]);
   const [loudness, setLoudness] = useState<string>('');
   const [denoise, setDenoise] = useState(false);
   const [limiter, setLimiter] = useState(false);
@@ -887,9 +901,9 @@ export function ExportDialog({
                 ))}
               </div>
             )}
-            {unshapedText.length > 0 && (
+            {mustShapeText && exportShapesText === false && (
               <div className="export-note" role="alert">
-                <p>{unshapedTextMessage(unshapedText)}</p>
+                <p>{unshapedTextMessage(textToShape)}</p>
               </div>
             )}
 

@@ -72,6 +72,7 @@ import {
   createProviderFromConfig,
   withResilience,
   createSidecarExecutor,
+  shapesTextFromHealth,
   createVisualStatusDigester,
   createMemoryRecorder,
   createSessionContextDigester,
@@ -459,9 +460,13 @@ function spawnSidecar(host: string, port: number): SidecarProcess {
   };
 }
 
+/** Whether the running engine shapes Hindi, Arabic, Thai and the like (ADR 0210), as it last said. */
+let engineShapesText = false;
+
 /** Health probe: the engine is ready when `GET /health` answers 2xx. */
 async function probeHealth(baseUrl: string): Promise<boolean> {
   const response = await fetch(`${baseUrl}/health`);
+  if (response.ok) engineShapesText = await shapesTextFromHealth(response);
   return response.ok;
 }
 
@@ -3174,6 +3179,7 @@ function registerIpcHandlers(): void {
     const orchestratorOptions = {
       executor: toolExecutor,
       disabledTools: aiMaskingOff,
+      exportShapesText: () => engineShapesText,
       ...(packagedStickers ? { packagedStickers } : {}),
       ...(effectObserver === undefined ? {} : { effectObserver }),
       ...(name === 'mock' ? {} : buildTierProviders(name)),

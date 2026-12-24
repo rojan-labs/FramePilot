@@ -74,6 +74,10 @@ same 92 bundled families, grouped by purpose, and each name in the list is drawn
 | Monospace            | Space Mono, JetBrains Mono, IBM Plex Mono, Courier Prime, VT323, Press Start 2P, Silkscreen                                                                                                                                                                                                                                  |
 | Handwritten & script | Caveat, Pacifico, Shadows Into Light, Permanent Marker, Dancing Script, Satisfy, Great Vibes, Sacramento, Yellowtail, Lobster, Patrick Hand, Rock Salt, Gloria Hallelujah, Homemade Apple, Kaushan Script, Mr Dafoe, Caveat Brush, Amatic SC                                                                                 |
 
+Captions in Hindi, Arabic, Hebrew, Thai and other scripts whose letters join or stack export as the
+preview shows them, right-to-left lines included. Pick a font that has the script (see
+[Export](./export.md)). Letter spacing is not applied between joined Arabic letters.
+
 The fonts are bundled for both live preview and final export, so a project keeps the same typography
 on another machine. Every face is SIL Open Font License or Apache 2.0, so it can ship inside the app
 and appear in anything you export; the licence text sits next to each font file. Commercial creator

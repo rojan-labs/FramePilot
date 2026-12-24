@@ -77,12 +77,12 @@ from framepilot_engine.render.captions import (
 )
 from framepilot_engine.render.captions import (
     _load_font,
-    basic_layout_features,
     measure_caption_layout,
     render_caption_raster,
     wrap_lines,
 )
 from framepilot_engine.render.text_reveal import revealed_prefix
+from framepilot_engine.render.text_shaping import shaping_direction
 from framepilot_engine.timeline.models import CaptionStyle
 
 log = logging.getLogger(__name__)
@@ -709,22 +709,18 @@ def render_text_overlay_image(
         raise ValueError("Cannot render an empty text overlay.")
 
     size = font_size if font_size is not None else _font_size_for(frame_height)
-    font = (
-        _load_font(font_family, size, font_weight)
-        if font_family is not None
-        else ImageFont.load_default(size=size)
-    )
+    direction = shaping_direction(text)
+    font = _load_font(font_family, size, font_weight, shaped=direction is not None)
     max_text_width = (
         max(1, max_width) if max_width is not None else int(frame_width * _MAX_WIDTH_FRACTION)
     )
-    features = basic_layout_features(font)
-    lines = wrap_lines(text.split(), font, max_text_width, features)
+    lines = wrap_lines(text.split(), font, max_text_width, direction)
 
     stroke_width = max(1, size // 12)
     probe = Image.new("RGBA", (1, 1))
     draw = ImageDraw.Draw(probe)
     line_metrics = [
-        draw.textbbox((0, 0), line, font=font, stroke_width=stroke_width, features=features)
+        draw.textbbox((0, 0), line, font=font, stroke_width=stroke_width, direction=direction)
         for line in lines
     ]
     line_widths = [int(bbox[2] - bbox[0]) for bbox in line_metrics]
@@ -755,14 +751,20 @@ def render_text_overlay_image(
             x = pad + (text_width - width)
         else:
             x = pad + (text_width - width) // 2
+        typed_from = 0.0
+        if direction == "rtl" and shown != line:
+            # A line read right to left types itself in from its right end.
+            typed_from = font.getlength(line, direction=direction) - font.getlength(
+                shown, direction=direction
+            )
         canvas.text(
-            (x - bbox[0], y - bbox[1]),
+            (x - bbox[0] + typed_from, y - bbox[1]),
             shown,
             font=font,
             fill=color,
             stroke_width=stroke_width,
             stroke_fill=_OUTLINE_COLOR,
-            features=features,
+            direction=direction,
         )
         y += line_height + line_gap
 

@@ -41,6 +41,10 @@ function run(command, args, cwd) {
 }
 
 async function main() {
+  // Pillow shapes Hindi, Arabic and Thai only with FriBiDi, which its wheels leave out (ADR 0210).
+  // The spec freezes the library this builds.
+  await run('uv', ['run', 'python', 'packaging/build_fribidi.py'], engineDir);
+
   // `uv run --extra package` resolves PyInstaller from the engine's `package`
   // extra on the fly — no separate sync step to forget.
   await run(

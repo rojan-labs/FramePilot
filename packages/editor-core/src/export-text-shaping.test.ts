@@ -1,8 +1,9 @@
 /**
- * Which text the export draws wrong (issue #172). The expectations were measured, not assumed:
+ * Which text has to be shaped, and is drawn wrong where it is not (issue #172). The expectations were measured, not assumed:
  * each string was drawn with the engine's basic layout and again with a shaping one, and the
  * glyphs compared (see `export-text-shaping.ts`).
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Clip, Timeline, Track } from '@framepilot/timeline-schema';
 import {
@@ -11,67 +12,17 @@ import {
   unshapedScriptsIn,
 } from './export-text-shaping.js';
 
-describe('unshapedScriptsIn', () => {
-  it.each([
-    ['a Devanagari conjunct', 'नमस्ते', ['Devanagari (Hindi, Marathi)']],
-    ['a Devanagari vowel sign drawn before its letter', 'दिल', ['Devanagari (Hindi, Marathi)']],
-    ['the cue of the issue', 'पहुँच गया है। लूफी', ['Devanagari (Hindi, Marathi)']],
-    ['Bengali', 'কি বাংলা', ['Bengali']],
-    ['Gurmukhi', 'ਕਿ', ['Gurmukhi (Punjabi)']],
-    ['Gujarati', 'ક્ષ', ['Gujarati']],
-    ['Odia', 'କ୍ଷେ', ['Odia']],
-    ['Tamil', 'தொழில்', ['Tamil']],
-    ['Telugu', 'క్షి', ['Telugu']],
-    ['Kannada', 'ಕ್ಷಿ', ['Kannada']],
-    ['Malayalam', 'ക്ഷേ', ['Malayalam']],
-    ['Sinhala', 'සිංහල', ['Sinhala']],
-    ['Thai with stacked marks', 'ที่นี่', ['Thai']],
-    ['Lao with stacked marks', 'ທີ່ນີ້', ['Lao']],
-    ['Khmer', 'ខ្មែរ', ['Khmer']],
-    ['Burmese', 'မြန်မာ', ['Burmese']],
-    ['Tibetan', 'སྐད', ['Tibetan']],
-    ['Arabic, whose letters join', 'مرحبا', ['Arabic']],
-    ['Arabic with vowel marks, reported once', 'مَرحبا', ['Arabic']],
-    ['Hebrew, which runs right to left', 'שלום', ['Hebrew']],
-    ['Thaana', 'ދިވެހި', ['Thaana (Dhivehi)']],
-    ['Syriac', 'ܫܠܡܐ', ['Syriac']],
-    ['Mongolian', 'ᠮᠣᠩ', ['Mongolian']],
-    ['a script not in the list, by its marks', 'ꦏꦿ', ['letters with separate accent marks']],
-    ['Latin typed with combining accents', 'fiance\u0301', ['letters with separate accent marks']],
-    [
-      'kana typed with a combining voicing mark',
-      'カ\u3099',
-      ['letters with separate accent marks'],
-    ],
-    [
-      'Hangul typed as separate jamo',
-      '안녕'.normalize('NFD'),
-      ['Korean typed as separate letters'],
-    ],
-  ])('reports %s', (_name, text, expected) => {
-    expect(unshapedScriptsIn(text)).toEqual(expected);
-  });
+/** Shared with the engine, which shapes exactly this text (`test_text_shaping.py`). */
+const VECTORS = JSON.parse(
+  readFileSync(
+    new URL('../../../tests/fixtures/text-shaping/vectors.json', import.meta.url),
+    'utf8',
+  ),
+) as { readonly cases: readonly { name: string; text: string; scripts: readonly string[] }[] };
 
-  it.each([
-    ['English', 'office first fly 12:30'],
-    ['precomposed accents', 'fiancé déjà vu'],
-    ['Vietnamese', 'Tiếng Việt'],
-    ['Turkish', 'İstanbul ığdır'],
-    ['Cyrillic', 'Привет, ёжик и йод'],
-    ['Greek', 'Καλημέρα'],
-    ['Armenian and Georgian', 'Բարեւ გამარჯობა'],
-    ['Chinese', '你好世界'],
-    ['Japanese', 'こんにちはガギ'],
-    ['Hangul syllables', '안녕하세요'],
-    ['a Han character with a variation selector', '葛\u{e0100}城'],
-    ['emoji, keycaps and flags', '❤\ufe0f 1\ufe0f\u20e3 👩‍🚀 🇮🇳'],
-    ['Devanagari letters alone', 'कमल'],
-    ['Devanagari with only vowel signs that follow their letter', 'वो आ गया'],
-    ['Thai letters alone', 'กขค'],
-    ['Devanagari digits and the danda', '१२३।'],
-    ['nothing', ''],
-  ])('leaves %s alone', (_name, text) => {
-    expect(unshapedScriptsIn(text)).toEqual([]);
+describe('unshapedScriptsIn', () => {
+  it.each(VECTORS.cases)('reads $name', ({ text, scripts }) => {
+    expect(unshapedScriptsIn(text)).toEqual(scripts);
   });
 
   it('names every affected script once, in a mixed line', () => {

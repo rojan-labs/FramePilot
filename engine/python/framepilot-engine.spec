@@ -83,8 +83,13 @@ datas = [
 # derives from `dirname(__file__)`, so the runtime loader resolves the bundled
 # lib without a hardcoded path. Missing this, packaged desktop builds would
 # silently degrade to brute-force cosine instead of vec0 KNN.
+#
+# The engine's own copy of FriBiDi (packaging/build_fribidi.py), which Pillow needs to shape Hindi,
+# Arabic or Thai text (ADR 0210). fribidi.py loads it from `framepilot_engine/native/`, frozen or
+# not. It stays a library of its own (LGPL-2.1); its licence text is package data beside it.
 binaries = [
     *collect_dynamic_libs("sqlite_vec"),
+    *collect_dynamic_libs("framepilot_engine"),
 ]
 
 a = Analysis(

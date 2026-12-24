@@ -29,6 +29,27 @@ import {
 const LANDSCAPE = { width: 1920, height: 1080 };
 const VERTICAL = { width: 1080, height: 1920 };
 
+describe('text with marks over and under its letters (issue #172)', () => {
+  // Engine widths, shaped: “दोस्तों” in Poppins 2.42 em, “ที่นี่” in Kanit 1.21 em. A mark charged as
+  // a letter read them as 3.5 and 3 em, and reported words as cut off that were not.
+  it('charges the letters and not the marks', () => {
+    expect(wordWidthEm('दोस्तों', { fontFamily: 'Poppins' })).toBe(2.5);
+    expect(wordWidthEm('ที่นี่', { fontFamily: 'Kanit' })).toBe(1);
+  });
+
+  it('measures an accent typed as its own character like the composed letter', () => {
+    const poppins = { fontFamily: 'Poppins' };
+    expect(wordWidthEm('re\u0301sume\u0301', poppins)).toBe(wordWidthEm('resume', poppins));
+  });
+
+  it('tracks a typed title by letter, as the engine does', () => {
+    const typed = typedTitleOf({ letterSpacing: 0.2 }, undefined)!;
+    expect(typedTitleWidthsPx('ที่นี่', 100, { fontFamily: 'Kanit' }, typed).wrapPx).toBe(
+      typedTitleWidthsPx('ทน', 100, { fontFamily: 'Kanit' }, typed).wrapPx,
+    );
+  });
+});
+
 describe('wordWidthEm', () => {
   it('matches what the export font measures', () => {
     // `ImageFont.load_default(size=1000).getlength(w)/1000`, to the digit.

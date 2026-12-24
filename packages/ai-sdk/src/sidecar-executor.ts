@@ -1113,9 +1113,10 @@ export function unwrapCaptionLegibility(data: unknown, project?: Project): HostT
   const layout = captionLayoutReading(record.layout);
   if (layout.lines.length > 0) lines.push(...layout.lines);
   // Contrast says nothing about a word drawn in the wrong shapes, and this answer is what a run
-  // calls the captions readable on (issue #172).
+  // calls the captions readable on (issue #172). The engine that measured them is the one that
+  // exports, and says whether it shapes text; one from before ADR 0210 says nothing and does not.
   const unshaped =
-    project === undefined
+    project === undefined || record.shapesText === true
       ? []
       : unshapedExportText(project.timeline).filter((item) => item.kind === 'caption');
   if (unshaped.length > 0) lines.push(unshapedTextSentence(unshaped));

@@ -152,11 +152,11 @@ def _resolve_assets(project: Project, sources: list[SheetSource]) -> list[Asset]
 
 
 def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    from PIL import ImageFont
+    from framepilot_engine.render.captions import _load_font as load_text_font
 
-    # Pillow's bundled font at a real size (Pillow >= 10.1): no system font lookup, so the
-    # labels are the same pixels on every machine.
-    return ImageFont.load_default(size=size)
+    # Pillow's bundled font at a real size (Pillow >= 10.1), in basic layout: no system font
+    # lookup and no kerning, so the labels are the same pixels on every machine.
+    return load_text_font(None, size)
 
 
 def _fit_label(text: str, font: ImageFont.FreeTypeFont | ImageFont.ImageFont, width: int) -> str:

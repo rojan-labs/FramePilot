@@ -18,6 +18,8 @@ apps/desktop/release/
 apps/desktop/renderer/
 apps/desktop/engine-dist/
 apps/desktop/engine-build/
+# FriBiDi, compiled from its pinned release (packaging/build_fribidi.py).
+engine/python/framepilot_engine/native/
 # The desktop installer's packaged stickers (plan/elements EL6b): built from the pinned lock.
 apps/desktop/elements-packaged/
 # electron-builder's `buildResources` dir (electron-builder.yml) is a SOURCE

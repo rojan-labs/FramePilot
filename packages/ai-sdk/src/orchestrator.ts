@@ -1572,11 +1572,11 @@ function isNothingToChange(error: unknown): error is ToolInvocationError {
  * words they were given, and what a whole-track restyle cannot reach
  * (`caption-style-facts.ts#trackStyleNote`). True of a look just set and of one already there.
  */
-function lookNote(call: ToolCall, project: Project): string {
+function lookNote(call: ToolCall, project: Project, exportShapesText: boolean): string {
   return (
-    fontCoverageNote(call.name, project, call.arguments) +
+    fontCoverageNote(call.name, project, call.arguments, exportShapesText) +
     (call.name === 'set_track_caption_style'
-      ? trackStyleNote(project, (call.arguments as { trackId?: unknown }).trackId)
+      ? trackStyleNote(project, (call.arguments as { trackId?: unknown }).trackId, exportShapesText)
       : '')
   );
 }
@@ -2019,6 +2019,13 @@ export interface OrchestratorOptions {
    * EL6b): `search_elements` then offers every sticker `add_sticker` can place here.
    */
   readonly packagedStickers?: boolean;
+  /**
+   * Whether the engine that will render the export shapes text (`shapesText` on its `/health`,
+   * ADR 0210). Read when a result is written, because the engine can come up after the host. Left
+   * out, or false, a caption or text overlay in Hindi, Arabic, Thai and the like is reported as
+   * one the export draws wrong (issue #172).
+   */
+  readonly exportShapesText?: () => boolean;
   /**
    * Runs analysis/action tools on the host (engine sidecar). Without it such
    * calls fail honestly — the orchestrator NEVER fabricates a host result.
@@ -4133,6 +4140,8 @@ export class Orchestrator {
   private readonly tierProviders: Partial<Record<ModelTier, AiProvider>>;
   /** See {@link OrchestratorOptions.packagedStickers}. */
   private readonly packagedStickers: boolean;
+  /** See {@link OrchestratorOptions.exportShapesText}. */
+  private readonly exportShapesText: () => boolean;
   /**
    * The editor voice of each run in flight, by {@link turnKeyOf}.
    *
@@ -4155,6 +4164,7 @@ export class Orchestrator {
     this.effectObserver = options.effectObserver;
     this.tierProviders = options.tierProviders ?? {};
     this.packagedStickers = options.packagedStickers === true;
+    this.exportShapesText = options.exportShapesText ?? (() => false);
   }
 
   /**
@@ -6178,7 +6188,7 @@ export class Orchestrator {
       if (isNothingToChange(error)) {
         return {
           ops: [],
-          note: `${desc}: ${error.message}${lookNote(call, ctx.project)}`,
+          note: `${desc}: ${error.message}${lookNote(call, ctx.project, this.exportShapesText())}`,
           summary: `${desc}: ${error.editorSummary}`,
           status: 'warning',
           // As a refusal does: the sentence that names the id, for reading an exported run.
@@ -6366,11 +6376,15 @@ export class Orchestrator {
         // were given — both facts the operations do not show (desktop run `001be135`: a phrase
         // that matched nothing, and a Latin-only accent font over Devanagari, five restyles).
         keepTogetherNote(call.name, applied, call.arguments) +
-        lookNote(call, applied) +
+        lookNote(call, applied, this.exportShapesText()) +
         // How many cues the accent actually reached — read from the applied project, so a
         // second identical pass reads as the no-op it is (`caption-style-facts.ts`).
         (call.name === 'auto_emphasize_captions'
-          ? emphasisCoverageNote(applied, (call.arguments as { trackId?: unknown }).trackId)
+          ? emphasisCoverageNote(
+              applied,
+              (call.arguments as { trackId?: unknown }).trackId,
+              this.exportShapesText(),
+            )
           : '') +
         // What the solve could NOT do, and which cuts were deliberately left hard. Both are
         // decisions that leave no trace in the operations, so the summary of the patch

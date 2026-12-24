@@ -116,6 +116,7 @@ render engine isolated so the desktop shell choice can change later.
 ```bash
 pnpm install            # JS/TS workspaces
 pnpm engine:sync        # uv sync in engine/python
+pnpm engine:fribidi     # optional: shapes Hindi, Arabic, Thai in exports (ADR 0210)
 cp .env.example .env    # fill secrets locally (never commit .env)
 ```
 

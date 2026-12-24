@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MaskLayerSchema, type Asset, type Timeline } from '@framepilot/timeline-schema';
 import type { MatteValidationIssueWire } from '@framepilot/shared-types';
@@ -1099,7 +1099,15 @@ describe('ExportDialog — media offline', () => {
 });
 
 describe('ExportDialog, text the export cannot shape (issue #172)', () => {
+  const engineSays = (health: object): void => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(health))),
+    );
+  };
+  beforeEach(() => engineSays({ status: 'ok', shapesText: false }));
   afterEach(() => {
+    vi.unstubAllGlobals();
     delete window.framepilot;
   });
 
@@ -1143,7 +1151,7 @@ describe('ExportDialog, text the export cannot shape (issue #172)', () => {
     const { exportVideoStart } = installBridge();
     openWith([cue('a', 1, 'hello'), cue('b', 65.4, 'नमस्ते दोस्तों'), cue('c', 70, 'क्या होगा')]);
 
-    expect(screen.getByRole('alert').textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toBe(
       '2 captions use Devanagari (Hindi, Marathi). They look right in the preview, but the ' +
         'exported video will draw some of their letters separated, misplaced or out of order. ' +
         'The first one is at 1:05. You can still export.',
@@ -1154,20 +1162,50 @@ describe('ExportDialog, text the export cannot shape (issue #172)', () => {
     await waitFor(() => expect(exportVideoStart).toHaveBeenCalled());
   });
 
-  it('covers one text overlay in the singular', () => {
+  it('covers one text overlay in the singular', async () => {
     installBridge();
     openWith([], [overlay('t1', 3, 'مرحبا')]);
-    expect(screen.getByRole('alert').textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toBe(
       '1 text overlay uses Arabic. It looks right in the preview, but the exported video will ' +
         'draw some of its letters separated, misplaced or out of order. It is at 0:03. You can ' +
         'still export.',
     );
   });
 
-  it('drops the captions from the warning when they are not burned in', () => {
+  it('says nothing when the engine shapes text', async () => {
+    engineSays({ status: 'ok', shapesText: true });
+    installBridge();
+    openWith([cue('a', 1, 'नमस्ते')], [overlay('t1', 3, 'مرحبا')]);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['is from before it could say so', () => engineSays({ status: 'ok' })],
+    [
+      'cannot be asked',
+      () =>
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => {
+            throw new Error('ECONNREFUSED');
+          }),
+        ),
+    ],
+  ])('warns when the engine %s', async (_name, arrange) => {
+    arrange();
+    installBridge();
+    openWith([cue('a', 1, 'नमस्ते')]);
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      '1 caption uses Devanagari (Hindi, Marathi).',
+    );
+  });
+
+  it('drops the captions from the warning when they are not burned in', async () => {
     installBridge();
     openWith([cue('a', 1, 'नमस्ते')], [overlay('t1', 3, 'שלום')]);
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       '1 caption and 1 text overlay use Devanagari (Hindi, Marathi) and Hebrew.',
     );
     fireEvent.click(screen.getByLabelText('Burn captions into the video'));

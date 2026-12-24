@@ -1,12 +1,13 @@
 /**
- * Text the export cannot draw correctly, whatever its font or style (issue #172).
+ * Text whose letters have to be shaped: joined, reordered or stacked (issue #172, ADR 0210).
  *
- * The engine draws every caption and text overlay with Pillow's basic layout (`captions.py`
- * `basic_layout_features`), which places one glyph per character, left to right. The preview is a
- * browser, which shapes text. For most writing the two agree. They do not where a letter's form or
- * place depends on its neighbours: conjuncts and reordered vowel signs, stacked marks, joining
- * letters, right-to-left runs. Real shaping needs a native dependency the maintainer has not
- * chosen yet, so until then the editor and the assistant are told.
+ * The engine draws captions and text overlays one glyph per character, left to right, which is
+ * right for most writing. It is wrong where a letter's form or place depends on its neighbours:
+ * conjuncts and reordered vowel signs, stacked marks, joining letters, right-to-left runs. The
+ * engine shapes exactly the text these rules pick (`text_shaping.py` `needs_shaping`, held to this
+ * file by `tests/fixtures/text-shaping/vectors.json`), when it has FriBiDi. Without it that text is
+ * exported unjoined while the preview, a browser, still looks right, so the editor and the
+ * assistant are told.
  *
  * The rules were measured by drawing the same text both ways and comparing the glyphs:
  * - CJK, kana, Hangul syllables, Cyrillic, Greek, Armenian, Georgian and accented Latin match.
@@ -85,10 +86,11 @@ const VARIATION_SELECTORS = /\p{Variation_Selector}/gu;
 const MAY_NEED_SHAPING = /[\u0300-\u{10ffff}]/u;
 
 /**
- * The scripts in `text` the export will not draw correctly, as labels an editor can read.
+ * The scripts in `text` an engine that does not shape text draws wrong, as labels an editor can
+ * read.
  *
  * @param text - Any caption or text-overlay text.
- * @returns One label per affected script; empty when the export matches the preview.
+ * @returns One label per affected script; empty when the export matches the preview either way.
  */
 export function unshapedScriptsIn(text: string): readonly string[] {
   if (!MAY_NEED_SHAPING.test(text)) return [];
@@ -101,7 +103,7 @@ export function unshapedScriptsIn(text: string): readonly string[] {
   return LETTER_THEN_MARK.test(rest) ? [...labels, SEPARATE_MARKS_LABEL] : labels;
 }
 
-/** One caption or text overlay the export will draw wrong. */
+/** One caption or text overlay that has to be shaped. */
 export interface UnshapedExportText {
   readonly kind: 'caption' | 'text';
   readonly clipId: string;
@@ -112,7 +114,7 @@ export interface UnshapedExportText {
 }
 
 /**
- * What the export cannot shape in one clip, or `undefined` when it draws the clip correctly. A
+ * What has to be shaped in one clip, or `undefined` when nothing has to. A
  * caption from before schema v11 carries no text of its own and is not judged.
  *
  * @param clip - Any timeline clip.
@@ -130,7 +132,7 @@ export function unshapedClipText(clip: Clip): UnshapedExportText | undefined {
 }
 
 /**
- * Every caption and text overlay on a visible track the export will draw wrong, earliest first.
+ * Every caption and text overlay on a visible track that has to be shaped, earliest first.
  *
  * @param timeline - The timeline about to be exported.
  */

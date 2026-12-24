@@ -243,8 +243,14 @@ export function containsRun(tokens: readonly string[], phrase: readonly string[]
  * @returns The note, or `''` when the track carries no keyword accent and every font can
  *   draw its words.
  */
-export function emphasisCoverageNote(project: Project, trackId: unknown): string {
-  return emphasisCoverage(project, trackId) + captionTrackFontNote(project, trackId);
+export function emphasisCoverageNote(
+  project: Project,
+  trackId: unknown,
+  exportShapesText: boolean,
+): string {
+  return (
+    emphasisCoverage(project, trackId) + captionTrackFontNote(project, trackId, exportShapesText)
+  );
 }
 
 /** {@link emphasisCoverageNote}'s accent count, without the font warning. */
@@ -323,8 +329,14 @@ export function keepGroundedKeywords<S extends CaptionStyle | null>(
  * `001be135` restyled five times trying to make a Latin-only accent font show on Devanagari
  * words, with nothing saying why it never did (`font-coverage.ts`).
  */
-export function trackStyleNote(project: Project, trackId: unknown): string {
-  return trackStyleReach(project, trackId) + captionTrackFontNote(project, trackId);
+export function trackStyleNote(
+  project: Project,
+  trackId: unknown,
+  exportShapesText: boolean,
+): string {
+  return (
+    trackStyleReach(project, trackId) + captionTrackFontNote(project, trackId, exportShapesText)
+  );
 }
 
 /** {@link trackStyleNote}'s emphasis and override report, without the font warning. */
