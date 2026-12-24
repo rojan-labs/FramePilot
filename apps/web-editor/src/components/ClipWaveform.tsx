@@ -20,7 +20,8 @@ import { LruCache } from '../editor/lruCache.js';
 import { subscribeThemeChange } from '../editor/theme-change.js';
 
 // ── ImageBitmap cache ──────────────────────────────────────────────────────
-// Key: "{assetId}:{bucketW}:{physH}:{colours}". One bitmap per asset × bucketed width × palette.
+// Key: "{source}:{bucketW}:{physH}:{colours}", where the source is an asset AND the range of it
+// the clip plays: two clips cut from one recording at the same width are different waveforms.
 //
 // A continuous zoom gesture resizes every clip every animation frame, so keying
 // on the EXACT physical width minted a brand-new ImageBitmap per frame — an
@@ -65,14 +66,14 @@ const bucketWidth = (physW: number): number =>
 const EMPTY_MARKERS: readonly number[] = [];
 
 function cacheKey(
-  assetId: string,
+  source: string,
   bucketW: number,
   physH: number,
   style: Partial<WaveformStyle>,
 ): string {
   // The colours are part of the picture: the same peaks painted teal (a video band)
   // and blue (an audio clip), or in the other theme, are different bitmaps.
-  return `${assetId}:${bucketW}:${physH}:${style.barColor ?? ''}:${style.background ?? ''}`;
+  return `${source}:${bucketW}:${physH}:${style.barColor ?? ''}:${style.background ?? ''}`;
 }
 
 /**
@@ -125,7 +126,7 @@ export async function paintCanvas(
   canvas: HTMLCanvasElement,
   peaks: readonly number[],
   markers: readonly number[],
-  assetId: string,
+  source: string,
   style: Partial<WaveformStyle> = {},
 ): Promise<void> {
   const dpr = window.devicePixelRatio || 1;
@@ -138,7 +139,7 @@ export async function paintCanvas(
   // Render/cache at a bucketed width so continuous zoom reuses one bitmap; the
   // exact-size canvas backing store then scales it on blit (drawImage stretch).
   const bucketW = bucketWidth(physW);
-  const key = cacheKey(assetId, bucketW, physH, style);
+  const key = cacheKey(source, bucketW, physH, style);
 
   // ── Cache hit: instant blit (scaled from the bucket size to the exact size) ─
   const cached = bitmapCache.get(key);
@@ -180,11 +181,11 @@ function paintWithFallback(
   canvas: HTMLCanvasElement,
   peaks: readonly number[],
   markers: readonly number[],
-  assetId: string,
+  source: string,
   variant: 'full' | 'band',
 ): void {
   const style = waveformStyleFor(canvas, variant);
-  paintCanvas(canvas, peaks, markers, assetId, style).catch(() => {
+  paintCanvas(canvas, peaks, markers, source, style).catch(() => {
     const dpr = window.devicePixelRatio || 1;
     const physW = Math.min(Math.round(canvas.offsetWidth * dpr), MAX_WAVEFORM_BACKING_PX);
     const physH = Math.round(canvas.offsetHeight * dpr);
@@ -224,6 +225,7 @@ export function ClipWaveform({
   variant = 'full',
 }: ClipWaveformProps): JSX.Element | null {
   const { peaks } = useWaveformPeaks(assetId, media, assetPath, sourceStart, sourceEnd);
+  const source = `${assetId}:${String(sourceStart)}:${String(sourceEnd)}`;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Stable ref so ResizeObserver callback always sees latest peaks/markers.
   const peaksRef = useRef<readonly number[]>(peaks);
@@ -245,7 +247,7 @@ export function ClipWaveform({
     const scheduleRepaint = (): void => {
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        paintWithFallback(canvas, peaksRef.current, markersRef.current, assetId, variant);
+        paintWithFallback(canvas, peaksRef.current, markersRef.current, source, variant);
       });
     };
 
@@ -263,17 +265,17 @@ export function ClipWaveform({
       unsubscribeTheme();
       cancelAnimationFrame(rafId);
     };
-  }, [assetId, variant, hasPeaks]);
+  }, [source, variant, hasPeaks]);
 
   // ── Repaint when peaks arrive / change ────────────────────────────────────
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || peaks.length === 0) return;
     const rafId = requestAnimationFrame(() => {
-      paintWithFallback(canvas, peaks, markers, assetId, variant);
+      paintWithFallback(canvas, peaks, markers, source, variant);
     });
     return () => cancelAnimationFrame(rafId);
-  }, [peaks, markers, assetId, variant]);
+  }, [peaks, markers, source, variant]);
 
   // No peaks yet and no skeleton — return null so the clip background shows.
   if (peaks.length === 0) return null;

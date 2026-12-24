@@ -29,6 +29,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.
 - AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)
 - Blend modes: a blended clip that outlasts the picture beneath it draws as itself, in the monitor and the export. The export used to blend it over a frozen last frame and the monitor over black. Exports with a blend mode are also faster, since each frame touches only the clips playing in it. (#160)
 - Transitions: the outgoing shot keeps its own speed and opacity while the next one arrives. A slow-motion, reversed, ramped or faded shot used to jump to normal speed and full opacity for the length of the transition. (#161)
