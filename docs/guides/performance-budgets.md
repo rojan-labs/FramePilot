@@ -574,6 +574,9 @@ about 5 ms of its frame, which is why the plain arm is faster than in the first 
 ## Enforcement & monitoring
 
 - **CI (hard):** the editor-core test suite + the structural complexity guard.
+- **CI (hard):** every `*.perf.test.tsx` in the web editor, matched by name. They count renders,
+  derivations and mounted elements on long projects. The default test run skips them, so run them
+  with `FRAMEPILOT_RUN_PERF=1 pnpm --filter @framepilot/web-editor exec vitest run .perf.test.tsx`.
 - **CI (informational):** render fixture timing is logged in the `python-engine` job;
   a large swing is reviewed, not auto-failed (runner variance is high).
 - **Local:** `pnpm --filter @framepilot/editor-core test` for the interaction guard;

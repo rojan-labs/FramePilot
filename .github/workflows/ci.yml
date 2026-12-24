@@ -52,13 +52,14 @@ jobs:
           FRAMEPILOT_RUN_PERF: '1'
         run: |
           pnpm --filter @framepilot/timeline-schema exec vitest run src/save-budget.perf.test.ts
-          pnpm --filter @framepilot/web-editor exec vitest run src/components/preview/MaskCanvasTools.perf.test.tsx
           pnpm --filter @framepilot/desktop exec vitest run electron/capability-packs/segment-frame.test.ts -t 'hover latency'
-      # plan/elements 02 §9 over the real 1,595-sticker catalogue, uninstrumented for the same reason.
-      - name: Elements budgets (Stickers search, and an open draws only the rows in view)
+      # Every component guard, matched by name so a new one cannot be left out: render counts and
+      # mounted-element bounds on long projects (they do not run under coverage), the mask-tool
+      # budget (MK4.6), and the real 1,595-sticker catalogue (plan/elements 02 §9).
+      - name: Editor performance guards
         env:
           FRAMEPILOT_RUN_PERF: '1'
-        run: pnpm --filter @framepilot/web-editor exec vitest run src/components/elements/StickersBrowser.perf.test.tsx
+        run: pnpm --filter @framepilot/web-editor exec vitest run --maxWorkers=1 .perf.test.tsx
       # AM5 AI masking eval. It recomputes reports/ai-masking/eval.json (a file snapshot, so a
       # drifted number fails) and asserts the safety gates. The numbers go on the run page.
       - name: AM5 AI masking eval

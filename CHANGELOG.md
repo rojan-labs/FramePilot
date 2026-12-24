@@ -22,6 +22,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Timeline: zooming and scrolling do far less work per clip on screen.
 - Export: faster, most of all with captions, stickers or other layers on screen. The picture is unchanged.
+- Timeline: moving the playhead no longer redraws the timeline.
+- Editor: long projects open faster. The time ruler no longer draws the whole sequence before it knows what is on screen.
 - Editor: edits and undo on long captioned projects render in about half the time.
 - Editor: long projects are much faster to work in. On an hour-long edit with 3,150 clips and captions, dragging a clip is about 6 times faster, scrolling 4 times and zooming 6 times, and playback no longer drops to a few frames a second.
 - AI: an applied edit is stored and sent to the panel without two full copies of the timeline. On a captioned project each edit in a conversation was several hundred kilobytes; it is now the patch plus a few hundred bytes. (#170)
