@@ -167,7 +167,13 @@ function cacheKey(
 ): string {
   const contentHash = digest?.contentHash ?? shots[0]?.contentHash ?? '-';
   const [t0, t1, t2] = tierVersionsOf(shots);
-  return `${assetId}|${contentHash}|${String(t0)}.${String(t1)}.${String(t2)}`;
+  const area = digest?.pictureArea;
+  // Named only once measured: it can arrive after the shots did, and an identity that did not
+  // move would hand back the snapshot assembled without it.
+  const picture = area
+    ? `|${String(area.x)},${String(area.y)},${String(area.width)},${String(area.height)}`
+    : '';
+  return `${assetId}|${contentHash}|${String(t0)}.${String(t1)}.${String(t2)}${picture}`;
 }
 
 /** Count how many of the served rows carry each tier. */
@@ -234,9 +240,12 @@ export class LedgerClient {
     }
 
     const wanted = [...new Set(request.assetIds)];
-    const missing = wanted.filter(
-      (assetId) => !this.cache.has(cacheSlot(request.projectId, assetId)),
-    );
+    const missing = wanted.filter((assetId) => {
+      const entry = this.cache.get(cacheSlot(request.projectId, assetId));
+      // An explicit null is the engine saying it is still measuring the picture area (a
+      // source prepared before that measurement existed); its next answer may have it.
+      return entry === undefined || entry.digest?.pictureArea === null;
+    });
     let failed = false;
     if (missing.length > 0) {
       const pages = await this.fetchPages(request.projectId, missing, request.limit, signal);

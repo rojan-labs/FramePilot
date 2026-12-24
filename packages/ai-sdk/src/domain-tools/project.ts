@@ -19,6 +19,7 @@ import { type ModelAsset, toModelAssets } from '../model-view.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { readMemory, type MemoryPreferenceKey } from '../memory-store.js';
+import { bakedPictureAreas, pictureAreaWords } from '../picture-area.js';
 import { projectMutateTool, readTool } from './tool-factories.js';
 import { filterString, id, seconds } from './tool-args.js';
 
@@ -258,8 +259,12 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
       // exists to hand you real asset ids.
       const model = toModelAssets(assets);
       const letterbox = letterboxNote(model, ctx.project.resolution);
+      const areas = bakedPictureAreas(ctx.ledger);
       return {
-        assets: model,
+        assets: model.map((asset) => {
+          const area = areas?.[asset.id];
+          return area === undefined ? asset : { ...asset, blackBars: pictureAreaWords(area) };
+        }),
         folders: ctx.project.folders,
         // A filter that matches nothing and an empty bin are the same `{ assets: [] }`
         // to a reader, and the agent has repeatedly read the first as the second — then

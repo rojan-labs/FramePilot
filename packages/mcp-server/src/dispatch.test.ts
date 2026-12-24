@@ -303,6 +303,53 @@ describe('callTool — analysis tools (ffmpeg delegation)', () => {
     expect((parse(result) as { analysis: string }).analysis).toBe('detect_scenes');
   });
 
+  it('looks through the cut: a picture block for each sheet, and which clip each tile is', async () => {
+    const { session } = await setup();
+    await callTool(session, null, 'open_project', { path: 'project.fp.json' });
+    const picture = (base64: string) => ({ base64, media_type: 'image/jpeg' });
+    const analyze = vi.fn(async (_name: string, _path: string, args: Record<string, unknown>) => ({
+      ...picture('AAAA'),
+      edit_tiles: (args.times as number[]).map((seconds, i) => ({
+        index: i + 1,
+        sheet: i < 2 ? 1 : 2,
+        time_seconds: seconds,
+      })),
+      more_sheets: [picture('BBBB')],
+    }));
+    const result = await callTool(
+      session,
+      null,
+      'get_frame',
+      { shots: {} },
+      stubAnalysisClient(analyze),
+    );
+    expect(result.isError).toBeUndefined();
+    const sent = analyze.mock.calls[0]![2];
+    expect(sent).toEqual({ times: [0, 3, 8, 10 - 1 / 30] });
+    expect((parse(result) as { result: { reading: string } }).result.reading).toContain(
+      '3 8s clip_b',
+    );
+    expect(result.content.slice(1)).toEqual([
+      { type: 'image', data: 'AAAA', mimeType: 'image/jpeg' },
+      { type: 'image', data: 'BBBB', mimeType: 'image/jpeg' },
+    ]);
+    expect(JSON.stringify([result.content[0], result.structuredContent])).not.toContain('AAAA');
+  });
+
+  it('says a look failed when the sidecar answered without a picture', async () => {
+    const { session } = await setup();
+    await callTool(session, null, 'open_project', { path: 'project.fp.json' });
+    const result = await callTool(
+      session,
+      null,
+      'get_frame',
+      { timeSeconds: 1 },
+      stubAnalysisClient(async () => ({ base64: '', media_type: 'image/jpeg' })),
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toHaveLength(1);
+  });
+
   it('rejects invalid analysis args before delegating (schema gate)', async () => {
     const { session } = await setup();
     await callTool(session, null, 'open_project', { path: 'project.fp.json' });

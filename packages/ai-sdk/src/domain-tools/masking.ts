@@ -25,7 +25,7 @@ import {
 import { syntheticClipKind, type Operation } from '@framepilot/editor-core';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
-import { ToolRefusalError } from '../tool-refusal.js';
+import { NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import {
   CREATE_MASK_TOOL_NAME,
   CREATE_SHAPE_MASK_TOOL_NAME,
@@ -824,7 +824,10 @@ function styleCutoutEdgeOps(
       (effect) => effect.type === EDGE_STYLE_EFFECT_TYPE && effect.params.kind === kind,
     );
     if (!has) {
-      throw new ToolRefusalError(`Clip "${clip.id}" has no ${args.style} to remove.`);
+      throw new NothingToChangeError(
+        `Clip "${clip.id}" has no ${args.style} to remove.`,
+        `there is no ${args.style} to remove`,
+      );
     }
     return [{ type: 'set_clip_edge_style', clipId: clip.id, kind, params: null }];
   }
@@ -963,7 +966,7 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
       description:
         'Measure where the cut-out subject of one clip (background removed) sits on ' +
         'the frame over start–end: its box, the top of the head, the shoulder line, ' +
-        'and how much of the frame\'s width it covers in each tenth of the height. ' +
+        "and how much of the frame's width it covers in each tenth of the height. " +
         'Give the text and style you plan for put_text_behind_subject and it ' +
         'returns the xPercent and yPercent where the text reads as behind them and ' +
         'the size that fits the frame, or why nothing works. Also use it to keep ' +

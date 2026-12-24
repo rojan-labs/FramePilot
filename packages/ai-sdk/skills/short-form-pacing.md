@@ -1,7 +1,7 @@
 ---
 name: short-form-pacing
 description: Pacing a short, Reel, TikTok or a punchier, faster edit — how often the picture should change by genre, information density, where to hold, speeding footage, hitting a target length and ending on the payoff. Explains tighten_clips.
-tools: [get_mapped_transcript, get_timeline_summary, get_clips, list_edit_boundaries, tighten_clips, ripple_delete, trim_clip, set_clip_speed, punch_in, render_preview]
+tools: [get_mapped_transcript, get_timeline_summary, get_clips, list_edit_boundaries, tighten_clips, ripple_delete, trim_clip, set_clip_speed, punch_in, get_frame, render_preview]
 ---
 
 # Short-form pacing
@@ -37,8 +37,9 @@ Cadence and density in a short, or in any edit asked to be faster or punchier: h
 - `get_timeline_summary`: the duration against the target, within about 2 s when one was named.
 - `get_mapped_transcript`: the hook and the payoff are intact, and under about 1 s follows the last word.
 - `get_clips`: no shot under about 1.25 s in a spoken section unless it is meant; shot lengths vary; no stretch where every change is a punch-in.
+- `get_frame { shots: {} }`, every shot in order: each change of picture shows something new, no shot is soft or caught mid-blur, and no head is cut by a punch-in.
 - Changes per minute sits in the genre range, and the tightest stretch is the peak, not the setup.
-- Not checkable from here: whether it feels rushed or slack. A still cannot show rhythm; `render_preview`, once the edit is settled, gives the editor a pass to watch. Say the pacing has not been judged by eye.
+- Not checkable from here: whether it feels rushed or slack. A still cannot show rhythm; `render_preview`, once the edit is settled, gives the editor a pass to watch. Say the rhythm still needs playing back.
 
 ## Avoid
 

@@ -37,6 +37,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from framepilot_engine.analysis.picture_area import PictureArea
 from framepilot_engine.analysis.prompt_bank import PROMPT_BANK_VERSION
 
 # ── Versions ────────────────────────────────────────────────────────────────────────
@@ -345,6 +346,13 @@ class AssetDigest(BaseModel):
         default_factory=list,
         alias="lowQualityShots",
         description="Shot indices flagged soft, black or frozen.",
+    )
+    picture_area: PictureArea | None = Field(
+        default=None,
+        alias="pictureArea",
+        description="The part of the source's frame that is picture rather than baked-in black "
+        "bars. Null when it has not been measured, which is not the same as having no bars. "
+        "Attached on read from its own row (`brain/picture_areas.py`), never stored here.",
     )
     coverage: TierCoverage = Field(default_factory=TierCoverage)
 

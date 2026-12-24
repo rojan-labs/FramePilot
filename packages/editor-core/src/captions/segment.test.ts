@@ -410,17 +410,18 @@ describe('enforceReadingSpeed', () => {
     expect(result.flatMap((c) => [...c])).toEqual(cue);
 
     // The stage's real contract, stated exactly: a cue is emitted once it is
-    // within the density ceiling, or is a single word, or has no internal break
-    // that would leave the first half holdable for `minCueSeconds`. The third
+    // within the density ceiling, or has no internal break that leaves two words or
+    // more on each side and the first half holdable for `minCueSeconds`. The second
     // arm is the one that matters — density is a target the segmenter pursues
-    // only while pursuing it does not produce a cue too brief to read.
+    // only while pursuing it does not produce a cue too brief to read, or an orphan.
     for (const c of result) {
       const duration = c[c.length - 1]!.end - c[0]!.start;
       const density = c.map((w) => w.word).join(' ').length / duration;
       const hasHoldableBreak = c
-        .slice(1)
+        .slice(2, -1)
         .some((word) => word.start - c[0]!.start >= config.minCueSeconds);
-      expect(c.length === 1 || density <= config.maxCharsPerSecond || !hasHoldableBreak).toBe(true);
+      expect(c.length).toBeGreaterThan(1);
+      expect(density <= config.maxCharsPerSecond || !hasHoldableBreak).toBe(true);
     }
   });
 
@@ -937,19 +938,20 @@ describe('packSegment — holdable breaks', () => {
 
 describe('keepTogether', () => {
   it('keeps a requested phrase on one cue that would otherwise be split', () => {
-    // Pinned both ways: without the phrase this fixture really does tear
-    // "stop | scrolling," — which is exactly why the accent could not land on it.
+    // Pinned both ways: without the phrase this fixture really does break inside
+    // "founders stop scrolling," — which is exactly why an accent could not land on it.
+    const phrase = 'founders stop scrolling';
     const split = cueTexts(segmentCaptions(STOP_SCROLLING, TIGHT, 30));
-    expect(split.some((text) => text.includes('stop scrolling'))).toBe(false);
+    expect(split.some((text) => text.includes(phrase))).toBe(false);
 
     const kept = cueTexts(
       segmentCaptions(
         STOP_SCROLLING,
-        captionSegmentConfig('short-form', { maxWordsPerCue: 4, keepTogether: ['stop scrolling'] }),
+        captionSegmentConfig('short-form', { maxWordsPerCue: 4, keepTogether: [phrase] }),
         30,
       ),
     );
-    expect(kept.some((text) => text.includes('stop scrolling,'))).toBe(true);
+    expect(kept.some((text) => text.includes(`${phrase},`))).toBe(true);
     expect(kept.join(' ')).toBe(STOP_SCROLLING.map((w) => w.word).join(' '));
   });
 
@@ -973,15 +975,15 @@ describe('keepTogether', () => {
 
   it('never splits a phrase to meet the reading-speed target', () => {
     // Dense enough to trip the ceiling, slow enough that splits are holdable.
-    // Unprotected, this stage re-splits the second half as "arrive | far too fast";
-    // with the phrase it takes only the split outside it and holds the rest whole.
+    // Unprotected, this stage breaks the six words in the middle; with the phrase it
+    // takes the split outside it and holds the rest whole.
     const cue = speak('these words arrive far too fast', { wordSeconds: 0.4 });
     const split = (keepTogether: string[]): string[] =>
       enforceReadingSpeed(
         [cue],
         captionSegmentConfig('subtitle', { maxCharsPerSecond: 10, keepTogether }),
       ).map((piece) => piece.map((w) => w.word).join(' '));
-    expect(split([])).toEqual(['these words', 'arrive', 'far too fast']);
+    expect(split([])).toEqual(['these words arrive', 'far too fast']);
     expect(split(['arrive far too fast'])).toEqual(['these words', 'arrive far too fast']);
   });
 });

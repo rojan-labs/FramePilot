@@ -1266,6 +1266,20 @@ class GetFrameSourceArgs(BaseModel):
     )
 
 
+class GetFrameShotsArgs(BaseModel):
+    """The stretch of the edit ``get_frame { shots }`` looks through (default: all)."""
+
+    model_config = _STRICT
+    start: float | None = Field(default=None, ge=0.0)
+    end: float | None = Field(default=None, ge=0.0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> GetFrameShotsArgs:
+        if self.end is not None and self.end <= (self.start or 0.0):
+            raise ValueError("shots: end must be greater than start.")
+        return self
+
+
 class GetFrameArgs(BaseModel):
     """Render ONE composited frame of the timeline and look at it (vision).
 
@@ -1305,14 +1319,28 @@ class GetFrameArgs(BaseModel):
             "entry). Omit timeSeconds and assetId."
         ),
     )
+    shots: GetFrameShotsArgs | None = Field(
+        default=None,
+        description=(
+            "The EDIT shot by shot on numbered sheets, in timeline seconds. {} is the whole edit."
+        ),
+    )
+    times: list[Annotated[float, Field(ge=0.0)]] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=12,
+        description="Up to 12 moments of the EDIT you name, on one numbered sheet.",
+    )
     max_dimension: int | None = Field(default=None, alias="maxDimension", ge=128, le=1280)
     burn_captions: bool | None = Field(default=None, alias="burnCaptions")
 
     @model_validator(mode="after")
     def _edit_or_source(self) -> GetFrameArgs:
-        named = [value is not None for value in (self.time_seconds, self.asset_id, self.sources)]
-        if sum(named) != 1:
-            raise ValueError("get_frame takes exactly one of timeSeconds, assetId or sources.")
+        modes = (self.time_seconds, self.shots, self.times, self.asset_id, self.sources)
+        if sum(value is not None for value in modes) != 1:
+            raise ValueError(
+                "get_frame takes exactly one of timeSeconds, shots, times, assetId or sources."
+            )
         if self.source_seconds is not None and self.asset_id is None:
             raise ValueError("sourceSeconds needs assetId.")
         return self
@@ -2307,18 +2335,8 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     ),
     "get_frame": _spec(
         "get_frame",
-        "LOOK at the edit: render one frame of the timeline at a given time and see it as "
-        "an image. Use it to CHECK your own work visually — caption placement and "
-        "legibility, framing after a punch-in or reframe, whether a text overlay collides with "
-        "the footage, whether a grade reads as intended. Prefer it over guessing from "
-        "numbers whenever the question is about how something LOOKS. It renders through "
-        "the same engine as the final export, so what you see is what will be delivered. "
-        "To look ACROSS many sources in one call — every clip before cutting, choosing "
-        "between takes — pass sources: [{ assetId, sourceSeconds? }] (up to 12): one "
-        "labelled contact sheet, numbered in your order, each source uncropped as shot. "
-        "Then single-source get_frame for a close look at the one that matters. Each "
-        "timeline look is one frame and costs real context — grab the few moments that "
-        "actually settle the question, not a sweep of the timeline.",
+        "Look at the picture: a moment of the edit, the whole cut on numbered sheets, or "
+        "source files as shot.",
         kind="analysis",
         input_model=GetFrameArgs,
     ),

@@ -55,7 +55,16 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--max-rss-gb` / `--max-swap-growth-gb` | `10` / `1.5` | Watchdog limits. Crossing either kills the whole process tree. |
 | `--min-free-percent` | `10` | Watchdog floor on system free memory (`memory_pressure -Q`). On a Mac that already carries a lot of swap, swap growth over-reports (idle pages move out under file-cache pressure): loosen `--max-swap-growth-gb` and rely on this floor and `--max-rss-gb`. |
 | `--skip-memory-check` | off | Skips the refusal to start when less than 40% of memory is free. |
+| `--asr-provider` | the provider in Settings → AI | `whisper-cli` forces the engine's local whisper. Any other value is refused. See [Speech-to-text](#speech-to-text). |
 | `--packs-from` | none (empty store) | Run over a copy of an installed Capability Pack store, so masking, background removal, subject detection and the local visual packs work as in the app. See [Installed Capability Packs](#installed-capability-packs). |
+
+## Speech-to-text
+
+`transcribe` uses the provider chosen in Settings → AI, as in the app. If that is a hosted one,
+its key is in the OS keychain, which only Electron can open, so the run is told to add a key
+that you have already added. Pass `--asr-provider whisper-cli` to use the engine's local whisper
+for this run instead, or set the provider's environment variable. The local route needs a working
+whisper setup: a whisper.cpp binary (`FRAMEPILOT_WHISPER_CLI`), or the local-Whisper pack through `--packs-from`.
 
 ## A project from raw footage
 
@@ -150,6 +159,14 @@ The header of the script lists every substitution. In short:
    engine's `resolve_within` resolves symlinks with realpath, so a symlink that points out
    of the sandbox is refused as path traversal. Clones cost no disk space and are
    independent of the source files. Nothing is ever written under the source projects root.
+   **Media linked in place** (ADR 0201) is the exception: each link in the media folder, or named
+   by an asset, is recreated and points at the same original. The rule is the app's own
+   (`resolveMediaWithin`): the target must have a media extension and, if it exists, be a regular
+   file. A link to a folder is left out, because a path below it could be written through to the
+   original; a link to any other file is left out, because the app would refuse to read it. A
+   recreated link can't be written through, since every write path uses the strict resolver. A
+   link whose original has moved stays dangling, and the run is told that clip is offline, as in
+   the app. `harness.log` lists those ids under `offline media`.
    Background-removal mattes are cloned too: every `artifact.key` of a `matte` mask anywhere in
    the project (clips, effect layers, presets, history) brings its `mattes/<key>/` folder, its
    `matte-tiers/<key>/` monitor tier and its `mattes/.results/<key>.json` record (the engine

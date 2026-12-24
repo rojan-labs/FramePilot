@@ -65,6 +65,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -201,6 +205,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -233,7 +241,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13053,
+      "usedTokens": 13231,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -301,7 +309,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -329,7 +337,7 @@
             "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -337,9 +345,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13053,
+          "estimatedInputTokensBeforeSend": 13231,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178755,
+          "estimatedRemainingCapacity": 178577,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -698,6 +706,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
@@ -730,7 +742,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13341,
+      "usedTokens": 13529,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -798,7 +810,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -812,21 +824,21 @@
             "id": "s11",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 542,
+            "tokenEstimate": 551,
             "included": true
           },
           {
             "id": "s12",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 21,
+            "tokenEstimate": 22,
             "included": true
           },
           {
             "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -834,9 +846,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13341,
+          "estimatedInputTokensBeforeSend": 13529,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178467,
+          "estimatedRemainingCapacity": 178279,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1019,6 +1031,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
@@ -1051,7 +1067,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13309,
+      "usedTokens": 13496,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1119,7 +1135,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -1133,21 +1149,21 @@
             "id": "s11",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 506,
+            "tokenEstimate": 516,
             "included": true
           },
           {
             "id": "s12",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 25,
+            "tokenEstimate": 24,
             "included": true
           },
           {
             "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -1155,9 +1171,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13309,
+          "estimatedInputTokensBeforeSend": 13496,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178499,
+          "estimatedRemainingCapacity": 178312,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1332,6 +1348,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 1,
           "decision": 0,
@@ -1548,6 +1568,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 1,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 1,
           "decision": 0,

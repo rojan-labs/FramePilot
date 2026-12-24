@@ -116,16 +116,22 @@ One composited still, returned inline as base64 (the `get_frame` tool). The requ
 project (`project_path` or an inline `project`) plus exactly one of:
 
 - `time_seconds`: a moment of the timeline, with `burn_captions` (default true);
+- `times`: 1-36 moments of the timeline tiled into labelled sheets of 12, with `burn_captions`
+  (`render/edit_sheet.py`); each is clamped into the timeline;
 - `asset_id` (+ `source_seconds`): one source file as shot, uncropped;
 - `sources`: `[{ "asset_id", "source_seconds"? }]`, 1-12 entries, tiled into one labelled sheet
   (`render/source_sheet.py`). An omitted `source_seconds` is the middle of the source.
 
-`max_dimension` is the longest edge of the returned image (the whole sheet with `sources`;
-default 512 for one frame, 1024 for a sheet; ceiling 1280). `image_format` is `jpeg` or `png`.
-The response is `{ media_type, base64, width, height, time_seconds, duration_seconds, tiles }`.
+`max_dimension` is the longest edge of each returned image (the whole sheet with `sources`
+or `times`; default 512 for one frame, 1024 for a sheet of sources, 1280 for a sheet of the edit;
+ceiling 1280). `image_format` is `jpeg` or `png`.
+The response is `{ media_type, base64, width, height, time_seconds, duration_seconds, tiles, edit_tiles, more_sheets }`.
 With `sources`, `tiles` lists `{ index, asset_id, name, source_seconds, duration_seconds, error }`
-in the order the sheet numbers them, and the two time fields are 0. A request naming none or
-several of the three modes, an empty or over-12 list, or an unknown or audio asset returns
+in the order the sheet numbers them, and the two time fields are 0. With
+`times`, the image fields hold the first sheet, `more_sheets` lists the rest as
+`{ media_type, base64, width, height }`, and `edit_tiles` lists
+`{ index, sheet, time_seconds, error }`, numbered across the sheets. A request naming none or
+several of the modes, an empty or over-long list, or an unknown or audio asset returns
 `422` with the reason.
 
 ### `POST /preview/text-raster`

@@ -13,6 +13,7 @@ import { EditorSession, SessionError, type SessionState } from './session.js';
 import { RenderClient, RenderError } from './render-client.js';
 import { AnalysisClient, AnalysisError, type AnalysisToolName } from './analysis-client.js';
 import { getSessionTool } from './tools.js';
+import { shotsAsTimes, unwrapFrame } from '@framepilot/ai-sdk';
 import { createLogger } from '@framepilot/shared-types';
 import { timelineHasCaptions } from '@framepilot/editor-core';
 
@@ -20,7 +21,10 @@ const log = createLogger('mcp-server:dispatch');
 
 /** MCP tool-call result (subset of the SDK's `CallToolResult`). */
 export interface CallToolResult {
-  readonly content: { readonly type: 'text'; readonly text: string }[];
+  readonly content: (
+    | { readonly type: 'text'; readonly text: string }
+    | { readonly type: 'image'; readonly data: string; readonly mimeType: string }
+  )[];
   readonly structuredContent?: Record<string, unknown>;
   readonly isError?: boolean;
 }
@@ -130,8 +134,23 @@ async function callRegistryTool(
     const data = await analysisClient.analyze(
       result.name as AnalysisToolName,
       state.path,
-      result.args,
+      name === 'get_frame' ? shotsAsTimes(state.project, result.args) : result.args,
     );
+    if (name === 'get_frame') {
+      // The editor's own reading of the answer: what each tile is, and any shots left out.
+      // The pictures go as image content, one block each. They used to be base64 inside the
+      // JSON text, which no client can look at and which a look of three sheets would make
+      // over a megabyte of prose.
+      const look = unwrapFrame(result.args, data, state.project);
+      if (look.status !== 'completed') return fail(`[analysis_failed] ${look.summary}`);
+      const facts = ok({ analysis: name, result: look.data });
+      const pictures = (look.images ?? []).map((image) => ({
+        type: 'image' as const,
+        data: image.base64,
+        mimeType: image.mediaType,
+      }));
+      return { ...facts, content: [...facts.content, ...pictures] };
+    }
     if (name === 'transcribe') {
       const mutation = session.applyHostTranscript((data as { readonly words?: unknown }).words);
       await session.saveProject();

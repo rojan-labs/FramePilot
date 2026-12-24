@@ -46,8 +46,8 @@ The color pass on a cut that is already settled: correcting exposure and balance
 
 ## Check
 
-- `get_frame` on every graded shot, on a face where there is one: skin is not orange, green or grey; the darkest and brightest areas keep detail; whites and greys carry no cast.
-- `get_frame` either side of each cut inside a scene: brightness and color do not jump.
+- Look at every graded shot, `get_frame { shots: {} }` for all of them in order, then a single look at a face where there is one: skin is not orange, green or grey; the darkest and brightest areas keep detail; whites and greys carry no cast.
+- Neighbouring tiles, inside one scene: brightness and color do not jump.
 - Every result's note: partial matches, held-back skin and skipped clips are stated there and belong in the report to the editor.
 - A look that hurts skin or shadows: measure again and repeat `apply_look` one `amount` lower, which replaces the stronger one.
 - Not checkable from here: exact levels (no reading comes back as numbers), and grain or banding in motion, which need a rendered preview. If a frame cannot be looked at, do not invent a correction; apply one only from evidence a tool returned and report it as unreviewed.

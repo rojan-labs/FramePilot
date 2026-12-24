@@ -86,6 +86,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -118,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 12911,
+      "usedTokens": 13089,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -186,7 +190,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -207,7 +211,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -215,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 12911,
+          "estimatedInputTokensBeforeSend": 13089,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178897,
+          "estimatedRemainingCapacity": 178719,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -365,6 +369,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -397,7 +405,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 12991,
+      "usedTokens": 13169,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -465,7 +473,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2606,
+            "tokenEstimate": 2608,
             "included": true
           },
           {
@@ -486,7 +494,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 7912,
+            "tokenEstimate": 8088,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -494,9 +502,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 12991,
+          "estimatedInputTokensBeforeSend": 13169,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178817,
+          "estimatedRemainingCapacity": 178639,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -623,6 +631,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 0,
           "decision": 0,
@@ -646,7 +658,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "warning",
-      "text": "This run ended without applying anything — it could not verify that it had done what you asked, so your timeline is unchanged. Retry, or ask for a smaller, more specific edit."
+      "text": "Nothing was changed on your timeline. The reply explains what got in the way."
     },
     {
       "id": "turn_golden:run-state",
@@ -746,6 +758,10 @@
         },
         "baseProjectRevision": 0,
         "currentProjectRevision": 0,
+        "cutLooks": {
+          "count": 0,
+          "seen": []
+        },
         "minted": {
           "fact": 0,
           "decision": 0,

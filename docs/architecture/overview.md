@@ -195,11 +195,11 @@ registry.
 
 For supported vision-capable runs, `get_frame`:
 
-1. accepts a timeline time,
-2. renders one composited frame from the current inline working project through the export
-   compiler,
-3. attaches the image to the next provider request using that provider's native image shape,
-4. removes the transient image after it has been shown.
+1. accepts a timeline time, or a stretch of the edit to look through,
+2. renders one composited frame, or sheets of numbered frames (a tile for each shot), from the
+   current inline working project through the export compiler,
+3. attaches each image to the next provider request using that provider's native image shape,
+4. removes the transient images after they have been shown.
 
 Text-only models do not receive visual tools that would encourage fabricated sight. The UI
 and completion report must say when a visual result was not inspected.

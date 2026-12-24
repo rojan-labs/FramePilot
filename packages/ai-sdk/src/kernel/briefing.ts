@@ -33,6 +33,7 @@ import {
   isRequestEcho,
   requestEcho,
 } from './working-state.js';
+import type { CutCoverage } from '../cut-coverage.js';
 import { type ToolRole } from './stage-policy.js';
 import {
   type ModelPlanItem,
@@ -245,6 +246,44 @@ function groupFailures(failed: readonly RunWorkingState['operations'][number][])
   });
 }
 
+/** Most stretches of unseen shots the line names before it counts the rest. */
+const MAX_UNSEEN_STRETCHES = 3;
+
+/** A stretch in whole seconds, widened to hold it: `0:22-0:30`. */
+function stretchText({ start, end }: { readonly start: number; readonly end: number }): string {
+  const clock = (seconds: number): string =>
+    `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+  return `${clock(Math.floor(start))}-${clock(Math.ceil(end))}`;
+}
+
+/**
+ * How much of the cut the run is making it has looked at, as a measurement.
+ *
+ * Measured in shots of the cut as it now stands. It used to be the number of edits since the
+ * last look, which any look cleared: three real runs saw 12 of 14 shots, read nothing here,
+ * and handed over an ending they had not seen (2026-12-24).
+ *
+ * No verb in it asks for anything: what the fact calls for depends on the request, and the
+ * model holds the request (ADR 0199). Absent when every shot has been seen, and until the run
+ * has applied an edit, because then the cut is the editor's and not the run's.
+ */
+function cutLooksLine(
+  { operations, cutLooks }: RunWorkingState,
+  { shots, seen, unseen }: CutCoverage,
+): string {
+  if (!operations.some((operation) => operation.status === 'succeeded')) return '';
+  if (cutLooks.count === 0) return 'Looks at the cut this run: none yet.';
+  if (unseen.length === 0) return '';
+  const more = unseen.length - MAX_UNSEEN_STRETCHES;
+  const where =
+    unseen.slice(0, MAX_UNSEEN_STRETCHES).map(stretchText).join(', ') +
+    (more > 0 ? ` and ${String(more)} more stretch${more === 1 ? '' : 'es'}` : '');
+  return (
+    `Looks at the cut this run: ${String(cutLooks.count)}, covering ${String(seen)} of ` +
+    `${String(shots)} shots as it now stands (not seen: ${where}).`
+  );
+}
+
 export function buildStateBriefing(
   state: RunWorkingState,
   /**
@@ -261,6 +300,12 @@ export function buildStateBriefing(
    * the conductor's state, not in the task ledger.
    */
   modelPlan?: readonly ModelPlanItem[],
+  /**
+   * How much of the cut the run's looks have shown. Absent when the run cannot look or there
+   * is no picture to look at. A parameter for the same reason as `standing`: the ledger knows
+   * neither the model nor the timeline.
+   */
+  coverage?: CutCoverage,
 ): string {
   const sections: string[] = [];
   // Is this text just the editor's request back again?
@@ -341,6 +386,9 @@ export function buildStateBriefing(
         standing.map((line) => `- ${line}`).join('\n'),
     );
   }
+  // Beside the findings, and not one of them: there is nothing in it to fix.
+  const looks = coverage ? cutLooksLine(state, coverage) : '';
+  if (looks) sections.push(looks);
 
   const completed = state.completedStages.length
     ? ` (finished: ${state.completedStages.join(' → ')})`

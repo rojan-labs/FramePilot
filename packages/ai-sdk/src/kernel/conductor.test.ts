@@ -13,6 +13,7 @@
 import { JUDGEMENT_CRITERION } from '../acceptance.js';
 import { describe, expect, it } from 'vitest';
 import type { AnyOperation } from '@framepilot/editor-core';
+import { editTargets } from './edit-targets.js';
 import type { ContextInput } from '../context-builder.js';
 import {
   type PlanStep,
@@ -2389,6 +2390,41 @@ describe('event id sequencing', () => {
   });
 });
 
+describe('a host refusal takes back its own operations and nothing else', () => {
+  const landed = (n: number, derivedOpCount = 0): Partial<AgentTurnResult> => ({
+    applied: true,
+    appliedOps: ops(n),
+    turnOpCount: n,
+    derivedOpCount,
+    signature: `sig-${String(n)}`,
+  });
+  const refusal = {
+    patchId: 'patch_2',
+    intent: 'Captions',
+    reason: 'the project changed',
+    opCount: 5,
+    derivedOpCount: 4,
+  };
+
+  it('leaves the operations of every patch that landed before it', () => {
+    let state = onEffectResult(started(), turn(landed(3, 1))).state;
+    state = onEffectResult(state, turn({ ...landed(5, 4), stepIndex: 2 })).state;
+    state = onEffectResult(state, turn({ stepIndex: 3, hostRefusals: [refusal] })).state;
+    expect(state.cumulativeOps).toEqual(ops(3));
+    expect(state.derivedOpTotal).toBe(1);
+  });
+
+  it('takes back a refusal that only the self-check could collect', () => {
+    let state = onEffectResult(started(), turn(landed(3, 1))).state;
+    state = onEffectResult(state, turn({ ...landed(5, 4), stepIndex: 2 })).state;
+    const { effects, events } = onEffectResult(state, verify({ hostRefusals: [refusal] }));
+    expect(effects[0]).toMatchObject({ kind: 'finalize', ops: ops(3) });
+    expect(events.map((e) => (e.type === 'warning' ? e.text : ''))).toContain(
+      'Couldn’t apply “Captions” — the project changed',
+    );
+  });
+});
+
 /**
  * E4 (plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — the diminishing-returns stop.
  * Each scenario folds turns that stay NOVEL (fresh callFacts, so the stall guard never
@@ -2561,6 +2597,72 @@ describe('empty-run honesty (R2)', () => {
     );
     const warning = step.events.find((e) => e.type === 'warning');
     expect(warning?.type === 'warning' ? warning.text : '').toContain('overlap');
+  });
+
+  it('settles the refusals a later turn makes good, and says the ones that are left', () => {
+    const clip = (id: string) => editTargets({ name: 'delete_clip', arguments: { clipId: id } });
+    const refused = (id: string) => ({
+      targets: clip(id),
+      refusal: { opCount: 1, label: `Removing ${id}: it is locked` },
+    });
+    const first = onEffectResult(
+      started(),
+      turn({
+        rejectedOpCount: 4,
+        rejectionNotes: ['a', 'b', 'c', 'd'],
+        rejectionLabels: ['a', 'b', 'c', 'd'].map((id) => `Removing ${id}: it is locked`),
+        callEdits: ['a', 'b', 'c', 'd'].map(refused),
+      }),
+    ).state;
+    expect(first.rejectedOpCount).toBe(4);
+    const second = onEffectResult(
+      first,
+      turn({
+        applied: true,
+        appliedOps: ops(3),
+        turnOpCount: 3,
+        callEdits: [{ targets: [...clip('a'), ...clip('b'), ...clip('c')] }],
+      }),
+    ).state;
+    // `d` was the reason past the cap; it is the one still true, so it is the one said.
+    expect(second.rejectedOpCount).toBe(1);
+    expect(second.rejectionReasons).toEqual(['Removing d: it is locked']);
+  });
+
+  it('does not let an edit settle a refusal that came after it in the same turn', () => {
+    const targets = editTargets({ name: 'delete_clip', arguments: { clipId: 'a' } });
+    const { state } = onEffectResult(
+      started(),
+      turn({
+        applied: true,
+        appliedOps: ops(1),
+        turnOpCount: 1,
+        rejectedOpCount: 1,
+        rejectionNotes: ['gone'],
+        callEdits: [{ targets }, { targets, refusal: { opCount: 1, label: 'gone' } }],
+      }),
+    );
+    expect(state.rejectedOpCount).toBe(1);
+  });
+
+  it('settles a turn refused for its size once every part has landed in smaller ones', () => {
+    const part = (id: string) => ({
+      targets: editTargets({ name: 'delete_clip', arguments: { clipId: id } }),
+    });
+    const land = (state: ConductorState, id: string) =>
+      onEffectResult(
+        state,
+        turn({ applied: true, appliedOps: ops(1), turnOpCount: 1, callEdits: [part(id)] }),
+      ).state;
+    const refused = onEffectResult(
+      started(),
+      turn({ turnOpCount: 2, rejection: 'too many', callEdits: [part('a'), part('b')] }),
+    ).state;
+    const half = land(refused, 'a');
+    expect(half.rejectedOpCount).toBe(2);
+    const whole = land(half, 'b');
+    expect(whole.rejectedOpCount).toBe(0);
+    expect(whole.rejectionReasons).toEqual([]);
   });
 
   it('a run whose ops were dropped by the per-turn cap is not told it never tried', () => {
@@ -3177,5 +3279,26 @@ describe('the model plan across a run boundary (AL5)', () => {
       steps: expect.arrayContaining([expect.objectContaining({ status: 'failed' })]),
       modelPlan: { objectiveKey: modelPlanObjectiveKey(brief), items: carried },
     });
+  });
+});
+
+describe('looks at the cut (the fact, never a gate)', () => {
+  const landed = { applied: true, appliedOps: ops(1), describedActions: [] };
+
+  it('adds up what the looks showed, through the edits that land between them', () => {
+    const looked = onEffectResult(started(), turn({ cutLooks: { count: 1, seen: ['a', 'b'] } }));
+    expect(looked.state.working.cutLooks).toEqual({ count: 1, seen: ['a', 'b'] });
+    const edited = onEffectResult(
+      looked.state,
+      turn({ stepIndex: 2, ...landed, cutLooks: { count: 1, seen: ['c'] } }),
+    );
+    expect(edited.state.working.cutLooks).toEqual({ count: 2, seen: ['a', 'b', 'c'] });
+  });
+
+  it('ends a run that never looked exactly as it ends one that did', () => {
+    const edited = onEffectResult(started(), turn(landed)).state;
+    const step = onEffectResult(edited, turn({ stepIndex: 2, done: true }));
+    expect(step.effects).toEqual([{ kind: 'run_verify' }]);
+    expect(step.events).toEqual([]);
   });
 });

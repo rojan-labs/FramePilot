@@ -385,6 +385,24 @@ export const WorkingStateSchema = z.object({
   baseProjectRevision: ProjectRevisionSchema,
   currentProjectRevision: ProjectRevisionSchema,
   /**
+   * How often the model has looked at the CUT this run (`get_frame` on the timeline, not on a
+   * source file), and which shots those looks showed (`cut-coverage.ts#shotsShownAt`).
+   *
+   * WHY: an interview run told to look through its cut never did, across 27 model calls, and
+   * handed the check to the editor (2026-12-24). Nothing in the run's state said so. This
+   * says it, in the briefing. Nothing reads it to decide anything (ADR 0199).
+   *
+   * An edit changes nothing here. A shot is kept as a digest of what was drawn in it, so an
+   * edited one stops matching the cut by itself, and an undone one matches again. Defaulted,
+   * so state persisted before this field loads without a version bump.
+   */
+  cutLooks: z
+    .object({
+      count: z.number().int().nonnegative().default(0),
+      seen: z.array(z.string()).default([]),
+    })
+    .default({ count: 0, seen: [] }),
+  /**
    * How many ids of each kind this run has ever minted.
    *
    * Ids used to be `${prefix}_${list.length + 1}`, which is only unique while the list
@@ -459,6 +477,7 @@ export function initialWorkingState(args: {
     integrity: { status: 'valid', diagnostics: [] },
     baseProjectRevision: revision,
     currentProjectRevision: revision,
+    cutLooks: { count: 0, seen: [] },
     minted: { fact: 0, decision: 0, objective: 0, op: 0, verify: 0 },
   };
 }
@@ -1238,6 +1257,34 @@ export function onProjectRevisionChanged(
     log.debug('timeline-dependent knowledge invalidated', { revision, dropped });
   }
   return bump(state, { facts, evidence, currentProjectRevision: revision });
+}
+
+/** Looks at the cut: how many, and the shots they showed (`cut-coverage.ts#shotsShownAt`). */
+export interface CutLooks {
+  readonly count: number;
+  readonly seen: readonly string[];
+}
+
+/**
+ * Most shots remembered as seen. Far past any cut a run looks through, so it only bounds what
+ * a very long run persists; a shot that falls out reads as not seen.
+ */
+const MAX_SEEN_SHOTS = 500;
+
+/**
+ * Record looks at the cut that came back with a picture.
+ *
+ * @param state - The run's working state.
+ * @param looks - The looks to add to those already taken.
+ */
+export function recordCutLooks(state: RunWorkingState, looks: CutLooks): RunWorkingState {
+  const { count, seen } = state.cutLooks;
+  return bump(state, {
+    cutLooks: {
+      count: count + looks.count,
+      seen: [...new Set([...seen, ...looks.seen])].slice(-MAX_SEEN_SHOTS),
+    },
+  });
 }
 
 /** Evidence handles still valid at the current revision. */

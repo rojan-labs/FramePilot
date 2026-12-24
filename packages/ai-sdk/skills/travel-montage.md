@@ -32,7 +32,7 @@ Footage of places and moments cut to music with no narration leading: travel fil
 ## Check
 
 - With a list: every row is on the timeline, in order, near its duration, with its treatments, or is named as changed with the reason. If the build drifted from the list, rebuild that section against it, not the whole reel.
-- `get_frame` on the first frame (a strong image, not black), the peak, and the last shot.
+- Look through the reel with `get_frame { shots: {} }`: the first frame is a strong image and not black, every shot is sharp with its subject whole, neighbours differ in size or subject, no moment appears twice, and the last shot closes it. Replace or re-crop what fails, then look at that stretch again.
 - `get_timeline`: lengths vary, the shortest shots sit at the peak, the opening and the ending have room to breathe.
 - `list_edit_boundaries`: an `"exposure_jump"` or `"wb_jump"` between neighbours is one to grade or re-order (`color-grading`).
 - `get_frame` at the last frame of any camera move you trimmed: the move has landed. Each new place opens on a shot that shows where it is.
