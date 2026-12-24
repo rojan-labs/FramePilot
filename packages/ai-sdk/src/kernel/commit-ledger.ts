@@ -91,7 +91,17 @@ export interface PatchCommitLedger {
   record(patchId: string, outcome: PatchCommitOutcome): void;
   outcomeFor(patchId: string): PatchCommitOutcome | undefined;
   /**
-   * Resolves when the host has ruled on this patch — immediately if it already has.
+   * The run is about to offer this patch: whatever was ruled on this id before is not a
+   * ruling on this offer.
+   *
+   * A patch id hashes the operations, so an edit that returns to an earlier value, and the
+   * retry of a refused one, are offered under an id the host has already ruled on. Without
+   * this, {@link settled} answers the new offer with the old verdict, and a refusal of the
+   * second reads as the first one's approval.
+   */
+  reopen(patchId: string): void;
+  /**
+   * Resolves when the host has ruled on this patch's latest offer, immediately if it has.
    *
    * The run AWAITS this rather than polling, because there is no ordering it could poll
    * against: the graph's event queue is a fire-and-forget push, so a diff may or may not
@@ -121,6 +131,10 @@ export class InMemoryPatchCommitLedger implements PatchCommitLedger {
 
   public outcomeFor(patchId: string): PatchCommitOutcome | undefined {
     return this.outcomes.get(patchId);
+  }
+
+  public reopen(patchId: string): void {
+    this.outcomes.delete(patchId);
   }
 
   public settled(patchId: string): Promise<PatchCommitOutcome> {

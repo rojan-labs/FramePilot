@@ -1071,7 +1071,16 @@ export function recordOperation(
   const projectRevisionBefore = operation.projectRevisionBefore ?? state.currentProjectRevision;
   const projectRevisionAfter = operation.projectRevisionAfter ?? state.currentProjectRevision;
   const prior = state.operations.find((o) => o.idempotencyKey === idempotencyKey);
-  if (prior?.status === 'succeeded' && operation.status === 'succeeded') return state;
+  // The same landing recorded twice changes nothing. The same edit landing AGAIN on a later
+  // revision (-18 dB, -6 dB, -18 dB) moves the row there: left on the first landing, a host
+  // refusal of the second would wind the project back to before both of them.
+  if (
+    prior?.status === 'succeeded' &&
+    operation.status === 'succeeded' &&
+    prior.projectRevisionAfter === projectRevisionAfter
+  ) {
+    return state;
+  }
   // A retry updates the record in place, so it keeps its id and mints nothing.
   const fresh = prior === undefined ? mintId(state, 'op') : undefined;
   const entry: OperationRecord = {
