@@ -329,8 +329,8 @@ export function captionLineCss(resolved: ResolvedCaptionStyle): CSSProperties {
   };
   if (resolved.background !== undefined) {
     css.backgroundColor = resolved.background.color;
-    css.borderRadius = `${resolved.background.radius ?? 0.35}em`;
-    css.padding = `${resolved.background.paddingY ?? 0.35}em ${resolved.background.paddingX ?? 0.35}em`;
+    css.borderRadius = `${resolved.background.radius ?? DEFAULT_CHIP_EM}em`;
+    css.padding = `${resolved.background.paddingY ?? DEFAULT_CHIP_EM}em ${resolved.background.paddingX ?? DEFAULT_CHIP_EM}em`;
   }
   // See-through letters draw their outline and shadow in a separate knocked-out
   // copy (CaptionOverlay); on the line itself they would show through the letters.
@@ -391,10 +391,17 @@ export function captionKaraokeWipeVars(
   };
 }
 
+/** The caption renderer's chip radius and padding (em) when the style names none. */
+const DEFAULT_CHIP_EM = 0.35;
+
 /**
- * The frosted-glass and glass-edge CSS of the caption's chip (schema v24), for
- * the on-video overlay only — a list row styled like a caption must not blur
- * the panel behind it.
+ * The caption's box on the video: its padding, and the frosted glass and edge of its chip
+ * (schema v24). For the on-video overlay only — a list row styled like a caption must not
+ * blur the panel behind it.
+ *
+ * The caption renderer keeps its chip padding round the text whether or not a chip is drawn,
+ * and wraps inside it (`captions.py`: wrap width = max width - 2 x pad). A padded border-box,
+ * with or without a chip, wraps the preview where the export does (#144).
  *
  * `backdrop-filter: blur()` takes a standard deviation, as `background.blur`
  * is; the border is an INSET ring so it never changes the chip's size, as the
@@ -402,8 +409,11 @@ export function captionKaraokeWipeVars(
  */
 export function captionBoxCss(resolved: ResolvedCaptionStyle): CSSProperties {
   const background = resolved.background;
-  if (background === undefined) return {};
-  const css: CSSProperties = {};
+  const css: CSSProperties = {
+    padding: `${background?.paddingY ?? DEFAULT_CHIP_EM}em ${background?.paddingX ?? DEFAULT_CHIP_EM}em`,
+    boxSizing: 'border-box',
+  };
+  if (background === undefined) return css;
   if ((background.blur ?? 0) > 0) {
     css.backdropFilter = `blur(${background.blur}em)`;
     css.WebkitBackdropFilter = `blur(${background.blur}em)`;
