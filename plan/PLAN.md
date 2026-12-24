@@ -12243,6 +12243,23 @@ issue with a recommendation instead of being built unasked.
 - [ ] **SB2** Left from SB1: the desktop app's memory after it is not measured yet, nor heard through
   a refill. One whole file is still in memory while it is decoded, on top of the budget. Reading only
   a stretch of a file needs a sound demuxer, which would also give files over 256 MB their sound.
+- [x] **SB3** The compressed video the monitor holds has a budget (256 MB), whatever the number of files.
+  - The decode worker kept every sample of each file of 256 MB or less for as long as its source was
+    loaded, with no total: 282 MB for five sources, 3 GB for thirty of 100 MB.
+  - `decode/decode-worker.ts` counts the files it holds whole. One that does not fit beside them opens
+    by range reads, the path large files already took. The worker counts because it learns a file's
+    size as it opens it and the sources open at once; asking the main thread would cost a round trip.
+  - First come, first held: a file stays whole until its source is unloaded or given another file.
+    Nothing is swapped during playback.
+  - Footage opened that way keeps its sound: only a file over 256 MB has none in the monitor
+    (`LoadedResponse.soundReadable`, apart from `streamed`).
+  - Three faults of the range-read path, now that ordinary files take it: a seek deep into a group of
+    pictures longer than 240 frames dropped samples it was about to feed and failed; moving the
+    playhead backwards never let samples go; a source kept its samples after losing its decoder.
+- [ ] **SB4** Left from SB3: memory and frame rate in the desktop app are not measured yet. The range-read
+  windows are counted in samples (240 for each of six decoders), not bytes: an estimated 20 MB for preview
+  copies, several hundred for high-bitrate originals. A preview copy that lands while originals fill
+  the budget is read by ranges until the project is opened again.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

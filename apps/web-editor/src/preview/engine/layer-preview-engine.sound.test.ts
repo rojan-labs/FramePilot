@@ -34,6 +34,9 @@ const audio = vi.hoisted(() => ({
   decodes: 0,
 }));
 
+/** How the decode worker says it opened each source. */
+const opened = vi.hoisted(() => ({ streamed: false, soundReadable: true }));
+
 class FakeAudioContext {
   state = 'running';
   sampleRate = RATE;
@@ -80,7 +83,7 @@ vi.mock('../decode/worker-client.js', () => ({
         frameTimesSec: null,
         presentationTimestampsUs: [0],
         fileBytes: new ArrayBuffer(8),
-        streamed: false,
+        ...opened,
       };
     }
     async decodePictures() {
@@ -210,6 +213,8 @@ beforeEach(() => {
   audio.nowUs = 0;
   audio.segments = [];
   audio.decodes = 0;
+  opened.streamed = false;
+  opened.soundReadable = true;
   frameCallbacks = [];
 });
 
@@ -229,6 +234,26 @@ describe('LayerPreviewEngine sound on a project with more footage than fits', ()
     expect(scheduledMegabytes()).toBeGreaterThan(100);
     expect(scheduledMegabytes()).toBeLessThanOrEqual(256);
     expect(engine.debugStats().soundBytes! / MEGABYTE).toBeLessThanOrEqual(256);
+  });
+
+  it('plays the sound of footage whose picture is read a stretch at a time', async () => {
+    opened.streamed = true;
+    engine = new LayerPreviewEngine(canvas());
+    await engine.setProject(sixCameraProject());
+    await settle();
+    await engine.play();
+    expect(startsUntil(30)).toEqual([0, 5, 10, 15, 20, 25]);
+  });
+
+  it('reads no sound from footage too large to be read whole', async () => {
+    opened.streamed = true;
+    opened.soundReadable = false;
+    engine = new LayerPreviewEngine(canvas());
+    await engine.setProject(sixCameraProject());
+    await settle();
+    await engine.play();
+    expect(startsUntil(30)).toEqual([]);
+    expect(audio.decodes).toBe(0);
   });
 
   it('brings the sound back at a place whose sound was not held', async () => {
