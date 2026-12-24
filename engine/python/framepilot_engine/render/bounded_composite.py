@@ -20,17 +20,23 @@ nothing but its own destination and source pixels, so blending the frame's crop 
 starts opaque, and a blend over an opaque pixel is opaque, so holding it as RGB between layers
 loses nothing. An opaque paste replaces what is beneath it, so a frame-sized one leaves nothing of
 it. ``test_element_layer_export.py`` and ``test_bounded_composite.py`` compare the two bit for bit.
-The frame and mask fetch, their order, the mask-size fix-up and the position are MoviePy's own.
+The frame and mask fetch, the mask-size fix-up and the position are MoviePy's own. A layer wholly
+under an opaque one leaves nothing of itself either, so a video there is read and not drawn
+(:func:`reads_only`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from moviepy import CompositeVideoClip
 from moviepy.tools import compute_position
 from PIL import Image
+
+#: Where :func:`reads_only` keeps its function: a clip attribute, so MoviePy's copies keep it.
+_READ_ONLY = "_framepilot_read_only"
 
 
 def _fit_mask_to_picture(mask: Image.Image, picture: Image.Image) -> Image.Image:
@@ -87,6 +93,50 @@ def _compose_image_on(
     return background
 
 
+def _picture(clip: Any, local_time: float) -> np.ndarray:
+    pixels: np.ndarray = clip.get_frame(local_time).astype("uint8", copy=False)
+    return pixels
+
+
+def reads_only(clip: Any, read: Callable[[float], Any]) -> Any:
+    """``clip``, whose picture need not be made while an opaque layer covers it.
+
+    A hidden video frame is still read, or its decoder would have to seek when the clip shows
+    again, and a seek is not provably the same frame. Its grade and resize are not needed.
+
+    :param read: Makes the decoder reads ``clip.get_frame`` makes, given the clip's own time.
+    """
+    setattr(clip, _READ_ONLY, read)
+    return clip
+
+
+def _hidden_below(
+    clips: list[Any], t: float, frame_size: tuple[int, int]
+) -> tuple[int, dict[int, np.ndarray]]:
+    """How many of ``clips``, from the back, an opaque layer hides, and the pictures read to know.
+
+    Only an unmasked layer above one marked by :func:`reads_only` is read early.
+    """
+    pictures: dict[int, np.ndarray] = {}
+    marked = (index for index, clip in enumerate(clips) if _READ_ONLY in vars(clip))
+    lowest = next(marked, len(clips))
+    for index in range(len(clips) - 1, lowest, -1):
+        clip = clips[index]
+        if clip.mask is not None:
+            continue
+        ct = t - clip.start
+        pixels = pictures[index] = _picture(clip, ct)
+        size = (pixels.shape[1], pixels.shape[0])
+        at = compute_position(size, frame_size, clip.pos(ct), clip.relative_pos)
+        if pixels.shape[2:] == (3,) and _covered_region(size, at, frame_size) == (
+            0,
+            0,
+            *frame_size,
+        ):
+            return index, pictures
+    return 0, pictures
+
+
 def compose_layer_on(clip: Any, background: Image.Image, t: float) -> Image.Image:
     """``clip.compose_on(background, t)``, blending over only the frame region the clip covers.
 
@@ -114,10 +164,14 @@ class _Frame:
     def size(self) -> tuple[int, int]:
         return self._pixels.shape[1], self._pixels.shape[0]
 
-    def draw(self, clip: Any, t: float) -> None:
-        """Compose ``clip`` onto the frame, as :func:`compose_layer_on` composes it."""
+    def draw(self, clip: Any, t: float, pixels: np.ndarray | None = None) -> None:
+        """Compose ``clip`` onto the frame, as :func:`compose_layer_on` composes it.
+
+        :param pixels: The clip's picture at ``t``, when it has been read already.
+        """
         ct = t - clip.start
-        pixels = clip.get_frame(ct).astype("uint8", copy=False)
+        if pixels is None:
+            pixels = _picture(clip, ct)
         opaque_rgb = clip.mask is None and pixels.shape[2:] == (3,)
         picture = None if opaque_rgb else _layer_image(clip, pixels, ct)
         size = (pixels.shape[1], pixels.shape[0])
@@ -175,9 +229,14 @@ class BoundedCompositeVideoClip(CompositeVideoClip):  # type: ignore[misc]
             # Packed: MoviePy returns a transparent composite as a view with gaps (`finished`).
             return np.ascontiguousarray(super().frame_function(t))
         frame = _Frame(self.bg.get_frame(t - self.bg.start).astype("uint8", copy=False))
-        for clip in self.playing_clips(t):
-            frame.draw(clip, t)
+        playing = self.playing_clips(t)
+        hidden, pictures = _hidden_below(playing, t, frame.size)
+        for index, clip in enumerate(playing):
+            if index < hidden and _READ_ONLY in vars(clip):
+                vars(clip)[_READ_ONLY](t - clip.start)
+            else:
+                frame.draw(clip, t, pictures.pop(index, None))
         return frame.finished()
 
 
-__all__ = ["BoundedCompositeVideoClip", "compose_layer_on"]
+__all__ = ["BoundedCompositeVideoClip", "compose_layer_on", "reads_only"]

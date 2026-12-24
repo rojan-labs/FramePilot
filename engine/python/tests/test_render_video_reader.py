@@ -113,6 +113,7 @@ def test_the_probed_reader_is_moviepys_reader(moving_h264: Path) -> None:
     from moviepy.video.io.ffmpeg_reader import FFMPEG_VideoReader
 
     lazy = {"proc", "last_read", "pos", "decoder_threads", "started", "_idle_decoders"}
+    lazy |= {"_opened_for", "_reads_since_start"}
     for target in (None, (160, 90), (None, 90), (240, None)):
         upstream = FFMPEG_VideoReader(str(moving_h264), target_resolution=target)
         probed = ProbedVideoReader(

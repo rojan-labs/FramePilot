@@ -17,7 +17,7 @@ from moviepy import CompositeVideoClip, ImageClip, VideoClip
 from PIL import Image
 
 from framepilot_engine.media.assets import index_assets
-from framepilot_engine.render.bounded_composite import BoundedCompositeVideoClip
+from framepilot_engine.render.bounded_composite import BoundedCompositeVideoClip, reads_only
 from framepilot_engine.render.compiler import _caption_layers, compile_timeline
 from framepilot_engine.render.presets import ExportPreset
 from framepilot_engine.render.resources import close_clip_tree
@@ -104,6 +104,65 @@ def test_no_whole_frame_is_converted_to_an_image(monkeypatch: pytest.MonkeyPatch
     composite.get_frame(0)
     assert converted
     assert set(converted) == {(40, 60)}
+
+
+class _Video:
+    """A picture that differs at every instant, counting how often it is read and drawn."""
+
+    def __init__(self, seed: int) -> None:
+        self.read: list[float] = []
+        self.drawn: list[float] = []
+        self._seed = seed
+
+    def layer(self) -> Any:
+        def frame(t: float) -> np.ndarray:
+            self.drawn.append(t)
+            return _noise(self._seed + round(t * FPS), HEIGHT, WIDTH, 3)
+
+        clip = VideoClip(frame).with_duration(1)
+        self.drawn.clear()
+        return reads_only(clip, self.read.append)
+
+
+def test_a_video_wholly_under_an_opaque_layer_is_read_but_not_drawn() -> None:
+    hidden, shown = _Video(20), _Video(60)
+    layers = [
+        hidden.layer().with_start(0.25),
+        _transparent(2),
+        shown.layer().with_start(0.5).with_position("center"),
+        _transparent(3),
+    ]
+    old = CompositeVideoClip(layers, size=(WIDTH, HEIGHT), bg_color=(0, 0, 0))
+    new = BoundedCompositeVideoClip(layers, size=(WIDTH, HEIGHT), bg_color=(0, 0, 0))
+    expected = [old.get_frame(t) for t in (0.25, 0.75)]
+    hidden.drawn.clear()
+    shown.drawn.clear()
+
+    assert np.array_equal(new.get_frame(0.25), expected[0])
+    assert (hidden.drawn, hidden.read) == ([0.0], [])
+    assert np.array_equal(new.get_frame(0.75), expected[1])
+    # Read at its own time, so its decoder is where it would be; the cover is drawn once.
+    assert (hidden.drawn, hidden.read) == ([0.0], [0.5])
+    assert (shown.drawn, shown.read) == ([0.25], [])
+
+
+@pytest.mark.parametrize(
+    "cover",
+    [
+        _transparent(2, HEIGHT, WIDTH),
+        ImageClip(_noise(4, HEIGHT, WIDTH - 1, 3), duration=1),
+        _full(5).with_position((1, 0)),
+        VideoClip(lambda _t: _noise(6, HEIGHT, WIDTH, 4)).with_duration(1),
+    ],
+    ids=["masked", "narrower", "shifted", "its own alpha"],
+)
+def test_a_layer_that_lets_anything_through_hides_nothing(cover: Any) -> None:
+    beneath = _Video(20)
+    layers = [beneath.layer(), cover]
+    old = CompositeVideoClip(layers, size=(WIDTH, HEIGHT), bg_color=(0, 0, 0))
+    new = BoundedCompositeVideoClip(layers, size=(WIDTH, HEIGHT), bg_color=(0, 0, 0))
+    assert np.array_equal(new.get_frame(0.5), old.get_frame(0.5))
+    assert beneath.read == []
 
 
 # --- Burned captions join the picture's own stack ------------------------------------------------

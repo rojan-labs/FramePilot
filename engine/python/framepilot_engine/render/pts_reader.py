@@ -37,6 +37,7 @@ import numpy.typing as npt
 
 from framepilot_engine.media.ffmpeg import find_export_ffmpeg, find_ffprobe
 from framepilot_engine.media.untrusted import untrusted_input_options
+from framepilot_engine.render.frames_ahead import FramesAhead
 from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.subprocess_safety import popen_argv, run_argv, safe_operand
 
@@ -199,6 +200,9 @@ class PtsVideoReader:
         self._seconds = timing.relative_seconds()
         self.decoder_starts = 0
         self._idle_decoders = current_idle_decoders()
+        #: The frame the running decoder was started for but not yet asked for.
+        self._opened_for: int | None = None
+        self._reads_since_open = 0
 
     def frame_index(self, t: float) -> int:
         """The decode-order frame shown at source second ``t``: last pts at or before it."""
@@ -254,11 +258,15 @@ class PtsVideoReader:
         )
         self.decoder_starts += 1
         self.pos = index - 1
+        self._reads_since_open = 0
 
     def _read(self) -> npt.NDArray[np.uint8] | None:
         proc = self.proc
         if proc is None or proc.stdout is None:
             return None
+        if self._reads_since_open == 1 and self._idle_decoders is not None:
+            self._read_ahead(proc)
+        self._reads_since_open += 1
         stdout: IO[bytes] = proc.stdout
         width, height = self.size
         data = stdout.read(self.depth * width * height)
@@ -269,11 +277,33 @@ class PtsVideoReader:
         self.last_read = frame
         return frame
 
+    def _read_ahead(self, proc: subprocess.Popen[bytes]) -> None:
+        if not isinstance(proc.stdout, FramesAhead):
+            width, height = self.size
+            ahead: Any = FramesAhead(proc, self.depth * width * height)
+            proc.stdout = ahead
+
+    def open_ahead(self, t: float) -> None:
+        """Start the decoder the first ``get_frame(t)`` would start, without waiting for it.
+
+        A read that turns out to ask for another frame drops it and starts its own.
+        """
+        if self.proc is not None or self.last_read is not None:
+            return
+        index = self.frame_index(t)
+        self._open(index)
+        if self.proc is not None:
+            self._read_ahead(self.proc)
+        self._opened_for = index
+
     def get_frame(self, t: float) -> Any:
         """The frame at source second ``t`` (the last frame past the end, as MoviePy does)."""
         if self._idle_decoders is not None:
             self._idle_decoders.used(self)
         index = self.frame_index(t)
+        opened_for, self._opened_for = self._opened_for, None
+        if opened_for is not None and opened_for != index:
+            self.release()
         if index == self.pos and self.last_read is not None:
             return self.last_read
         if self.proc is None or index < self.pos or index > self.pos + FORWARD_READ_THROUGH:
@@ -293,6 +323,7 @@ class PtsVideoReader:
     def close(self, delete_lastread: bool = False) -> None:
         proc = self.proc
         self.proc = None
+        self._opened_for = None
         if proc is not None:
             if proc.poll() is None:
                 proc.kill()

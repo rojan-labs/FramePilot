@@ -112,6 +112,7 @@ from framepilot_engine.render.captions import (
     render_caption_raster,
     resolve_caption_cue,
 )
+from framepilot_engine.render.channel_resize import ChannelResize
 from framepilot_engine.render.clip_blur import (
     CLIP_BLUR_EFFECT_TYPE,
     apply_clip_blur,
@@ -162,6 +163,7 @@ from framepilot_engine.render.frame_plan import (
 from framepilot_engine.render.frame_plan import (
     transition_underlay_window as transition_underlay_window,
 )
+from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.render.key_mask import despill
 from framepilot_engine.render.layer_mattes import (
     LayerMatteFrame,
@@ -992,7 +994,7 @@ def _resized(
     are the ones a fresh resize gives (``test_element_layer_export.py``).
     """
     if not still:
-        return source.resized(new_size)
+        return source.with_effects([ChannelResize(new_size)])
     from framepilot_engine.render.still_resize import ReusingResize
 
     return source.with_effects([ReusingResize(new_size)])
@@ -1157,6 +1159,9 @@ def _underlay_layer(
         neighbour, plan, clock, reader, target, project_size, masks, opened
     )
     material = _apply_crop(material, neighbour)
+    decoders = current_idle_decoders()
+    if decoders is not None and plan.mode == "subclip":
+        decoders.expect(reader.reader, material, start, start + span)
     material = _apply_matte_decontamination(material, stacks)
     material = _apply_color_grade(material, neighbour, lut_base_dir, stacks)
     material = _attach_mask(material, neighbour, None, masks.media_size, stacks, clock_offset=clock)
@@ -2401,7 +2406,7 @@ def compile_timeline(
 
     # MoviePy's composite, blending each transparent layer over only the pixels it covers:
     # the same pixels, without a full-frame blend per sticker (render/bounded_composite.py).
-    from framepilot_engine.render.bounded_composite import BoundedCompositeVideoClip
+    from framepilot_engine.render.bounded_composite import BoundedCompositeVideoClip, reads_only
 
     # A window composites a picture: its readers skip the audio probe and decoder that
     # `VideoFileClip` opens by default, which nothing downstream of a picture would read.
@@ -2423,6 +2428,7 @@ def compile_timeline(
     # and never composited (the frame plan marks them `matteOnly`).
     matte_sources = layer_matte_sources(project, asset_kinds)
     layer_mattes = LayerMatteResolver(target)
+    decoders = current_idle_decoders()
 
     def _prepared_one() -> None:
         nonlocal prepared
@@ -2496,6 +2502,9 @@ def compile_timeline(
                         source = _subclipped_source(reader, clip)
                         source = _apply_crop(source, clip)
                         source = _apply_speed(source, clip)
+                        if decoders is not None:
+                            decoders.expect(reader.reader, source, clip.start, clip.end)
+                        read = source.get_frame
                         if not track.muted and source.audio is not None:
                             footage = _apply_audio_effects(source.audio, clip, project.timeline)
                             audio_layers.append(footage.with_start(clip.start))
@@ -2536,6 +2545,10 @@ def compile_timeline(
                         placed = _place_video_clip(
                             source, clip, target, transition, project_size=project_size
                         )
+                        if stacks is None:
+                            # Every stage above reads the source at its own `t` and nothing else;
+                            # a mask stack may read a matte's or another layer's decoder too.
+                            placed = reads_only(placed, read)
                         # UNDER-LAYERS FIRST: a transition reveals the shot on the other side
                         # of its cut, and butt-joined clips leave nothing there — so the
                         # neighbour's handle is placed beneath the ramp before the clip itself

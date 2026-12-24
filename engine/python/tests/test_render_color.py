@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from framepilot_engine.render import color
 from framepilot_engine.render.color import (
     ColorGrade,
     CubeLut,
@@ -132,7 +133,7 @@ def test_parse_identity_cube_round_trips_colors() -> None:
 
 
 def test_parse_cube_handles_comments_title_and_domain() -> None:
-    text = "# a comment\nTITLE \"x\"\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n" + _identity_cube(2)
+    text = '# a comment\nTITLE "x"\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n' + _identity_cube(2)
     lut = parse_cube_lut(text)
     assert isinstance(lut, CubeLut) and lut.size == 2
 
@@ -298,3 +299,17 @@ def test_a_masked_grade_gives_the_bytes_of_grading_and_mixing_the_whole_frame(
     got = masked_pixels(frame, apply, alpha)
     np.testing.assert_array_equal(got, mix_by_alpha(frame, apply(frame), alpha))
     np.testing.assert_array_equal(frame, untouched)
+
+
+# --- Large frames are graded in strips ---------------------------------------
+
+
+@pytest.mark.parametrize("shape", [(1080, 1920, 3), (719, 1283, 3)])
+def test_a_large_frame_is_graded_in_strips_to_the_same_bytes(shape: tuple[int, ...]) -> None:
+    frame = np.random.default_rng(11).integers(0, 256, shape, dtype=np.uint8)
+    grade = ColorGrade(exposure=0.2, tint=0.1, contrast=0.1, shadows=0.3, saturation=0.4)
+    np.testing.assert_array_equal(apply_color_grade(frame, grade), color._graded(frame, grade))
+    lut = parse_cube_lut(_identity_cube(5))
+    table = np.random.default_rng(12).random(lut.table.shape, dtype=np.float32)
+    lut = color.CubeLut(size=lut.size, table=table)
+    np.testing.assert_array_equal(apply_lut(frame, lut), color._looked_up(frame, lut))
