@@ -156,6 +156,7 @@ import type { TierPrice } from './kernel/cost/cost-meter.js';
 import { toolRole } from './kernel/stage-policy.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
 import { verificationNote } from './kernel/verification-note.js';
+import { heardWordsNote } from './heard-speech.js';
 import { classifyTool } from './tool-classification.js';
 import { buildStateBriefing, distil } from './kernel/briefing.js';
 import {
@@ -6313,7 +6314,10 @@ export class Orchestrator {
       const note =
         outcomeLine +
         (changed
-          ? placementNote(normalized, ctx.project, applied)
+          ? placementNote(normalized, ctx.project, applied) +
+            // The words the touched clips now play: source seconds alone let a run describe a
+            // closing line its clip ran past (`heard-speech.ts`).
+            heardWordsNote(ctx.project, applied)
           : unchangedNote(normalized, ctx.project));
       orchestratorLog.action('tool produced ops', {
         tool: call.name,

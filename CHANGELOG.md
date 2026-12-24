@@ -36,6 +36,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the assistant knows which words each clip of speech plays. After it places or trims one it reads the first and last words, and its self-check now reports a clip that starts or stops inside a word, or that carries a stray word of the next sentence. A 49-second interview cut could end on "yesterday. And" and pass every check.
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.
 - Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.
