@@ -48,7 +48,7 @@ def _resources(node: Any) -> list[Any]:
 _READER_ATTRS = ("reader", "audio_reader")
 
 
-def _release_reader_pipes(node: Any) -> None:
+def release_reader_pipes(reader: Any) -> None:
     """Close the ffmpeg pipes MoviePy's own ``close()`` leaves open.
 
     Both `FFMPEG_VideoReader.close()` and `FFMPEG_AudioReader.close()` are written as::
@@ -68,22 +68,20 @@ def _release_reader_pipes(node: Any) -> None:
     surfaces as `unclosed file <_io.BufferedReader>`; in a long-lived sidecar it surfaces
     as RSS that climbs export after export.
 
-    Called BEFORE the node's own ``close()``, because that method nulls ``proc`` and the
+    Called BEFORE the reader's own ``close()``, because that method nulls ``proc`` and the
     handles become unreachable afterwards.
     """
-    for attr in _READER_ATTRS:
-        reader = getattr(node, attr, None)
-        proc = getattr(reader, "proc", None) if reader is not None else None
-        if proc is None:
+    proc = getattr(reader, "proc", None)
+    if proc is None:
+        return
+    for pipe_name in ("stdout", "stderr", "stdin"):
+        pipe = getattr(proc, pipe_name, None)
+        if pipe is None or getattr(pipe, "closed", True):
             continue
-        for pipe_name in ("stdout", "stderr", "stdin"):
-            pipe = getattr(proc, pipe_name, None)
-            if pipe is None or getattr(pipe, "closed", True):
-                continue
-            try:
-                pipe.close()
-            except Exception:  # pragma: no cover - teardown must keep walking
-                _log.debug("close_clip_tree: %s.%s.close() failed", attr, pipe_name, exc_info=True)
+        try:
+            pipe.close()
+        except Exception:  # pragma: no cover - teardown must keep walking
+            _log.debug("%s %s.close() failed", type(reader).__name__, pipe_name, exc_info=True)
 
 
 def close_clip_tree(clip: Any) -> int:
@@ -116,7 +114,8 @@ def close_clip_tree(clip: Any) -> int:
             continue
         try:
             # Before close(), which nulls `proc` and makes the pipes unreachable.
-            _release_reader_pipes(node)
+            for attr in _READER_ATTRS:
+                release_reader_pipes(getattr(node, attr, None))
             close()
             closed += 1
         except Exception:  # pragma: no cover - teardown must keep walking

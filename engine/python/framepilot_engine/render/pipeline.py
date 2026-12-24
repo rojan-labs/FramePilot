@@ -35,6 +35,7 @@ from framepilot_engine.media.probe import inspect_media
 from framepilot_engine.render.compiler import compile_timeline, expected_render, timeline_duration
 from framepilot_engine.render.encoders import choose_encoder
 from framepilot_engine.render.export_settings import ExportSettings, SourceFacts
+from framepilot_engine.render.idle_decoders import close_idle_decoders
 from framepilot_engine.render.mattes import MatteRefusal
 from framepilot_engine.render.presets import ExportPreset, target_from_settings
 from framepilot_engine.render.resources import close_clip_tree
@@ -374,17 +375,18 @@ def _encode(
     progress: ProgressCallback | None = None,
 ) -> None:
     """Compile + write the composition to ``output`` (frames then FFmpeg encode)."""
-    composite = compile_timeline(
-        project,
-        asset_index,
-        preset,
-        burn_captions=burn_captions,
-        on_progress=(
-            None
-            if progress is None
-            else lambda done: progress(RenderState.PREPARING_ASSETS.value, 0.02 + 0.13 * done)
-        ),
-    )
+    with close_idle_decoders():
+        composite = compile_timeline(
+            project,
+            asset_index,
+            preset,
+            burn_captions=burn_captions,
+            on_progress=(
+                None
+                if progress is None
+                else lambda done: progress(RenderState.PREPARING_ASSETS.value, 0.02 + 0.13 * done)
+            ),
+        )
     try:
         job.state = RenderState.ENCODING
         if progress is not None:

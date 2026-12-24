@@ -73,7 +73,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
-# Imported for its effect before any AudioFileClip is built here (see the module).
+# Imported for its effect before any audio reader is built here (see the module).
 import framepilot_engine.render.moviepy_compat  # noqa: F401
 from framepilot_engine.audio.filters import (
     apply_audio_filter,
@@ -104,7 +104,6 @@ from framepilot_engine.effects.transform import (
 )
 from framepilot_engine.media.assets import AssetIndex
 from framepilot_engine.render import transition_passes, transitions
-from framepilot_engine.render.audio_reads import bound_audio_reads
 from framepilot_engine.render.blend import apply_blend_mode
 from framepilot_engine.render.caption_templates import layer_caption_style
 from framepilot_engine.render.captions import (
@@ -2074,7 +2073,7 @@ def _stream_audio_processors(source: Any, clip: Clip, params: Mapping[str, Any])
     processed file on demand. The workspace is attached to that reader and is removed by
     ``close_clip_tree`` only after every derived clip has closed.
     """
-    from moviepy import AudioFileClip
+    from framepilot_engine.render import audio_reader, video_reader
 
     workspace = _StreamingAudioWorkspace(clip.id)
     raw_path = workspace.root / "source.wav"
@@ -2101,9 +2100,9 @@ def _stream_audio_processors(source: Any, clip: Clip, params: Mapping[str, Any])
             apply_audio_filter(raw_path, processed_path, filter_str)
             raw_path.unlink(missing_ok=True)
             final_path = processed_path
-        processed = bound_audio_reads(AudioFileClip(str(final_path))).with_duration(
-            float(source.duration)
-        )
+        processed = audio_reader.LazyAudioFileClip(
+            str(final_path), video_reader.probe_video(final_path)
+        ).with_duration(float(source.duration))
         return _attach_owned_resource(processed, workspace)
     except BaseException:
         workspace.close()
@@ -2209,13 +2208,12 @@ def compile_timeline(
     ``PREVIEW_DECODER_THREADS``, the export leaves ffmpeg's default.
     """
     from moviepy import (
-        AudioFileClip,
         ColorClip,
         CompositeAudioClip,
         ImageClip,
     )
 
-    from framepilot_engine.render import video_reader
+    from framepilot_engine.render import audio_reader, video_reader
 
     # MoviePy's composite, blending each transparent layer over only the pixels it covers:
     # the same pixels, without a full-frame blend per sticker (render/bounded_composite.py).
@@ -2392,7 +2390,7 @@ def compile_timeline(
                     if track.muted:
                         continue
                     path = _resolve_clip_asset(clip, asset_index)
-                    reader = bound_audio_reads(AudioFileClip(path))
+                    reader = audio_reader.LazyAudioFileClip(path, video_reader.probe_video(path))
                     opened.append(reader)
                     source = _subclipped_source(reader, clip)
                     source = _apply_speed(source, clip)
