@@ -36,6 +36,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Captions: cues and lines break where a reader would. A cue no longer ends one word before a comma, stands on screen as a lone "and", or runs from one sentence into the next, and phrases such as "for the first time" stay together. Captions you already have change only when you generate them again.
 - AI: an edit that goes back to an earlier value is applied. When the assistant set a level, changed it and then set the first one again in the same run, the last change was skipped and reported as already in place.
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.

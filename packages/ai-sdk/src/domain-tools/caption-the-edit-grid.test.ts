@@ -418,7 +418,7 @@ describe('caption_the_edit meets its own verifier on the real talking head', () 
 
   it('keeps the keepTogether phrases on one cue, so the accent can land on them', () => {
     const args = { preset: 'short-form', maxWordsPerCue: 4 };
-    const phrases = ['stop scrolling', 'billion dollar'];
+    const phrases = ['founders stop scrolling', 'billion dollar'];
     const joined = (texts: string[]): boolean[] =>
       phrases.map((phrase) => texts.some((text) => text.toLowerCase().includes(phrase)));
 
@@ -428,6 +428,26 @@ describe('caption_the_edit meets its own verifier on the real talking head', () 
       true,
       true,
     ]);
+  });
+
+  it('gives a stray word after the last sentence its own cue, and still verifies', () => {
+    // A real run: the cut lands 0.12 s after "And" starts, too short for a cue. It used to
+    // read "our Super Bowl yesterday. And". The cue now leads the word instead.
+    const spoken: readonly (readonly [string, number, number])[] = [
+      ['our', DURATION - 2, DURATION - 1.7],
+      ['Super', DURATION - 1.7, DURATION - 1.4],
+      ['Bowl', DURATION - 1.4, DURATION - 0.72],
+      ['yesterday.', DURATION - 0.48, DURATION - 0.12],
+      ['And', DURATION - 0.12, DURATION],
+    ];
+    const transcript = spoken.map(([word, start, end]) => ({ word, start, end, assetId: ASSET }));
+    const project = talkingHeadProject(30, transcript);
+    const edited = applyProjectPatch(project, captionTheEdit(project, {}).patch);
+    const texts = edited.timeline.tracks
+      .find((track) => track.type === 'caption')!
+      .clips.map((clip) => clip.captionCue?.text.replace(/\n/g, ' '));
+    expect(texts).toEqual(['our Super Bowl yesterday.', 'And']);
+    expect(verifyCaptions(edited).issues).toEqual([]);
   });
 
   it('bounds keepTogether: at most 30 phrases of at most 6 words, blanks dropped', () => {
