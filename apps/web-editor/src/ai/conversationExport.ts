@@ -176,7 +176,7 @@ function renderDiff(node: Extract<ViewNode, { kind: 'diff' }>): readonly string[
     ...jsonSection('Operations', edit.patch.operations),
     // The diff carries whole before/after timelines; its summary is the reviewable
     // part, and dumping two full timelines per edit would bury the transcript.
-    ...listSection('Timeline changes', edit.diff?.summary),
+    ...listSection('Timeline changes', (edit.diffDigest ?? edit.diff)?.summary),
     ...jsonSection('Commit', node.commit),
     ...jsonSection('Variants', node.variants),
   ];

@@ -19,6 +19,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI: an applied edit is stored and sent to the panel without two full copies of the timeline. On a captioned project each edit in a conversation was several hundred kilobytes; it is now the patch plus a few hundred bytes. (#170)
 - **Electron 45.** The desktop app moves from Electron 42 to 45, with that line's Chromium security fixes. Electron 44 drops macOS 12, so FramePilot now needs macOS 13 (Ventura) or newer.
 - Desktop: Open Project starts in your projects folder. Electron 43 stopped remembering the last folder, so the dialog would otherwise open in Downloads.
 - Export: renders run on ffmpeg 9.0 (imageio-ffmpeg 0.8, up from ffmpeg 7.1).

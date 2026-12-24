@@ -20,7 +20,7 @@ import { type JSX, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { assembleEdit, describeOperation } from '@framepilot/ai-sdk';
 import type { DiffNode, Reference } from '@framepilot/ai-sdk';
-import type { AnyOperation } from '@framepilot/editor-core';
+import { structuredDiffTimeline, type AnyOperation } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import { toReviewCard } from '../../editor/ai.js';
 import { AiReviewPlayer } from '../AiReviewPlayer.js';
@@ -105,6 +105,10 @@ export function DiffPreviewModal({
   );
   const card = keptEdit ? toReviewCard(keptEdit) : null;
   const canPreview = Boolean(card?.before && card?.after);
+  const changedRegions = useMemo(
+    () => (keptEdit?.diff ? structuredDiffTimeline(keptEdit.diff.before, keptEdit.diff.after) : []),
+    [keptEdit],
+  );
 
   const selectedStart = opStarts[selected];
   const firstRef: Reference | undefined = descriptors.flatMap((d) => d.refs)[0];
@@ -120,7 +124,6 @@ export function DiffPreviewModal({
   // D3b: trap focus inside the modal (Tab/Shift+Tab wrap, no escape to the page
   // behind it), move focus in on open, and return it to the trigger on close.
   const modalRef = useModalFocusTrap<HTMLDivElement>();
-
 
   const jumpToTimeline = (): void => {
     if (firstRef) onReveal?.(firstRef);
@@ -211,7 +214,7 @@ export function DiffPreviewModal({
                 key={keptCount === totalCount ? 'all' : [...removed].sort().join(',')}
                 before={card!.before!}
                 after={card!.after!}
-                changedRegions={card!.changedRegions}
+                changedRegions={changedRegions}
                 assets={project.assets}
                 fps={fps}
                 {...(selectedStart !== undefined ? { startAt: selectedStart } : {})}

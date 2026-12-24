@@ -57,6 +57,6 @@ describe('toReviewCard', () => {
     const two = toReviewCard(edit());
     expect(two).not.toBe(one);
     expect(two.changes).toEqual(['Trimmed clip']);
-    expect(two.changedRegions.length).toBeGreaterThan(0);
+    expect(two.firstChange).toBeDefined();
   });
 });

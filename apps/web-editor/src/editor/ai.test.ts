@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Orchestrator,
+  withDiffDigest,
   type AiCompletionRequest,
   type AiProvider,
   type AiResponse,
@@ -105,10 +106,12 @@ describe('toReviewCard', () => {
     expect(card.before).toEqual(result.diff?.before);
     expect(card.after).toEqual(result.diff?.after);
     expect(card.before).not.toBe(card.after);
-    expect(card.changedRegions.length).toBeGreaterThan(0);
-    expect(card.changedRegions).toEqual(
-      structuredDiffTimeline(result.diff!.before, result.diff!.after),
+    expect(card.firstChange).toEqual(
+      structuredDiffTimeline(result.diff!.before, result.diff!.after)[0],
     );
+    // A stored edit carries the digest only, and its card says the same things.
+    const { before: _before, after: _after, ...stored } = card;
+    expect(toReviewCard(withDiffDigest(result))).toEqual(stored);
   });
 
   it('surfaces validation problems for an inapplicable edit', async () => {
@@ -130,7 +133,7 @@ describe('toReviewCard', () => {
     // absent rather than fabricating empty timelines.
     expect(card.before).toBeUndefined();
     expect(card.after).toBeUndefined();
-    expect(card.changedRegions).toEqual([]);
+    expect(card.firstChange).toBeUndefined();
   });
 });
 

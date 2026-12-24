@@ -832,7 +832,7 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
       if (!mergedDiffNodeIds.has(node.id)) continue;
       const stepId = node.planStepId;
       if (stepId === undefined) continue;
-      const region = toReviewCard(node.edit).changedRegions[0];
+      const region = toReviewCard(node.edit).firstChange;
       const jumpSeconds = region?.afterRange?.start ?? region?.beforeRange?.start;
       outcomes.set(stepId, {
         operationCount: node.edit.patch.operations.length,
@@ -2282,8 +2282,8 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
       const card = toReviewCard(n.edit);
       return {
         operations: n.edit.patch.operations as readonly AnyOperation[],
-        before: card.before,
-        after: card.after,
+        secondsBefore: card.secondsBefore,
+        secondsAfter: card.secondsAfter,
       };
     });
     return summarizeRunChanges(edits, projectNames(project));

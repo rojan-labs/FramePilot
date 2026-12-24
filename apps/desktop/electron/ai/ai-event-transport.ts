@@ -1,4 +1,4 @@
-import type { AiEvent } from '@framepilot/ai-sdk';
+import { withDiffDigest, type AiEvent } from '@framepilot/ai-sdk';
 
 /** Tool details remain useful in the UI, but must never become an unbounded IPC/WAL blob. */
 export const MAX_TOOL_RESULT_TRANSPORT_CHARS = 256 * 1024;
@@ -55,8 +55,20 @@ function withoutImageBytes(event: AiEvent): AiEvent {
   return byPath.length > 0 ? { ...rest, images: byPath } : rest;
 }
 
-/** Preserve lifecycle metadata while replacing only oversized expandable details. */
+/**
+ * The event as it crosses IPC and is stored: an edit carries a digest of its diff instead of
+ * two whole timelines, and an oversized tool detail is replaced by a note.
+ */
 export function prepareAiEventForTransport(original: AiEvent): AiEvent {
+  if (original.type === 'diff') {
+    return {
+      ...original,
+      edit: withDiffDigest(original.edit),
+      ...(original.variants === undefined
+        ? {}
+        : { variants: original.variants.map(withDiffDigest) }),
+    };
+  }
   const event = withoutImageBytes(original);
   if (
     event.type !== 'tool_result' ||

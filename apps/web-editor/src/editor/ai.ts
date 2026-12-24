@@ -21,6 +21,7 @@ import {
   createMemoryRecorder,
   createSessionContextDigester,
   createVisualStatusDigester,
+  digestDiff,
   summarizeFootageMap,
   createProvider,
   createProviderFromConfig,
@@ -62,7 +63,7 @@ import type {
   AiStreamReferenceFile,
   AiStreamReferenceProfile,
 } from '@framepilot/shared-types';
-import { type ChangedRegion, type Patch, structuredDiffTimeline } from '@framepilot/editor-core';
+import { type ChangedRegion, type Patch } from '@framepilot/editor-core';
 
 const log = createLogger('web-editor:ai');
 import type { Project, Timeline, TranscriptWord } from '@framepilot/timeline-schema';
@@ -283,12 +284,11 @@ export interface ReviewCard {
   readonly before?: Timeline;
   /** The timeline after the patch applied (see {@link before}). */
   readonly after?: Timeline;
-  /**
-   * Machine-readable added/removed/modified clip regions between `before` and
-   * `after` (`structuredDiffTimeline`), for the before/after player's scrubber
-   * marks — the structured counterpart to `changes`' formatted strings.
-   */
-  readonly changedRegions: readonly ChangedRegion[];
+  /** The first clip the edit changed, where "Jump to timeline" goes. */
+  readonly firstChange?: ChangedRegion;
+  /** Programme length on each side of the edit, when it was computed. */
+  readonly secondsBefore?: number;
+  readonly secondsAfter?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -1623,7 +1623,8 @@ export async function requestAiCaptionEmphasis(
  * function of an object identity — which makes this a cache with no invalidation
  * rule to get wrong, and lets entries die with their conversation.
  *
- * It exists because the card is NOT cheap: `structuredDiffTimeline` compares
+ * It exists because the card is NOT cheap for an edit that still carries its timelines (one
+ * assembled in this process, or saved before #170): `structuredDiffTimeline` compares
  * clips by `JSON.stringify`, so building one serialises every clip of both the
  * before and after timeline. The sidebar rebuilt every visible diff card from
  * scratch on each streamed frame batch (its memo keys on `view.nodes`, whose
@@ -1648,15 +1649,19 @@ function buildReviewCard(result: EditResult): ReviewCard {
   // callers construct a partial diff (e.g. `{ summary: [] }`) without the two
   // timelines, so a truthy `diff` doesn't guarantee they're present.
   const hasTimelines = Boolean(diff?.before && diff?.after);
+  const digest = result.diffDigest ?? (hasTimelines ? digestDiff(diff!) : undefined);
   return {
     reason: result.text,
-    changes: diff?.summary ?? [],
+    changes: digest?.summary ?? diff?.summary ?? [],
     valid: result.validation.valid,
     problems: result.validation.issues
       .filter((issue) => issue.severity === 'error')
       .map((issue) => issue.message),
     operationCount: result.patch.operations.length,
     ...(hasTimelines ? { before: diff!.before, after: diff!.after } : {}),
-    changedRegions: hasTimelines ? structuredDiffTimeline(diff!.before, diff!.after) : [],
+    ...(digest?.firstChange === undefined ? {} : { firstChange: digest.firstChange }),
+    ...(digest === undefined
+      ? {}
+      : { secondsBefore: digest.secondsBefore, secondsAfter: digest.secondsAfter }),
   };
 }
