@@ -11937,9 +11937,11 @@ issue with a recommendation instead of being built unasked.
 
 - [ ] **#152** Per-letter / per-word text reveals.
   Triage: needs a schema version + migration.
+  Left for the maintainer: recommendation on the issue.
 
 - [ ] **#153** Colour solver reads luma code as light.
   Triage: fix part 1 (light conversion); parts 2 and 3 need footage measurement.
+  Part 1 shipped (#257). Parts 2 and 3 stay open.
 
 - [x] **#155** `validate-render` 60 s timeout is fixed.
   Triage: fix: scale with the probed duration.
@@ -11952,21 +11954,25 @@ issue with a recommendation instead of being built unasked.
 
 - [ ] **#159** Secondary (masked) grade nodes.
   Triage: needs a schema version + ADR; new grading domain.
+  Left for the maintainer: recommendation on the issue.
 
 - [x] **#160** Blend compositor: frozen under-layer, bottom layer's mode ignored.
   Triage: compare with the monitor first, then make both agree.
 
 - [ ] **#161** Transition underlay ignores speed, opacity keyframes, masks.
   Triage: fix in the shared frame plan, both renderers.
+  Speed and opacity shipped (#259). Masks stay open.
 
 - [x] **#170** Persisted `diff` events carry full timelines.
   Triage: fix: persist the review facts, not the snapshots.
 
 - [ ] **#171** Import reports success after a refused `add_asset`.
   Triage: fix 1 and 2; 3 (original name) needs a schema field.
+  1 and 2 shipped. The schema field is the maintainer's call.
 
 - [ ] **#172** Export does not shape Devanagari.
   Triage: needs a shaping dependency decision.
+  Left for the maintainer: recommendation on the issue.
 
 - [x] **#173** Brain FTS drops Devanagari marks.
   Triage: fix: marks are word characters; rebuild the index.
@@ -11985,12 +11991,22 @@ issue with a recommendation instead of being built unasked.
 
 - [ ] **#178** claude-agent-sdk writes each call's message to cache.
   Triage: needs a persistent-session design; measure first.
+  Left for the maintainer: recommendation on the issue.
 
 - [ ] **#179** Local whisper speed, VAD, old transcripts.
   Triage: measure; the VAD model is a maintainer decision.
+  Measured: the hallucination flag costs about 1.45x and no local setting was a clear win.
 
-- [ ] **PF** Performance pass on a large project: baseline, limiter, treatment, regression gate.
-  Tasks are added here from measurements, not guesses.
+- [x] **PF** Performance pass on a large project: baseline, limiter, treatment, regression gate.
+  Synthetic 1 h project: 3,150 clips, 200 assets, 9,000 transcript words.
+  - Fixed: overview strip and cut ticks as single shapes (#262), canvas sizing without layout
+    reads (#264), edit identity and transcript lookup (#265), the ruler on open (#266), the
+    timeline on a seek (#267). A waveform cache collision was found on the way (#263).
+  - Measured and left alone: a desktop commit is about 25 ms of CPU without disk time on a 3.6 MB
+    project; the first `AudioContext` is about 160 ms at open whatever the project size; the
+    conversation list and the project list already read an index or a page.
+  - Gate: CI runs every web-editor `*.perf.test.tsx`. Not measured: real camera media on the
+    packaged app, and export speed.
 
 **Last updated:** 2026-10-04
 
