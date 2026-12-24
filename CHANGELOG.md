@@ -27,6 +27,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Media: opening a project finishes preparing clips that were left half done. A clip whose preview was still being made when the app closed never got a waveform or proxy, and long recordings imported before proxies covered them stayed slow to play and silent. (#176)
 - AI: Resume continues a stopped run on the project as it stands. On desktop it started again from the first step, and in the browser it could apply the earlier edits a second time.
 - Browser preview: a styled text overlay shows its own font, weight and colours when it is not selected. It used to fall back to a plain look until you clicked it. The desktop monitor was already right. (#142)
 - Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)

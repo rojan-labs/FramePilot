@@ -11977,7 +11977,7 @@ issue with a recommendation instead of being built unasked.
 - [ ] **#175** Durable-log memory follow-ups.
   Triage: fix: hash signatures, no per-batch array copy, document replay.
 
-- [ ] **#176** Long imports never get a proxy.
+- [x] **#176** Long imports never get a proxy.
   Triage: verify against LM7 (15 min cap became 4 h, derives behind the card), then close.
 
 - [ ] **#177** Built-in tier 1 decodes the whole file in one request.

@@ -29,6 +29,7 @@ import {
   createTaskLimiter,
   DERIVE_CONCURRENCY,
   deriveEngineMedia,
+  needsEngineMedia,
   placeImportedMedia,
   probeMediaFile,
 } from '../editor/import.js';
@@ -64,7 +65,7 @@ import {
   useMediaBinView,
 } from '../editor/useMediaBinView.js';
 import { useViewPreference } from '../editor/useViewPreference.js';
-import { getBridge } from '../editor/bridge.js';
+import { getBridge, isDesktop } from '../editor/bridge.js';
 import { relinkAsset, relinkStatusMessage } from '../editor/relinkAsset.js';
 import {
   relinkOfflineAsset,
@@ -800,6 +801,14 @@ type BinRow =
   /** The "Empty folder" placeholder shown inside an expanded, empty folder. */
   | { readonly kind: 'empty'; readonly folderId: string; readonly depth: number };
 
+/**
+ * Files whose engine media was asked for this session. Module-level because the bin unmounts
+ * when another rail tab opens, and a second transcode of a file still in flight would write the
+ * same proxy twice.
+ */
+const askedFor = new Set<string>();
+const askKey = (projectId: string, asset: Asset): string => `${projectId}\n${asset.path}`;
+
 export function MediaBin({
   editor,
   project,
@@ -1091,17 +1100,36 @@ export function MediaBin({
   const [preparing, setPreparing] = useState(0);
   const deriveInBackground = useCallback(
     (asset: Asset): void => {
+      askedFor.add(askKey(project.id, asset));
       setPreparing((count) => count + 1);
       void deriveLimiterRef
         .current(() => deriveEngineMedia(asset.path, { projectId: project.id, assetId: asset.id }))
         .then((media) => {
-          if (media !== undefined) editor.setDerivedMedia(asset.id, asset.path, media);
+          if (media === undefined) return;
+          editor.setDerivedMedia(asset.id, asset.path, media);
+          // Prepared: forget it, so a result dropped by a project switch is asked for again.
+          if (!needsEngineMedia({ ...asset, media })) askedFor.delete(askKey(project.id, asset));
         })
         .catch(() => undefined)
         .finally(() => setPreparing((count) => count - 1));
     },
     [editor, project.id],
   );
+
+  // Finish what an earlier session did not (#176): the app closed mid-transcode, or the clip
+  // predates proxies for long footage. Each file is asked for once a session, so one the
+  // engine cannot prepare is not transcoded in a loop; a relinked file gets a fresh try.
+  useEffect(() => {
+    if (!isDesktop()) return;
+    for (const asset of editor.state.assets) {
+      if (offlineMedia.has(asset.path)) {
+        askedFor.delete(askKey(project.id, asset));
+        continue;
+      }
+      if (askedFor.has(askKey(project.id, asset)) || !needsEngineMedia(asset)) continue;
+      deriveInBackground(asset);
+    }
+  }, [editor.state.assets, offlineMedia, deriveInBackground, project.id]);
 
   const importFiles = useCallback(
     async (files: readonly File[], folderId: string | null = null) => {
