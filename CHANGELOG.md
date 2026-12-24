@@ -35,6 +35,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Timeline: narrow clips show their first frame again instead of an empty strip, and no longer ask for a missing image each time they scroll into view.
+- Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.
 - Export: a long edit with many cuts no longer runs the computer out of memory. The export kept a video and a sound decoder open for every cut until it finished; it now keeps only the ones for the clips playing.
 - Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.
 - AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)

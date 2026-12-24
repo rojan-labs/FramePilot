@@ -100,3 +100,18 @@ export function manualPatchesForHistoryTransition(
 
   return candidates;
 }
+
+/**
+ * Whether a transition emptied a non-empty history, which an undo of the session's first
+ * edit does. {@link manualPatchesForHistoryTransition} cannot tell that from an absent
+ * history and returns no patches, so the full save must land before the next edit's patch.
+ *
+ * @param previous - The project before the transition.
+ * @param next - The project after it.
+ */
+export function undidWholeHistory(
+  previous: Pick<Project, 'history'>,
+  next: Pick<Project, 'history'>,
+): boolean {
+  return historyEntries(previous.history).length > 0 && historyEntries(next.history).length === 0;
+}
