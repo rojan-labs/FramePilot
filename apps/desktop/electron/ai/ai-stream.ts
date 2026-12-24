@@ -45,7 +45,9 @@ import {
   Orchestrator,
   PROVIDER_NAMES,
   createAskUserGate,
+  parseModelPlan,
   parseModelPlanRecords,
+  parseWorkingState,
   ReferenceProfileSchema,
 } from '@framepilot/ai-sdk';
 import { type Project, parseProject } from '@framepilot/timeline-schema';
@@ -54,6 +56,7 @@ import { MAX_REFERENCES_PER_TURN, createLogger } from '@framepilot/shared-types'
 import type {
   AiProviderName,
   AiStreamAgentOptions,
+  AiStreamResumeCheckpoint,
   AiStreamEventMessage,
   AiStreamHistoryMessage,
   AiStreamInteractionContext,
@@ -317,11 +320,45 @@ export function parseInteraction(value: unknown): AiStreamInteractionContext | u
   };
 }
 
+/** Bounds on a resumed run's action log; the newest lines are the ones worth keeping. */
+const MAX_RESUME_LOG_LINES = 500;
+const MAX_RESUME_LOG_LINE_LENGTH = 2000;
+
+/**
+ * Validate an interrupted run's checkpoint. The task memory and plan go through the SDK's own
+ * readers, so one that cannot be read is dropped and the run re-orients. Operations are never
+ * accepted here: the project already holds the run's edits.
+ */
+function parseResumeCheckpoint(value: unknown): AiStreamResumeCheckpoint | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object') {
+    throw new Error('Invalid AI stream agentOptions.resume.');
+  }
+  const { log: lines, stepsCompleted, working, modelPlan } = value as Record<string, unknown>;
+  if (
+    !Number.isSafeInteger(stepsCompleted) ||
+    (stepsCompleted as number) < 0 ||
+    !Array.isArray(lines) ||
+    !lines.every((line) => typeof line === 'string')
+  ) {
+    throw new Error('Invalid AI stream agentOptions.resume.');
+  }
+  const parsedWorking = parseWorkingState(working);
+  const parsedPlan = parseModelPlan(modelPlan);
+  return {
+    stepsCompleted: stepsCompleted as number,
+    log: lines
+      .slice(-MAX_RESUME_LOG_LINES)
+      .map((line: string) => line.slice(0, MAX_RESUME_LOG_LINE_LENGTH)),
+    ...(parsedWorking === null ? {} : { working: parsedWorking }),
+    ...(parsedPlan === undefined ? {} : { modelPlan: parsedPlan }),
+  };
+}
+
 /**
  * Validate the optional agent options. Numeric caps must be finite non-negative;
  * `targetPlatform` is allowlist-checked; `priorPlans` keeps only well-formed plan records;
- * unknown fields are ignored. Returns
- * `undefined` when absent so the loop keeps its defaults.
+ * unknown fields are ignored. Returns `undefined` when absent so the loop keeps its defaults.
  */
 export function parseAgentOptions(value: unknown): AiStreamAgentOptions | undefined {
   if (value === undefined) return undefined;
@@ -360,6 +397,8 @@ export function parseAgentOptions(value: unknown): AiStreamAgentOptions | undefi
   // in count, so a malformed entry costs a continuation its carried plan, never the run.
   const priorPlans = parseModelPlanRecords(record['priorPlans']);
   if (priorPlans.length > 0) out['priorPlans'] = priorPlans;
+  const resume = parseResumeCheckpoint(record['resume']);
+  if (resume !== undefined) out['resume'] = resume;
   return out as AiStreamAgentOptions;
 }
 

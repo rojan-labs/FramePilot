@@ -39,6 +39,9 @@ Users on auto mode watched mutation cards stream by with a frozen timeline.
 5. **Resume:** a checkpoint replay re-applies kept ops to the working project but
    emits **no** diff for them — they were already offered by the interrupted run's
    per-turn diffs. Only the resumed run's new turns emit diffs.
+   _Amended 2026-12-24 (#151): nothing is replayed. Since ADR 0122 each turn commits as it
+   lands, so the project a resumed run is given already holds the kept edits; replaying them
+   applied each one twice. The checkpoint restores the run's log, plan and task memory only._
 
 ## Consequences
 

@@ -9859,57 +9859,28 @@ export class Orchestrator {
         return { kind: 'draft_plan', labels: [...drafted.steps], endSeq: emit.seq() };
       },
 
-      // R3 C2: rebuild the working copy from the checkpoint's ops so the loop continues
-      // from the interruption point; fall back to a fresh run with an honest notice if
-      // those ops no longer validate against the (changed) project.
+      // R3 C2: continue an interrupted run. The project already holds its edits (ADR 0122), so
+      // there is nothing to replay — only the run's own memory to restore.
       resume: async function* (
         _effect: ResumeEffect,
         state: ConductorState,
       ): AsyncGenerator<AiEvent, ConductorResult> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
         activeEmit = emit;
-        // onCommand only emits `resume` when a resume checkpoint with ops is present.
+        // onCommand only emits `resume` when a checkpoint is present.
         const checkpoint = agentOptions.resume!;
-        const replay = assembleEdit(
-          input.project,
-          [...checkpoint.ops],
-          input.userPrompt || 'Resume',
-          'agent',
-        );
-        if (replay.validation.valid) {
-          working = applyProjectPatch(input.project, replay.patch);
-          // A resumed run's clips exist from its first event on; name them now.
-          voice.observe(working);
-          cumulativeOps.push(...checkpoint.ops);
-          appliedPatchIds.add(replay.patch.patchId);
-          log.push(...checkpoint.log);
-          // A settled, informational reasoning block keyed to its own node so it doesn't
-          // collide with the per-step thinking blocks (no per-run reasoning node anymore).
-          yield emit.reasoning(
-            [
-              `Resuming from step ${checkpoint.stepsCompleted} — kept ${checkpoint.ops.length} edit${checkpoint.ops.length === 1 ? '' : 's'}`,
-            ],
-            true,
-            'resume',
-          );
-          return {
-            kind: 'resume',
-            ok: true,
-            ops: [...checkpoint.ops],
-            log: [...log],
-            stepsCompleted: checkpoint.stepsCompleted,
-            endSeq: emit.seq(),
-          };
-        }
-        yield emit.warning(
-          'Could not resume the previous run (the project changed) — pausing for reconciliation.',
+        log.push(...checkpoint.log);
+        // A settled, informational reasoning block keyed to its own node so it doesn't
+        // collide with the per-step thinking blocks (no per-run reasoning node anymore).
+        yield emit.reasoning(
+          [`Resuming after step ${checkpoint.stepsCompleted} — your earlier edits are kept`],
+          true,
+          'resume',
         );
         return {
           kind: 'resume',
-          ok: false,
-          ops: [],
-          log: [],
-          stepsCompleted: 0,
+          log: [...log],
+          stepsCompleted: checkpoint.stepsCompleted,
           endSeq: emit.seq(),
         };
       },

@@ -135,14 +135,6 @@ async function assertParity(s: Scenario): Promise<AiEvent[]> {
   return stream;
 }
 
-/** Ops from two applied deletes, used to seed the resume scenario realistically. */
-async function seedResumeOps(): Promise<unknown[]> {
-  const seed = await new Orchestrator(
-    new ScriptedProvider([turn(del('c1', 0, 2)), turn(del('c2', 3, 4)), done]),
-  ).agent(input, {});
-  return seed.result.patch.operations as unknown[];
-}
-
 describe('Conductor ↔ streamAgent event parity (K1.2)', () => {
   it('multi-turn applied run (turn applies an edit, then the model is done)', async () => {
     const events = await assertParity({
@@ -312,54 +304,19 @@ describe('Conductor ↔ streamAgent event parity (K1.2)', () => {
     });
   });
 
-  it('resume (rebuilds from a 2-edit checkpoint and continues; empty prompt uses defaults)', async () => {
-    const ops = await seedResumeOps();
-    const scenario: Scenario = {
-      // An empty prompt exercises the `|| 'Resume'` / `|| 'Agent edit'` reason fallbacks;
-      // a 2-op checkpoint exercises the plural "kept 2 edits" reasoning summary.
+  it('resume (continues after the steps the interrupted run completed)', async () => {
+    const events = await assertParity({
       input: { project: makeProject(), userPrompt: '' },
       build: () => ({ provider: new ScriptedProvider([done]) }),
       agentOptions: {
-        resume: {
-          ops: ops as never,
-          log: ['Step 1: Deleted', 'Step 2: Deleted'],
-          stepsCompleted: 2,
-        },
+        resume: { log: ['Step 1: Deleted', 'Step 2: Deleted'], stepsCompleted: 2 },
       },
-    };
-    const events = await assertParity(scenario);
-    expect(
-      events.some((e) => e.type === 'reasoning' && e.summaries.some((s) => /kept 2 edits/.test(s))),
-    ).toBe(true);
-  });
-
-  it('resume — a single-edit checkpoint uses the singular "kept 1 edit" summary', async () => {
-    const ops = (await seedResumeOps()).slice(0, 1);
-    const events = await assertParity({
-      build: () => ({ provider: new ScriptedProvider([done]) }),
-      agentOptions: { resume: { ops: ops as never, log: ['Step 1: Deleted'], stepsCompleted: 1 } },
     });
     expect(
       events.some(
-        (e) => e.type === 'reasoning' && e.summaries.some((s) => /kept 1 edit\b/.test(s)),
+        (e) => e.type === 'reasoning' && e.summaries.some((s) => /Resuming after step 2/.test(s)),
       ),
     ).toBe(true);
-  });
-
-  it('resume — stale checkpoint (ops no longer validate → honest notice, starts over)', async () => {
-    const scenario: Scenario = {
-      build: () => ({ provider: new ScriptedProvider([turn(del('c1', 0, 3)), done]) }),
-      agentOptions: {
-        resume: {
-          // A delete against a track that does not exist — the replay fails validation.
-          ops: [{ type: 'delete_range', trackId: 'ghost', start: 0, end: 3 } as never],
-          log: ['Step 1: stale'],
-          stepsCompleted: 1,
-        },
-      },
-    };
-    const events = await assertParity(scenario);
-    expect(events.some((e) => e.type === 'warning' && /Could not resume/.test(e.text))).toBe(true);
   });
 
   it('autoRepair (a fixable self-check finding drives one bounded repair pass)', async () => {

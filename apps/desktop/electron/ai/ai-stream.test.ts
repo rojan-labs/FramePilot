@@ -422,6 +422,37 @@ describe('parseAgentOptions', () => {
     expect(() => parseAgentOptions({ targetPlatform: 'myspace' })).toThrow('targetPlatform');
   });
 
+  it('carries an interrupted run to the loop without its edits (#151)', () => {
+    const items = [{ task: 'Warm grade', status: 'pending' }];
+    expect(
+      parseAgentOptions({
+        resume: {
+          ops: [{ type: 'delete_range', trackId: 'video_1', start: 0, end: 3 }],
+          log: ['Step 1: trimmed'],
+          stepsCompleted: 1,
+          working: { not: 'a ledger' },
+          modelPlan: items,
+        },
+      }),
+    ).toEqual({ resume: { log: ['Step 1: trimmed'], stepsCompleted: 1, modelPlan: items } });
+  });
+
+  it('bounds a resumed run log and refuses a malformed checkpoint', () => {
+    const long = parseAgentOptions({
+      resume: { log: Array.from({ length: 900 }, () => 'x'.repeat(5000)), stepsCompleted: 3 },
+    });
+    expect(long?.resume?.log).toHaveLength(500);
+    expect(long?.resume?.log[0]).toHaveLength(2000);
+    for (const resume of [
+      'x',
+      { log: [], stepsCompleted: -1 },
+      { log: [1], stepsCompleted: 1 },
+      { stepsCompleted: 1 },
+    ]) {
+      expect(() => parseAgentOptions({ resume })).toThrow('agentOptions.resume');
+    }
+  });
+
   it('keeps only well-formed earlier plans from the renderer (AL5)', () => {
     const record = {
       objectiveKey: '42:deadbeef',

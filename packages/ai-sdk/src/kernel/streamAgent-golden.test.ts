@@ -90,19 +90,8 @@ interface Golden {
   input?: ContextInput;
 }
 
-async function seedResumeOps(count: 1 | 2): Promise<unknown[]> {
-  const script =
-    count === 1
-      ? [turn(del('c1', 0, 3)), done]
-      : [turn(del('c1', 0, 2)), turn(del('c2', 3, 4)), done];
-  const seed = await new Orchestrator(new ScriptedProvider(script)).agent(input, {});
-  return seed.result.patch.operations as unknown[];
-}
-
 /** The scenario matrix — a superset of the parity harness plus the throw/abort paths. */
-async function goldenScenarios(): Promise<Golden[]> {
-  const twoOps = await seedResumeOps(2);
-  const oneOp = await seedResumeOps(1);
+function goldenScenarios(): Golden[] {
   return [
     {
       name: 'multi-turn-applied',
@@ -203,33 +192,11 @@ async function goldenScenarios(): Promise<Golden[]> {
       agentOptions: { planFirst: true },
     },
     {
-      name: 'resume-two-edits',
+      name: 'resume-after-two-steps',
       input: { project: makeProject(), userPrompt: '' },
       build: () => ({ provider: new ScriptedProvider([done]) }),
       agentOptions: {
-        resume: {
-          ops: twoOps as never,
-          log: ['Step 1: Deleted', 'Step 2: Deleted'],
-          stepsCompleted: 2,
-        },
-      },
-    },
-    {
-      name: 'resume-one-edit',
-      build: () => ({ provider: new ScriptedProvider([done]) }),
-      agentOptions: {
-        resume: { ops: oneOp as never, log: ['Step 1: Deleted'], stepsCompleted: 1 },
-      },
-    },
-    {
-      name: 'resume-stale-checkpoint',
-      build: () => ({ provider: new ScriptedProvider([turn(del('c1', 0, 3)), done]) }),
-      agentOptions: {
-        resume: {
-          ops: [{ type: 'delete_range', trackId: 'ghost', start: 0, end: 3 } as never],
-          log: ['Step 1: stale'],
-          stepsCompleted: 1,
-        },
+        resume: { log: ['Step 1: Deleted', 'Step 2: Deleted'], stepsCompleted: 2 },
       },
     },
     {
@@ -343,14 +310,14 @@ async function runStreamAgent(g: Golden): Promise<AiEvent[]> {
 
 describe('streamAgent frozen golden (K1.3 cutover gate)', () => {
   it('records the current streamAgent event stream for every scenario', async () => {
-    const scenarios = await goldenScenarios();
+    const scenarios = goldenScenarios();
     const golden: Record<string, AiEvent[]> = {};
     for (const s of scenarios) golden[s.name] = await runStreamAgent(s);
     expect(golden).toMatchSnapshot();
   });
 
   it('stamps every per-turn diff of one run with a single shared runId (B5.3)', async () => {
-    const scenarios = await goldenScenarios();
+    const scenarios = goldenScenarios();
     for (const s of scenarios) {
       const events = await runStreamAgent(s);
       const turnDiffRunIds = events

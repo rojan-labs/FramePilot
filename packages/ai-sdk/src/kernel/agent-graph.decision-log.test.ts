@@ -103,7 +103,7 @@ function scriptedHandlers(): ConductorHandlers {
     },
     async *resume(_effect, state) {
       yield* [];
-      return { kind: 'resume', ok: false, ops: [], log: [], stepsCompleted: 0, endSeq: state.seq };
+      return { kind: 'resume', log: [], stepsCompleted: 0, endSeq: state.seq };
     },
     async *awaitApproval(_effect, state) {
       yield* [];
