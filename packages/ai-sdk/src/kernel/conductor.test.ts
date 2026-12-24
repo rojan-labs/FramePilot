@@ -13,6 +13,7 @@
 import { JUDGEMENT_CRITERION } from '../acceptance.js';
 import { describe, expect, it } from 'vitest';
 import type { AnyOperation } from '@framepilot/editor-core';
+import { editTargets } from './edit-targets.js';
 import type { ContextInput } from '../context-builder.js';
 import {
   type PlanStep,
@@ -2596,6 +2597,72 @@ describe('empty-run honesty (R2)', () => {
     );
     const warning = step.events.find((e) => e.type === 'warning');
     expect(warning?.type === 'warning' ? warning.text : '').toContain('overlap');
+  });
+
+  it('settles the refusals a later turn makes good, and says the ones that are left', () => {
+    const clip = (id: string) => editTargets({ name: 'delete_clip', arguments: { clipId: id } });
+    const refused = (id: string) => ({
+      targets: clip(id),
+      refusal: { opCount: 1, label: `Removing ${id}: it is locked` },
+    });
+    const first = onEffectResult(
+      started(),
+      turn({
+        rejectedOpCount: 4,
+        rejectionNotes: ['a', 'b', 'c', 'd'],
+        rejectionLabels: ['a', 'b', 'c', 'd'].map((id) => `Removing ${id}: it is locked`),
+        callEdits: ['a', 'b', 'c', 'd'].map(refused),
+      }),
+    ).state;
+    expect(first.rejectedOpCount).toBe(4);
+    const second = onEffectResult(
+      first,
+      turn({
+        applied: true,
+        appliedOps: ops(3),
+        turnOpCount: 3,
+        callEdits: [{ targets: [...clip('a'), ...clip('b'), ...clip('c')] }],
+      }),
+    ).state;
+    // `d` was the reason past the cap; it is the one still true, so it is the one said.
+    expect(second.rejectedOpCount).toBe(1);
+    expect(second.rejectionReasons).toEqual(['Removing d: it is locked']);
+  });
+
+  it('does not let an edit settle a refusal that came after it in the same turn', () => {
+    const targets = editTargets({ name: 'delete_clip', arguments: { clipId: 'a' } });
+    const { state } = onEffectResult(
+      started(),
+      turn({
+        applied: true,
+        appliedOps: ops(1),
+        turnOpCount: 1,
+        rejectedOpCount: 1,
+        rejectionNotes: ['gone'],
+        callEdits: [{ targets }, { targets, refusal: { opCount: 1, label: 'gone' } }],
+      }),
+    );
+    expect(state.rejectedOpCount).toBe(1);
+  });
+
+  it('settles a turn refused for its size once every part has landed in smaller ones', () => {
+    const part = (id: string) => ({
+      targets: editTargets({ name: 'delete_clip', arguments: { clipId: id } }),
+    });
+    const land = (state: ConductorState, id: string) =>
+      onEffectResult(
+        state,
+        turn({ applied: true, appliedOps: ops(1), turnOpCount: 1, callEdits: [part(id)] }),
+      ).state;
+    const refused = onEffectResult(
+      started(),
+      turn({ turnOpCount: 2, rejection: 'too many', callEdits: [part('a'), part('b')] }),
+    ).state;
+    const half = land(refused, 'a');
+    expect(half.rejectedOpCount).toBe(2);
+    const whole = land(half, 'b');
+    expect(whole.rejectedOpCount).toBe(0);
+    expect(whole.rejectionReasons).toEqual([]);
   });
 
   it('a run whose ops were dropped by the per-turn cap is not told it never tried', () => {

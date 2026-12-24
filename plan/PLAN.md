@@ -11993,6 +11993,17 @@ issue with a recommendation instead of being built unasked.
   Triage: needs a persistent-session design; measure first.
   Left for the maintainer: recommendation on the issue.
 
+- [x] **ARL4** The end-of-run account says what did not happen, and only that.
+  - A valid request with nothing to change (`remove_filler_words` with none to cut, `reorder_clips`
+    already in order, `tighten_clips` already short, removing an outline that is not there) throws
+    `NothingToChangeError` and settles as `satisfied`: not an edit, not a refusal.
+  - A refusal a later call made good is taken back out of the count. Matched on the calls' own
+    arguments (`kernel/edit-targets.ts`), never on message text; an unsure match stays reported.
+  - A run the model closed with a reply no longer ends on advice that contradicts the reply.
+  - Left alone: restyling text to the look it has stays on the Skipped card
+    (`editor-facing-text.gate.test.ts` pins it). Offline media already reaches the desktop run
+    (`offlineMediaFor`, ADR 0201); the headless harness builds its hub without it.
+
 - [ ] **#179** Local whisper speed, VAD, old transcripts.
   Triage: measure; the VAD model is a maintainer decision.
   Measured: the hallucination flag costs about 1.45x and no local setting was a clear win.

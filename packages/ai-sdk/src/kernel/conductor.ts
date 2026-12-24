@@ -88,6 +88,7 @@ import {
 } from './picture-verification.js';
 import { referenceDecisions, referenceDirectives } from '../references/directives.js';
 import type { HostPatchRefusal } from './commit-ledger.js';
+import { type EditTarget, stillOwed } from './edit-targets.js';
 import { assessEditCompletion } from '../completion-gate.js';
 import {
   type ModelPlanItem,
@@ -435,6 +436,13 @@ export interface ConductorState {
   /** Count + reasons of proposed ops the validator rejected (empty-run notice). */
   readonly rejectedOpCount: number;
   readonly rejectionReasons: readonly string[];
+  /**
+   * The refusals behind that count that nothing has made good yet, each with what it set out
+   * to edit. A later call that lands the same edit settles its refusal here, and the count
+   * and reasons follow, so what the run reports is what it could not do rather than every
+   * wrong turn on the way. Absent ⇒ none tracked.
+   */
+  readonly openRefusals?: readonly OpenRefusal[];
   /**
    * The reason the previous turn was rejected, so a VERBATIM repeat is not counted as
    * progress.
@@ -819,6 +827,12 @@ export interface AgentTurnResult {
    * editing words on the way out.
    */
   readonly rejectionLabels?: readonly string[];
+  /**
+   * The turn's edits in call order: what each call set out to change and, when it was
+   * refused, the count and label it was refused under. The reducer matches these against
+   * {@link ConductorState.openRefusals}. Absent ⇒ no refusal can be settled by this turn.
+   */
+  readonly callEdits?: readonly CallEdit[];
   /** The validator accepted and applied this turn. */
   readonly applied: boolean;
   /**
@@ -1063,6 +1077,72 @@ export type Emitter = ReturnType<typeof createTurnEmitter>;
 // Pure helpers
 // ---------------------------------------------------------------------------
 
+/** What one call of a turn set out to edit, and the refusal it met if it met one. */
+export interface CallEdit {
+  readonly targets: readonly EditTarget[];
+  /** Absent ⇒ the call's edit stands if the turn does. */
+  readonly refusal?: { readonly opCount: number; readonly label: string };
+}
+
+/** A refusal nothing has made good yet. */
+export interface OpenRefusal {
+  readonly opCount: number;
+  readonly label: string;
+  /** What it asked for that has not landed since. */
+  readonly owed: readonly EditTarget[];
+}
+
+type RefusalTally = Pick<ConductorState, 'rejectedOpCount' | 'rejectionReasons' | 'openRefusals'>;
+
+/**
+ * Bring the run's open refusals up to date with one turn, in call order, so a retry settles
+ * a refusal it follows and never one that comes after it.
+ *
+ * @param tally - The count and reasons with this turn's refusals already added.
+ * @param turn - The turn being folded.
+ * @param turnRefusal - Set when the turn was refused as a whole, so none of its calls landed.
+ * @returns The tally with every refusal this turn made good taken back out.
+ */
+function settleRefusals(
+  tally: RefusalTally,
+  turn: AgentTurnResult,
+  turnRefusal?: { readonly opCount: number; readonly label: string },
+): RefusalTally {
+  if (turn.callEdits === undefined) return tally;
+  const stands = turn.applied || turn.satisfied === true;
+  let open: readonly OpenRefusal[] = tally.openRefusals ?? [];
+  let settledOps = 0;
+  for (const edit of turn.callEdits) {
+    if (edit.refusal !== undefined) {
+      open = [...open, { ...edit.refusal, owed: edit.targets }];
+    } else if (stands) {
+      const after = open.map((refusal) => ({
+        ...refusal,
+        owed: stillOwed(refusal.owed, edit.targets),
+      }));
+      settledOps += after
+        .filter((refusal) => refusal.owed.length === 0)
+        .reduce((sum, refusal) => sum + refusal.opCount, 0);
+      open = after.filter((refusal) => refusal.owed.length > 0);
+    }
+  }
+  if (turnRefusal !== undefined) {
+    const owed = turn.callEdits.flatMap((edit) => (edit.refusal ? [] : edit.targets));
+    open = [...open, { ...turnRefusal, owed }];
+  }
+  if (settledOps === 0) return { ...tally, openRefusals: open };
+  return {
+    rejectedOpCount: tally.rejectedOpCount - settledOps,
+    // Rebuilt from what is left, so a reason the cap had crowded out is said once the ones
+    // ahead of it are behind the run.
+    rejectionReasons: open
+      .map((refusal) => refusal.label)
+      .filter((label) => label.trim() !== '')
+      .slice(0, MAX_REJECTION_REASONS),
+    openRefusals: open,
+  };
+}
+
 /** The honest empty-run explanation when a run attempted edits but landed none. */
 function emptyRunMessage(rejectedOpCount: number, rejectionReasons: readonly string[]): string {
   const plural = rejectedOpCount === 1 ? '' : 's';
@@ -1132,10 +1212,21 @@ function noAttemptMessage(): string {
  */
 function failedRunMessage(): string {
   return (
-    'This run ended without applying anything — it could not verify that it had done ' +
+    'This run ended without applying anything. It could not verify that it had done ' +
     'what you asked, so your timeline is unchanged. Retry, or ask for a smaller, more ' +
     'specific edit.'
   );
+}
+
+/**
+ * The same outcome when the model closed the run itself, with a reply. It has already said
+ * what stopped it ("35 of your files are offline, relink them"), and "ask for a smaller
+ * edit" under that is advice against the right answer. Said rather than left out because
+ * the host shows a bare Retry for a failed run, and Retry alone does not say the timeline
+ * was left as it was.
+ */
+function explainedFailureMessage(): string {
+  return 'Nothing was changed on your timeline. The reply explains what got in the way.';
 }
 
 /**
@@ -1448,12 +1539,12 @@ function finalize(state: ConductorState, em: Emitter, events: AiEvent[]): Conduc
       events.push(em.warning(noAttemptMessage()));
     } else if (!alreadyExplained && state.integrityFailed) {
       // A terminal `failed` the creator can SEE. The exemption above trusts a model that
-      // ended the run itself to have explained why in its own prose — but a run that also
-      // failed verification cannot be left to that prose alone: the host settles it as
-      // `failed` (which shows a bare Retry button and nothing else), so with no warning here
-      // the only visible account of the run was the model's own "nothing more to do" —
-      // contradicted, invisibly, by the actual outcome.
-      events.push(em.warning(failedRunMessage()));
+      // ended the run itself to have explained why in its own prose, and so does this
+      // notice's wording. It is still said: the host settles the run as `failed`, which
+      // shows a bare Retry button and nothing else, so the outcome needs one line of its own.
+      events.push(
+        em.warning(state.modelDeclaredDone ? explainedFailureMessage() : failedRunMessage()),
+      );
     }
   }
   return {
@@ -2224,6 +2315,7 @@ export function onTurnResult(
   // The turn validated and applied — surface its `timeline_action` cards (only now
   // that it landed) and accumulate its ops.
   if (r.applied) {
+    const settled = settleRefusals(withPlan, r);
     for (const a of actionCards(r.describedActions)) {
       events.push(em.timelineAction(a.action, a.detail, a.refs));
     }
@@ -2299,6 +2391,7 @@ export function onTurnResult(
     );
     const s: ConductorState = {
       ...withPlan,
+      ...settled,
       working,
       cumulativeOps,
       derivedOpTotal,
@@ -2359,14 +2452,24 @@ export function onTurnResult(
   const rejectionReason = [r.rejectionLabel, r.rejection, r.note].find((candidate) =>
     candidate?.trim(),
   );
-  const rejectionReasons =
-    rejected && withPlan.rejectionReasons.length < MAX_REJECTION_REASONS
-      ? [
-          ...withPlan.rejectionReasons,
-          rejectionReason ?? 'the edit was refused without a stated reason',
-        ]
-      : withPlan.rejectionReasons;
-  const rejectedOpCount = withPlan.rejectedOpCount + (rejected ? r.turnOpCount : 0);
+  const turnRefusal = rejected
+    ? {
+        opCount: r.turnOpCount,
+        label: rejectionReason ?? 'the edit was refused without a stated reason',
+      }
+    : undefined;
+  const tally = settleRefusals(
+    {
+      rejectedOpCount: withPlan.rejectedOpCount + (turnRefusal?.opCount ?? 0),
+      rejectionReasons:
+        turnRefusal !== undefined && withPlan.rejectionReasons.length < MAX_REJECTION_REASONS
+          ? [...withPlan.rejectionReasons, turnRefusal.label]
+          : withPlan.rejectionReasons,
+      ...(state.openRefusals === undefined ? {} : { openRefusals: state.openRefusals }),
+    },
+    r,
+    turnRefusal,
+  );
 
   // Did this no-edit turn make PROGRESS? The harness does not judge the model's intent —
   // only whether the run can still move forward. A turn progresses if it attempted an edit
@@ -2497,8 +2600,7 @@ export function onTurnResult(
   const guarded: ConductorState = {
     ...withPlan,
     working: workingAfterTurn,
-    rejectedOpCount,
-    rejectionReasons,
+    ...tally,
     attemptedAnyEdit: state.attemptedAnyEdit || attemptedEdit,
     stallStreak,
     recentOutputDeltas,
@@ -2517,7 +2619,7 @@ export function onTurnResult(
   // a read gets the same answer from the memo and the streak climbs; the model decides what
   // to do with that, and the run ends if it keeps doing nothing.
   if (stallStreak >= STALL_CONFIRM_TURNS) {
-    events.push(em.notification(stalledRunMessage(rejectionReasons)));
+    events.push(em.notification(stalledRunMessage(tally.rejectionReasons)));
     return toVerify(guarded, em, events);
   }
   // E4.2: diminishing returns — enough consecutive zero-edit turns each under the

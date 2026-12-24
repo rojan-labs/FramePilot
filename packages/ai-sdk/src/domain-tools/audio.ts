@@ -10,6 +10,7 @@
  * The resolver-backed `professional_audio`, which owns EQ, compression, ducking
  * and gain automation, lives in `professional-audio.ts`.
  */
+import { NothingToChangeError } from '../tool-refusal.js';
 import { z } from 'zod/v4';
 import type { ToolSpec } from '../tool-registry.js';
 import type { Operation } from '@framepilot/editor-core';
@@ -188,10 +189,11 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
         ...(a.padSeconds === undefined ? {} : { padSeconds: a.padSeconds }),
       });
       if (cuts.length === 0) {
-        throw new Error(
-          'remove_filler_words: no filler words on the timeline — the transcript has none ' +
-            `of ${(a.words ?? DEFAULT_FILLER_WORDS).join(', ')} inside a placed clip. Nothing to cut; ` +
-            'do not call this again with the same words.',
+        throw new NothingToChangeError(
+          'No filler words on the timeline: the transcript has none of ' +
+            `${(a.words ?? DEFAULT_FILLER_WORDS).join(', ')} inside a placed clip, so there is ` +
+            'nothing to cut. Asking again with the same words will find the same.',
+          'no filler words were found',
         );
       }
       // `ripple_delete`s only — timeline operations.
