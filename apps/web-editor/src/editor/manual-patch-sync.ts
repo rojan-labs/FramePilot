@@ -78,10 +78,7 @@ export function manualPatchesForHistoryTransition(
   let candidates: Patch[];
 
   if (prefix === previous.length) {
-    candidates = next
-      .slice(prefix)
-      .map((entry) => entry.patch)
-      .filter(isUserAuthored);
+    candidates = next.slice(prefix).map((entry) => entry.patch).filter(isUserAuthored);
   } else if (prefix === next.length) {
     candidates = previous
       .slice(prefix)
@@ -93,18 +90,12 @@ export function manualPatchesForHistoryTransition(
         .slice(prefix)
         .reverse()
         .map((entry) => entry.inverse),
-      ...next
-        .slice(prefix)
-        .map((entry) => entry.patch)
-        .filter(isUserAuthored),
+      ...next.slice(prefix).map((entry) => entry.patch).filter(isUserAuthored),
     ];
   } else {
     const overlap = suffixPrefixOverlap(previous, next);
     if (overlap === 0) return [];
-    candidates = next
-      .slice(overlap)
-      .map((entry) => entry.patch)
-      .filter(isUserAuthored);
+    candidates = next.slice(overlap).map((entry) => entry.patch).filter(isUserAuthored);
   }
 
   return candidates;
