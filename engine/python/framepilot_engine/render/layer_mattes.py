@@ -175,6 +175,20 @@ class LayerMatteResolver:
     by_clip: dict[str, list[Any]] = field(default_factory=dict)
     by_track: dict[str, list[Any]] = field(default_factory=dict)
     _last: dict[str, tuple[float, LayerMatteFrame]] = field(default_factory=dict)
+    #: ``id`` of every registered transition under-layer, and the sources being composited now.
+    _under_layers: set[int] = field(default_factory=set)
+    _resolving: set[str] = field(default_factory=set)
+
+    def add_under_layer(self, track_id: str, clip_id: str, layer: Any) -> None:
+        """Register the picture under consumed clip ``clip_id``'s transition.
+
+        Kept apart because it carries ANOTHER clip's masks (#161), so it can read the very source
+        it is part of: the outgoing shot may use the next clip as its matte. Clips cannot loop
+        (:func:`assert_layer_sources`), so leaving under-layers out of a source that is already
+        being composited is enough to end every such circle (:meth:`frame_at`).
+        """
+        self._under_layers.add(id(layer))
+        self.add(track_id, clip_id, layer)
 
     def add(self, track_id: str, clip_id: str, layer: Any) -> None:
         """Register a placed layer consumed as a matte (``clip_id`` = the clip it belongs to)."""
@@ -192,7 +206,15 @@ class LayerMatteResolver:
         last = self._last.get(key)
         if last is not None and last[0] == time:
             return last[1]
-        frame = composite_alone(self.layers_of(source), self.size, time)
+        layers = self.layers_of(source)
+        if key in self._resolving:
+            own = [layer for layer in layers if id(layer) not in self._under_layers]
+            return composite_alone(own, self.size, time)
+        self._resolving.add(key)
+        try:
+            frame = composite_alone(layers, self.size, time)
+        finally:
+            self._resolving.discard(key)
         self._last[key] = (time, frame)
         return frame
 

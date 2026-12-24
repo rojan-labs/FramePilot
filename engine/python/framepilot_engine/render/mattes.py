@@ -9,7 +9,10 @@ identity, not "close enough":
   the source frame of the first matte frame and the pts of every matte frame. The export looks
   a matte frame up by the SOURCE FRAME NUMBER its picture decodes (the frame plan's
   ``source.frame``); a caller holding a real pts looks it up by pts, exact to the tick. A frame
-  the artifact does not hold is :class:`MatteFrameMissing`, never the nearest frame.
+  the artifact does not hold is :class:`MatteFrameMissing`, never the nearest frame. The one
+  caller that may ask for the nearest is a transition's under-layer, which shows a shot past the
+  frames its matte was made for, and it asks by name
+  (:meth:`MatteFrames.nearest_held_source_frame`).
 * **Digests before pixels.** Every file the export reads is hashed and compared with the digest
   the mask pinned in the project, before a reader opens (:func:`prepare_matte`).
 * **Decode once, forward.** :class:`MatteReader` keeps one ``ffmpeg`` rawvideo pipe per file
@@ -198,6 +201,16 @@ class MatteFrames:
                 f"[{self.first_frame}, {self.first_frame + self.count})."
             )
         return index
+
+    def nearest_held_source_frame(self, frame: int) -> int:
+        """The source frame nearest ``frame`` that the artifact holds: itself, or an end.
+
+        Only for a transition's under-layer (#161), which carries a shot past its cut where no
+        matte was made. The held frame is exact while the subject stays still and an approximation
+        once it moves. A clip's OWN frames never come here: they go through
+        :meth:`index_for_source_frame`, and one that is missing refuses the export.
+        """
+        return min(max(frame, self.first_frame), self.first_frame + self.count - 1)
 
     def index_for_pts(self, pts: int) -> int:
         """The matte frame whose pts is exactly ``pts`` (source stream ticks).
