@@ -119,6 +119,7 @@ import type { Command } from './kernel/commands.js';
 import type {
   AgentTurnResult,
   AwaitApprovalEffect,
+  CallEdit,
   ConductorResult,
   ConductorState,
   DescribedAction,
@@ -177,6 +178,7 @@ import { describeUnrecovered, ensureContextInvariants } from './kernel/context/i
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
+import { editTargets } from './kernel/edit-targets.js';
 import { recordHostRefusal } from './kernel/working-state.js';
 import type { RunStage, RunWorkingState } from './kernel/working-state.js';
 import { type ConductorHandlers, runAgentGraph } from './kernel/agent-graph.js';
@@ -6117,6 +6119,17 @@ export class Orchestrator {
     try {
       ops = this.operationsFor(call, toolCtx);
     } catch (error) {
+      // The timeline already meets the request. An answer, and nothing lost: no rejected
+      // operation to report, nothing for the "Not done" list, no failure to remember.
+      if (error instanceof ToolInvocationError && error.code === 'nothing_to_change') {
+        return {
+          ops: [],
+          note: `${desc}: ${error.message}`,
+          summary: `${desc}: ${error.editorSummary}`,
+          status: 'warning',
+          satisfied: true,
+        };
+      }
       // `operationsForCall` only ever throws `ToolInvocationError` (unknown/unavailable/
       // invalid args/refusal) — all four are the model's to act on and all four are worth
       // banking.
@@ -7607,6 +7620,8 @@ export class Orchestrator {
       rejectionNotes: string[];
       /** The same rejections for the editor, one per note. */
       rejectionLabels: string[];
+      /** What each editing call set out to change, in call order (see `CallEdit`). */
+      callEdits: CallEdit[];
       /** Per-call progress facts the reducer folds (see `TurnCallFact`). */
       callFacts: TurnCallFact[];
       /**
@@ -7659,6 +7674,7 @@ export class Orchestrator {
     const rejectionNotes: string[] = [];
     /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
     const rejectionLabels: string[] = [];
+    const callEdits: CallEdit[] = [];
     const proposalCards: ProposalCard[] = [];
     // The turn's speculative working copy: each validated mutating call advances it,
     // so the NEXT call is validated against the timeline as it will actually exist
@@ -7994,17 +8010,22 @@ export class Orchestrator {
           // The same refusal for the editor: what was attempted, then why it did not
           // happen. `data` over `note` for the reason `toolAttempts` gives above — it is
           // the original error, where the note may be the repeat guard's wrapper.
-          rejectionLabels.push(
-            skippedChange(
-              describeToolCall(call, turnNames),
-              outcome.editorReason ??
-                whyNotApplied(
-                  typeof outcome.data === 'string' && outcome.data.trim() !== ''
-                    ? outcome.data
-                    : outcome.note,
-                ),
-            ),
+          const label = skippedChange(
+            describeToolCall(call, turnNames),
+            outcome.editorReason ??
+              whyNotApplied(
+                typeof outcome.data === 'string' && outcome.data.trim() !== ''
+                  ? outcome.data
+                  : outcome.note,
+              ),
           );
+          rejectionLabels.push(label);
+          callEdits.push({
+            targets: editTargets(call),
+            refusal: { opCount: outcome.rejectedOpCount, label },
+          });
+        } else if (outcome.ops.length > 0 || outcome.satisfied === true) {
+          callEdits.push({ targets: editTargets(call) });
         }
         if (outcome.derivedOpCount) derivedOpCount += outcome.derivedOpCount;
         if (outcome.project) {
@@ -8035,6 +8056,7 @@ export class Orchestrator {
       derivedOpCount,
       rejectionNotes,
       rejectionLabels,
+      callEdits,
       callFacts,
       toolAttempts,
       frames,
@@ -10363,6 +10385,7 @@ export class Orchestrator {
           derivedOpCount,
           rejectionNotes,
           rejectionLabels,
+          callEdits,
           callFacts,
           toolAttempts: turnToolAttempts,
           frames,
@@ -10434,6 +10457,7 @@ export class Orchestrator {
           derivedOpCount,
           rejectionNotes,
           rejectionLabels,
+          callEdits,
           // E4.1: the turn's real reported usage, so the reducer can measure the
           // output-token delta this turn actually produced (diminishing-returns stop).
           ...(turn.usage ? { usage: turn.usage } : {}),

@@ -9,7 +9,7 @@ import { createLogger } from '@framepilot/shared-types';
 import type { AnyOperation } from '@framepilot/editor-core';
 import type { ToolCall } from './providers/types.js';
 import { withToolInputContract } from './tool-input-contract.js';
-import { ToolRefusalError, type RefusalCause } from './tool-refusal.js';
+import { NothingToChangeError, ToolRefusalError, type RefusalCause } from './tool-refusal.js';
 import { TOOL_REGISTRY, type ToolSpec, getTool } from './tool-registry.js';
 import { UNSOURCED_MASK_GEOMETRY, unsourcedMaskGeometry } from './masking/geometry-provenance.js';
 import type { ToolContext } from './tool-context.js';
@@ -376,9 +376,11 @@ export class ToolInvocationError extends Error {
      * on this error rather than escaping as its own type so every caller that
      * already handles the tool boundary (the orchestrator's mutating path, the
      * streaming path's `editorSummary` read) keeps working unchanged, and only the
-     * callers that care about the distinction test the code.
+     * callers that care about the distinction test the code. `nothing_to_change` is not a
+     * failure at all: the request was valid and the timeline already meets it.
      */
-    public readonly code: 'unknown_tool' | 'unavailable_tool' | 'invalid_args' | 'refusal',
+    public readonly code:
+      'unknown_tool' | 'unavailable_tool' | 'invalid_args' | 'refusal' | 'nothing_to_change',
     public readonly toolName: string,
     message: string,
     options?: { cause?: unknown; editorSummary?: string; refusalCause?: RefusalCause },
@@ -447,6 +449,13 @@ export function operationsForCall(call: ToolCall, ctx: ToolContext): AnyOperatio
         // be an identity: run `369e8c82` was refused the same picture-over-picture rule
         // four times and banked four different keys off four different sentences.
         ...(cause.refusalCause ? { refusalCause: cause.refusalCause } : {}),
+      });
+    }
+    if (cause instanceof NothingToChangeError) {
+      log.action('operationsForCall → nothing to change', { tool: call.name });
+      throw new ToolInvocationError('nothing_to_change', call.name, cause.message, {
+        cause,
+        editorSummary: cause.editorReason,
       });
     }
     const reason = describeArgValidationError(cause, call.name, call.arguments);
