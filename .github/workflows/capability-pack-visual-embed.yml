@@ -129,7 +129,7 @@ jobs:
       - name: Cache pinned model weights
         # Keyed on the pins themselves, not a version number: a re-pin (new digest)
         # naturally misses the cache and re-downloads; an unchanged pin never does.
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: workers/visual-embed/models
           key: visual-embed-weights-${{ matrix.platform }}-${{ hashFiles('workers/visual-embed/pack/models.lock.toml') }}
