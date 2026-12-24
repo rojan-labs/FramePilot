@@ -201,8 +201,20 @@ Check: `uv run pytest tests/test_render_transition_underlay_reframe.py tests/tes
 and `vitest run src/frame-plan.test.ts` (editor-core) plus `src/preview/engine/layer-raster.test.ts`
 (web-editor, after rebuilding editor-core). The export, the Python plan, the TS plan and the
 monitor's raster step change together: `underlay_clock_offset` / `underlayClipTime` put the
-neighbour's keyframes on its own clip clock across the cut. Still not carried to an under-layer:
-the neighbour's opacity keyframes, mask stack and speed.
+neighbour's keyframes on its own clip clock across the cut.
+
+Speed, opacity keyframes and masks are carried too (#161;
+`tests/test_render_transition_underlay_retimed.py`, `tests/test_render_transition_underlay_masked.py`).
+A masked shot that shows its whole frame during a ramp is therefore a regression, with these
+exceptions to rule out first:
+
+- **A cut-out whose edge sits still while the subject moves.** The matte has no frame past the cut,
+  so the plan holds its nearest one (`outsideArtifact: 'hold-nearest'`). Expected; ADR 0135.
+- **A shot cut out by another clip (a track matte) that disappears.** The matte clip ends at the
+  same cut, so there is nothing to show the shot through. Expected: the matte is read at the
+  project's time, as it is outside a transition.
+- **An outline, glow or shadow that drops out for the ramp.** Edge styles are not carried to an
+  under-layer.
 
 ## Recurring failure mode: "Accessing time t=… seconds, with clip duration=…"
 

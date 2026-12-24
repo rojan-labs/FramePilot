@@ -11959,9 +11959,11 @@ issue with a recommendation instead of being built unasked.
 - [x] **#160** Blend compositor: frozen under-layer, bottom layer's mode ignored.
   Triage: compare with the monitor first, then make both agree.
 
-- [ ] **#161** Transition underlay ignores speed, opacity keyframes, masks.
+- [~] **#161** Transition underlay ignores speed, opacity keyframes, masks.
   Triage: fix in the shared frame plan, both renderers.
-  Speed and opacity shipped (#259). Masks stay open.
+  Speed and opacity shipped (#259). Masks now follow the shot; a matte holds its nearest frame past
+  the cut (exact for a still subject only, ADR 0135).
+  Left for the maintainer: mattes made with a handle, which are the correct fix.
 
 - [x] **#170** Persisted `diff` events carry full timelines.
   Triage: fix: persist the review facts, not the snapshots.
