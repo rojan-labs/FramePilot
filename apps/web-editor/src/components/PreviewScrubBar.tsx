@@ -22,7 +22,7 @@
  * shell. It is a `role="slider"`, fully keyboard-operable: arrows step a frame,
  * Shift+arrows a second, Home/End jump to the ends.
  */
-import { type JSX, useRef, useState } from 'react';
+import { type JSX, memo, useRef, useState } from 'react';
 import {
   FINE_SCRUB_DAMPING,
   fineScrubTime,
@@ -72,6 +72,33 @@ interface ScrubGesture {
   /** Whether the previous move event was a fine (Shift-held) one. */
   wasFine: boolean;
 }
+
+/** Positions a cut can be drawn at: finer than the bar has pixels, so none visibly moves. */
+const TICK_POSITIONS = 2000;
+
+/**
+ * Every cut, as one shape. An element per cut gave the browser a paint layer entry each to work
+ * through on every frame, and this bar redraws on every playhead step: a captioned hour has
+ * thousands of edit points on a bar a few hundred pixels wide.
+ */
+const CutTicks = memo(function CutTicks({
+  editPoints,
+  durationSec,
+}: Pick<PreviewScrubBarProps, 'editPoints' | 'durationSec'>): JSX.Element {
+  const positions = new Set(
+    editPoints.map((point) => Math.round(fractionOfDuration(point, durationSec) * TICK_POSITIONS)),
+  );
+  return (
+    <svg
+      className="preview-scrub-ticks"
+      aria-hidden="true"
+      viewBox={`0 0 ${String(TICK_POSITIONS)} 1`}
+      preserveAspectRatio="none"
+    >
+      <path d={[...positions].map((x) => `M${String(x)} 0V1`).join('')} />
+    </svg>
+  );
+});
 
 export function PreviewScrubBar({
   durationSec,
@@ -208,15 +235,7 @@ export function PreviewScrubBar({
         {/* Cut ticks. aria-hidden: the positions are already conveyed by
             aria-valuetext as the handle passes them, and announcing every cut
             would bury the one thing a screen-reader user needs — the time. */}
-        {durationSec > 0 &&
-          editPoints.map((point) => (
-            <span
-              key={point}
-              className="preview-scrub-tick"
-              aria-hidden="true"
-              style={{ left: `${fractionOfDuration(point, durationSec) * 100}%` }}
-            />
-          ))}
+        {durationSec > 0 && <CutTicks editPoints={editPoints} durationSec={durationSec} />}
         <span
           className="preview-scrub-fill"
           aria-hidden="true"

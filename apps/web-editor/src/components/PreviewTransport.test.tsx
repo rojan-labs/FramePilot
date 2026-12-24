@@ -223,7 +223,8 @@ describe('PreviewTransport — the full control set (F3)', () => {
   it('feeds the scrub bar the project edit points as ticks', () => {
     const { container } = render(<Host />);
     // 0, 4, 6, 9 — including both gap edges.
-    expect(container.querySelectorAll('.preview-scrub-tick').length).toBe(4);
+    const cuts = container.querySelector('.preview-scrub-ticks path')!.getAttribute('d')!;
+    expect(cuts.split('M').length - 1).toBe(4);
   });
 
   it('scrubbing does not pause, but every other transport action does', () => {

@@ -5,7 +5,7 @@
  * and the lane viewport is a draggable window. It is **pure navigation chrome** —
  * it never edits the timeline (invariant 5); dragging it only changes the lane
  * `scrollLeft` via the supplied callback. All geometry is the pure
- * {@link minimapGeometry} / {@link minimapScrollLeft} selector pair, so this
+ * {@link minimapBlocks} / {@link minimapViewport} / {@link minimapScrollLeft} selectors, so this
  * component is the thin DOM/pointer shell over them (mirrors {@link TimelineView}).
  *
  * The window is keyboard-operable as a slider (←/→ nudge, Home/End jump) and the
@@ -22,7 +22,12 @@ import {
   useState,
 } from 'react';
 import type { Timeline } from '@framepilot/timeline-schema';
-import { minimapGeometry, minimapScrollLeft } from '../editor/selectors.js';
+import {
+  minimapBlocks,
+  minimapScrollLeft,
+  minimapViewport,
+  type MinimapBlock,
+} from '../editor/selectors.js';
 
 export interface TimelineMinimapProps {
   readonly timeline: Timeline;
@@ -41,6 +46,54 @@ export interface TimelineMinimapProps {
 
 /** How far (px) one arrow-key nudge pans the viewport via the minimap. */
 const KEY_NUDGE_PX = 80;
+
+/**
+ * How much of its lane's band a block fills. A line through the middle, not the whole band: with
+ * one lane a full-height block read as a second scrollbar across the window.
+ */
+const BLOCK_BAND_FRACTION = 0.35;
+
+/** SVG path covering `blocks`, x in minimap px and y in lane rows. */
+function blocksPath(blocks: readonly MinimapBlock[]): string {
+  return blocks
+    .map(({ x, width, row }) => {
+      const top = (row + (1 - BLOCK_BAND_FRACTION) / 2).toFixed(3);
+      return `M${x.toFixed(2)} ${top}h${width.toFixed(2)}v${String(BLOCK_BAND_FRACTION)}h-${width.toFixed(2)}z`;
+    })
+    .join('');
+}
+
+/**
+ * Every clip in the sequence, as two shapes. NOT an element per clip: each one was a
+ * transformed, translucent box, so the browser gave each its own paint layer entry and worked
+ * through all of them on every frame it drew, anywhere in the window. At 3,150 clips that was
+ * 130 ms a frame, whatever the editor was doing (docs/guides/performance-budgets.md).
+ */
+const MinimapBlocks = memo(function MinimapBlocks({
+  blocks,
+  rows,
+  width,
+}: {
+  readonly blocks: readonly MinimapBlock[];
+  readonly rows: number;
+  readonly width: number;
+}): JSX.Element | null {
+  if (blocks.length === 0) return null;
+  const graphics = blocks.filter((block) => block.graphic);
+  return (
+    <svg
+      className="mm-blocks"
+      aria-hidden="true"
+      viewBox={`0 0 ${String(width)} ${String(rows)}`}
+      preserveAspectRatio="none"
+    >
+      <path className="mm-block" d={blocksPath(blocks.filter((block) => !block.graphic))} />
+      {graphics.length > 0 && (
+        <path className="mm-block" data-graphic="true" d={blocksPath(graphics)} />
+      )}
+    </svg>
+  );
+});
 
 /**
  * The compressed overview strip. Renders only when the sequence overflows its
@@ -101,21 +154,12 @@ function TimelineMinimapImpl({
     return () => observer.disconnect();
   }, []);
 
-  // Memoised so a re-render that doesn't change the sequence/viewport (and any that
-  // slip through the memo boundary) doesn't re-walk every clip (perf slice 4).
-  const geometry = useMemo(
-    () =>
-      minimapGeometry(
-        timeline,
-        trackOrder,
-        pxPerSecond,
-        contentWidth,
-        scrollLeft,
-        clientWidth,
-        width,
-      ),
-    [timeline, trackOrder, pxPerSecond, contentWidth, scrollLeft, clientWidth, width],
+  // Without the scroll position: panning must not walk every clip again.
+  const blocks = useMemo(
+    () => minimapBlocks(timeline, trackOrder, pxPerSecond, contentWidth, width),
+    [timeline, trackOrder, pxPerSecond, contentWidth, width],
   );
+  const view = minimapViewport(contentWidth, scrollLeft, clientWidth, width);
 
   /** Scroll so the viewport window centres on a minimap-x (clamped by the selector). */
   const scrollToX = useCallback(
@@ -177,8 +221,6 @@ function TimelineMinimapImpl({
     [scrollLeft, maxScroll, onScrollTo],
   );
 
-  const rowBand = geometry.rows > 0 ? 100 / geometry.rows : 100;
-
   return (
     <div
       ref={stripRef}
@@ -195,24 +237,11 @@ function TimelineMinimapImpl({
       onPointerUp={onPointerUp}
       onKeyDown={onKeyDown}
     >
-      {geometry.blocks.map((block, i) => (
-        <span
-          key={`${block.clipId}:${i}`}
-          className="mm-block"
-          data-graphic={block.graphic ? 'true' : undefined}
-          aria-hidden="true"
-          style={{
-            left: `${block.x}px`,
-            width: `${block.width}px`,
-            top: `${block.row * rowBand}%`,
-            height: `${rowBand}%`,
-          }}
-        />
-      ))}
+      <MinimapBlocks blocks={blocks} rows={trackOrder.length} width={width} />
       <span
         className="mm-view"
         aria-hidden="true"
-        style={{ left: `${geometry.viewport.x}px`, width: `${geometry.viewport.width}px` }}
+        style={{ left: `${view.x}px`, width: `${view.width}px` }}
       />
     </div>
   );

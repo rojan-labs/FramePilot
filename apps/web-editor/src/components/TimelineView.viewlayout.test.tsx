@@ -248,11 +248,14 @@ describe('TimelineView — minimap overview (M2b-2)', () => {
       withNarrowViewport(() => {
         renderTimeline();
         const minimap = screen.getByLabelText('Timeline overview');
-        const blocks = minimap.querySelectorAll('.mm-block');
-        expect(blocks.length).toBe(2); // one clip on each of the two lanes
-        for (const block of blocks) {
-          expect(Number.parseFloat((block as HTMLElement).style.width)).toBeGreaterThan(0);
-        }
+        const widths = [
+          ...minimap
+            .querySelector('.mm-block')!
+            .getAttribute('d')!
+            .matchAll(/h([\d.]+)v/g),
+        ].map((match) => Number(match[1]));
+        expect(widths).toHaveLength(2); // one clip on each of the two lanes
+        for (const width of widths) expect(width).toBeGreaterThan(0);
         // The viewport window is mounted, placed, and — now that the strip only
         // appears when the sequence overflows — narrower than the strip itself.
         const view = minimap.querySelector('.mm-view') as HTMLElement | null;
