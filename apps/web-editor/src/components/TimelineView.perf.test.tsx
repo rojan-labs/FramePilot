@@ -32,7 +32,21 @@ const counters = vi.hoisted(() => ({
   eligibilityChecks: 0,
   /** Ids of the clips whose block rendered, in order. */
   clipRenders: [] as string[],
+  followRenders: 0,
 }));
+
+// Memoised like the real one, so it counts the renders its props cause.
+vi.mock('./timeline/AgentEditFollow.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./timeline/AgentEditFollow.js')>();
+  const { memo } = await import('react');
+  return {
+    ...actual,
+    AgentEditFollow: memo((props: Parameters<typeof actual.AgentEditFollow>[0]) => {
+      counters.followRenders += 1;
+      return <actual.AgentEditFollow {...props} />;
+    }),
+  };
+});
 
 // Every clip block renders exactly one of these, so it stands in for the memoised clip.
 vi.mock('./ClipProcessingBand.js', () => ({
@@ -110,6 +124,7 @@ beforeEach(() => {
   counters.indexBuilds = 0;
   counters.eligibilityChecks = 0;
   counters.clipRenders = [];
+  counters.followRenders = 0;
   (globalThis as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent =
     FakePointerEvent as unknown as typeof MouseEvent;
   Element.prototype.setPointerCapture = vi.fn();
@@ -244,5 +259,19 @@ describe('TimelineView perf — an edit highlight', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('TimelineView perf — following the assistant', () => {
+  it('costs nothing on a scroll frame', () => {
+    renderTimeline({ tracks: [mediaCuts(20)] });
+    const lanes = document.querySelector<HTMLElement>('.lane-scroll')!;
+    expect(counters.followRenders).toBeGreaterThan(0);
+    counters.followRenders = 0;
+    for (const scrollLeft of [10, 20, 30]) {
+      lanes.scrollLeft = scrollLeft;
+      fireEvent.scroll(lanes);
+    }
+    expect(counters.followRenders).toBe(0);
   });
 });

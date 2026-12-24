@@ -91,6 +91,7 @@ import { ClipFilmstrip, filmstripSlots } from './ClipFilmstrip.js';
 import { ClipProcessingBand } from './ClipProcessingBand.js';
 import { TimelineMinimap } from './TimelineMinimap.js';
 import { timelineLaneNames } from '@framepilot/editor-core';
+import { AgentEditFollow } from './timeline/AgentEditFollow.js';
 import { clipSpeedBadge } from './timeline/clip-speed-badge.js';
 import { pinToVerticalScroll } from './timeline/pin-to-vertical-scroll.js';
 import { useSettings } from '../editor/useSettings.js';
@@ -1475,6 +1476,7 @@ export function TimelineView({
   // editor's own, undo and redo).
   const pulse = useEditPulse(editor.state.history, timeline);
 
+  const rootRef = useRef<HTMLElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const tracksRef = useRef<HTMLOListElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1691,6 +1693,20 @@ export function TimelineView({
     const sc = scrollRef.current;
     if (sc) sc.scrollLeft = scrollLeft;
   }, []);
+  /** Go to the assistant's edit. Mirrors the metrics at once rather than on the `scroll`
+   *  event, so the lanes there are mounted, highlight included, before the next paint. */
+  const followAgentEdit = useCallback(
+    (scrollLeft: number): void => {
+      const sc = scrollRef.current;
+      if (!sc) return;
+      const before = sc.scrollLeft;
+      sc.scrollLeft = scrollLeft;
+      // No movement sends no `scroll` event, and a flag left up would swallow the next pan.
+      if (sc.scrollLeft !== before) programmaticScrollRef.current = true;
+      syncViewport();
+    },
+    [syncViewport],
+  );
 
   // --- Horizontal render window (film-scale timelines) -----------------------
   // The quantized slice of the lanes worth mounting (viewport + one viewport of
@@ -3457,6 +3473,7 @@ export function TimelineView({
 
   return (
     <section
+      ref={rootRef}
       className={`timeline${pulse ? ' is-edit-pulse' : ''}${gliding ? ' is-gliding' : ''}`}
       aria-label="timeline"
     >
@@ -3481,6 +3498,19 @@ export function TimelineView({
           are held at the top by `pinToVerticalScroll` (sticky cannot reach them). */}
       <div className="timeline-vscroll" ref={vScrollRef}>
         <div className="timeline-grid">
+          <AgentEditFollow
+            pulse={pulse}
+            timeline={timeline}
+            pxPerSecond={pxPerSecond}
+            playhead={editor.state.playhead}
+            viewHeld={ghost !== null || (editor.state.playing && settings.autoFollow)}
+            rowBands={laneRowBands}
+            rootRef={rootRef}
+            laneScrollRef={scrollRef}
+            stackScrollRef={vScrollRef}
+            tracksRef={tracksRef}
+            onFollow={followAgentEdit}
+          />
           {/* Header column — one row per track, aligned with the lanes. Track
             scope belongs with the tracks, so Add track lives here — the only
             control in this corner cell (blade/zoom-to-fit moved to the toolbar,
