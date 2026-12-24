@@ -38,6 +38,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit.
+- Timeline: narrow clips show their first frame again instead of an empty strip, and no longer ask for a missing image each time they scroll into view.
+- AI: an edit that goes back to an earlier value is applied. When the assistant set a level, changed it and then set the first one again in the same run, the last change was skipped and reported as already in place.
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.
 - Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.
