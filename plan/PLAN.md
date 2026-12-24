@@ -11953,7 +11953,7 @@ issue with a recommendation instead of being built unasked.
 - [ ] **#159** Secondary (masked) grade nodes.
   Triage: needs a schema version + ADR; new grading domain.
 
-- [ ] **#160** Blend compositor: frozen under-layer, bottom layer's mode ignored.
+- [x] **#160** Blend compositor: frozen under-layer, bottom layer's mode ignored.
   Triage: compare with the monitor first, then make both agree.
 
 - [ ] **#161** Transition underlay ignores speed, opacity keyframes, masks.
