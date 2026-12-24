@@ -26,6 +26,12 @@ soften the edge the whole mask stack exists to keep exact, and the monitor and t
 not agree. Tangents are warped at their absolute position and turned back into offsets, so a
 perspective track bends a curve rather than dragging a straight copy of it around.
 
+A track covers the clip and a **handle** each side, the same range a cut-out is made for
+(`sourceRangeWithHandles`), so a mask keeps following while a transition carries the shot past its
+cut. The handle is a bonus and never a risk: the track stops at the first handle frame it is unsure
+of, and if the subject is lost there the host measures the clip alone. Past its last frame a track
+holds its last position. A backward run starts from the clip, not from the handle.
+
 Geometry is in **display-corrected source pixels** — the same space the mask's own geometry uses
 — so a track and the mask it drives never need a conversion between them. The worker measures in
 the coded frame's normalized coordinates; the display correction (pixel aspect ratio and
