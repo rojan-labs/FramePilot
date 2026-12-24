@@ -42,6 +42,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: asking for a look that text or captions already have is now reported as done. For text it used to be listed under "Skipped", and for captions it was counted as an edit that changed nothing.
 - AI: removing your own list of filler words now works in Hindi, Arabic and other scripts, where it used to cut every word. Two fillers said back to back no longer clip the start of the word after them.
 - AI: matching one shot's colour to another lands much closer. The assistant now renders each graded shot, measures it and corrects it once before applying it, and tells you how close it got. Matches toward dark footage no longer come out far too dark. Evening out brightness and applying a look are checked the same way. (#153)
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit. The pictures now arrive as images; they used to be text no client could show.

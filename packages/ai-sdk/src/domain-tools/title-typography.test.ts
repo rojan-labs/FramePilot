@@ -195,7 +195,7 @@ describe('set_text_style restyles a placed title', () => {
     });
   });
 
-  it('refuses a restyle that changes nothing', () => {
+  it('answers a restyle that changes nothing as done', () => {
     const before = placed();
     const tool = getTool('set_text_style')!;
     expect(

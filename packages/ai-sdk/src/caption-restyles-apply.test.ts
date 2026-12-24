@@ -5,9 +5,9 @@
  * times while a renderer placement bug, since fixed, made every style look wrong). Desktop run
  * `001be135` paid for it: a Hindi caption track was restyled five times while the run looked
  * for why its accent font did not show, and the sixth — a NEW keyword accent the editor had
- * just chosen through ask_user — was refused with "Stop restyling". A byte-identical repeat
- * that changes nothing is still withheld as "already done"; a count of distinct choices says
- * nothing about whether the next one is right.
+ * just chosen through ask_user — was refused with "Stop restyling". A restyle to the look the
+ * track already has is answered as done; a count of distinct choices says nothing about whether
+ * the next one is right.
  */
 import { describe, expect, it } from 'vitest';
 import { makeProject } from './__fixtures__/project.js';
@@ -95,8 +95,8 @@ describe('caption restyles', () => {
     expect(results.some((summary) => /not applied|refused/.test(summary))).toBe(false);
   });
 
-  it('still withholds a byte-identical repeat that changes nothing', async () => {
+  it('answers a restyle to the look the track now has as done', async () => {
     const results = await summaries([restyle(1), restyle(1)]);
-    expect(results.filter((summary) => /already done/.test(summary))).toHaveLength(1);
+    expect(results.filter((summary) => /it already looks that way/.test(summary))).toHaveLength(1);
   });
 });

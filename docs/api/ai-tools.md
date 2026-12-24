@@ -423,7 +423,9 @@ update_plan({
 - **What the end-of-run account counts.** A refused call is reported as skipped until a later call
   in the same run lands the same edit: same tool, same thing, read from the call arguments
   (`kernel/edit-targets.ts`). A tool whose request is already met throws `NothingToChangeError`,
-  which is neither an edit nor a refusal and is not listed.
+  which is neither an edit nor a refusal and is not listed. Restyling a text overlay, a caption
+  track or one caption to the look it already has is such a request. Over MCP it returns
+  `{ applied: false, nothingToChange }`, not an error.
 - **Across a run boundary (AL5, #149):** the plan used to live in conductor state only, so a
   resumed run and a follow-up on the same request re-planned from the brief and could redo
   finished work. Now:

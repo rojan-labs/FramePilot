@@ -1587,6 +1587,25 @@ export function autoReframeNote(toolName: string, ops: readonly AnyOperation[]):
   );
 }
 
+/** Whether a tool answered that the timeline already meets the request ({@link NothingToChangeError}). */
+function isNothingToChange(error: unknown): error is ToolInvocationError {
+  return error instanceof ToolInvocationError && error.code === 'nothing_to_change';
+}
+
+/**
+ * What is true of a text or caption look and shows in no operation: fonts that cannot draw the
+ * words they were given, and what a whole-track restyle cannot reach
+ * (`caption-style-facts.ts#trackStyleNote`). True of a look just set and of one already there.
+ */
+function lookNote(call: ToolCall, project: Project): string {
+  return (
+    fontCoverageNote(call.name, project, call.arguments) +
+    (call.name === 'set_track_caption_style'
+      ? trackStyleNote(project, (call.arguments as { trackId?: unknown }).trackId)
+      : '')
+  );
+}
+
 export function captionStyleNote(project: Project, trackId: unknown): string {
   if (typeof trackId !== 'string') return '';
   const track = project.timeline.tracks.find((candidate) => candidate.id === trackId);
@@ -4366,6 +4385,16 @@ export class Orchestrator {
     return operationsForCall(call, ctx);
   }
 
+  /** {@link operationsFor}, reading "the timeline already meets this" as no operations. */
+  private operationsStillNeeded(call: ToolCall, ctx: ToolContext): AnyOperation[] {
+    try {
+      return this.operationsFor(call, ctx);
+    } catch (error) {
+      if (isNothingToChange(error)) return [];
+      throw error;
+    }
+  }
+
   /**
    * What this host cannot or will not run: the executor's unroutable tools plus the ones the
    * host switched off ({@link OrchestratorOptions.disabledTools}). The executor's own set is
@@ -4468,7 +4497,9 @@ export class Orchestrator {
       tools: editTools,
     });
     const ctx = this.toolContext(input);
-    const operations = (response.toolCalls ?? []).flatMap((call) => this.operationsFor(call, ctx));
+    const operations = (response.toolCalls ?? []).flatMap((call) =>
+      this.operationsStillNeeded(call, ctx),
+    );
     const reason = response.text || 'AI edit';
     return this.assemble(input, operations, reason);
   }
@@ -4555,7 +4586,7 @@ export class Orchestrator {
     const ctx = this.toolContext(input);
     const reason = response.text || 'Suggested edit';
     return (response.toolCalls ?? [])
-      .map((call) => this.operationsFor(call, ctx))
+      .map((call) => this.operationsStillNeeded(call, ctx))
       .filter((ops) => ops.length > 0)
       .map((ops) => this.assemble(input, ops, reason));
   }
@@ -6161,12 +6192,14 @@ export class Orchestrator {
     } catch (error) {
       // The timeline already meets the request. An answer, and nothing lost: no rejected
       // operation to report, nothing for the "Not done" list, no failure to remember.
-      if (error instanceof ToolInvocationError && error.code === 'nothing_to_change') {
+      if (isNothingToChange(error)) {
         return {
           ops: [],
-          note: `${desc}: ${error.message}`,
+          note: `${desc}: ${error.message}${lookNote(call, ctx.project)}`,
           summary: `${desc}: ${error.editorSummary}`,
           status: 'warning',
+          // As a refusal does: the sentence that names the id, for reading an exported run.
+          data: error.message,
           satisfied: true,
         };
       }
@@ -6350,16 +6383,11 @@ export class Orchestrator {
         // were given — both facts the operations do not show (desktop run `001be135`: a phrase
         // that matched nothing, and a Latin-only accent font over Devanagari, five restyles).
         keepTogetherNote(call.name, applied, call.arguments) +
-        fontCoverageNote(call.name, applied, call.arguments) +
+        lookNote(call, applied) +
         // How many cues the accent actually reached — read from the applied project, so a
         // second identical pass reads as the no-op it is (`caption-style-facts.ts`).
         (call.name === 'auto_emphasize_captions'
           ? emphasisCoverageNote(applied, (call.arguments as { trackId?: unknown }).trackId)
-          : '') +
-        // What a whole-track restyle reached: the emphasis it still carries, and the cues
-        // whose own style it cannot change (`caption-style-facts.ts#trackStyleNote`).
-        (call.name === 'set_track_caption_style'
-          ? trackStyleNote(applied, (call.arguments as { trackId?: unknown }).trackId)
           : '') +
         autoReframeNote(call.name, normalized) +
         // What the solve could NOT do, and which cuts were deliberately left hard. Both are
@@ -9415,19 +9443,30 @@ export class Orchestrator {
     // run only fails when EVERY call was rejected (there is no edit to review).
     const operations: AnyOperation[] = [];
     const callErrors: string[] = [];
+    /** What the timeline already met: an answer for the editor, never a failure. */
+    const alreadySo: string[] = [];
     for (const call of result.calls) {
       try {
         operations.push(...this.operationsFor(call, ctx));
       } catch (error) {
+        if (isNothingToChange(error)) {
+          alreadySo.push(error.editorSummary);
+          continue;
+        }
         // The editor reads this (a warning, and the failure card when every call was
         // rejected), so it gets the plain summary — the raw schema text is machine-speak.
         callErrors.push((error as ToolInvocationError).editorSummary);
       }
     }
-    for (const message of callErrors) yield emit.warning(message);
+    for (const message of [...callErrors, ...alreadySo]) yield emit.warning(message);
     if (result.calls.length > 0 && operations.length === 0 && callErrors.length > 0) {
       yield emit.error(callErrors.join('; '), { retryable: true });
       yield emit.status('failed');
+      return;
+    }
+    // Everything asked for is already so: said above, and there is no edit to review.
+    if (operations.length === 0 && alreadySo.length > 0) {
+      yield emit.status('completed');
       return;
     }
     const names = projectNames(input.project);

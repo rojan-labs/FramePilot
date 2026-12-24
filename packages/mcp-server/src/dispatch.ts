@@ -216,6 +216,10 @@ export async function callTool(
     log.debug('MCP callTool result', { tool: name, isError: result.isError ?? false });
     return result;
   } catch (err) {
+    if (err instanceof SessionError && err.code === 'nothing_to_change') {
+      log.debug('MCP callTool result', { tool: name, nothingToChange: true });
+      return ok({ applied: false, nothingToChange: err.message });
+    }
     log.error('MCP callTool threw', { tool: name, error: String(err) });
     return errorResult(err);
   }

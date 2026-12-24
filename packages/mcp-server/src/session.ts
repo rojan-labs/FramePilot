@@ -31,6 +31,7 @@ import {
 } from '@framepilot/editor-core';
 import {
   BUNDLED_SKILLS,
+  NothingToChangeError,
   TOOL_REGISTRY,
   type ToolContext,
   assembleEdit,
@@ -78,6 +79,8 @@ export type SessionErrorCode =
   | 'unknown_tool'
   | 'unavailable_tool'
   | 'invalid_args'
+  /** The timeline already meets the request. An answer, not a failure: `dispatch.ts` reports it so. */
+  | 'nothing_to_change'
   | 'unsafe_path'
   | 'no_project'
   /** The tool needs a human at FramePilot's own UI, which this surface cannot provide. */
@@ -475,6 +478,9 @@ export class EditorSession {
     try {
       return fn();
     } catch (cause) {
+      if (cause instanceof NothingToChangeError) {
+        throw new SessionError('nothing_to_change', cause.message, { cause });
+      }
       throw new SessionError(
         'invalid_args',
         `Invalid arguments for "${name}": ${describeArgFailure(cause)}`,

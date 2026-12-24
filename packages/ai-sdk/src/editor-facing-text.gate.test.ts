@@ -6,7 +6,7 @@
  * the WIRING, end to end through `streamAgent`, with a model that does everything the
  * captured runs did wrong at once: it writes a clip id, a tool name, a parameter name and an
  * evidence handle into its own prose, restyles a title to the look it already has (desktop
- * run `b1bfc5b9`'s Skipped card), and proposes a trim the timeline refuses.
+ * run `b1bfc5b9`), restyles a clip that is not text, and proposes a trim the timeline refuses.
  *
  * Every surface the sidebar shows without being asked is checked — streamed prose, settled
  * messages, the end-of-run receipt and its Skipped card, notices, warnings, plan items, row
@@ -80,10 +80,12 @@ const SCRIPT: readonly Turn[] = [
       'then trim_clip so clip_a runs longer on layer_overlay_5.',
     calls: [
       { id: 'c3', name: 'set_text_style', arguments: { clipId: TITLE_ID, xPercent: 30 } },
-      // The look it now has: the no-change refusal behind run b1bfc5b9's Skipped card.
+      // The look it now has. Run b1bfc5b9 put this on the Skipped card; it is done instead.
       { id: 'c4', name: 'set_text_style', arguments: { clipId: TITLE_ID, xPercent: 30 } },
       // Extending the first clip over its neighbour: the timeline refuses the overlap.
       { id: 'c5', name: 'trim_clip', arguments: { clipId: 'clip_a', end: 8 } },
+      // A clip that is not text: a real refusal, so it stays on the Skipped card.
+      { id: 'c6', name: 'set_text_style', arguments: { clipId: 'clip_a', color: '#ffffff' } },
     ],
   },
   {
@@ -183,10 +185,18 @@ describe('editor-facing text gate — streamAgent', () => {
     const report = visibleText(await run()).find((text) => text.includes('**Skipped:**')) ?? '';
     expect(report).toContain('proposed change');
     expect(report).toContain('did not go through:');
-    // The no-change restyle: named by the title's words, with the editor's reason.
-    expect(report).toContain('“NEPAL”');
-    expect(report).toContain('it already looks that way, so nothing changed');
+    expect(report).toContain('is not a text overlay');
     expect(report).not.toMatch(/Refused|Rejected|you gave/);
+  });
+
+  it('settles a restyle to the look already there on its own card, not as skipped', async () => {
+    const events = await run();
+    const card = events.find((event) => event.type === 'tool_result' && event.toolCallId === 'c4');
+    expect(card).toMatchObject({
+      summary: 'Restyling the text on “NEPAL”: it already looks that way, so nothing changed',
+    });
+    const report = visibleText(events).find((text) => text.includes('**Skipped:**')) ?? '';
+    expect(report).not.toContain('it already looks that way');
   });
 
   it('says the model’s own prose in editing words as it streams', async () => {

@@ -134,6 +134,26 @@ describe('callTool — registry tools', () => {
     expect((parse(invalid) as { applied: boolean }).applied).toBe(false);
   });
 
+  it('answers a restyle to the look already there as done, not as bad arguments', async () => {
+    const { session } = await setup();
+    await callTool(session, null, 'open_project', { path: 'project.fp.json' });
+    const title = { text: 'WANDER', start: 0, end: 2, color: '#ffffff' };
+    await callTool(session, null, 'add_track', { type: 'overlay', id: 'titles' });
+    await callTool(session, null, 'add_text_layer', { trackId: 'titles', ...title });
+    const clipId = session.state()!.project.timeline.tracks.find((t) => t.id === 'titles')!
+      .clips[0]!.id;
+
+    const again = await callTool(session, null, 'set_text_style', { clipId, color: '#ffffff' });
+
+    expect(again.isError).toBeUndefined();
+    expect(parse(again)).toEqual({
+      applied: false,
+      nothingToChange:
+        `${clipId} already has the color you gave, so nothing changed — it is done. ` +
+        'Restyle it only with a value different from what it has.',
+    });
+  });
+
   it('maps a SessionError (unknown tool) to an error result', async () => {
     const { session } = await setup();
     await callTool(session, null, 'open_project', { path: 'project.fp.json' });
