@@ -125,7 +125,6 @@ export function DiffPreviewModal({
   // behind it), move focus in on open, and return it to the trigger on close.
   const modalRef = useModalFocusTrap<HTMLDivElement>();
 
-
   const jumpToTimeline = (): void => {
     if (firstRef) onReveal?.(firstRef);
     const start = selectedStart ?? opStarts.find((s) => s !== undefined);
