@@ -99,13 +99,10 @@ export async function callAutonomousTool(
   if (results.length === 1) return results[0]!;
 
   const structured = results.map((result) => result.structuredContent ?? null);
+  const content = results.flatMap((result) => result.content);
+  const text = content.flatMap((item) => (item.type === 'text' ? [item.text] : [])).join('\n');
   return {
-    content: [
-      {
-        type: 'text',
-        text: results.map((result) => result.content.map((item) => item.text).join('\n')).join('\n'),
-      },
-    ],
+    content: [{ type: 'text', text }, ...content.filter((item) => item.type === 'image')],
     structuredContent: { results: structured },
   };
 }

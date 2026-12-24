@@ -2,21 +2,17 @@
  * What the model reads about each element on the timeline (plan/elements EL8.2, 07 §5).
  *
  * A sticker or shape row in the timeline summary carries a compact description — which element,
- * where it sits in the units its own tool takes, and its In/Out/Loop — so "move the fire sticker
- * left" or "make the box red" can be planned without a `get_clips` or `get_frame` first:
+ * and where it sits in the units its own tool takes — so "move the fire sticker left" or "make
+ * the box red" can be planned without a `get_clips` or `get_frame` first. How it moves (In, Out,
+ * Loop) follows on the same row from `clip-treatments.ts`, which words it for every kind of clip:
  *
- *   `sticker "Fire" at 75%, 25%, 30% high · in: pop · loop: pulse`
+ *   `sticker "Fire" at 75%, 25%, 30% high`
  *   `shape rounded-rect · outline #FFD400 · box 50, 50, 48×27`
  *
  * Positions use `add_sticker`'s centre-and-height and `add_shape`'s box and ends, so a number the
  * model reads is one it can pass straight back.
  */
-import {
-  clipAnimation,
-  elementKindOf,
-  elementRectAt,
-  shapeClipParams,
-} from '@framepilot/editor-core';
+import { elementKindOf, elementRectAt, shapeClipParams } from '@framepilot/editor-core';
 import type { Clip, Project } from '@framepilot/timeline-schema';
 
 const percent = (fraction: number): string => `${String(Math.round(fraction * 100))}%`;
@@ -27,15 +23,6 @@ const number = (value: unknown): string =>
 function stickerName(remoteId: string | undefined): string {
   const words = (remoteId ?? '').replace(/_/g, ' ').trim();
   return words === '' ? 'Sticker' : words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function animationWords(clip: Clip): string[] {
-  const animation = clipAnimation(clip);
-  return [
-    animation.in === null ? '' : `in: ${animation.in.kind ?? 'transition'}`,
-    animation.out === null ? '' : `out: ${animation.out.kind ?? 'transition'}`,
-    animation.loop === null ? '' : `loop: ${animation.loop.preset}`,
-  ].filter((words) => words !== '');
 }
 
 function shapeWords(clip: Clip): string[] {
@@ -61,15 +48,13 @@ function shapeWords(clip: Clip): string[] {
 export function elementFactFor(project: Project, clip: Clip): string | undefined {
   const kind = elementKindOf(clip, project.assets);
   if (kind === null) return undefined;
-  if (kind === 'shape') return [...shapeWords(clip), ...animationWords(clip)].join(' · ');
+  if (kind === 'shape') return shapeWords(clip).join(' · ');
   const asset = project.assets.find((candidate) => candidate.id === clip.assetId);
   const name = `sticker "${stickerName(asset?.source?.remoteId)}"`;
   const rect = elementRectAt(project, clip.id, clip.start);
-  const place =
-    rect === null
-      ? name
-      : `${name} at ${percent(rect.x + rect.width / 2)}, ${percent(rect.y + rect.height / 2)}, ${percent(rect.height)} high`;
-  return [place, ...animationWords(clip)].join(' · ');
+  return rect === null
+    ? name
+    : `${name} at ${percent(rect.x + rect.width / 2)}, ${percent(rect.y + rect.height / 2)}, ${percent(rect.height)} high`;
 }
 
 /**

@@ -89,6 +89,38 @@ to black. Axes the solve did not move are left to the other grades. A grade an e
 (a masked darken from `create_shape_mask`) is not subtracted: it moves only part of the picture, so
 it stays a local move on top of the solve.
 
+### Measured before it is written
+
+A solve works from a shot's averages, and two things it leaves out depend on the pixels: how much
+contrast clipping eats, and what white balance does to saturation. So when the host has an evidence
+route, a solved tool renders its grades before writing them (`domain-tools/color-check.ts`, #153):
+
+1. Each graded shot is rendered on its own, with what it is aimed at: the reference shot, or the
+   shot before the grade. Crops, masks, captions, overlays and letterbox bars are left out, because
+   they would be measured as if the grade had put them there. The reading is `shot_color` evidence
+   ([temporal evidence](temporal-evidence.md)), in the shot ledger's own units.
+2. A shot that missed is solved once more from the same start, aimed past the target by what the
+   render fell short (`correctColorMatch`, `correctExposure`). Every range and the skin cap still
+   apply. When a full saturation cut would push the colour cast out of reach, saturation comes down
+   only as far as the cast allows.
+3. The corrections are rendered, and whichever grade measured nearer is written.
+
+That is two renders at most, never a loop. `match_color` is corrected on every axis,
+`normalize_exposure` on brightness alone, and `apply_look` only on what the look names, so a
+"brighter" is not traded for contrast nobody asked for.
+
+The result says where the grades landed, as the furthest shot on each axis: "measured on a render of
+6 graded shots: brightness within 3% of the target, contrast within 5%, saturation within 4%, colour
+cast matched". Shots well off the target are named with what they missed.
+
+Without a render (no engine, a failed or slow measurement, media whose size nobody measured) the
+first solve is written and the result says it is not verified. The check never refuses an edit. The
+MCP server and the single-shot edit routes have no evidence route, so they always take this path.
+
+Cost on an Apple Silicon laptop: about 0.2 s per rendered shot from 720p sources and 0.7 s from
+1080p camera files, at under 100 MB in the engine process. A shot is rendered two or three times,
+plus the reference once.
+
 The model-facing schema remains one strict top-level object for provider compatibility. Conditional
 validation still enforces the two legal forms: explicit correction requires `adjustments` and no
 evidence handles, while reference matching requires two evidence handles, one target shot, and no

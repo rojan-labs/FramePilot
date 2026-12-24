@@ -2554,8 +2554,9 @@ def compile_timeline(
                 [layer.picture for layer in video_layers], size=target, bg_color=(0, 0, 0)
             ).with_fps(fps)
         picture_end = composite.duration
+        picture = composite
         composite = apply_effect_layers(
-            composite, project.timeline, fps=fps, project_size=project_size
+            picture, project.timeline, fps=fps, project_size=project_size
         )
         # Burned captions go on AFTER the effect layers. A look restyles the picture; the
         # captions are delivery text with a design of their own, and the preview draws them as
@@ -2572,8 +2573,12 @@ def compile_timeline(
                 # draws each playing caption over the frame beneath it (schema v24).
                 composite = _composite_captions(composite, captions, fps)
             elif captions:
+                # Straight onto the picture's own layers when no effect layer comes between: the
+                # same stack, without a finished frame passed from one composite to the next.
+                flat = composite is picture and isinstance(picture, BoundedCompositeVideoClip)
+                beneath = picture.clips if flat else [composite]
                 composite = BoundedCompositeVideoClip(
-                    [composite, *(caption.picture for caption in captions)],
+                    [*beneath, *(caption.picture for caption in captions)],
                     size=target,
                     bg_color=(0, 0, 0),
                 ).with_fps(fps)

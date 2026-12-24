@@ -28,12 +28,22 @@
  *
  * A tool that reported "matched" for any of those would be lying in the one direction that
  * costs the editor a re-do. See {@link colorSolveNote}, which is what the model reads.
+ *
+ * ## Measured, not assumed
+ *
+ * When the host can render, {@link checkColorSolve} renders each grade before it is written,
+ * corrects it once from what it measured ({@link landGrades}) and the note says how near the
+ * target it landed. Without a render the first solve is written and the note says so.
  */
 import { z } from 'zod/v4';
+import { createLogger } from '@framepilot/shared-types';
 import { masksOf, type Effect, type Track } from '@framepilot/timeline-schema';
 import {
+  type ColorAttempt,
   type ColorMeasurement as SolverMeasurement,
+  type ColorMiss,
   type ColorSolution,
+  type ColorSolverOptions,
   type ExposureAnchor,
   LOOK_AMOUNTS,
   LOOK_INTENTS,
@@ -41,18 +51,23 @@ import {
   type LookIntent,
   type ProfessionalColorAdjustments,
   COLOR_GRADE_PARAMETER_CONTRACTS,
+  colorMissDistance,
   lightFromLedgerLuma,
+  lookReference,
+  measurementMovedByStops,
   professionalColorEffectId,
   solveColorMatch,
   solveExposureNormalize,
   solveLook,
 } from '@framepilot/editor-core';
 import type { Operation } from '@framepilot/editor-core';
+import type { TemporalEvidenceAcquirer } from '../temporal-evidence-client.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { ToolRefusalError } from '../tool-refusal.js';
 import { mutateTool } from './tool-factories.js';
 import { addMatchDeltaToPrimaryGrade } from '../controllers/color-controller.js';
+import { type ColorAim, type LandedGrade, landGrades } from './color-check.js';
 import {
   type MeasurementProvenance,
   type ResolvedMeasurement,
@@ -66,6 +81,8 @@ import {
 // The plan a solved colour call produces
 // ---------------------------------------------------------------------------
 
+const log = createLogger('ai-sdk:solved-color');
+
 /** One clip that will be graded, and everything that qualifies the grade. */
 interface SolvedGrade {
   readonly clipId: string;
@@ -77,6 +94,10 @@ interface SolvedGrade {
   readonly gapStops?: number;
   /** Signed gap in measured warmth, −1..1. */
   readonly gapWarmth?: number;
+  /** The solve itself, so a render that fell short can be solved again from the same start. */
+  readonly attempt: ColorAttempt;
+  readonly options: ColorSolverOptions;
+  readonly aim: ColorAim;
 }
 
 /** One clip that will NOT be graded, and the sentence that says why. */
@@ -98,6 +119,8 @@ interface ColorPlan {
   readonly skipped: readonly SkippedClip[];
   /** Free-standing qualifications — the reference's own provenance, an anchor choice. */
   readonly notes: readonly string[];
+  /** Qualifies the aim the solve READ; a grade measured against a render has replaced it. */
+  readonly aimNote?: string;
 }
 
 const EMPTY_PLAN: ColorPlan = { grades: [], skipped: [], notes: [] };
@@ -290,11 +313,13 @@ function operationsOf(ctx: ToolContext, plan: ColorPlan): Operation[] {
 
 function solvedGrade(
   clipId: string,
-  solution: ColorSolution,
+  how: Pick<SolvedGrade, 'attempt' | 'options' | 'aim'>,
   provenance: MeasurementProvenance,
   gaps: { readonly stops?: number; readonly warmth?: number } = {},
 ): SolvedGrade {
+  const { solution } = how.attempt;
   return {
+    ...how,
     clipId,
     params: solution.params,
     clampedParameters: solution.clampedParameters,
@@ -305,6 +330,122 @@ function solvedGrade(
   };
 }
 
+/** The grades a render has measured, by clip. */
+export type LandedGrades = ReadonlyMap<string, LandedGrade>;
+const NOTHING_LANDED: LandedGrades = new Map();
+
+/** `grade` writing another solution of the same solve. */
+function withSolution(grade: SolvedGrade, solution: ColorSolution): SolvedGrade {
+  return {
+    ...grade,
+    params: solution.params,
+    clampedParameters: solution.clampedParameters,
+    skinCapped: solution.skinCapped,
+  };
+}
+
+/** `plan` with the solution that measured nearest in place of each first solve. */
+function withLanded(plan: ColorPlan, landed: LandedGrades): ColorPlan {
+  if (landed.size === 0) return plan;
+  return {
+    ...plan,
+    grades: plan.grades.map((grade) => {
+      const nearest = landed.get(grade.clipId);
+      return nearest === undefined ? grade : withSolution(grade, nearest.solution);
+    }),
+  };
+}
+
+/** A colour cast this near its target is not one an eye finds between two shots. */
+const VISIBLE_CAST = 0.02;
+/** Nor is brightness, contrast or saturation this near. */
+const VISIBLE_FRACTION = 0.05;
+/** Past this, in stops over all axes, a shot is named so the next step can go to it. */
+const FAR_FROM_TARGET = 0.25;
+
+/** Whole percent, and never "0%": a measurement in 8-bit codes cannot claim an exact match. */
+const percent = (fraction: number): string =>
+  `${String(Math.max(1, Math.round(Math.abs(fraction) * 100)))}%`;
+/** A brightness miss in stops, as the fraction of light it is. */
+const brightnessMiss = (miss: ColorMiss): number => 2 ** miss.stops - 1;
+
+/** `brightness 12% under, saturation 9% over, too warm`: the axes a shot is visibly off on. */
+function missOnEachAxis({ axes, miss }: LandedGrade): string {
+  const axis = (name: string, fraction: number): string[] =>
+    Math.abs(fraction) > VISIBLE_FRACTION
+      ? [`${name} ${percent(fraction)} ${fraction < 0 ? 'under' : 'over'}`]
+      : [];
+  return axes
+    .flatMap((name) => {
+      switch (name) {
+        case 'brightness':
+          return axis(name, brightnessMiss(miss));
+        case 'contrast':
+        case 'saturation':
+          return axis(name, miss[name]);
+        case 'cast':
+          return [
+            ...(Math.abs(miss.warmth) > VISIBLE_CAST
+              ? [miss.warmth > 0 ? 'too warm' : 'too cool']
+              : []),
+            ...(Math.abs(miss.greenMagenta) > VISIBLE_CAST
+              ? [miss.greenMagenta > 0 ? 'too magenta' : 'too green']
+              : []),
+          ];
+      }
+    })
+    .join(', ');
+}
+
+function checkedGrades(
+  grades: readonly SolvedGrade[],
+  landed: LandedGrades,
+): readonly { readonly clipId: string; readonly result: LandedGrade }[] {
+  return grades.flatMap((grade) => {
+    const result = landed.get(grade.clipId);
+    return result === undefined ? [] : [{ clipId: grade.clipId, result }];
+  });
+}
+
+/**
+ * How near the target the grades landed, as a render measured them. Each figure is the
+ * furthest shot's, so it holds for every shot in the call. No ids: the editor reads it too.
+ */
+function landedSentence(grades: readonly SolvedGrade[], landed: LandedGrades): string {
+  const checked = checkedGrades(grades, landed);
+  if (checked.length === 0) return '';
+  const furthest = (of: (miss: ColorMiss) => number): number =>
+    Math.max(...checked.map(({ result }) => Math.abs(of(result.miss))));
+  // One tool call has one aim, so every grade in it was aimed at the same axes.
+  const nearness = checked[0]!.result.axes.map((axis) => {
+    switch (axis) {
+      case 'brightness':
+        return `brightness within ${percent(furthest(brightnessMiss))} of the target`;
+      case 'contrast':
+      case 'saturation':
+        return `${axis} within ${percent(furthest((miss) => miss[axis]))}`;
+      case 'cast':
+        return furthest((miss) => miss.warmth) > VISIBLE_CAST ||
+          furthest((miss) => miss.greenMagenta) > VISIBLE_CAST
+          ? 'some colour cast left'
+          : 'colour cast matched';
+    }
+  });
+  const shots = checked.length === 1 ? 'the graded shot' : `${String(checked.length)} graded shots`;
+  return `measured on a render of ${shots}: ${nearness.join(', ')}`;
+}
+
+/** The checked shots worth going back to, furthest first, by id for the next call. */
+function furthestSentence(grades: readonly SolvedGrade[], landed: LandedGrades): string {
+  const far = checkedGrades(grades, landed)
+    .filter(({ result }) => colorMissDistance(result.miss) > FAR_FROM_TARGET)
+    .sort((a, b) => colorMissDistance(b.result.miss) - colorMissDistance(a.result.miss))
+    .slice(0, MAX_NAMED_CLIPS);
+  if (far.length === 0) return '';
+  const named = far.map(({ clipId, result }) => `${clipId} (${missOnEachAxis(result)})`);
+  return `furthest from the target: ${named.join('; ')}`;
+}
+
 /**
  * The one sentence that has to be right: what this grade did NOT do.
  *
@@ -313,10 +454,26 @@ function solvedGrade(
  * in the operations it produced. The model reads this note as the tool's result, so a
  * silence here reads as "matched exactly" and sends the run on to the next shot.
  */
-export function colorSolveNote(toolName: string, ctx: ToolContext, rawArgs: unknown): string {
-  const plan = planFor(toolName, ctx, rawArgs);
-  if (plan === undefined) return '';
+export function colorSolveNote(
+  toolName: string,
+  ctx: ToolContext,
+  rawArgs: unknown,
+  landed: LandedGrades = NOTHING_LANDED,
+): string {
+  const solved = planFor(toolName, ctx, rawArgs);
+  if (solved === undefined) return '';
+  const plan = withLanded(solved, landed);
+  const unchecked = plan.grades.filter((grade) => !landed.has(grade.clipId));
   const parts: string[] = [...plan.notes];
+  // Why each grade fell short comes after how near it landed, which is the answer.
+  parts.unshift(
+    ...[landedSentence(plan.grades, landed), furthestSentence(plan.grades, landed)].filter(
+      (sentence) => sentence !== '',
+    ),
+  );
+  if (plan.aimNote !== undefined && (unchecked.length > 0 || plan.grades.length === 0)) {
+    parts.push(plan.aimNote);
+  }
 
   const clamped = plan.grades.filter((grade) => grade.clampedParameters.length > 0);
   if (clamped.length > 0) {
@@ -337,7 +494,7 @@ export function colorSolveNote(toolName: string, ctx: ToolContext, rawArgs: unkn
     );
   }
 
-  const fromLedger = plan.grades.filter((grade) => grade.provenance === 'ledger');
+  const fromLedger = unchecked.filter((grade) => grade.provenance === 'ledger');
   if (fromLedger.length > 0) {
     parts.push(
       `${fromLedger.map((grade) => grade.clipId).join(', ')} was solved against the imported ` +
@@ -383,10 +540,13 @@ export function colorSolveNote(toolName: string, ctx: ToolContext, rawArgs: unkn
     }
   }
 
-  if (plan.grades.length > 0) {
+  if (unchecked.length > 0) {
     parts.push(
-      'nothing here is verified until it is re-measured: measure_color on the graded clip ' +
-        'reads back what the render actually produced',
+      landed.size === 0
+        ? 'nothing here is verified until it is re-measured: measure_color on the graded clip ' +
+            'reads back what the render actually produced'
+        : `${namedClips(unchecked.map((grade) => grade.clipId))} could not be measured on a ` +
+            'render, so nothing has verified that grade: measure_color reads it',
     );
   }
 
@@ -428,17 +588,15 @@ function planMatchColor(args: z.infer<typeof matchColorSchema>, ctx: ToolContext
     );
   }
 
-  const notes: string[] = [];
+  let aimNote: string | undefined;
   if (reference.provenance === 'ledger') {
-    notes.push(
+    aimNote =
       `the reference "${args.referenceClipId}" was read from the imported footage rather ` +
-        'than from a render of the timeline',
-    );
+      'than from a render of the timeline';
   } else if (!reference.occlusionFree) {
-    notes.push(
+    aimNote =
       `the reference "${args.referenceClipId}" was measured with another layer over it, so ` +
-        'its reading includes whatever is composited on top',
-    );
+      'its reading includes whatever is composited on top';
   }
 
   const grades: SolvedGrade[] = [];
@@ -460,22 +618,34 @@ function planMatchColor(args: z.infer<typeof matchColorSchema>, ctx: ToolContext
       continue;
     }
     const skin = skinFor(ctx, clipId);
-    const solution = solveColorMatch(target.measurement, reference.measurement, {
-      ...(skin === undefined ? {} : { skin }),
-    });
+    const options: ColorSolverOptions = skin === undefined ? {} : { skin };
+    const solution = solveColorMatch(target.measurement, reference.measurement, options);
     if (Object.keys(solution.params).length === 0) {
       skipped.push({ clipId, why: 'it already measures the same as the reference' });
       continue;
     }
     const stops = stopsBetween(target.measurement, reference.measurement);
     grades.push(
-      solvedGrade(clipId, solution, target.provenance, {
-        ...(stops === undefined ? {} : { stops }),
-        warmth: reference.measurement.warmth - target.measurement.warmth,
-      }),
+      solvedGrade(
+        clipId,
+        {
+          attempt: {
+            baseline: target.measurement,
+            reference: reference.measurement,
+            solution,
+          },
+          options,
+          aim: { kind: 'shot', clipId: args.referenceClipId },
+        },
+        target.provenance,
+        {
+          ...(stops === undefined ? {} : { stops }),
+          warmth: reference.measurement.warmth - target.measurement.warmth,
+        },
+      ),
     );
   }
-  return { grades, skipped, notes };
+  return { grades, skipped, notes: [], ...(aimNote === undefined ? {} : { aimNote }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -575,22 +745,33 @@ function planNormalizeExposure(
       : `anchored on ${result.anchorId}`,
   );
 
-  const provenanceOf = (clipId: string): MeasurementProvenance =>
-    measured.find((entry) => entry.clipId === clipId)?.resolved.provenance ?? 'ledger';
-
-  const grades = result.corrections.map((correction) =>
-    solvedGrade(
-      correction.id,
-      {
-        params: correction.params,
-        clamped: correction.clamped,
-        clampedParameters: correction.clampedParameters,
-        skinCapped: false,
-      },
-      provenanceOf(correction.id),
-      { stops: -correction.deviationStops },
-    ),
-  );
+  const readingOf = new Map(measured.map((entry) => [entry.clipId, entry.resolved]));
+  const grades = result.corrections.flatMap((correction) => {
+    const reading = readingOf.get(correction.id);
+    if (reading === undefined) return [];
+    const stops = -correction.deviationStops;
+    return [
+      solvedGrade(
+        correction.id,
+        {
+          attempt: {
+            baseline: reading.measurement,
+            reference: measurementMovedByStops(reading.measurement, stops),
+            solution: {
+              params: correction.params,
+              clamped: correction.clamped,
+              clampedParameters: correction.clampedParameters,
+              skinCapped: false,
+            },
+          },
+          options: {},
+          aim: { kind: 'brightness', stops },
+        },
+        reading.provenance,
+        { stops },
+      ),
+    ];
+  });
 
   const untouched = result.untouchedIds.filter(
     (id) => !skipped.some((entry) => entry.clipId === id),
@@ -642,14 +823,27 @@ function planApplyLook(args: z.infer<typeof applyLookSchema>, ctx: ToolContext):
       continue;
     }
     const skin = skinFor(ctx, clipId);
-    const solution = solveLook(look, amount, resolved.measurement, {
-      ...(skin === undefined ? {} : { skin }),
-    });
+    const options: ColorSolverOptions = skin === undefined ? {} : { skin };
+    const solution = solveLook(look, amount, resolved.measurement, options);
     if (Object.keys(solution.params).length === 0) {
       skipped.push({ clipId, why: `it is already as ${look} as this amount asks for` });
       continue;
     }
-    grades.push(solvedGrade(clipId, solution, resolved.provenance));
+    grades.push(
+      solvedGrade(
+        clipId,
+        {
+          attempt: {
+            baseline: resolved.measurement,
+            reference: lookReference(look, amount, resolved.measurement),
+            solution,
+          },
+          options,
+          aim: { kind: 'look', look, amount },
+        },
+        resolved.provenance,
+      ),
+    );
   }
   return {
     grades,
@@ -689,6 +883,62 @@ function planFor(toolName: string, ctx: ToolContext, rawArgs: unknown): ColorPla
   } catch {
     return EMPTY_PLAN;
   }
+}
+
+/** What a checked call writes, and where each grade measured. */
+export interface CheckedColorSolve {
+  readonly operations: readonly Operation[];
+  readonly landed: LandedGrades;
+}
+
+/**
+ * Render the grades a solved colour call is about to write, correct each once, and return the
+ * ones to write instead (#153).
+ *
+ * @param toolName - The call's tool; any but the solved colour tools answers `undefined`.
+ * @param ctx - The context the call's own operations were built from.
+ * @param rawArgs - The call's arguments.
+ * @param acquire - The host's evidence route.
+ * @param signal - The run's abort signal.
+ * @returns `undefined` when nothing could be measured: the operations already built stand.
+ */
+export async function checkColorSolve(
+  toolName: string,
+  ctx: ToolContext,
+  rawArgs: unknown,
+  acquire: TemporalEvidenceAcquirer,
+  signal?: AbortSignal,
+): Promise<CheckedColorSolve | undefined> {
+  const plan = planFor(toolName, ctx, rawArgs);
+  const grades = plan?.grades.filter((grade) => Object.keys(grade.params).length > 0) ?? [];
+  if (plan === undefined || grades.length === 0) return undefined;
+  let landed: LandedGrades;
+  try {
+    landed = await landGrades(
+      ctx.project,
+      grades.map((grade) => ({
+        clipId: grade.clipId,
+        attempt: grade.attempt,
+        options: grade.options,
+        aim: grade.aim,
+        solvedUngraded: grade.provenance === 'ledger',
+        write: (solution) =>
+          gradeOperation(grade.clipId, gradeToWrite(ctx, withSolution(grade, solution))),
+      })),
+      acquire,
+      signal,
+    );
+  } catch (error) {
+    // A grade that cannot be written (a locked clip) is the validator's to refuse, in its own
+    // words; the check only ever adds a measurement.
+    log.warn('solved grades were not checked on a render', {
+      tool: toolName,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+  if (landed.size === 0) return undefined;
+  return { operations: operationsOf(ctx, withLanded(plan, landed)), landed };
 }
 
 /** Every tool name whose result carries a {@link colorSolveNote}. */

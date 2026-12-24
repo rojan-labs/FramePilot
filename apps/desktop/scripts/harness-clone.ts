@@ -15,10 +15,12 @@ import {
   mkdirSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   statSync,
   symlinkSync,
 } from 'node:fs';
 import path from 'node:path';
+import { isLinkableMediaPath } from '@framepilot/shared-types/safety';
 
 /** Copy-on-write clone (APFS `clonefile`), falling back to a byte copy on another volume. */
 export function cloneFile(from: string, to: string): void {
@@ -29,11 +31,13 @@ export function cloneFile(from: string, to: string): void {
 
 export interface CloneTreeOptions {
   /**
-   * `skip` (default): symlinks are left out — a project tree's links would point out of the
-   * engine sandbox, which `resolve_within` refuses. `preserve`: each link is recreated with its
-   * exact target, so the copy resolves to the same place the original does.
+   * `skip` (default): symlinks are left out. The engine-written trees (brain, proxies, mattes)
+   * hold none of their own, and one planted there would point out of the engine sandbox, which
+   * `resolve_within` refuses. `preserve`: each link is recreated with its exact target, so the
+   * copy resolves to the same place the original does. `media`: only links the app reads as
+   * linked media are recreated ({@link cloneMediaLink}).
    */
-  readonly symlinks?: 'skip' | 'preserve';
+  readonly symlinks?: 'skip' | 'preserve' | 'media';
   /** Entry names left out at every level. */
   readonly skipNames?: ReadonlySet<string>;
 }
@@ -58,9 +62,35 @@ export function cloneTree(from: string, to: string, options: CloneTreeOptions = 
     } else if (entry.isSymbolicLink() && options.symlinks === 'preserve') {
       if (!lstatExists(target)) symlinkSync(readlinkSync(source), target);
       files += 1;
+    } else if (entry.isSymbolicLink() && options.symlinks === 'media') {
+      if (cloneMediaLink(source, target)) files += 1;
     }
   }
   return files;
+}
+
+/**
+ * Recreate one link to media imported in place (ADR 0201), pointing at the same original.
+ *
+ * The rule is the app's own (`resolveMediaWithin`): the target must carry a media extension and,
+ * when it exists, be a regular file. A link to a folder is left out because a path BELOW it could
+ * be written through to the original tree; a link to any other file is left out because the app
+ * would refuse to read it. A dangling link is recreated as it is: that is an offline clip. An
+ * admitted link cannot be written through, since every write path keeps the strict `resolveWithin`.
+ *
+ * WHY the target is made absolute: a relative one would resolve from the clone's folder and name
+ * a different file.
+ *
+ * @returns Whether the link was admitted.
+ */
+function cloneMediaLink(source: string, target: string): boolean {
+  const original = path.resolve(realpathSync(path.dirname(source)), readlinkSync(source));
+  const online = existsSync(original);
+  if (!isLinkableMediaPath(online ? realpathSync(original) : original)) return false;
+  if (online && !statSync(original).isFile()) return false;
+  mkdirSync(path.dirname(target), { recursive: true });
+  if (!lstatExists(target)) symlinkSync(original, target);
+  return true;
 }
 
 function lstatExists(file: string): boolean {
@@ -70,6 +100,40 @@ function lstatExists(file: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Clone a project's media into the run's projects root: its media folder, then any asset stored
+ * outside that folder. Copied files are cloned; media linked in place stays linked.
+ *
+ * @param assetPaths - Every asset's `path`, as the project file holds it.
+ * @returns How many entries came from the media folder, and how many on their own.
+ */
+export function cloneProjectMedia(
+  sourceRoot: string,
+  targetRoot: string,
+  projectId: string,
+  assetPaths: readonly (string | undefined)[],
+): { readonly media: number; readonly assetFiles: number } {
+  const mediaDir = path.join('media', projectId);
+  const media = cloneTree(path.join(sourceRoot, mediaDir), path.join(targetRoot, mediaDir), {
+    symlinks: 'media',
+  });
+  let assetFiles = 0;
+  for (const assetPath of assetPaths) {
+    if (!assetPath || path.isAbsolute(assetPath)) continue;
+    const source = path.join(sourceRoot, assetPath);
+    const target = path.join(targetRoot, assetPath);
+    if (!lstatExists(source) || lstatExists(target)) continue;
+    // Never a plain copy of a link: that would follow it, past the rule above.
+    if (lstatSync(source).isSymbolicLink()) {
+      if (cloneMediaLink(source, target)) assetFiles += 1;
+    } else {
+      cloneFile(source, target);
+      assetFiles += 1;
+    }
+  }
+  return { media, assetFiles };
 }
 
 /** The pack store's index file (`FileCapabilityPackStore`, packages/capability-packs). */

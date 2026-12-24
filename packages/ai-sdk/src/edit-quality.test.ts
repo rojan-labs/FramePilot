@@ -464,6 +464,51 @@ describe('check_caption_legibility — captions that do not read are named, with
     expect(reading).toContain('8.433s "I call this the motion archetype." at 133% of the width');
   });
 
+  it('does not call captions fine when the export cannot shape their script (issue #172)', () => {
+    const project = talkingHead();
+    const cue = (id: string, start: number, text: string): unknown => ({
+      id,
+      assetId: '__caption__',
+      trackId: 'caps',
+      start,
+      end: start + 1,
+      sourceStart: 0,
+      sourceEnd: 1,
+      effects: [],
+      keyframes: [],
+      captionCue: { text, words: [] },
+    });
+    const answerFor = (text: string): ReturnType<typeof unwrapCaptionLegibility> =>
+      planSidecarCall(
+        { id: 'c1', name: 'check_caption_legibility', arguments: {} },
+        {
+          project: {
+            ...project,
+            timeline: {
+              ...project.timeline,
+              tracks: [
+                { id: 'caps', type: 'caption', clips: [cue('a', 1, 'ok'), cue('b', 2.5, text)] },
+                ...project.timeline.tracks,
+              ],
+            },
+          } as unknown as Project,
+        },
+      )!.interpret({
+        threshold: 3,
+        cues: [{ time: 1, clipId: 'a', text: 'ok', contrast: 9, legible: true }],
+      });
+    const hindi = answerFor('नमस्ते');
+    expect(hindi.summary).toBe(
+      'All 1 sampled caption(s) read against the picture; 1 caption uses letters the export draws wrong',
+    );
+    expect((hindi.data as { reading: string }).reading).toContain(
+      '1 caption uses Devanagari (Hindi, Marathi), first at 2.5s: the exported video draws some',
+    );
+    const russian = answerFor('Привет');
+    expect(russian.summary).toBe('All 1 sampled caption(s) read against the picture');
+    expect((russian.data as { reading: string }).reading).not.toContain('the exported video draws');
+  });
+
   it('adds nothing about layout when the engine sent none', () => {
     const outcome = unwrapCaptionLegibility({
       threshold: 3,

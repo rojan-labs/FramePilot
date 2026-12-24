@@ -1097,3 +1097,89 @@ describe('ExportDialog — media offline', () => {
     expect(ensureSaved).not.toHaveBeenCalled();
   });
 });
+
+describe('ExportDialog, text the export cannot shape (issue #172)', () => {
+  afterEach(() => {
+    delete window.framepilot;
+  });
+
+  const cue = (id: string, start: number, text: string): unknown => ({
+    id,
+    assetId: '__caption__',
+    start,
+    end: start + 1,
+    effects: [],
+    captionCue: { text, words: [] },
+  });
+  const overlay = (id: string, start: number, text: string): unknown => ({
+    id,
+    assetId: '__text__',
+    start,
+    end: start + 1,
+    effects: [{ id: `${id}_t`, type: 'text', params: { text }, keyframes: [] }],
+  });
+  const openWith = (captions: unknown[], overlays: unknown[] = []): void => {
+    render(
+      <ExportDialog
+        frame={FRAME}
+        durationSeconds={90}
+        assets={[]}
+        timeline={
+          {
+            tracks: [
+              { id: 't', type: 'overlay', clips: overlays },
+              { id: 'c', type: 'caption', clips: captions },
+            ],
+          } as unknown as Timeline
+        }
+        ensureSaved={vi.fn(async () => '/projects/p.fp.json')}
+        onReveal={vi.fn()}
+      />,
+    );
+    openExportMenu();
+  };
+
+  it('counts the captions, names the script and the first time, and still exports', async () => {
+    const { exportVideoStart } = installBridge();
+    openWith([cue('a', 1, 'hello'), cue('b', 65.4, 'नमस्ते दोस्तों'), cue('c', 70, 'क्या होगा')]);
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      '2 captions use Devanagari (Hindi, Marathi). They look right in the preview, but the ' +
+        'exported video will draw some of their letters separated, misplaced or out of order. ' +
+        'The first one is at 1:05. You can still export.',
+    );
+    const exportButton = screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
+    expect(exportButton.disabled).toBe(false);
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(exportVideoStart).toHaveBeenCalled());
+  });
+
+  it('covers one text overlay in the singular', () => {
+    installBridge();
+    openWith([], [overlay('t1', 3, 'مرحبا')]);
+    expect(screen.getByRole('alert').textContent).toBe(
+      '1 text overlay uses Arabic. It looks right in the preview, but the exported video will ' +
+        'draw some of its letters separated, misplaced or out of order. It is at 0:03. You can ' +
+        'still export.',
+    );
+  });
+
+  it('drops the captions from the warning when they are not burned in', () => {
+    installBridge();
+    openWith([cue('a', 1, 'नमस्ते')], [overlay('t1', 3, 'שלום')]);
+    expect(screen.getByRole('alert').textContent).toContain(
+      '1 caption and 1 text overlay use Devanagari (Hindi, Marathi) and Hebrew.',
+    );
+    fireEvent.click(screen.getByLabelText('Burn captions into the video'));
+    expect(screen.getByRole('alert').textContent).toContain('1 text overlay uses Hebrew.');
+  });
+
+  it('says nothing for Latin, Cyrillic, Chinese, Japanese and Korean text', () => {
+    installBridge();
+    openWith(
+      [cue('a', 0, 'déjà vu'), cue('b', 1, 'Привет'), cue('c', 2, '你好 こんにちは 안녕하세요')],
+      [overlay('t1', 3, 'Tiếng Việt')],
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

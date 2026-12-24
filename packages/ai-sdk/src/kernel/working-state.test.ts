@@ -29,7 +29,6 @@ import {
   recordDecision,
   recordEvidence,
   recordFact,
-  recordHostRefusal,
   recordObjective,
   recordOperation,
   recordVerification,
@@ -1132,36 +1131,29 @@ describe('clearVerifications (P4.3)', () => {
 
 describe('looks at the cut', () => {
   it('starts with none', () => {
-    expect(base().cutLooks).toEqual({ count: 0, editsSinceLast: 0 });
+    expect(base().cutLooks).toEqual({ count: 0, seen: [] });
   });
 
-  it('counts the edits that land after a look, and starts again at the next one', () => {
-    const looked = recordCutLooks(base(), 1);
-    expect(looked.cutLooks).toEqual({ count: 1, editsSinceLast: 0 });
-    const edited = onProjectRevisionChanged(onProjectRevisionChanged(looked, 4), 5);
-    expect(edited.cutLooks).toEqual({ count: 1, editsSinceLast: 2 });
-    expect(recordCutLooks(edited, 2).cutLooks).toEqual({ count: 3, editsSinceLast: 0 });
+  it('counts the looks and keeps each shot they showed once', () => {
+    const once = recordCutLooks(base(), { count: 1, seen: ['a', 'b'] });
+    expect(recordCutLooks(once, { count: 2, seen: ['b', 'c'] }).cutLooks).toEqual({
+      count: 3,
+      seen: ['a', 'b', 'c'],
+    });
   });
 
-  it('takes back an edit the host refused', () => {
-    const edited = recordOperation(onProjectRevisionChanged(recordCutLooks(base(), 1), 4), {
-      intent: 'trim_clip',
-      status: 'succeeded',
-      patchId: 'p1',
-      projectRevisionBefore: 3,
-      projectRevisionAfter: 4,
-    });
-    expect(recordHostRefusal(edited, 'p1', 'wrong project').cutLooks).toEqual({
-      count: 1,
-      editsSinceLast: 0,
-    });
+  it('stays bounded on a run that looks all day, keeping the latest', () => {
+    const shots = Array.from({ length: 600 }, (_, i) => `s${String(i)}`);
+    const { seen } = recordCutLooks(base(), { count: 1, seen: shots }).cutLooks;
+    expect(seen).toHaveLength(500);
+    expect(seen.at(-1)).toBe('s599');
   });
 
   it('survives a durable resume, and a record written before it existed still loads', () => {
-    const state = onProjectRevisionChanged(recordCutLooks(base(), 1), 4);
+    const state = recordCutLooks(base(), { count: 1, seen: ['a'] });
     const saved = JSON.parse(JSON.stringify(state)) as Record<string, unknown>;
-    expect(parseWorkingState(saved)?.cutLooks).toEqual({ count: 1, editsSinceLast: 1 });
+    expect(parseWorkingState(saved)?.cutLooks).toEqual({ count: 1, seen: ['a'] });
     delete saved['cutLooks'];
-    expect(parseWorkingState(saved)?.cutLooks).toEqual({ count: 0, editsSinceLast: 0 });
+    expect(parseWorkingState(saved)?.cutLooks).toEqual({ count: 0, seen: [] });
   });
 });

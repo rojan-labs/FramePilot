@@ -90,7 +90,8 @@ function renderedFrames(request: TemporalEvidenceRequest): number {
     case 'range':
       return Math.ceil((request.endFrame - request.startFrame) / request.sampleEveryFrames);
     case 'scope':
-      // Three representative frames, at full project resolution (see the deadline).
+    case 'shot_color':
+      // Three representative frames; a scope's are at full project resolution (see the deadline).
       return 3;
     default:
       // Motion is derived from authored keyframes and audio is measured off the mix:

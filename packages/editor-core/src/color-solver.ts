@@ -12,7 +12,7 @@
  * one toward the other, in the renderer's own parameters and inside the
  * renderer's own ranges.
  *
- * ## What is derived, what is measured, and what is still open
+ * ## What is derived and what is measured
  *
  * VU3.1 asks for per-parameter response curves fitted by rendering a grid of parameter
  * values and measuring each one. The model here is **derived analytically from the
@@ -68,28 +68,36 @@
  *    the 0.004 being two errors cancelling). What is left is clipping in the contrast
  *    and saturation carry.
  *
- * Still open, with the numbers the same run measured (tracked in a follow-up to #107):
+ * What the shot's averages cannot say, from the same run:
  *
- * 1. **Exposure clipping.** Every stage reads luma as light since #153, where
- *    `EXPOSURE_RESPONSE` measures 0.90-0.97 (it measured 0.73-0.82 through `luma.mean`,
- *    whose 16-code floor was most of the "clipping" the first fit saw).
- * 2. **Clipping is material-dependent.** `CONTRAST_RESPONSE` measures 0.64-0.99 and
- *    `SATURATION_RESPONSE` 1.03-1.16; all three stay at 1.0 until there is a per-shot
- *    model.
- * 3. **White balance's effect on `satMean`.** The saturation solve ignores it, and it is
- *    large: ±0.5 temperature moves `satMean` by up to 3.8× on a near-neutral frame, and
- *    the three renders above over-shoot the reference `satMean` by 19-38%. It is a
- *    mean of magnitudes, so the means the ledger keeps cannot predict it exactly.
- * 4. **The export chain.** Exports encode BT.709 limited range and carry the tags
- *    (#154); the pure-red probe reads Y/U/V 61.9/103.0/238.8 against 63/102/240, the
- *    ~1 code left being the bundled ffmpeg's decode. Before #154 they were BT.601 and
- *    untagged (81/90/239), so tier-0 facts of an EXPORTED file sat in another chain
- *    from those of its sources. The solve never read exports — it reads sources and the
- *    float composite — so no figure above changed.
+ *  - **Clipping depends on the footage.** Read as light, `EXPOSURE_RESPONSE` measures
+ *    0.90-0.97, `CONTRAST_RESPONSE` 0.64-0.99 and `SATURATION_RESPONSE` 1.03-1.16. All three
+ *    stay at 1.0: no constant fits two shots.
+ *  - **White balance moves `satMean`** by up to 3.8× on a near-neutral frame (±0.5
+ *    temperature). It is a mean of magnitudes, so the stored means cannot predict it.
  *
- * So: a solved white balance is now **calibrated against the render**; the tonal stages
- * are still directionally right and approximately scaled. Quote only what the table
- * above measured.
+ * ### 2026-12-24 — a joint tone solve, and one correction from a render (#153)
+ *
+ * Exposure used to be solved as if contrast left the mean alone. Contrast pivots on mid-grey,
+ * so it does not, and matches toward dark footage landed up to 3.1 stops under. The two are now
+ * solved together. What the averages cannot say is read off a render of the graded shot, and
+ * {@link correctColorMatch} solves once more for what it missed.
+ *
+ * Every ordered pair of seven real 720p clips, graded, exported through `export_video` and
+ * measured with tier-0's own graph. Median / worst miss against the reference's own export:
+ *
+ * | 28 pairs whose white balance is in range | brightness | contrast | saturation | warmth |
+ * | --- | --- | --- | --- | --- |
+ * | exposure, then contrast (before) | 13.7% / 83% | 6.2% / 78% | 11.9% / 40% | 0.006 / 0.055 |
+ * | solved together | 13.1% / 30% | 5.5% / 17% | 10.1% / 31% | 0.004 / 0.019 |
+ * | solved together, corrected once | 1.9% / 19% | 2.8% / 11% | 2.4% / 26% | 0.002 / 0.018 |
+ *
+ * The other 14 pairs ask for more temperature or tint than the renderer has. They improve too
+ * (all 42: brightness 16.5% to 3.1%, saturation 19.6% to 5.0%, medians), but stay partial.
+ * No pair measured further from its reference than before.
+ *
+ * Exports encode BT.709 limited range and carry the tags (#154), so an exported file and its
+ * sources read in one chain.
  *
  * ## The model, stage by stage
  *
@@ -230,6 +238,12 @@ const REC709_BLUE = 0.0722;
 /** The renderer's contrast pivot: mid-grey in normalised light. */
 const CONTRAST_PIVOT = 0.5;
 
+/**
+ * The flattest contrast a match may solve to, as a gain. At zero the frame is one grey, and a
+ * bright low-contrast reference pulls the solve through it; a tenth keeps a picture there.
+ */
+const MIN_SOLVED_CONTRAST_GAIN = 0.1;
+
 /** `_WARMTH_FULL` in `analysis/shot_stats.py`: half the 8-bit chroma range. */
 const CHROMA_HALF_RANGE = 128;
 
@@ -259,30 +273,28 @@ const LEDGER_CHROMA_SPAN = 224;
 const LEDGER_CODE_SCALE = 255;
 
 // ---------------------------------------------------------------------------
-// PROVISIONAL COEFFICIENTS — every one of these is what the fit replaces
+// RESPONSE COEFFICIENTS — the renderer's own arithmetic, before anything clips
 // ---------------------------------------------------------------------------
 
 /**
- * Measured `log2(light)` moved per unit of `exposure`. **Provisional: 1.0.**
+ * Measured `log2(light)` moved per unit of `exposure`: 1.0 before clipping.
  *
  * Exactly 1.0 in the renderer's arithmetic — `rgb *= 2**e` scales every sample,
  * so the mean scales with it — and below 1.0 in practice because the final clamp
- * eats the highlights first. The fit measures the real figure, which will be
- * slightly under 1 and will fall further on bright material.
+ * eats the highlights first, by an amount only a render of the shot can say.
  */
 const EXPOSURE_RESPONSE = 1.0;
 
 /**
- * Measured `contrastIdx` ratio per unit of `1 + contrast`. **Provisional: 1.0.**
+ * Measured `contrastIdx` ratio per unit of `1 + contrast`: 1.0 before clipping.
  *
  * 1.0 by construction: `(rgb - 0.5) * (1 + c) + 0.5` scales every distance from
- * the pivot, so `p90 - p10` scales with it. Clipping at both ends reduces it, and
- * the fit measures by how much.
+ * the pivot, so `p90 - p10` scales with it. Clipping at both ends reduces it.
  */
 const CONTRAST_RESPONSE = 1.0;
 
 /**
- * Measured `satMean` ratio per unit of `1 + saturation`. **Provisional: 1.0.**
+ * Measured `satMean` ratio per unit of `1 + saturation`: 1.0 before clipping.
  *
  * 1.0 because the renderer scales the distance from each pixel's own luma, which
  * is what `satMean` averages. Clipping in saturated highlights reduces it.
@@ -539,6 +551,14 @@ function greenMagenta(measurement: ColorMeasurement): number {
   );
 }
 
+/** The chroma means behind `warmth = (v - u) / 128` and `gm = (u + v - 256) / 128`. */
+function chromaMeansOf(warmth: number, gm: number): Pick<ChromaMeasurement, 'uMean' | 'vMean'> {
+  return {
+    uMean: CHROMA_NEUTRAL + ((gm - warmth) * CHROMA_HALF_RANGE) / 2,
+    vMean: CHROMA_NEUTRAL + ((gm + warmth) * CHROMA_HALF_RANGE) / 2,
+  };
+}
+
 /** Hue angle in degrees of a normalised RGB triple. Achromatic returns 0. */
 function hueDegrees(red: number, green: number, blue: number): number {
   const max = Math.max(red, green, blue);
@@ -621,7 +641,7 @@ function assemble(
   return {
     params: params as ProfessionalColorAdjustments,
     clamped: clampedParameters.length > 0,
-    clampedParameters,
+    clampedParameters: PARAMETER_ORDER.filter((name) => clampedParameters.includes(name)),
     skinCapped,
   };
 }
@@ -685,8 +705,8 @@ function skinCapScale(
  * behind; the chroma-scaling stages are solved first so the white balance can be
  * solved net of them (numbers are the renderer's stage order):
  *
- * 1. **exposure** from `log2(ref.mean / target.mean)`;
- * 3. **contrast** from the `contrastIdx` ratio after exposure;
+ * 1. and 3. **exposure** and **contrast** together, from the mean light and the
+ *    `contrastIdx` ratio, because contrast pivots on mid-grey and so moves the mean too;
  * 5. **saturation** from the `satMean` ratio net of the exposure and contrast
  *    scaling;
  * 2. **temperature/tint** as a 2x2 solve against the warmth and green/magenta
@@ -710,6 +730,19 @@ export function solveColorMatch(
   reference: ColorMeasurement,
   options: ColorSolverOptions = {},
 ): ColorSolution {
+  return solveStages(target, reference, options);
+}
+
+/** The shadow and highlight lifts a correction keeps instead of solving again. */
+type HeldZones = Pick<ProfessionalColorAdjustments, 'shadows' | 'highlights'>;
+
+/** {@link solveColorMatch}, optionally with the zone lifts fixed. */
+function solveStages(
+  target: ColorMeasurement,
+  reference: ColorMeasurement,
+  options: ColorSolverOptions,
+  heldZones?: HeldZones,
+): ColorSolution {
   const grade = zeroGrade();
   const clampedParameters: ProfessionalColorParameter[] = [];
   const note = (name: ProfessionalColorParameter, result: ClampResult): number => {
@@ -717,33 +750,33 @@ export function solveColorMatch(
     return result.value;
   };
 
-  // 1) Exposure — the mean-light ratio in stops, through the response. Light, not the
-  //    luma fact: the renderer multiplies light, and the fact carries a 16-code floor that
-  //    makes one stop read as about 0.6 on a dark frame (#153).
+  // 1) and 3) Exposure and contrast, as one system. Light, not the luma fact: the renderer
+  //    multiplies light, and the fact carries a 16-code floor that makes one stop read as
+  //    about 0.6 on a dark frame (#153). Contrast pivots on mid-grey, so it moves the mean of
+  //    every shot that is not mid-grey: with gain `g` and contrast `k`, the mean lands at
+  //    `(g·m - 0.5)·k + 0.5` and the spread at `g·k·s`. Solving `g` from the mean alone and
+  //    `k` from what was left, as this did, sent real matches toward dark footage 1.6 to 3.1
+  //    stops under their reference. A spread is a difference, so the floor cancels in it.
   const targetMean = lightFromLedgerLuma(target.luma.mean);
   const referenceMean = Math.max(0, unclampedLightFromLedgerLuma(reference.luma.mean));
-  const meanRatio = ratio(referenceMean, targetMean);
-  const exposureStops = meanRatio > MEASUREMENT_EPSILON ? Math.log2(meanRatio) : 0;
+  const spreadRatio = ratio(finite(reference.contrastIdx), finite(target.contrastIdx));
+  const wantedContrastGain = 1 + (targetMean * spreadRatio - referenceMean) / CONTRAST_PIVOT;
+  const reachableContrastGain = Math.max(MIN_SOLVED_CONTRAST_GAIN, wantedContrastGain);
+  grade.contrast = note(
+    'contrast',
+    clampToContract('contrast', ratio(reachableContrastGain - 1, CONTRAST_RESPONSE, 0)),
+  );
+  const contrastGain = 1 + grade.contrast * CONTRAST_RESPONSE;
+  const exposedMean = (referenceMean - CONTRAST_PIVOT) / contrastGain + CONTRAST_PIVOT;
+  const meanRatio = ratio(exposedMean, targetMean);
+  // A reference with no spread wants the light all but gone; the contract bounds how far.
+  const exposureStops = Math.log2(Math.max(MEASUREMENT_EPSILON, meanRatio));
   grade.exposure = note(
     'exposure',
     clampToContract('exposure', ratio(exposureStops, EXPOSURE_RESPONSE, 0)),
   );
   /** What the render will really multiply by, given the clamp. */
   const exposureGain = 2 ** (grade.exposure * EXPOSURE_RESPONSE);
-
-  // 3) Contrast, solved before white balance is *scaled* because the chroma the
-  //    white balance produces is itself scaled by contrast further down the pipe.
-  const targetContrastIdx = finite(target.contrastIdx);
-  const referenceContrastIdx = finite(reference.contrastIdx);
-  // A spread is a difference, so the floor cancels and the ratio reads the same in facts
-  // as in light.
-  const contrastAfterExposure = targetContrastIdx * exposureGain;
-  const contrastFactor = ratio(referenceContrastIdx, contrastAfterExposure);
-  grade.contrast = note(
-    'contrast',
-    clampToContract('contrast', ratio(contrastFactor - 1, CONTRAST_RESPONSE, 0)),
-  );
-  const contrastGain = 1 + grade.contrast * CONTRAST_RESPONSE;
 
   // 5) Saturation, solved before white balance for the same reason as contrast:
   //    `lum + (rgb - lum) * (1 + s)` scales every pixel's chroma, so it scales warmth
@@ -753,7 +786,7 @@ export function solveColorMatch(
   //    reference. Shadows and highlights add the same offset to all three channels,
   //    which leaves absolute chroma alone, so only exposure and contrast are
   //    discounted here. What this still ignores is the reverse coupling, white
-  //    balance's effect on `satMean` (see the module docstring).
+  //    balance's effect on `satMean`; {@link correctColorMatch} closes it from a render.
   const satAfter = finite(target.chroma.satMean) * exposureGain * contrastGain;
   const satFactor = ratio(finite(reference.chroma.satMean), satAfter);
   grade.saturation = note(
@@ -804,6 +837,11 @@ export function solveColorMatch(
   grade.temperature *= capScale;
   grade.tint *= capScale;
 
+  if (heldZones !== undefined) {
+    grade.shadows = heldZones.shadows ?? 0;
+    grade.highlights = heldZones.highlights ?? 0;
+    return assemble(grade, clampedParameters, capScale < 1);
+  }
   // 4) Shadows and highlights, from the percentile residual that survives 1 and 3.
   //    Both parameters move both percentiles, so this is one system, not two.
   const lowAfter = clamp01(
@@ -1079,9 +1117,7 @@ function lookTarget(baseline: ColorMeasurement, delta: LookDelta, scale: number)
   return {
     luma: { mean, p10, p90 },
     chroma: {
-      // Invert `warmth = (v - u) / 128` and `gm = (u + v - 256) / 128` together.
-      uMean: CHROMA_NEUTRAL + ((gm - warmth) * CHROMA_HALF_RANGE) / 2,
-      vMean: CHROMA_NEUTRAL + ((gm + warmth) * CHROMA_HALF_RANGE) / 2,
+      ...chromaMeansOf(warmth, gm),
       satMean: Math.max(0, finite(baseline.chroma.satMean) * chromaCarry * satRatio),
     },
     warmth,
@@ -1111,6 +1147,262 @@ export function solveLook(
   baseline: ColorMeasurement,
   options: ColorSolverOptions = {},
 ): ColorSolution {
-  const scale = LOOK_AMOUNT_SCALE[amount];
-  return solveColorMatch(baseline, lookTarget(baseline, LOOK_DELTAS[intent], scale), options);
+  return solveColorMatch(baseline, lookReference(intent, amount, baseline), options);
+}
+
+/**
+ * What `baseline` would measure with the named look on it: the reference {@link solveLook}
+ * solves toward, and what a render of the look is judged against.
+ */
+export function lookReference(
+  intent: LookIntent,
+  amount: LookAmount,
+  baseline: ColorMeasurement,
+): ColorMeasurement {
+  return lookTarget(baseline, LOOK_DELTAS[intent], LOOK_AMOUNT_SCALE[amount]);
+}
+
+/** What a grade can be aimed at. `cast` is warmth and green/magenta together. */
+export type ColorAxis = 'brightness' | 'contrast' | 'saturation' | 'cast';
+
+/** Every axis: what a match aims at. */
+export const COLOR_AXES: readonly ColorAxis[] = ['brightness', 'contrast', 'saturation', 'cast'];
+
+/**
+ * The axes a look asks to move.
+ *
+ * The others follow from the renderer, so a render of the look is not judged on them:
+ * correcting a "brighter" for the contrast its clipping cost gave back part of the brightness
+ * the editor asked for.
+ */
+export function lookAxes(intent: LookIntent): readonly ColorAxis[] {
+  const delta = LOOK_DELTAS[intent];
+  const moved: Readonly<Record<ColorAxis, boolean>> = {
+    brightness: delta.exposureStops !== undefined,
+    contrast: delta.contrastRatio !== undefined,
+    saturation: delta.satRatio !== undefined,
+    cast: delta.warmthDelta !== undefined || delta.neutralize !== undefined,
+  };
+  return COLOR_AXES.filter((axis) => moved[axis]);
+}
+
+/** What `baseline` would measure `stops` brighter, before anything clips. */
+export function measurementMovedByStops(
+  baseline: ColorMeasurement,
+  stops: number,
+): ColorMeasurement {
+  return lookTarget(baseline, { exposureStops: stops }, 1);
+}
+
+// ---------------------------------------------------------------------------
+// The corrective pass
+// ---------------------------------------------------------------------------
+
+/** How far a measured render sits from what it was meant to measure. Zero is landed. */
+export interface ColorMiss {
+  /** Brightness, in stops. Negative is too dark. */
+  readonly stops: number;
+  /** Contrast, as a fraction of the wanted spread: `0.1` is 10% too much. */
+  readonly contrast: number;
+  /** Saturation, as a fraction of the wanted `satMean`. */
+  readonly saturation: number;
+  /** Measured warmth less the wanted warmth, on the -1..1 scale. */
+  readonly warmth: number;
+  /** The green/magenta axis warmth discards; positive is too magenta. */
+  readonly greenMagenta: number;
+}
+
+/**
+ * A grade nearer than this to its target is not corrected. 0.03 of a stop is 2% of
+ * brightness, which is inside what one 8-bit code moves on a dark shot.
+ */
+export const COLOR_LANDED_DISTANCE = 0.03;
+
+/** The chroma shift weighed like one stop of light: the medium step of "warmer". */
+const CHROMA_SHIFT_PER_STOP = 0.1;
+
+/** Half a code of light: the least a measurement can resolve, and a floor for its ratios. */
+const LIGHT_RESOLUTION = 0.5 / LEDGER_LUMA_SPAN;
+
+/** `_SAT_FULL` in `analysis/shot_stats.py`: what `satMean` is normalised by. */
+const LEDGER_SATURATION_SCALE = 181.02;
+
+/**
+ * The least part of `satMean` read as chroma that varies across the frame.
+ *
+ * Correlated planes leave almost nothing once the average cast is taken out, and a ratio of two
+ * such remainders is noise. Measured over 42 real pairs, 0.2 to 0.5 all converge; 0.3 lands
+ * saturation nearest (median miss 3% against 7% at 0.5).
+ */
+const MIN_VARYING_CHROMA_SHARE = 0.3;
+
+/** One correction moves an aim by at most this factor either way. */
+const MAX_AIM_STEP = 2;
+
+const boundedStep = (factor: number): number =>
+  Math.min(MAX_AIM_STEP, Math.max(1 / MAX_AIM_STEP, finite(factor, 1)));
+
+/** `measured` against `wanted`. An axis outside `axes` was not aimed at and reads zero. */
+export function colorMiss(
+  measured: ColorMeasurement,
+  wanted: ColorMeasurement,
+  axes: readonly ColorAxis[] = COLOR_AXES,
+): ColorMiss {
+  const on = (axis: ColorAxis, miss: number): number => (axes.includes(axis) ? miss : 0);
+  const light = (reading: ColorMeasurement): number =>
+    Math.max(LIGHT_RESOLUTION, unclampedLightFromLedgerLuma(reading.luma.mean));
+  return {
+    stops: on('brightness', Math.log2(light(measured) / light(wanted))),
+    contrast: on('contrast', ratio(finite(measured.contrastIdx), finite(wanted.contrastIdx)) - 1),
+    saturation: on(
+      'saturation',
+      ratio(finite(measured.chroma.satMean), finite(wanted.chroma.satMean)) - 1,
+    ),
+    warmth: on('cast', finite(measured.warmth) - finite(wanted.warmth)),
+    greenMagenta: on('cast', greenMagenta(measured) - greenMagenta(wanted)),
+  };
+}
+
+/** One figure for a {@link ColorMiss}, in stops: what decides which of two renders is nearer. */
+export function colorMissDistance(miss: ColorMiss): number {
+  const inStops = (fraction: number): number =>
+    Math.log2(Math.max(MEASUREMENT_EPSILON, 1 + fraction));
+  return Math.hypot(
+    miss.stops,
+    inStops(miss.contrast),
+    inStops(miss.saturation),
+    miss.warmth / CHROMA_SHIFT_PER_STOP,
+    miss.greenMagenta / CHROMA_SHIFT_PER_STOP,
+  );
+}
+
+/**
+ * The part of `satMean` that is not the frame's average cast.
+ *
+ * `satMean` averages the LENGTH of each pixel's chroma, so a cast adds to it as well as
+ * saturation does, which is why white balance moves it by up to 3.8x (#153). The saturation
+ * parameter answers for this part and white balance for the cast, so correcting each from its
+ * own reading stops the two chasing one number.
+ */
+function varyingChroma(measurement: ColorMeasurement): number {
+  const { uMean, vMean, satMean } = measurement.chroma;
+  const cast = Math.hypot(
+    finite(uMean, CHROMA_NEUTRAL) - CHROMA_NEUTRAL,
+    finite(vMean, CHROMA_NEUTRAL) - CHROMA_NEUTRAL,
+  );
+  const total = finite(satMean);
+  const varying = total ** 2 - (cast / LEDGER_SATURATION_SCALE) ** 2;
+  return Math.sqrt(Math.max(varying, (MIN_VARYING_CHROMA_SHARE * total) ** 2));
+}
+
+/** A solve as it was made: what it read, what it aimed at, and the grade that came out. */
+export interface ColorAttempt {
+  readonly baseline: ColorMeasurement;
+  readonly reference: ColorMeasurement;
+  readonly solution: ColorSolution;
+}
+
+/**
+ * The same match solved once more, aimed past its reference by as much as a render of the
+ * first grade fell short.
+ *
+ * What the solver leaves out depends on the footage: clipping cost contrast anywhere from 1% to
+ * 36%, and white balance's effect on `satMean` cannot be read from the stored means (#153). A
+ * render of the graded shot has both in it. Re-solving from the same baseline, rather than
+ * stacking a second grade, keeps every stage's clamp and the skin cap in force.
+ *
+ * Shadows and highlights keep their first values. They place the percentiles, and solving them
+ * again undoes the brightness correction: over 42 real pairs the median brightness miss was
+ * 0.11 stops with them free and 0.03 with them held.
+ *
+ * One step, not a loop. The caller renders the result and keeps whichever grade measured nearer.
+ *
+ * @param attempt - The first solve.
+ * @param measured - What a render of that grade measures.
+ * @param wanted - What it was meant to measure, in the same units and over the same frames.
+ * @param options - The options the first solve was given.
+ * @param axes - What the solve was aimed at; the other axes keep the aim they had.
+ */
+export function correctColorMatch(
+  attempt: ColorAttempt,
+  measured: ColorMeasurement,
+  wanted: ColorMeasurement,
+  options: ColorSolverOptions = {},
+  axes: readonly ColorAxis[] = COLOR_AXES,
+): ColorSolution {
+  const { baseline, reference, solution } = attempt;
+  const miss = colorMiss(measured, wanted, axes);
+  const referenceLight = unclampedLightFromLedgerLuma(reference.luma.mean);
+  const warmth = finite(reference.warmth) - miss.warmth;
+  const gm = greenMagenta(reference) - miss.greenMagenta;
+  const satStep = axes.includes('saturation')
+    ? boundedStep(ratio(varyingChroma(wanted), varyingChroma(measured)))
+    : 1;
+  const solveAt = (saturationStep: number): ColorSolution =>
+    solveStages(
+      baseline,
+      {
+        luma: {
+          ...reference.luma,
+          mean: ledgerLumaFromLight(referenceLight * boundedStep(2 ** -miss.stops)),
+        },
+        chroma: {
+          ...chromaMeansOf(warmth, gm),
+          satMean: finite(reference.chroma.satMean) * saturationStep,
+        },
+        warmth,
+        contrastIdx: finite(reference.contrastIdx) * boundedStep(ratio(1, 1 + miss.contrast)),
+      },
+      options,
+      solution.params,
+    );
+  const corrected = solveAt(satStep);
+  if (satStep >= 1 || castRanOut(solution) || !castRanOut(corrected)) return corrected;
+  // Saturation scales the cast white balance puts in, so taking all of an overshoot out can
+  // ask for more temperature than there is. A wrong cast shows sooner than extra colour, so
+  // saturation comes down only as far as the cast stays in reach.
+  let outOfReach = satStep;
+  let inReach = 1;
+  let nearest = solveAt(inReach);
+  for (let step = 0; step < SATURATION_SEARCH_STEPS; step += 1) {
+    const middle = (outOfReach + inReach) / 2;
+    const attemptAtMiddle = solveAt(middle);
+    if (castRanOut(attemptAtMiddle)) {
+      outOfReach = middle;
+    } else {
+      inReach = middle;
+      nearest = attemptAtMiddle;
+    }
+  }
+  return nearest;
+}
+
+/** Halvings of the saturation step: eight place it within a quarter of a percent. */
+const SATURATION_SEARCH_STEPS = 8;
+
+/** White balance ran into the end of its range. */
+const castRanOut = ({ clampedParameters }: ColorSolution): boolean =>
+  clampedParameters.includes('temperature') || clampedParameters.includes('tint');
+
+/**
+ * An exposure move scaled by how much of it a render delivered.
+ *
+ * @param exposure - The stops the first grade asked for.
+ * @param before - The shot without that grade.
+ * @param measured - The shot with it.
+ * @param wanted - The brightness it was meant to reach.
+ */
+export function correctExposure(
+  exposure: number,
+  before: ColorMeasurement,
+  measured: ColorMeasurement,
+  wanted: ColorMeasurement,
+): ColorSolution {
+  const delivered = colorMiss(measured, before).stops;
+  const asked = colorMiss(wanted, before).stops;
+  // A move that measured backwards or not at all says nothing about its own size.
+  const step = delivered * asked > 0 ? boundedStep(asked / delivered) : MAX_AIM_STEP;
+  const result = clampToContract('exposure', exposure * step);
+  const grade = { ...zeroGrade(), exposure: result.value };
+  return assemble(grade, result.hitBound ? ['exposure'] : [], false);
 }

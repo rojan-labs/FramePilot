@@ -136,7 +136,9 @@ the video file. Tick **Burn captions** in the Export dialog to render them into
 the picture.
 
 What exports is exactly what the panel shows — same text, same line breaks, same
-emphasis.
+emphasis. The exception is a script whose letters join, stack or reorder (Hindi, Arabic,
+Thai and others): the Export dialog warns when a caption uses one. See
+[export.md](./export.md#the-dialog).
 
 ---
 
@@ -219,12 +221,18 @@ It runs these pure stages:
 
 1. **Split into utterances** at hard boundaries: a real silence, or a sentence
    end. One sentence per cue is a rule, not a preference — as a preference, two
-   sentences that both fit tie on quality and cue fullness silently decides.
-2. **Pack** each utterance by choosing the best-scoring legal break. Sentence end
-   beats clause boundary beats pause; ending a line on an article, preposition,
-   or auxiliary is penalised. Auto-emphasized anchors contribute their expected visual width and
-   prefer a balanced phrase ending, but never overrule a genuine sentence seam. Cue fullness is
-   only a tie-breaker, which is why a cue may come out shorter than the limits allow.
+   sentences that both fit tie on quality and cue fullness silently decides. A function
+   word said just before a pause of up to a second ("from the ICPS and … used the hand
+   controllers") moves to the cue it opens, so it is never a cue by itself.
+2. **Pack** each utterance by scoring every legal way to cut it and taking the best
+   total, so a break is judged by what it leaves for the next cue too. Sentence end
+   beats clause punctuation beats a pause beats a conjunction beats a preposition or
+   article. Ending a cue on a word that needs the next one (an article, preposition,
+   auxiliary, subject pronoun, "just", "a lot | of") and leaving a one-word cue cost
+   more than any of those earn. A preposition before a conjunction is complete, so
+   "flipped the vehicle over | and then" is a good break. Auto-emphasized anchors contribute their expected visual width and
+   prefer a balanced phrase ending, but never overrule a genuine sentence seam. Each extra cue
+   has a cost, so a weak seam alone does not cut one.
    Breaking inside a proper name ("Shamra | Dotto") or between a number and its noun
    ("1,50,000 | subscribers") is heavily penalised. Two rules outrank the score: a break
    inside a `keepTogether` phrase is never taken while another legal break exists, and a
@@ -232,15 +240,19 @@ It runs these pure stages:
    after its first word) is never taken while a holdable one exists — that is what
    produced a 0.13 s "Hi,".
 3. **Enforce reading speed** — split anything arriving faster than the
-   characters-per-second ceiling, but only at a holdable break outside any
-   `keepTogether` phrase, name, or number-and-noun; otherwise the dense cue stays whole.
+   characters-per-second ceiling, but only where both halves can be held for the minimum
+   and have at least two words, and never inside a `keepTogether` phrase, name or
+   number-and-noun or after a word that needs the next one; otherwise the dense cue
+   stays whole.
 4. **Absorb unreadable cues** — any cue whose window (up to the next cue's first word)
    is below `MIN_CAPTION_CUE_SECONDS` (0.25 s, the same floor `verify_captions` enforces)
    merges into the next cue when the sentence carries on, otherwise into the previous one.
+   Two sentences are joined only when no boundary can move far enough to hold the cue; a
+   stray word opening a sentence at the end of its footage starts early instead.
    The merged cue may run a word over the limits; no cue is left below the floor unless it
    is the only one. With a frame rate the window is measured on the frame grid.
-5. **Lay out lines** — place the `\n`, preferring a syntactic seam and a shorter
-   first line.
+5. **Lay out lines** — place the `\n` by the same preferences, then balance, then a
+   shorter first line. A short word alone on a line is avoided.
 6. **Enforce timing** — hold short cues for a minimum (on the frame grid, when one is
    given, so snapping cannot shave a hold under the floor), and absorb gaps too small
    to be worth blinking for.
@@ -303,7 +315,8 @@ nested provider call.
 ## Notes and limits
 
 - **Segmentation is tuned for English.** Break scoring reads English punctuation
-  and a list of English function words. Other languages still segment on
+  and lists of English function words. The transcript records no language, so the lists
+  are matched word by word: a non-Latin script never matches. Other languages segment on
   punctuation, pauses, and reading speed — the parts that are language-neutral —
   but will not get the "don't strand an article" treatment.
 - **Caption text is not spell-checked** and is never rewritten automatically.

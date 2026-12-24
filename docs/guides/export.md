@@ -32,6 +32,16 @@ Your last-used settings are remembered per project. **Burn captions** starts tic
 visible caption track has cues — a short captioned in the editor used to export with none of them —
 and an explicit choice is remembered per project.
 
+**Scripts the export cannot shape yet.** The engine places one letter after another, left to
+right. The preview is a browser and shapes text, so writing whose letters join, stack, reorder or
+run right to left looks right in the editor and wrong in the file: Hindi and the other Indic
+scripts, Thai, Lao, Khmer, Burmese, Tibetan, Arabic, Hebrew, and accents typed as separate
+characters. The dialog counts the affected captions and text overlays, names the scripts and gives
+the time of the first one. It never blocks the export, and captions count only when they are burned
+in. Latin with ordinary accents, Cyrillic, Greek, Chinese, Japanese and Korean are not affected.
+The rule lives in `packages/editor-core/src/export-text-shaping.ts` and the assistant reads the
+same one; shaping the text itself needs a native dependency (issue #172).
+
 ## What the engine does with them
 
 `engine/python/framepilot_engine/render/export_settings.py` turns the settings into an

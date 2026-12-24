@@ -25,11 +25,11 @@
  * popover is open — closing it (outside click / Escape) never loses an
  * in-progress export; reopening the dropdown shows it mid-flight.
  */
-import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type JSX, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
 import { useViewPreference } from '../editor/useViewPreference.js';
 import type { Asset, Timeline } from '@framepilot/timeline-schema';
-import { timelineHasCaptions } from '@framepilot/editor-core';
+import { timelineHasCaptions, unshapedExportText } from '@framepilot/editor-core';
 import { createLogger, type MatteValidationIssueWire } from '@framepilot/shared-types';
 import { Button } from '@framepilot/ui';
 import {
@@ -50,6 +50,7 @@ import { currentMatteIssues, matteAssetIds, uncheckedMattes } from '../editor/ma
 import { useOpenedMatteIssues } from '../editor/openedMattes.js';
 import { maskToolStore } from './inspector/masks/useMaskTools.js';
 import { getBridge } from '../editor/bridge.js';
+import { unshapedTextMessage } from '../editor/unshapedText.js';
 import { offlineExportMessage, offlineTimelineMedia } from '../editor/offlineMedia.js';
 import { exportJobEndPayload } from '../editor/export-telemetry.js';
 
@@ -497,6 +498,15 @@ export function ExportDialog({
     (value: boolean) => setBurnPreference(value),
     [setBurnPreference],
   );
+  // Text the export draws without joining or reordering its letters (issue #172). Captions count
+  // only when they are burned in; otherwise they are not in the file at all.
+  const unshapedText = useMemo(
+    () =>
+      timeline === undefined || !open
+        ? []
+        : unshapedExportText(timeline).filter((item) => burnCaptions || item.kind === 'text'),
+    [timeline, open, burnCaptions],
+  );
   const [loudness, setLoudness] = useState<string>('');
   const [denoise, setDenoise] = useState(false);
   const [limiter, setLimiter] = useState(false);
@@ -875,6 +885,11 @@ export function ExportDialog({
                 {matteIssues.map((issue) => (
                   <p key={`${issue.clipId}-${issue.maskId}`}>{issue.remedy}</p>
                 ))}
+              </div>
+            )}
+            {unshapedText.length > 0 && (
+              <div className="export-note" role="alert">
+                <p>{unshapedTextMessage(unshapedText)}</p>
               </div>
             )}
 
