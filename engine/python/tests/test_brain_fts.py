@@ -7,6 +7,7 @@ MATCH grammar, ranking, and injection-safety claims are exercised for real.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -212,9 +213,7 @@ def test_fts_methods_degrade_honestly_without_fts5(
 # --- caption FTS (plan MI3.2) -----------------------------------------------------
 
 
-def caption(
-    asset_id: str, scene_index: int, t0: float, t1: float, text: str
-) -> VisualCaptionRow:
+def caption(asset_id: str, scene_index: int, t0: float, t1: float, text: str) -> VisualCaptionRow:
     return VisualCaptionRow(
         asset_id=asset_id, scene_index=scene_index, t0=t0, t1=t1, text=text, model="vlm:test"
     )
@@ -268,3 +267,44 @@ def test_reindex_transcript_and_captions_are_independent(store: BrainStore) -> N
     store.reindex_captions([caption("a1", 0, 0.0, 2.0, "visible scene here")], asset_id="a1")
     assert [h.type for h in store.search_transcript("spoken")] == [SearchHitType.TRANSCRIPT]
     assert [h.type for h in store.search_captions("visible")] == [SearchHitType.CAPTION]
+
+
+# --- Devanagari: combining marks are part of the word (#173) ------------------------
+
+
+def test_match_expression_keeps_devanagari_vowel_signs() -> None:
+    assert fts_match_expression("लूफी पहुँच") == '"लूफी" "पहुँच"'
+
+
+def test_hindi_words_that_share_consonants_do_not_collide(store: BrainStore) -> None:
+    store.reindex_transcript([utterance(0.0, 1.0, "लूफी आया"), utterance(2.0, 3.0, "लोकी गया")])
+    assert [h.start for h in store.search_transcript("लूफी")] == [0.0]
+    assert [h.start for h in store.search_transcript("लोकी")] == [2.0]
+    assert store.search_transcript("लफ") == []
+
+
+def test_accented_latin_still_matches_unaccented_queries(store: BrainStore) -> None:
+    store.reindex_transcript([utterance(0.0, 1.0, "the cafe\u0301 opened")])
+    for query in ("cafe", "caf\u00e9", "cafe\u0301"):
+        assert len(store.search_transcript(query)) == 1, query
+
+
+def test_reopening_an_older_brain_retokenises_its_rows(tmp_path: Path) -> None:
+    path = tmp_path / "brain.sqlite"
+    with BrainStore.open(path, clock=fixed_clock()):
+        pass
+    conn = sqlite3.connect(path)
+    with conn:
+        conn.execute("DROP TABLE captions_fts")
+        conn.execute(
+            "CREATE VIRTUAL TABLE captions_fts USING fts5(asset_id UNINDEXED,"
+            " scene_index UNINDEXED, t0 UNINDEXED, t1 UNINDEXED, text)"
+        )
+        conn.executemany(
+            "INSERT INTO captions_fts VALUES (?, ?, ?, ?, ?)",
+            [("a", 0, 0.0, 1.0, "लूफी"), ("a", 1, 1.0, 2.0, "लोकी")],
+        )
+    conn.close()
+    for _ in range(2):
+        with BrainStore.open(path, clock=fixed_clock()) as store:
+            assert [h.start for h in store.search_captions("लोकी")] == [1.0]

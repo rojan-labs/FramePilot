@@ -34,6 +34,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
+from framepilot_engine.brain.fts import is_word_char
 from framepilot_engine.brain.ledger_models import (
     TIER2_VERSION,
     CameraFacts,
@@ -347,6 +348,11 @@ def _is_placeholder_on_screen_text(text: str) -> bool:
     return normalised in PLACEHOLDER_ON_SCREEN_TEXT
 
 
+def _plain_words(text: str) -> frozenset[str]:
+    """The whitespace-separated words of ``text`` that carry no punctuation, lower-cased."""
+    return frozenset(word for word in text.lower().split() if all(map(is_word_char, word)))
+
+
 def _is_prose_echo(text: str, prose_tokens: frozenset[str]) -> bool:
     """Whether ``text`` looks copied from the shot's own narrated fields, not read off-frame.
 
@@ -361,7 +367,7 @@ def _is_prose_echo(text: str, prose_tokens: frozenset[str]) -> bool:
     """
     if len(text) < MIN_ON_SCREEN_ECHO_CHARS or not prose_tokens:
         return False
-    tokens = {token for token in text.lower().split() if token.isalnum()}
+    tokens = _plain_words(text)
     return bool(tokens) and tokens.issubset(prose_tokens)
 
 
@@ -394,7 +400,7 @@ def _on_screen_text(raw: Any, *, prose: str = "") -> list[str]:
     """
     if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
         return []
-    prose_tokens = frozenset(token for token in prose.lower().split() if token.isalnum())
+    prose_tokens = _plain_words(prose)
     seen: list[str] = []
     for item in raw:
         text = _text(item, MAX_ON_SCREEN_TEXT_CHARS)
