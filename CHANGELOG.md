@@ -28,6 +28,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)
+- Blend modes: a blended clip that outlasts the picture beneath it draws as itself, in the monitor and the export. The export used to blend it over a frozen last frame and the monitor over black. Exports with a blend mode are also faster, since each frame touches only the clips playing in it. (#160)
 - AI: Resume continues a stopped run on the project as it stands. On desktop it started again from the first step, and in the browser it could apply the earlier edits a second time.
 - Browser preview: a styled text overlay shows its own font, weight and colours when it is not selected. It used to fall back to a plain look until you clicked it. The desktop monitor was already right. (#142)
 - Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)

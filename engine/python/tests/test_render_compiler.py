@@ -2397,8 +2397,8 @@ def _blend_mode_project(
     )
 
 
-def _center_pixel(composite: Any) -> tuple[int, int, int]:
-    frame = np.asarray(composite.get_frame(0.5))
+def _center_pixel(composite: Any, t: float = 0.5) -> tuple[int, int, int]:
+    frame = np.asarray(composite.get_frame(t))
     h, w, _ = frame.shape
     pixel = frame[h // 2, w // 2]
     return (int(pixel[0]), int(pixel[1]), int(pixel[2]))
@@ -2528,6 +2528,41 @@ def test_compile_base_track_blend_mode_is_a_noop_not_a_crash(
     try:
         expected = tuple(float(c) for c in _BASE_RGB)
         _assert_pixel_close(_center_pixel(composite), expected)
+    finally:
+        close_clip_tree(composite)
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_a_blended_clip_outliving_the_picture_beneath_it_draws_as_itself(
+    tmp_project_dir: Path, ffmpeg_bin: str
+) -> None:
+    """Once nothing plays beneath it, a blended clip has nothing to blend with (#160).
+
+    It used to blend over the last frame of the clip that had ended, held."""
+    _solid_color_media(tmp_project_dir / "base.mp4", ffmpeg_bin, rgb=_BASE_RGB)
+    _solid_color_media(tmp_project_dir / "blend.mp4", ffmpeg_bin, rgb=_BLEND_RGB)
+    project = _project(
+        [
+            {
+                "id": "o",
+                "type": "overlay",
+                "clips": [_clip("blend", "o", 0, 1, asset="blend", blend_mode="multiply")],
+            },
+            {"id": "v", "type": "video", "clips": [_clip("base", "v", 0, 0.5, asset="base")]},
+        ],
+        assets=[
+            {"id": "base", "path": "base.mp4", "kind": "video"},
+            {"id": "blend", "path": "blend.mp4", "kind": "video"},
+        ],
+    )
+
+    composite = compile_timeline(project, _index(project, tmp_project_dir), REELS)
+    try:
+        over_base = tuple(a * b / 255.0 for a, b in zip(_BASE_RGB, _BLEND_RGB, strict=True))
+        _assert_pixel_close(_center_pixel(composite, t=0.2), over_base)
+        _assert_pixel_close(
+            _center_pixel(composite, t=0.8), tuple(float(channel) for channel in _BLEND_RGB)
+        )
     finally:
         close_clip_tree(composite)
 

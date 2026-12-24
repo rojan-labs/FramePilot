@@ -184,7 +184,7 @@ def _windowed_frame(
     try:
         with FRAME_WINDOW_CACHE.borrow(key, build) as composition:
             # A composite cached for another instant of these clips may not answer this one:
-            # its picture may end before it, or a blend may take in layers it left out.
+            # its picture may end before it.
             if not window_answers(composition, at):
                 _log.info("frame grab: the window cannot give %.3fs; compositing everything", at)
                 return None

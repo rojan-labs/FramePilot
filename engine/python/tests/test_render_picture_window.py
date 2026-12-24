@@ -27,7 +27,7 @@ from pydantic import TypeAdapter
 from framepilot_engine.media.assets import AssetIndex, index_assets
 from framepilot_engine.render import frame_grab as frame_grab_module
 from framepilot_engine.render import video_reader
-from framepilot_engine.render.compiler import PictureWindowMiss, compile_timeline, window_answers
+from framepilot_engine.render.compiler import compile_timeline, window_answers
 from framepilot_engine.render.compiler import compile_timeline as compile_timeline_for_real
 from framepilot_engine.render.composition_cache import (
     COMPOSITION_CACHE,
@@ -317,9 +317,8 @@ MATTE_TIMES = (0.95, 1.95, 2.0, 2.3, 2.59, 2.6, 2.7, 2.95)
 
 
 #: Blended variants of :func:`_edit` (AL38), by the clips given a mode. A multiplied title over
-#: the picture; a screened shot on the picture's own track, which the export blends over B's
-#: frame HELD while it plays (nothing beneath it lasts); the bottom layer blended, whose mode the
-#: export ignores while it plays and lends to B's dissolve under-layer; and three at once.
+#: the picture; a screened shot on the picture's own track, which has nothing beneath it while it
+#: plays; the bottom layer blended, whose mode shows nowhere but B's dissolve; three at once.
 BLENDED_EDITS: dict[str, dict[str, str]] = {
     "title": {"title": "multiply"},
     "same-track": {"C": "screen"},
@@ -374,16 +373,6 @@ PARITY_TIMES = (
     3.5,
     119 / FPS,
 )
-
-
-#: Instants each variant's window must answer, and instants where the export holds a frame (or
-#: ignores a mode) so it must not.
-BLENDED_WINDOWED: dict[str, tuple[set[float], set[float]]] = {
-    "title": (set(PARITY_TIMES), set()),
-    "same-track": ({0.0, 0.5, 1.2, 3.5}, {2.2, 2.5}),
-    "bottom-layer": ({2.5, 3.5}, {0.0, 0.5}),
-    "several": ({0.0, 0.5, 2.5}, {3.5}),
-}
 
 
 class TestWindowedFrameIsTheExportFrame:
@@ -462,10 +451,10 @@ class TestWindowedFrameIsTheExportFrame:
     def test_a_blended_frame_matches_the_whole_timeline_to_the_pixel(
         self, media_dir: Path, name: str
     ) -> None:
-        """AL38: a blend mode is windowed wherever the export holds nothing, and only there.
+        """AL38, #160: a blend mode is windowed at every instant.
 
-        Every instant is checked twice: the windowed compile, where it answers, against the whole
-        timeline; and the grab, which falls back to the whole timeline where it does not.
+        Every instant is checked twice against the whole timeline: the windowed compile and the
+        grab.
         """
         pytest.importorskip("PIL")
         from PIL import Image
@@ -481,49 +470,10 @@ class TestWindowedFrameIsTheExportFrame:
         finally:
             close_clip_tree(full)
 
-        answered: set[float] = set()
         for t in PARITY_TIMES:
             window = picture_window_at(project, t, _kinds(index))
             assert window is not None, t
-            try:
-                part = compile_timeline(
-                    project,
-                    index,
-                    preset,
-                    burn_captions=True,
-                    max_decode_dimension=budget,
-                    window=window,
-                )
-            except PictureWindowMiss:
-                part = None
-            try:
-                if part is not None and window_answers(part, t):
-                    answered.add(t)
-                    np.testing.assert_array_equal(
-                        np.asarray(part.get_frame(t)), reference[t], str(t)
-                    )
-            finally:
-                close_clip_tree(part)
-            frame = grab_frame(
-                project, media_dir, t, image_format="png", max_dimension=GRAB_DIMENSION
-            )
-            decoded = np.asarray(Image.open(io.BytesIO(frame.data)).convert("RGB"))
-            np.testing.assert_array_equal(decoded, reference[t][..., :3], f"grab {t}")
-        windowed, held = BLENDED_WINDOWED[name]
-        assert windowed <= answered, "the window must answer where the export holds nothing"
-        assert not (held & answered), "the window must not answer where the export holds a frame"
-
-    def test_a_blend_beside_a_frosted_overlay_left_out_takes_the_whole_timeline(
-        self, media_dir: Path
-    ) -> None:
-        """The frost compositor rounds a blend differently; a window without it must refuse."""
-        project = _with_blend({"C": "screen"}, frosted_title=True)
-        index = _index(project, media_dir)
-        preset, budget = _grab_preset(project)
-        window = picture_window_at(project, 0.2, _kinds(index))
-        assert window is not None and "title" not in window.clip_ids
-        with pytest.raises(PictureWindowMiss):
-            compile_timeline(
+            part = compile_timeline(
                 project,
                 index,
                 preset,
@@ -531,6 +481,44 @@ class TestWindowedFrameIsTheExportFrame:
                 max_decode_dimension=budget,
                 window=window,
             )
+            try:
+                assert window_answers(part, t), t
+                np.testing.assert_array_equal(np.asarray(part.get_frame(t)), reference[t], str(t))
+            finally:
+                close_clip_tree(part)
+            frame = grab_frame(
+                project, media_dir, t, image_format="png", max_dimension=GRAB_DIMENSION
+            )
+            decoded = np.asarray(Image.open(io.BytesIO(frame.data)).convert("RGB"))
+            np.testing.assert_array_equal(decoded, reference[t][..., :3], f"grab {t}")
+
+    def test_a_blend_beside_a_frosted_overlay_left_out_is_still_the_export_frame(
+        self, media_dir: Path
+    ) -> None:
+        project = _with_blend({"C": "screen"}, frosted_title=True)
+        index = _index(project, media_dir)
+        preset, budget = _grab_preset(project)
+        window = picture_window_at(project, 0.2, _kinds(index))
+        assert window is not None and "title" not in window.clip_ids
+        full = compile_timeline(
+            project, index, preset, burn_captions=True, max_decode_dimension=budget
+        )
+        try:
+            expected = np.asarray(full.get_frame(0.2)).copy()
+        finally:
+            close_clip_tree(full)
+        part = compile_timeline(
+            project,
+            index,
+            preset,
+            burn_captions=True,
+            max_decode_dimension=budget,
+            window=window,
+        )
+        try:
+            np.testing.assert_array_equal(np.asarray(part.get_frame(0.2)), expected)
+        finally:
+            close_clip_tree(part)
 
     def test_grab_frame_returns_the_whole_timeline_frame(self, media_dir: Path) -> None:
         pytest.importorskip("PIL")
@@ -644,14 +632,13 @@ class TestOnlyTheWindowIsOpened:
 
 
 class TestFallsBackToTheWholeTimeline:
-    def test_a_blend_mode_is_windowed_until_the_export_holds_a_frame(
+    def test_a_blended_shot_opens_only_its_own_reader(
         self, media_dir: Path, opened: _OpenedReaders
     ) -> None:
         """AL38: a screened shot no longer makes every grab composite the whole timeline.
 
-        At 0.5s only A plays and A lasts past it, so the window answers with A's reader alone.
-        At 2.5s the screened C plays over nothing that lasts (A and B have ended): the export
-        blends it over B's last frame, held, which the window leaves out, so it falls back.
+        At 0.5s only A plays, and at 2.5s only the screened C does (A and B have ended, and the
+        export no longer blends C over B's last frame), so neither opens a finished shot's reader.
         """
         project = _with_blend({"C": "screen"})
         assert picture_window_at(project, 0.5, KINDS) is not None
@@ -661,8 +648,8 @@ class TestFallsBackToTheWholeTimeline:
 
         misses = COMPOSITION_CACHE.misses
         grab_frame(project, media_dir, 2.5)
-        assert opened.files == {"x.mp4", "y.mp4", "z.mp4"}
-        assert COMPOSITION_CACHE.misses == misses + 1
+        assert opened.files == {"x.mp4", "z.mp4"}
+        assert COMPOSITION_CACHE.misses == misses
 
     def test_an_instant_past_the_windowed_picture_is_the_full_frame(self, media_dir: Path) -> None:
         """A natural-rate clip whose source runs out before its timeline span does.
