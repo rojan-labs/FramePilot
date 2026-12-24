@@ -36,6 +36,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the assistant's self-check now judges the picture and sound you actually see and hear. It reports a jump cut however much was taken out, unless b-roll, a punch-in or a dissolve hides it, a shot that is on screen for only a flicker, a few black frames between shots, and music that stops dead at the end. It sees these after every edit, while it can still fix them.
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.
 - Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.

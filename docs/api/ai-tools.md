@@ -655,6 +655,24 @@ ADR 0170): the A-roll under a picture-in-picture is not buried. Likewise `refram
 does not call a fitted clip letterboxed when frame-filling picture sits behind it for its
 whole span.
 
+**What a viewer notices.** Four Critic checks read the finished frame and the mix rather than one
+lane (`screen-defects.ts`, `audible-sound.ts#choppedEndings`). All are `warn`, and a run sees them
+after every edit with the rest of the standing findings.
+
+- `jump_cut`: a cut the viewer sees between two pieces of one source, framed the same. A cut under
+  a layer that hides it, a change of framing of 10% or more at the cut, and a transition over the
+  cut all pass. Up to 60 source frames removed, any footage counts. Past that both sides must
+  have speech, because a montage cut from one long camera file joins the same source at every cut
+  and those are different shots.
+- `flash_frame`: a shot on screen under 0.06 s, or a leftover under a sixth of a second (a sliver
+  of the shot beside it, or a lower layer showing between two cutaways). A deliberate two-frame
+  flash of another shot passes.
+- `short_black`: a hole under 30 frames at the head or between shots, which `picture_coverage`
+  leaves alone. A fade to or from black there, and text or a shape written for the black, pass.
+- `sound_end`: music or an effect cut off at full level at the end of the programme while its
+  recording goes on. Judged on tracks labelled music or effects, and on audio files with no
+  transcribed speech on unlabelled tracks.
+
 ---
 
 ## Tool authoring requirements

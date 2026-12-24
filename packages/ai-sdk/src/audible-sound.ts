@@ -185,3 +185,80 @@ export function audibleFrames(
   }
   return { audible, measured };
 }
+
+// ---------------------------------------------------------------------------
+// How the programme's sound ends
+// ---------------------------------------------------------------------------
+
+/** How far back from the end a clip's own level is read, to know what "faded down" is down from. */
+const ENDING_WINDOW_SECONDS = 5;
+const ENDING_STEP_SECONDS = 0.1;
+/** The waveform read at the cut: long enough to hold a beat, so a gap between two is not silence. */
+const ENDING_PEAK_SECONDS = 0.5;
+/**
+ * A fade is measured one thirtieth of a second before the end, and must be 18 dB down by then.
+ * A straight fade reaches that when it is a little over a quarter of a second long; the one or two
+ * frames put on a join to stop a click do not, and the listener still hears the sound chopped.
+ */
+const ENDING_PROBE_SECONDS = 1 / 30;
+const ENDING_DROP_DB = 18;
+
+/** A sound that is cut off at the end of the programme while its recording goes on. */
+export interface ChoppedEnding {
+  readonly clipId: string;
+  readonly at: number;
+  /** Seconds of the recording left after the cut. */
+  readonly remainingSeconds: number;
+}
+
+/**
+ * Which of `clipIds` stop dead: heard to the end, loud there, not faded down, with more of the
+ * recording to come. A recording of unknown length is left out, since nothing says it goes on.
+ *
+ * @param project - The project as reviewed.
+ * @param clipIds - The clips to judge, normally those that play to the end of the programme.
+ * @param floorDbfs - The peak level a sound must reach to be worth hearing. A clip with no
+ *   waveform is taken as loud: it is on the timeline to be heard.
+ */
+export function choppedEndings(
+  project: Project,
+  clipIds: ReadonlySet<string>,
+  floorDbfs: number,
+): readonly ChoppedEnding[] {
+  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const clips = new Map(
+    project.timeline.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)),
+  );
+  return buildTimelineMap(project.timeline).spans.flatMap((span): ChoppedEnding[] => {
+    if (!clipIds.has(span.clipId)) return [];
+    const clip = clips.get(span.clipId);
+    const asset = assets.get(span.assetId);
+    if (clip === undefined || asset?.durationSeconds === undefined) return [];
+    const reversed = span.speed < 0;
+    const cutAt = reversed ? span.sourceStart : span.sourceEnd;
+    const remainingSeconds = reversed ? cutAt : asset.durationSeconds - cutAt;
+    if (remainingSeconds < ENDING_PEAK_SECONDS) return [];
+    const duration = span.end - span.start;
+    const settings = gainSettings(clip);
+    const levelAt = (local: number): number => faderAmplitude(settings, local, local, duration);
+    let full = 0;
+    for (
+      let back = 0;
+      back <= Math.min(duration, ENDING_WINDOW_SECONDS);
+      back += ENDING_STEP_SECONDS
+    ) {
+      full = Math.max(full, levelAt(duration - back));
+    }
+    const last = levelAt(Math.max(0, duration - ENDING_PROBE_SECONDS));
+    if (last <= full * dbToAmplitude(-ENDING_DROP_DB)) return [];
+    const { peaks, peaksPerSecond } = asset.media ?? {};
+    if (peaks && peaks.length > 0 && peaksPerSecond) {
+      const heard = Math.min(ENDING_PEAK_SECONDS, duration);
+      const peak = reversed
+        ? peakOver(peaks, peaksPerSecond, cutAt, cutAt + heard)
+        : peakOver(peaks, peaksPerSecond, cutAt - heard, cutAt);
+      if (peak * full < dbToAmplitude(floorDbfs)) return [];
+    }
+    return [{ clipId: span.clipId, at: span.end, remainingSeconds }];
+  });
+}

@@ -76,7 +76,7 @@ describe('jump_cut — is that the same shot cut to itself?', () => {
     expect(found.detail).toContain('same shot to itself');
     // A check the agent cannot act on trains it to ignore the critic — so it names tools.
     expect(found.detail).toContain('add_stock');
-    expect(found.detail).toContain('trim_clip');
+    expect(found.detail).toContain('punch_in');
   });
 
   it('names both clips and where each reads the source, and the fix for a skip nobody meant', () => {
