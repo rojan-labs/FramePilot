@@ -156,3 +156,63 @@ def test_parse_cube_requires_size() -> None:
 def test_parse_cube_rejects_wrong_entry_count() -> None:
     with pytest.raises(ValueError, match="expected"):
         parse_cube_lut("LUT_3D_SIZE 2\n0 0 0\n1 1 1")
+
+
+# --- The grade against its definition -------------------------------------------------------------
+
+
+def _defined_grade(frame: np.ndarray, grade: ColorGrade) -> np.ndarray:
+    """The grade written out whole-frame, step by step: what every faster path must reproduce."""
+    luma = np.asarray((0.2126, 0.7152, 0.0722), dtype=np.float32)
+    rgb = frame.astype(np.float32) / 255.0
+    rgb = rgb * float(2.0**grade.exposure)
+    rgb[..., 0] *= 1.0 + 0.3 * grade.temperature
+    rgb[..., 2] *= 1.0 - 0.3 * grade.temperature
+    rgb[..., 1] *= 1.0 + 0.3 * grade.tint
+    if grade.contrast:
+        rgb = (rgb - 0.5) * (1.0 + grade.contrast) + 0.5
+    if grade.shadows or grade.highlights:
+        lum = np.clip(np.clip(rgb, 0.0, 1.0) @ luma, 0.0, 1.0)
+        delta = 0.5 * (grade.shadows * (1.0 - lum) ** 2 + grade.highlights * lum**2)
+        rgb = rgb + delta[..., None]
+    if grade.saturation:
+        lum = (rgb @ luma)[..., None]
+        rgb = lum + (rgb - lum) * (1.0 + grade.saturation)
+    return np.asarray(np.round(np.clip(rgb, 0.0, 1.0) * 255.0), dtype=np.uint8)
+
+
+@pytest.mark.parametrize(
+    "grade",
+    [
+        ColorGrade(exposure=0.1, contrast=1.1),
+        ColorGrade(exposure=-5.0),
+        ColorGrade(exposure=5.0, contrast=-1.0),
+        ColorGrade(contrast=-0.37),
+        ColorGrade(temperature=0.2),
+        ColorGrade(exposure=0.3, temperature=-1.0, tint=0.7, contrast=0.25),
+        ColorGrade(saturation=0.3),
+        ColorGrade(saturation=-1.0, tint=-0.4),
+        ColorGrade(shadows=0.4, highlights=-0.6),
+        ColorGrade(0.1, 0.2, 0.3, 0.15, -0.1, 0.2, -0.3),
+    ],
+    ids=str,
+)
+def test_a_grade_gives_the_bytes_of_its_definition(grade: ColorGrade) -> None:
+    rng = np.random.default_rng(20261224)
+    frame = rng.integers(0, 256, (64, 96, 3), dtype=np.uint8)
+    # Every value of every channel, whatever the random pixels missed.
+    frame[:4] = np.arange(4 * 96, dtype=np.uint16).astype(np.uint8).reshape(4, 96, 1)
+    before = frame.copy()
+    view_with_gaps = np.dstack([frame, frame])[:, :, :3]
+    for source in (frame, view_with_gaps):
+        graded = apply_color_grade(source, grade)
+        assert graded.dtype == np.uint8
+        assert np.array_equal(graded, _defined_grade(frame, grade))
+        assert graded.flags.writeable
+    assert np.array_equal(frame, before)
+
+
+def test_a_grey_still_grades_by_the_same_arithmetic() -> None:
+    grey = np.arange(256, dtype=np.uint8).reshape(16, 16)
+    grade = ColorGrade(exposure=0.5, contrast=0.2)
+    assert np.array_equal(apply_color_grade(grey, grade), _defined_grade(grey, grade))

@@ -12154,6 +12154,29 @@ issue with a recommendation instead of being built unasked.
     (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
     a refusal of the repeat no longer winds the project back to before both.
 
+- [x] **EXPL** A layered export does less work per frame, with the same bytes to the encoder.
+  - The benchmark behind the earlier "4K" figures wrote 1080p (`ExportSettings.resolution`
+    defaults to it) and gave its caption clips the 4K video's asset id, so four extra full-frame
+    decodes sat on top of everything. The figures below are from a corrected one: caption clips on
+    `__caption__`, and the resolution asked for.
+  - `render/bounded_composite.py` keeps the frame an array: a layer that covers the frame is the
+    frame, and only the region under a transparent layer becomes a Pillow image. Burned captions
+    join the picture's own stack when no effect layer is between, instead of a second composite.
+  - `render/color.py`: a grade that mixes no channels (exposure, white balance, contrast) is a
+    256-entry table per channel, 16.6 to 2.1 ms a 1080p frame; saturation and shadows/highlights
+    work a channel at a time, 32.8 to 23.1 ms and 52.9 to 38.6 ms.
+  - Measured on a busy M1 Pro (load 20 to 30), 4 alternating rounds, medians, wall / engine CPU /
+    memory. 1080p, 8 s: 14.3 to 6.3 s / 7.9 to 1.8 s / 285 to 88 MB. 4K, 4 s: 36.9 to 18.9 s /
+    18.4 to 6.5 s / 966 to 288 MB (one of the four 4K rounds was slower on the wall clock; CPU fell
+    in all). A plain cut at 1080p: CPU 2.6 to 1.1 s, bound by the decoder and encoder.
+  - Every frame handed to the encoder hashed equal before and after (plain and full at 1080p, full
+    at 4K, the earlier benchmark); `test_bounded_composite.py`, `test_render_color.py` hold it.
+  - Tried and dropped: resizing a layer in four bands on threads. 45 ms a frame saved alone, no
+    wall time in 10 rounds of the export, about 10% more CPU, and it leans on the order of
+    Pillow's two passes, which Pillow 13 changed.
+  - Left: reading each decoder one frame ahead on a thread looked faster at 4K but the machine was
+    too noisy to say; a shot hidden under b-roll is still decoded and graded, because skipping it
+    makes the reader seek later, and a seek is not provably the same frame.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.
