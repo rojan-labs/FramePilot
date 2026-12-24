@@ -17,6 +17,7 @@ green. No new dependency (numpy is already a render dependency).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -94,12 +95,19 @@ def apply_color_grade(frame: np.ndarray, grade: ColorGrade) -> np.ndarray:
     """
     if grade.is_identity:
         return frame
+    mixes_channels = bool(grade.shadows or grade.highlights or grade.saturation)
+    if mixes_channels or frame.dtype != np.uint8 or frame.shape[2:] != (3,):
+        return _graded(frame, grade)
+    return _apply_channel_tables(frame, _channel_tables(grade))
 
+
+def _graded(frame: np.ndarray, grade: ColorGrade) -> np.ndarray:
+    """The grade's arithmetic: every other path returns the bytes this one computes."""
     rgb = frame.astype(np.float32) / 255.0
 
     # 1) Exposure in stops — multiply scene light.
     if grade.exposure:
-        rgb = rgb * float(2.0**grade.exposure)
+        rgb *= float(2.0**grade.exposure)
 
     # 2) White balance — temperature warms (R up / B down), tint shifts green.
     if grade.temperature:
@@ -110,7 +118,13 @@ def apply_color_grade(frame: np.ndarray, grade: ColorGrade) -> np.ndarray:
 
     # 3) Contrast around mid-gray.
     if grade.contrast:
-        rgb = (rgb - 0.5) * (1.0 + grade.contrast) + 0.5
+        rgb -= 0.5
+        rgb *= 1.0 + grade.contrast
+        rgb += 0.5
+
+    # The next two add one luma plane to all three channels. A channel at a time: broadcasting
+    # the plane over the last axis runs numpy's inner loop three values at a time, which was
+    # 30% of the time of a grade that only changes saturation and contrast.
 
     # 4) Shadows/highlights — lift weighted by luminance zone.
     if grade.shadows or grade.highlights:
@@ -118,14 +132,43 @@ def apply_color_grade(frame: np.ndarray, grade: ColorGrade) -> np.ndarray:
         shadow_weight = (1.0 - lum) ** 2
         highlight_weight = lum**2
         delta = _ZONE_GAIN * (grade.shadows * shadow_weight + grade.highlights * highlight_weight)
-        rgb = rgb + delta[..., None]
+        for channel in range(3):
+            rgb[..., channel] += delta
 
     # 5) Saturation around the pixel's luma (-1 -> fully desaturated).
     if grade.saturation:
-        lum = _luma(rgb)[..., None]
-        rgb = lum + (rgb - lum) * (1.0 + grade.saturation)
+        lum = _luma(rgb)
+        for channel in range(3):
+            rgb[..., channel] = lum + (rgb[..., channel] - lum) * (1.0 + grade.saturation)
 
-    return np.asarray(np.round(np.clip(rgb, 0.0, 1.0) * 255.0), dtype=np.uint8)
+    np.clip(rgb, 0.0, 1.0, out=rgb)
+    rgb *= 255.0
+    return np.asarray(np.round(rgb, out=rgb), dtype=np.uint8)
+
+
+@lru_cache(maxsize=64)
+def _channel_tables(grade: ColorGrade) -> tuple[bytes, bytes, bytes]:
+    """What ``grade`` makes of each of a channel's 256 values, for a grade that mixes no channels.
+
+    Exposure, white balance and contrast each compute a channel's value from that channel alone,
+    so grading every value once and looking it up gives the bytes grading the pixel would.
+    """
+    ramp = np.repeat(np.arange(256, dtype=np.uint8)[:, None, None], 3, axis=2)
+    graded = _graded(ramp, grade)
+    return graded[:, 0, 0].tobytes(), graded[:, 0, 1].tobytes(), graded[:, 0, 2].tobytes()
+
+
+def _apply_channel_tables(frame: np.ndarray, tables: tuple[bytes, bytes, bytes]) -> np.ndarray:
+    """``frame`` with each channel's bytes looked up in its table (``bytes.translate``)."""
+    if tables[0] == tables[1] == tables[2]:
+        # A bytearray, so the frame is writable, as the arithmetic's is.
+        whole = bytearray(np.ascontiguousarray(frame)).translate(tables[0])
+        return np.frombuffer(whole, dtype=np.uint8).reshape(frame.shape)
+    graded = np.empty_like(frame)
+    for channel, table in enumerate(tables):
+        looked_up = frame[..., channel].tobytes().translate(table)
+        graded[..., channel] = np.frombuffer(looked_up, dtype=np.uint8).reshape(frame.shape[:-1])
+    return graded
 
 
 # --- .cube 3D LUT (import) ---------------------------------------------------

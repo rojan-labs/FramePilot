@@ -123,6 +123,12 @@ working copy. The transcript, footage map, visual status, memory tiers and skill
 are fixed for the run's duration, so the agent loop puts them ABOVE its cache boundary.
 Anything stable that sits after something volatile is re-billed at full price every turn.
 
+The summary also words what was done to each layer and clip (level, fades, mutes, speed, crop,
+grade, transitions), because a run that cannot see its own settings reports them wrongly. Only
+departures from the default appear, and what a whole layer shares is stated once in its head.
+`clip-treatments.ts` is the one place those words are made; the read tools use it too, so the
+two can never disagree.
+
 ### Revision awareness
 
 An applied patch invalidates only `timeline_dependent` knowledge. The transcript, the beat

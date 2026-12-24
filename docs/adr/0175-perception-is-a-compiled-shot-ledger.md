@@ -145,16 +145,20 @@ and 4 looks at 12-shot cuts, shipped those defects, and reported the cuts as not
 through. The prompt told them to be sparing, a look was one frame per call, and the golden gate
 failed any run that looked at all (`framesSeenPerEdit`, tolerance 0 over a floor of 0.00).
 
-- `get_frame { shots }` shows the cut on one labelled image, so a look through costs one call.
+- `get_frame { shots }` shows the cut on labelled sheets, so a look through costs one call.
   It is the model's choice, never sent with a turn, so the rejected "contact sheet with every
   model call" stays rejected. No gate or forced turn asks for it (ADR 0199).
 - `framesSeenPerEdit` is reported by the golden gate, not gated. What looking costs stays gated
   as tokens per accepted edit and per scenario. The numeric guess rate is still gated, and a run
   with no `perception` block still fails.
-- The run's working state counts looks at the cut and the edits landed since the last one, and
-  the turn's briefing states it in one line ("Looks at the cut this run: none yet."). Wording
+- The run's working state keeps which shots of the cut its looks have shown, and the turn's
+  briefing states the coverage in one line ("Looks at the cut this run: none yet."). Wording
   alone was not enough: an interview run had both the tool and the prompt text, made 27 model
   calls and never looked. The line is a measurement. Nothing gates on it, and it is absent when
-  the last look is current or the run cannot look.
+  every shot has been seen as it now stands or the run cannot look.
+- Both of those first shipped narrower: one sheet of 12 tiles a call, and a line that counted
+  edits since the last look. Real runs then handed over 14-shot cuts whose last shots nobody had
+  seen, because the sheet stopped at the twelfth tile and any look cleared the line. A call now
+  returns up to three sheets, and coverage is measured in shots of the current cut.
 - "`get_frame` remains a verification and dev tool" stands. Verification now covers the whole
   cut.

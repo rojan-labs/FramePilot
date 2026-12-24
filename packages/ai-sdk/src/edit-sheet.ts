@@ -1,12 +1,12 @@
 /**
- * @framepilot/ai-sdk/edit-sheet — which moments of the cut go on one contact sheet, and the
- * text that goes with it (`get_frame { shots }` / `{ times }`).
+ * @framepilot/ai-sdk/edit-sheet — which moments of the cut one look shows, and the text that
+ * goes with its contact sheets (`get_frame { shots }` / `{ times }`).
  *
  * An editor watches the cut before handing it over. The agent could not afford to: a timeline
  * look was one frame per call, and two real runs (2026-12-24) reported cuts they had "not
- * watched through". One sheet shows a short cut whole. The model gives a range, or nothing,
- * and never works out where the shots are; the engine is sent plain moments and tiles them
- * (`render/edit_sheet.py`).
+ * watched through". One call shows a short cut whole, on as many sheets as it needs. The model
+ * gives a range, or nothing, and never works out where the shots are; the engine is sent plain
+ * moments and tiles them, twelve to a sheet (`render/edit_sheet.py`).
  */
 import type { Project } from '@framepilot/timeline-schema';
 import { pictureChanges, type PictureOnScreen } from './domain-tools/picture-layers.js';
@@ -19,6 +19,17 @@ import { timelineDurationSeconds } from './state-block.js';
  * keep that.
  */
 export const EDIT_SHEET_MAX_TILES = 12;
+
+/**
+ * Most sheets one look returns (engine `MAX_EDIT_SHEETS`). A 30 to 60 s social cut has 12 to 25
+ * shots and three sheets hold 34, for at most about 4,700 image tokens in portrait. One sheet
+ * did not reach the end of such a cut, and three real runs (2026-12-24) handed over an ending
+ * they had not seen.
+ */
+export const EDIT_LOOK_MAX_SHEETS = 3;
+
+/** Most moments one look through the cut shows. */
+const EDIT_LOOK_MAX_TILES = EDIT_SHEET_MAX_TILES * EDIT_LOOK_MAX_SHEETS;
 
 /** The two tiles a range spends on its first and last frame. */
 const RANGE_END_TILES = 2;
@@ -39,6 +50,10 @@ export interface EditSheetPlan {
 
 /** What the engine drew on one tile, after clamping. */
 export interface RenderedEditTile {
+  /** The number printed on the tile. It runs on from sheet to sheet. */
+  readonly index: number;
+  /** Which sheet it is on, from 1. */
+  readonly sheet: number;
   readonly seconds: number;
   readonly error?: string;
 }
@@ -48,18 +63,13 @@ export function isEditSheetCall(args: Record<string, unknown>): boolean {
   return Array.isArray(args.times) || (typeof args.shots === 'object' && args.shots !== null);
 }
 
-/** Whether a `get_frame` call looks at the edit, rather than at a source file as shot. */
-export function looksAtCut(args: Record<string, unknown>): boolean {
-  return args.assetId === undefined && args.sources === undefined;
-}
-
 /**
- * The moments a sheet shows.
+ * The moments a look shows.
  *
  * `times` is kept as asked. A range shows its first frame, the middle of every shot (clear of
- * the transitions at its ends) and its last frame. When the shots do not all fit, the sheet
+ * the transitions at its ends) and its last frame. When the shots do not all fit, the look
  * holds the first of them and `remaining` is the range that shows the rest, so following it
- * covers the cut; the last frame then belongs to the final sheet.
+ * covers the cut; the last frame then belongs to the final look.
  *
  * @param project - The project as it stands.
  * @param args - Validated `get_frame` arguments naming `shots` or `times`.
@@ -86,10 +96,10 @@ export function planEditSheet(project: Project, args: Record<string, unknown>): 
       end: Math.min(shot.end, end),
     }))
     .filter((shot) => shot.end - shot.start > frame / 2);
-  const all = shots.length + RANGE_END_TILES <= EDIT_SHEET_MAX_TILES;
-  // At least one shot stays behind when they do not all fit: a follow-up sheet holding only
+  const all = shots.length + RANGE_END_TILES <= EDIT_LOOK_MAX_TILES;
+  // At least one shot stays behind when they do not all fit: a follow-up look holding only
   // the last frame would be a call spent on a picture already seen.
-  const shown = all ? shots : shots.slice(0, Math.min(EDIT_SHEET_MAX_TILES - 1, shots.length - 1));
+  const shown = all ? shots : shots.slice(0, Math.min(EDIT_LOOK_MAX_TILES - 1, shots.length - 1));
   const last = shown.at(-1);
   const moments: EditSheetTile[] = [
     { seconds: start, clipIds: shown[0]?.clipIds ?? [] },
@@ -115,11 +125,13 @@ function showingAt(changes: readonly PictureOnScreen[], seconds: number): readon
 /** The `edit_tiles` of a `/render/frame` answer. */
 export function readEditSheetTiles(value: unknown): readonly RenderedEditTile[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((entry): RenderedEditTile[] => {
+  return value.flatMap((entry, position): RenderedEditTile[] => {
     const tile = (entry ?? {}) as Record<string, unknown>;
     if (typeof tile.time_seconds !== 'number') return [];
     return [
       {
+        index: typeof tile.index === 'number' ? tile.index : position + 1,
+        sheet: typeof tile.sheet === 'number' ? tile.sheet : 1,
         seconds: tile.time_seconds,
         ...(typeof tile.error === 'string' ? { error: tile.error } : {}),
       },
@@ -134,7 +146,7 @@ const rangeStartText = (value: number): string =>
   String(Math.ceil(Number((value * 1000).toFixed(3))) / 1000);
 
 /**
- * The sheet in words, for the model: what is on it, what is not, and the tile list.
+ * The look in words, for the model: what is on its sheets, what is not, and the tile list.
  *
  * The first line stands alone because the run's memory keeps only that (`briefing.ts#distil`).
  */
@@ -144,27 +156,38 @@ export function editSheetReading(
   tiles: readonly RenderedEditTile[],
 ): string {
   const duration = timelineDurationSeconds(project.timeline);
-  const attached = 'attached to this turn as an image.';
-  const count = `${String(tiles.length)} moment${tiles.length === 1 ? '' : 's'} of the edit on one sheet`;
+  const sheets = tiles.at(-1)?.sheet ?? 1;
+  const many = sheets > 1;
+  const attached = `attached to this turn as ${many ? 'images' : 'an image'}.`;
+  const them = many ? 'them' : 'it';
+  const count =
+    `${String(tiles.length)} moment${tiles.length === 1 ? '' : 's'} of the edit on ` +
+    (many ? `${String(sheets)} sheets` : 'one sheet');
   const { remaining } = plan;
   const first = secondsText(tiles[0]?.seconds ?? 0);
   const last = secondsText(tiles.at(-1)?.seconds ?? 0);
   const headline = plan.byShot
     ? `${count}, ${first} to ${last} of ${secondsText(duration)}, ${attached} ` +
       (remaining
-        ? `Not on it: ${String(remaining.shots)} more shot${remaining.shots === 1 ? '' : 's'}, ` +
+        ? `Not on ${them}: ${String(remaining.shots)} more shot${remaining.shots === 1 ? '' : 's'}, ` +
           `${secondsText(remaining.start)} to ${secondsText(remaining.end)}; ` +
           `get_frame { shots: { start: ${rangeStartText(remaining.start)} } } shows them.`
-        : 'Every shot in that range is on it.')
+        : `Every shot in that range is on ${them}.`)
     : `${count}, ${attached} The edit is ${secondsText(duration)} long.`;
   const halfFrame = 0.5 / project.fps;
-  const listed = tiles.map((tile, index) => {
-    const planned = plan.tiles[index];
+  const described = tiles.map((tile, position) => {
+    const planned = plan.tiles[position];
     const clamped = planned !== undefined && Math.abs(planned.seconds - tile.seconds) > halfFrame;
     const asked = clamped ? ` (asked for ${secondsText(planned.seconds)}, past the end)` : '';
     const clips = planned?.clipIds.length ? planned.clipIds.join(' over ') : 'no picture';
     const failed = tile.error === undefined ? '' : ' (could not be rendered)';
-    return `${String(index + 1)} ${secondsText(tile.seconds)}${asked} ${clips}${failed}`;
+    return `${String(tile.index)} ${secondsText(tile.seconds)}${asked} ${clips}${failed}`;
   });
-  return `${headline}\nTile, time, clip: ${listed.join('; ')}`;
+  if (!many) return `${headline}\nTile, time, clip: ${described.join('; ')}`;
+  const bySheet = Array.from({ length: sheets }, (_, position) => {
+    const sheet = position + 1;
+    const listed = described.filter((_text, index) => tiles[index]?.sheet === sheet);
+    return `Sheet ${String(sheet)}: ${listed.join('; ')}`;
+  });
+  return `${headline}\nTile, time, clip. ${bySheet.join('\n')}`;
 }

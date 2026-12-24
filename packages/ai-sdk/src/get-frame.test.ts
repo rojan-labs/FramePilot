@@ -246,6 +246,7 @@ describe('unwrapFrame — how the picture reaches the model', () => {
         label: 'the timeline at 12.40s',
         width: 288,
         height: 512,
+        timelineSeconds: [12.4],
       },
     ]);
     // The blob must NEVER end up in `data` — `data` is rendered into the run's text

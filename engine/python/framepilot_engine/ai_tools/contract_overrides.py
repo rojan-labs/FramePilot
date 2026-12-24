@@ -281,7 +281,7 @@ class _GetFrameArgs(BaseModel):
     source_seconds: float | None = Field(default=None, alias="sourceSeconds", ge=0.0)
     # Several sources as shot on one labelled sheet (engine `render/source_sheet.py`).
     sources: list[_GetFrameSourceArgs] | None = Field(default=None, min_length=1, max_length=12)
-    # The edit on one labelled sheet, by shot or at named moments (`render/edit_sheet.py`).
+    # The edit on labelled sheets, by shot or at named moments (`render/edit_sheet.py`).
     shots: _GetFrameShotsArgs | None = None
     times: list[Annotated[float, Field(ge=0.0)]] | None = Field(
         default=None, min_length=1, max_length=12

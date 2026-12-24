@@ -88,7 +88,7 @@
         "currentProjectRevision": 0,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 0,
@@ -483,7 +483,7 @@
         "currentProjectRevision": 0,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 0,
@@ -586,7 +586,7 @@
         "currentProjectRevision": 0,
         "cutLooks": {
           "count": 0,
-          "editsSinceLast": 0
+          "seen": []
         },
         "minted": {
           "fact": 0,

@@ -31,6 +31,7 @@ reason. `TemporalEvidenceRequestSchema` supports:
 | `range`      | Sample every requested frame/cadence for black or isolated flash frames.    |
 | `comparison` | Compare an explicit pair for transition continuity or shot matching.        |
 | `scope`      | Measure requested luma/RGB/saturation channels against legal bounds.        |
+| `shot_color` | Read a rendered shot's colour in the shot ledger's units (no verdict).      |
 | `motion`     | Inspect transform, tracker, or mask trajectories and normalized bounds.     |
 | `audio`      | Measure mix/dialogue/music/SFX peaks and boundary discontinuities.          |
 
@@ -90,6 +91,13 @@ measurement review takes is a statistic over the whole picture — a mean, a rat
 them cost 273ms and 781 MB per batch against 38ms and 176 MB. The one real trade is that `min`/`max`
 no longer see a single stray pixel; `renderSettings` records the exact size measured, so a recorded
 review still says what it was taken at.
+
+`shot_color` is a measurement for the solved colour tools, not a check: the review plans none and
+passes judgement on none. It renders the first, middle and last frame of its window and reads them
+through the same `signalstats` graph that enrols a source file, so a graded shot can be compared
+with the ledger facts its grade was solved from. `scope` cannot stand in for it: it reads float RGB,
+and its saturation is a different quantity from the ledger's. Its window may be as long as the shot,
+because the length does not change what is rendered.
 
 Acquisition is bounded to 64 requests, 300 frames per window, and 600 distinct rendered frames per
 batch. Out-of-range frames, duplicate ids, mixed/stale revisions, missing targets, and absent audio
