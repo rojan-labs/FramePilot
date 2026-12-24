@@ -12034,6 +12034,15 @@ issue with a recommendation instead of being built unasked.
     with captions, b-roll and grades. Reading each source a frame ahead gained about 5% on the
     layered cut and nothing on the plain one over six alternating rounds, so it was not built.
 
+- [x] **ARL2** Looking the cut over again after an edit counts as learning something.
+  - Cause: the novelty key of a read had no notion of the timeline having changed, so four turns
+    of a finishing pass ended the run as stalled. It now carries the applied-work counter for the
+    calls `turnSignature` already stamped, from one shared rule (`timelineStamp`). The same
+    question twice with no edit between is still a repeat.
+  - Left alone: the diminishing-returns stop ends six no-edit turns in a row of under 120 output
+    tokens each, whatever they looked at. In eight real runs (2026-12-24) the longest look-only
+    stretch after an edit was two turns, so it does not reach a review today.
+
 - [x] **ALOOK** The agent looks through its whole cut.
   `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
   the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;

@@ -5821,6 +5821,47 @@ describe('streamAgent repeated reads keep the full surface (ADR 0199)', () => {
   });
 });
 
+describe('streamAgent — looking the cut over again after an edit', () => {
+  // The reads of a finishing pass, one per turn as a careful run makes them.
+  const REVIEW_READS = [
+    'get_timeline',
+    'get_timeline_summary',
+    'list_edit_boundaries',
+    'verify_captions',
+  ];
+  const pass = (label: string): AiResponse[] =>
+    REVIEW_READS.map((name, i) => ({
+      text: `${label} ${name}`,
+      toolCalls: [{ id: `${label}${String(i)}`, name, arguments: {} }],
+    }));
+  const summary = { text: 'Checked it through; it holds up.', toolCalls: [] };
+  const stalled = (events: readonly AiEvent[]): boolean =>
+    events.some(
+      (e) => e.type === 'notification' && e.text.startsWith('The run stopped making progress'),
+    );
+
+  it('credits the same reads asked again of a timeline the run has since edited', async () => {
+    const provider = new ScriptedProvider([
+      ...pass('before'),
+      { text: 'Trimming the first second.', toolCalls: [deleteRange('cut', 0, 1)] },
+      ...pass('after'),
+      summary,
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    // The model got to finish its review and say so.
+    expect(provider.requests).toHaveLength(10);
+    expect(stalled(events)).toBe(false);
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+  });
+
+  it('still stops a run that asks the same questions of an unchanged timeline', async () => {
+    const provider = new ScriptedProvider([...pass('first'), ...pass('second'), summary]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    expect(provider.requests).toHaveLength(8);
+    expect(stalled(events)).toBe(true);
+  });
+});
+
 /**
  * E4 (plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — diminishing-returns stop.
  * Turns that stay novel (fresh reads each time, so the stall guard never fires) but

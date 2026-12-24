@@ -43,6 +43,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.
 - Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.
+- AI: checking the finished cut no longer ends a run early. Looking again at a timeline the assistant had just edited counted as going in circles, so a careful last check could be stopped before it was done.
 - Export: a long edit with many cuts no longer runs the computer out of memory. The export kept a video and a sound decoder open for every cut until it finished; it now keeps only the ones for the clips playing.
 - Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.
 - AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)
