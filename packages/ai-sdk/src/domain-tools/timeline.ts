@@ -39,6 +39,7 @@ import {
 } from '@framepilot/editor-core';
 import { maskSummaryFor } from '../masking/mask-row-facts.js';
 import { treatmentSummary } from '../clip-treatments.js';
+import { projectNames } from '../names.js';
 import {
   type PictureBlockView,
   cutHasFacts,
@@ -486,14 +487,6 @@ function autoReframeCrop(
  */
 const roundSeconds = (n: number): string => (Math.round(n * 100) / 100).toString();
 
-/** A clip's file name for a refusal sentence, or its id when the bin does not know it. */
-function assetLabel(ctx: ToolContext, assetId: string): string {
-  const asset = ctx.project.assets?.find((a) => a.id === assetId);
-  const path = asset?.path;
-  const name = typeof path === 'string' ? path.split('/').pop() : undefined;
-  return `"${name && name !== '' ? name : assetId}"`;
-}
-
 /**
  * One frame of slack, in seconds, for comparing placements.
  *
@@ -707,7 +700,7 @@ function sameFramesRefusal(
       'same file over itself, twice as loud.'
     : 'A second copy of the same shot over the same moment cannot be seen behind the first.';
   return (
-    `${assetLabel(ctx, clip.assetId)} already ${isSound ? 'plays' : 'shows'} these same ` +
+    `"${projectNames(ctx.project).asset(clip.assetId)}" already ${isSound ? 'plays' : 'shows'} these same ` +
     `${isSound ? 'seconds' : 'frames'} from ${from}s to ${to}s${where}. ${doubles} ` +
     `Place it at a different time, use ${isSound ? 'different media' : 'a different shot'}, ` +
     `or ${lengthen}.` +

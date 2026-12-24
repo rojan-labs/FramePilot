@@ -58,8 +58,10 @@ from pydantic import BaseModel, Field, field_validator
 # ``shape`` effect whose params are a :class:`ShapeParams` (plan/elements, ADR 0190);
 # v26 made the ``audio_gain`` duck a list of trigger tracks (``duckUnderTrackIds``
 # replaces ``duckUnderTrackId``; the TS migration lifts every single trigger, ADR 0021);
+# v27 added optional ``Asset.originalName`` (the file name the editor imported, #171), which
+# the engine only round-trips;
 # the engine rejects any file whose envelope version exceeds this.
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 
 class ProjectFileError(Exception):
@@ -1461,6 +1463,9 @@ class Asset(BaseModel):
 
     id: str
     path: str = Field(description="Declared path; resolved + sandboxed before any IO.")
+    #: The file name the editor picked at import (schema v27). ``path`` holds the safe,
+    #: de-duplicated name the app stored it under. A label only: IO always goes by ``path``.
+    original_name: str | None = Field(default=None, alias="originalName")
     kind: str = Field(default="video", description="One of 'video' | 'audio' | 'image'.")
     duration_seconds: float | None = Field(default=None, alias="durationSeconds")
     media: AssetMedia | None = Field(default=None)

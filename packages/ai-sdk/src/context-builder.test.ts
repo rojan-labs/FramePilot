@@ -977,6 +977,21 @@ describe('per-section accounting (ADR 0080)', () => {
       expect(text).not.toContain('a4 unknown.mp4 ·');
     });
 
+    it('names a file as the editor imported it, and tells a second copy apart (#171)', () => {
+      const project = makeProject({
+        assets: [
+          { id: 'a1', path: 'media/p/ro.mp4', kind: 'audio', originalName: 'ro.mp4' },
+          { id: 'a2', path: 'media/p/ro_2.mp4', kind: 'audio', originalName: 'ro.mp4' },
+          { id: 'a3', path: 'media/p/My_Take_1.wav', kind: 'audio', originalName: 'My Take (1).wav' },
+        ],
+      } as never);
+      expect(summarizeSourceMedia(project).split('\n').slice(1)).toEqual([
+        '- a1 ro.mp4 · audio',
+        '- a2 ro.mp4 (stored as ro_2.mp4) · audio',
+        '- a3 My Take (1).wav · audio',
+      ]);
+    });
+
     it('is absent with no assets and bounds itself with a route to the rest', () => {
       expect(summarizeSourceMedia(makeProject({ assets: [] } as never))).toBe('');
       const many = makeProject({

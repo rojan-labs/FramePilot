@@ -72,6 +72,20 @@ describe('projectNames', () => {
     expect(names.asset('nope')).toBe('nope');
   });
 
+  it('calls a clip and its asset by the imported name, told apart when two share one (#171)', () => {
+    const base = project();
+    const names = projectNames({
+      ...base,
+      assets: [
+        { id: 'asset_1', path: 'media/p/ro_2.mp4', kind: 'video', originalName: 'ro.mp4' },
+        { id: 'asset_2', path: 'media/p/ro.mp4', kind: 'video', originalName: 'ro.mp4' },
+      ],
+    } as Project);
+    expect(names.asset('asset_2')).toBe('ro.mp4');
+    expect(names.asset('asset_1')).toBe('ro.mp4 (stored as ro_2.mp4)');
+    expect(names.clip('clip_a')).toBe('ro.mp4 (stored as ro_2.mp4)');
+  });
+
   it('falls back to the id when an asset path has no basename', () => {
     expect(projectNames(project()).asset('asset_blank')).toBe('asset_blank');
   });

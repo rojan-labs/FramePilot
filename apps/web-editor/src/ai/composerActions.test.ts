@@ -183,6 +183,22 @@ describe('pinnableEntities / isAtQuery / filterAtEntities / removeAtQuery', () =
     ]);
   });
 
+  it('labels by the imported name, and tells two copies of one file apart (#171)', () => {
+    const project = richProject();
+    const entities = pinnableEntities({
+      ...project,
+      assets: [
+        { id: 'a1', path: 'media/p/ro.mp4', kind: 'video', originalName: 'ro.mp4' },
+        { id: 'a2', path: 'media/p/ro_2.mp4', kind: 'video', originalName: 'ro.mp4' },
+      ],
+    });
+    expect(entities.map((entity) => entity.label)).toEqual([
+      'ro.mp4 0 to 5s',
+      'ro.mp4',
+      'ro.mp4 (stored as ro_2.mp4)',
+    ]);
+  });
+
   it('detects an active "@" query (trailing token, not yet followed by whitespace)', () => {
     expect(isAtQuery('@in')).toBe(true);
     expect(isAtQuery('tighten @bro')).toBe(true);

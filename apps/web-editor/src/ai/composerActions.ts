@@ -10,6 +10,7 @@
  * NB: voice/mic is intentionally absent (Approval A5 — dropped).
  */
 import type { PinnedEntity } from '@framepilot/ai-sdk';
+import { distinctAssetNames } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import type { SelectionRange } from '../editor/selectors.js';
 import type { ContextItem } from './conversation.js';
@@ -59,12 +60,6 @@ const round1 = (n: number): number => Math.round(n * 10) / 10;
 // kinds (P8.7's full Cursor/Windsurf-style scope stays open — see plan docs).
 // ---------------------------------------------------------------------------
 
-/** The last path segment of a file path, for a compact entity label. */
-function basename(path: string): string {
-  const segments = path.split(/[\\/]/);
-  return segments[segments.length - 1] || path;
-}
-
 /**
  * Every clip in the timeline plus every `project.assets` entry, as pinnable
  * entities for the "@" picker (P8.7). Clip labels combine the source asset's
@@ -74,11 +69,10 @@ function basename(path: string): string {
  * within a track, then assets).
  */
 export function pinnableEntities(project: Project): readonly PinnedEntity[] {
-  const assetPathById = new Map(project.assets.map((asset) => [asset.id, asset.path]));
+  const assetNames = distinctAssetNames(project.assets);
   const clips: PinnedEntity[] = project.timeline.tracks.flatMap((track) =>
     track.clips.map((clip) => {
-      const assetPath = assetPathById.get(clip.assetId);
-      const assetLabel = assetPath ? basename(assetPath) : clip.assetId;
+      const assetLabel = assetNames.get(clip.assetId) ?? clip.assetId;
       return {
         kind: 'clip' as const,
         id: clip.id,
@@ -89,7 +83,7 @@ export function pinnableEntities(project: Project): readonly PinnedEntity[] {
   const assets: PinnedEntity[] = project.assets.map((asset) => ({
     kind: 'asset' as const,
     id: asset.id,
-    label: basename(asset.path),
+    label: assetNames.get(asset.id) ?? asset.id,
   }));
   return [...clips, ...assets];
 }

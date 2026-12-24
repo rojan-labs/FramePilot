@@ -8,11 +8,10 @@
  * reference chips can say "Intro.mp4" / "Video 1" instead. It never mutates the project
  * and falls back to the raw id when nothing better exists (so it is always safe).
  */
-import { syntheticClipKind, timelineLaneNames } from '@framepilot/editor-core';
+import { distinctAssetNames, syntheticClipKind, timelineLaneNames } from '@framepilot/editor-core';
 import {
   SHAPE_EFFECT_TYPE,
   shapeDescriptor,
-  type Asset,
   type Clip,
   type Project,
 } from '@framepilot/timeline-schema';
@@ -27,17 +26,11 @@ export interface ProjectNames {
   clip(id: string): string;
   /** A track's lane name as the timeline shows it ("V1", "A2"), else the track id. */
   track(id: string): string;
-  /** An asset's label — its file name (basename of the path), else the asset id. */
+  /**
+   * An asset's label — the file name the editor imported, else the stored one, else the asset
+   * id. Two assets that share a name are told apart by the stored file name.
+   */
   asset(id: string): string;
-}
-
-/** Basename of a media path (mirrors web-editor's `assetDisplayName`). */
-function baseName(asset: Asset | undefined, fallback: string): string {
-  if (!asset) return fallback;
-  // split() always yields ≥1 element, so pop() is a string; the ?? '' is defensive.
-  /* v8 ignore next */
-  const base = asset.path.split(/[/\\]/).pop() ?? '';
-  return base.length > 0 ? base : fallback;
 }
 
 /** A text overlay or caption line longer than this is ellipsised: a label is not the copy. */
@@ -103,6 +96,8 @@ export function projectNames(project: Project): ProjectNames {
   // Entity lookup comes from the shared project index (built once per snapshot).
   const { assetById } = indexFor(project);
 
+  const assetName = distinctAssetNames([...assetById.values()]);
+
   // Clip → what the timeline calls it: its words or shape, else its source asset's file name.
   const clipName = new Map<string, string>();
   // Track → the lane name the timeline header shows (V1, A2, T1, C1, FX1), from the one
@@ -113,17 +108,14 @@ export function projectNames(project: Project): ProjectNames {
   );
   for (const track of project.timeline.tracks) {
     for (const clip of track.clips) {
-      clipName.set(
-        clip.id,
-        syntheticClipLabel(clip) ?? baseName(assetById.get(clip.assetId), clip.id),
-      );
+      clipName.set(clip.id, syntheticClipLabel(clip) ?? assetName.get(clip.assetId) ?? clip.id);
     }
   }
 
   const names: ProjectNames = {
     clip: (id) => clipName.get(id) ?? id,
     track: (id) => trackName.get(id) ?? id,
-    asset: (id) => baseName(assetById.get(id), id),
+    asset: (id) => assetName.get(id) ?? id,
   };
   namesCache.set(project, names);
   return names;

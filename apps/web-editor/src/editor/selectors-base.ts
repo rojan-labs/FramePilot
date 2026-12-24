@@ -40,17 +40,8 @@ import {
   type ClipRenderKind,
 } from '@framepilot/editor-core';
 
-/**
- * A clean, human display name for an asset: the basename of its file path
- * (e.g. `/media/intro.mp4` → `intro.mp4`). Presentation only — ids stay the
- * canonical handle for selection/drag/patch. Falls back to `fallback` (usually
- * the clip/asset id) when the path is empty or the asset is missing.
- */
-export function assetDisplayName(asset: Asset | undefined, fallback: string): string {
-  if (!asset) return fallback;
-  const base = asset.path.split(/[/\\]/).pop() ?? '';
-  return base.length > 0 ? base : fallback;
-}
+// The one asset-naming rule, shared with the assistant (#171).
+export { assetDisplayName } from '@framepilot/editor-core';
 
 /** The signed color-grade parameters (0 = no change), shared with the engine. */
 export interface ColorGradeParams {

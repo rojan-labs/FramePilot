@@ -24,6 +24,7 @@ import {
   type TimelineMap,
 } from '@framepilot/editor-core';
 import type { Asset, Project } from '@framepilot/timeline-schema';
+import { projectNames } from './names.js';
 
 /** An asset as the model reads it: its id, which tools take, and its file name. */
 export interface NamedAsset {
@@ -40,17 +41,6 @@ export interface UnheardSpeech {
   /** Audible audio/video assets on the timeline that no transcript word belongs to. */
   readonly untranscribed: readonly NamedAsset[];
 }
-
-/** The file name an editor recognises, from the asset's path. */
-const fileName = (asset: Asset): string => asset.path.split(/[\\/]/).pop() ?? asset.path;
-
-const named = (assets: readonly Asset[], ids: Iterable<string>): NamedAsset[] => {
-  const byId = new Map(assets.map((asset) => [asset.id, asset]));
-  return [...ids].flatMap((id) => {
-    const asset = byId.get(id);
-    return asset === undefined ? [] : [{ id, name: fileName(asset) }];
-  });
-};
 
 /**
  * The transcript's speech when the edit keeps some of it but NONE of it is heard, or
@@ -85,6 +75,11 @@ export function findUnheardSpeech(
       .map((span) => span.assetId)
       .filter((id) => !transcribedIds.has(id)),
   );
+  const names = projectNames(project);
+  const named = (assets: readonly Asset[], ids: ReadonlySet<string>): NamedAsset[] => {
+    const known = new Set(assets.map((asset) => asset.id));
+    return [...ids].filter((id) => known.has(id)).map((id) => ({ id, name: names.asset(id) }));
+  };
   const media = project.assets.filter((asset) => asset.kind !== 'image');
   return {
     wordCount: retained.words.length,
