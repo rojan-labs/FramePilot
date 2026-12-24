@@ -24,7 +24,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { createLogger, estimateMatteJob, MATTE_HANDLE_SECONDS } from '@framepilot/shared-types';
+import { createLogger, estimateMatteJob } from '@framepilot/shared-types';
 import {
   CREATE_SHAPE_MASK_TOOL_NAME,
   FIND_MASK_TARGETS_TOOL_NAME,
@@ -58,7 +58,12 @@ import {
   type TargetDetection,
   type TrackMeasurement,
 } from '@framepilot/ai-sdk';
-import { applyPatch, assetDisplaySize, type Operation } from '@framepilot/editor-core';
+import {
+  applyPatch,
+  assetDisplaySize,
+  sourceRangeWithHandles,
+  type Operation,
+} from '@framepilot/editor-core';
 import { masksOf, type Clip, type Project } from '@framepilot/timeline-schema';
 import type { CapabilityPackJobScheduler } from '../capability-packs/job-scheduler.js';
 import {
@@ -514,8 +519,8 @@ class MaskingRun {
     const job = {
       assetId: resolved.assetId,
       clipId: resolved.clip.id,
-      sourceStart: Math.max(0, resolved.clip.sourceStart - MATTE_HANDLE_SECONDS),
-      sourceEnd: resolved.clip.sourceEnd + MATTE_HANDLE_SECONDS,
+      // The range the Inspector's row asks for too: the clip, and what a transition plays past it.
+      ...sourceRangeWithHandles(this.project, resolved.clip),
       // A candidate becomes the box prompt the pack was measured with; none asks for the main subject.
       prompts:
         candidate === undefined

@@ -185,11 +185,11 @@ export interface FramePlanMaskLayer {
     readonly sourceFrame: number | null;
     /**
      * Under-layers only (`MATTE_HOLD_NEAREST`, #161): an artifact that does not hold
-     * `sourceFrame` is read at the nearest frame it does hold. A matte covers the frames its own
-     * clip shows, so past the cut there is none. The held frame is exact for a subject that stays
-     * still and an approximation for one that moves; mattes made with a handle of the longest
-     * transition are the correct fix, awaiting a maintainer decision. Absent on a clip's own
-     * layer, where a missing frame is never answered with another.
+     * `sourceFrame` is read at the nearest frame it does hold. Mattes are made with a handle the
+     * transition plays into (`sourceRangeWithHandles`), and those frames are read exactly. The
+     * hold answers past the handle: a shot sped up, or a transition lengthened, after its matte
+     * was made. It is exact for a subject that stays still and an approximation for one that
+     * moves. Absent on a clip's own layer, where a missing frame is never answered with another.
      */
     readonly outsideArtifact?: 'hold-nearest';
   };
@@ -708,7 +708,8 @@ function layerOpacityAt(clip: Clip, t: number, tr: ResolvedTransition | null): n
   return opacity;
 }
 
-interface Underlay {
+/** A picture placed UNDER a transition ramp, borrowed from the neighbour's handle. */
+export interface Underlay {
   readonly role: 'in' | 'out';
   readonly neighbour: Clip;
   readonly window: readonly [number, number];
@@ -736,7 +737,7 @@ function underlayWindow(
  * @param byId - `ordered` by clip id, last one winning. Built once per track: building it once per
  *   clip made every plan O(clips²) on a long track.
  */
-function transitionUnderlays(
+export function transitionUnderlays(
   clip: Clip,
   position: number,
   ordered: readonly Clip[],
@@ -780,7 +781,7 @@ function underlayClipTime(underlay: Underlay, local: number): number {
  * Source seconds a second the neighbour plays at on the side of the cut it is carried over
  * (`underlay_rate`). A ramp holds its end point's rate outside its own span.
  */
-function underlayRate(neighbour: Clip, role: 'in' | 'out'): number {
+export function underlayRate(neighbour: Clip, role: 'in' | 'out'): number {
   if (hasSpeedRamp(neighbour)) {
     const edge = role === 'in' ? neighbour.sourceEnd - neighbour.sourceStart : 0;
     return rateAt(neighbour.speedRamp ?? [], edge);
@@ -805,7 +806,7 @@ function underlayMaskTime(underlay: Underlay, time: number, sourceFps: number | 
  *
  * @returns `null` for a reversed neighbour whose source rate is unknown.
  */
-function underlaySourceTime(
+export function underlaySourceTime(
   underlay: Underlay,
   local: number,
   sourceDuration: number,

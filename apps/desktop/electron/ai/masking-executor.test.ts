@@ -516,6 +516,36 @@ describe('cut-outs', () => {
     expect((outcome.data as { estimateSeconds: number }).estimateSeconds).toBeGreaterThan(600);
   });
 
+  it('covers what a transition plays of a fast shot past its cut, up to the end of the file (#161)', async () => {
+    const { project, projectPath } = await openProject(2);
+    const shot = project.timeline.tracks[0]!.clips[0]!;
+    /** The shot plays four times as fast, from `sourceStart` of the 60 s file. */
+    const fast = (sourceStart: number): Project => ({
+      ...project,
+      timeline: {
+        ...project.timeline,
+        tracks: [
+          {
+            ...project.timeline.tracks[0]!,
+            clips: [{ ...shot, sourceStart, sourceEnd: sourceStart + 8, speed: 4 }],
+          },
+        ],
+      },
+    });
+    const seen: { intent: { sourceStart: number; sourceEnd: number } }[] = [];
+    const run = (edited: Project) =>
+      executor(projectPath, { matte: matte(MATTE_DONE, seen, 'fast') }).run(
+        { name: 'remove_background', arguments: { clipId: 'shot' } },
+        ctxOf(edited),
+      );
+    await run(fast(20));
+    await run(fast(50));
+    // 1.2 s of transition at 4x, and the seam slack: 5.04 s of source each side.
+    expect(seen[0]?.intent.sourceStart).toBeCloseTo(14.96, 6);
+    expect(seen[0]?.intent.sourceEnd).toBeCloseTo(33.04, 6);
+    expect(seen[1]?.intent.sourceEnd).toBe(60);
+  });
+
   it('judges the cost by the engine that will run: the same clip starts when Fast is available (ADR 0182)', async () => {
     const { project, projectPath } = await openProject(4);
     const seen: unknown[] = [];
@@ -591,7 +621,8 @@ describe('photo clips', () => {
     );
     expect(outcome.status, outcome.summary).toBe('completed');
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.intent).toMatchObject({ sourceStart: 2, sourceEnd: 11 });
+    // A photo is one frame, so its cut-out has no handles: the range is the clip's own.
+    expect(seen[0]?.intent).toMatchObject({ sourceStart: 4, sourceEnd: 9 });
   });
 
   it('finds targets on a photo’s frame 0, wherever the clip sits in the source', async () => {
