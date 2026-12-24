@@ -17,6 +17,8 @@ from framepilot_engine.analysis.shot_stats import (
     rendered_frames_argv,
 )
 from framepilot_engine.media.ffmpeg import FFmpegError, find_ffmpeg, run_logs
+from framepilot_engine.render.export_settings import ExportSettings
+from framepilot_engine.render.pipeline import RenderState, export_video
 from framepilot_engine.timeline.models import Project
 from framepilot_engine.validation.temporal_evidence import (
     ShotColorEvidenceRequest,
@@ -79,9 +81,9 @@ def _clip(clip_id: str, start: float, params: dict[str, float]) -> dict[str, Any
     }
 
 
-def _measure(root: Path, *grades: dict[str, float]) -> list[ShotColorSample]:
-    """One clip per grade, end to end, each measured by its own request."""
-    project = Project.model_validate(
+def _project(*grades: dict[str, float]) -> Project:
+    """One clip per grade, end to end."""
+    return Project.model_validate(
         {
             "id": "probe",
             "name": "probe",
@@ -102,6 +104,10 @@ def _measure(root: Path, *grades: dict[str, float]) -> list[ShotColorSample]:
             },
         }
     )
+
+
+def _measure(root: Path, *grades: dict[str, float]) -> list[ShotColorSample]:
+    """One clip per grade, each measured by its own request."""
     requests = [
         ShotColorEvidenceRequest(
             schema_version=1,
@@ -114,7 +120,7 @@ def _measure(root: Path, *grades: dict[str, float]) -> list[ShotColorSample]:
         )
         for index in range(len(grades))
     ]
-    batch = acquire_temporal_evidence(project, root, requests)
+    batch = acquire_temporal_evidence(_project(*grades), root, requests)
     samples: list[ShotColorSample] = []
     for result in batch.results:
         assert isinstance(result, ShotColorEvidenceResult)
@@ -144,6 +150,24 @@ def test_the_grade_is_in_the_reading_and_each_request_reads_its_own_clip(media_r
     assert abs(grey.warmth) < 0.02
 
 
+def test_a_grade_that_clips_reads_as_the_export_delivers_it(media_root: Path) -> None:
+    """The reading decides which grade is written, so it has to agree with the exported file."""
+    grade = {"exposure": 1.5, "contrast": 0.6, "temperature": 0.3, "saturation": 0.5}
+    [sample] = _measure(media_root, grade)
+    job = export_video(
+        _project(grade),
+        base_dir=media_root,
+        settings=ExportSettings(resolution="480p"),
+        output_path="graded.mp4",
+    )
+    assert job.state is RenderState.COMPLETED, job.error
+    exported = measure_asset(media_root / "graded.mp4", duration=SECONDS)[0]
+    assert sample.luma_mean == pytest.approx(exported.luma_mean, abs=2 * ONE_CODE)
+    assert sample.contrast_idx == pytest.approx(exported.contrast_idx, abs=4 * ONE_CODE)
+    assert sample.sat_mean == pytest.approx(exported.sat_mean, rel=0.05)
+    assert sample.warmth == pytest.approx(exported.warmth, abs=0.01)
+
+
 def test_the_frames_go_through_the_tier0_statistics_chain() -> None:
     argv = rendered_frames_argv("ffmpeg", Path("/f.rgb"), frame_width=320, frame_height=180)
     graph = argv[argv.index("-vf") + 1]
@@ -157,3 +181,17 @@ def test_a_pass_that_measured_nothing_is_an_error_not_a_black_shot() -> None:
         measure_rendered_frames(
             Path("/f.rgb"), frame_count=3, frame_width=4, frame_height=4, runner=lambda _argv: ""
         )
+
+
+def test_a_long_take_is_one_request() -> None:
+    """Three frames are rendered however long the shot is, so a minute-long take is allowed."""
+    request = ShotColorEvidenceRequest(
+        schema_version=1,
+        request_id="long",
+        project_revision=0,
+        reason="where the grade landed",
+        kind="shot_color",
+        start_frame=0,
+        end_frame=60 * 60,
+    )
+    assert request.end_frame == 3600

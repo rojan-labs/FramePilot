@@ -78,6 +78,9 @@ MAX_WINDOW_FRAMES = 300
 #: so it cannot be assembled from 300-frame pieces. Thirty minutes at 60 fps; the audio is
 #: streamed to disk a chunk at a time, so the window's length costs time, not memory.
 MAX_LOUDNESS_WINDOW_FRAMES = 30 * 60 * 60
+#: A shot-colour reading renders three frames of its window whatever the length, so the window
+#: is bounded like a loudness one: a take longer than ten seconds is still one shot to read.
+MAX_SHOT_COLOR_WINDOW_FRAMES = MAX_LOUDNESS_WINDOW_FRAMES
 MAX_RENDERED_FRAMES = 400
 _FRAME_CHANNELS = 3
 REVIEW_MAX_DIMENSION = 960
@@ -188,6 +191,8 @@ class ShotColorEvidenceRequest(_WindowRequest):
     solved grade can be compared with the ledger facts it was solved from. Rendered at review
     size, because those facts are measured at 160 px wide.
     """
+
+    max_window_frames: ClassVar[int] = MAX_SHOT_COLOR_WINDOW_FRAMES
 
     kind: Literal["shot_color"]
 
