@@ -38,6 +38,17 @@ Words, never numbers. A model handed `0.47` compares it badly and confidently, t
 a third number to put in a grade. Numbers go to the solvers (`match_color`,
 `normalize_exposure`, `apply_look`, the transition policy), which can do arithmetic.
 
+**The picture area.** Tier 0 also finds black bars that are part of the file: a 2.39:1 film
+delivered as 16:9 is letterboxed inside its own frame, and a clip of it that "fills the frame"
+still shows them. Twelve frames spread over the source are folded into the brightest value each
+pixel ever takes, so a dark scene is not mistaken for a bar. Bars must be a matched pair with
+straight edges on one axis; black on all four sides is not claimed, because an object shot on
+black looks the same. The result is one `analysis_results` row per source
+(`kind = 'picture-area'`, keyed by the file's bytes and the detector's version), and
+`GET /brain/shots` returns it as `pictureArea` on the asset digest. A source indexed before the
+measurement existed is measured on that read, which waits a few seconds at most; `null` means
+not measured yet, never "no bars". The agent is told only about sources that have bars.
+
 **Cost, measured:** tier 0 runs at ~29× real-time (a ten-hour library in ~20 minutes) and
 stores ~643 bytes per shot (~6.3 MB for ten hours). An unindexed project's prompt is
 byte-identical to before — zero extra tokens. A fully covered twelve-clip layer costs about

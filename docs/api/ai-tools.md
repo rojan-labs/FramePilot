@@ -82,6 +82,9 @@ A read whose **filters** excluded everything must also not read as "this does no
 `list_assets` returns a `note` naming what the bin actually holds whenever a filter matched
 nothing in a non-empty bin.
 
+An asset whose footage has black bars baked in carries `blackBars` in words (`picture fills 75% of
+the frame height (black bars top and bottom)`), the same words the source list in the prompt uses.
+
 ---
 
 ## Core tools (PRD §8.3)
@@ -92,7 +95,7 @@ nothing in a non-empty bin.
 | `get_timeline`                      | Current tracks/clips                                           | read             | yes        |
 | `get_transcript`                    | Word-level transcript (optional `start`/`end` window)          | read             | yes        |
 | `get_timeline_summary`              | Compact per-track overview (counts + spans, no clip bodies)    | read             | yes        |
-| `get_clips`                         | Windowed, paginated compact clip listing                       | read             | yes        |
+| `get_clips`                         | Windowed, paginated clip listing, with each clip's treatments  | read             | yes        |
 | `get_clip`                          | One clip in full detail + its `trackId`                        | read             | yes        |
 | `get_selected_range`                | The user's current selection                                   | read             | yes        |
 | `list_assets`                       | Media-bin assets + folders (kind/folder filterable)            | read             | yes        |
@@ -417,6 +420,10 @@ update_plan({
   draws over it. When the run ends, open items settle as `stopped` ("Not done — the run ended
   first", drawn as "Not done", not a cross), a warning names them, and the completion report lists each unfinished item under
   **Not done** (`— not done` or `— blocked: <note>`).
+- **What the end-of-run account counts.** A refused call is reported as skipped until a later call
+  in the same run lands the same edit: same tool, same thing, read from the call arguments
+  (`kernel/edit-targets.ts`). A tool whose request is already met throws `NothingToChangeError`,
+  which is neither an edit nor a refusal and is not listed.
 - **Across a run boundary (AL5, #149):** the plan used to live in conductor state only, so a
   resumed run and a follow-up on the same request re-planned from the brief and could redo
   finished work. Now:
@@ -440,7 +447,7 @@ update_plan({
 ### Looking through the cut: `get_frame { shots }`
 
 `get_frame` has five exclusive modes: `timeSeconds` (a moment of the edit), `shots` (the edit
-shot by shot on one sheet), `times` (moments of the edit you name, on one sheet), `assetId`
+shot by shot, on up to three sheets), `times` (moments of the edit you name, on one sheet), `assetId`
 (+ `sourceSeconds`, one source file as shot), and `sources` (several source files on one sheet).
 
 ```ts
@@ -455,23 +462,33 @@ get_frame({ times: [2.5, 6, 9.2] }); // moments side by side
   stretch in which the visible picture does not change: an overlay that covers the frame starts
   a new one, a hidden layer does not, and a gap (black) counts, because the viewer sees it. A
   split nobody re-cut counts as two.
-- **At most 12 tiles.** At the 1280 px ceiling 12 tiles are about 220 px wide in portrait and
-  315 px in landscape, where a face and a burned-in caption can still be read; more would need a
-  second look anyway. A longer edit shows its first shots, and the result says how many are
-  missing, the seconds they cover and the call that shows them.
-- **Cost:** about 1,070 image tokens in landscape and 1,550 in portrait, against about 200 for
-  a single 512 px look. On 4K HEVC and 1080p camera files a 12-tile sheet took 4.4 to 4.7 s and
-  peaked near 700 MB including ffmpeg.
+- **At most 12 tiles to a sheet, 3 sheets to a call.** At the 1280 px ceiling 12 tiles are about
+  220 px wide in portrait and 315 px in landscape, where a face and a burned-in caption can still
+  be read, so a longer cut gets more sheets and never smaller tiles. Each sheet is its own image
+  in the one result, and tile numbers run on across them. Three sheets hold 34 shots with the
+  first and last frame; a 30 to 60 s social cut has 12 to 25. Past that the result says how
+  many are missing, the seconds they cover and the call that shows them. `times` stays at 12.
+- **Cost:** a full sheet is about 1,070 image tokens in landscape and 1,550 in portrait (4,650
+  for three), against about 200 for a single 512 px look. On 4K HEVC and 1080p camera files, in
+  portrait with captions, one sheet took 4.7 s and peaked at 612 MB including ffmpeg; three took
+  10.1 s and 688 MB.
 - **Engine:** `framepilot_engine/render/edit_sheet.py`. Each tile is the single look's own
-  composite, shrunk, so a sheet and a close look cannot disagree. Two tiles are built at a time
-  through the process-wide heavy-build gate, at most two composites are kept, and all are closed
+  composite, shrunk, so a sheet and a close look cannot disagree. Sheets are rendered one after
+  the other. Two tiles are built at a time through the process-wide heavy-build gate, at most two composites are kept, and all are closed
   before the call returns. Which moments to show is worked out in TypeScript
   (`edit-sheet.ts`); the engine is sent plain times.
 - **Errors:** a tile that fails is drawn as a labelled error and named in the result.
-- **The run knows whether it has looked.** `timeSeconds`, `shots` and `times` count as looks at
-  the cut once a picture comes back; `assetId` and `sources` do not. `RunWorkingState.cutLooks`
-  holds the count and the edits landed since, survives a durable resume, and becomes one line
-  in the turn's briefing beside WHERE YOU STAND. Nothing gates on it.
+- **The run knows how much of its cut it has seen.** `timeSeconds`, `shots` and `times` count as
+  looks at the cut once a picture comes back; `assetId` and `sources` do not. Each picture
+  carries the moments it shows, and a moment counts for the shot it lands in. A seen shot is kept
+  in `RunWorkingState.cutLooks` as a digest of everything drawn in it (`cut-coverage.ts`), and
+  every turn the cut is measured against those digests. So an edited shot is unseen again, a shot
+  that only moved along the timeline is still seen, and an undo restores the match. A clip counts
+  whole: trimming the end of a long take makes every shot that take appears in unseen. Sound does
+  not count. The briefing says it in one line beside WHERE YOU STAND, "Looks at the cut this run:
+  2, covering 11 of 14 shots as it now stands (not seen: 0:22-0:30)", and says nothing once every
+  shot has been seen. Nothing gates on it.
+- **MCP:** the pictures come back as image content, one block per sheet, after the JSON text.
 
 ### Looking at many sources: `get_frame { sources }`
 
@@ -687,6 +704,30 @@ was handed. Only picture that HIDES a clip counts as covering it (coverage is a 
 ADR 0170): the A-roll under a picture-in-picture is not buried. Likewise `reframe_coverage`
 does not call a fitted clip letterboxed when frame-filling picture sits behind it for its
 whole span.
+
+Both framing checks read the measured picture inside a source, not the source's own frame.
+`reframe_coverage` warns while a clip shows bars that are part of the footage and names two crops:
+one fills the frame, the other (with `allowLetterbox`) keeps the wide shape. Either settles it, so
+a deliberate letterbox is not warned about again. `safe_area` warns about captions and text
+overlays drawn half on the picture and half on a bar. A source nobody has measured is read as all
+picture, as before.
+**What a viewer notices.** Four Critic checks read the finished frame and the mix rather than one
+lane (`screen-defects.ts`, `audible-sound.ts#choppedEndings`). All are `warn`, and a run sees them
+after every edit with the rest of the standing findings.
+
+- `jump_cut`: a cut the viewer sees between two pieces of one source, framed the same. A cut under
+  a layer that hides it, a change of framing of 10% or more at the cut, and a transition over the
+  cut all pass. Up to 60 source frames removed, any footage counts. Past that both sides must
+  have speech, because a montage cut from one long camera file joins the same source at every cut
+  and those are different shots.
+- `flash_frame`: a shot on screen under 0.06 s, or a leftover under a sixth of a second (a sliver
+  of the shot beside it, or a lower layer showing between two cutaways). A deliberate two-frame
+  flash of another shot passes.
+- `short_black`: a hole under 30 frames at the head or between shots, which `picture_coverage`
+  leaves alone. A fade to or from black there, and text or a shape written for the black, pass.
+- `sound_end`: music or an effect cut off at full level at the end of the programme while its
+  recording goes on. Judged on tracks labelled music or effects, and on audio files with no
+  transcribed speech on unlabelled tracks.
 
 ---
 

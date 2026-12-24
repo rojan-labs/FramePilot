@@ -586,14 +586,14 @@ const getFrameSchema = z
         `Up to ${String(GET_FRAME_MAX_SOURCES)} media files as shot, tiled into ONE ` +
           'labelled image (tile 1 = the first entry). Omit timeSeconds and assetId.',
       ),
-    // The cut itself on one sheet. Two runs on 2026-12-24 delivered cuts nobody had looked
+    // The cut itself, shot by shot. Two runs on 2026-12-24 delivered cuts nobody had looked
     // through ("I haven't watched the cut through"), because a timeline look was one frame per
     // call. The model names a range, never the moments: which picture is on screen when is
     // the timeline's to know (`domain-tools/picture-layers.ts#pictureChanges`).
     shots: editShotsSchema
       .optional()
       .describe(
-        'The EDIT shot by shot on one numbered sheet, in timeline seconds. {} is the whole edit.',
+        'The EDIT shot by shot on numbered sheets, in timeline seconds. {} is the whole edit.',
       ),
     times: z
       .array(seconds)
@@ -621,8 +621,8 @@ const getFrameSchema = z
         .length === 1,
     {
       message:
-        'get_frame takes timeSeconds (a moment of the edit), shots (the edit shot by shot on ' +
-        'one sheet), times (moments of the edit on one sheet), assetId (a source file as shot) ' +
+        'get_frame takes timeSeconds (a moment of the edit), shots (the edit shot by shot), ' +
+        'times (moments of the edit on one sheet), assetId (a source file as shot) ' +
         'or sources (several source files on one sheet), exactly one of them.',
     },
   )
@@ -639,17 +639,17 @@ const analysisTools: ToolSpec[] = [
         'you see is what will be delivered. With timeSeconds: one frame of the ' +
         'timeline, to check one change — caption placement and legibility, framing ' +
         'after a punch-in or reframe, a text overlay against the footage, a grade. ' +
-        'With shots: the cut on one numbered sheet, a tile for every picture the ' +
+        'With shots: the cut on numbered sheets, a tile for every picture the ' +
         'viewer sees plus the first and last frame, for looking through a piece ' +
         'before you hand it over; { shots: {} } is the whole edit, ' +
-        '{ shots: { start, end } } a stretch of it. The result names ' +
-        'the clip on each tile and any shots that did not fit. With times: up to 12 ' +
+        '{ shots: { start, end } } a stretch of it. One call shows up to 34 shots; ' +
+        'the result names the clip on each tile and any shots left out. With times: up to 12 ' +
         'moments you name on one sheet, to compare them. With assetId (and ' +
         'sourceSeconds): a media file as shot, whole and uncropped — look before you ' +
         'choose a shot or set a crop. With sources: [{ assetId, sourceSeconds? }] ' +
         '(up to 12): one numbered sheet of sources as shot, for surveying footage or ' +
-        'choosing between takes. A sheet is one image; follow it with a single look ' +
-        'at a tile that needs detail.',
+        'choosing between takes. Follow a sheet with a single look at a tile that ' +
+        'needs detail.',
       capabilities: ['vision'],
     },
     getFrameSchema,

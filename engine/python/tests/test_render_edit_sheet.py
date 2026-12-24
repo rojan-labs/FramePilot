@@ -23,7 +23,12 @@ from framepilot_engine.render.composition_cache import (
     FRAME_WINDOW_CACHE,
     MAX_CONCURRENT_HEAVY_BUILDS,
 )
-from framepilot_engine.render.edit_sheet import MAX_EDIT_SHEET_TILES, grab_edit_sheet
+from framepilot_engine.render.edit_sheet import (
+    MAX_EDIT_SHEET_TILES,
+    MAX_EDIT_SHEETS,
+    EditSheet,
+    grab_edit_sheets,
+)
 from framepilot_engine.render.frame_grab import FrameGrabError
 from framepilot_engine.timeline.models import Project
 
@@ -117,9 +122,15 @@ def _tile_centres(sheet: Any, count: int) -> list[tuple[int, int]]:
     ]
 
 
-class TestGrabEditSheet:
+def _grab_one(project: Project, base: Path, times: list[float], **options: Any) -> EditSheet:
+    """The one sheet a look of up to twelve moments fits on."""
+    (sheet,) = grab_edit_sheets(project, base, times, **options)
+    return sheet
+
+
+class TestGrabEditSheets:
     def test_each_tile_is_the_edit_at_its_time_in_the_order_asked(self, media_dir: Path) -> None:
-        sheet = grab_edit_sheet(_project(), media_dir, [2.5, 0.5, 1.5], image_format="png")
+        sheet = _grab_one(_project(), media_dir, [2.5, 0.5, 1.5], image_format="png")
         assert [(tile.index, tile.seconds) for tile in sheet.tiles] == [
             (1, 2.5),
             (2, 0.5),
@@ -134,31 +145,70 @@ class TestGrabEditSheet:
 
     def test_burns_the_captions_in_unless_told_not_to(self, media_dir: Path) -> None:
         project = _project(captioned=True)
-        burned = grab_edit_sheet(project, media_dir, [0.5], image_format="png")
-        plain = grab_edit_sheet(project, media_dir, [0.5], image_format="png", burn_captions=False)
+        burned = _grab_one(project, media_dir, [0.5], image_format="png")
+        plain = _grab_one(project, media_dir, [0.5], image_format="png", burn_captions=False)
         assert burned.data != plain.data
 
     def test_clamps_a_time_past_the_end_and_reports_the_time_shown(self, media_dir: Path) -> None:
-        sheet = grab_edit_sheet(_project(), media_dir, [99.0])
+        sheet = _grab_one(_project(), media_dir, [99.0])
         assert sheet.tiles[0].seconds == pytest.approx(3.0 - 1 / 30, abs=1e-3)
         assert sheet.duration_seconds == pytest.approx(3.0)
 
     def test_honours_max_dimension(self, media_dir: Path) -> None:
-        sheet = grab_edit_sheet(_project(), media_dir, [0.5, 1.5, 2.5], max_dimension=512)
+        sheet = _grab_one(_project(), media_dir, [0.5, 1.5, 2.5], max_dimension=512)
         assert max(_decode(sheet.data).size) <= 512
 
     def test_a_sheet_of_one_is_no_larger_than_a_single_look(self, media_dir: Path) -> None:
-        sheet = grab_edit_sheet(_project(), media_dir, [0.5])
+        sheet = _grab_one(_project(), media_dir, [0.5])
         assert max(_decode(sheet.data).size) <= 512
 
-    @pytest.mark.parametrize("count", [0, MAX_EDIT_SHEET_TILES + 1])
+    def test_a_longer_look_runs_on_to_more_sheets_and_keeps_counting(self, media_dir: Path) -> None:
+        times = [index % 3 + 0.5 for index in range(14)]
+        first, second = grab_edit_sheets(_project(), media_dir, times, image_format="png")
+        assert [tile.index for tile in first.tiles] == list(range(1, 13))
+        assert [(tile.index, tile.seconds) for tile in second.tiles] == [(13, 0.5), (14, 1.5)]
+        image = _decode(second.data)
+        dominant = []
+        for centre in _tile_centres(second, 2):
+            channels = image.getpixel(centre)
+            dominant.append(channels.index(max(channels)))
+        assert dominant == [0, 1]
+
+    def test_the_number_printed_on_a_later_sheet_runs_on(self, media_dir: Path) -> None:
+        """The same moment, as tile 1 and as tile 13, differs in its label and nowhere else."""
+        from PIL import ImageChops
+
+        alone = _grab_one(_project(), media_dir, [0.5], image_format="png")
+        *_, last = grab_edit_sheets(_project(), media_dir, [0.5] * 13, image_format="png")
+        difference = ImageChops.difference(_decode(alone.data), _decode(last.data)).getbbox()
+        assert difference is not None
+        assert difference[1] > alone.height * 0.9
+
+    def test_a_sheet_that_all_failed_leaves_the_others(
+        self, media_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real = frame_grab.render_edit_pixels
+
+        def flaky(project: Any, base: Any, at: float, **kwargs: Any) -> Any:
+            if at == 1.5:
+                raise FrameGrabError("boom")
+            return real(project, base, at, **kwargs)
+
+        monkeypatch.setattr(edit_sheet, "render_edit_pixels", flaky)
+        first, second = grab_edit_sheets(_project(), media_dir, [0.5] * 12 + [1.5])
+        assert all(tile.error is None for tile in first.tiles)
+        assert [tile.error for tile in second.tiles] == ["boom"]
+        with pytest.raises(FrameGrabError, match="boom"):
+            grab_edit_sheets(_project(), media_dir, [1.5])
+
+    @pytest.mark.parametrize("count", [0, MAX_EDIT_SHEETS * MAX_EDIT_SHEET_TILES + 1])
     def test_refuses_no_times_and_more_than_the_cap(self, media_dir: Path, count: int) -> None:
         with pytest.raises(FrameGrabError):
-            grab_edit_sheet(_project(), media_dir, [0.5] * count)
+            grab_edit_sheets(_project(), media_dir, [0.5] * count)
 
     def test_an_empty_timeline_says_so(self, media_dir: Path) -> None:
         with pytest.raises(FrameGrabError, match="timeline is empty"):
-            grab_edit_sheet(_project(0), media_dir, [0.0])
+            _grab_one(_project(0), media_dir, [0.0])
 
     def test_one_failed_tile_leaves_the_rest_of_the_sheet(
         self, media_dir: Path, monkeypatch: pytest.MonkeyPatch
@@ -171,13 +221,13 @@ class TestGrabEditSheet:
             return real(project, base, at, **kwargs)
 
         monkeypatch.setattr(edit_sheet, "render_edit_pixels", flaky)
-        sheet = grab_edit_sheet(_project(), media_dir, [0.5, 1.5])
+        sheet = _grab_one(_project(), media_dir, [0.5, 1.5])
         assert [tile.error for tile in sheet.tiles] == [None, "boom"]
 
-    def test_twelve_shots_never_hold_twelve_compositions(
+    def test_a_long_look_never_holds_a_composition_per_shot(
         self, media_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Live compositions stay near the heavy gate's bound, and none outlives the sheet."""
+        """Live compositions stay near the heavy gate's bound, and none outlives the look."""
         from framepilot_engine.render import composition_cache
 
         alive = 0
@@ -203,8 +253,8 @@ class TestGrabEditSheet:
         monkeypatch.setattr(frame_grab, "compile_timeline", compile_timeline)
         monkeypatch.setattr(composition_cache, "close_clip_tree", close_clip_tree)
         before = (FRAME_WINDOW_CACHE.hits, FRAME_WINDOW_CACHE.misses)
-        sheet = grab_edit_sheet(_project(12), media_dir, [index + 0.5 for index in range(12)])
-        assert all(tile.error is None for tile in sheet.tiles)
+        sheets = grab_edit_sheets(_project(14), media_dir, [index + 0.5 for index in range(14)])
+        assert all(tile.error is None for sheet in sheets for tile in sheet.tiles)
         assert peak <= 2 * MAX_CONCURRENT_HEAVY_BUILDS
         assert alive == 0
         # The shots the model keeps going back to stay cached.
@@ -227,18 +277,32 @@ class TestRenderFrameRouteTimes:
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["edit_tiles"] == [
-            {"index": 1, "time_seconds": 0.5, "error": None},
-            {"index": 2, "time_seconds": 2.5, "error": None},
+            {"index": 1, "sheet": 1, "time_seconds": 0.5, "error": None},
+            {"index": 2, "sheet": 1, "time_seconds": 2.5, "error": None},
         ]
+        assert body["more_sheets"] == []
         assert body["duration_seconds"] == pytest.approx(3.0)
         assert body["tiles"] is None
         assert _decode(base64.b64decode(body["base64"])).size == (body["width"], body["height"])
+
+    def test_serves_a_longer_look_as_more_sheets(self, media_dir: Path) -> None:
+        response = self._post(media_dir, times=[0.5] * 13, max_dimension=640)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [tile["sheet"] for tile in body["edit_tiles"]] == [1] * 12 + [2]
+        assert body["edit_tiles"][12]["index"] == 13
+        (second,) = body["more_sheets"]
+        assert second["media_type"] == "image/jpeg"
+        assert _decode(base64.b64decode(second["base64"])).size == (
+            second["width"],
+            second["height"],
+        )
 
     @pytest.mark.parametrize(
         "body",
         [
             {"times": []},
-            {"times": [0.1] * (MAX_EDIT_SHEET_TILES + 1)},
+            {"times": [0.1] * (MAX_EDIT_SHEETS * MAX_EDIT_SHEET_TILES + 1)},
             {"times": [0.5], "time_seconds": 1.0},
             {"times": [0.5], "sources": [{"asset_id": "a0"}]},
         ],
@@ -250,10 +314,11 @@ class TestRenderFrameRouteTimes:
 @pytest.mark.skipif(
     not os.environ.get("FRAMEPILOT_PERF"), reason="measures wall time and RSS; FRAMEPILOT_PERF=1"
 )
-def test_measure_a_twelve_tile_sheet(
-    ffmpeg_bin: str, tmp_project_dir: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("shots", [12, 36])
+def test_measure_a_look_through_the_cut(
+    shots: int, ffmpeg_bin: str, tmp_project_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Wall time and peak RSS (this process and its ffmpeg children) of a 12-shot 1080p cut."""
+    """Wall time and peak RSS (this process and its ffmpeg children) of a look at 1080p."""
     import resource
     import subprocess
 
@@ -261,14 +326,14 @@ def test_measure_a_twelve_tile_sheet(
         subprocess.run(
             [
                 *(ffmpeg_bin, "-y", "-f", "lavfi"),
-                *("-i", f"testsrc2=s=1920x1080:r=30:d=20,hue=h={index * 90}"),
+                *("-i", f"testsrc2=s=1920x1080:r=30:d=40,hue=h={index * 90}"),
                 *("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"),
                 str(tmp_project_dir / f"{_COLOURS[index][0]}.mp4"),
             ],
             check=True,
             capture_output=True,
         )
-    project = _project(12, captioned=True)
+    project = _project(shots, captioned=True)
     project.resolution.width, project.resolution.height = 1920, 1080
     for index, clip in enumerate(project.timeline.tracks[1].clips):
         clip.source_start, clip.source_end = float(index), float(index + 1)
@@ -298,15 +363,15 @@ def test_measure_a_twelve_tile_sheet(
     sampler.start()
     started = time.monotonic()
     try:
-        sheet = grab_edit_sheet(project, tmp_project_dir, [i + 0.5 for i in range(12)])
+        sheets = grab_edit_sheets(project, tmp_project_dir, [i + 0.5 for i in range(shots)])
     finally:
         wall = time.monotonic() - started
         done.set()
         sampler.join()
     with capsys.disabled():
         print(
-            f"\n12-tile edit sheet {sheet.width}x{sheet.height}: {wall:.1f}s, tree RSS "
+            f"\n{shots} tiles on {[(s.width, s.height) for s in sheets]}: {wall:.1f}s, tree RSS "
             f"{baseline:.0f} -> {peak:.0f} MB, "
             f"max self {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}"
         )
-    assert all(tile.error is None for tile in sheet.tiles)
+    assert all(tile.error is None for sheet in sheets for tile in sheet.tiles)

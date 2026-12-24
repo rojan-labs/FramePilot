@@ -1267,7 +1267,7 @@ class GetFrameSourceArgs(BaseModel):
 
 
 class GetFrameShotsArgs(BaseModel):
-    """The stretch of the edit a ``get_frame { shots }`` sheet looks through (default: all)."""
+    """The stretch of the edit ``get_frame { shots }`` looks through (default: all)."""
 
     model_config = _STRICT
     start: float | None = Field(default=None, ge=0.0)
@@ -1322,8 +1322,7 @@ class GetFrameArgs(BaseModel):
     shots: GetFrameShotsArgs | None = Field(
         default=None,
         description=(
-            "The EDIT shot by shot on one numbered sheet, in timeline seconds. {} is the whole "
-            "edit."
+            "The EDIT shot by shot on numbered sheets, in timeline seconds. {} is the whole edit."
         ),
     )
     times: list[Annotated[float, Field(ge=0.0)]] | None = Field(
@@ -2336,7 +2335,7 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     ),
     "get_frame": _spec(
         "get_frame",
-        "Look at the picture: a moment of the edit, the whole cut on one numbered sheet, or "
+        "Look at the picture: a moment of the edit, the whole cut on numbered sheets, or "
         "source files as shot.",
         kind="analysis",
         input_model=GetFrameArgs,

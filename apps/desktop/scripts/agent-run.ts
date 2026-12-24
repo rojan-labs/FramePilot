@@ -23,8 +23,10 @@
  *     matte artifacts its masks reference (`mattes/<key>/`, `matte-tiers/<key>/`, the host's
  *     `mattes/.results/<key>.json` record and brush/lock `mattes/.inputs/`) are
  *     APFS-CLONED (copy-on-write), not symlinked: the engine's `resolve_within` realpaths every
- *     path and would reject a symlink that leaves the sandbox. Nothing is ever written under the
- *     source projects root.
+ *     path and would reject a symlink that leaves the sandbox. The exception is media the app
+ *     itself linked in place (ADR 0201): each such link is recreated, pointing at the same
+ *     original, live or dangling (`cloneProjectMedia`). Nothing is ever written under the source
+ *     projects root.
  *  4. The sidecar is this script's own `uv run framepilot serve` on `--port` (default 8812) with
  *     `FRAMEPILOT_PROJECTS_ROOT=<out>/projects`, spawned exactly as `sidecar/spawn.ts` does in dev
  *     (own process group, parent pid, the repo `.env` merged under the process env).
@@ -84,6 +86,7 @@ import { parseArgs } from 'node:util';
 import {
   cloneFile,
   cloneMatteArtifacts,
+  cloneProjectMedia,
   clonePackStore,
   cloneTree,
   matteReferences,
@@ -129,6 +132,7 @@ const { values: args } = parseArgs({
     'min-free-percent': { type: 'string', default: '10' },
     'skip-memory-check': { type: 'boolean', default: false },
     'packs-from': { type: 'string' },
+    'asr-provider': { type: 'string' },
   },
 });
 
@@ -147,6 +151,18 @@ const OUT = path.resolve(required('out', args.out));
 const PORT = Number(args.port);
 const TIMELINE_MODE = args.timeline === 'keep' ? 'keep' : 'empty';
 const ASK_POLICY = args['ask-policy'] ?? 'first-option';
+/**
+ * The one `--asr-provider` override. Settings keeps hosted keys in the OS keychain, which only
+ * Electron can open, so a headless run that needs speech-to-text can use the engine's local
+ * whisper instead of the configured hosted provider.
+ */
+const LOCAL_ASR_PROVIDER = 'whisper-cli';
+if (args['asr-provider'] !== undefined && args['asr-provider'] !== LOCAL_ASR_PROVIDER) {
+  throw new Error(
+    `--asr-provider "${args['asr-provider']}" is not supported. Pass "${LOCAL_ASR_PROVIDER}" for ` +
+      'the local whisper, or leave the flag out to use the provider from Settings → AI.',
+  );
+}
 const MAX_RSS_BYTES = Number(args['max-rss-gb']) * 1024 ** 3;
 const MAX_SWAP_GROWTH_MB = Number(args['max-swap-growth-gb']) * 1024;
 const MIN_FREE_MEMORY_PERCENT = 40;
@@ -286,25 +302,21 @@ function prepareProjectsRoot(): string {
   };
   const projectId = raw.id;
   const cloned = {
-    media: cloneTree(path.join(sourceRoot, 'media', projectId), path.join(PROJECTS_ROOT, 'media', projectId)),
+    ...cloneProjectMedia(
+      sourceRoot,
+      PROJECTS_ROOT,
+      projectId,
+      raw.assets.map((asset) => asset.path),
+    ),
     brain: cloneTree(
       path.join(sourceRoot, '.framepilot-derived', projectId),
       path.join(PROJECTS_ROOT, '.framepilot-derived', projectId),
     ),
     derived: 0,
-    assetFiles: 0,
     mattes: 0,
   };
   const derivedDirs = new Set<string>();
   for (const asset of raw.assets) {
-    // An asset stored outside the project's media folder is cloned on its own.
-    if (asset.path && !path.isAbsolute(asset.path) && existsSync(path.join(sourceRoot, asset.path))) {
-      const target = path.join(PROJECTS_ROOT, asset.path);
-      if (!existsSync(target)) {
-        cloneFile(path.join(sourceRoot, asset.path), target);
-        cloned.assetFiles += 1;
-      }
-    }
     for (const derived of [asset.media?.proxyPath, ...(asset.media?.thumbnailPaths ?? [])]) {
       const parts = derived?.split('/') ?? [];
       if (parts[0] === '.framepilot-derived' && parts[1]) derivedDirs.add(parts[1]);
@@ -456,6 +468,10 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   const { ProjectCommandService } = await import('../electron/projects/project-command-service.js');
   const { mergeLiveProjectForHost } = await import('../electron/projects/project-transport.js');
   const { writeToolImageAttachment } = await import('../electron/projects/media-import.js');
+  const { nodeMediaLinkIO, offlineAssetIds, readAssetBytes } = await import(
+    '../electron/projects/media-link.js'
+  );
+  const { createRemovableVolumeProbe } = await import('../electron/projects/volume-kind.js');
   const { mediaContentType } = await import('../electron/security/media-protocol.js');
   const { cacheDerivedMedia, sidecarDerive } = await import('../electron/media/derived-media-cache.js');
   const { MusicService } = await import('../electron/media/music-service.js');
@@ -592,6 +608,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     assetId: string | undefined,
     signal?: AbortSignal,
   ): Promise<HostToolOutcome | null> => {
+    if (args['asr-provider'] === LOCAL_ASR_PROVIDER) return null;
     const providerName = aiConfig.resolveAsrProvider();
     if (providerName === 'whisper-cli') return null;
     if (typeof assetId !== 'string' || assetId.trim() === '') {
@@ -676,9 +693,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
           summary: ai.hostedTranscriptionUnavailable('FramePilot routed this to the wrong speech-to-text provider.'),
         };
       }
-      const bytes = new Uint8Array(
-        await readFile(resolveWithin(PROJECTS_ROOT, path.resolve(path.dirname(active.path), asset.path))),
-      );
+      const bytes = await readAssetBytes(PROJECTS_ROOT, active.path, asset.path);
       // Narrowed to the hosted (byte-taking) arm, exactly the branch main.ts reaches here.
       const hosted = provider as unknown as import('@framepilot/ai-sdk').ChunkTranscriber;
       let chunked: import('@framepilot/ai-sdk').AsrResult | undefined;
@@ -1029,6 +1044,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
 
   // ---- the hub (main.ts `new AiStreamHub(getOrchestrator, {...})`) -------------------------
   const desktopVisualIndex = new ai.VisualIndexClient({ baseUrl: ENGINE_BASE_URL, fetchFn: visualLeaseFetch });
+  const mediaLinkIO = nodeMediaLinkIO(createRemovableVolumeProbe());
   const loadReferenceStill = ai.createReferenceStillLoader({ baseUrl: ENGINE_BASE_URL, fetchFn });
   const aiStreamHub = new AiStreamHub(getOrchestrator, {
     eventChannel: 'framepilot:ai:stream-event',
@@ -1041,6 +1057,12 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
         ),
       saveToolImage: async (projectId, mediaType, bytes) =>
         writeToolImageAttachment(PROJECTS_ROOT, projectId, mediaType, bytes),
+    },
+    offlineMediaFor: async (project) => {
+      const baseDir = path.dirname(activePointer.path);
+      const offline = await offlineAssetIds(baseDir, PROJECTS_ROOT, project.assets, mediaLinkIO);
+      say('offline media', { assetIds: offline });
+      return offline;
     },
     visualStatusFor: ai.createVisualStatusDigester({ baseUrl: ENGINE_BASE_URL, fetchFn }),
     footageMapFor: async (project) =>
