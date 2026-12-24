@@ -1,90 +1,107 @@
-/**
- * Edit-pulse derivation tests: given a history transition, the pulse must name
- * exactly the clips/tracks the edit touched, classify apply vs undo vs redo,
- * and attribute agent-authored patches — the data TimelineView's highlight
- * pass runs on.
- */
-import { describe, expect, it } from 'vitest';
-import type { AnyOperation, EditHistory, Patch } from '@framepilot/editor-core';
-import { pulseForHistoryChange, touchedByOperations } from './useEditPulse.js';
+/** The pulse's lifetime: on screen with its edit, gone on its own clock. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import {
+  commitProjectPatch,
+  emptyHistory,
+  type AnyOperation,
+  type EditHistory,
+  type Patch,
+} from '@framepilot/editor-core';
+import type { Project } from '@framepilot/timeline-schema';
+import { newProject } from './project.js';
+import { EDIT_PULSE_MS, useEditPulse } from './useEditPulse.js';
 
-const patch = (
-  operations: AnyOperation[],
-  createdBy: Patch['createdBy'] = 'user',
-  id = 'p1',
-): Patch => ({ patchId: id as Patch['patchId'], createdBy, reason: 'test', operations });
+interface Step {
+  readonly project: Project;
+  readonly history: EditHistory;
+}
 
-const entry = (forward: Patch, inverse: Patch): EditHistory['entries'][number] => ({
-  patch: forward,
-  inverse,
-});
+const base = newProject('Pulse', { id: 'pulse' });
+const initial: Step = {
+  project: {
+    ...base,
+    timeline: { ...base.timeline, tracks: [{ id: 't', type: 'overlay', clips: [] }] },
+  },
+  history: emptyHistory(),
+};
 
-const emptyHistory: EditHistory = { entries: [], cursor: 0 };
-
-describe('touchedByOperations', () => {
-  it('collects clipId, embedded clip ids, and range-op track ids', () => {
-    const { clipIds, trackIds } = touchedByOperations([
-      { type: 'trim_clip', clipId: 'c1', start: 0, end: 2 } as unknown as AnyOperation,
-      {
-        type: 'add_clip',
-        clip: { id: 'c2', trackId: 't1' },
-      } as unknown as AnyOperation,
-      { type: 'ripple_delete', trackId: 't2', start: 0, end: 1 } as unknown as AnyOperation,
-    ]);
-    expect(clipIds).toEqual(new Set(['c1', 'c2']));
-    expect(trackIds).toEqual(new Set(['t2']));
-  });
-});
-
-describe('pulseForHistoryChange', () => {
-  const trim = { type: 'trim_clip', clipId: 'c1', start: 0, end: 2 } as unknown as AnyOperation;
-  const untrim = { type: 'trim_clip', clipId: 'c1', start: 0, end: 4 } as unknown as AnyOperation;
-  const applied: EditHistory = {
-    entries: [entry(patch([trim], 'agent'), patch([untrim]))],
-    cursor: 1,
+function addText(from: Step, id: string, start: number): Step {
+  const operation: AnyOperation = {
+    type: 'add_text_overlay',
+    trackId: 't',
+    text: id,
+    start,
+    end: start + 1,
+    clipId: id,
   };
+  const patch: Patch = {
+    patchId: id as Patch['patchId'],
+    createdBy: 'agent',
+    reason: 'test',
+    operations: [operation],
+  };
+  return commitProjectPatch(from.project, from.history, patch);
+}
 
-  it('returns null when the history reference is unchanged (seek/zoom renders)', () => {
-    expect(pulseForHistoryChange(applied, applied, 1)).toBeNull();
+const render = () => {
+  const commits: (string[] | null)[] = [];
+  const hook = renderHook(
+    ({ project, history }: Step) => {
+      const pulse = useEditPulse(history, project.timeline);
+      commits.push(pulse === null ? null : [...pulse.clips.keys()]);
+      return pulse;
+    },
+    { initialProps: initial },
+  );
+  return { ...hook, commits };
+};
+
+const wait = (ms: number): void => act(() => void vi.advanceTimersByTime(ms));
+
+describe('useEditPulse', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('returns the pulse in the same render as the edit, then clears it', () => {
+    const { result, rerender } = render();
+    expect(result.current).toBeNull();
+    rerender(addText(initial, 'a', 0));
+    expect([...result.current!.clips.keys()]).toEqual(['a']);
+    wait(EDIT_PULSE_MS);
+    expect(result.current).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('classifies a fresh commit as apply and carries the author', () => {
-    const pulse = pulseForHistoryChange(emptyHistory, applied, 1);
-    expect(pulse).toMatchObject({ kind: 'apply', author: 'agent', token: 1 });
-    expect(pulse!.clipIds).toEqual(new Set(['c1']));
+  it('still clears when a snapshot with no new edit arrives while it plays', () => {
+    const { result, rerender } = render();
+    const edited = addText(initial, 'a', 0);
+    rerender(edited);
+    wait(EDIT_PULSE_MS / 2);
+    // The host sends the same project again: new objects, no new edit.
+    rerender(structuredClone(edited));
+    expect(result.current).not.toBeNull();
+    wait(EDIT_PULSE_MS / 2);
+    expect(result.current).toBeNull();
   });
 
-  it('classifies a cursor retreat as undo and includes inverse targets', () => {
-    const undone: EditHistory = { entries: applied.entries, cursor: 0 };
-    const pulse = pulseForHistoryChange(applied, undone, 2);
-    expect(pulse).toMatchObject({ kind: 'undo', author: 'agent' });
-    expect(pulse!.clipIds).toEqual(new Set(['c1']));
+  it('lets each of two quick edits play out in full', () => {
+    const { result, rerender } = render();
+    const first = addText(initial, 'a', 0);
+    rerender(first);
+    wait(400);
+    rerender(addText(first, 'b', 1));
+    expect([...result.current!.clips.keys()]).toEqual(['a', 'b']);
+    wait(EDIT_PULSE_MS - 400);
+    expect([...result.current!.clips.keys()]).toEqual(['b']);
+    wait(400);
+    expect(result.current).toBeNull();
   });
 
-  it('classifies a cursor advance over existing entries as redo', () => {
-    const undone: EditHistory = { entries: applied.entries, cursor: 0 };
-    const pulse = pulseForHistoryChange(undone, applied, 3);
-    expect(pulse).toMatchObject({ kind: 'redo' });
-  });
-
-  it('returns null when only unrelated state changed (same cursor, new ref)', () => {
-    const same: EditHistory = { entries: applied.entries, cursor: 1 };
-    expect(pulseForHistoryChange(applied, same, 4)).toBeNull();
-  });
-
-  it('marks track-level pulses for ripple deletes', () => {
-    const ripple = {
-      type: 'ripple_delete',
-      trackId: 't1',
-      start: 0,
-      end: 1,
-    } as unknown as AnyOperation;
-    const next: EditHistory = {
-      entries: [entry(patch([ripple]), patch([]))],
-      cursor: 1,
-    };
-    const pulse = pulseForHistoryChange(emptyHistory, next, 5);
-    expect(pulse!.trackIds).toEqual(new Set(['t1']));
-    expect(pulse!.author).toBe('user');
+  it('drops its timers when the timeline goes away', () => {
+    const { rerender, unmount } = render();
+    rerender(addText(initial, 'a', 0));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

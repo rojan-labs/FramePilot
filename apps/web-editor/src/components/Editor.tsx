@@ -48,6 +48,7 @@ import { useSettings } from '../editor/useSettings.js';
 import { AgentFab } from './AgentFab.js';
 import { projectForAi, restoreStrippedHistory } from '../editor/project-for-ai.js';
 import { Toolbar } from './Toolbar.js';
+import { TimelineRunLight } from './timeline/TimelineRunLight.js';
 import { TimelineView } from './TimelineView.js';
 import { WebCodecsPreviewPlayer } from './WebCodecsPreviewPlayer.js';
 import { layerCompositorEnabled } from '../preview/compositor-flag.js';
@@ -1527,6 +1528,7 @@ export function Editor({
         onResize: dockLayout.setHeight,
         children: (
           <>
+            <TimelineRunLight />
             {toolbarEl}
             {timelineEl}
           </>
