@@ -62,6 +62,28 @@ playhead-independent subtrees out of it. When adding a panel, prefer keeping it
 playhead-free and memoising it; if it needs the live position in a handler only, read it
 via `useEditor().getPlayhead()` (stable) rather than `state.playhead` (a render dep).
 
+### Elements per clip (the big-project invariant)
+
+Anything that draws the WHOLE sequence (the overview strip, the monitor's cut ticks) draws it as
+one shape, never one element per clip. An element with its own `transform` or `opacity` is a
+separate entry in Chromium's paint layer list, and the browser works through that list on every
+frame, wherever on screen the change was. The clip lanes may use an element per clip because they
+are windowed to what is visible.
+
+Measured 2026-12-24 in Chrome with GPU on an M1 Pro, 3,150 clips (an hour with captions), when the
+overview stopped using a `<span>` per clip:
+
+| Interaction                 | Before   | After    |
+| --------------------------- | -------- | -------- |
+| Browser layering per frame  | 130 ms   | 2-3 ms   |
+| Select a clip (long tasks)  | 303 ms   | 58 ms    |
+| Drag a clip, 30 moves       | 3,501 ms | 588 ms   |
+| Scroll, 30 wheel events     | 7,727 ms | 1,733 ms |
+| Zoom, 20 wheel events       | 11.5 s   | 1.9 s    |
+| Frames drawn in 3 s of play | 27       | 193      |
+
+Guard: `TimelineMinimap.perf.test.tsx` asserts the element count does not depend on the clip count.
+
 ## Render throughput budgets (engine)
 
 | Metric                                 | Budget              | Why                                        |
