@@ -1076,6 +1076,73 @@ describe('streamAgent — an identical edit re-sent (run 001be135)', () => {
   });
 });
 
+describe('streamAgent — an edit that returns to an earlier value', () => {
+  const gain = (id: string, gainDb: number) => ({
+    id,
+    name: 'adjust_audio',
+    arguments: { clipId: 'clip_a', gainDb },
+  });
+  /** The gain each published patch sets, in order: what a host would commit. */
+  const gainsOf = (events: readonly AiEvent[]): unknown[] =>
+    events.flatMap((e) =>
+      e.type === 'diff'
+        ? e.edit.patch.operations.map((op) => (op as { gainDb?: number }).gainDb)
+        : [],
+    );
+  const thereAndBack = () =>
+    new ScriptedProvider([
+      { text: 'Setting the music back.', toolCalls: [gain('g1', -18)] },
+      { text: 'A little louder.', toolCalls: [gain('g2', -6)] },
+      { text: 'No, back down.', toolCalls: [gain('g3', -18)] },
+      { text: 'Done.', toolCalls: [] },
+    ]);
+
+  it('applies all three edits, so the timeline ends on the value asked for last', async () => {
+    const events = await drain(new Orchestrator(thereAndBack()).streamAgent(input, opts()));
+    expect(gainsOf(events)).toEqual([-18, -6, -18]);
+    const final = events
+      .flatMap((e) => (e.type === 'diff' ? [e.edit.patch] : []))
+      .reduce((project, patch) => applyProjectPatch(project, patch), input.project);
+    const clip = final.timeline.tracks.flatMap((t) => t.clips).find((c) => c.id === 'clip_a');
+    expect(clip?.effects.map((effect) => effect.params['gainDb'])).toEqual([-18]);
+    const told = events.filter((e) => e.type === 'tool_result' && e.toolCallId === 'g3');
+    expect(JSON.stringify(told)).not.toMatch(/already/);
+  });
+
+  it('waits for the host to rule on the repeat, not on the first time the edit was made', async () => {
+    // Same operations, same patch id: a verdict recorded for the first commit is not a
+    // verdict on the third edit, and reading it as one hides a refusal.
+    const ledger = new InMemoryPatchCommitLedger();
+    const events: AiEvent[] = [];
+    let proposals = 0;
+    for await (const event of new Orchestrator(thereAndBack()).streamAgent(input, opts(), {
+      commitLedger: ledger,
+      maxSteps: 5,
+    })) {
+      if (event.type === 'diff') {
+        proposals += 1;
+        const refused = proposals === 3;
+        // The desktop rules after the event leaves the run's queue, so the run may ask first.
+        setTimeout(() => {
+          ledger.record(
+            event.edit.patch.patchId,
+            refused
+              ? { state: 'stale', reason: 'this project is not open in FramePilot' }
+              : { state: 'committed', revision: 1 },
+          );
+        }, 0);
+      }
+      events.push(event);
+    }
+    expect(proposals).toBe(3);
+    expect(JSON.stringify(events)).toContain('this project is not open in FramePilot');
+    const state = events.filter((e) => e.type === 'run_state').at(-1);
+    const working = state?.type === 'run_state' ? state.working : undefined;
+    // Two edits landed and the third did not: the project stands where the second left it.
+    expect(working?.currentProjectRevision).toBe(2);
+  });
+});
+
 describe('streamAgent', () => {
   it('streams per-step reasoning/tool/action events and a terminal diff + completed', async () => {
     const events = await drain(new Orchestrator(new MockProvider()).streamAgent(input, opts()));
@@ -5309,6 +5376,96 @@ describe('streamAgent host commit verdict', () => {
     expect(fedBack).not.toMatch(/already in place/);
   });
 
+  /** Runs `turns`, with the host refusing the edits named by position and accepting the rest. */
+  const runAgainstHost = async (
+    turns: readonly AiResponse[],
+    refused: readonly number[],
+    maxSteps: number,
+  ): Promise<AiEvent[]> => {
+    const ledger = new InMemoryPatchCommitLedger();
+    const events: AiEvent[] = [];
+    let proposed = 0;
+    for await (const event of new Orchestrator(new ScriptedProvider(turns)).streamAgent(
+      input,
+      opts(),
+      { commitLedger: ledger, maxSteps },
+    )) {
+      if (event.type === 'diff') {
+        proposed += 1;
+        ledger.record(
+          event.edit.patch.patchId,
+          refused.includes(proposed)
+            ? { state: 'stale', reason: 'that file is not on this computer' }
+            : { state: 'committed', revision: proposed },
+        );
+      }
+      events.push(event);
+    }
+    return events;
+  };
+  const messagesOf = (events: readonly AiEvent[]): string =>
+    events.flatMap((e) => (e.type === 'assistant_message' ? [e.text] : [])).join('\n');
+  const noticesOf = (events: readonly AiEvent[]): string =>
+    events
+      .flatMap((e) => (e.type === 'warning' || e.type === 'notification' ? [e.text] : []))
+      .join('\n');
+  const quieter = {
+    id: 'q1',
+    name: 'adjust_audio',
+    arguments: { clipId: 'clip_b', gainDb: -9 },
+  };
+
+  it('keeps the edits that landed when the host refuses a later one', async () => {
+    const events = await runAgainstHost(
+      [
+        { text: 'trimming', toolCalls: [trim] },
+        { text: 'quieter', toolCalls: [quieter] },
+        { text: 'done', toolCalls: [] },
+      ],
+      [2],
+      5,
+    );
+    // The receipt lists the trim that is on the timeline, and only that.
+    expect(messagesOf(events)).toContain('**Applied 1 edit**');
+    expect(messagesOf(events)).toMatch(/- Trimmed/);
+    expect(messagesOf(events)).not.toMatch(/- Adjusted audio/);
+    // The self-check runs on the edited result, and nothing says the run changed nothing.
+    expect(noticesOf(events)).toContain('Deterministic self-check');
+    expect(noticesOf(events)).toContain('that file is not on this computer');
+    expect(noticesOf(events)).not.toMatch(/No edits were applied|without applying anything/);
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+  });
+
+  it('does not say earlier edits are kept when the host refused the only one', async () => {
+    const events = await runAgainstHost(
+      [
+        { text: 'trimming', toolCalls: [trim] },
+        { text: '', toolCalls: [] },
+      ],
+      [1],
+      5,
+    );
+    expect(noticesOf(events)).toContain('that file is not on this computer');
+    expect(noticesOf(events)).not.toContain('are kept');
+    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+  });
+
+  it('says so, and drops it from the receipt, when the refused edit was the run’s last', async () => {
+    // The step budget ends the run right after the edit, so no later turn collects the
+    // verdict: the self-check does.
+    const events = await runAgainstHost(
+      [
+        { text: 'trimming', toolCalls: [trim] },
+        { text: 'quieter', toolCalls: [quieter] },
+      ],
+      [2],
+      2,
+    );
+    expect(noticesOf(events)).toContain('that file is not on this computer');
+    expect(messagesOf(events)).toContain('**Applied 1 edit**');
+    expect(messagesOf(events)).not.toMatch(/- Adjusted audio/);
+  });
+
   it('collects the last patch’s verdict even when the editor stops the run', async () => {
     // `reconcileHostVerdicts` ran only at a turn boundary and inside `runVerify`.
     // `cancelFinalize` (kernel/conductor.ts) goes straight to `finalize`, bypassing
@@ -5751,6 +5908,47 @@ describe('streamAgent repeated reads keep the full surface (ADR 0199)', () => {
         (event) => event.type === 'tool_call' && event.id === 'r3' && event.status === 'completed',
       ),
     ).toBe(true);
+  });
+});
+
+describe('streamAgent — looking the cut over again after an edit', () => {
+  // The reads of a finishing pass, one per turn as a careful run makes them.
+  const REVIEW_READS = [
+    'get_timeline',
+    'get_timeline_summary',
+    'list_edit_boundaries',
+    'verify_captions',
+  ];
+  const pass = (label: string): AiResponse[] =>
+    REVIEW_READS.map((name, i) => ({
+      text: `${label} ${name}`,
+      toolCalls: [{ id: `${label}${String(i)}`, name, arguments: {} }],
+    }));
+  const summary = { text: 'Checked it through; it holds up.', toolCalls: [] };
+  const stalled = (events: readonly AiEvent[]): boolean =>
+    events.some(
+      (e) => e.type === 'notification' && e.text.startsWith('The run stopped making progress'),
+    );
+
+  it('credits the same reads asked again of a timeline the run has since edited', async () => {
+    const provider = new ScriptedProvider([
+      ...pass('before'),
+      { text: 'Trimming the first second.', toolCalls: [deleteRange('cut', 0, 1)] },
+      ...pass('after'),
+      summary,
+    ]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    // The model got to finish its review and say so.
+    expect(provider.requests).toHaveLength(10);
+    expect(stalled(events)).toBe(false);
+    expect(events.at(-1)).toMatchObject({ status: 'completed' });
+  });
+
+  it('still stops a run that asks the same questions of an unchanged timeline', async () => {
+    const provider = new ScriptedProvider([...pass('first'), ...pass('second'), summary]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
+    expect(provider.requests).toHaveLength(8);
+    expect(stalled(events)).toBe(true);
   });
 });
 

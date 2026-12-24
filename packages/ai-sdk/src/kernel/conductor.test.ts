@@ -2390,6 +2390,41 @@ describe('event id sequencing', () => {
   });
 });
 
+describe('a host refusal takes back its own operations and nothing else', () => {
+  const landed = (n: number, derivedOpCount = 0): Partial<AgentTurnResult> => ({
+    applied: true,
+    appliedOps: ops(n),
+    turnOpCount: n,
+    derivedOpCount,
+    signature: `sig-${String(n)}`,
+  });
+  const refusal = {
+    patchId: 'patch_2',
+    intent: 'Captions',
+    reason: 'the project changed',
+    opCount: 5,
+    derivedOpCount: 4,
+  };
+
+  it('leaves the operations of every patch that landed before it', () => {
+    let state = onEffectResult(started(), turn(landed(3, 1))).state;
+    state = onEffectResult(state, turn({ ...landed(5, 4), stepIndex: 2 })).state;
+    state = onEffectResult(state, turn({ stepIndex: 3, hostRefusals: [refusal] })).state;
+    expect(state.cumulativeOps).toEqual(ops(3));
+    expect(state.derivedOpTotal).toBe(1);
+  });
+
+  it('takes back a refusal that only the self-check could collect', () => {
+    let state = onEffectResult(started(), turn(landed(3, 1))).state;
+    state = onEffectResult(state, turn({ ...landed(5, 4), stepIndex: 2 })).state;
+    const { effects, events } = onEffectResult(state, verify({ hostRefusals: [refusal] }));
+    expect(effects[0]).toMatchObject({ kind: 'finalize', ops: ops(3) });
+    expect(events.map((e) => (e.type === 'warning' ? e.text : ''))).toContain(
+      'Couldn’t apply “Captions” — the project changed',
+    );
+  });
+});
+
 /**
  * E4 (plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — the diminishing-returns stop.
  * Each scenario folds turns that stay NOVEL (fresh callFacts, so the stall guard never
@@ -3244,5 +3279,36 @@ describe('the model plan across a run boundary (AL5)', () => {
       steps: expect.arrayContaining([expect.objectContaining({ status: 'failed' })]),
       modelPlan: { objectiveKey: modelPlanObjectiveKey(brief), items: carried },
     });
+  });
+});
+
+describe('looks at the cut (the fact, never a gate)', () => {
+  const landed = { applied: true, appliedOps: ops(1), describedActions: [] };
+
+  it('makes a look stale when an edit lands after it, in a later turn or the same one', () => {
+    const looked = onEffectResult(started(), turn({ cutLooks: { count: 1, editedSince: false } }));
+    expect(looked.state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 0 });
+    const next = onEffectResult(looked.state, turn({ stepIndex: 2, ...landed }));
+    expect(next.state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 1 });
+    const same = onEffectResult(
+      started(),
+      turn({ ...landed, cutLooks: { count: 1, editedSince: true } }),
+    );
+    expect(same.state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 1 });
+  });
+
+  it('keeps a look current when it was taken after the edits of its own turn', () => {
+    const { state } = onEffectResult(
+      started(),
+      turn({ ...landed, cutLooks: { count: 1, editedSince: false } }),
+    );
+    expect(state.working.cutLooks).toEqual({ count: 1, editsSinceLast: 0 });
+  });
+
+  it('ends a run that never looked exactly as it ends one that did', () => {
+    const edited = onEffectResult(started(), turn(landed)).state;
+    const step = onEffectResult(edited, turn({ stepIndex: 2, done: true }));
+    expect(step.effects).toEqual([{ kind: 'run_verify' }]);
+    expect(step.events).toEqual([]);
   });
 });

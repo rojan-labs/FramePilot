@@ -2669,6 +2669,26 @@
             "minimum": 128,
             "maximum": 1280
           },
+          "shots": {
+            "type": [
+              "object"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "type": [
+                  "number"
+                ],
+                "minimum": 0
+              },
+              "start": {
+                "type": [
+                  "number"
+                ],
+                "minimum": 0
+              }
+            }
+          },
           "sourceSeconds": {
             "type": [
               "number"
@@ -2707,6 +2727,17 @@
               "number"
             ],
             "minimum": 0
+          },
+          "times": {
+            "type": [
+              "array"
+            ],
+            "items": {
+              "type": [
+                "number"
+              ],
+              "minimum": 0
+            }
           }
         }
       }

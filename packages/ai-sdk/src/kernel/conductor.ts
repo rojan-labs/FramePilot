@@ -69,6 +69,7 @@ import {
   carryForwardWorkingState,
   initialWorkingState,
   onProjectRevisionChanged,
+  recordCutLooks,
   parseWorkingState,
   recordDecision,
   recordEvidence,
@@ -907,6 +908,11 @@ export interface AgentTurnResult {
    */
   readonly callFacts: readonly TurnCallFact[];
   /**
+   * Looks this turn took at the cut that came back with a picture, and whether the turn
+   * proposed another edit after the last of them. Absent when it took none.
+   */
+  readonly cutLooks?: { readonly count: number; readonly editedSince: boolean };
+  /**
    * The turn's real model-call usage as the provider reported it (E4.1). Absent when
    * the provider reports none — such turns can never count toward the
    * diminishing-returns streak (no delta, no proof).
@@ -1028,6 +1034,11 @@ export interface VerifyResult {
    * event stream: a failure is a warning event, an advisory is a notification.
    */
   readonly warnedChecks: readonly { readonly label: string; readonly detail: string }[];
+  /**
+   * Refusals of the run's last patches, which no later turn was left to carry (see
+   * `AgentTurnResult.hostRefusals`). Absent when the host wrote everything.
+   */
+  readonly hostRefusals?: readonly HostPatchRefusal[];
   readonly endSeq: number;
 }
 
@@ -1595,6 +1606,45 @@ export function budgetExhausted(state: ConductorState): string | undefined {
   return undefined;
 }
 
+/**
+ * Take back what the host refused to write, and say so.
+ *
+ * The host's verdicts arrive late by construction (see `AgentTurnResult.hostRefusals`): it
+ * rules on a diff after publishing it, and the graph's event queue is a fire-and-forget push,
+ * so no verdict exists when the turn that produced the patch ends. Each one corrects a row
+ * recorded as `succeeded` and winds the project revision back to what still exists.
+ *
+ * The refused patches are always the newest ones (`reconcileHostVerdicts` refuses everything
+ * from the first refusal on), so their operations are the tail of the run's account. Only the
+ * tail goes: the edits before it are on the timeline, and the receipt, the self-check and the
+ * "nothing changed" notices all read this list.
+ */
+function withHostRefusals(
+  state: ConductorState,
+  refusals: readonly HostPatchRefusal[] | undefined,
+  em: Emitter,
+  events: AiEvent[],
+): ConductorState {
+  if (refusals === undefined || refusals.length === 0) return state;
+  for (const refusal of refusals) {
+    events.push(em.warning(`Couldn’t apply “${refusal.intent}” — ${refusal.reason}`));
+  }
+  const refusedOps = refusals.reduce((total, refusal) => total + refusal.opCount, 0);
+  const refusedDerived = refusals.reduce((total, refusal) => total + refusal.derivedOpCount, 0);
+  return {
+    ...state,
+    working: refusals.reduce(
+      (acc, refusal) => recordHostRefusal(acc, refusal.patchId, refusal.reason),
+      state.working,
+    ),
+    cumulativeOps: state.cumulativeOps.slice(
+      0,
+      Math.max(0, state.cumulativeOps.length - refusedOps),
+    ),
+    derivedOpTotal: Math.max(0, state.derivedOpTotal - refusedDerived),
+  };
+}
+
 /** Continue to the next turn, or verify once the step cap — or the cost/time budget — is reached. */
 function advance(state: ConductorState, em: Emitter, events: AiEvent[]): ConductorStep {
   const exhausted = budgetExhausted(state);
@@ -2024,34 +2074,11 @@ export function onTurnResult(
     runElapsedMs: r.runElapsedMs ?? stateIn.runElapsedMs,
   };
   const events: AiEvent[] = [];
-  // FIRST, before any other read of the ledger.
-  //
-  // The host's verdicts arrive a turn late by construction (see
-  // `AgentTurnResult.hostRefusals`): it rules on a diff after publishing it, and the graph's
-  // event queue is a fire-and-forget push, so no verdict exists when the turn that produced
-  // the patch ends. Each one corrects a row previously recorded as `succeeded` and winds the
-  // project revision back to what still exists.
-  //
-  // At the top because `onTurnResult` returns from several places — the applied path folds
-  // and returns long before the rejection path is reached — and a correction applied on only
-  // one of them would leave the ledger claiming success exactly where an edit did land
-  // locally and was then refused, which is the whole case.
-  if (r.hostRefusals && r.hostRefusals.length > 0) {
-    state = {
-      ...state,
-      working: r.hostRefusals.reduce(
-        (acc, refusal) => recordHostRefusal(acc, refusal.patchId, refusal.reason),
-        state.working,
-      ),
-      // The refused ops never reached the project, so they must not go on counting toward
-      // the run's completion report or its "what landed" account.
-      cumulativeOps: [],
-      derivedOpTotal: 0,
-    };
-    for (const refusal of r.hostRefusals) {
-      events.push(em.warning(`Couldn’t apply “${refusal.intent}” — ${refusal.reason}`));
-    }
-  }
+  // FIRST, before any other read of the ledger: `onTurnResult` returns from several places —
+  // the applied path folds and returns long before the rejection path is reached — and a
+  // correction applied on only one of them would leave the ledger claiming success exactly
+  // where an edit did land locally and was then refused, which is the whole case.
+  state = withHostRefusals(state, r.hostRefusals, em, events);
   // The model's plan, before any path can return: the `update_plan` call succeeded whatever
   // else this turn did, and a cancelled or rejected turn must not lose it.
   if (r.modelPlan) state = withModelPlan(state, r.modelPlan);
@@ -2097,7 +2124,8 @@ export function onTurnResult(
       ...(fact.distilled.evidenceId ? { evidenceIds: [fact.distilled.evidenceId] } : {}),
     });
   }, staged);
-  state = learned === state.working ? state : { ...state, working: learned };
+  const seen = r.cutLooks ? recordCutLooks(learned, r.cutLooks.count) : learned;
+  state = seen === state.working ? state : { ...state, working: seen };
   const base = { ...state, log: [...r.log] };
 
   // Out of time, not cancelled. Run `369e8c82` was given 37 minutes, hung inside its
@@ -2323,7 +2351,9 @@ export function onTurnResult(
       objective.id.endsWith(`_${Math.min(r.planStepIndex + 1, state.working.objectives.length)}`),
     )?.id;
     const planId = state.working.plan.id!;
-    const revised = onProjectRevisionChanged(state.working, revisionAfter);
+    const moved = onProjectRevisionChanged(state.working, revisionAfter);
+    // A look taken after the turn's last edit already shows this patch (counted above).
+    const revised = r.cutLooks?.editedSince === false ? recordCutLooks(moved, 0) : moved;
     // Immediately after the invalidation, and only there: the run's own account of the
     // timeline it just produced, standing in for the `get_timeline` it would otherwise
     // have to spend a turn on. See `AgentTurnResult.arrangement`.
@@ -2678,11 +2708,16 @@ function mergeFailureKeys(
  * completed; otherwise the run was stopped with nothing to show, or every attempt was
  * refused — failed, with the empty-run notice saying why.
  */
-export function onVerifyResult(state: ConductorState, r: VerifyResult, em: Emitter): ConductorStep {
+export function onVerifyResult(
+  before: ConductorState,
+  r: VerifyResult,
+  em: Emitter,
+): ConductorStep {
+  const events: AiEvent[] = [];
+  const state = withHostRefusals(before, r.hostRefusals, em, events);
   // A Critic verdict is meaningful only when there is an edited result to inspect: a
   // zero-op run that displayed "Self-check: Passed" right before "No edits were applied"
   // read as a successful run.
-  const events: AiEvent[] = [];
   if (state.cumulativeOps.length > 0) {
     // Every notice of this pass carries one tag, so a host can present the self-check as
     // one unit instead of a stack of full-width rows under the reply.

@@ -14,6 +14,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Editor: a full visual pass. One typeface (Geist) for all interface text, layered shadows that make menus and dialogs float, and one press, hover and focus behaviour for every button. Menus grow out of the control that opened them, dialogs rise into place, and notifications settle in. Scrollbars are thin and stay out of the way.
 - Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
 - Editor: the AI panel shows a short tip when your setup works against you: the offline mock is selected (it cannot edit), Chat is open on a project with no transcript, or you edit with Claude without a TwelveLabs key (TwelveLabs has a free plan and lets Claude see your footage more accurately). Each tip has one button that fixes it, and dismissing a tip keeps it away.
+- AI: the assistant can look through your whole cut in one go, a numbered picture of every shot with captions on, exactly as it will export. It is now expected to do that on a finished piece, once it is put together and again before it reports back, and to fix what it sees instead of telling you it has not been checked.
 
 - Website: the download page links each installer directly (macOS Apple Silicon and Intel, Windows, Linux .deb and AppImage), so downloading no longer goes through GitHub. Download buttons across the site fetch the right installer for Mac and Windows visitors.
 - Website: one-line terminal installers, `curl -fsSL <site>/install.sh | sh` for macOS and Linux and `irm <site>/install.ps1 | iex` for Windows. Both verify the download against the release's SHA-256 sums.
@@ -36,13 +37,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit.
+- Timeline: narrow clips show their first frame again instead of an empty strip, and no longer ask for a missing image each time they scroll into view.
+- AI: an edit that goes back to an earlier value is applied. When the assistant set a level, changed it and then set the first one again in the same run, the last change was skipped and reported as already in place.
 - Timeline: every edit the assistant makes is highlighted on desktop. Only the first edit of each run was, and on a project with a long history not even that one.
 - Timeline: a clip you are dragging stays under the pointer when the assistant's edit lands at the same moment.
 - Desktop: undoing the first edit after opening a project is saved at once. An edit made within two seconds of that undo could briefly show a save error.
+- AI: checking the finished cut no longer ends a run early. Looking again at a timeline the assistant had just edited counted as going in circles, so a careful last check could be stopped before it was done.
 - Export: a long edit with many cuts no longer runs the computer out of memory. The export kept a video and a sound decoder open for every cut until it finished; it now keeps only the ones for the clips playing.
 - Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.
 - AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)
 - Blend modes: a blended clip that outlasts the picture beneath it draws as itself, in the monitor and the export. The export used to blend it over a frozen last frame and the monitor over black. Exports with a blend mode are also faster, since each frame touches only the clips playing in it. (#160)
+- AI: when one edit could not be saved, the summary still lists the edits that were. It used to forget everything the assistant had done before that point. A refusal of the very last edit is now said too, instead of being listed as applied.
 - Transitions: the outgoing shot keeps its own speed and opacity while the next one arrives. A slow-motion, reversed, ramped or faded shot used to jump to normal speed and full opacity for the length of the transition. (#161)
 - Media: opening a project finishes preparing clips that were left half done. A clip whose preview was still being made when the app closed never got a waveform or proxy, and long recordings imported before proxies covered them stayed slow to play and silent. (#176)
 - AI: the summary no longer reports trouble that was not there. Looking for filler words and finding none reads as an answer instead of a failure, an edit that went through on a second try is no longer listed as one that did not land, and when the assistant explains why it changed nothing, the notice under it no longer suggests something else. Edits that never went through are still listed.

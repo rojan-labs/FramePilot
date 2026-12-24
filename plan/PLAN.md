@@ -12008,6 +12008,13 @@ issue with a recommendation instead of being built unasked.
   Triage: measure; the VAD model is a maintainer decision.
   Measured: the hallucination flag costs about 1.45x and no local setting was a clear win.
 
+- [x] **ARL3** A host refusal takes back its own operations, not the whole run's.
+  - Cause: the reducer emptied `cumulativeOps` on any refusal while the runtime rewound only the
+    refused tail, so the receipt, the self-check and the "nothing changed" notices forgot every
+    edit that had landed. The refusal now carries its operation counts (`withHostRefusals`).
+  - Found on the way: a refusal of the run's last edit was collected by the self-check and never
+    told to anyone; the receipt listed the edit as applied. `VerifyResult` carries it now.
+
 - [x] **PF** Performance pass on a large project: baseline, limiter, treatment, regression gate.
   Synthetic 1 h project: 3,150 clips, 200 assets, 9,000 transcript words.
   - Fixed: overview strip and cut ticks as single shapes (#262), canvas sizing without layout
@@ -12019,8 +12026,48 @@ issue with a recommendation instead of being built unasked.
   - Export: packed frames for the encoder (#269); decoders closed once the export has read past
     them (60 cuts with sound: 120 ffmpeg processes and 3 GB before, 4 processes after).
   - Gate: CI runs every web-editor `*.perf.test.tsx`; `test_render_idle_decoders.py` bounds the
-    open decoders. Not measured: real camera media on the packaged app, and 4K export.
+    open decoders. Real-footage desktop run (1,800 clips, five
+    camera files, unpackaged Electron): opens in 0.45 to 0.67 s, edits at 100 to 120 fps while
+    proxies build, plays at 113 to 118 fps, zooms at 44 fps at worst. 4K export runs at 1.06x real
+    time on a plain cut and 0.85x with every layer on (upscaled source; no before figure taken).
+  - Before and after, same project and script (2026-12-24): the 1,800-clip real-footage project
+    in the unpackaged desktop app, three alternating passes each, the renderer built from
+    `b9d2920f` (before this work) against main. Both passes use today's main process and engine.
 
+    | Action | Before | After |
+    | --- | --- | --- |
+    | Open the project | 0.82 to 0.84 s | 0.52 to 0.55 s |
+    | Select a clip | 69 to 81 fps | 118 to 121 fps |
+    | Nudge ten times | 62 to 65 fps | 119 to 122 fps |
+    | Delete | 44 to 61 fps | 111 to 112 fps |
+    | Undo | 51 to 54 fps | 115 to 117 fps |
+    | Drag a clip | 30 to 31 fps | 117 fps |
+    | Scroll | 25 to 28 fps | 109 fps |
+    | Zoom | 15 to 18 fps | 93 to 99 fps |
+    | Play 5 s | 25 to 26 fps | 120 fps |
+
+    Long tasks (over 50 ms) before: 2.3 to 5.1 s in total per drag, scroll, zoom or playback
+    step. After: none, except one of 54 to 58 ms on delete.
+  - 4K export on a quiet machine (8 s clip, upscaled source): 1.6x real time on a plain cut, 0.67x
+    with captions, b-roll and grades. Reading each source a frame ahead gained about 5% on the
+    layered cut and nothing on the plain one over six alternating rounds, so it was not built.
+
+- [x] **ARL2** Looking the cut over again after an edit counts as learning something.
+  - Cause: the novelty key of a read had no notion of the timeline having changed, so four turns
+    of a finishing pass ended the run as stalled. It now carries the applied-work counter for the
+    calls `turnSignature` already stamped, from one shared rule (`timelineStamp`). The same
+    question twice with no edit between is still a repeat.
+  - Left alone: the diminishing-returns stop ends six no-edit turns in a row of under 120 output
+    tokens each, whatever they looked at. In eight real runs (2026-12-24) the longest look-only
+    stretch after an edit was two turns, so it does not reach a review today.
+
+- [x] **ALOOK** The agent looks through its whole cut.
+  `get_frame { shots }` and `{ times }`: up to 12 labelled tiles of the edit on one image, through
+  the export engine. LOOKING, FINISHING and nine skills expect a look through a finished piece;
+  the golden gate reports frames looked at and no longer fails on them (ADR 0175 amendment).
+  - Two real runs: the travel montage used the sheet in part, the interview never looked in 27
+    model calls. So the briefing now states looks at the cut and edits since the last one.
+  - Left: a real run to see whether that line changes it; re-record the golden floor then.
 - [~] **EPM** The timeline shows what the assistant did (edit highlight, ADR 0198 amendment).
   Built and unit-tested; open until it is seen in the desktop app on a real run.
   - Cause of "no animation": the host groups a run's edits and persisted history folds a group
@@ -12042,6 +12089,14 @@ issue with a recommendation instead of being built unasked.
   - Seen, not changed: any edit renders every mounted clip once, because the clip handlers
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
+
+- [x] **ARL1** An edit that returns to an earlier value is applied, not reported as done.
+  - Cause: a patch id hashes the operations only, and the run took a known id to mean "still on
+    the timeline". -18 dB, -6 dB, -18 dB dropped the third edit. The project is now asked, as the
+    desktop host already did (`applyAgentTurn`, `projectChanged`).
+  - Same id, second offer: the run reopens the host's verdict before publishing
+    (`PatchCommitLedger.reopen`), and the run's record of the edit moves to the later landing, so
+    a refusal of the repeat no longer winds the project back to before both.
 
 **Last updated:** 2026-12-24
 

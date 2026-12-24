@@ -13,6 +13,7 @@ import { EditorSession, SessionError, type SessionState } from './session.js';
 import { RenderClient, RenderError } from './render-client.js';
 import { AnalysisClient, AnalysisError, type AnalysisToolName } from './analysis-client.js';
 import { getSessionTool } from './tools.js';
+import { isEditSheetCall, shotsAsTimes, unwrapFrame } from '@framepilot/ai-sdk';
 import { createLogger } from '@framepilot/shared-types';
 import { timelineHasCaptions } from '@framepilot/editor-core';
 
@@ -130,8 +131,16 @@ async function callRegistryTool(
     const data = await analysisClient.analyze(
       result.name as AnalysisToolName,
       state.path,
-      result.args,
+      name === 'get_frame' ? shotsAsTimes(state.project, result.args) : result.args,
     );
+    if (name === 'get_frame' && isEditSheetCall(result.args)) {
+      // A sheet's tiles carry numbers; which clip each one is, and any shots that did not
+      // fit, are only in the reading.
+      const { reading } = unwrapFrame(result.args, data, state.project).data as {
+        readonly reading?: string;
+      };
+      return ok({ analysis: name, result: data, reading });
+    }
     if (name === 'transcribe') {
       const mutation = session.applyHostTranscript((data as { readonly words?: unknown }).words);
       await session.saveProject();
