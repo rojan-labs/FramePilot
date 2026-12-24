@@ -451,7 +451,7 @@ function stockLaneOperations(
   extra: (clipId: string) => readonly AnyOperation[],
 ): StockLanePlacement {
   const trackId = lane?.id ?? nextLaneId(timeline, PICTURE_LANE);
-  const clipId = addClipId(trackId, asset.id, span.start);
+  const clipId = addClipId(timeline, trackId, asset.id, span.start);
   // The same file already in the bin is reused. A different file under the same id (a Pexels
   // photo and video can share a numeric id) is added anyway, so the validator refuses the clash
   // instead of the clip quietly showing the other file.

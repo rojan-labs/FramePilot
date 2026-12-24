@@ -18,6 +18,7 @@ import { AudioRoleSchema, BlendModeSchema, CropRectSchema } from '@framepilot/ti
 import type { CropRect, Project, Timeline, Track } from '@framepilot/timeline-schema';
 import {
   CLIP_TRANSFORM_PROPERTIES,
+  addClipId,
   buildTimelineMap,
   coverCropFor,
   listCutawayEdges,
@@ -460,23 +461,6 @@ function autoReframeCrop(
 }
 
 /**
- * The id `add_clip` gives a clip when the caller does not name one.
- *
- * Mirrors `editor-core`'s own `deriveClipId('clip', …)`, which is not exported. It is
- * restated rather than approximated so an auto-reframed placement gets an id of the same
- * SHAPE as every other placement — an id that suddenly looked different depending on
- * whether a crop happened to be applied would read as two different code paths. Nothing
- * depends on the two matching value-for-value: the id travels on the operation, so it is
- * authoritative wherever it is used.
- */
-const placementClipId = (placement: {
-  readonly trackId: string;
-  readonly assetId: string;
-  readonly start: number;
-}): string =>
-  `clip__${placement.trackId}_${placement.assetId}_${String(Math.round(placement.start * 1000))}`;
-
-/**
  * One placement, built the same way whether it arrived alone or in a batch.
  *
  * `sourceEnd` is derived rather than accepted: `add_clip` has no speed argument, so the
@@ -869,7 +853,9 @@ function addClipOperation(
   // chosen on (`PicturePlacement.crop`), and the placer only applies it to an uncropped
   // candidate whose caller chose no geometry, so the two never both exist.
   const crop = placed.crop ?? planned;
-  const clipId = crop ? placementClipId({ ...clip, trackId: placed.trackId }) : undefined;
+  const clipId = crop
+    ? addClipId(ctx.project.timeline, placed.trackId, clip.assetId, clip.start)
+    : undefined;
   const add: Operation = {
     type: 'add_clip',
     trackId: placed.trackId,
@@ -891,7 +877,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_timeline',
       description:
-        'The timeline\'s tracks and clips in full. Pass start/end (timeline seconds) ' +
+        "The timeline's tracks and clips in full. Pass start/end (timeline seconds) " +
         'to read only the clips playing in that window; on a long sequence read ' +
         'sections, or use get_clips.',
     },
@@ -942,7 +928,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         '(map_footage chapters and highlights, analyze_silence ranges, ' +
         'detect_scenes cuts); transcript emphasis is measured from the project for ' +
         'you. Returns [{ kind: highlight|chapter|silence|emphasis|scene_change, t0, ' +
-        't1, observation, from }] in timeline seconds, with each chapter\'s shape ' +
+        "t1, observation, from }] in timeline seconds, with each chapter's shape " +
         '(length, highlights inside, words spoken) and each silence long enough to ' +
         'notice. from says whether a signal was supplied by you or measured here: a ' +
         'chapter you supplied without reading the footage is still only your claim. ' +
@@ -1007,7 +993,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       name: 'get_timeline_map',
       description:
         'The authoritative source↔timeline timing of every clip: assetId, source ' +
-        'in/out, timeline in/out, speed and track, plus the timeline\'s length and ' +
+        "in/out, timeline in/out, speed and track, plus the timeline's length and " +
         'revision. Read it to relate a moment in the footage to a moment of the ' +
         'edit. Any cut, trim, move or speed change makes an earlier reading stale; ' +
         'the revision tells you. It takes no arguments and returns every clip — on ' +
@@ -1223,9 +1209,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         '(default 50, max 200). Returns { clips, total, hasMore }. Use it instead ' +
         'of get_timeline on a long project, and get_clip for one clip in full. ' +
         'cropped checks reframing across a whole cut in one call: an uncropped clip ' +
-        'whose source shape differs from the project\'s renders with black bars. ' +
+        "whose source shape differs from the project's renders with black bars. " +
         'Where the footage has been measured each row also carries picture — the ' +
-        'main shot\'s framing, motion, exposure, warmth and description, with how ' +
+        "main shot's framing, motion, exposure, warmth and description, with how " +
         'each is known and how confidently.',
     },
     getClipsSchema,
@@ -1280,7 +1266,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_selected_range',
       description:
-        'The editor\'s selected timeline range (start/end seconds), or null when ' +
+        "The editor's selected timeline range (start/end seconds), or null when " +
         'nothing is selected.',
     },
     noArgs,
@@ -1290,9 +1276,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'trim_clip',
       description:
-        'Set a clip\'s start and/or end in timeline seconds (leave one out to keep ' +
-        'it); the source in/out follows, scaled by the clip\'s speed. Use it to ' +
-        'tighten or extend one clip\'s edges. It cannot change where in the asset a ' +
+        "Set a clip's start and/or end in timeline seconds (leave one out to keep " +
+        "it); the source in/out follows, scaled by the clip's speed. Use it to " +
+        "tighten or extend one clip's edges. It cannot change where in the asset a " +
         'clip reads from while keeping its position and length: for that, ' +
         'delete_clip it and add_clip the same span with a different sourceStart.',
     },
@@ -1315,8 +1301,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
   mutateTool(
     {
       name: 'split_clip',
-      description:
-        'Split a clip in two at a timeline time inside it.',
+      description: 'Split a clip in two at a timeline time inside it.',
     },
     z.object({ clipId: z.string(), at: seconds }).strict(),
     (a) => [{ type: 'split_clip', clipId: a.clipId, at: a.at }],
@@ -1705,7 +1690,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         'silences its audio in the render, hidden drops its picture, locked ' +
         'prevents edits. role labels a track that carries sound as dialogue, music ' +
         'or sfx — the mix roles professional_audio duck_roles works in — and null ' +
-        'removes the label. Roles are never guessed from a track\'s name (a lane ' +
+        "removes the label. Roles are never guessed from a track's name (a lane " +
         'called "Music 2" often holds a voice-over), so label the track, then duck ' +
         'by role. A video track takes a role when its clips carry the sound you ' +
         'mean (camera audio, wind, a recorded voice): label that track.',
@@ -1763,8 +1748,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_speed',
       description:
-        'Set a clip\'s constant playback speed: 2 plays it twice as fast, 0.5 at ' +
-        'half speed, speed: null resets to 1×. The clip\'s timeline length is ' +
+        "Set a clip's constant playback speed: 2 plays it twice as fast, 0.5 at " +
+        "half speed, speed: null resets to 1×. The clip's timeline length is " +
         'recomputed from its unchanged source in/out, so a speed-up shortens the ' +
         'clip and a slow-down lengthens it. playback: "reverse" plays it backwards ' +
         '(at speed, default 1×). playback: "freeze" (no speed) holds the clip\'s ' +
@@ -1796,14 +1781,14 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_speed_ramp',
       description:
-        'Ramp a clip\'s speed over its length — fast in, slow on the moment, back up ' +
+        "Ramp a clip's speed over its length — fast in, slow on the moment, back up " +
         'after. Give points along the clip in source seconds from its own start (0 ' +
-        '= the clip\'s in point), each with a playback rate: [{sourceTime:0, ' +
+        "= the clip's in point), each with a playback rate: [{sourceTime:0, " +
         'rate:2}, {sourceTime:1.5, rate:0.25}, {sourceTime:2.5, rate:1}]. By ' +
         'default the clip keeps its timeline length and the curve is fitted into it ' +
         'by changing how much source it consumes (keepDuration: true), so the cuts ' +
         'around it do not move. keepDuration: false keeps the source range instead ' +
-        'and lets the clip\'s length follow the curve; later clips on the track must ' +
+        "and lets the clip's length follow the curve; later clips on the track must " +
         'then have room. ramp: null clears it back to a constant speed. Use it for ' +
         'slow-motion emphasis on an impact or a landing; use set_clip_speed when ' +
         'one rate covers the whole clip.',
@@ -1877,9 +1862,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_blend_mode',
       description:
-        'Set how a clip composites over the layers beneath it: \'screen\', ' +
-        '\'multiply\', \'overlay\', \'soft-light\' and the like; blendMode: null resets ' +
-        'to \'normal\'. For clips laid over other picture — light leaks, textures, ' +
+        "Set how a clip composites over the layers beneath it: 'screen', " +
+        "'multiply', 'overlay', 'soft-light' and the like; blendMode: null resets " +
+        "to 'normal'. For clips laid over other picture — light leaks, textures, " +
         'glows.',
       capabilities: ['edit', 'compositing'],
     },

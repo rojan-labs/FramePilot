@@ -8,7 +8,6 @@ import {
   OperationError,
   applyOperation,
   invertOperation,
-  shapeClipId,
   shapeEffectId,
   type Operation,
 } from './operations.js';
@@ -48,7 +47,7 @@ describe('add_shape', () => {
     const after = applyOperation(timeline, add);
     const clip = after.tracks[1]!.clips[0]!;
     expect(clip).toMatchObject({
-      id: shapeClipId('o1', 2),
+      id: 'shape__o1_2000',
       assetId: SHAPE_ASSET_ID,
       start: 2,
       end: 5,
@@ -106,7 +105,7 @@ describe('add_shape', () => {
 
 describe('set_effect_params on a shape', () => {
   const withShape = applyOperation(timeline, add);
-  const clipId = shapeClipId('o1', 2);
+  const clipId = 'shape__o1_2000';
   const effectId = shapeEffectId(clipId);
 
   it('restyles, and inverts', () => {
