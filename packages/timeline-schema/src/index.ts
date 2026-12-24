@@ -22,7 +22,7 @@ import { ShapeParamsSchema } from './shape-params.js';
  * Bump on any breaking change to the schema. A migration is required before the
  * schema can change in a way that invalidates existing `project.fp.json` files.
  */
-export const SCHEMA_VERSION = 26 as const;
+export const SCHEMA_VERSION = 27 as const;
 
 // ---------------------------------------------------------------------------
 // Primitives
@@ -1619,6 +1619,14 @@ export const AssetSourceSchema = z.object({
 export const AssetSchema = z.object({
   id: z.string(),
   path: z.string(),
+  /**
+   * The file's base name as the editor picked it at import (schema v27, #171). The app stores
+   * an import under a safe, de-duplicated name, so `path` alone turns a second import of
+   * `ro.mp4` into `ro_2.mp4`. Absent when nobody picked a file (a stock or music download) or
+   * the import predates v27; it is never guessed from `path`. Nullable: the engine serializes
+   * an absent value as `null`.
+   */
+  originalName: z.string().nullish(),
   kind: z.enum(['video', 'audio', 'image']).default('video'),
   durationSeconds: z.number().nonnegative().optional(),
   /** Engine-derived, read-only media handles (peaks/thumbnails/proxy). Nullable:

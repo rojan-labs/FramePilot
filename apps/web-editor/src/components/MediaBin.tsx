@@ -56,7 +56,7 @@ import { mediaSrc } from '../editor/media.js';
 import { formatClock } from '../editor/captions.js';
 import { searchTranscript, type TranscriptSearchResult } from '../editor/transcriptSearch.js';
 import { useSettings } from '../editor/useSettings.js';
-import { isElementAsset } from '@framepilot/editor-core';
+import { isElementAsset, storedNameBehind } from '@framepilot/editor-core';
 import { autoTranscribeImportedAssets } from '../editor/transcribeImport.js';
 import {
   type BinDensity,
@@ -84,7 +84,7 @@ function coerceIdList(raw: unknown): readonly string[] | undefined {
 }
 import { BinCardMenu, type BinCardMenuItem } from './BinCardMenu.js';
 import { FolderGlyph } from './FolderGlyph.js';
-import { Tooltip } from './Tooltip.js';
+import { Tooltip, TooltipInfo } from './Tooltip.js';
 import { Select, type SelectOption } from './Select.js';
 import {
   AudioLines,
@@ -428,6 +428,7 @@ const AssetCard = memo(function AssetCard({
   const openRef = useRef<HTMLButtonElement>(null);
   const thumbRef = useRef<HTMLSpanElement>(null);
   const name = assetDisplayName(asset, asset.id);
+  const storedName = storedNameBehind(asset);
   // The card's More actions menu, open at the thumbnail's place on screen, or closed.
   const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null);
   const openMenu = (): void => setMenuAnchor(thumbRef.current?.getBoundingClientRect() ?? null);
@@ -673,9 +674,17 @@ const AssetCard = memo(function AssetCard({
           onClose={closeMenu}
         />
       )}
-      <span className="bin-card-name" title={name}>
-        {name}
-      </span>
+      <Tooltip
+        label={
+          storedName === undefined ? (
+            name
+          ) : (
+            <TooltipInfo term={name}>Stored in the project as {storedName}</TooltipInfo>
+          )
+        }
+      >
+        <span className="bin-card-name">{name}</span>
+      </Tooltip>
     </div>
   );
 });

@@ -37,6 +37,7 @@ import {
 } from '@framepilot/editor-core';
 import type { Clip, Effect, Project, Timeline, TranscriptWord } from '@framepilot/timeline-schema';
 import { framePlanAt, type AnyOperation } from '@framepilot/editor-core';
+import { projectNames } from './names.js';
 import { verifyCaptions } from './verify.js';
 import type { TargetPlatform } from './context-builder.js';
 import { detectTranscriptLoop, type TranscriptLoop } from './transcript-loop.js';
@@ -710,14 +711,13 @@ function checkHiddenPicture(project: Project): CriticCheck {
   if (hidden.length === 0) {
     return check('hidden_picture', label, 'pass', 'Every picture clip is visible somewhere.');
   }
-  const assetPath = new Map(project.assets.map((asset) => [asset.id, asset.path]));
+  const names = projectNames(project);
   const named = hidden
     .slice(0, 3)
-    .map((clip) => {
-      const path = assetPath.get(clip.assetId);
-      const file = path === undefined ? clip.assetId : (path.split('/').pop() ?? path);
-      return `"${file}" on ${clip.trackId} (${round(clip.start)}s–${round(clip.end)}s)`;
-    })
+    .map(
+      (clip) =>
+        `"${names.asset(clip.assetId)}" on ${clip.trackId} (${round(clip.start)}s–${round(clip.end)}s)`,
+    )
     .join(', ');
   return check(
     'hidden_picture',

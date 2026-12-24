@@ -44,6 +44,13 @@ describe('relink_asset', () => {
     expect(isProjectOperation({ type: 'relink_asset' })).toBe(true);
   });
 
+  it('keeps the name the file was imported under (#171)', () => {
+    const base = project();
+    const before = { ...base, assets: [{ ...base.assets[0]!, originalName: 'Shot (1).mov' }] };
+    const after = applyProjectOperation(before, { type: 'relink_asset', assetId: 'a1', path: '/new/Shot_1.mov' });
+    expect(after.assets[0]?.originalName).toBe('Shot (1).mov');
+  });
+
   it('inverts to the previous path and round-trips through a patch', () => {
     const before = project();
     const forward = patch([{ type: 'relink_asset', assetId: 'a1', path: '/new/shot.mov' }]);

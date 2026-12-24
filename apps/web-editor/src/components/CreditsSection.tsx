@@ -36,6 +36,7 @@
 import { type JSX, useCallback, useEffect, useMemo, useState } from 'react';
 import type { Asset } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
+import { assetDisplayName } from '../editor/selectors.js';
 
 export interface CreditsSectionProps {
   /** The project's media bin. Assets with no `source` are ignored entirely. */
@@ -68,7 +69,7 @@ function creditLine(asset: Asset): string {
   if (!source) return '';
   if (source.attribution) return source.attribution;
   const who = source.creator ?? 'Unknown creator';
-  return `"${asset.path.split(/[/\\]/).pop() ?? asset.id}" by ${who} (${source.license})`;
+  return `"${assetDisplayName(asset, asset.id)}" by ${who} (${source.license})`;
 }
 
 function toRow(asset: Asset): CreditRow {
