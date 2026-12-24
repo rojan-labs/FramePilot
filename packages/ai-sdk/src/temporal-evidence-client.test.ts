@@ -218,6 +218,22 @@ describe('createTemporalEvidenceAcquirer', () => {
       );
     });
 
+    it('costs a shot colour reading three review-size frames, however long the shot', () => {
+      const reading: TemporalEvidenceRequest = {
+        schemaVersion: 1,
+        requestId: 'shot',
+        projectRevision: 0,
+        reason: 'Where a grade landed',
+        kind: 'shot_color',
+        startFrame: 0,
+        endFrame: 3_600,
+      };
+      expect(estimatedBatchDeadline([reading])).toBe(300_000 + 3 * 3 * 726);
+      // Two readings travel together; a third would pass the eight frames one call may ask for.
+      const readings = [1, 2, 3].map((n) => ({ ...reading, requestId: `shot${String(n)}` }));
+      expect(chunkTemporalRequests(readings).map((chunk) => chunk.length)).toEqual([2, 1]);
+    });
+
     it('is bounded above however large the batch', () => {
       const huge = Array.from({ length: 64 }, (_, index) => ({ ...sweep, requestId: `s${index}` }));
       expect(estimatedBatchDeadline(huge)).toBe(900_000);

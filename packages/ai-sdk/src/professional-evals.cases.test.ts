@@ -169,6 +169,21 @@ function satisfyingResult(request: TemporalEvidenceRequest): unknown {
         kind: 'scope',
         samples: [{ frame: request.startFrame, channel: 'luma', min: 0.05, max: 0.9 }],
       };
+    case 'shot_color':
+      return {
+        ...base,
+        kind: 'shot_color',
+        sample: {
+          lumaMean: 0.4,
+          lumaP10: 0.2,
+          lumaP90: 0.7,
+          uMean: 128,
+          vMean: 128,
+          satMean: 0.1,
+          warmth: 0,
+          contrastIdx: 0.5,
+        },
+      };
     case 'motion':
       return {
         ...base,
