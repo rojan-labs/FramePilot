@@ -182,7 +182,10 @@ const TRANSCRIPT: readonly TranscriptWord[] = [
   { word: 'Motion.', start: 48.9, end: 49.48, assetId: ASSET },
 ];
 
-function talkingHeadProject(fps: number): Project {
+function talkingHeadProject(
+  fps: number,
+  transcript: readonly TranscriptWord[] = TRANSCRIPT,
+): Project {
   return parseProject({
     id: 'project_talking_ne_mtfnjwek2zac',
     name: 'Talking head',
@@ -197,7 +200,7 @@ function talkingHeadProject(fps: number): Project {
         durationSeconds: DURATION,
       },
     ],
-    transcript: TRANSCRIPT,
+    transcript,
     timeline: {
       tracks: [
         {
@@ -380,6 +383,27 @@ describe('caption_the_edit meets its own verifier on the real talking head', () 
               MIN_CAPTION_CUE_SECONDS - 1e-6,
             );
           }
+        }
+      }
+    }
+  });
+
+  it('writes no one-word cue verify_captions calls stale or late, at any speaking rate (#174)', () => {
+    for (const fps of [24, 25, 29.97, 30, 60]) {
+      for (const wordsPerSecond of [6, 8, 10, 12, 14]) {
+        for (const jitterSeconds of [0, 0.008]) {
+          const transcript = Array.from({ length: 60 }, (_, index) => {
+            const start = 0.05 + index / wordsPerSecond + ((index * 7) % 5) * jitterSeconds;
+            const end = start + 0.9 / wordsPerSecond - 4 * jitterSeconds;
+            return { word: `w${String(index)}`, start, end, assetId: ASSET };
+          });
+          const project = talkingHeadProject(fps, transcript);
+          const assembled = captionTheEdit(project, { preset: 'one-word' });
+          const { issues } = verifyCaptions(applyProjectPatch(project, assembled.patch));
+          expect(
+            issues.filter(({ code }) => code === 'caption_stale' || code === 'caption_out_of_sync'),
+            `${String(wordsPerSecond)} words/s @ ${String(fps)}fps, jitter ${String(jitterSeconds)}`,
+          ).toEqual([]);
         }
       }
     }
