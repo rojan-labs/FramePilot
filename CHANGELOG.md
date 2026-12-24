@@ -32,6 +32,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Text: a mask on a frosted-glass text overlay cuts the glass as well as the words, in the monitor and the export. The blur used to cover the whole chip. (#141)
 - AI: an exported conversation and the run logs keep the full arguments of a tool call that failed or warned, so a bug report shows what was asked for. Fields named like a key or password are redacted. (#157)
 - AI: grading one shot no longer makes the assistant measure every other shot's colour again. Only readings of the frames the edit repainted are retired. (#158)
+- Media: the bin no longer says "Imported" for a file it refused, and a file no longer loses its place when the assistant adds media while it is being imported. (#171)
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
 - Search: Hindi words that share consonants no longer match each other in transcript, marker and caption search. Existing projects are re-indexed the next time they open.
