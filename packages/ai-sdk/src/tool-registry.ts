@@ -40,6 +40,7 @@ import type { AnyOperation } from '@framepilot/editor-core';
 import type { TranscriptWord } from '@framepilot/timeline-schema';
 
 import type { ToolContext } from './tool-context.js';
+import { EDIT_SHEET_MAX_TILES } from './edit-sheet.js';
 import { type ModelAsset, toModelProject } from './model-view.js';
 // Type-only import — erased at runtime, so no cycle with `tool-scope.ts` (which imports
 // the `ToolSpec` type from here). These tag types live with the scoping logic.
@@ -536,6 +537,14 @@ const readTools: ToolSpec[] = [
 /** Most sources one `get_frame { sources }` sheet shows (engine `MAX_SHEET_SOURCES`). */
 export const GET_FRAME_MAX_SOURCES = 12;
 
+/** The range of a `get_frame { shots }` sheet. Both ends optional: `{}` is the whole edit. */
+const editShotsSchema = z
+  .object({ start: seconds.optional(), end: seconds.optional() })
+  .strict()
+  .refine((range) => range.end === undefined || range.end > (range.start ?? 0), {
+    message: 'shots: end must be greater than start.',
+  });
+
 const getFrameSchema = z
   .object({
     // Timeline time, not source time: the model reasons about the edit, and every other
@@ -577,6 +586,23 @@ const getFrameSchema = z
         `Up to ${String(GET_FRAME_MAX_SOURCES)} media files as shot, tiled into ONE ` +
           'labelled image (tile 1 = the first entry). Omit timeSeconds and assetId.',
       ),
+    // The cut itself on one sheet. Two runs on 2026-12-24 delivered cuts nobody had looked
+    // through ("I haven't watched the cut through"), because a timeline look was one frame per
+    // call. The model names a range, never the moments: which picture is on screen when is
+    // the timeline's to know (`domain-tools/picture-layers.ts#pictureChanges`).
+    shots: editShotsSchema
+      .optional()
+      .describe(
+        'The EDIT shot by shot on one numbered sheet, in timeline seconds. {} is the whole edit.',
+      ),
+    times: z
+      .array(seconds)
+      .min(1)
+      .max(EDIT_SHEET_MAX_TILES)
+      .optional()
+      .describe(
+        `Up to ${String(EDIT_SHEET_MAX_TILES)} moments of the EDIT you name, on one numbered sheet.`,
+      ),
     // Small default (see the engine's DEFAULT_MAX_DIMENSION): an image costs input
     // tokens in proportion to its pixels, and most framing/legibility questions are
     // answered at 512px. Raised only when the question is genuinely about fine detail.
@@ -591,10 +617,12 @@ const getFrameSchema = z
   // the field descriptions carry the rule to the model.
   .refine(
     (a) =>
-      [a.timeSeconds, a.assetId, a.sources].filter((value) => value !== undefined).length === 1,
+      [a.timeSeconds, a.shots, a.times, a.assetId, a.sources].filter((value) => value !== undefined)
+        .length === 1,
     {
       message:
-        'get_frame takes timeSeconds (a moment of the edit), assetId (a source file as shot) ' +
+        'get_frame takes timeSeconds (a moment of the edit), shots (the edit shot by shot on ' +
+        'one sheet), times (moments of the edit on one sheet), assetId (a source file as shot) ' +
         'or sources (several source files on one sheet), exactly one of them.',
     },
   )
@@ -607,17 +635,21 @@ const analysisTools: ToolSpec[] = [
     {
       name: 'get_frame',
       description:
-        'Look at the picture. With timeSeconds: one frame of the timeline, rendered ' +
-        'by the export engine, so what you see is what will be delivered — use it ' +
-        'to check anything about how the edit looks: caption placement and ' +
-        'legibility, framing after a punch-in or reframe, a text overlay against ' +
-        'the footage, a grade. With assetId (and sourceSeconds): a media file as ' +
-        'shot, whole and uncropped — look before you choose a shot or set a crop. ' +
-        'With sources: [{ assetId, sourceSeconds? }] (up to 12): one numbered ' +
-        'contact sheet of sources as shot, for surveying footage or choosing ' +
-        'between takes; follow with a single look at the one that matters. Every ' +
-        'look costs context: take the few frames that settle the question, not a ' +
-        'sweep of the timeline.',
+        'Look at the picture. The edit is rendered by the export engine, so what ' +
+        'you see is what will be delivered. With timeSeconds: one frame of the ' +
+        'timeline, to check one change — caption placement and legibility, framing ' +
+        'after a punch-in or reframe, a text overlay against the footage, a grade. ' +
+        'With shots: the cut on one numbered sheet, a tile for every picture the ' +
+        'viewer sees plus the first and last frame, for looking through a piece ' +
+        'before you hand it over; { shots: {} } is the whole edit, ' +
+        '{ shots: { start, end } } a stretch of it. The result names ' +
+        'the clip on each tile and any shots that did not fit. With times: up to 12 ' +
+        'moments you name on one sheet, to compare them. With assetId (and ' +
+        'sourceSeconds): a media file as shot, whole and uncropped — look before you ' +
+        'choose a shot or set a crop. With sources: [{ assetId, sourceSeconds? }] ' +
+        '(up to 12): one numbered sheet of sources as shot, for surveying footage or ' +
+        'choosing between takes. A sheet is one image; follow it with a single look ' +
+        'at a tile that needs detail.',
       capabilities: ['vision'],
     },
     getFrameSchema,

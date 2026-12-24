@@ -90,6 +90,21 @@ def test_frame_sources_are_one_to_twelve_and_exclusive_with_the_other_modes() ->
     rejects("get_frame", {"sources": one, "sourceSeconds": 1})
 
 
+def test_a_look_through_the_edit_is_a_range_or_up_to_twelve_moments() -> None:
+    assert validate("get_frame", {"shots": {}}).shots.start is None
+    assert validate("get_frame", {"shots": {"start": 11, "end": 18}}).shots.end == 18
+    assert validate("get_frame", {"times": [0, 2.5]}).times == [0, 2.5]
+    validate("get_frame", {"times": [1.0] * 12})
+    rejects("get_frame", {"times": [1.0] * 13})
+    rejects("get_frame", {"times": []})
+    rejects("get_frame", {"times": [-1]})
+    rejects("get_frame", {"shots": {"start": 5, "end": 5}})
+    rejects("get_frame", {"shots": {"start": -1}})
+    rejects("get_frame", {"shots": {"from": 1}})
+    rejects("get_frame", {"shots": {}, "timeSeconds": 1})
+    rejects("get_frame", {"shots": {}, "times": [1]})
+
+
 def test_clip_keyframes_match_renderer_vocabulary_and_value_domains() -> None:
     rejects(
         "add_keyframes",

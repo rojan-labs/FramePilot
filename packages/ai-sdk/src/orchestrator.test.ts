@@ -1544,6 +1544,31 @@ describe('callNoveltyKey (reconnaissance vs the analysis spin)', () => {
     );
   });
 
+  it('asks a new question of a timeline the run has edited since, whatever kind of look it is', () => {
+    const looks: readonly [string, Record<string, unknown>][] = [
+      ['get_timeline', {}],
+      ['verify_captions', {}],
+      ['measure_loudness', {}],
+      ['get_frame', { timeSeconds: 12 }],
+    ];
+    for (const [name, args] of looks) {
+      expect(callNoveltyKey(c(name, args), 3)).not.toBe(callNoveltyKey(c(name, args), 2));
+      expect(callNoveltyKey(c(name, args), 3)).toBe(callNoveltyKey(c(name, args), 3));
+    }
+  });
+
+  it('an edit makes nothing new of the source media, the transcript, a playbook or a proposal', () => {
+    const steady: readonly [string, Record<string, unknown>][] = [
+      ['detect_beats', { assetId: 'm' }],
+      ['get_transcript', {}],
+      ['load_skill', { name: 'color-grading' }],
+      ['trim_clip', { clipId: 'a', start: 1, end: 4 }],
+    ];
+    for (const [name, args] of steady) {
+      expect(callNoveltyKey(c(name, args), 3)).toBe(callNoveltyKey(c(name, args), 2));
+    }
+  });
+
   it('argument ORDER cannot manufacture novelty', () => {
     expect(callNoveltyKey(c('get_clip', { clipId: 'a', trackId: 't' }))).toBe(
       callNoveltyKey(c('get_clip', { trackId: 't', clipId: 'a' })),

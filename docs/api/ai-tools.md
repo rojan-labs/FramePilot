@@ -417,6 +417,10 @@ update_plan({
   draws over it. When the run ends, open items settle as `stopped` ("Not done — the run ended
   first", drawn as "Not done", not a cross), a warning names them, and the completion report lists each unfinished item under
   **Not done** (`— not done` or `— blocked: <note>`).
+- **What the end-of-run account counts.** A refused call is reported as skipped until a later call
+  in the same run lands the same edit: same tool, same thing, read from the call arguments
+  (`kernel/edit-targets.ts`). A tool whose request is already met throws `NothingToChangeError`,
+  which is neither an edit nor a refusal and is not listed.
 - **Across a run boundary (AL5, #149):** the plan used to live in conductor state only, so a
   resumed run and a follow-up on the same request re-planned from the brief and could redo
   finished work. Now:
@@ -437,10 +441,43 @@ update_plan({
 - **What the model sees:** a `YOUR PLAN` section in the run briefing, with every item, and
   `DO THIS NOW` pointing at the next open item.
 
-### Looking at many sources: `get_frame { sources }`
+### Looking through the cut: `get_frame { shots }`
 
-`get_frame` has three exclusive modes: `timeSeconds` (a moment of the edit), `assetId`
+`get_frame` has five exclusive modes: `timeSeconds` (a moment of the edit), `shots` (the edit
+shot by shot on one sheet), `times` (moments of the edit you name, on one sheet), `assetId`
 (+ `sourceSeconds`, one source file as shot), and `sources` (several source files on one sheet).
+
+```ts
+get_frame({ shots: {} }); // the whole edit
+get_frame({ shots: { start: 11, end: 18 } }); // a stretch of it
+get_frame({ times: [2.5, 6, 9.2] }); // moments side by side
+// → one image, tiles labelled "3  5.50s", and in the result:
+//   "Tile, time, clip: 1 0s clip_a; 2 3s clip_a; 3 8s clip_b; 4 9.97s clip_b"
+```
+
+- **Which moments:** the first frame, the middle of each shot, the last frame. A shot is a
+  stretch in which the visible picture does not change: an overlay that covers the frame starts
+  a new one, a hidden layer does not, and a gap (black) counts, because the viewer sees it. A
+  split nobody re-cut counts as two.
+- **At most 12 tiles.** At the 1280 px ceiling 12 tiles are about 220 px wide in portrait and
+  315 px in landscape, where a face and a burned-in caption can still be read; more would need a
+  second look anyway. A longer edit shows its first shots, and the result says how many are
+  missing, the seconds they cover and the call that shows them.
+- **Cost:** about 1,070 image tokens in landscape and 1,550 in portrait, against about 200 for
+  a single 512 px look. On 4K HEVC and 1080p camera files a 12-tile sheet took 4.4 to 4.7 s and
+  peaked near 700 MB including ffmpeg.
+- **Engine:** `framepilot_engine/render/edit_sheet.py`. Each tile is the single look's own
+  composite, shrunk, so a sheet and a close look cannot disagree. Two tiles are built at a time
+  through the process-wide heavy-build gate, at most two composites are kept, and all are closed
+  before the call returns. Which moments to show is worked out in TypeScript
+  (`edit-sheet.ts`); the engine is sent plain times.
+- **Errors:** a tile that fails is drawn as a labelled error and named in the result.
+- **The run knows whether it has looked.** `timeSeconds`, `shots` and `times` count as looks at
+  the cut once a picture comes back; `assetId` and `sources` do not. `RunWorkingState.cutLooks`
+  holds the count and the edits landed since, survives a durable resume, and becomes one line
+  in the turn's briefing beside WHERE YOU STAND. Nothing gates on it.
+
+### Looking at many sources: `get_frame { sources }`
 
 ```ts
 get_frame({
@@ -453,7 +490,7 @@ get_frame({
 
 - **Schema:** 1-12 entries; `assetId` non-empty; `sourceSeconds` ≥ 0 and optional (omitted =
   the middle of the source; a still shows its one frame). Strict: unknown keys are refused. It
-  cannot be combined with `timeSeconds`, `assetId` or `sourceSeconds`. `maxDimension` bounds the
+  cannot be combined with another mode. `maxDimension` bounds the
   **whole sheet** (default 1024 for a sheet, 512 for one frame).
 - **Why:** run `d8d2e445` saw 3 of 20 sources, one picture per call. It is one call and one
   image for the whole bin, so the model can compare shots and see where each subject sits
@@ -465,7 +502,7 @@ get_frame({
   `frame_grab.source_view_project` through the export's compiler, composited uncached four at a
   time. The grid is fixed arithmetic (`ceil(sqrt(n))` columns), so the same sources give the
   same pixels. The Python registry and its strict contract override mirror the schema. The MCP
-  server does not forward `sources` yet.
+  server forwards every mode.
 
 ### A punch-in on a panned clip: `punch_in` over `reframe_pan`
 

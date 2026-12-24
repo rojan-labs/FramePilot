@@ -127,6 +127,30 @@ describe('AnalysisClient', () => {
     });
   });
 
+  it.each([
+    [
+      { assetId: 'a', sourceSeconds: 3 },
+      { asset_id: 'a', source_seconds: 3 },
+    ],
+    [
+      { sources: [{ assetId: 'a' }, { assetId: 'b', sourceSeconds: 2 }] },
+      { sources: [{ asset_id: 'a' }, { asset_id: 'b', source_seconds: 2 }] },
+    ],
+    [{ times: [0, 1.5] }, { times: [0, 1.5] }],
+  ])('forwards every way get_frame can look, not only a time: %j', async (args, expected) => {
+    // Any mode but `timeSeconds` used to be dropped here and answered with the frame at 0.
+    const fetchFn = vi.fn(async () => jsonResponse({}));
+    const client = new AnalysisClient('http://sidecar', fetchFn as unknown as typeof fetch);
+
+    await client.analyze('get_frame', '/p/project.fp.json', args);
+
+    const [, init] = fetchFn.mock.calls[0]!;
+    expect(JSON.parse(init!.body as string)).toEqual({
+      project_path: '/p/project.fp.json',
+      ...expected,
+    });
+  });
+
   it('posts search_media to /brain/search with query/limit and the project path (B2.2)', async () => {
     const fetchFn = vi.fn(async () => jsonResponse({ available: true, hits: [] }));
     const client = new AnalysisClient('http://sidecar', fetchFn as unknown as typeof fetch);

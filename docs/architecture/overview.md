@@ -195,9 +195,9 @@ registry.
 
 For supported vision-capable runs, `get_frame`:
 
-1. accepts a timeline time,
-2. renders one composited frame from the current inline working project through the export
-   compiler,
+1. accepts a timeline time, or a stretch of the edit to look through,
+2. renders one composited frame, or one sheet of numbered frames (a tile for each shot), from the
+   current inline working project through the export compiler,
 3. attaches the image to the next provider request using that provider's native image shape,
 4. removes the transient image after it has been shown.
 

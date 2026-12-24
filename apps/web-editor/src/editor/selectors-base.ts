@@ -2128,6 +2128,7 @@ export function clipFilmstripFrames(
   const to = Math.min(paths.length, Math.ceil(Math.max(0, sourceEnd) * perSecond));
   const window = from < to ? paths.slice(from, to) : paths.slice(0, 1);
   if (window.length <= maxFrames) return window;
+  if (maxFrames === 1) return window.slice(0, 1);
   // Pick `maxFrames` frames at even intervals across the window (first..last).
   const picked: string[] = [];
   const step = (window.length - 1) / (maxFrames - 1);
