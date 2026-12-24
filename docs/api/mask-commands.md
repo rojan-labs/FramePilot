@@ -27,6 +27,14 @@ display-corrected source pixels and `sourceTime` in asset source seconds (ADR 01
 | `apply_mask_preset`                                                 | `presetId`                                                                                                                                       | `paste_masks` from the preset                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `remove_mask_preset`                                                | `presetId`                                                                                                                                       | `remove_mask_preset`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
+**Masks that limit a grade** (#159, [ADR 0208](../adr/0208-a-base-grade-and-capped-masked-corrections.md)):
+
+- `remove_mask` on the last mask of a masked correction compiles to `remove_clip_effect`, which takes
+  the grade too, when the clip has another grade. `discardEffect: true` does so always, and for a
+  blur as well.
+- Limiting a fifth grade on a clip is refused with `too_many_corrections`.
+- `paste_masks` brings the grades its masks limit (`clipboard.effects`) under ids of the target clip.
+
 Rejections: `stale_timeline`, `missing_clip`, `missing_mask`, `missing_effect`,
 `needs_media_dimensions`, `not_editable`, `too_few_vertices`, `nothing_to_change`,
 `invalid_patch` (validator message). The web runner treats `nothing_to_change` (a click that moved

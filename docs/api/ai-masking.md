@@ -33,10 +33,10 @@ unroutable, so they are never advertised there.
 | `reframe_to_subject`      | host-measured edit | #137: bake a tracked mask's subject into a wide clip's pan and cover zoom in a narrower frame (see `ai-tools.md`)                                                  | `set_clip_crop`, `remove_keyframes`, `add_keyframes`                                                            |
 | `create_shape_mask`       | host-measured edit | MK8: split, mirror band, linear/radial gradient, heart, star, polygon, speech bubble, arrow, rounded frame — on a candidate, on the frame, or in a typed `userBox` | `draw_mask` (analytic geometry) / `draw_shape_preset`, `set_mask_properties`, `apply_color_grade`               |
 | `mask_with_layer`         | in-process edit    | MK8.2: another clip (a title: video inside text) or a whole track as this clip's mask, alpha or luma, either inverted                                              | `add_track_matte`                                                                                               |
-| `refine_mask`             | in-process edit    | `edge`, `grow` (one step), `mode`, `invert`, `space` (frame / source, MK9.4) — by intent                                                                           | `set_mask_properties`, `set_mask_space`                                                                         |
+| `refine_mask`             | in-process edit    | `edge`, `grow` (one step), `mode`, `invert`, `space` (frame / source, MK9.4), `strength` (one step), `order` — by intent                                           | `set_mask_properties`, `set_mask_space`, `set_effect_params`, `reorder_masks`                                   |
 | `put_text_behind_subject` | in-process edit    | Title between subject and background; needs a matte first                                                                                                          | `text_behind_subject`                                                                                           |
-| `get_masks`               | read               | id, kind, what it limits, tracked, space, review state, flagged count                                                                                              | —                                                                                                               |
-| `delete_mask`             | in-process edit    | Remove one mask                                                                                                                                                    | `remove_mask`                                                                                                   |
+| `get_masks`               | read               | id, kind, what it limits and does, a correction's order, tracked, space, review state, flagged count                                                               | —                                                                                                               |
+| `delete_mask`             | in-process edit    | Remove one mask, and the grade or blur only it limited                                                                                                             | `remove_mask` / `remove_clip_effect`                                                                            |
 
 Every edit goes through `compileMaskCommand`, the entry point the monitor tools and the Inspector
 use, so an agent mask gets the same id, name, colour, validation and undo as a drawn one. A tool
@@ -369,15 +369,22 @@ lived only on an adjustment lane whose masks cannot follow a track.
 
 `grade_match_to` is accepted and **refused with a remedy** (no solver for a masked region yet).
 
-The masked grade's id: on an ungraded clip it is the Inspector's `<clipId>__grade`, so the editor
-can retune it from the colour section. On a clip that already carries a grade it is a new
-`<clipId>__grade_<n>` (smallest free `n` from 2) stacked after it. The preview and the export draw
-every `color_grade` in clip order, each mixed by the masks that target its own id, so the masked
-darken shows on top of the clip's look. It must not take `<clipId>__grade` there:
-`apply_color_grade` replaces an effect with the same id, and the Inspector, which shows the clip's
-FIRST grade and writes under `<clipId>__grade`, would overwrite one with the other. The Inspector's
-colour section still edits only that first grade; a stacked masked grade shows as its own row in
-the Effects tab (one row per effect instance), not as colour-section sliders. (Until the renderers drew every grade, a second grade was refused as invisible.)
+### Masked corrections (#159, [ADR 0208](../adr/0208-a-base-grade-and-capped-masked-corrections.md))
+
+`brighten`, `darken` and `desaturate` write a **masked correction**: a `color_grade` of its own
+(`<clipId>__grade_<n>`, the smallest free `n` from 2, on an ungraded clip too) that the new mask
+limits. A clip draws its unmasked base grade first and then its corrections, from the bottom of the
+mask list up. It takes four; a fifth is refused before the host is asked to measure anything.
+
+- **Edit:** `refine_mask` with `strength` (`weaker` or `stronger`). One step multiplies or divides
+  the effect's own amounts by 1.5, within the renderer's range. It works on a masked blur too.
+- **Reorder:** `refine_mask` with `order` (`first` or `last` among the corrections).
+- **Remove:** `delete_mask` takes the mask and the grade or blur only it limited, in one step. The
+  darkening used to stay and spread over the whole shot.
+- **Result:** any edit that changes the colour of a corrected shot ends with the whole stack in
+  drawing order, for the model only (`kernel/grade-note.ts`): `colour now: clip_a base grade
+(temperature +0.2), then 2 masked corrections in order: "Gradient 1" m1 (exposure -0.6), …`.
+- **Rows:** `graded · 2 masked corrections` (`clip-treatments.ts`). `graded` means the whole shot.
 
 Shapes come from `masking/shape-fit.ts`: rectangle and ellipse from a box; bounding rectangle and
 moment ellipse (it follows a lean) from a bitmap; and a closed Bezier path around the bitmap's

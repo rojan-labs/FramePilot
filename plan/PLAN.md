@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-25
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -12302,11 +12302,24 @@ issue with a recommendation instead of being built unasked.
     18.5 ms with outline and shadow; a composed export frame goes from 5.0 to 6.7 ms and from 6.2 to
     23.7 ms while it types, and is unchanged after.
   - Not yet seen: the desktop app itself, PX4 pixel parity for the two new cases (CI), an agent run.
+- [x] **MG1** #159: masked colour corrections over one base grade ([ADR 0208](../docs/adr/0208-a-base-grade-and-capped-masked-corrections.md)).
+  - No schema change: a correction is a `color_grade` a mask limits. Base first, then corrections
+    from the bottom of the mask list up, at most four (`clip-grades.ts`, `picture_effects`; vector
+    `masked-corrections`).
+  - `remove_clip_effect` takes a correction and its masks. Mask deletion, copy and paste carry the
+    grade. Solvers write the base only and check it without the corrections.
+  - Assistant: `refine_mask` `strength` and `order`, `delete_mask` removes both, the result lists the
+    stack. Inspector: the Color section lists, edits and removes them.
+  - Export cost at 1080p on an M1 Pro: 23 ms a frame for half the frame, 4 ms for a face (51 and 44
+    before); 96 and 20 ms at 4K.
+- [ ] **MG2** Left from #159: the monitor's GPU time per correction has not been measured (needs a
+  real browser); mask presets do not carry the grade a mask limits; the browser's plain video fallback
+  shows the base grade only; not yet seen in the desktop app or an agent run.
 - [ ] **TW2** Duplicating a text overlay (menu, toolbar, modifier-drag) is refused with "Unknown asset
   '__text__'": the duplicate builders only write `add_clip`, which carries neither effects nor
   keyframes. Older than TW1 and true of every text overlay; found while testing it.
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-25
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)

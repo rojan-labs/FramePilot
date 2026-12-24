@@ -53,6 +53,11 @@ of the picture's smaller side, 4% by default). **Add mask** on an effect's row a
 tool for that effect. A blur limited to a tracked mask is a face or plate blur that stays put
 (`editor-core/clip-blur.ts`, `render/clip_blur.py`).
 
+A grade limited to a mask is a **masked correction** (`editor-core/clip-grades.ts`,
+[ADR 0208](../adr/0208-a-base-grade-and-capped-masked-corrections.md)): it draws after the shot's
+unmasked grade, and the corrections follow the mask list from the bottom up. Deleting its last mask
+removes the correction too, unless it is the shot's only grade, which then covers the whole shot.
+
 The Inspector lists the stack top first (drag or Alt+↑/↓ to reorder; colour, blend mode, invert,
 visibility, lock, delete) and, for the selected mask, what it limits (the clip or one effect),
 opacity, expansion, feathers, falloff and typed pixel geometry. Every animatable field has a

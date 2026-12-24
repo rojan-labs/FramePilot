@@ -89,6 +89,11 @@ to black. Axes the solve did not move are left to the other grades. A grade an e
 (a masked darken from `create_shape_mask`) is not subtracted: it moves only part of the picture, so
 it stays a local move on top of the solve.
 
+The primary is the clip's **unmasked** grade. When an editor has masked the grade a solve would
+write, that grade is a correction and the solve writes `<id>_2` beside it (`primaryGradeId`). It
+always draws under the clip's masked corrections, however late it is written
+([ADR 0208](../adr/0208-a-base-grade-and-capped-masked-corrections.md)).
+
 ### Measured before it is written
 
 A solve works from a shot's averages, and two things it leaves out depend on the pixels: how much
@@ -98,7 +103,9 @@ route, a solved tool renders its grades before writing them (`domain-tools/color
 1. Each graded shot is rendered on its own, with what it is aimed at: the reference shot, or the
    shot before the grade. Crops, masks, captions, overlays and letterbox bars are left out, because
    they would be measured as if the grade had put them there. The reading is `shot_color` evidence
-   ([temporal evidence](temporal-evidence.md)), in the shot ledger's own units.
+   ([temporal evidence](temporal-evidence.md)), in the shot ledger's own units. Masked corrections
+   are left out of the shot and its reference alike, so the check judges the base grade and does not
+   lift a sky somebody darkened. The result says so.
 2. A shot that missed is solved once more from the same start, aimed past the target by what the
    render fell short (`correctColorMatch`, `correctExposure`). Every range and the skin cap still
    apply. When a full saturation cut would push the colour cast out of reach, saturation comes down
