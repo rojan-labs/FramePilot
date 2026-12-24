@@ -392,6 +392,15 @@ describe('clipboard and presets (MK4.3)', () => {
     expect(history()).toBe(2);
   });
 
+  it('copies the grade a mask limits along with the mask (#159)', () => {
+    const limiting = rect({ target: { kind: 'effect', effectId: 'grade' } });
+    render(<Host initial={timeline([limiting])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy mask' }));
+    expect(store.getState().clipboard?.effects).toEqual([
+      { id: 'grade', type: 'color_grade', params: {}, keyframes: [] },
+    ]);
+  });
+
   it('saves the selected mask as a project preset, applies and deletes it', () => {
     render(<Host initial={timeline([rect()])} />);
     fireEvent.change(screen.getByRole('textbox', { name: 'Preset name' }), {

@@ -1853,6 +1853,15 @@ describe('color grade', () => {
     expect(isIdentityGrade(colorGradeParams(sampleClip))).toBe(true);
   });
 
+  it('reads the base grade, never one a mask limits (#159)', () => {
+    const corrected = {
+      ...graded({ exposure: -0.6 }),
+      masks: [{ id: 'm', target: { kind: 'effect', effectId: 'c__grade' } }],
+    } as unknown as Clip;
+    expect(isIdentityGrade(colorGradeParams(corrected))).toBe(true);
+    expect(colorGradeParams(corrected, 'c__grade').exposure).toBe(-0.6);
+  });
+
   it('reads grade params, defaulting missing/invalid axes to 0', () => {
     const grade = colorGradeParams(graded({ exposure: 0.5, contrast: 'x' as unknown as number }));
     expect(grade.exposure).toBe(0.5);
