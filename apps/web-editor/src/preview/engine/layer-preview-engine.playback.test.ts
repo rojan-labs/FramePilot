@@ -192,7 +192,9 @@ vi.mock('./text-raster.js', async (importOriginal) => ({
 
 vi.mock('../audio/program-audio.js', () => ({
   ProgramAudio: class {
+    heldBytes = 0;
     async retain() {}
+    follow() {}
     segmentsFrom() {
       return [];
     }

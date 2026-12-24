@@ -143,8 +143,8 @@ export interface LoadedResponse {
   streamed: boolean;
   /** The fetched file bytes, TRANSFERRED back to the main thread once the
    * demux has copied what it needs (EncodedVideoChunk copies sample data at
-   * construction). Main uses them for `decodeAudioData` — the file is read
-   * from disk/network exactly once, not once per consumer. */
+   * construction). `WebCodecsPreviewEngine` uses them for `decodeAudioData`; the
+   * layer engine reads a file for its sound when the playhead needs it (`audio/source-sounds.ts`). */
   fileBytes: ArrayBuffer;
 }
 
