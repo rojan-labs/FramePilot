@@ -20,7 +20,7 @@
  * tick) and matched inside a group by index rather than by re-searching per section.
  */
 import type { Timeline, TranscriptWord } from '@framepilot/timeline-schema';
-import { timelineToSource } from './footageProjection.js';
+import { sourceLookup } from './footageProjection.js';
 
 /** A transcript word plus its position in the flat `Project.transcript` array. */
 export interface IndexedTranscriptWord {
@@ -54,8 +54,9 @@ export function groupTranscriptByAsset(
     start: number;
     end: number;
   }[] = [];
+  const sourceAt = sourceLookup(timeline);
   transcript.forEach((word, index) => {
-    const source = timelineToSource(word.start, timeline);
+    const source = sourceAt(word.start);
     const assetId = source?.assetId ?? null;
     const last = groups[groups.length - 1];
     if (last && last.assetId === assetId) {

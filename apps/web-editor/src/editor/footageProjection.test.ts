@@ -3,8 +3,8 @@
  * asset-native footage map act on the timeline only when the footage is placed.
  */
 import { describe, expect, it } from 'vitest';
-import type { Timeline } from '@framepilot/timeline-schema';
-import { sourceToTimeline, timelineToSource } from './footageProjection.js';
+import type { Clip, Timeline } from '@framepilot/timeline-schema';
+import { sourceLookup, sourceToTimeline, timelineToSource } from './footageProjection.js';
 
 /** One clip: source [10,40) of asset `a` placed at timeline [100,130) (1x, so linear). */
 const timeline: Timeline = {
@@ -86,5 +86,35 @@ describe('timelineToSource', () => {
 
   it('inverts speed correctly', () => {
     expect(timelineToSource(7.5, spedUp)).toEqual({ assetId: 'a', sourceSeconds: 25 });
+  });
+});
+
+describe('sourceLookup', () => {
+  const clip = (id: string, trackId: string, start: number, end: number): Clip => ({
+    id,
+    assetId: id,
+    trackId,
+    start,
+    end,
+    sourceStart: 5,
+    sourceEnd: 5 + (end - start) * 2,
+    effects: [],
+    keyframes: [],
+  });
+  const times = Array.from({ length: 60 }, (_, i) => i / 4);
+
+  it.each([
+    ['gaps and clips stored out of order', [clip('b', 'v', 6, 9), clip('a', 'v', 1, 4)]],
+    ['clips that overlap', [clip('a', 'v', 0, 10), clip('b', 'v', 3, 5)]],
+    ['a clip with no length', [clip('z', 'v', 2, 2), clip('a', 'v', 2, 4)]],
+  ])('answers as timelineToSource does with %s', (_name, clips) => {
+    const timeline: Timeline = {
+      tracks: [
+        { id: 'v', type: 'video', clips },
+        { id: 'w', type: 'video', clips: [clip('under', 'w', 0, 14)] },
+      ],
+    };
+    const at = sourceLookup(timeline);
+    expect(times.map(at)).toEqual(times.map((time) => timelineToSource(time, timeline)));
   });
 });
