@@ -2389,6 +2389,41 @@ describe('event id sequencing', () => {
   });
 });
 
+describe('a host refusal takes back its own operations and nothing else', () => {
+  const landed = (n: number, derivedOpCount = 0): Partial<AgentTurnResult> => ({
+    applied: true,
+    appliedOps: ops(n),
+    turnOpCount: n,
+    derivedOpCount,
+    signature: `sig-${String(n)}`,
+  });
+  const refusal = {
+    patchId: 'patch_2',
+    intent: 'Captions',
+    reason: 'the project changed',
+    opCount: 5,
+    derivedOpCount: 4,
+  };
+
+  it('leaves the operations of every patch that landed before it', () => {
+    let state = onEffectResult(started(), turn(landed(3, 1))).state;
+    state = onEffectResult(state, turn({ ...landed(5, 4), stepIndex: 2 })).state;
+    state = onEffectResult(state, turn({ stepIndex: 3, hostRefusals: [refusal] })).state;
+    expect(state.cumulativeOps).toEqual(ops(3));
+    expect(state.derivedOpTotal).toBe(1);
+  });
+
+  it('takes back a refusal that only the self-check could collect', () => {
+    let state = onEffectResult(started(), turn(landed(3, 1))).state;
+    state = onEffectResult(state, turn({ ...landed(5, 4), stepIndex: 2 })).state;
+    const { effects, events } = onEffectResult(state, verify({ hostRefusals: [refusal] }));
+    expect(effects[0]).toMatchObject({ kind: 'finalize', ops: ops(3) });
+    expect(events.map((e) => (e.type === 'warning' ? e.text : ''))).toContain(
+      'Couldn’t apply “Captions” — the project changed',
+    );
+  });
+});
+
 /**
  * E4 (plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — the diminishing-returns stop.
  * Each scenario folds turns that stay NOVEL (fresh callFacts, so the stall guard never

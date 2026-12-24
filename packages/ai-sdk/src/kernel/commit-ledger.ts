@@ -48,6 +48,10 @@ export interface HostPatchRefusal {
   /** What the run thought it was doing, for the ledger row this corrects. */
   readonly intent: string;
   readonly reason: string;
+  /** How many operations it carried, so exactly those leave the run's account of its work. */
+  readonly opCount: number;
+  /** How many of {@link opCount} were derived fan-out (`ToolSpec.derivedFanOut`). */
+  readonly derivedOpCount: number;
 }
 
 /**

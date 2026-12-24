@@ -9655,6 +9655,7 @@ export class Orchestrator {
       intent: string;
       workingBefore: Project;
       opCount: number;
+      derivedOpCount: number;
     }[] = [];
     const hostRefusals: HostPatchRefusal[] = [];
     /**
@@ -9689,7 +9690,13 @@ export class Orchestrator {
         // patch was validated against a timeline that only ever existed in this run's own
         // copy. Reported as the same loss, because that is what it is.
         const cause = reason ?? verdicts[firstRefused]!.reason!;
-        hostRefusals.push({ patchId: patch.patchId, intent: patch.intent, reason: cause });
+        hostRefusals.push({
+          patchId: patch.patchId,
+          intent: patch.intent,
+          reason: cause,
+          opCount: patch.opCount,
+          derivedOpCount: patch.derivedOpCount,
+        });
         log.push(`The editor could not write "${patch.intent}" — ${cause}`);
         // FORGET the id as well as the ops. `patchIdFor` is a pure content hash of the
         // normalized operations, so the corrected retry of a refused edit — which is very
@@ -10287,9 +10294,14 @@ export class Orchestrator {
                 explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
               }),
             );
-            if (state.cumulativeOps.length > 0) {
-              log.push(`Step ${index}: empty model response — keeping the edits already applied.`);
-              yield emit.warning(`${detail} The edits from earlier steps are kept.`);
+            // The closure's list, not the reducer's: a refusal collected at the start of this
+            // turn has not been folded yet, and work the host refused is not "kept". That turn
+            // still returns, because it is what carries the refusal to the editor.
+            if (cumulativeOps.length > 0 || hostRefusals.length > 0) {
+              const kept =
+                cumulativeOps.length > 0 ? ' The edits from earlier steps are kept.' : '';
+              log.push(`Step ${index}: empty model response.${kept}`);
+              yield emit.warning(`${detail}${kept}`);
               return turnBase(index, emit.seq(), { done: true, unanswered: true, note: detail });
             }
             log.push(`Step ${index}: empty model response — nothing to apply.`);
@@ -10602,6 +10614,7 @@ export class Orchestrator {
               intent: applied.record.note,
               workingBefore,
               opCount: turnOps.length,
+              derivedOpCount,
             });
           }
         }
@@ -10713,7 +10726,7 @@ export class Orchestrator {
         const verifyOptions = self.critiqueOptions(
           input,
           agentOptions,
-          state.cumulativeOps.length > 0,
+          cumulativeOps.length > 0,
           evidence,
         );
         // The self-check grades what the run CHANGED. A defect the footage already had —
@@ -10736,6 +10749,7 @@ export class Orchestrator {
           // Advisory checks reached the editor as a COUNT and nothing else. See
           // `VerifyResult.warnedChecks`.
           warnedChecks: named('warn'),
+          ...(hostRefusals.length > 0 ? { hostRefusals: hostRefusals.splice(0) } : {}),
           endSeq: emit.seq(),
         };
       },

@@ -11997,6 +11997,13 @@ issue with a recommendation instead of being built unasked.
   Triage: measure; the VAD model is a maintainer decision.
   Measured: the hallucination flag costs about 1.45x and no local setting was a clear win.
 
+- [x] **ARL3** A host refusal takes back its own operations, not the whole run's.
+  - Cause: the reducer emptied `cumulativeOps` on any refusal while the runtime rewound only the
+    refused tail, so the receipt, the self-check and the "nothing changed" notices forgot every
+    edit that had landed. The refusal now carries its operation counts (`withHostRefusals`).
+  - Found on the way: a refusal of the run's last edit was collected by the self-check and never
+    told to anyone; the receipt listed the edit as applied. `VerifyResult` carries it now.
+
 - [x] **PF** Performance pass on a large project: baseline, limiter, treatment, regression gate.
   Synthetic 1 h project: 3,150 clips, 200 assets, 9,000 transcript words.
   - Fixed: overview strip and cut ticks as single shapes (#262), canvas sizing without layout
