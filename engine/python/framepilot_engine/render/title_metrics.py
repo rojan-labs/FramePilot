@@ -38,14 +38,13 @@ line of letters draws.
 the committed table no longer matches the fonts, and checks the formula against the rasterizer.
 
 PLATFORM. Glyphs are measured with Pillow's BASIC layout on every machine, so the table is the
-same wherever it is generated. The rasterizer uses whatever layout Pillow was built with: the
-macOS wheels the desktop ships draw with basic layout (the formula is exact to rounding there);
-Linux wheels carry libraqm; its ligatures and kerning are switched off for titles
-(``captions.basic_layout_features``) so it draws what basic layout draws — a monospaced face that
-joins "fl" into one cell drew "fly" a third narrower, and Shrikhand's kerning drew it 4.5 % wider,
-past the 4 % margin the fit keeps on each side of the frame. The reference widths are the
-desktop's own, written by whoever regenerates the file; they are data for the TS test, not
-drift-checked.
+same wherever it is generated, and the rasterizer draws these glyphs in basic layout too
+(``captions._load_font``): shaped, a monospaced face that joins "fl" into one cell drew "fly" a
+third narrower, and Shrikhand's kerning drew it 4.5 % wider, past the 4 % margin the fit keeps on
+each side of the frame. Only text that needs shaping is shaped (``text_shaping``), and the table
+holds none of it: the TS fit charges those letters its full unknown width. The reference widths
+are the desktop's own, written by whoever regenerates the file; they are data for the TS test,
+not drift-checked.
 """
 
 from __future__ import annotations
@@ -55,12 +54,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PIL import ImageFont
-
 from framepilot_engine.render.captions import (
-    _bundled_font_path,
     _font_manifest,
-    _set_weight_axis,
+    _load_font,
     measure_caption_layout,
     render_caption_raster,
 )
@@ -115,24 +111,11 @@ TYPED_REFERENCE_CASES: tuple[
 
 
 def _face(family: str, weight: int, italic: bool = False) -> Any:
-    """The face the export draws ``family`` with, opened with BASIC layout (see PLATFORM).
+    """The face the export draws ``family`` with, in basic layout (see PLATFORM).
 
     ``italic`` opens the family's italic file, which only a typed title draws.
     """
-    basic = ImageFont.Layout.BASIC
-    if family == DEFAULT_FACE:
-        default = ImageFont.load_default(size=REFERENCE_SIZE)
-        if not isinstance(default, ImageFont.FreeTypeFont):  # pragma: no cover - Pillow < 10.1
-            raise TypeError("Pillow's default face must be a TrueType font to be measured.")
-        return default.font_variant(layout_engine=basic)
-    bundled = _bundled_font_path(family, weight, italic)
-    if bundled is None:  # pragma: no cover - the manifest lists only bundled families
-        raise ValueError(f"{family!r} is in the font manifest but not bundled.")
-    path, is_variable = bundled
-    font = ImageFont.truetype(path, REFERENCE_SIZE, layout_engine=basic)
-    if is_variable:
-        _set_weight_axis(font, weight)
-    return font
+    return _load_font(family or None, REFERENCE_SIZE, weight, italic)
 
 
 def _glyph_row(font: Any) -> list[list[int]]:

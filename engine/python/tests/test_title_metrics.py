@@ -14,29 +14,25 @@ import re
 from pathlib import Path
 
 import pytest
-from PIL import features
 
 from framepilot_engine.render import title_metrics as tm
 from framepilot_engine.render.captions import MIN_LETTER_SPACING_EM
 from framepilot_engine.render.text_overlay import rasterize_text_overlay
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-#: The formula may read at most this much narrower than the drawn raster. On basic layout (the
-#: desktop's macOS build) that is rounding: glyph metrics to 1/1000 em, ink edges to whole
-#: pixels. Shaped layout (libraqm, the Linux wheels) also kerns, and one pair in the catalog
-#: draws 3.2 % wider than its advances (CI, 2026-09-24). The fit keeps a 4 % margin each side
-#: of the 92 % safe width, so neither can put a title off the frame.
+#: The formula may read at most this much narrower than the drawn raster: glyph metrics round to
+#: 1/1000 em and ink edges to whole pixels. Titles in these letters are drawn in basic layout on
+#: every machine (``captions._load_font``), so nothing kerns. The fit keeps a 4 % margin each side
+#: of the 92 % safe width, so this cannot put a title off the frame.
 #: Both bounds allow :data:`PIXEL_SLACK` on top: at the smallest size a three-letter word is
 #: ~120 px, so one pixel of edge rounding alone is ~1 % (Bricolage Grotesque's "jig" at 4 %
 #: read 116 px against 119 drawn when the catalog grew to 92 families).
 PIXEL_SLACK = 2
-MAX_UNDER_READ = 0.025 if not features.check("raqm") else 0.04
-#: The most the formula may read WIDER than the raster: rounding on basic layout; kerning on
-#: shaped layout, where a short word can draw a quarter narrower. Ligatures are off in the
-#: title rasterizer on every layout, and so is kerning (``captions.basic_layout_features``):
-#: Press Start 2P's "fl" joined into one monospaced cell and drew "fly" at two-thirds of the
-#: formula on CI, and Shrikhand kerned "fly" 4.5 % wide.
-OVER_READ = 1.03 if not features.check("raqm") else 1.3
+MAX_UNDER_READ = 0.025
+#: The most the formula may read WIDER than the raster: the same rounding. A layout that joins or
+#: kerns breaks this: Press Start 2P's "fl" joined into one monospaced cell and drew "fly" at
+#: two-thirds of the formula on CI, and Shrikhand kerned "fly" 4.5 % wide.
+OVER_READ = 1.03
 
 
 @pytest.fixture(scope="module")
@@ -124,9 +120,8 @@ def test_the_formula_predicts_the_drawn_width(metrics: dict[str, object], weight
                 if under < worst:
                     worst = under
                     worst_case = (family, weight, word, size, round(predicted, 1), drawn)
-                # Within rounding in BOTH directions on basic layout: a gross over-read would
-                # shrink titles for nothing, the other bug this replaced. Shaped layout (libraqm,
-                # the Linux wheels) kerns and ligates narrower than the summed advances.
+                # Within rounding in BOTH directions: a gross over-read would shrink titles for
+                # nothing, the other bug this replaced.
                 assert predicted <= drawn * OVER_READ + PIXEL_SLACK, (
                     family,
                     weight,

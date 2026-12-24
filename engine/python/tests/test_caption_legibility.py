@@ -301,3 +301,5 @@ def test_the_route_serves_every_cues_layout(
     assert body["layout"][0]["clipId"] == "cue_1"
     assert body["layout"][0]["rows"] >= 1
     assert 0 < body["layout"][0]["widthFraction"] <= 1
+    # The model calls captions readable on this answer, so it carries whether they are shaped too.
+    assert body["shapesText"] is client.get("/health").json()["shapesText"]
