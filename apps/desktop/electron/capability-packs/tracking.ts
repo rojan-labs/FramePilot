@@ -189,6 +189,8 @@ export type TrackingRunOutcome =
       readonly code: TrackingFailureCode;
       readonly detail: string;
       readonly retryable: boolean;
+      /** The pack's own failure code (`target_lost`), for host code that can do better with it. */
+      readonly workerCode?: string;
     };
 
 export type TrackingFailureCode =
@@ -317,7 +319,12 @@ export class CapabilityPackTrackingService {
       return { status: 'completed', identity: record.identity, result };
     } catch (error) {
       if (guard.watchdog.breach !== undefined) return resourceExhausted(guard.watchdog.breach);
-      return failed(...classify(error));
+      const workerCode =
+        error instanceof CapabilityPackWorkerRuntimeError ? error.workerCode : undefined;
+      return {
+        ...failed(...classify(error)),
+        ...(workerCode === undefined ? {} : { workerCode }),
+      };
     } finally {
       await guard.stop();
       await lease.release();

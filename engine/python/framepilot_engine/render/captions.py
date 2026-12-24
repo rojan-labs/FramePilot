@@ -55,6 +55,14 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from framepilot_engine.render.caption_templates import resolve_caption_style
 from framepilot_engine.render.text_reveal import revealed_prefix
+from framepilot_engine.render.text_shaping import (
+    Direction,
+    WordReading,
+    read_words,
+    shaping_direction,
+    spaced_units,
+    visual_order,
+)
 from framepilot_engine.timeline.models import CaptionStyle, Clip, TranscriptWord
 
 _log = logging.getLogger(__name__)
@@ -152,7 +160,7 @@ def wrap_lines(
     words: Iterable[str],
     font: _Font,
     max_text_width: int,
-    features: Sequence[str] | None = None,
+    direction: Direction | None = None,
 ) -> list[str]:
     """Greedily wrap ``words`` into lines no wider than ``max_text_width``.
 
@@ -160,17 +168,15 @@ def wrap_lines(
     split mid-word) — captions are short, so this is the pragmatic baseline.
     Shared with :mod:`framepilot_engine.render.text_overlay` (text overlays wrap
     the same way captions do; no need for two wrapping implementations).
+
+    :param direction: How the lines will be drawn (``shaping_direction``), so they are measured
+        by the layout that draws them.
     """
     lines: list[str] = []
     current = ""
     for word in words:
         candidate = f"{current} {word}".strip()
-        measured = (
-            font.getlength(candidate)
-            if features is None
-            else font.getlength(candidate, features=list(features))
-        )
-        if current and measured > max_text_width:
+        if current and font.getlength(candidate, direction=direction) > max_text_width:
             lines.append(current)
             current = word
         else:
@@ -318,9 +324,11 @@ def measure_caption_layout(
         raise ValueError("Cannot measure an empty caption.")
     if style is None:
         font_size = _font_size_for(frame_height)
-        font = ImageFont.load_default(size=font_size)
+        direction = shaping_direction(text)
+        font = _load_font(None, font_size, shaped=direction is not None)
         pad = int(font_size * _BOX_PAD_FRACTION)
-        lines = wrap_lines(text.split(), font, int(frame_width * _MAX_WIDTH_FRACTION) - 2 * pad)
+        max_text_width = int(frame_width * _MAX_WIDTH_FRACTION) - 2 * pad
+        lines = wrap_lines(text.split(), font, max_text_width, direction)
         image = _render_baseline_caption_image(text, frame_width, frame_height)
         return CaptionLayout(rows=len(lines), box_width=image.shape[1], frame_width=frame_width)
     layout = _layout_styled_caption(text, frame_width, frame_height, style, words or [], 0.0)
@@ -340,17 +348,17 @@ def _render_baseline_caption_image(text: str, frame_width: int, frame_height: in
     output is identical across machines with the same Pillow version.
     """
     font_size = _font_size_for(frame_height)
-    font = ImageFont.load_default(size=font_size)
+    direction = shaping_direction(text)
+    font = _load_font(None, font_size, shaped=direction is not None)
     pad = int(font_size * _BOX_PAD_FRACTION)
     max_text_width = int(frame_width * _MAX_WIDTH_FRACTION) - 2 * pad
 
-    features = basic_layout_features(font)
-    lines = wrap_lines(text.split(), font, max_text_width, features)
+    lines = wrap_lines(text.split(), font, max_text_width, direction)
 
     # Measure each line; the box wraps the widest line and the stacked heights.
     probe = Image.new("RGBA", (1, 1))
     draw = ImageDraw.Draw(probe)
-    line_metrics = [draw.textbbox((0, 0), line, font=font, features=features) for line in lines]
+    line_metrics = [draw.textbbox((0, 0), line, font=font, direction=direction) for line in lines]
     line_widths = [int(bbox[2] - bbox[0]) for bbox in line_metrics]
     line_height = int(max(bbox[3] - bbox[1] for bbox in line_metrics))
     line_gap = max(1, font_size // 6)
@@ -372,7 +380,9 @@ def _render_baseline_caption_image(text: str, frame_width: int, frame_height: in
     for line, width, bbox in zip(lines, line_widths, line_metrics, strict=True):
         x = (box_width - width) // 2
         # Subtract the bbox origin so glyphs with top-bearing align to the box.
-        canvas.text((x - bbox[0], y - bbox[1]), line, font=font, fill=_TEXT_FILL, features=features)
+        canvas.text(
+            (x - bbox[0], y - bbox[1]), line, font=font, fill=_TEXT_FILL, direction=direction
+        )
         y += line_height + line_gap
 
     return np.asarray(image, dtype=np.uint8)
@@ -658,7 +668,11 @@ def _bundled_font_path(family: str, weight: int, italic: bool) -> tuple[str, boo
 
 @lru_cache(maxsize=256)
 def _load_font(
-    font_family: str | None, size: int, weight: int = 400, italic: bool = False
+    font_family: str | None,
+    size: int,
+    weight: int = 400,
+    italic: bool = False,
+    shaped: bool = False,
 ) -> _Font:
     """Load ``font_family`` at ``size``/``weight``; falls back to the default font.
 
@@ -669,47 +683,38 @@ def _load_font(
     wrong-but-plausible output", not "block the render over a font choice", so
     a warning is logged and rendering proceeds with the deterministic bundled
     font rather than raising.
+
+    :param shaped: Lay text out with raqm. Only for text ``text_shaping`` gives a direction to:
+        everything else is drawn in basic layout on every machine, whatever its Pillow can do,
+        because the title fit (``title_metrics``) measures glyph by glyph. A Pillow left to choose
+        kerns and joins "fi" wherever it finds FriBiDi (AL28: "STATEMENT" 4.5 px wider on CI).
     """
+    layout = ImageFont.Layout.RAQM if shaped else ImageFont.Layout.BASIC
     if font_family:
         bundled = _bundled_font_path(font_family, weight, italic)
         if bundled is not None:
             path, is_variable = bundled
             try:
-                font = ImageFont.truetype(path, size)
+                font = ImageFont.truetype(path, size, layout_engine=layout)
                 if is_variable:
                     _set_weight_axis(font, weight)
                 return font
             except OSError:  # pragma: no cover - bundled file unreadable
                 _log.warning("Bundled caption font %r unreadable; falling back.", path)
         try:
-            return ImageFont.truetype(font_family, size)
+            return ImageFont.truetype(font_family, size, layout_engine=layout)
         except OSError:
             _log.warning(
                 "Caption font family %r could not be loaded; falling back to the "
                 "bundled default font.",
                 font_family,
             )
-    return ImageFont.load_default(size=size)
-
-
-def basic_layout_features(font: _Font) -> list[str] | None:
-    """The OpenType features that make libraqm lay text out as basic layout does.
-
-    WHY: the desktop's Pillow has no libraqm and lays text out with BASIC layout, which
-    never ligates or applies GPOS kerning, and the AI's title fit (``title_metrics``,
-    ``overlay-fit.ts``) measures glyph by glyph on that basis. A Pillow that finds libraqm
-    (the Linux wheels with libfribidi installed) joins "fi"/"fl" and kerns: CI measured
-    "STATEMENT" 4.5 px wider untracked than the per-letter tracked path draws it, and fitted
-    an italic "Wow!" at 16.5 % where the fit says 16.9 %. Complex scripts still shape:
-    joining forms and required ligatures (``rlig``) stay on. ``None`` for a basic-layout
-    font, which takes no features.
-
-    :param font: The loaded caption/title font.
-    :returns: The features to pass to every measure and draw of ``font``, or ``None``.
-    """
-    if getattr(font, "layout_engine", None) != ImageFont.Layout.RAQM:
-        return None
-    return ["-liga", "-clig", "-kern"]
+    default = ImageFont.load_default(size=size)
+    if not isinstance(default, ImageFont.FreeTypeFont):  # pragma: no cover - Pillow < 10.1
+        return default
+    return (
+        default if default.layout_engine == layout else default.font_variant(layout_engine=layout)
+    )
 
 
 def _stroke_px(outline_width: float, font_size: int) -> int:
@@ -829,6 +834,8 @@ class _TokenPlan:
     descent: int
     word: TranscriptWord | None
     index: int
+    #: How it is drawn (basic layout or shaped) and its place in a right-to-left line.
+    reading: WordReading
 
 
 def _transform_token(token: str, transform: str) -> str:
@@ -848,7 +855,9 @@ def _font_ascent_descent(font: _Font) -> tuple[int, int]:
     return (int(bbox[3]), 0)  # pragma: no cover
 
 
-def _token_width(token: str, font: _Font, letter_spacing_px: float) -> float:
+def _token_width(
+    token: str, font: _Font, letter_spacing_px: float, direction: Direction | None = None
+) -> float:
     """Token advance width, every glyph carrying its letter spacing after it (negative tightens).
 
     The last glyph carries it too. That is CSS ``letter-spacing``, which the preview draws: the
@@ -857,17 +866,20 @@ def _token_width(token: str, font: _Font, letter_spacing_px: float) -> float:
     space after it is one more tracked glyph (``_tracked_space_width``). A word gap is then
     ``space + 2 * spacing``, as in the preview. Spacing only BETWEEN a word's own letters drew
     that gap as a bare space: at 0.25 em no wider than a letter gap, "THE CLIMB" as "THECLIMB".
+
+    :param direction: Which way a shaped token runs; ``None`` measures basic layout. A shaped
+        token is spaced by letter, not by character (``text_shaping.spaced_units``).
     """
-    features = basic_layout_features(font)
     if letter_spacing_px == 0:
-        return font.getlength(token, features=features)
-    advances = sum(font.getlength(ch, features=features) for ch in token)
-    return advances + letter_spacing_px * len(token)
+        return font.getlength(token, direction=direction)
+    units = spaced_units(token, direction)
+    advances = sum(font.getlength(unit, direction=direction) for unit in units)
+    return advances + letter_spacing_px * len(units)
 
 
 def _tracked_space_width(font: _Font, letter_spacing_px: float) -> float:
     """The advance between two words: the space glyph plus its own letter spacing (see above)."""
-    return font.getlength(" ", features=basic_layout_features(font)) + letter_spacing_px
+    return font.getlength(" ") + letter_spacing_px
 
 
 @dataclass(frozen=True)
@@ -895,57 +907,67 @@ def _draw_token_text(
     stroke_color: _RGBA | None,
     letter_spacing_px: float,
     glyphs: _GlyphInk | None = None,
+    direction: Direction | None = None,
 ) -> None:
     """Draw ``token`` at baseline-left ``xy``, honoring letter spacing.
 
     With ``glyphs``, the letters' fill (no stroke) is also painted into the
-    see-through coverage mask at the word's opacity.
+    see-through coverage mask at the word's opacity. ``direction`` is
+    :func:`_token_width`'s.
     """
     x, y = xy
-    features = basic_layout_features(font)
-    if letter_spacing_px == 0 or len(token) <= 1:
+    units = [token] if letter_spacing_px == 0 else spaced_units(token, direction)
+    # Letter spacing follows a letter in the direction it is read: to its left in a word read
+    # right to left.
+    leading = letter_spacing_px if direction == "rtl" else 0.0
+    if len(units) <= 1:
         canvas.text(
-            (x, y),
+            (x + leading, y),
             token,
             font=font,
             fill=fill,
             anchor="ls",
             stroke_width=stroke_width,
             stroke_fill=stroke_color,
-            features=features,
+            direction=direction,
         )
         if glyphs is not None:
             glyphs.draw.text(
-                (x, y), token, font=font, fill=glyphs.level, anchor="ls", features=features
+                (x + leading, y),
+                token,
+                font=font,
+                fill=glyphs.level,
+                anchor="ls",
+                direction=direction,
             )
         return
     origins: list[float] = []
-    cursor = x
-    for ch in token:
+    cursor = x + leading
+    for unit in units:
         origins.append(cursor)
-        cursor += font.getlength(ch, features=features) + letter_spacing_px
+        cursor += font.getlength(unit, direction=direction) + letter_spacing_px
     # Every letter's outline first, then every letter's fill — what one call on the whole word
     # (the untracked branch above) and the preview's stroke do. Drawn letter by letter, each
     # letter's outline painted over its left neighbour's fill wherever the two met: at a tight
     # or negative tracking, a stripe of outline through the letters.
     if stroke_width > 0:
         outline = stroke_color if stroke_color is not None else fill
-        for origin, ch in zip(origins, token, strict=True):
+        for origin, unit in zip(origins, units, strict=True):
             canvas.text(
                 (origin, y),
-                ch,
+                unit,
                 font=font,
                 fill=outline,
                 anchor="ls",
                 stroke_width=stroke_width,
                 stroke_fill=outline,
-                features=features,
+                direction=direction,
             )
-    for origin, ch in zip(origins, token, strict=True):
-        canvas.text((origin, y), ch, font=font, fill=fill, anchor="ls", features=features)
+    for origin, unit in zip(origins, units, strict=True):
+        canvas.text((origin, y), unit, font=font, fill=fill, anchor="ls", direction=direction)
         if glyphs is not None:
             glyphs.draw.text(
-                (origin, y), ch, font=font, fill=glyphs.level, anchor="ls", features=features
+                (origin, y), unit, font=font, fill=glyphs.level, anchor="ls", direction=direction
             )
 
 
@@ -1042,8 +1064,8 @@ def _plan_tokens(
 ) -> list[_TokenPlan]:
     """Build the per-word render plan for the full phrase."""
     italic = resolved.font_style == "italic"
-    base_font = _load_font(resolved.font_family, font_size, resolved.font_weight, italic)
     raw_tokens = text.split()
+    readings = read_words(text)
     accented = _accent_indices(raw_tokens, resolved.accent_mode, resolved.accent_keywords)
     timed = len(words) == len(raw_tokens) and len(raw_tokens) > 0
     spacing_px = resolved.letter_spacing * font_size
@@ -1051,7 +1073,7 @@ def _plan_tokens(
     plans: list[_TokenPlan] = []
     for i, raw in enumerate(raw_tokens):
         token = _transform_token(raw, resolved.text_transform)
-        font = base_font
+        reading = readings[i]
         family = resolved.font_family
         size_px = font_size
         token_italic = italic
@@ -1060,9 +1082,15 @@ def _plan_tokens(
             size_px = max(1, int(font_size * resolved.accent_font_scale))
             family = resolved.accent_font_family or resolved.font_family
             token_italic = resolved.accent_font_style == "italic" or italic
-            font = _load_font(family, size_px, resolved.font_weight, token_italic)
             if resolved.accent_color is not None:
                 fill = resolved.accent_color
+        font = _load_font(
+            family,
+            size_px,
+            resolved.font_weight,
+            token_italic,
+            shaped=reading.direction is not None,
+        )
         ascent, descent = _font_ascent_descent(font)
         plans.append(
             _TokenPlan(
@@ -1072,11 +1100,12 @@ def _plan_tokens(
                 size_px=size_px,
                 italic=token_italic,
                 fill=fill,
-                width=_token_width(token, font, spacing_px),
+                width=_token_width(token, font, spacing_px, reading.direction),
                 ascent=ascent,
                 descent=descent,
                 word=words[i] if timed else None,
                 index=i,
+                reading=reading,
             )
         )
     return plans
@@ -1153,7 +1182,8 @@ def _draw_karaoke_word(
 
     ``fraction`` (0..1, the elapsed portion of the word's own time span) of the
     word's advance is drawn in ``fill_color``; the remainder stays
-    ``base_color`` — the preview's ``linear-gradient`` over the word's box.
+    ``base_color``, as the preview's clipped copy does. The wipe runs the way
+    the word reads.
 
     Drawn from the BASELINE like every other word. It used to take the line
     box's top and treat it as the glyph's tight top, which lifted every
@@ -1170,10 +1200,11 @@ def _draw_karaoke_word(
         stroke_color,
         letter_spacing_px,
         glyphs,
+        plan.reading.direction,
     )
     if fraction <= 0.0:
         return
-    width = _token_width(token, plan.font, letter_spacing_px)
+    width = _token_width(token, plan.font, letter_spacing_px, plan.reading.direction)
     # Room for the stroke and for glyphs that overhang their advance (italics,
     # scripts), so the filled copy is never clipped at the tile edge.
     margin = stroke_width + int(0.3 * (plan.ascent + plan.descent)) + 1
@@ -1192,9 +1223,15 @@ def _draw_karaoke_word(
         stroke_width,
         stroke_color,
         letter_spacing_px,
+        direction=plan.reading.direction,
     )
-    fill_width = tile.width if fraction >= 1.0 else margin + max(1, int(width * fraction))
-    image.alpha_composite(tile.crop((0, 0, fill_width, tile.height)), (left, top))
+    filled = tile.width if fraction >= 1.0 else margin + max(1, int(width * fraction))
+    if plan.reading.direction == "rtl":
+        # The word is spoken from its right end, so that is where the colour starts.
+        start = 0 if fraction >= 1.0 else max(0, 2 * margin + int(width) - filled)
+        image.alpha_composite(tile.crop((start, 0, tile.width, tile.height)), (left + start, top))
+        return
+    image.alpha_composite(tile.crop((0, 0, filled, tile.height)), (left, top))
 
 
 def _draw_scaled_word(
@@ -1220,9 +1257,10 @@ def _draw_scaled_word(
     It may overlap its neighbours mid-animation, as in the preview.
     """
     scaled_spacing = letter_spacing_px * scale
-    scaled_width = _token_width(token, scaled_font, scaled_spacing)
+    direction = plan.reading.direction
+    scaled_width = _token_width(token, scaled_font, scaled_spacing, direction)
     scaled_ascent, scaled_descent = _font_ascent_descent(scaled_font)
-    centre_x = x + _token_width(token, plan.font, letter_spacing_px) / 2
+    centre_x = x + _token_width(token, plan.font, letter_spacing_px, direction) / 2
     centre_y = baseline - plan.ascent + (plan.ascent + plan.descent) / 2
     _draw_token_text(
         ImageDraw.Draw(image),
@@ -1237,6 +1275,7 @@ def _draw_scaled_word(
         stroke_color,
         scaled_spacing,
         glyphs,
+        direction,
     )
 
 
@@ -1264,6 +1303,7 @@ def _draw_word_glow(
         0,
         None,
         letter_spacing_px,
+        direction=plan.reading.direction,
     )
     tile = tile.filter(ImageFilter.GaussianBlur(radius=blur_radius))
     x, y_baseline = xy_baseline
@@ -1625,7 +1665,7 @@ def _render_styled_caption(
             x_cursor = margin + pad_x + block_w - line_width
         else:
             x_cursor = margin + pad_x + (block_w - line_width) / 2
-        for plan in line:
+        for plan in (line[i] for i in visual_order([p.reading for p in line])):
             if plan.index in visible and (typed is None or typed[plan.index]):
                 motion = _word_motion(plan, resolved, frame_time, block_start, font_size)
                 _draw_planned_word(
@@ -1780,6 +1820,14 @@ def _draw_planned_word(
         # (reveal <= 0 already returned above).
         token = token[: math.ceil(len(token) * motion.reveal)]
 
+    direction = plan.reading.direction
+    shaped = direction is not None
+    # The word's own box, which a chip and an underline fill however much of it is typed.
+    box_left = x
+    if direction == "rtl":
+        # A word read right to left types itself in from the right end of its box.
+        x += plan.width - _token_width(token, plan.font, spacing_px, direction)
+
     layer = layers.text
     canvas = ImageDraw.Draw(layer)
     baseline += motion.dy
@@ -1808,7 +1856,16 @@ def _draw_planned_word(
 
     if emphasis == "color":
         _draw_token_text(
-            canvas, (x, baseline), token, plan.font, highlight, stroke, outline, spacing_px, glyphs
+            canvas,
+            (x, baseline),
+            token,
+            plan.font,
+            highlight,
+            stroke,
+            outline,
+            spacing_px,
+            glyphs,
+            direction,
         )
         return
     if emphasis in ("pop", "pulse"):
@@ -1824,7 +1881,11 @@ def _draw_planned_word(
         # preview multiplies the two into one CSS scale.
         scale *= motion.scale
         scaled_font = _load_font(
-            plan.font_family, max(1, int(plan.size_px * scale)), resolved.font_weight, plan.italic
+            plan.font_family,
+            max(1, int(plan.size_px * scale)),
+            resolved.font_weight,
+            plan.italic,
+            shaped,
         )
         _draw_scaled_word(
             layer,
@@ -1865,16 +1926,25 @@ def _draw_planned_word(
         chip_color = resolved.highlight_background or _DEFAULT_HIGHLIGHT_COLOR
         ImageDraw.Draw(layers.chips).rounded_rectangle(
             (
-                x - chip_pad,
+                box_left - chip_pad,
                 baseline - plan.ascent - chip_pad,
-                x + plan.width + chip_pad,
+                box_left + plan.width + chip_pad,
                 baseline + plan.descent + chip_pad,
             ),
             radius=int(0.15 * font_size),
             fill=fade(chip_color),
         )
         _draw_token_text(
-            canvas, (x, baseline), token, plan.font, highlight, stroke, outline, spacing_px, glyphs
+            canvas,
+            (x, baseline),
+            token,
+            plan.font,
+            highlight,
+            stroke,
+            outline,
+            spacing_px,
+            glyphs,
+            direction,
         )
         return
     if emphasis == "glow":
@@ -1887,16 +1957,34 @@ def _draw_planned_word(
             spacing_px,
         )
         _draw_token_text(
-            canvas, (x, baseline), token, plan.font, highlight, stroke, outline, spacing_px, glyphs
+            canvas,
+            (x, baseline),
+            token,
+            plan.font,
+            highlight,
+            stroke,
+            outline,
+            spacing_px,
+            glyphs,
+            direction,
         )
         return
     if emphasis == "underline":
         _draw_token_text(
-            canvas, (x, baseline), token, plan.font, highlight, stroke, outline, spacing_px, glyphs
+            canvas,
+            (x, baseline),
+            token,
+            plan.font,
+            highlight,
+            stroke,
+            outline,
+            spacing_px,
+            glyphs,
+            direction,
         )
         thickness = max(2, font_size // 12)
         gap = max(2, font_size // 10)
-        bar = (x, baseline + gap, x + plan.width, baseline + gap + thickness)
+        bar = (box_left, baseline + gap, box_left + plan.width, baseline + gap + thickness)
         canvas.rectangle(bar, fill=highlight)
         if glyphs is not None:
             # The underline is text decoration: it is see-through with the letters.
@@ -1911,6 +1999,7 @@ def _draw_planned_word(
             max(1, int(plan.size_px * motion.scale)),
             resolved.font_weight,
             plan.italic,
+            shaped,
         )
         _draw_scaled_word(
             layer,
@@ -1928,5 +2017,14 @@ def _draw_planned_word(
         )
         return
     _draw_token_text(
-        canvas, (x, baseline), token, plan.font, fill, stroke, outline, spacing_px, glyphs
+        canvas,
+        (x, baseline),
+        token,
+        plan.font,
+        fill,
+        stroke,
+        outline,
+        spacing_px,
+        glyphs,
+        direction,
     )

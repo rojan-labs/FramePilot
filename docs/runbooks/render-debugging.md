@@ -178,10 +178,24 @@ last one included, and `_tracked_space_width` is the space plus its spacing, so 
 does. The AI layer's title fit (`overlay-fit.ts` `typedTitleWidthsPx`) reads the same box.
 
 Check: `uv run pytest tests/test_text_overlay_typography.py tests/test_title_metrics.py
-tests/test_title_fit.py`, once plainly and once with `DYLD_LIBRARY_PATH=/opt/homebrew/lib`
-(libraqm on, like Linux CI). If the rule changes on either side, change both renderers and the
+tests/test_title_fit.py`. Basic layout is asked for explicitly, so a FriBiDi on the machine changes
+nothing here (ADR 0210). If the rule changes on either side, change both renderers and the
 fit together, then regenerate the fit's reference widths with
 `uv run python -m framepilot_engine.render.title_metrics`.
+
+## Hindi, Arabic or Thai letters are separated or out of order in the export
+
+The engine that rendered had no FriBiDi, so Pillow could not shape the text (ADR 0210). Ask it:
+`GET /health` answers `"shapesText": false`, and `uv run framepilot check-text-shaping` in
+`engine/python` (or the frozen `framepilot-engine check-text-shaping`) fails and says why.
+
+- **Checkout:** `pnpm engine:fribidi`, then restart the engine. It needs a C compiler.
+- **Installed app:** `framepilot_engine/native/` should hold the library. If it is missing, the bundle
+  was built without `build_fribidi.py`, and the "Frozen engine shapes text" step should have failed.
+- **It is there and still not found:** Pillow looks FriBiDi up once, when its font module is first
+  imported. Something imported that before `framepilot_engine`.
+
+Boxes instead of letters are another problem: the font does not have the script.
 
 ## Recurring failure mode: black bars only while a transition plays
 
@@ -208,8 +222,11 @@ Speed, opacity keyframes and masks are carried too (#161;
 A masked shot that shows its whole frame during a ramp is therefore a regression, with these
 exceptions to rule out first:
 
-- **A cut-out whose edge sits still while the subject moves.** The matte has no frame past the cut,
-  so the plan holds its nearest one (`outsideArtifact: 'hold-nearest'`). Expected; ADR 0135.
+- **A cut-out whose edge sits still while the subject moves.** The transition plays past the matte's
+  handle, so the plan holds its nearest frame (`outsideArtifact: 'hold-nearest'`). Expected for a
+  matte made before the shot was sped up or the transition lengthened, and the Inspector says so
+  under **Remove background**. Running it again covers the transition. Compare the artifact's
+  `coverage` with `sourceRangeWithHandles` (editor-core); ADR 0135.
 - **A shot cut out by another clip (a track matte) that disappears.** The matte clip ends at the
   same cut, so there is nothing to show the shot through. Expected: the matte is read at the
   project's time, as it is outside a transition.

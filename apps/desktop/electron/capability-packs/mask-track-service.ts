@@ -9,7 +9,7 @@
  * because the mask it is tracking may exist only in the patch it is about to propose. That is a
  * caller's decision, not this function's, which is why the project is a parameter.
  */
-import type { CapabilityPackProposalResultWire } from '@framepilot/shared-types';
+import { createLogger, type CapabilityPackProposalResultWire } from '@framepilot/shared-types';
 import type { CapabilityPackWorkerProgress } from '@framepilot/capability-packs';
 import type { TrackArtifact } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
@@ -20,11 +20,15 @@ import {
   commitMaskTrack,
   maskTrackMeasurements,
   measurementIntent,
+  measurementWithoutHandle,
   resolveMaskTrack,
   segmentFromSamples,
   type MaskTrackIntent,
+  type MaskTrackMeasurement,
   type MeasuredSegment,
 } from './track-run.js';
+
+const log = createLogger('desktop:capability-packs:mask-track');
 
 export type MaskTrackJobResult =
   | {
@@ -65,6 +69,9 @@ export interface MaskTrackJobInput {
   }) => void;
 }
 
+/** The pack's own code for a subject it could not measure for too many frames in a row. */
+const TARGET_LOST = 'target_lost';
+
 const failed = (code: string, error: string, retryable = false): MaskTrackJobResult => ({
   ok: false,
   code,
@@ -103,34 +110,47 @@ export async function runMaskTrackJob(input: MaskTrackJobInput): Promise<MaskTra
         : 'There is nothing to track in that direction. Move the playhead and try again.',
     );
   }
+  const measure = async (measurement: MaskTrackMeasurement, index: number) => {
+    const built = buildTrackingWorkerRequest(
+      project,
+      revision,
+      measurementIntent(resolved, measurement, intent, index),
+      input.projectDir,
+    );
+    if (built.status === 'rejected') return built;
+    const service = await input.tracking();
+    return service.run(built.request, {
+      projectRevision: revision,
+      mediaRoot: built.mediaRoot,
+      signal: input.signal,
+      onProgress: (progress: CapabilityPackWorkerProgress) => {
+        input.onProgress?.({
+          phase: progress.phase,
+          completed: index * progress.total + progress.completed,
+          total: measurements.length * progress.total,
+        });
+      },
+    });
+  };
   const segments: MeasuredSegment[] = [];
   let engine = '';
   let releaseDigest = '';
   let packId = '';
   let packVersion = '';
   try {
-    for (const [index, measurement] of measurements.entries()) {
-      const built = buildTrackingWorkerRequest(
-        project,
-        revision,
-        measurementIntent(resolved, measurement, intent, index),
-        input.projectDir,
-      );
-      if (built.status === 'rejected') return failed(built.code, built.detail);
-      const outcome = await (
-        await input.tracking()
-      ).run(built.request, {
-        projectRevision: revision,
-        mediaRoot: built.mediaRoot,
-        signal: input.signal,
-        onProgress: (progress: CapabilityPackWorkerProgress) => {
-          input.onProgress?.({
-            phase: progress.phase,
-            completed: index * progress.total + progress.completed,
-            total: measurements.length * progress.total,
-          });
-        },
-      });
+    for (const [index, planned] of measurements.entries()) {
+      let measurement = planned;
+      let outcome = await measure(measurement, index);
+      if (outcome.status === 'failed' && outcome.workerCode === TARGET_LOST) {
+        // Lost past the cut, perhaps: the clip's own frames are still worth their track.
+        const withoutHandle = measurementWithoutHandle(resolved, planned);
+        if (withoutHandle !== null) {
+          log.action('trackHandleLost', { from: planned.referenceFrame });
+          measurement = withoutHandle;
+          outcome = await measure(measurement, index);
+        }
+      }
+      if (outcome.status === 'rejected') return failed(outcome.code, outcome.detail);
       if (outcome.status === 'pack_missing') {
         return { ok: false, code: 'pack_missing', proposal: outcome.proposal };
       }

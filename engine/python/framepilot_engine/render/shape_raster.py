@@ -29,7 +29,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
-from framepilot_engine.render.captions import _load_font, basic_layout_features
+from framepilot_engine.render.captions import _load_font
 from framepilot_engine.render.shape_catalog import is_shape_label
 from framepilot_engine.render.shape_geometry import (
     ARROW_HALF_WIDTH,
@@ -47,6 +47,7 @@ from framepilot_engine.render.shape_geometry import (
     segment_polyline,
     shape_bounds,
 )
+from framepilot_engine.render.text_shaping import shaping_direction
 
 #: Supersampling factor for anti-aliasing.
 SUPERSAMPLE = 4
@@ -430,19 +431,20 @@ def _label_mask(shape: ResolvedShape, canvas: _Canvas) -> Mask | None:
     left, top, right, bottom = shape.box
     width, height = right - left, bottom - top
     size = max(1, round(min(width, height) * LABEL_SIZE * canvas.scale))
-    font = _load_font(LABEL_FAMILY, size, LABEL_WEIGHT)
-    features = basic_layout_features(font)
+    direction = shaping_direction(label)
+    shaped = direction is not None
+    font = _load_font(LABEL_FAMILY, size, LABEL_WEIGHT, shaped=shaped)
     probe = ImageDraw.Draw(Image.new("L", (1, 1)))
-    bbox = probe.textbbox((0, 0), label, font=font, features=features)
+    bbox = probe.textbbox((0, 0), label, font=font, direction=direction)
     room = width * LABEL_MAX_WIDTH * canvas.scale
     if bbox[2] - bbox[0] > room:
         size = max(1, math.floor(size * room / (bbox[2] - bbox[0])))
-        font = _load_font(LABEL_FAMILY, size, LABEL_WEIGHT)
-        bbox = probe.textbbox((0, 0), label, font=font, features=features)
+        font = _load_font(LABEL_FAMILY, size, LABEL_WEIGHT, shaped=shaped)
+        bbox = probe.textbbox((0, 0), label, font=font, direction=direction)
     cx, cy = canvas.point(((left + right) / 2, (top + bottom) / 2))
     origin = (cx - (bbox[0] + bbox[2]) / 2, cy - (bbox[1] + bbox[3]) / 2)
     return canvas.mask(
-        lambda draw: draw.text(origin, label, font=font, fill=255, features=features)
+        lambda draw: draw.text(origin, label, font=font, fill=255, direction=direction)
     )
 
 

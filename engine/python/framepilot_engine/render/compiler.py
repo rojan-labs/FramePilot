@@ -1055,13 +1055,13 @@ def _bind_underlay_mattes(
     plan: UnderlayMaterial,
     opened: list[Any],
 ) -> dict[str, Callable[[float], MatteFrame]]:
-    """Bind each matte of an under-layer to the nearest frame its artifact holds (#161).
+    """Bind each matte of an under-layer to its own frame, or the nearest one held (#161).
 
-    A matte is made for the frames its clip shows, so past the cut there is usually nothing to
-    read and the last frame (the first, before an in-point or in reverse) is held. That is exact
-    while the subject stays still and an approximation once it moves: the correct fix is a matte
-    made with a handle of the longest transition, which changes how mattes are generated and waits
-    for a maintainer decision. Where the artifact does reach past the cut the read is exact.
+    A matte is made for its clip and a handle each side (``sourceRangeWithHandles``), so past the
+    cut the read is the picture's own frame. Past the handle there is nothing to read and the last
+    frame (the first, before an in-point or in reverse) is held: a matte made for a slower shot or
+    a shorter transition than it is under now. That is exact while the subject stays still and an
+    approximation once it moves, and never a refusal: the Inspector says so instead.
 
     Everything else about the matte is still proven: its timestamps against the source, and that
     the media has not changed. A held read decodes one frame for the whole ramp, then the reader's

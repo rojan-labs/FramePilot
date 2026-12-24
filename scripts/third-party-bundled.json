@@ -26,6 +26,19 @@
       "notice": "Staged next to the engine binary from @ffprobe-installer/ffprobe (apps/desktop/scripts/package-engine.mjs). Run `ffprobe -L` on the installed copy to print the build's own notice."
     },
     {
+      "name": "GNU FriBidi",
+      "version": "1.0.18",
+      "license": "LGPL-2.1-or-later",
+      "homepage": "https://github.com/fribidi/fribidi",
+      "notice": "An unmodified shared library in the engine bundle (framepilot_engine/native/), with its license text beside it as LICENSE-fribidi.txt. It is compiled from the published source, https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz, by engine/python/packaging/build_fribidi.py, and is loaded at run time: a compatible build put in its place is used instead."
+    },
+    {
+      "name": "HarfBuzz and Raqm",
+      "license": "MIT",
+      "homepage": "https://github.com/harfbuzz/harfbuzz",
+      "notice": "Shipped inside the engine bundle by the Pillow wheel, whose license file reproduces both notices."
+    },
+    {
       "name": "Fluent Emoji",
       "license": "MIT",
       "homepage": "https://github.com/microsoft/fluentui-emoji",

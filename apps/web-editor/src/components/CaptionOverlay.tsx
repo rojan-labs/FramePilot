@@ -36,6 +36,7 @@ import {
   OUTLINE_WIDTH_UNITS_PER_EM,
   type CaptionPaintLayer,
 } from '../editor/captionPreview.js';
+import { readingDirection } from '../editor/textDirection.js';
 
 export interface CaptionOverlayProps {
   /** The caption clip's persisted style (template + overrides), if any. */
@@ -201,6 +202,7 @@ export function CaptionOverlay({
             // The karaoke wipe is this span's `::after`, reading the revealed text.
             className={wiped ? 'caption-karaoke-word' : undefined}
             data-wipe={wiped ? word.word.slice(0, revealed) : undefined}
+            data-wipe-direction={wiped ? readingDirection(word.word) : undefined}
             style={{
               ...captionWordCss(resolved, state, motion, accented.has(index), time, word, layer),
               ...(wiped ? captionKaraokeWipeVars(resolved, wipe ?? 0, layer) : {}),
@@ -221,7 +223,8 @@ export function CaptionOverlay({
         <span
           key={`line-${lineNumber}`}
           className="caption-overlay-line"
-          style={{ display: 'block' }}
+          // Each line reads the way its first letter does, as the export lays it out.
+          style={{ display: 'block', unicodeBidi: 'plaintext' }}
         >
           {spans}
         </span>,

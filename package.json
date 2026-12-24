@@ -43,6 +43,7 @@
     "website:fetch:pricing": "pnpm --filter @framepilot/website fetch:pricing",
     "packs:register": "./scripts/dev-register-all-packs.sh",
     "engine:sync": "cd engine/python && uv sync --extra dev",
+    "engine:fribidi": "cd engine/python && uv run python packaging/build_fribidi.py",
     "engine:test": "cd engine/python && uv run pytest",
     "engine:test:cov": "cd engine/python && uv run pytest --cov",
     "engine:lint": "cd engine/python && uv run ruff check .",

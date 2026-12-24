@@ -17,7 +17,11 @@
  *   would.
  */
 import { type JSX, useEffect, useState } from 'react';
-import { assetDisplaySize } from '@framepilot/editor-core';
+import {
+  assetDisplaySize,
+  cutoutHeldUnderTransition,
+  sourceRangeWithHandles,
+} from '@framepilot/editor-core';
 import { masksOf, type Clip } from '@framepilot/timeline-schema';
 import type { MatteValidationIssueWire } from '@framepilot/shared-types';
 import type { MattePromptRefWire } from '@framepilot/shared-types';
@@ -28,13 +32,7 @@ import { STILL_MATTE_SOURCE_SECONDS } from '../../../preview/masks/still-matte.j
 import { currentMatteIssues, hasPictureBehind } from '../../../editor/matteReview.js';
 import { useOpenedMatteIssues } from '../../../editor/openedMattes.js';
 import { useRelinkedMatteIssues } from '../../../editor/relinkAsset.js';
-import {
-  MATTE_HANDLE_SECONDS,
-  estimateMatteJob,
-  formatBytes,
-  formatClock,
-  formatDuration,
-} from './matteEstimate.js';
+import { estimateMatteJob, formatBytes, formatClock, formatDuration } from './matteEstimate.js';
 import { PackToolWarning } from './PackToolWarning.js';
 import { hardwareNotice, packToolCopy, SMART_MASK_PACK } from './packToolCopy.js';
 import {
@@ -154,12 +152,13 @@ export function BackgroundRemovalRow({
   // A photo's matte is one frame, made from the photo itself: no handles to cover, and one
   // frame of work however long the clip plays.
   const isStill = clipAsset?.kind === 'image';
-  const coverage = isStill
-    ? { sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd }
-    : {
-        sourceStart: Math.max(0, clip.sourceStart - MATTE_HANDLE_SECONDS),
-        sourceEnd: clip.sourceEnd + MATTE_HANDLE_SECONDS,
-      };
+  const coverage = sourceRangeWithHandles(editor.state, clip);
+  // The longer side: the other can be cut short by the end of the file.
+  const handleSeconds = Number(
+    Math.max(clip.sourceStart - coverage.sourceStart, coverage.sourceEnd - clip.sourceEnd).toFixed(
+      1,
+    ),
+  );
   const estimate = estimateMatteJob(
     isStill ? STILL_MATTE_WORK_SECONDS : coverage.sourceEnd - coverage.sourceStart,
     size,
@@ -302,7 +301,9 @@ export function BackgroundRemovalRow({
           <p className="inspector-empty">
             {isStill
               ? 'Cuts the subject out of this photo. '
-              : `Covers this clip plus ${String(MATTE_HANDLE_SECONDS)} s of handles. `}
+              : handleSeconds === 0
+                ? 'Covers this clip, which uses the whole file. '
+                : `Covers this clip plus up to ${String(handleSeconds)} s of handles. `}
             The first run on this computer also prepares the models, so it takes longer than later
             ones.
           </p>
@@ -325,6 +326,14 @@ export function BackgroundRemovalRow({
               {/* The engine's own sentence, carried over the wire, so the Inspector, the export
                   dialog and the render refusal never paraphrase each other. */}
               {issue.remedy}
+            </p>
+          )}
+          {issue === null && cutoutHeldUnderTransition(editor.state, clip) && (
+            // A fact, not a fault: the hold is exact while the subject is still, so nothing is
+            // blocked and nothing runs by itself (#161).
+            <p className="inspector-empty" role="status">
+              This cut-out stops short of a transition. If the subject is moving, its edge falls
+              behind there. Remove the background again to follow it all the way through.
             </p>
           )}
           {!hasPictureBehind(editor.state.timeline, clip.id) && (

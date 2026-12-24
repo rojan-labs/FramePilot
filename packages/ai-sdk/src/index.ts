@@ -94,6 +94,7 @@ export * from './tool-executor.js';
 // written for the model apart from a bug.
 export { NothingToChangeError, ToolRefusalError } from './tool-refusal.js';
 export * from './sidecar-executor.js';
+export { shapesTextFromHealth } from './engine-text-shaping.js';
 export * from './brain-client.js';
 export * from './visual-index-client.js';
 export * from './footage-map.js';

@@ -8535,6 +8535,13 @@ details.inspector-panel[open] > .inspector-section-head::before {
   clip-path: inset(-1em var(--caption-wipe-hidden) -1em -1em);
 }
 
+/* A right-to-left word is spoken from its right end, and the export fills it from there. */
+.caption-karaoke-word[data-wipe-direction='rtl']::after {
+  left: auto;
+  right: 0;
+  clip-path: inset(-1em -1em -1em var(--caption-wipe-hidden));
+}
+
 /* Tiles center their caption regardless of the template's frame position —
    there is no footage context at tile size. */
 .caption-template-tile .caption-overlay {

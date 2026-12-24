@@ -42,6 +42,24 @@ is deliberate: hiding a capability teaches you it does not exist.
 | Verified             | A **VERIFIED** badge                                                    | Nothing.                                        |
 | Stale or broken      | The engine's own remedy sentence                                        | Run it again; it replaces the old one.          |
 
+## How much of the shot it covers
+
+The clip, plus a **handle** on each side: extra footage before and after the part you see. The row
+says how long it is. The handle is there for two reasons:
+
+- **Transitions.** While the next shot arrives, this one keeps playing past its cut. With a handle the
+  cut-out follows the subject there too. A shot that plays fast uses more footage during a
+  transition, so it gets a longer handle.
+- **Small trims.** Trimming, slipping or extending the clip inside the handle keeps the cut-out. There
+  is nothing to run again.
+
+The handle stops at the start and end of the file.
+
+If a cut-out ends before the transition does, the row says "This cut-out stops short of a
+transition". That can happen when you speed up the shot or stretch the transition afterwards. The
+cut-out then holds its last frame, which looks right while the subject is still and falls behind when
+it moves. Run **Remove background** again if it shows. Nothing runs again by itself.
+
 ## On a photo or a sticker
 
 A photo is one frame, so its background removal is one frame too: the subject is cut out of the

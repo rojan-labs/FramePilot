@@ -15,6 +15,11 @@ See ``plan/PLAN.md`` Phase 2 for the build contract.
 
 from __future__ import annotations
 
+from framepilot_engine import fribidi
+
 __all__ = ["__version__"]
 
 __version__ = "0.0.0"
+
+# Before anything imports Pillow's font module, which looks for FriBiDi once and by name.
+fribidi.library()
