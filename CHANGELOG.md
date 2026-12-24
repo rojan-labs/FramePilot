@@ -30,6 +30,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
 - Search: Hindi words that share consonants no longer match each other in transcript, marker and caption search. Existing projects are re-indexed the next time they open.
 - AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.
+- AI: one-word captions on fast speech no longer fail the assistant's own caption check, which sent it round a regenerate loop.
 - Editor: the media bin's Video, Audio and Images filters no longer cut off their labels.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.
