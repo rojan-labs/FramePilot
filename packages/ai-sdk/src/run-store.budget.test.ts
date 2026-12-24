@@ -154,4 +154,16 @@ describe('RunStore WAL budget', () => {
       RunStoreConflictError,
     );
   });
+
+  it('answers a repeated event with the held one, and refuses its id for other content', async () => {
+    const io = new MemoryIO();
+    const store = new RunStore(io, new RunMigrationRegistry(), LIMIT);
+    const accepted = envelope(1, 'run.command_accepted', {});
+    const first = await store.append(accepted);
+    expect(await store.append(structuredClone(accepted))).toEqual(first);
+    expect((await store.load(accepted.runId)).events).toHaveLength(1);
+    await expect(store.append({ ...accepted, payload: { changed: true } })).rejects.toBeInstanceOf(
+      RunStoreConflictError,
+    );
+  });
 });

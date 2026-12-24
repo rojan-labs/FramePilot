@@ -112,6 +112,11 @@ new phases — inherits both the projection helpers and the boundary check. The 
 this ADR closes is not "one field was too big"; it is "a durable, cached, IPC-published log
 accepted an unbounded value", and that is now impossible to reintroduce by accident.
 
+**Re-attaching after the budget's optional tier fills (2026-12-24, #175).** Once a run's log has
+used its optional share, token deltas and reasoning are no longer written to it. A window that
+re-attaches to that run replays its tool calls, edits, questions and outcome, but not the words as
+they streamed. The saved conversation still holds them. The run itself is unaffected.
+
 ## Alternatives considered
 
 **Bound `Project.history` itself.** The persisted form is already capped
