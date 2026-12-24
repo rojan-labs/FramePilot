@@ -113,7 +113,11 @@ function peakOver(peaks: readonly number[], perSecond: number, from: number, to:
 }
 
 /** Whether a span's sound reaches the mix as the render plays it. */
-function spanIsHeard(span: ClipSpan, track: Track | undefined, asset: Asset | undefined): boolean {
+export function spanIsHeard(
+  span: ClipSpan,
+  track: Track | undefined,
+  asset: Asset | undefined,
+): boolean {
   if (span.audible === false || spanIsFrozen(span)) return false;
   // The compiler skips a picture clip on a hidden track before it opens its sound
   // (`render/compiler.py#compile_timeline`), so hiding a video track silences it too.

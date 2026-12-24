@@ -37,6 +37,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the assistant knows which words each clip of speech plays. After it places or trims one it reads the first and last words, and its self-check now reports a clip that starts or stops inside a word, or that carries a stray word of the next sentence. A 49-second interview cut could end on "yesterday. And" and pass every check.
 - MCP server: looking at a source file, a sheet of sources or a stretch of the edit shows what was asked for. Every look other than a single moment used to come back as the first frame of the edit.
 - Timeline: narrow clips show their first frame again instead of an empty strip, and no longer ask for a missing image each time they scroll into view.
 - AI: an edit that goes back to an earlier value is applied. When the assistant set a level, changed it and then set the first one again in the same run, the last change was skipped and reported as already in place.

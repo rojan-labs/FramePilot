@@ -12090,6 +12090,22 @@ issue with a recommendation instead of being built unasked.
     depend on `timeline`; a run entry over the 4 MB history cap is dropped whole, and its undo
     with it.
 
+- [~] **HCE** The assistant knows which words each speech clip plays.
+  Built and unit-tested; open until it is seen on a real agent run.
+  - Cause: a headless run closed an interview cut on "yesterday. And". A placement result gave
+    source seconds only, and `word_severed` judged only cuts where two clips abut.
+  - An edit that changes what a speech clip plays now quotes its first and last words in the
+    model's copy of the result, and says when an edge cuts a word or strands one
+    (`ai-sdk/heard-speech.ts`). A batch quotes at most six clips and counts the rest.
+  - `word_severed` also judges the first and last heard edge, an edge at a gap, and speech on a
+    sound track (warnings). A split with nothing removed is no longer counted as a cut word.
+  - New check `stray_words`: one or two words of the neighbouring sentence at an edge (warning).
+    A mid-sentence start is quoted, never reported.
+  - Silent when it could be wrong: looped transcripts, unattributed words that more than one
+    asset could have spoken, muted, hidden, reversed or frozen clips, music and effects tracks,
+    and less than 50 ms of a word.
+  - Read back over four recorded interview runs: the reported one is caught, the three clean ones
+    raise nothing.
 - [x] **ARL1** An edit that returns to an earlier value is applied, not reported as done.
   - Cause: a patch id hashes the operations only, and the run took a known id to mean "still on
     the timeline". -18 dB, -6 dB, -18 dB dropped the third edit. The project is now asked, as the
