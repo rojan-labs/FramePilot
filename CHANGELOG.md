@@ -26,6 +26,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Media: the bin no longer says "Imported" for a file it refused, and a file no longer loses its place when the assistant adds media while it is being imported. (#171)
 - AI: the context meter now counts prompt-cached tokens. With Claude it showed only the uncached remainder of each request, so a nearly full window could read as a fifth full.
 - AI: a Claude step that proposes several edits at once no longer records its cost as zero tokens.
 - AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.

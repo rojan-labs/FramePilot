@@ -12,7 +12,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import type { Asset, AssetMedia, Clip, Folder, Project } from '@framepilot/timeline-schema';
 import { parseProject } from '@framepilot/timeline-schema';
 import { MediaBin } from './MediaBin.js';
-import { placeImportedMedia } from '../editor/import.js';
+import { buildAsset, placeImportedMedia } from '../editor/import.js';
+import { addAssetPatch } from '../editor/patch-builders.js';
 import { STOCK_PLACEMENT_REJECTED } from '../editor/stock-download.js';
 import { TimelineView } from './TimelineView.js';
 import { useEditor } from '../editor/useEditor.js';
@@ -98,6 +99,58 @@ describe('MediaBin import → engine media attach', () => {
     expect(asset).toBeDefined();
     expect(asset?.path).toBe('media/p/clip.mp4');
     expect(asset?.media).toBeUndefined();
+  });
+});
+
+describe('MediaBin import outcome (#171)', () => {
+  const taken: Asset = { id: 'asset_clip', path: 'media/p/other.mp4', kind: 'video' };
+  let store: ReturnType<typeof useEditor>;
+  function LiveBin(): JSX.Element {
+    store = useEditor(project.timeline, { assets: [], folders: [] });
+    return <MediaBin editor={store} project={project} />;
+  }
+  const placed = {
+    path: 'media/p/clip.mp4',
+    fileName: 'clip.mp4',
+    durationSeconds: 10,
+    kind: 'video' as const,
+  };
+
+  beforeEach(() => {
+    deriveEngineMedia.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('takes a free id when the agent added an asset while the file was being placed', async () => {
+    const id = buildAsset(placed).id;
+    let finishPlacing: (media: typeof placed) => void = () => undefined;
+    vi.mocked(placeImportedMedia).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishPlacing = resolve;
+      }),
+    );
+    const view = render(<LiveBin />);
+    await uploadFile(view);
+    act(() => store.applyPatch(addAssetPatch({ ...taken, id })));
+    await act(async () => finishPlacing(placed));
+    expect(store.state.assets.map((asset) => asset.path)).toEqual([
+      'media/p/other.mp4',
+      'media/p/clip.mp4',
+    ]);
+    expect(view.getByText('Imported 1 file.')).toBeTruthy();
+  });
+
+  it('says a refused import was refused, and derives nothing for it', async () => {
+    const view = render(<LiveBin />);
+    vi.spyOn(store, 'applyPatchChecked').mockReturnValue([
+      { code: 'invalid', severity: 'error', message: 'Refused for a reason.' } as never,
+    ]);
+    await uploadFile(view);
+    expect(store.state.assets).toEqual([]);
+    expect(view.queryByText(/^Imported/)).toBeNull();
+    expect(
+      view.getByText(/Couldn't add clip\.mp4 to the bin: Refused for a reason\./),
+    ).toBeTruthy();
+    expect(deriveEngineMedia).not.toHaveBeenCalled();
   });
 });
 
