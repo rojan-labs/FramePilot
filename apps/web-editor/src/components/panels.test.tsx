@@ -7,7 +7,7 @@
  */
 import type { JSX } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { parseProject } from '@framepilot/timeline-schema';
 import type { Project, Timeline } from '@framepilot/timeline-schema';
 import { useEditor } from '../editor/useEditor.js';
@@ -20,7 +20,7 @@ import { OverlaysPanel } from './OverlaysPanel.js';
 import { CAPTION_FONT_CATALOG } from '@framepilot/timeline-schema/caption-fonts';
 import { Inspector } from './Inspector.js';
 import { TimelineView } from './TimelineView.js';
-import { addTransitionPatch } from '../editor/patch-builders.js';
+import { addTransitionPatch, setTextParamsPatch } from '../editor/patch-builders.js';
 
 vi.mock('../editor/import.js', async (importActual) => {
   const actual = await importActual<typeof import('../editor/import.js')>();
@@ -1037,6 +1037,7 @@ describe('OverlaysPanel (Text panel)', () => {
       'framepilot.view.textRecentTemplates',
       'framepilot.view.textPanelTab',
       'framepilot.view.textFontCategory',
+      'framepilot.view.textSavedStyles',
     ]) {
       globalThis.localStorage.removeItem(key);
     }
@@ -1104,6 +1105,49 @@ describe('OverlaysPanel (Text panel)', () => {
         normalize(tile.textContent ?? ''),
       );
     }
+  });
+
+  it('saves the selected look as a style, which adds and applies like a catalog one', () => {
+    const { live, textOverlays, unmount } = renderTextPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a heading' }));
+    act(() => {
+      const { timeline, selectedIds } = live.editor!.state;
+      live.editor!.applyPatch(
+        setTextParamsPatch(timeline, selectedIds[0]!, { color: '#12ab34', text: 'My words' })!,
+      );
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save this look' }));
+    const name = screen.getByRole('textbox', { name: 'name for Style 1' });
+    fireEvent.change(name, { target: { value: 'House green' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+
+    // The next project (a fresh editor) still has it, and it carries the tuned colour.
+    unmount();
+    const next = renderTextPanel();
+    fireEvent.click(screen.getByRole('button', { name: /^Add House green text overlay/ }));
+    const added = next.textOverlays()[0]!.effects[0]!.params;
+    expect(added).toMatchObject({ color: '#12ab34', text: 'My words', fontWeight: 800 });
+    fireEvent.click(screen.getByRole('button', { name: 'Add body text' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'apply House green to the selected text overlay' }),
+    );
+    const restyled = next
+      .textOverlays()
+      .map((clip) => clip.effects[0]!.params)
+      .find((params) => params.text !== 'My words');
+    expect(restyled).toMatchObject({ color: '#12ab34', fontWeight: 800 });
+    expect(textOverlays()).toHaveLength(1);
+  });
+
+  it('deletes a saved style and brings it back with Undo', () => {
+    renderTextPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a heading' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save this look' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'name for Style 1' }), { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'delete Style 1 from your styles' }));
+    expect(screen.queryByRole('list', { name: 'Your text styles' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('button', { name: /^Add Style 1 text overlay/ })).toBeTruthy();
   });
 
   it('adds a template from its tile, drawn in its own font', () => {

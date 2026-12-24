@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Text: **Your styles**. Select a text overlay you have tuned and save its look as your own style, then add it, apply it, rename it or delete it from the top of the Styles tab, in any project. (#145)
 - Editor: a full visual pass. One typeface (Geist) for all interface text, layered shadows that make menus and dialogs float, and one press, hover and focus behaviour for every button. Menus grow out of the control that opened them, dialogs rise into place, and notifications settle in. Scrollbars are thin and stay out of the way.
 - Editor: while the assistant works, the message box carries a slow travelling light, and a small animated orb next to the status shows what kind of work it is doing (searching, planning, editing). Both stop when the run ends. With reduced motion turned on, only the status text shows.
 - Editor: the AI panel shows a short tip when your setup works against you: the offline mock is selected (it cannot edit), Chat is open on a project with no transcript, or you edit with Claude without a TwelveLabs key (TwelveLabs has a free plan and lets Claude see your footage more accurately). Each tip has one button that fixes it, and dismissing a tip keeps it away.
