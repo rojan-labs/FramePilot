@@ -338,7 +338,17 @@ describe('see-through letters and frosted chips (schema v24)', () => {
     expect(css.backdropFilter).toBe('blur(0.3em)');
     expect(css.WebkitBackdropFilter).toBe('blur(0.3em)');
     expect(css.boxShadow).toBe('inset 0 0 0 0.1em #ffffff66');
-    expect(captionBoxCss(resolveCaptionStyle({ background: { color: '#000000' } }))).toEqual({});
+  });
+
+  it('wraps inside the export inset with or without a chip (#144)', () => {
+    const inset = { padding: '0.35em 0.35em', boxSizing: 'border-box' };
+    expect(captionBoxCss(resolveCaptionStyle({}))).toEqual(inset);
+    expect(captionBoxCss(resolveCaptionStyle({ background: { color: '#000000' } }))).toEqual(inset);
+    expect(
+      captionBoxCss(
+        resolveCaptionStyle({ background: { color: '#000000', paddingX: 0.5, paddingY: 0.2 } }),
+      ).padding,
+    ).toBe('0.2em 0.5em');
   });
 
   it('paints each see-through copy its own way while keeping one geometry', () => {
