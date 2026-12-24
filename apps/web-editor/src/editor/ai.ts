@@ -70,7 +70,12 @@ import type { Project, Timeline, TranscriptWord } from '@framepilot/timeline-sch
 import { getBridge } from './bridge.js';
 import { type BrowserAiConfig, loadBrowserAiConfig } from './aiConfigStorage.js';
 import { readProjectUnderstanding, type UnderstandingReads } from './projectUnderstanding.js';
-import { LedgerClient, MASKING_HOST_TOOL_NAMES, type LedgerSnapshot } from '@framepilot/ai-sdk';
+import {
+  LedgerClient,
+  MASKING_HOST_TOOL_NAMES,
+  ledgerAssetIds,
+  type LedgerSnapshot,
+} from '@framepilot/ai-sdk';
 import { aiMaskingDisabledTools } from './ai-masking-flag.js';
 import { createVisualIndexClient } from './visualIndex.js';
 import { createBrowserRunStoreIO } from './browser-run-store.js';
@@ -532,8 +537,7 @@ export class BrowserAiSession implements AiSession {
   /**
    * The project's shot ledger for this run, or `undefined` when it cannot be read.
    *
-   * Only the assets the timeline actually references: a run edits a sequence, not a library,
-   * and asking for the library would grow with the bin rather than with the edit.
+   * The whole bin, the timeline's sources first (`ledgerAssetIds` says why, and bounds it).
    *
    * Never throws and never blocks a run: no sidecar, a transport failure, or an engine that
    * says it could not look all resolve to `undefined`, and the picture surfaces degrade to
@@ -542,18 +546,7 @@ export class BrowserAiSession implements AiSession {
   private async readShotLedger(input: AiSessionInput): Promise<LedgerSnapshot | undefined> {
     const baseUrl = configuredEngineBaseUrl();
     if (!baseUrl) return undefined;
-    // Bin ids only, like the desktop's: a clip may carry a synthetic asset id (a caption, a
-    // title) that resolves to no rows and is cached as an empty entry.
-    const inBin = new Set(input.project.assets.map((asset) => asset.id));
-    const assetIds = [
-      ...new Set(
-        input.project.timeline.tracks.flatMap((track) =>
-          track.clips
-            .map((clip) => clip.assetId)
-            .filter((id): id is string => Boolean(id) && inBin.has(id)),
-        ),
-      ),
-    ];
+    const assetIds = ledgerAssetIds(input.project);
     if (assetIds.length === 0) return undefined;
     try {
       this.ledgerClient ??= new LedgerClient({ baseUrl });
