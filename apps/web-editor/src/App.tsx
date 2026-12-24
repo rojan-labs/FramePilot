@@ -37,7 +37,7 @@ import {
   manualAuthorityAfterCommit,
   type PendingManualAuthority,
 } from './editor/manual-authority.js';
-import { manualPatchesForHistoryTransition } from './editor/manual-patch-sync.js';
+import { manualPatchesForHistoryTransition, undidWholeHistory } from './editor/manual-patch-sync.js';
 import {
   AUTOSAVE_DEBOUNCE_MS,
   BROWSER_PATH_PREFIX,
@@ -324,7 +324,9 @@ export function App(): JSX.Element {
   const handleEditorProjectChange = useCallback(
     (next: Project): void => {
       const previous = project;
-      if (previous && projectFrameChanged(previous, next)) saveWithoutDebounce.current = true;
+      if (previous && (projectFrameChanged(previous, next) || undidWholeHistory(previous, next))) {
+        saveWithoutDebounce.current = true;
+      }
       setProject(next);
       if (!previous || !isFilePath(path) || projectRevisionRef.current <= 0) return;
 
@@ -383,7 +385,9 @@ export function App(): JSX.Element {
     const delay = saveWithoutDebounce.current ? 0 : AUTOSAVE_DEBOUNCE_MS;
     saveWithoutDebounce.current = false;
     const timer = setTimeout(() => {
-      void persistRef.current();
+      // A snapshot sent while a patch commit is still in flight carries a revision the host
+      // is about to move past, and is refused.
+      void manualCommitLane.current.catch(() => undefined).then(() => persistRef.current());
     }, delay);
     autosaveTimer.current = timer;
     return () => clearTimeout(timer);

@@ -223,6 +223,68 @@ describe('a manual patch the host refuses', () => {
   });
 });
 
+describe('undoing the first edit of a session', () => {
+  /**
+   * No patch carries this undo, so it needs a full save. Behind the 2s debounce, the next
+   * edit went to a host that still had the undone edit applied, which refused it.
+   */
+  it('reaches the host before the next edit can', async () => {
+    vi.useFakeTimers();
+    const { saveProject } = installBridge();
+    await openDesktopProject();
+
+    splitIntroClip();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(saveProject).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(saveProject).toHaveBeenCalledTimes(1);
+    const [, saved] = savedCalls(saveProject)[0]!;
+    expect(clipCountOnVideoTrack(saved)).toBe(2);
+  });
+
+  it('waits for the edit it undoes to finish committing', async () => {
+    vi.useFakeTimers();
+    let finishCommit = (): void => undefined;
+    const commitProjectPatch = vi.fn(
+      () =>
+        new Promise<ProjectPatchCommitResult>((resolve) => {
+          finishCommit = () =>
+            resolve({
+              ok: true,
+              revision: OPEN_REVISION + 1,
+              project: demoProject,
+              rebased: false,
+            });
+        }),
+    );
+    const { saveProject } = installBridge({
+      commitProjectPatch: commitProjectPatch as unknown as RendererBridge['commitProjectPatch'],
+    });
+    await openDesktopProject();
+
+    splitIntroClip();
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(saveProject).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishCommit();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(saveProject).toHaveBeenCalledTimes(1);
+    expect(savedCalls(saveProject)[0]![2]).toBe(OPEN_REVISION + 1);
+  });
+});
+
 describe('a project frame change', () => {
   /**
    * A running agent reads the project's frame from the host at its next step. Behind the 2s
