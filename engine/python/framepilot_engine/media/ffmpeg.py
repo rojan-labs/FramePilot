@@ -125,6 +125,25 @@ def find_export_ffmpeg() -> str:
     return str(FFMPEG_BINARY)
 
 
+#: ffmpeg bound for a pass that decodes a whole file, per second of media. A decode's cost
+#: is proportional to duration, and a flat 60 s failed a 58:51 interview whose measurement
+#: takes 72.7 s. Measured on that 1080x608 H.264 file at 0.021 s/s; a 4K source is ~13x its
+#: pixels and HEVC decodes at about twice H.264's cost in software, which puts 4K HEVC near
+#: 0.5 s/s. One second per media second (a decode may take as long as the footage plays)
+#: leaves 2x over that for a loaded machine. It is a stuck-process bound, not an expected
+#: time.
+_WHOLE_FILE_SECONDS_PER_MEDIA_SECOND = 1.0
+
+
+def whole_file_timeout(duration_seconds: float, minimum: float) -> float:
+    """The bound for one ffmpeg pass that decodes all of a ``duration_seconds`` file.
+
+    :param minimum: The bound a short clip (or a still, whose duration is a nominal
+        0.04 s) keeps.
+    """
+    return max(minimum, duration_seconds * _WHOLE_FILE_SECONDS_PER_MEDIA_SECOND)
+
+
 def _run_checked(argv: Sequence[str], timeout: float | None) -> subprocess.CompletedProcess[bytes]:
     """Run ``argv`` to completion, raising on a missing binary, timeout, or
     non-zero exit. Returns the completed process so callers can read whichever
