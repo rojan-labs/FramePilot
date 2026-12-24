@@ -7139,16 +7139,23 @@ export class Orchestrator {
       };
     }
     /* v8 ignore stop */
-    // The patch id is a hash of the operations, so an identical id means this turn
-    // recomputed an edit the run already applied — the timeline already says what the turn
-    // was asking it to say. That is a NO-OP, and the distinction from a rejection matters
-    // more than it looks: the reducer files a landed-nothing turn as a `failed` operation,
-    // which the state briefing renders under "FAILED — fix the cause, do not retry
-    // unchanged". In the captured run that told the model its caption emphasis had failed
-    // twenty-four times, when in fact it had succeeded and was sitting on the timeline. The
-    // model dutifully looked for a cause to fix, found none, and tried again. `satisfied`
-    // carries the truth through to the reducer so the run is told it is DONE, not broken.
-    if (appliedPatchIds.has(edit.patch.patchId)) {
+    // Apply at project scope so a turn may organize the bin (add_asset /
+    // manage_assets) and edit the timeline in the same run.
+    const nextWorking: Project = applyProjectPatch(working, edit.patch);
+    // An id this run already applied, whose effect is still on the timeline, is a NO-OP, and
+    // the distinction from a rejection matters more than it looks: the reducer files a
+    // landed-nothing turn as a `failed` operation, which the state briefing renders under
+    // "FAILED — fix the cause, do not retry unchanged". In the captured run that told the
+    // model its caption emphasis had failed twenty-four times, when in fact it had succeeded
+    // and was sitting on the timeline. The model dutifully looked for a cause to fix, found
+    // none, and tried again. `satisfied` carries the truth through to the reducer so the run
+    // is told it is DONE, not broken.
+    //
+    // The id alone cannot say that: it hashes the operations and nothing else, so an edit
+    // that returns to an earlier value (−18 dB, −6 dB, −18 dB again) has the id of the first
+    // one while the timeline holds the second. The project answers instead, as the desktop
+    // host's `repeatWouldChangeNothing` does.
+    if (appliedPatchIds.has(edit.patch.patchId) && !projectChanged(working, nextWorking)) {
       return {
         record: {
           index,
@@ -7165,9 +7172,6 @@ export class Orchestrator {
     }
 
     appliedPatchIds.add(edit.patch.patchId);
-    // Apply at project scope so a turn may organize the bin (add_asset /
-    // manage_assets) and edit the timeline in the same run.
-    const nextWorking: Project = applyProjectPatch(working, edit.patch);
     return {
       record: { index, rationale, toolCalls, patch: edit.patch, applied: true, note: baseNote },
       applied: true,
@@ -10533,6 +10537,7 @@ export class Orchestrator {
             // (see conductor.ts's `ledgerLength > 0`), so stamping one here would point the
             // host at a step that does not exist on screen and the receipt would vanish.
             const planStepId = plan && plan.length > 0 ? planSteps[stepIdx]?.id : undefined;
+            agentOptions.commitLedger?.reopen(applied.edit.patch.patchId);
             yield emit.diff(applied.edit, undefined, {
               scope: 'turn',
               turnIndex: index,
