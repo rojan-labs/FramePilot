@@ -172,7 +172,19 @@ export interface FramePlanMaskLayer {
   readonly featherModel: MaskLayer['featherModel'];
   readonly target: { kind: 'alpha' } | { kind: 'effect'; effectId: string };
   /** Matte layers only: the artifact, read at the picture's own decoded source frame (BR2). */
-  readonly matte?: { readonly artifactKey: string; readonly sourceFrame: number | null };
+  readonly matte?: {
+    readonly artifactKey: string;
+    readonly sourceFrame: number | null;
+    /**
+     * Under-layers only (`MATTE_HOLD_NEAREST`, #161): an artifact that does not hold
+     * `sourceFrame` is read at the nearest frame it does hold. A matte covers the frames its own
+     * clip shows, so past the cut there is none. The held frame is exact for a subject that stays
+     * still and an approximation for one that moves; mattes made with a handle of the longest
+     * transition are the correct fix, awaiting a maintainer decision. Absent on a clip's own
+     * layer, where a missing frame is never answered with another.
+     */
+    readonly outsideArtifact?: 'hold-nearest';
+  };
   /** Track matte layers only (MK8.2): the clip or track it reads, and which channel. */
   readonly layer?: {
     readonly source: { kind: 'clip'; clipId: string } | { kind: 'track'; trackId: string };
@@ -769,6 +781,16 @@ function underlayRate(neighbour: Clip, role: 'in' | 'out'): number {
 }
 
 /**
+ * The source second an under-layer's mask stack is evaluated at (`UnderlayMaterial.mask_time`):
+ * the second of the picture shown, so a mask stays on what it was drawn on. A reversed clip's
+ * mask clock runs one source frame ahead of its picture (`maskSourceTime`, `videoSourceTime`).
+ */
+function underlayMaskTime(underlay: Underlay, time: number, sourceFps: number | null): number {
+  const reversed = underlayRate(underlay.neighbour, underlay.role) < 0;
+  return reversed && sourceFps !== null ? time + 1 / sourceFps : time;
+}
+
+/**
  * Which source second an under-layer shows at its local time (`underlay_material`). The
  * neighbour goes on past its cut as it was playing (#161): slow motion stays slow, a reversed
  * shot keeps going backwards, a freeze stays frozen.
@@ -1099,15 +1121,17 @@ function layerMaskPlan(
   };
 }
 
+/** `_mask_plan_json`: the clip's enabled mask stack at asset source second `sourceTime`. */
 function maskPlan(
   clip: Clip,
-  local: number,
+  sourceTime: number,
   sourceFrame: number | null,
+  underLayer = false,
 ): FramePlanMaskStack | null {
   const enabled = masksOf(clip).filter((mask) => mask.enabled);
   if (enabled.length === 0) return null;
   return {
-    sourceTime: maskSourceTime(clip, local),
+    sourceTime,
     layers: enabled.map((mask) => ({
       id: mask.id,
       kind: mask.kind,
@@ -1119,7 +1143,15 @@ function maskPlan(
         mask.target.kind === 'effect'
           ? { kind: 'effect', effectId: mask.target.effectId }
           : { kind: 'alpha' },
-      ...(mask.kind === 'matte' ? { matte: { artifactKey: mask.artifact.key, sourceFrame } } : {}),
+      ...(mask.kind === 'matte'
+        ? {
+            matte: {
+              artifactKey: mask.artifact.key,
+              sourceFrame,
+              ...(underLayer ? { outsideArtifact: 'hold-nearest' as const } : {}),
+            },
+          }
+        : {}),
       ...(mask.kind === 'layer'
         ? {
             layer: {
@@ -1149,7 +1181,7 @@ function videoLayer(ctx: Context, track: Track, clip: Clip): FramePlanLayer {
     opacity: layerOpacityAt(clip, local, tr),
     blendMode: clip.blendMode ?? 'normal',
     effects: effectsJson(clip),
-    mask: maskPlan(clip, local, frame),
+    mask: maskPlan(clip, maskSourceTime(clip, local), frame),
     transitions: transitionStates(clip, local),
     ...edgeStylesPlan(clip),
   };
@@ -1190,7 +1222,7 @@ function imageLayer(ctx: Context, track: Track, clip: Clip): FramePlanLayer {
     opacity: layerOpacityAt(clip, local, tr),
     blendMode: clip.blendMode ?? 'normal',
     effects: effectsJson(clip),
-    mask: maskPlan(clip, local, null),
+    mask: maskPlan(clip, maskSourceTime(clip, local), null),
     transitions: transitionStates(clip, local),
     ...edgeStylesPlan(clip),
   };
@@ -1203,6 +1235,7 @@ function underlayLayer(ctx: Context, track: Track, clip: Clip, underlay: Underla
   const fps = ctx.sourceFps.get(neighbour.assetId) ?? null;
   const clock = underlayClipTime(underlay, local);
   const time = duration === undefined ? null : underlaySourceTime(underlay, local, duration, fps);
+  const frame = sourceFrameIndex(time, fps, ctx.sourceFrameTimes.get(neighbour.assetId));
   return {
     ...baseLayer('picture', track.id, neighbour.id, local),
     role: 'underlay',
@@ -1211,7 +1244,7 @@ function underlayLayer(ctx: Context, track: Track, clip: Clip, underlay: Underla
       assetId: neighbour.assetId,
       assetKind: 'video',
       time,
-      frame: sourceFrameIndex(time, fps, ctx.sourceFrameTimes.get(neighbour.assetId)),
+      frame,
     },
     crop: cropJson(neighbour),
     // The neighbour as it draws itself, without its own transition: its keyframed reframe on
@@ -1221,6 +1254,11 @@ function underlayLayer(ctx: Context, track: Track, clip: Clip, underlay: Underla
     opacity: layerOpacityAt(neighbour, clock, null),
     blendMode: neighbour.blendMode ?? 'normal',
     effects: effectsJson(neighbour),
+    // Its masks at the source second it shows; unknown media shows no picture to mask.
+    mask:
+      time === null
+        ? null
+        : maskPlan(neighbour, underlayMaskTime(underlay, time, fps), frame, true),
   };
 }
 
@@ -1277,7 +1315,7 @@ function textLayer(ctx: Context, track: Track, clip: Clip): FramePlanLayer | nul
     blendMode: clip.blendMode ?? 'normal',
     // EL2b: the masks a title takes (a track matte, a Frame-space shape, a key) and the edge
     // styles that trace its glyphs, as `_compile_text_clip` draws them.
-    mask: maskPlan(clip, local, null),
+    mask: maskPlan(clip, maskSourceTime(clip, local), null),
     transitions: transitionStates(clip, local),
     ...edgeStylesPlan(clip),
   };

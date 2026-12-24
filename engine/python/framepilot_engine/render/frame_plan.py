@@ -268,12 +268,24 @@ class UnderlayMaterial:
     span: float
     edge_time: float
     rate: float = 1.0
+    #: How far the mask clock runs ahead of the picture's source time: one source frame for a
+    #: reversed neighbour (:func:`video_source_time` against :func:`mask_source_time`), else 0.
+    mask_lead: float = 0.0
 
     def source_time(self, local: float) -> float:
         """The source second shown ``local`` seconds into the ramp."""
         if self.mode != "subclip":
             return self.edge_time
         return (local if self.rate == 1.0 else self.rate * local) + self.handle_start
+
+    def mask_time(self, local: float) -> float:
+        """The source second the neighbour's mask stack is evaluated at (#161).
+
+        The second of the picture shown, so a mask stays on what it was drawn on: moving on past
+        the cut with a playing handle, still over a held frame. Keyframes and tracks hold outside
+        their span as they do anywhere, so for a shape this is exact, not an approximation.
+        """
+        return self.source_time(local) + self.mask_lead
 
 
 def underlay_rate(neighbour: Clip, role: str) -> float:
@@ -320,6 +332,7 @@ def underlay_material(
             span=span,
             edge_time=max(0.0, min(edge, last)),
             rate=rate,
+            mask_lead=1 / source_fps if rate < 0.0 and source_fps is not None else 0.0,
         )
 
     if rate == 0.0:
@@ -390,11 +403,22 @@ def mask_source_time(clip: Clip, local: float) -> float:
     return start + local * speed
 
 
-def _mask_plan_json(clip: Clip, local: float, source_frame: int | None) -> dict[str, Any] | None:
-    """The clip's enabled mask stack at clip-local ``local``.
+#: What a ``matte`` layer of an under-layer reads when its artifact does not hold the picture's
+#: frame: the nearest frame it does hold (#161). Only an under-layer carries it. A matte covers the
+#: frames its own clip shows, so past the cut there is none. The held frame is exact for a subject
+#: that stays still and an approximation for one that moves; a matte made with a handle of the
+#: longest transition would hold the real frames, and is a decision still to be made.
+MATTE_HOLD_NEAREST = "hold-nearest"
+
+
+def _mask_plan_json(
+    clip: Clip, source_time: float, source_frame: int | None, *, under_layer: bool = False
+) -> dict[str, Any] | None:
+    """The clip's enabled mask stack at asset source second ``source_time``.
 
     A ``matte`` layer also names its artifact and the SOURCE FRAME its matte frame is read for:
-    the picture's own decoded frame (BR2), never a frame derived from the mask clock.
+    the picture's own decoded frame (BR2), never a frame derived from the mask clock. On an
+    ``under_layer`` it says so when that frame may be missing (:data:`MATTE_HOLD_NEAREST`).
     """
     masks = enabled_masks(clip)
     if not masks:
@@ -414,11 +438,15 @@ def _mask_plan_json(clip: Clip, local: float, source_frame: int | None) -> dict[
             "target": target,
         }
         if mask.kind == "matte":
-            layer["matte"] = {"artifactKey": mask.artifact.key, "sourceFrame": source_frame}
+            layer["matte"] = {
+                "artifactKey": mask.artifact.key,
+                "sourceFrame": source_frame,
+                **({"outsideArtifact": MATTE_HOLD_NEAREST} if under_layer else {}),
+            }
         if mask.kind == "layer":
             layer["layer"] = {"source": layer_source_json(mask), "channel": str(mask.channel)}
         layers.append(layer)
-    return {"sourceTime": mask_source_time(clip, local), "layers": layers}
+    return {"sourceTime": source_time, "layers": layers}
 
 
 def layer_source_json(mask: Any) -> dict[str, str]:
@@ -1090,7 +1118,7 @@ def _video_layer(ctx: _Context, track: Track, clip: Clip) -> PlanLayer:
         opacity=layer_opacity_at(clip, local, transition),
         blend_mode=_blend(clip),
         effects=_effects_json(clip),
-        mask=_mask_plan_json(clip, local, frame),
+        mask=_mask_plan_json(clip, mask_source_time(clip, local), frame),
         transitions=_transition_states(clip, local),
         edge_styles=_edge_styles_json(clip),
     )
@@ -1130,7 +1158,7 @@ def _image_layer(ctx: _Context, track: Track, clip: Clip) -> PlanLayer:
         opacity=layer_opacity_at(clip, local, transition),
         blend_mode=_blend(clip),
         effects=_effects_json(clip),
-        mask=_mask_plan_json(clip, local, None),
+        mask=_mask_plan_json(clip, mask_source_time(clip, local), None),
         transitions=_transition_states(clip, local),
         edge_styles=_edge_styles_json(clip),
     )
@@ -1148,6 +1176,7 @@ def _underlay_layer(ctx: _Context, track: Track, clip: Clip, underlay: Underlay)
         else underlay_material(neighbour, underlay.role, underlay.window, duration, fps)
     )
     source_time = None if material is None else material.source_time(local)
+    frame = source_frame_index(source_time, fps, ctx.source_frame_times.get(neighbour.asset_id))
     clock = local + underlay_clock_offset(neighbour, underlay.window)
     return PlanLayer(
         kind="picture",
@@ -1156,18 +1185,17 @@ def _underlay_layer(ctx: _Context, track: Track, clip: Clip, underlay: Underlay)
         clip_id=neighbour.id,
         for_clip_id=clip.id,
         local_time=local,
-        source=LayerSource(
-            neighbour.asset_id,
-            "video",
-            source_time,
-            source_frame_index(source_time, fps, ctx.source_frame_times.get(neighbour.asset_id)),
-        ),
+        source=LayerSource(neighbour.asset_id, "video", source_time, frame),
         crop=_crop_json(neighbour),
         # The neighbour's reframe on its own clock, without its transition (AL40).
         geometry=_picture_geometry(ctx, neighbour, clock, honour_crop=True, transition=None),
         opacity=layer_opacity_at(neighbour, clock, None),
         blend_mode=_blend(neighbour),
         effects=_effects_json(neighbour),
+        # Its masks at the source second it shows; unknown media shows no picture to mask.
+        mask=None
+        if material is None
+        else _mask_plan_json(neighbour, material.mask_time(local), frame, under_layer=True),
     )
 
 
@@ -1210,7 +1238,7 @@ def _text_layer(ctx: _Context, track: Track, clip: Clip) -> PlanLayer | None:
         blend_mode=_blend(clip),
         # EL2b: the masks a title takes (a track matte, a Frame-space shape, a key) and the
         # edge styles that trace its glyphs, as `_compile_text_clip` draws them.
-        mask=_mask_plan_json(clip, local, None),
+        mask=_mask_plan_json(clip, mask_source_time(clip, local), None),
         transitions=_transition_states(clip, local),
         edge_styles=_edge_styles_json(clip),
     )

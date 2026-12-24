@@ -133,6 +133,7 @@ from framepilot_engine.render.edge_styles import (
 from framepilot_engine.render.frame_effects import apply_effect_layers
 from framepilot_engine.render.frame_masks import layer_mask_stack
 from framepilot_engine.render.frame_plan import (
+    UnderlayMaterial,
     back_to_front,
     caption_tracks,
     clips_in_sequence,
@@ -950,6 +951,94 @@ def _resized(
 # below consumes, so the frame plan and the export cannot place an under-layer differently.
 
 
+@dataclass(frozen=True)
+class _UnderlayMasks:
+    """What a neighbour's mask stack is drawn from while it is an under-layer (#161)."""
+
+    media_size: tuple[float, float] | None
+    mattes: dict[str, PreparedMatte]
+    tracks: dict[str, TrackArtifact]
+    layer_mattes: LayerMatteResolver
+
+
+def _underlay_mask_stacks(
+    neighbour: Clip,
+    plan: UnderlayMaterial,
+    clock: float,
+    reader: Any,
+    target: tuple[int, int],
+    project_size: tuple[int, int] | None,
+    masks: _UnderlayMasks,
+    opened: list[Any],
+) -> ClipMaskStacks | None:
+    """The neighbour's mask stacks on the under-layer's local time.
+
+    The stack is the clip's own, with its three clocks carried across the cut: geometry and
+    keyframes at the source second the picture shows (``plan.mask_time``), placement at the
+    neighbour's clip time (``clock``), a track matte at the sequence instant.
+    """
+    at_placement = _frame_placement_binding(neighbour, target, None, project_size=project_size)
+    layer_matte = _layer_matte_binding(
+        masks.layer_mattes, neighbour, target, None, project_size=project_size
+    )
+    stacks = _clip_mask_stacks(
+        neighbour,
+        masks.media_size,
+        _bind_underlay_mattes(neighbour, masks.mattes, reader, plan, opened),
+        (int(reader.size[0]), int(reader.size[1])),
+        masks.tracks,
+        lambda mask, t, width, height: layer_matte(mask, t + clock, width, height),
+        lambda t, width, height: at_placement(t + clock, width, height),
+        project_size=project_size,
+    )
+    return None if stacks is None else replace(stacks, clock=plan.mask_time)
+
+
+def _bind_underlay_mattes(
+    neighbour: Clip,
+    prepared: dict[str, PreparedMatte],
+    reader: Any,
+    plan: UnderlayMaterial,
+    opened: list[Any],
+) -> dict[str, Callable[[float], MatteFrame]]:
+    """Bind each matte of an under-layer to the nearest frame its artifact holds (#161).
+
+    A matte is made for the frames its clip shows, so past the cut there is usually nothing to
+    read and the last frame (the first, before an in-point or in reverse) is held. That is exact
+    while the subject stays still and an approximation once it moves: the correct fix is a matte
+    made with a handle of the longest transition, which changes how mattes are generated and waits
+    for a maintainer decision. Where the artifact does reach past the cut the read is exact.
+
+    Everything else about the matte is still proven: its timestamps against the source, and that
+    the media has not changed. A held read decodes one frame for the whole ramp, then the reader's
+    LRU answers.
+    """
+    bound: dict[str, Callable[[float], MatteFrame]] = {}
+    timing = _source_timing(reader) if prepared else None
+    source_fps = float(reader.fps)
+    for mask_id, matte in prepared.items():
+        try:
+            # No frame of its own to prove: every read below is one the artifact holds.
+            assert_frames_align(matte, [], timing)
+            assert_media_unchanged(matte, reader.filename)
+        except MatteRefusal as exc:
+            raise CompileError(str(exc)) from exc
+        mask = next(m for m in neighbour.masks or [] if m.id == mask_id)
+        want_foreground = bool(getattr(mask, "decontaminate", False))
+        matte_reader = MatteReader(matte, want_foreground=want_foreground)
+        opened.append(matte_reader)
+
+        def frame_at(t: float, matte_reader: MatteReader = matte_reader) -> MatteFrame:
+            shown = reader_frame_index(reader, plan.source_time(t), source_fps)
+            assert shown is not None  # a resolved plan always names a source second
+            return matte_reader.frame_for_source_frame(
+                matte_reader.frames.nearest_held_source_frame(shown)
+            )
+
+        bound[mask_id] = frame_at
+    return bound
+
+
 def _underlay_layer(
     video_file_clip_cls: Any,
     image_clip_cls: Any,
@@ -965,13 +1054,15 @@ def _underlay_layer(
     decoder_threads: int | None = None,
     *,
     project_size: tuple[int, int] | None,
+    masks: _UnderlayMasks,
 ) -> Any:
     """Build the picture that sits UNDER a transition ramp, from the neighbour's handle.
 
     The neighbour keeps playing at its own speed (or, when it has no material left, holds its
-    edge frame) for exactly the ramp, framed, graded and as opaque as it is on the timeline — so
-    a dissolve resolves into the shot the editor actually cut from, and a whip pan whips off it.
-    Its mask stack is not drawn: a matte artifact covers only the frames the clip itself shows.
+    edge frame) for exactly the ramp, framed, masked, graded and as opaque as it is on the
+    timeline — so a dissolve resolves into the shot the editor actually cut from, and a whip pan
+    whips off it. Its masks go on as they would had it not been cut, except a background removal,
+    which holds its nearest frame where it has none of its own (:func:`_bind_underlay_mattes`).
 
     :param neighbour: The clip on the other side of the cut, whose material and look the
         under-layer borrows.
@@ -983,6 +1074,7 @@ def _underlay_layer(
         failed compile still closes it.
     :param project_size: The project's frame, which the neighbour's ``x``/``y`` keyframes are
         authored in (see :func:`_place_video_clip`).
+    :param masks: What the neighbour's mask stack is drawn from.
     """
     start, _end = window
     reader = _open_source_reader(
@@ -1009,9 +1101,14 @@ def _underlay_layer(
         opened.append(held)
         material = held
 
+    stacks = _underlay_mask_stacks(
+        neighbour, plan, clock, reader, target, project_size, masks, opened
+    )
     material = _apply_crop(material, neighbour)
-    material = _apply_color_grade(material, neighbour, lut_base_dir)
-    material = _attach_mask(material, neighbour, None, with_stack=False, clock_offset=clock)
+    material = _apply_matte_decontamination(material, stacks)
+    material = _apply_color_grade(material, neighbour, lut_base_dir, stacks)
+    material = _attach_mask(material, neighbour, None, masks.media_size, stacks, clock_offset=clock)
+    material = _apply_key_despill(material, stacks)
     # Placed as the NEIGHBOUR places itself, but without its transition (an under-layer is
     # plain picture: it is the thing being revealed, never a second reveal). Its keyframed
     # reframe is read on its own clip clock, carried across the cut, so it holds its last
@@ -2373,9 +2470,15 @@ def compile_timeline(
                                 _pixel_aspect_ratio(project, resolved_neighbour),
                                 decoder_threads,
                                 project_size=project_size,
+                                masks=_UnderlayMasks(
+                                    _asset_media_size(project, resolved_neighbour),
+                                    prepared_mattes.get(resolved_neighbour.id, {}),
+                                    prepared_tracks.get(resolved_neighbour.id, {}),
+                                    layer_mattes,
+                                ),
                             )
                             if matte_sources.consumes(track.id, resolved_neighbour.id, clip.id):
-                                layer_mattes.add(track.id, clip.id, underlay)
+                                layer_mattes.add_under_layer(track.id, clip.id, underlay)
                             else:
                                 track_pictures.append(
                                     _PictureLayer(underlay, resolved_neighbour.blend_mode)

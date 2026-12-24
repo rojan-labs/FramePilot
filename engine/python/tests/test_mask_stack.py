@@ -187,6 +187,10 @@ def test_a_tracked_shape_mask_is_renderable(tmp_path: Any) -> None:
     stacks = clip_mask_stacks(_clip(_rect(tracking=tracking)), _SIZE)
     assert stacks is not None
     assert len(stacks.alpha) == 1
+    # The export draws a stack that does not move once per clip, which froze the track.
+    assert stacks.alpha_animated
+    untracked = clip_mask_stacks(_clip(_rect()), _SIZE)
+    assert untracked is not None and not untracked.alpha_animated
 
 
 def test_a_track_moves_the_masks_control_points_before_flattening() -> None:

@@ -325,9 +325,16 @@ export function pictureRasterStep(
   const placed: PixelSize = crop ?? decoded;
   if (placed.width <= 0 || placed.height <= 0) return null;
 
-  // A still draws its mask stack in its own pixels, as a video does in its frame's (EL2b).
+  // A still draws its mask stack in its own pixels, as a video does in its frame's (EL2b). An
+  // under-layer draws its neighbour's stack at the source second the plan shows (#161).
+  const underlayMaskTime = layer.role === 'underlay' ? layer.mask?.sourceTime : undefined;
   const stack =
-    layer.role === 'clip' ? clipMaskStack(clip, asset.media, tracks, { still: !isVideo }) : null;
+    layer.role === 'clip' || underlayMaskTime !== undefined
+      ? clipMaskStack(clip, asset.media, tracks, {
+          still: !isVideo,
+          ...(underlayMaskTime !== undefined ? { clock: () => underlayMaskTime } : {}),
+        })
+      : null;
   const drawable = stack !== null && stack.refusal === null ? stack : null;
   const mask: LayerMaskStack | null =
     drawable === null ? null : { stack: drawable, clipTime: layer.localTime };
@@ -414,6 +421,7 @@ export function pictureRasterStep(
     y,
     blendMode: layer.blendMode,
     effects: layer.effects,
+    // The plan gives an under-layer no edge styles, so it draws none.
     edgeStyles: alphaStack || ownAlphaEdges !== null ? (layer.edgeStyles ?? []) : [],
     ownAlphaEdges,
   };
@@ -422,7 +430,8 @@ export function pictureRasterStep(
 /**
  * `_attach_mask`, `_apply_transition_blur` and `_apply_catalog_transition` for one clip layer:
  * the alpha, legacy blur/wipe and catalog transitions the export applies before placement. The
- * same for a video, a still and a title (plan/elements EL2a); an under-layer takes only its opacity.
+ * same for a video, a still and a title (plan/elements EL2a); an under-layer takes only its opacity
+ * and its mask stack.
  *
  * @param placed - The layer's size at this stage (after crop), which the blur radius scales with.
  * @param alphaStack - Whether an alpha-target mask stack draws, which forces the alpha step.
@@ -434,9 +443,10 @@ function layerAlphaWork(
   alphaStack: boolean,
 ): Pick<PictureRasterStep, 'opacity' | 'blurRadius' | 'wipe' | 'transitions'> {
   if (layer.role !== 'clip') {
-    const opacity = attachesOpacityMask(clip, layer)
-      ? Math.min(1, Math.max(0, layer.opacity))
-      : null;
+    const opacity =
+      attachesOpacityMask(clip, layer) || alphaStack
+        ? Math.min(1, Math.max(0, layer.opacity))
+        : null;
     return { opacity, blurRadius: 0, wipe: null, transitions: [] };
   }
   const legacy = legacyEnvelope(clip);

@@ -159,6 +159,11 @@ Focus the monitor canvas (click it, or Tab to it) with the Mask tab open.
   weights on an M1 Pro, over its 100 ms budget.
 - **Flag reasons do not survive a reopen**, and there is **no HDR notice** (both need a schema
   decision, MO-15).
+- **A cut-out holds still under a transition.** While the next shot arrives, the outgoing one keeps its
+  masks. Shapes and color keys stay exact, but background removal has no frames past the cut, so it
+  holds its last one: right for a subject that stays still, and trailing behind one that moves. The
+  same goes for the incoming shot when a transition starts before the cut. An outline, glow or shadow
+  is not drawn for the length of the transition (ADR 0135).
 - **Only shape masks can be tracked**; a matte or a key follows its own pixels. You cannot see the
   tracker's own feature points before a run.
 - **The browser build** draws masks and previews mattes that exist, but cannot run pack jobs.

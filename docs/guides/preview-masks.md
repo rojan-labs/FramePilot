@@ -301,6 +301,12 @@ read over `fp-media` on the desktop) in the same pass as every other kind:
   outside the artifact is _unprocessed_: the layer is left out (as if disabled), the monitor says
   "Processing background removal", and no neighbouring frame is ever used. A frame whose pts does
   not belong to the picture's timestamp is refused as misaligned.
+- **Under a transition (#161).** The shot on the other side of the cut is drawn past the frames its
+  matte was made for. There, and only there, the plan's matte entry says
+  `outsideArtifact: 'hold-nearest'`, and `MatteSource` answers with the nearest frame the artifact
+  has (`MatteFrameRequest.hold`). A frame the artifact does hold is still read exactly and still
+  checked against the picture's timestamp. A held frame is exact for a still subject and an
+  approximation for a moving one (ADR 0135). It costs one decode for the whole ramp.
 - **Math.** `masks/matte-edges.ts` ports `render/matte_edges.py` operation for operation: disc
   morphology for edge shift, clean levels (`edgeMode: 'sharp'` = 0.25/0.75), the distance feather
   on the matte's own 50 % contour, swscale's bicubic (B = 0, C = 0.6) to the size the picture was

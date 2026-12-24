@@ -80,6 +80,27 @@ split `picture-transform.ts` uses. A crop whose aspect does not match the frame'
 letterboxes, because the engine centres a mismatched crop rather than showing pixels the
 export drops.
 
+### Masks (amended 2026-12-24, #161)
+
+The under-layer keeps its shot's masks. Each is evaluated at the source second of the picture the
+under-layer shows, so a keyframed shape and a key stay exact past the cut, and so does a track for
+as long as it was tracked. A track matte is read at the project's time, as the shot's own is.
+
+A **cut-out** (an AI matte) is different: it was made for the frames its clip shows, so past the cut
+there is usually no frame to read. The under-layer holds the nearest frame the artifact has. This
+is **exact for a subject that stays still and an approximation for one that moves**: over a
+sub-second ramp the edge lags the subject by however far it moves. It replaces drawing the shot's
+whole background for the ramp, which was wrong for every subject.
+
+The rule is named in the plan (`outsideArtifact: 'hold-nearest'`, set only on an under-layer) rather
+than being a looser lookup. A clip's own picture still never reads a neighbouring matte frame: the
+export refuses it and the monitor calls it unprocessed.
+
+The correct fix is to make mattes with a **handle** as long as the longest transition, so the frames
+exist. That changes what a matte covers, how long it takes to make and how much disk it uses, so it
+is a maintainer decision and still open. When handles exist nothing here changes: the frame is in
+the artifact and is read exactly, and the hold only answers past the handle.
+
 ## Consequences
 
 Transitions and crops look the same in the monitor and in the export. The perceptual reviewer
@@ -113,6 +134,9 @@ justified by anything observed yet.
 Legacy (pre-catalog) transition kinds share the same under-layer, since the defect was in the
 composite rather than in the pass. `add_transition` still does not overlap clips, so a
 transition longer than half the shorter shot is still clamped rather than borrowing more.
+
+A masked under-layer does not carry its shot's edge styles (outline, glow, shadow). A shot cut out by
+a track matte is empty during the ramp when the matte clip ends at the same cut.
 
 Each under-layer opens its own reader on the neighbour's asset, so a montage pays one extra
 decode per transition. The neighbour's own reader is not reusable at that point — it has already
