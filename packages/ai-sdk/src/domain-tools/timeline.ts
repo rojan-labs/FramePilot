@@ -19,6 +19,7 @@ import type { CropRect, Project, Timeline, Track } from '@framepilot/timeline-sc
 import {
   CLIP_TRANSFORM_PROPERTIES,
   addClipId,
+  assetsWithEstimatedWordTimes,
   buildTimelineMap,
   coverCropFor,
   listCutawayEdges,
@@ -1163,12 +1164,23 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       // had transcribed). An empty list alone reads as "the edit has no speech" — say whose
       // speech is muted and what audible asset has no transcript (`unheard-speech.ts`).
       const unheard = mapped.words.length === 0 ? unheardSpeechNote(ctx.project, map) : '';
+      const spoken = new Set(words.map((w) => w.assetId));
+      const estimated = assetsWithEstimatedWordTimes(ctx.project.transcript).filter((id) =>
+        spoken.has(id),
+      );
       return {
         words: timedWords,
         runs,
         droppedCount: mapped.droppedCount,
         fps,
         revision: mapped.revision,
+        ...(estimated.length === 0
+          ? {}
+          : {
+              wordTimes:
+                `word times for ${estimated.join(', ')} are old estimates, transcribing ` +
+                `${estimated.length === 1 ? 'it' : 'each'} again measures them`,
+            }),
         ...(unheard === '' ? {} : { note: unheard }),
       };
     },

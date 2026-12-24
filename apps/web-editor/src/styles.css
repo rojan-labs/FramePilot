@@ -14687,6 +14687,26 @@ a.export-credits-license {
   color: var(--text-secondary);
 }
 
+/* Old, estimated word times (#179): the bin's offline banner, stacked, because it says more. */
+.transcription-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--warning-subtle, var(--bg-active));
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+.transcription-notice > p {
+  margin: 0;
+}
+.transcription-notice > button {
+  align-self: flex-start;
+}
+
 /* Lines: a seekable timecode gutter beside the words, active line tinted. */
 .transcription-lines {
   list-style: none;

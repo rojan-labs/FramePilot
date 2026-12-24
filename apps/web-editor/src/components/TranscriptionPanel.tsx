@@ -29,6 +29,7 @@ import {
 } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
+import { assetsWithEstimatedWordTimes } from '@framepilot/editor-core';
 import type { Asset, TranscriptWord } from '@framepilot/timeline-schema';
 import { createLogger } from '@framepilot/shared-types';
 import { Button } from '@framepilot/ui';
@@ -45,6 +46,7 @@ import {
   X,
 } from './icons.js';
 import type { LucideIcon } from './icons.js';
+import { EstimatedWordTimesNotice } from './EstimatedWordTimesNotice.js';
 import { Tooltip } from './Tooltip.js';
 import { TranscribeError, TranscribeProgress } from './TranscribeProgress.js';
 import type { UseEditor } from '../editor/useEditor.js';
@@ -398,15 +400,33 @@ export function TranscriptionPanel({
     [assets],
   );
 
+  /** Clips still in the project whose saved word times are old estimates (#179). */
+  const estimatedAssets = useMemo(() => {
+    const estimated = new Set(assetsWithEstimatedWordTimes(transcript));
+    return transcribableAssets.filter((asset) => estimated.has(asset.id));
+  }, [transcript, transcribableAssets]);
+
   /**
    * Transcribable footage with no words attributed to it. Kept visible (rather than
    * omitted) so the panel accounts for ALL the footage: every clip either shows its
-   * words or says plainly that it has none yet, with the action to fix that.
+   * words or says plainly that it has none yet, with the action to fix that. A clip the
+   * word-times notice covers is left to it: it has words, and the notice carries its action.
    */
   const untranscribedAssets = useMemo(() => {
-    const covered = new Set(groups.map((group) => group.assetId));
+    const covered = new Set([
+      ...groups.map((group) => group.assetId),
+      ...estimatedAssets.map((asset) => asset.id),
+    ]);
     return transcribableAssets.filter((asset) => !covered.has(asset.id));
-  }, [groups, transcribableAssets]);
+  }, [groups, estimatedAssets, transcribableAssets]);
+
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const copyGroup = useCallback(async (group: TranscriptGroup): Promise<void> => {
     const text = transcriptText(group.words);
@@ -421,21 +441,9 @@ export function TranscriptionPanel({
     }
   }, []);
 
-  const transcribe = useCallback(
-    async (asset: Asset): Promise<void> => {
-      if (getTranscriptionJobsSnapshot().get(asset.id)?.kind === 'running') return;
-      beginTranscriptionJob(asset.id, settings.asrProvider);
-      if (!ensureSavedForTranscription) {
-        failTranscriptionJob(asset.id, 'Transcription needs the FramePilot desktop app.');
-        return;
-      }
-      const startedAt = performance.now();
-      const projectPath = await ensureSavedForTranscription();
-      if (!projectPath) {
-        await settleTranscriptionWait(startedAt);
-        failTranscriptionJob(asset.id, 'Save the project before transcribing.');
-        return;
-      }
+  /** Transcribe one clip of the saved project. Resolves to whether its new words were applied. */
+  const transcribeSaved = useCallback(
+    async (asset: Asset, projectPath: string, startedAt: number): Promise<boolean> => {
       const result = await transcribeAsset({
         projectPath,
         assetId: asset.id,
@@ -444,19 +452,53 @@ export function TranscriptionPanel({
       if (!result.ok) {
         await settleTranscriptionWait(startedAt);
         failTranscriptionJob(asset.id, result.error);
-        return;
+        return false;
       }
       const issues = editor.applyPatchChecked(setTranscriptPatch(result.assetId, result.words));
       if (issues.length > 0) {
         await settleTranscriptionWait(startedAt);
         failTranscriptionJob(asset.id, issues.map((issue) => issue.message).join(' '));
-        return;
+        return false;
       }
       log.action('transcribed clip', { assetId: asset.id, words: result.words.length });
       await settleTranscriptionWait(startedAt);
       finishTranscriptionJob(asset.id);
+      return true;
     },
-    [editor, ensureSavedForTranscription, settings.asrProvider],
+    [editor, settings.asrProvider],
+  );
+
+  /**
+   * Transcribe clips one after another, stopping at the first that fails.
+   *
+   * The project is saved once, before the first: this closure holds the project as it was when
+   * the action was taken, so saving again would write it back without the words just applied.
+   */
+  const transcribe = useCallback(
+    async (targets: readonly Asset[]): Promise<void> => {
+      const [first, ...rest] = targets;
+      if (first === undefined) return;
+      if (getTranscriptionJobsSnapshot().get(first.id)?.kind === 'running') return;
+      const { startedAt } = beginTranscriptionJob(first.id, settings.asrProvider);
+      if (!ensureSavedForTranscription) {
+        failTranscriptionJob(first.id, 'Transcription needs the FramePilot desktop app.');
+        return;
+      }
+      const projectPath = await ensureSavedForTranscription();
+      if (!projectPath) {
+        await settleTranscriptionWait(startedAt);
+        failTranscriptionJob(first.id, 'Save the project before transcribing.');
+        return;
+      }
+      if (!(await transcribeSaved(first, projectPath, startedAt))) return;
+      for (const asset of rest) {
+        // Another project may have been opened while the last clip was running.
+        if (!mounted.current) return;
+        const job = beginTranscriptionJob(asset.id, settings.asrProvider);
+        if (!(await transcribeSaved(asset, projectPath, job.startedAt))) return;
+      }
+    },
+    [ensureSavedForTranscription, settings.asrProvider, transcribeSaved],
   );
 
   const anyRunning = [...transcriptionJobs.values()].some((job) => job.kind === 'running');
@@ -523,6 +565,13 @@ export function TranscriptionPanel({
               {showLearn && <LearnCards key="learn" onDismiss={dismissLearn} />}
             </AnimatePresence>
           )}
+
+          <EstimatedWordTimesNotice
+            assets={estimatedAssets}
+            timeline={timeline}
+            jobs={transcriptionJobs}
+            onTranscribeAgain={() => void transcribe(estimatedAssets)}
+          />
 
           {transcript.length > 0 && (
             <div className="transcription-search">
@@ -643,7 +692,7 @@ export function TranscriptionPanel({
                           variant="secondary"
                           type="button"
                           disabled={anyRunning}
-                          onClick={() => void transcribe(asset)}
+                          onClick={() => void transcribe([asset])}
                         >
                           Transcribe
                         </Button>
@@ -651,7 +700,7 @@ export function TranscriptionPanel({
                       {phase?.kind === 'error' && (
                         <TranscribeError
                           message={phase.message}
-                          onRetry={() => void transcribe(asset)}
+                          onRetry={() => void transcribe([asset])}
                         />
                       )}
                     </li>

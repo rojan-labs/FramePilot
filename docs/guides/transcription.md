@@ -127,6 +127,34 @@ error. None of these cases clears an existing transcript.
 3. The operation goes through the same validate → preview → apply → undo pipeline as any other
    patch (AGENTS.md invariant 5) — the transcript is never written directly.
 
+## Transcripts saved before word times were measured
+
+Until 2026-10-03 the local provider took word times from whisper.cpp's estimate, which gives the
+pause around a word to the word: on one noisy recording a full stop lasted 25 seconds. It has
+measured them since. Projects saved before that keep the estimates, and word-level cuts, caption
+timing and the checks on words at a cut all read them (#179).
+
+- **In the editor.** The Transcription panel names the clips affected. **Transcribe again** runs
+  them one after another through the provider in Settings, stops at the first failure, and keeps
+  the old words of any clip it did not finish. It never starts on its own. Undo works per clip.
+- **What it replaces.** The words and their times. Transcript words cannot be edited in the app, so
+  no correction is lost there. Captions keep their own text and times; to give them the new times,
+  generate them again, which replaces caption text you edited.
+- **For the assistant.** The project view, `get_mapped_transcript` and the result of an edit say the
+  times are estimates. A cut inside an estimated word is a warning; inside a measured word it still
+  fails.
+
+**How one is recognised** (`assetsWithEstimatedWordTimes`, `packages/editor-core`). No version is
+stored, because a saved transcript already shows it. Only the local engine saves `confidence` and
+`speaker` as `null`, so hosted transcripts are never judged. Measured starts fall on whisper's 20 ms
+alignment step, estimated ones on any 10 ms: a transcript is old when at least 15% of its starts, and
+at least three, are off that step, or when a word lasts longer than the current engine allows. On the
+19 local transcripts available, 16 old and 3 current, this was right every time (25 to 75% off the
+step before, but for one of two words that its length gave away; at most 6.7% after).
+
+Two limits. Words with no clip recorded against them are not judged. If whisper-cli ever returns no
+measured times at all, the engine falls back to estimates, and that new transcript is reported too.
+
 ## Repetition collapse (local whisper.cpp)
 
 whisper.cpp can fall into a decoding loop on audio with no speech in it — wind, room tone,

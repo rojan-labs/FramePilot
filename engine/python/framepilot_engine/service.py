@@ -9822,6 +9822,8 @@ def create_app(
         # ambiguous the moment a project has two camera files. `by_alias` because
         # the TS contract reads camelCase — a bare model_dump() would emit
         # `asset_id` and the mapper would never see it.
+        # Nulls stay in: `confidence: null` and `speaker: null` are how the editor tells a
+        # local transcript from a hosted one (editor-core `transcript-timing.ts`, #179).
         return TranscribeResponse(
             asset_id=resolved_id,
             words=[

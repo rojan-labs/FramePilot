@@ -33,6 +33,8 @@ export * from './export-text-shaping.js';
 // The one source ↔ sequence time mapping. No other module may compute a
 // timeline offset for a source timestamp (ADR 0076).
 export * from './timeline-map.js';
+// Which saved transcripts carry the old, estimated word times (#179).
+export * from './transcript-timing.js';
 // Transcript → edited-timeline caption derivation, built on that mapping.
 export * from './captions/derive.js';
 // Where the sequence really cuts, and what a transition can do there (ADR 0076).
