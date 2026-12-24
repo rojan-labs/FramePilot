@@ -36,14 +36,12 @@ function installBridge(overrides: SyncBridgeOverrides = {}): {
     vi.fn(async (path: string) => ({ ok: true as const, path, revision: OPEN_REVISION + 1 }));
   const commitProjectPatch =
     (overrides.commitProjectPatch as ReturnType<typeof vi.fn> | undefined) ??
-    vi.fn(
-      async (): Promise<ProjectPatchCommitResult> => ({
-        ok: true,
-        revision: OPEN_REVISION + 1,
-        project: demoProject,
-        rebased: false,
-      }),
-    );
+    vi.fn(async (): Promise<ProjectPatchCommitResult> => ({
+      ok: true,
+      revision: OPEN_REVISION + 1,
+      project: demoProject,
+      rebased: false,
+    }));
   const bridge = {
     ping: vi.fn(async () => 'pong' as const),
     sidecarStatus: vi.fn(async () => ({ phase: 'stopped' as const, baseUrl: null, detail: null })),
@@ -156,13 +154,11 @@ describe('a manual patch the host refuses', () => {
    */
   it('falls back to a full snapshot of what the renderer is showing', async () => {
     vi.useFakeTimers();
-    const commitProjectPatch = vi.fn(
-      async (): Promise<ProjectPatchCommitResult> => ({
-        ok: false,
-        code: 'invalid_patch',
-        error: 'the host rejected this patch',
-      }),
-    );
+    const commitProjectPatch = vi.fn(async (): Promise<ProjectPatchCommitResult> => ({
+      ok: false,
+      code: 'invalid_patch',
+      error: 'the host rejected this patch',
+    }));
     const { saveProject } = installBridge({
       commitProjectPatch: commitProjectPatch as unknown as RendererBridge['commitProjectPatch'],
     });
@@ -184,13 +180,11 @@ describe('a manual patch the host refuses', () => {
 
   it('keeps the failure visible and the patch lane closed until a snapshot lands', async () => {
     vi.useFakeTimers();
-    const commitProjectPatch = vi.fn(
-      async (): Promise<ProjectPatchCommitResult> => ({
-        ok: false,
-        code: 'invalid_patch',
-        error: 'the host rejected this patch',
-      }),
-    );
+    const commitProjectPatch = vi.fn(async (): Promise<ProjectPatchCommitResult> => ({
+      ok: false,
+      code: 'invalid_patch',
+      error: 'the host rejected this patch',
+    }));
     const { saveProject } = installBridge({
       commitProjectPatch: commitProjectPatch as unknown as RendererBridge['commitProjectPatch'],
       saveProject: vi.fn(async () => ({

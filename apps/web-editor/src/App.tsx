@@ -37,7 +37,10 @@ import {
   manualAuthorityAfterCommit,
   type PendingManualAuthority,
 } from './editor/manual-authority.js';
-import { manualPatchesForHistoryTransition, undidWholeHistory } from './editor/manual-patch-sync.js';
+import {
+  manualPatchesForHistoryTransition,
+  undidWholeHistory,
+} from './editor/manual-patch-sync.js';
 import {
   AUTOSAVE_DEBOUNCE_MS,
   BROWSER_PATH_PREFIX,
