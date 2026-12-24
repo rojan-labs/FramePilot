@@ -43,7 +43,6 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from moviepy.audio.io.AudioFileClip import AudioFileClip
 from moviepy.config import FFMPEG_BINARY
 from moviepy.tools import cross_platform_popen_params, ffmpeg_escape_filename
 from moviepy.video.io.ffmpeg_reader import FFMPEG_VideoReader, ffmpeg_parse_infos
@@ -53,8 +52,10 @@ from moviepy.video.VideoClip import VideoClip
 # Imported for its effect: MoviePy's parser must survive iPhone HDR side data before any
 # reader below is built (see the module).
 import framepilot_engine.render.moviepy_compat  # noqa: F401
-from framepilot_engine.render.audio_reads import bound_audio_reads
+from framepilot_engine.render.audio_reader import LazyAudioFileClip
+from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.render.lazy_frames import LazySize
+from framepilot_engine.render.resources import release_reader_pipes
 
 #: Frames MoviePy's reader reads through rather than restarting ffmpeg (``get_frame``'s window).
 _SKIP_WINDOW_FRAMES = 100
@@ -156,6 +157,7 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
         self.decoder_threads = None if decoder_threads is None else max(1, int(decoder_threads))
         self.pos = 0
         self.started = False
+        self._idle_decoders = current_idle_decoders()
 
     def initialize(self, start_time: float = 0) -> None:
         """MoviePy 2.1's ``FFMPEG_VideoReader.initialize``, with ``-threads`` when capped."""
@@ -209,7 +211,16 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
         self.proc = sp.Popen(cmd, **popen_params)
         self.last_read = self.read_frame()
 
+    def release(self) -> None:
+        """Stop ffmpeg and forget the last frame; the next read opens the file again."""
+        release_reader_pipes(self)
+        self.close(delete_lastread=True)
+        self.pos = 0
+        self.started = False
+
     def get_frame(self, t: float) -> Any:
+        if self._idle_decoders is not None:
+            self._idle_decoders.used(self)
         if self.proc:
             return super().get_frame(t)
         if not self.started and self.decoder_threads is None:
@@ -280,9 +291,7 @@ class ProbedVideoFileClip(LazySize, VideoFileClip):  # type: ignore[misc]
         self.filename = filename
         self.frame_function = lambda t: self.reader.get_frame(t)
         if audio and self.reader.infos["audio_found"]:
-            self.audio = bound_audio_reads(
-                AudioFileClip(filename, buffersize=200000, fps=44100, nbytes=2)
-            )
+            self.audio = LazyAudioFileClip(filename, infos)
 
 
 __all__ = ["ProbedVideoFileClip", "ProbedVideoReader", "probe_video", "stored_size"]

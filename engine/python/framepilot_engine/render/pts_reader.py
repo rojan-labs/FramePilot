@@ -37,6 +37,7 @@ import numpy.typing as npt
 
 from framepilot_engine.media.ffmpeg import find_export_ffmpeg, find_ffprobe
 from framepilot_engine.media.untrusted import untrusted_input_options
+from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.subprocess_safety import popen_argv, run_argv, safe_operand
 
 _log = logging.getLogger(__name__)
@@ -197,6 +198,7 @@ class PtsVideoReader:
         self.last_read: npt.NDArray[np.uint8] | None = None
         self._seconds = timing.relative_seconds()
         self.decoder_starts = 0
+        self._idle_decoders = current_idle_decoders()
 
     def frame_index(self, t: float) -> int:
         """The decode-order frame shown at source second ``t``: last pts at or before it."""
@@ -269,6 +271,8 @@ class PtsVideoReader:
 
     def get_frame(self, t: float) -> Any:
         """The frame at source second ``t`` (the last frame past the end, as MoviePy does)."""
+        if self._idle_decoders is not None:
+            self._idle_decoders.used(self)
         index = self.frame_index(t)
         if index == self.pos and self.last_read is not None:
             return self.last_read
@@ -280,6 +284,11 @@ class PtsVideoReader:
         if self.last_read is None:
             raise VideoTimingError(f"Could not decode a frame of {Path(self.filename).name}.")
         return self.last_read
+
+    def release(self) -> None:
+        """Stop ffmpeg and forget the last frame; the next read opens the file again."""
+        self.close(delete_lastread=True)
+        self.pos = -1
 
     def close(self, delete_lastread: bool = False) -> None:
         proc = self.proc

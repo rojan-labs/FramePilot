@@ -49,7 +49,7 @@ def compose_layer_on(clip: Any, background: Image.Image, t: float) -> Image.Imag
     :returns: The frame with the layer on it.
     """
     ct = t - clip.start
-    picture = Image.fromarray(clip.get_frame(ct).astype("uint8"))
+    picture = Image.fromarray(clip.get_frame(ct).astype("uint8", copy=False))
     if clip.mask is not None:
         alpha = Image.fromarray((clip.mask.get_frame(ct) * 255).astype("uint8")).convert("L")
         picture = picture.convert("RGBA")
@@ -78,14 +78,15 @@ class BoundedCompositeVideoClip(CompositeVideoClip):  # type: ignore[misc]
     """``moviepy.CompositeVideoClip`` whose layers compose through :func:`compose_layer_on`.
 
     Construction, layer order, the mask composite and the background are MoviePy's. The frame
-    function below is MoviePy 2's ``CompositeVideoClip.frame_function`` with one call changed.
+    function below is MoviePy 2's ``CompositeVideoClip.frame_function`` with that call changed and
+    the finished frame returned as packed RGB.
     """
 
     def frame_function(self, t: float) -> np.ndarray:
         if self.is_mask:
             return super().frame_function(t)  # type: ignore[no-any-return]
         bg_t = t - self.bg.start
-        background = Image.fromarray(self.bg.get_frame(bg_t).astype("uint8"))
+        background = Image.fromarray(self.bg.get_frame(bg_t).astype("uint8", copy=False))
         if self.bg.mask:
             bgm_t = t - self.bg.mask.start
             bg_mask = (self.bg.mask.get_frame(bgm_t) * 255).astype("uint8")
@@ -95,10 +96,9 @@ class BoundedCompositeVideoClip(CompositeVideoClip):  # type: ignore[misc]
         current = background
         for clip in self.playing_clips(t):
             current = compose_layer_on(clip, current, t)
-        frame = np.array(current)
-        if frame.shape[2] == 4:
-            return frame[:, :, :3]
-        return frame
+        # Pillow drops the alpha itself: ``frame[:, :, :3]`` is the same pixels as a view with gaps,
+        # which the encoder's ``tobytes`` gathers pixel by pixel (9 ms a 1080p frame).
+        return np.array(current if current.mode == "RGB" else current.convert("RGB"))
 
 
 __all__ = ["BoundedCompositeVideoClip", "compose_layer_on"]

@@ -21,6 +21,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Changed
 
 - Timeline: zooming and scrolling do far less work per clip on screen.
+- Export: faster, most of all with captions, stickers or other layers on screen. The picture is unchanged.
 - Timeline: moving the playhead no longer redraws the timeline.
 - Editor: long projects open faster. The time ruler no longer draws the whole sequence before it knows what is on screen.
 - Editor: edits and undo on long captioned projects render in about half the time.
@@ -33,6 +34,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Export: a long edit with many cuts no longer runs the computer out of memory. The export kept a video and a sound decoder open for every cut until it finished; it now keeps only the ones for the clips playing.
 - Timeline: two clips cut from the same recording each show their own waveform. When they were about the same width, one was drawn with the other's.
 - AI: matching colour or evening out exposure works in real light, so dark footage is corrected by the right amount. One stop on a dark shot used to be read as about 0.6. (#153)
 - Blend modes: a blended clip that outlasts the picture beneath it draws as itself, in the monitor and the export. The export used to blend it over a frozen last frame and the monitor over black. Exports with a blend mode are also faster, since each frame touches only the clips playing in it. (#160)
