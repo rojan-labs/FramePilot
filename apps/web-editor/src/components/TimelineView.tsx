@@ -1653,7 +1653,13 @@ export function TimelineView({
   // into state on scroll/resize so the window tracks the viewport; this is the
   // ONLY place scroll updates a render, and it touches just the minimap (the heavy
   // lanes are memoised off `pxPerSecond`/content, never `scrollLeft`).
-  const [viewport, setViewport] = useState({ scrollLeft: 0, clientWidth: 0 });
+  // Seeded with the app window's width, which the lanes can never exceed: an unmeasured (0)
+  // viewport mounts the ruler for the whole sequence, thousands of ticks on a long project,
+  // for the single render before the effect below measures it.
+  const [viewport, setViewport] = useState(() => ({
+    scrollLeft: 0,
+    clientWidth: window.innerWidth,
+  }));
   const syncViewport = useCallback((): void => {
     const sc = scrollRef.current;
     if (!sc) return;
