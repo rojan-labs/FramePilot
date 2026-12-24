@@ -534,11 +534,16 @@ export function describeToolCall(
   call: { readonly name: string; readonly arguments: unknown },
   names?: ProjectNames,
 ): string {
-  const verb = TOOL_VERBS[call.name] ?? humanize(call.name);
   const args =
     call.arguments !== null && typeof call.arguments === 'object'
       ? (call.arguments as Record<string, unknown>)
       : {};
+  if (call.name === 'get_frame') {
+    // A sheet has no one moment to name, and "Looking at the frame" would be untrue of it.
+    if (args.shots !== undefined) return 'Looking through the cut';
+    if (args.times !== undefined) return 'Comparing moments of the cut';
+  }
+  const verb = TOOL_VERBS[call.name] ?? humanize(call.name);
   const subject = toolCallSubject(call.name, args, names);
   if (subject === undefined) return stripTrailingDangle(verb);
   const phrase = subject.fromArg ? (SUBJECT_ARG_VERBS[call.name] ?? verb) : verb;

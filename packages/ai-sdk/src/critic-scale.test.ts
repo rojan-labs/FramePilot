@@ -198,7 +198,15 @@ describe('critique scales with the edit', () => {
     // Asserted first: the editorial checks actually RAN at this size. A version that
     // skipped them would be beautifully fast and prove nothing.
     const report = critique(project(LARGE), { producedChanges: true });
-    for (const id of ['jump_cut', 'word_severed', 'audio_slam', 'transition_fit'] as const) {
+    for (const id of [
+      'jump_cut',
+      'word_severed',
+      'audio_slam',
+      'transition_fit',
+      'flash_frame',
+      'short_black',
+      'sound_end',
+    ] as const) {
       expect(report.checks.find((c) => c.id === id)?.status, id).not.toBe('skipped');
     }
 

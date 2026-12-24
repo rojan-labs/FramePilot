@@ -38,6 +38,7 @@ import {
   stickerLane,
 } from '@framepilot/editor-core';
 import { maskSummaryFor } from '../masking/mask-row-facts.js';
+import { treatmentSummary } from '../clip-treatments.js';
 import {
   type PictureBlockView,
   cutHasFacts,
@@ -86,7 +87,7 @@ import type { ToolSpec } from '../tool-registry.js';
 import { clipCandidates } from './clip-candidates.js';
 import { createPicturePlacer, tracksCoveredByPictureInFront } from './picture-layers.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
-import { ToolRefusalError } from '../tool-refusal.js';
+import { NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import { unheardSpeechNote } from '../unheard-speech.js';
 import { boolean, filterString, numeric, seconds } from './tool-args.js';
 
@@ -176,7 +177,14 @@ const clipRow = (
   ...(replaysSourceOf === undefined ? {} : { replaysSourceOf }),
   // What the clip's masks do (AM4.1). Omitted when it has none, which is nearly every clip.
   ...maskField(clip),
+  ...treatmentField(clip),
 });
+
+/** What was done to the clip, in the standing timeline view's words. Omitted when nothing was. */
+function treatmentField(clip: Track['clips'][number]): { treatments?: string } {
+  const treatments = treatmentSummary(clip);
+  return treatments === undefined ? {} : { treatments };
+}
 
 function maskField(clip: Track['clips'][number]): { masks?: string } {
   const masks = maskSummaryFor(clip);
@@ -1258,6 +1266,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       return {
         trackId: found.track.id,
         clip: found.clip,
+        ...treatmentField(found.clip),
         ...(picture === undefined ? {} : { picture }),
       };
     },
@@ -1401,15 +1410,16 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       // against the track each one had just changed, rotating five clips back to their
       // ORIGINAL order and reporting "Applied 5 edits".
       //
-      // A refusal here is recoverable and informative — it tells the model the arrangement
-      // it wants is the arrangement it has, which is the fact it was failing to notice.
+      // Answered as already done, which is recoverable and informative: it tells the model the
+      // arrangement it wants is the arrangement it has, the fact it was failing to notice, and
+      // it earns no progress credit (`conductor.ts#onTurnResult`).
       const current = [...track.clips].sort((x, y) => x.start - y.start).map((c) => c.id);
       if (current.length === a.clipIds.length && current.every((id, i) => id === a.clipIds[i])) {
-        throw new ToolRefusalError(
-          `reorder_clips: track "${a.trackId}" is already in that exact order ` +
-            `(${current.join(' → ')}), so this would change nothing. If you have just ` +
-            'reordered it, the edit already landed — read the track before ordering it again.',
-          { refusalCause: 'order_already_applied' },
+        throw new NothingToChangeError(
+          `Track "${a.trackId}" is already in that exact order (${current.join(' → ')}), so ` +
+            'nothing moved. If you have just reordered it, that edit landed: read the track ' +
+            'before ordering it again.',
+          'the clips are already in that order',
         );
       }
       return [{ type: 'reorder_clips', trackId: a.trackId, clipIds: a.clipIds }];
@@ -1452,6 +1462,16 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
       const hi = a.end ?? Number.POSITIVE_INFINITY;
       const inWindow = track.clips.filter((c) => c.start >= lo && c.end <= hi);
       const targets = inWindow.filter((c) => !keep.has(c.id) && c.end - c.start > a.shotSeconds);
+      const considered = inWindow.filter((c) => !keep.has(c.id));
+      if (targets.length === 0 && considered.length > 0) {
+        const longest = Math.max(...considered.map((c) => c.end - c.start));
+        throw new NothingToChangeError(
+          `On ${track.id} there is nothing to tighten: of ${String(considered.length)} clip(s) considered ` +
+            `the longest is ${longest.toFixed(2)}s, and shotSeconds is ${String(a.shotSeconds)}. ` +
+            'For a tighter cut, lower shotSeconds or widen the window.',
+          'every shot is already that short',
+        );
+      }
       if (targets.length === 0) {
         const longest = inWindow.reduce((m, c) => Math.max(m, c.end - c.start), 0);
         throw new ToolRefusalError(

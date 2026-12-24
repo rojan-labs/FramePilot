@@ -309,6 +309,11 @@ from framepilot_engine.render.caption_legibility import (
     caption_layout_report,
     check_caption_legibility,
 )
+from framepilot_engine.render.edit_sheet import (
+    DEFAULT_EDIT_SHEET_MAX_DIMENSION,
+    MAX_EDIT_SHEET_TILES,
+    grab_edit_sheet,
+)
 from framepilot_engine.render.export_settings import ExportSettings
 from framepilot_engine.render.frame_grab import (
     DEFAULT_MAX_DIMENSION,
@@ -1081,11 +1086,21 @@ class RenderFrameRequest(AnalysisProjectSource):
             "(``render.source_sheet``), numbered in this order."
         ),
     )
+    times: list[float] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_EDIT_SHEET_TILES,
+        description=(
+            "Several moments of the timeline, tiled into ONE labelled image "
+            "(``render.edit_sheet``), numbered in this order. Each is clamped into the timeline."
+        ),
+    )
     max_dimension: int | None = Field(
         default=None,
         description=(
             "Longest edge of the returned image, in pixels (of the whole sheet with "
-            "``sources``). Default 512 for one frame, 1024 for a sheet."
+            "``sources`` or ``times``). Default 512 for one frame, 1024 for a sheet of "
+            "sources, 1280 for a sheet of the edit."
         ),
     )
     image_format: str = Field(default="jpeg", description="'jpeg' (small) or 'png' (lossless).")
@@ -1096,11 +1111,12 @@ class RenderFrameRequest(AnalysisProjectSource):
 
     @model_validator(mode="after")
     def _timeline_or_source(self) -> RenderFrameRequest:
-        named = [value is not None for value in (self.time_seconds, self.asset_id, self.sources)]
-        if sum(named) != 1:
+        modes = (self.time_seconds, self.times, self.asset_id, self.sources)
+        if sum(value is not None for value in modes) != 1:
             raise ValueError(
-                "Provide exactly one of time_seconds (the edit), asset_id (a source) or "
-                "sources (several sources on one sheet)."
+                "Provide exactly one of time_seconds (the edit), times (several moments of the "
+                "edit on one sheet), asset_id (a source) or sources (several sources on one "
+                "sheet)."
             )
         if self.source_seconds is not None and self.asset_id is None:
             raise ValueError("source_seconds needs asset_id.")
@@ -1316,6 +1332,14 @@ class RenderFrameTile(BaseModel):
     error: str | None = Field(default=None, description="Why this tile has no picture.")
 
 
+class RenderFrameEditTile(BaseModel):
+    """One tile of a sheet of the edit, numbered as the image labels it."""
+
+    index: int = Field(description="1-based tile number, as printed on the sheet.")
+    time_seconds: float = Field(description="The timeline time shown, after clamping.")
+    error: str | None = Field(default=None, description="Why this tile has no picture.")
+
+
 class RenderFrameResponse(BaseModel):
     """One composited frame, inline, as base64 image bytes."""
 
@@ -1328,6 +1352,10 @@ class RenderFrameResponse(BaseModel):
     tiles: list[RenderFrameTile] | None = Field(
         default=None,
         description="With ``sources``: what each tile shows, in the order they are numbered.",
+    )
+    edit_tiles: list[RenderFrameEditTile] | None = Field(
+        default=None,
+        description="With ``times``: the time each tile shows, in the order they are numbered.",
     )
 
 
@@ -7616,6 +7644,32 @@ def create_app(
             ],
         )
 
+    def _edit_sheet_response(
+        project: Project, media_base: Path, req: RenderFrameRequest, times: list[float]
+    ) -> RenderFrameResponse:
+        """Several moments of the edit on one labelled sheet (``get_frame { shots }``)."""
+        sheet = grab_edit_sheet(
+            project,
+            media_base,
+            times,
+            max_dimension=req.max_dimension or DEFAULT_EDIT_SHEET_MAX_DIMENSION,
+            image_format=req.image_format,
+            burn_captions=req.burn_captions,
+        )
+        return RenderFrameResponse(
+            media_type=sheet.media_type,
+            base64=base64.b64encode(sheet.data).decode("ascii"),
+            width=sheet.width,
+            height=sheet.height,
+            # A sheet is many instants; each tile carries its own time.
+            time_seconds=0.0,
+            duration_seconds=sheet.duration_seconds,
+            edit_tiles=[
+                RenderFrameEditTile(index=tile.index, time_seconds=tile.seconds, error=tile.error)
+                for tile in sheet.tiles
+            ],
+        )
+
     @app.post("/render/frame", response_model=RenderFrameResponse)
     def render_frame_route(req: RenderFrameRequest) -> RenderFrameResponse:
         """Composite ONE frame of the timeline and return it inline as base64.
@@ -7630,6 +7684,8 @@ def create_app(
             # Same bargain as `/render/preview`: this compiles the timeline and decodes at
             # project resolution, so indexing pauses around it (plan VU8 §8.3).
             with index_governor.foreground("a frame grab"):
+                if req.times is not None:
+                    return _edit_sheet_response(project, media_base, req, req.times)
                 if req.sources is not None:
                     return _source_sheet_response(project, media_base, req, label)
                 if req.asset_id is not None:

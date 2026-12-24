@@ -27,9 +27,9 @@
  *
  * ## Why the bounds are the numbers they are
  *
- * `framesSeenPerEdit` has a measured floor of **0.00** (`reports/golden/BASELINE.md`) and the
- * golden gate treats it as a *ceiling*: a change that raises it has not worked. So every
- * bound below is chosen to keep the ceiling reachable, not to maximise coverage.
+ * This verification is automatic, so its cost lands on every apply whether or not the model
+ * wanted it. Every bound below is chosen to keep that small, not to maximise coverage.
+ * Looking the model asks for is its own decision and is not counted here.
  *
  * - {@link MAX_VERIFIED_CUTS_PER_APPLY} = **4**. A deterministic comparison decodes two
  *   composited frames; four pairs is eight frames, ~38 ms each at `REVIEW_MAX_DIMENSION`

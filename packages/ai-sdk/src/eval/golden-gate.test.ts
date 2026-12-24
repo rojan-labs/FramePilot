@@ -1,14 +1,12 @@
 /**
- * The golden gate's PERCEPTION ceiling, exercised as CI runs it.
+ * The golden gate's perception rows, exercised as CI runs it.
  *
- * `framesSeenPerEdit` is the one metric in the gate that is a maximum, and it is the guard
- * on the visual-understanding claim that facts arriving as text remove the need to look.
- * Two ways it has silently failed to protect anything, both pinned here:
+ * Frames looked at are REPORTED, not gated. They were a ceiling at a floor of zero, so a run
+ * that looked through its own cut before delivering it failed on its first frame (ADR 0175,
+ * amended 2026-12-24). What looking costs is still gated, as tokens per accepted edit.
  *
- * 1. Neither `floor.json` nor the run CI feeds it carried a `perception` block, so the row
- *    printed "n/a — not measured" and passed. Both are armed now.
- * 2. When a block IS missing the branch printed a warning and still passed — a gate that
- *    warns is not a gate. It fails now, with an explicit flag as the human escape hatch.
+ * A missing `perception` block still fails, with an explicit flag as the human escape hatch:
+ * the guess rate is read from the same block, and a gate that warns is not a gate.
  *
  * Driven as a SUBPROCESS against real artifacts rather than by importing the script: the
  * exit code is the contract CI depends on, and a unit test of an internal function would
@@ -51,10 +49,10 @@ function writeVariant(mutate: (doc: GoldenRunDoc) => void): string {
   return file;
 }
 
-describe('golden gate — the perception ceiling', () => {
+describe('golden gate — perception', () => {
   it('passes the committed baseline, which is armed', () => {
     // If this fails, `reports/golden/baseline.json` or `floor.json` lost its perception
-    // block and the ceiling is unguarded on every CI run.
+    // block and the guess rate is unguarded on every CI run.
     expect(gate(BASELINE)).toBe(0);
   });
 
@@ -74,27 +72,18 @@ describe('golden gate — the perception ceiling', () => {
     expect(gate(unarmed, '--allow-unmeasured-perception')).toBe(0);
   });
 
-  it('fails a run that spent frames the floor did not', () => {
-    const raised = writeVariant((doc) => {
+  it.each([0, 0.4, 1.4, 12])('passes a run that looked %d times per accepted edit', (frames) => {
+    const looked = writeVariant((doc) => {
+      if (doc.golden.perception) doc.golden.perception.framesSeenPerEdit = frames;
+    });
+    expect(gate(looked)).toBe(0);
+  });
+
+  it('still fails a run whose looking cost more tokens than its edits were worth', () => {
+    const costly = writeVariant((doc) => {
       if (doc.golden.perception) doc.golden.perception.framesSeenPerEdit = 1.4;
+      doc.golden.tokensPerAcceptedEdit = Number(doc.golden.tokensPerAcceptedEdit) * 1.5;
     });
-    expect(gate(raised)).toBe(2);
-  });
-
-  it('fails a SMALL rise too, because the tolerance is zero', () => {
-    // `FRAMES_TOLERANCE` was 0.5 under a comment promising the gate "trips on the first
-    // frame a change starts spending". At 0.4 frames per accepted edit — four frames on a
-    // ten-edit run — it passed silently.
-    const drift = writeVariant((doc) => {
-      if (doc.golden.perception) doc.golden.perception.framesSeenPerEdit = 0.4;
-    });
-    expect(gate(drift)).toBe(2);
-  });
-
-  it('holds when the run looked at nothing, which is the floor', () => {
-    const held = writeVariant((doc) => {
-      if (doc.golden.perception) doc.golden.perception.framesSeenPerEdit = 0;
-    });
-    expect(gate(held)).toBe(0);
+    expect(gate(costly)).toBe(2);
   });
 });
