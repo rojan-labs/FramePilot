@@ -419,6 +419,7 @@ describe('critique — shape', () => {
       // six do, and they run on every review rather than behind a flag.
       'jump_cut',
       'word_severed',
+      'stray_words',
       'dead_air',
       'transition_fit',
       'audio_slam',
@@ -1945,8 +1946,8 @@ describe('word_severed on footage the transcript cannot be describing', () => {
                 assetId: 'asset_broll',
                 start: 6,
                 end: 8,
-                sourceStart: 6,
-                sourceEnd: 8,
+                sourceStart: 5,
+                sourceEnd: 7,
               }),
             ],
           },
@@ -1974,7 +1975,7 @@ describe('word_severed on footage the transcript cannot be describing', () => {
             type: 'video',
             clips: [
               clip({ id: 'a', start: 0, end: 6, sourceStart: 0, sourceEnd: 6 }),
-              clip({ id: 'b', start: 6, end: 8, sourceStart: 6, sourceEnd: 8 }),
+              clip({ id: 'b', start: 6, end: 8, sourceStart: 20, sourceEnd: 22 }),
             ],
           },
         ],

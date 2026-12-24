@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseProject, type Clip, type Project } from '@framepilot/timeline-schema';
-import { critique, type CheckId, type CriticCheck } from './critic.js';
+import { critique, standingFindings, type CheckId, type CriticCheck } from './critic.js';
 
 const FPS = 30;
 const frame = (n: number): number => n / FPS;
@@ -141,7 +141,7 @@ describe('word_severed — did I cut through a word?', () => {
   it('fails a cut that lands strictly inside a word', () => {
     // 1.0s is frame 30, in the middle of "hand" (frames 18–42).
     const found = checkOf(
-      checkProject([clip('a', 0, 1), clip('b', 1, 3, { sourceStart: 1, sourceEnd: 3 })], words),
+      checkProject([clip('a', 0, 1), clip('b', 1, 3, { sourceStart: 5, sourceEnd: 7 })], words),
       'word_severed',
     );
     expect(found.status).toBe('fail');
@@ -162,7 +162,7 @@ describe('word_severed — did I cut through a word?', () => {
    */
   it('names the SECOND to cut at, because the tools it names take seconds', () => {
     const found = checkOf(
-      checkProject([clip('a', 0, 1), clip('b', 1, 3, { sourceStart: 1, sourceEnd: 3 })], words),
+      checkProject([clip('a', 0, 1), clip('b', 1, 3, { sourceStart: 5, sourceEnd: 7 })], words),
       'word_severed',
     );
     expect(found.status).toBe('fail');
@@ -170,6 +170,12 @@ describe('word_severed — did I cut through a word?', () => {
     expect(found.detail).toContain('frame 30 = 1s');
     expect(found.detail).toContain('take SECONDS');
     expect(found.detail).toContain('DIVIDED BY the project frame rate (30)');
+  });
+
+  it('does not call a split inside a word a cut: the sound runs straight across it', () => {
+    // A split made for a punch-in: both halves play on, and the viewer hears "hand" whole.
+    const found = checkOf(checkProject([clip('a', 0, 1), clip('b', 1, 3)], words), 'word_severed');
+    expect(found.status).toBe('pass');
   });
 
   it('passes a cut on a word boundary — before the word is not through it', () => {
@@ -195,7 +201,7 @@ describe('word_severed — did I cut through a word?', () => {
     const cut = 99.2; // inside w198 (99.0–99.4)
     const found = checkOf(
       checkProject(
-        [clip('a', 0, cut), clip('b', cut, 120, { sourceStart: cut, sourceEnd: 120 })],
+        [clip('a', 0, cut), clip('b', cut, 120, { sourceStart: 200, sourceEnd: 220.8 })],
         many,
       ),
       'word_severed',
@@ -214,7 +220,7 @@ describe('word_severed — did I cut through a word?', () => {
     ];
     const found = checkOf(
       checkProject(
-        [clip('a', 0, 2), clip('b', 2, 6, { sourceStart: 2, sourceEnd: 6 })],
+        [clip('a', 0, 2), clip('b', 2, 6, { sourceStart: 10, sourceEnd: 14 })],
         overlapping,
       ),
       'word_severed',
@@ -279,6 +285,130 @@ describe('word_severed — did I cut through a word?', () => {
   ): { checks: readonly CriticCheck[] } {
     return critique(project(clips, { transcript }));
   }
+});
+
+/**
+ * Headless run 2026-12-24 (claude-opus-5-5): five clips of an interview, 49 s, with gaps between
+ * some of them. The last one ran one word into the next sentence and the self-check passed.
+ */
+describe('speech edges — does each clip of a talking head start and stop cleanly?', () => {
+  const TAKE =
+    'We trained for months. And when the crew first flipped the switch it worked. ' +
+    'The MER as a whole got us there and it was our Super Bowl yesterday. And then we went home.';
+  // Word i runs 0.4i → 0.4i + 0.3 s of source.
+  const transcript = TAKE.split(' ').map((word, i) => ({
+    word,
+    start: Math.round(i * 40) / 100,
+    end: Math.round(i * 40 + 30) / 100,
+    assetId: 'asset_1',
+  }));
+  const speech = (id: string, start: number, sourceStart: number, sourceEnd: number) =>
+    clip(id, start, Math.round((start + sourceEnd - sourceStart) * 1000) / 1000, {
+      sourceStart,
+      sourceEnd,
+    });
+  const review = (clips: readonly Record<string, unknown>[], over: Record<string, unknown> = {}) =>
+    critique(project(clips, { transcript, ...over }));
+
+  it('finds the word of the next sentence the programme ends on', () => {
+    // Opens mid-sentence on "when", then a gap, then closes on "yesterday. And".
+    const report = review([speech('open', 0, 2, 5.6), speech('close', 5, 5.6, 12)]);
+    const stray = checkOf(report, 'stray_words');
+    expect(stray.status).toBe('warn');
+    expect(stray.detail).toBe(
+      'The speech ending at 11.4s runs 1 word into the next sentence: stopping at 10.9s ends it ' +
+        'on "yesterday."',
+    );
+    // The cold open mid-sentence is a choice, and no word is cut anywhere.
+    expect(checkOf(report, 'word_severed').status).toBe('pass');
+    expect(report.ok).toBe(true);
+  });
+
+  it('finds the tail of the previous sentence a clip opens on', () => {
+    const report = review([speech('c', 3, 4.8, 11.5)]);
+    expect(checkOf(report, 'stray_words')).toMatchObject({
+      status: 'warn',
+      detail:
+        'The speech starting at 3s opens on the last 2 words of the sentence before: starting ' +
+        'at 3.8s opens it on "The".',
+    });
+  });
+
+  it('finds a word cut at the programme head, at a gap and at the programme tail', () => {
+    // 2.1s is inside "when" (2.0–2.3); 5.4s inside "worked." (5.2–5.5); 11.4s inside "yesterday.".
+    const report = review([speech('a', 0, 2.1, 5.4), speech('b', 6, 5.6, 11.4)]);
+    expect(checkOf(report, 'word_severed')).toMatchObject({
+      status: 'warn',
+      detail:
+        'The speech starting at 0s opens inside "when": starting 0.1s earlier keeps the word, ' +
+        '0.2s later leaves it out. The speech ending at 3.3s stops inside "worked.": ending ' +
+        '0.1s later keeps the word, 0.2s earlier leaves it out. The speech ending at 11.8s ' +
+        'stops inside "yesterday.": ending 0.1s later keeps the word, 0.2s earlier leaves it out.',
+    });
+    expect(report.ok).toBe(true);
+  });
+
+  it('judges speech on a sound track, where the picture above it is silent', () => {
+    const voice = { ...speech('v', 0, 5.6, 12), trackId: 'audio_1' };
+    const report = review([], {
+      timeline: { tracks: [{ id: 'audio_1', type: 'audio', clips: [voice] }], revision: 1 },
+    });
+    expect(checkOf(report, 'stray_words').status).toBe('warn');
+  });
+
+  it('says one thing about an edge: the stray word, not also that it is cut', () => {
+    const report = review([speech('close', 0, 5.6, 11.8)]); // inside "And", most of it heard
+    expect(checkOf(report, 'stray_words').status).toBe('warn');
+    expect(checkOf(report, 'word_severed').status).toBe('pass');
+  });
+
+  it('names no clip, asset or tool: the editor reads the same line', () => {
+    const report = review([speech('clip_9f2', 0, 2.1, 5.4), speech('clip_7ab', 5, 5.6, 12)]);
+    for (const id of ['stray_words', 'word_severed'] as const) {
+      expect(checkOf(report, id).status).toBe('warn');
+      expect(checkOf(report, id).detail).not.toMatch(/[a-z]+_[a-z0-9]+/);
+    }
+  });
+
+  it('counts past the third edge instead of listing every one', () => {
+    const clips = Array.from({ length: 5 }, (_, i) => speech(`c${String(i)}`, i * 10, 5.6, 12));
+    const { detail } = checkOf(review(clips), 'stray_words');
+    expect(detail.match(/The speech/g)).toHaveLength(3);
+    expect(detail).toContain('2 more edges do the same');
+  });
+
+  it('finds nothing in a montage: b-roll and a sung bed cut anywhere', () => {
+    const lyrics = transcript.map((word) => ({ ...word, assetId: 'asset_music' }));
+    const shots = Array.from({ length: 6 }, (_, i) =>
+      clip(`shot${String(i)}`, i * 2, i * 2 + 2, {
+        assetId: 'asset_2',
+        sourceStart: i * 7.13,
+        sourceEnd: i * 7.13 + 2,
+      }),
+    );
+    const bed = { ...speech('bed', 0, 0.1, 11.7), assetId: 'asset_music', trackId: 'audio_1' };
+    const report = review([], {
+      transcript: lyrics,
+      timeline: {
+        tracks: [
+          { id: 'video_1', type: 'video', clips: shots },
+          { id: 'audio_1', type: 'audio', role: 'music', clips: [bed] },
+        ],
+        revision: 1,
+      },
+    });
+    expect(['pass', 'skipped']).toContain(checkOf(report, 'word_severed').status);
+    expect(checkOf(report, 'stray_words').status).toBe('skipped');
+  });
+
+  it('tells the model while it works, not only at the end', () => {
+    const before = project([], { transcript });
+    const after = project([speech('close', 0, 5.6, 12)], { transcript });
+    expect(standingFindings(after, {}, before)).toContain(
+      '[note] No stray words where speech starts or stops: The speech ending at 6.4s runs 1 word ' +
+        'into the next sentence: stopping at 5.9s ends it on "yesterday."',
+    );
+  });
 });
 
 describe('dead_air — is there nothing at the head or the tail?', () => {

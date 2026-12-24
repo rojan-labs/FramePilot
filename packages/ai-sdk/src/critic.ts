@@ -45,6 +45,12 @@ import { backedByFullFramePicture, hiddenPictureClips } from './domain-tools/pic
 import { frameToSeconds, secondsToFrame } from './frame-time.js';
 import { audibleFrames, choppedEndings, type FrameWindow } from './audible-sound.js';
 import {
+  CONTIGUOUS_SOURCE_FRAMES,
+  heardClips,
+  type HeardClip,
+  type SpeechEdge,
+} from './heard-speech.js';
+import {
   flashFrames,
   indexSpeech,
   readScreen,
@@ -92,6 +98,8 @@ export type CheckId =
   // deliverable well-formed?"; these answer "is this a good cut?".
   | 'jump_cut'
   | 'word_severed'
+  /** No clip's speech starts or stops on a word or two of the neighbouring sentence. */
+  | 'stray_words'
   | 'dead_air'
   | 'transition_fit'
   | 'audio_slam'
@@ -1635,15 +1643,6 @@ function checkExportSettings(project: Project, options: CritiqueOptions): Critic
 const JUMP_CUT_SOURCE_FRAMES = 60;
 
 /**
- * Source continuity within this many frames is not a cut at all.
- *
- * A split with nothing removed leaves the footage running on across the seam: there is a
- * clip boundary but no visible edit, so calling it a jump cut would fire the check on
- * every `split_clip` the agent ever makes.
- */
-const CONTIGUOUS_SOURCE_FRAMES = 1;
-
-/**
  * Dead air at the head or tail worth reporting, in frames.
  *
  * 30 frames — one second at 30fps, and the point at which an opening stops reading as a
@@ -2299,11 +2298,20 @@ function unattributedSpeechAssets(project: Project): ReadonlySet<string> | undef
  * So a cut inside a hallucinated word is not a defect and is not counted. Real speech
  * outside the loop is still protected, which is the part that matters: this transcript's
  * first ~21s are genuine and cutting through those words is still wrong.
+ *
+ * ## Which edges are judged
+ *
+ * Every edge the viewer hears. A cut between two abutting clips fails; an edge with nothing
+ * against it (the first and last thing heard, a clip that ends at a gap, speech on a sound
+ * track) warns, because there the word may be meant to be cut off. Those edges come from
+ * `heard-speech.ts`, which claims a word for a clip only when the clip's asset surely spoke it.
+ * A split with nothing removed is neither: the sound runs straight across it.
  */
 function checkWordSevered(
   project: Project,
   fps: number,
   loop: TranscriptLoop | undefined,
+  speech: readonly HeardClip[],
 ): CriticCheck {
   if (project.transcript.length === 0) {
     return check(
@@ -2314,7 +2322,7 @@ function checkWordSevered(
     );
   }
   const boundaries = listEditBoundaries(project.timeline, project.assets);
-  if (boundaries.length === 0) {
+  if (boundaries.length === 0 && speech.length === 0) {
     return check(
       'word_severed',
       'No words cut through',
@@ -2398,10 +2406,25 @@ function checkWordSevered(
     return undefined;
   };
 
+  /** Both halves are heard and the footage runs on, so the seam cuts no word. */
+  const runsOn = (from: Clip | undefined, to: Clip | undefined): boolean =>
+    from !== undefined &&
+    to !== undefined &&
+    audible.has(from.id) &&
+    audible.has(to.id) &&
+    from.assetId === to.assetId &&
+    (from.speed ?? 1) > 0 &&
+    (to.speed ?? 1) > 0 &&
+    Math.abs(to.sourceStart - from.sourceEnd) <= CONTIGUOUS_SOURCE_FRAMES / fps;
+
   const severed: { readonly frame: number; readonly word: string; readonly seconds: number }[] = [];
+  const judged = new Set<string>();
   for (const boundary of boundaries) {
     const from = byId.get(boundary.fromClipId);
     const to = byId.get(boundary.toClipId);
+    if (from) judged.add(edgeKey(from.id, 'end'));
+    if (to) judged.add(edgeKey(to.id, 'start'));
+    if (runsOn(from, to)) continue;
     // Both edges of the cut are real edit points: the outgoing clip may end mid-word, and
     // the incoming clip may begin mid-word, independently.
     const word =
@@ -2415,6 +2438,26 @@ function checkWordSevered(
     excluded === 0
       ? ''
       : ` ${String(excluded)} word(s) were ignored as speech-recognition loop artefacts.`;
+  // An edge that also strands a word is `stray_words`' to report: leaving the stray word out
+  // moves the edge off it, so a second finding would only offer a second, worse move.
+  const openEdges = speechEdges(speech).filter(
+    ({ clipId, side, edge }) =>
+      edge.insideWord !== undefined &&
+      edge.stray === undefined &&
+      !judged.has(edgeKey(clipId, side)),
+  );
+  const open = listEdges(openEdges, describeCutWord);
+  if (severed.length === 0 && openEdges.length > 0) {
+    return check('word_severed', 'No words cut through', 'warn', open);
+  }
+  if (severed.length === 0 && boundaries.length === 0) {
+    return check(
+      'word_severed',
+      'No words cut through',
+      'pass',
+      'Speech starts and stops between words.',
+    );
+  }
   if (severed.length === 0) {
     return check(
       'word_severed',
@@ -2457,7 +2500,86 @@ function checkWordSevered(
       'from get_mapped_transcript, then pass that frame DIVIDED BY the project frame rate ' +
       `(${String(fps)}) to trim_clip or split_clip — those take SECONDS, and a second ` +
       'between two frames is rounded to the nearest one, which is how a cut aimed at a ' +
-      `word's edge lands inside it.${aside}`,
+      `word's edge lands inside it.${open === '' ? '' : ` ${open}`}${aside}`,
+  );
+}
+
+/** One edge of one speech clip, as the two speech-edge checks walk them. */
+interface SpeechEdgeAt {
+  readonly clipId: string;
+  readonly side: 'start' | 'end';
+  readonly edge: SpeechEdge;
+}
+
+const edgeKey = (clipId: string, side: 'start' | 'end'): string => `${side}|${clipId}`;
+
+const speechEdges = (speech: readonly HeardClip[]): readonly SpeechEdgeAt[] =>
+  speech.flatMap(({ clipId, start, end }) => [
+    { clipId, side: 'start' as const, edge: start },
+    { clipId, side: 'end' as const, edge: end },
+  ]);
+
+/** Speech edges described in one finding before the rest are counted. */
+const SPEECH_EDGES_SHOWN = 3;
+
+/**
+ * One sentence per edge, by timeline second. No clip ids and no tool names: the editor reads
+ * these lines in the self-check as well as the model.
+ */
+function listEdges(edges: readonly SpeechEdgeAt[], describe: (at: SpeechEdgeAt) => string): string {
+  const lines = edges.slice(0, SPEECH_EDGES_SHOWN).map(describe);
+  const rest = edges.length - lines.length;
+  if (rest > 0) lines.push(`${String(rest)} more edge${rest === 1 ? ' does' : 's do'} the same.`);
+  return lines.join(' ');
+}
+
+function describeCutWord({ side, edge }: SpeechEdgeAt): string {
+  const { word, toFinish, toDrop } = edge.insideWord!;
+  return side === 'start'
+    ? `The speech starting at ${round(edge.at)}s opens inside "${word}": starting ` +
+        `${round(toFinish)}s earlier keeps the word, ${round(toDrop)}s later leaves it out.`
+    : `The speech ending at ${round(edge.at)}s stops inside "${word}": ending ` +
+        `${round(toFinish)}s later keeps the word, ${round(toDrop)}s earlier leaves it out.`;
+}
+
+function describeStrayWords({ side, edge }: SpeechEdgeAt): string {
+  const { count, cleanAt, cleanWord } = edge.stray!;
+  if (side === 'end') {
+    return (
+      `The speech ending at ${round(edge.at)}s runs ${String(count)} word${count === 1 ? '' : 's'} ` +
+      `into the next sentence: stopping at ${round(cleanAt)}s ends it on "${cleanWord}"`
+    );
+  }
+  return (
+    `The speech starting at ${round(edge.at)}s opens on the last ` +
+    `${count === 1 ? 'word' : `${String(count)} words`} of the sentence before: starting at ` +
+    `${round(cleanAt)}s opens it on "${cleanWord}".`
+  );
+}
+
+/**
+ * Does any speech start or stop on a leftover of the sentence next to it?
+ *
+ * Headless run 2026-12-24: an interview cut to 49 s closed on "…our Super Bowl yesterday. And".
+ * No word was cut, so `word_severed` had nothing to say, and the run reported the line it had
+ * meant to end on. One or two words of a neighbouring sentence is what a clip placed by source
+ * time leaves behind. Starting or stopping mid-sentence is not reported: a cold open does it on
+ * purpose, and the edit's own result already quotes the words.
+ */
+function checkStrayWords(speech: readonly HeardClip[]): CriticCheck {
+  const label = 'No stray words where speech starts or stops';
+  if (speech.length === 0) {
+    return check('stray_words', label, 'skipped', 'No transcribed speech is heard in the edit.');
+  }
+  const stray = speechEdges(speech).filter(({ edge }) => edge.stray !== undefined);
+  if (stray.length > 0) {
+    return check('stray_words', label, 'warn', listEdges(stray, describeStrayWords));
+  }
+  return check(
+    'stray_words',
+    label,
+    'pass',
+    `No leftover words at the edges of ${String(speech.length)} speech clip(s).`,
   );
 }
 
@@ -3148,6 +3270,8 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     project,
     (word) => loop === undefined || word.end <= loop.startSeconds || word.start >= loop.endSeconds,
   );
+  // Which words each audible clip plays, read once for the two checks on where speech breaks.
+  const speech = heardClips(project);
   const checks: CriticCheck[] = [
     checkRequestMatch(options),
     checkPicturePresent(project, options),
@@ -3165,7 +3289,8 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkTranscriptReliable(project, loop),
     // Editorial checks (Phase 4) — "is this a good cut?", after "is it well-formed?".
     checkJumpCut(screen, spokenIn),
-    checkWordSevered(project, fps, loop),
+    checkWordSevered(project, fps, loop, speech),
+    checkStrayWords(speech),
     checkDeadAir(project, fps, options, loop),
     checkTransitionFit(project, fps),
     checkAudioSlam(project, fps),

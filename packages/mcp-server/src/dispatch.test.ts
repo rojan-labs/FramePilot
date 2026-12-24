@@ -303,6 +303,30 @@ describe('callTool — analysis tools (ffmpeg delegation)', () => {
     expect((parse(result) as { analysis: string }).analysis).toBe('detect_scenes');
   });
 
+  it('looks through the cut: sends the moments and says which clip each tile is', async () => {
+    const { session } = await setup();
+    await callTool(session, null, 'open_project', { path: 'project.fp.json' });
+    const analyze = vi.fn(async (_name: string, _path: string, args: Record<string, unknown>) => ({
+      base64: 'x',
+      media_type: 'image/jpeg',
+      edit_tiles: (args.times as number[]).map((seconds, i) => ({
+        index: i + 1,
+        time_seconds: seconds,
+      })),
+    }));
+    const result = await callTool(
+      session,
+      null,
+      'get_frame',
+      { shots: {} },
+      stubAnalysisClient(analyze),
+    );
+    expect(result.isError).toBeUndefined();
+    const sent = analyze.mock.calls[0]![2];
+    expect(sent).toEqual({ times: [0, 3, 8, 10 - 1 / 30] });
+    expect((parse(result) as { reading: string }).reading).toContain('3 8s clip_b');
+  });
+
   it('rejects invalid analysis args before delegating (schema gate)', async () => {
     const { session } = await setup();
     await callTool(session, null, 'open_project', { path: 'project.fp.json' });
