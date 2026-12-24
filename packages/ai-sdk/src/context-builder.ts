@@ -38,6 +38,7 @@ import {
 } from './editor-context/interaction-context.js';
 import { detectTranscriptLoop, type TranscriptLoop } from './transcript-loop.js';
 import type { LedgerSnapshot } from './ledger.js';
+import { bakedPictureAreas, pictureAreaWords, type PictureAreas } from './picture-area.js';
 import { pictureFor, type PictureSlice } from './kernel/semantic-index/picture.js';
 import { withElementFacts } from './element-row-facts.js';
 import { withMaskFacts } from './masking/mask-row-facts.js';
@@ -736,8 +737,11 @@ const SOURCE_MEDIA_CHARS = 1800;
  * project file already holds. Stated once, in one line per asset, they cost ~15 tokens
  * each and remove those requests. Assets with no known dimensions are listed by kind only;
  * nothing is guessed.
+ *
+ * @param project - The project whose bin is listed.
+ * @param areas - Sources measured to have black bars baked in; only those say anything more.
  */
-export function summarizeSourceMedia(project: Project): string {
+export function summarizeSourceMedia(project: Project, areas: PictureAreas = {}): string {
   if (project.assets.length === 0) return '';
   const sequence = orientationOf(project.resolution.width, project.resolution.height);
   const lines: string[] = [];
@@ -765,7 +769,9 @@ export function summarizeSourceMedia(project: Project): string {
     } else if (asset.kind === 'audio') {
       shape = ' · audio';
     }
-    const line = `- ${asset.id} ${name}${duration}${shape}`;
+    const area = areas[asset.id];
+    const bars = area === undefined ? '' : ` · ${pictureAreaWords(area)}`;
+    const line = `- ${asset.id} ${name}${duration}${shape}${bars}`;
     if (used + line.length > SOURCE_MEDIA_CHARS) {
       lines.push(
         `- …and ${String(project.assets.length - index)} more — call list_assets for their dimensions`,
@@ -1237,7 +1243,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
   const pictureDigest = summarizePictureDigest(input.ledger) ?? '';
   // Priced here for the same reason: it rides the timeline tier and must not eat the
   // grounding slice that the transcript and clip retrievals are sized from.
-  const sourceMedia = summarizeSourceMedia(project);
+  const sourceMedia = summarizeSourceMedia(project, bakedPictureAreas(input.ledger));
   // The bin is priced here for the same reason, and it was not. Unpriced, it was spent
   // twice: the grounding slice was sized as though the block were free, the assembled
   // prompt then overshot the budget by exactly the bin's size, and DROP_ORDER answered a

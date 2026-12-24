@@ -46,6 +46,12 @@ import { frameToSeconds, secondsToFrame } from './frame-time.js';
 import { audibleFrames, type FrameWindow } from './audible-sound.js';
 import { DEAD_AIR_PEAK_FLOOR_DBFS } from './perceptual-thresholds.js';
 import { drawnTextRects, overflowingWords, type PixelRect } from './overlay-fit.js';
+import {
+  bakedBarsFinding,
+  textAcrossPictureEdgeFinding,
+  type DrawnOverlay,
+  type PictureAreas,
+} from './picture-area.js';
 import type { VisionReviewReport } from './vision-review.js';
 import { createLogger } from '@framepilot/shared-types';
 
@@ -185,6 +191,11 @@ export interface CritiqueOptions {
    * Absent, that check says it had nothing to go on rather than guessing.
    */
   readonly subjects?: readonly MeasuredSubject[];
+  /**
+   * The sources with black bars baked into them (`picture-area.ts`). Absent when no source has
+   * any, or none was measured: the framing checks then read a source as all picture, as before.
+   */
+  readonly pictureAreas?: PictureAreas;
 }
 
 /** One measured subject's face, over the timeline span it was measured for. */
@@ -982,6 +993,27 @@ function coversFrameByZoom(project: Project, clip: Clip): boolean {
   });
 }
 
+/**
+ * {@link checkReframeCoverage}, then the bars it cannot see: the ones inside the footage.
+ *
+ * A warning at most on its own: a letterboxed film kept as it is can be the look, and only the
+ * editor knows. What the frame check found keeps its own weight and comes first.
+ */
+function checkPictureFillsFrame(project: Project, options: CritiqueOptions): CriticCheck {
+  const framing = checkReframeCoverage(project);
+  if (options.pictureAreas === undefined) return framing;
+  const baked = bakedBarsFinding(project, pictureClips(project), options.pictureAreas);
+  return withFinding(framing, baked);
+}
+
+/** A check with one more finding on it: at least a warning, after what it already found. */
+function withFinding(found: CriticCheck, finding: string | undefined): CriticCheck {
+  if (finding === undefined) return found;
+  return found.status === 'fail' || found.status === 'warn'
+    ? { ...found, detail: `${found.detail} ${finding}` }
+    : { ...found, status: 'warn', detail: finding };
+}
+
 function checkReframeCoverage(project: Project): CriticCheck {
   // A clip with frame-filling picture behind it cannot show black bars — its bars show that
   // picture. A blurred-fill foreground is the whole 16:9 shot fitted uncropped over a
@@ -1297,6 +1329,19 @@ function checkSafeArea(
 }
 
 /**
+ * {@link checkSafeArea}, then the edge it cannot see: the one between the picture and a black
+ * bar inside the frame, which text drawn across reads as a mistake wherever the bar comes from.
+ */
+function checkTextPlacement(project: Project, options: CritiqueOptions): CriticCheck {
+  const placement = checkSafeArea(project.timeline, project.resolution);
+  if (options.pictureAreas === undefined) return placement;
+  return withFinding(
+    placement,
+    textAcrossPictureEdgeFinding(project, placedTexts(project), options.pictureAreas),
+  );
+}
+
+/**
  * How far two overlays' drawn text must run into each other, in em of the SMALLER text, before
  * it is reported. The widths are summed advances (no kerning) and every size, stroke and
  * baseline is rounded to a whole pixel, so the geometry moves by a pixel or two; a tenth of the
@@ -1309,21 +1354,13 @@ const PLACEMENT_NEUTRAL_KEYFRAMES: ReadonlySet<string> = new Set(['opacity']);
 /** How much of an overlay's words its finding quotes: enough to recognise it. */
 const QUOTED_TEXT_CHARS = 40;
 
-/** A text overlay on a visible track, placed by its params, and what it draws. */
-interface PlacedText {
-  readonly clip: Clip;
-  readonly text: string;
-  readonly rects: readonly PixelRect[];
-  readonly fontPx: number;
-}
-
 /**
  * Every text overlay whose drawn geometry its params decide: on a visible track, with words,
  * and not moved or scaled by keyframes (an animated overlay is somewhere else at every frame,
  * and its static params are not where it is).
  */
-function placedTexts(project: Project): PlacedText[] {
-  const placed: PlacedText[] = [];
+function placedTexts(project: Project): DrawnOverlay[] {
+  const placed: DrawnOverlay[] = [];
   for (const track of project.timeline.tracks) {
     if (track.hidden === true) continue;
     for (const clip of track.clips) {
@@ -2721,7 +2758,7 @@ function wholeCutChecks(project: Project, options: CritiqueOptions): CriticCheck
     checkDurationTarget(project.timeline, options),
     checkTrackerMotion(project),
     checkShotLengthTarget(project, options),
-    checkReframeCoverage(project),
+    checkPictureFillsFrame(project, options),
   ];
 }
 
@@ -3031,7 +3068,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     ...wholeCutChecks(project, options),
     checkHiddenPicture(project),
     checkCaptionAlignment(timeline),
-    checkSafeArea(timeline, project.resolution),
+    checkTextPlacement(project, options),
     checkTextCollision(project, fps),
     checkAudioClipping(options),
     checkBlackFrames(options),
