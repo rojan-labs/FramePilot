@@ -491,7 +491,7 @@ def test_typed_text_frames_are_the_exports_rasters_each_sent_once(tmp_path: Path
         for count in (0, 1, 3, None)
     ]
     for raster, want in zip(rasters, expected, strict=True):
-        assert np.array_equal(raster["pixels"], want)
+        assert np.array_equal(np.asarray(raster["pixels"]), want)
         # The frame plan places a text overlay, so its raster carries no position.
         assert raster["x"] is None and raster["y"] is None
 
