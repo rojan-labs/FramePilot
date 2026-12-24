@@ -32,6 +32,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Search: Hindi words that share consonants no longer match each other in transcript, marker and caption search. Existing projects are re-indexed the next time they open.
 - AI: with OpenAI Codex, cached input is no longer counted twice in a run's cost.
 - AI: one-word captions on fast speech no longer fail the assistant's own caption check, which sent it round a regenerate loop.
+- Editor: adding a text, shape or clip where another one used to be no longer restyles the one that moved.
 - Editor: the media bin's Video, Audio and Images filters no longer cut off their labels.
 - Engine: `framepilot validate-render` and `POST /validate-render` no longer time out on files longer than about 20 minutes. The time limit grows with the file.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.

@@ -2009,7 +2009,7 @@ export function addTextOverlayFromStylePatch(
   if (trackId !== undefined && !timeline.tracks.some((t) => t.id === trackId)) return null;
   if (end - start <= MIN_EDIT_SECONDS) return null;
   const placed = textOverlayLane(timeline, start, end, trackId);
-  const clipId = textOverlayClipId(placed.trackId, start);
+  const clipId = textOverlayClipId(timeline, placed.trackId, start);
   const newLane = placed.setupOps.length > 0;
   return {
     clipId,

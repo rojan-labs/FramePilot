@@ -17,7 +17,6 @@ from framepilot_engine.timeline.operations import (
     SetEffectParams,
     apply_operation,
     invert_operation,
-    shape_clip_id,
     shape_effect_id,
 )
 from framepilot_engine.timeline.synthetic_assets import SHAPE_ASSET_ID
@@ -49,7 +48,7 @@ def _add(params: dict[str, Any] | None = None) -> AddShape:
 def test_adds_a_shape_clip_with_one_shape_effect() -> None:
     after = apply_operation(_timeline(), _add())
     clip = after.tracks[0].clips[0]
-    assert clip.id == shape_clip_id("o1", 2) == "shape__o1_2000"
+    assert clip.id == "shape__o1_2000"
     assert clip.asset_id == SHAPE_ASSET_ID
     assert (clip.source_start, clip.source_end) == (0.0, 3.0)
     assert [(e.id, e.type, e.params) for e in clip.effects] == [
@@ -77,7 +76,7 @@ def test_refuses_an_undrawable_shape_in_the_typescript_words() -> None:
 
 def test_set_effect_params_keeps_a_shape_drawable() -> None:
     with_shape = apply_operation(_timeline(), _add())
-    clip_id = shape_clip_id("o1", 2)
+    clip_id = "shape__o1_2000"
     turn_off = SetEffectParams.model_validate(
         {
             "type": "set_effect_params",
@@ -91,3 +90,15 @@ def test_set_effect_params_keeps_a_shape_drawable() -> None:
     restyle = turn_off.model_copy(update={"params": {"stroke": "#FF3B30", "fill": "#FFFFFF"}})
     params = apply_operation(with_shape, restyle).tracks[0].clips[0].effects[0].params
     assert params["stroke"] == "#FF3B30" and params["fill"] == "#FFFFFF"
+
+
+def test_a_shape_gets_its_own_id_after_the_last_one_moved_away() -> None:
+    # Twin of ``derived-clip-ids.test.ts``: the id a moved clip kept is not reused (#143).
+    before = apply_operation(_timeline(), _add())
+    track = before.tracks[0]
+    clip = track.clips[0].model_copy(update={"start": 8.0, "end": 11.0})
+    moved = before.model_copy(update={"tracks": [track.model_copy(update={"clips": [clip]})]})
+    after = apply_operation(moved, _add())
+    assert [c.id for c in after.tracks[0].clips] == ["shape__o1_2000_2", "shape__o1_2000"]
+    with pytest.raises(OperationError, match="already exists"):
+        apply_operation(before, _add())

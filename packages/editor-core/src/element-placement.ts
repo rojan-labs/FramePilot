@@ -73,7 +73,7 @@ export function buildAddShapeOps(
     trackId = nextLayerId(timeline, 'overlay');
     setupOps = [{ type: 'add_layer', layerId: trackId, layerType: 'overlay', atIndex: 0 }];
   }
-  const clipId = shapeClipId(trackId, start);
+  const clipId = shapeClipId(timeline, trackId, start);
   return {
     operations: [...setupOps, { type: 'add_shape', trackId, start, end, params, clipId }],
     trackId,
@@ -268,7 +268,7 @@ export function buildAddStickerOps(
     end,
     options.trackId,
   );
-  const clipId = addClipId(trackId, asset.id, start);
+  const clipId = addClipId(timeline, trackId, asset.id, start);
   const media = (known ?? asset).media;
   const scale =
     typeof media?.width === 'number' && typeof media.height === 'number'

@@ -1137,7 +1137,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       const params = fitTextOverlayParams(a.text, requested, ctx.project.resolution);
       const placed = createLaneAllocator(ctx.project.timeline).allocate(a.trackId, a.start, a.end);
       const trackId = placed.trackId;
-      const clipId = textOverlayClipId(trackId, a.start);
+      const clipId = textOverlayClipId(ctx.project.timeline, trackId, a.start);
       const ops: Operation[] = [
         ...placed.setupOps,
         {
