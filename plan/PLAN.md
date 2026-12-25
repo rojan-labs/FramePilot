@@ -12303,9 +12303,50 @@ issue with a recommendation instead of being built unasked.
     decodes stretches in two pieces and finds the samples of `decodeAudioData`.
   - A replaced file's sound still plays until all of the new one's is decoded. If the window moves
     during that, the new one is decoded from the start.
-- [ ] **SB9** Left from SB7 and SB8: the silence after a jump and the frame rate during a fill are not
-  measured again in the desktop app, nor what sixty decoders cost over one. A file only
-  `decodeAudioData` can decode is still decoded in one go, and a jump waits for that.
+- [x] **SB9** A long MP3 or WAV is decoded around the playhead, not whole.
+  - Measured in the desktop app, early jump (the project opens, 0.6 s later a jump and play), until the
+    sound is steady. "All in stretches" is the first version of this change (04ccc573):
+
+    | File | Decoded whole (before) | All in stretches |
+    | --- | --- | --- |
+    | 549 s MP3, 192 kb/s | 65, 66 ms | 296 ms, once 3,862 ms |
+    | The same as 16-bit WAV | 59, 69 ms | 302, 312 ms |
+    | 3,706 s MP3, 128 kb/s, 59 MB | none within 3 s; 1.8 GB, peak 2.9 GB | 214 to 219 ms; 0.67 GB, peak 0.79 GB |
+
+    The 2.4 s of silence this began with was a silent place in the track and a cold run.
+  - So the bound is the one in `source-sounds.ts`: while everything the timeline places fits
+    `DECODED_SOUND_BUDGET_BYTES` (256 MB: 11.6 minutes of 48 kHz stereo) whole, an MP3 or WAV is decoded
+    whole and never indexed. Past it each is decoded in stretches, also several that would fit one by
+    one: whole, each would be decoded again whenever the window came back to it. A file kept whole when
+    the project outgrows the budget is opened again in stretches when more of it is needed.
+  - WAV (`demux/wav-track.ts`, `audio/pcm-frames.ts`): 8, 16, 24 and 32-bit integer and 32-bit float.
+    The bytes of the stretch are read and scaled; there is no decoder. The highest value is 1 and the
+    lowest -1, as Chrome scales them, not one over 32,768 for both.
+  - MP3 (`demux/mp3-track.ts`): an MP3 has no index, so its frame headers are walked, 1 MB at a time and
+    only as far as the sound that is wanted. The rest is walked after the first moments are decoded. This
+    needs the length from the file's Xing or Info tag, taken only when its byte count ends where the
+    frames do. If the walk then finds another number of frames, the file is decoded whole. A file without
+    such a tag is still walked to its end before its first sound.
+  - A stretch is primed by two frames, plus as many as hold 511 bytes of sound data (255 at the lower
+    sample rates), which is how far back a frame may borrow: 4 at 128 kb/s.
+  - MP3 timing, found by comparing: a LAME or ffmpeg tag drops the stated delay and 529 frames at the
+    start, and the stated padding less 529 at the end. Without one nothing is dropped.
+  - `audio-stretch-decode.spec.ts` in Chrome 159: MP3 is the same to the bit at the file's rate and
+    2.4e-7 at most for any file when converted. Primed by two frames alone, all six MP3 cases fail.
+  - In that Chrome, the 59 MB MP3 from its start: first sound at 47 ms after 1.2 MB, where walking it all
+    first took 358 ms and 59.5 MB. The rest of the walk takes 305 ms. A jump to 1,800 s is ready in 38 ms.
+  - Found on the way, in AAC too: at another output rate, a short stretch at a file's end lost its last
+    frame to rounding. Each block now goes to the converter with silence past the end.
+- [ ] **SB10** Left from SB7 to SB9.
+  - The desktop app is not measured again since the bound and the partial walk (SB9), nor are the frame
+    rate during a fill and what sixty decoders cost over one.
+  - The one 3,862 ms run is unexplained. The renderer was stalled for at least a second of it: its 10 ms
+    probe logged 32 quiet ticks, not some 370. Reading or walking the file does not stall it, and in
+    Chrome, slowed four times, neither the fill nor the waveform's own decode of the whole file
+    (`useWaveformPeaks.ts`) did for more than 0.3 s.
+  - Still decoded whole at any length, and waited for: OGG, Opus, FLAC, high-efficiency AAC. MP3s with
+    iTunes padding, a VBRI tag, a picture in an APE tag, files joined under one tag, or damage between
+    frames. WAVs that are compressed, 64-bit, over eight channels, or whose stated size is not the file's.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

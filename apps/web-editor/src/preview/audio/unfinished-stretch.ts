@@ -4,7 +4,7 @@
  *
  * All pieces go into the one buffer the stretch will be held in: a clip's sound in two buffers
  * would restart its channel strip between them. They meet on whole frames, counted from the
- * source's start, and `decodeInto` primes each from the packet before it, as it does any stretch
+ * source's start, and `decodeInto` primes each from the packets before it, as it does any stretch
  * from the middle of a file; so a join leaves no trace in the samples.
  *
  * The buffer is not to be played before it is complete: sound handed to a node may no longer be
@@ -23,7 +23,7 @@ export interface SoundPiece extends SourceSpan {
  * M1 Pro a second of sound takes 2.5 ms, 4.3 ms when its rate is converted: 30 and 52 ms for a
  * piece, then 28 and 47 ms for what plays at the new place (`soundLeadsAt`, 11 s with its handles).
  * That is a tenth of a second at most, and a fifth on a machine half as fast. No shorter: the 11 s
- * are to be one piece, and each piece costs a decoder and a packet decoded to prime it.
+ * are to be one piece, and each piece costs a decoder and the packets that prime it.
  */
 const PIECE_SEC = 12;
 
