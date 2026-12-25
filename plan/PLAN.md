@@ -12228,6 +12228,21 @@ issue with a recommendation instead of being built unasked.
     it the black-frame check decoding the finished file (0.8 s for 4 s of 4K). Left as it is.
   - Tried and dropped: a socket instead of a pipe from the decoder (10.9 to 9.1 ms a frame alone,
     a wait that reading ahead already hides).
+- [x] **SB1** The monitor's decoded sound has a budget (256 MB), whatever the footage adds up to.
+  - Every source's sound was decoded whole and kept: 384 KB a second, 486 MB on a project of 1,800
+    clips and 1,424 s of sources, about half the renderer's memory.
+  - The budget is measured in programme time, not files. Dropping whole files would read one again
+    at nearly every cut between long recordings. `audio/sound-window.ts` picks the longest stretch
+    around the playhead that fits (30 s behind, the rest ahead) and what its clips read of each
+    source; `audio/source-sounds.ts` decodes one file at a time and copies those stretches out.
+  - The next stretch is read a minute before this one ends. A moved playhead reads after 200 ms at
+    rest, so a scrub reads nothing on its way. All sources that fit together stay whole.
+  - Footage and audio files share the budget. An uncut hour is held a stretch at a time. A reversed,
+    ramped or normalized clip needs all its sound at once, so one longer than the budget exceeds it.
+  - Scheduled sound is handed over when something is let go: a scheduled node keeps its buffer alive.
+- [ ] **SB2** Left from SB1: the desktop app's memory after it is not measured yet, nor heard through
+  a refill. One whole file is still in memory while it is decoded, on top of the budget. Reading only
+  a stretch of a file needs a sound demuxer, which would also give files over 256 MB their sound.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

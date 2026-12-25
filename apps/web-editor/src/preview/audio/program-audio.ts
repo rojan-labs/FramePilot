@@ -8,15 +8,17 @@
  * separate set of `<audio>` elements on their own clocks, drifting against the picture by up to
  * half a second and ignoring speed. Now one planner ({@link soundingClips}, {@link sourceReadOf},
  * {@link clipMix}) decides what the export would play, and every clip is a scheduled buffer on
- * the same clock the picture follows.
+ * the same clock the picture follows. Which of the sources' sound is decoded at a time, and when,
+ * is `source-sounds.ts`: only what the playhead is near, on a project with a lot of footage.
  *
  * Render-vs-preview (AGENTS.md invariant 4): this is playback of the export's own gain and time
  * maps; the render is still the engine's.
  */
 import { createLogger } from '@framepilot/shared-types';
-import type { Asset, Clip, Timeline } from '@framepilot/timeline-schema';
+import { hasSpeedRamp } from '@framepilot/editor-core';
+import type { Clip, Timeline } from '@framepilot/timeline-schema';
 import type { AudioSegment } from '../clock/audio-clock.js';
-import { clipMix, sampleClipMix, AUTOMATION_GRID_SECONDS } from './mix-envelope.js';
+import { clipMix, sampleClipMix, AUTOMATION_GRID_SECONDS, type ClipMix } from './mix-envelope.js';
 import {
   exportStereoWeights,
   resampleAlong,
@@ -25,6 +27,15 @@ import {
   type SoundKind,
   type SourceRead,
 } from './clip-audio.js';
+import {
+  bytesOf,
+  DECODED_SOUND_BUDGET_BYTES,
+  SourceSounds,
+  type HeldSound,
+  type SoundPiece,
+  type SoundSource,
+} from './source-sounds.js';
+import { spanContains, type SoundNeed } from './sound-window.js';
 import {
   CHANNEL_STRIP_PROCESSOR,
   normalizeGainDb,
@@ -44,10 +55,13 @@ const AUDIO_READER_FPS = 44_100;
  */
 const MAX_RESAMPLED_BYTES = 256 * 1024 * 1024;
 
-/** The footage side of a clip's sound: its decoded track and its video frame rate. */
-export interface FootageSound {
-  readonly buffer: AudioBuffer;
-  readonly frameRate: number;
+/** The file an asset's sound is read from. */
+export interface ProgramSource {
+  readonly url: string;
+  /** Its length, when the project knows it. */
+  readonly seconds?: number | undefined;
+  /** Footage only: its video frame rate. */
+  readonly frameRate?: number | undefined;
 }
 
 /** What the planner needs from the engine at play time. */
@@ -56,18 +70,18 @@ export interface ProgramAudioInput {
   readonly kindOf: (clip: Clip) => SoundKind;
   /** Tracks that are silent: persisted mutes folded through the monitor's solo. */
   readonly mutedTrackIds: ReadonlySet<string>;
-  readonly footage: (assetId: string) => FootageSound | undefined;
+  /** Where an asset's sound comes from; none when the monitor cannot read it (yet). */
+  readonly source: (assetId: string) => ProgramSource | undefined;
 }
 
-interface LoadedFile {
-  readonly url: string;
-  readonly buffer: AudioBuffer | undefined;
-}
-
-/** A source as the export hears it: at most two channels, read at `inputGain`. */
-interface HeardSource {
+/** A decoded stretch of a source as the export hears it: read at `inputGain`. */
+interface HeardPiece {
   readonly buffer: AudioBuffer;
+  /** Where in the source the buffer starts, in seconds. */
+  readonly startSec: number;
   readonly inputGain: number;
+  /** The file, so a relinked source never reuses another's derived audio. */
+  readonly url: string;
 }
 
 /** Adds the channel-strip worklet to a context (`channel-strip-module.ts`). */
@@ -84,43 +98,57 @@ function gainParams(clip: Clip): Readonly<Record<string, unknown>> {
   return (effect?.params ?? {}) as Readonly<Record<string, unknown>>;
 }
 
+/** Whether any part of the clip's sound needs all of it: see {@link SoundNeed.rate}. */
+function readsWhole(clip: Clip): boolean {
+  return (
+    hasSpeedRamp(clip) ||
+    (clip.speed ?? 1) < 0 ||
+    (stripSettingsOf(gainParams(clip))?.normalize ?? false)
+  );
+}
+
 export class ProgramAudio {
-  private readonly files = new Map<string, LoadedFile>();
-  private readonly loading = new Map<string, Promise<void>>();
+  private readonly sounds: SourceSounds;
   private readonly resampled = new Map<string, { assetId: string; buffer: AudioBuffer }>();
   private resampledBytes = 0;
   private readonly normalizeGains = new Map<string, number>();
-  /** Each decoded source as the export hears it (see {@link heard}). */
-  private readonly heardSources = new WeakMap<AudioBuffer, HeardSource>();
-  /** A stable id per decoded source, so a relinked file never reuses another's derived audio. */
-  private readonly sourceIds = new WeakMap<AudioBuffer, number>();
-  private nextSourceId = 0;
   /** The context the strip worklet is running in; `null` once loading it has failed there. */
   private stripContext: BaseAudioContext | null | undefined;
 
+  /**
+   * @param onSoundChange - Sound arrived or was let go: while playing, ask for the segments again.
+   */
   constructor(
     private readonly context: () => BaseAudioContext | undefined,
-    private readonly fetchBytes: (url: string) => Promise<ArrayBuffer> = defaultFetchBytes,
+    onSoundChange: () => void = () => undefined,
+    fetchBytes: (url: string) => Promise<ArrayBuffer> = defaultFetchBytes,
     private readonly loadStrip: StripModuleLoader = loadStripModule,
-  ) {}
+    budgetBytes: number = DECODED_SOUND_BUDGET_BYTES,
+  ) {
+    this.sounds = new SourceSounds(context, fetchBytes, onSoundChange, budgetBytes);
+  }
+
+  /** Bytes of decoded source sound held now. */
+  get heldBytes(): number {
+    return this.sounds.heldBytes;
+  }
 
   /**
-   * Load the audio files `assets` the timeline places, and release the ones it no longer does.
-   *
-   * @param urls - Each asset's media URL, as the picture sources use.
+   * Take on a project (or a change to it): release the sound of files it no longer places, and
+   * load what a playhead at `atSec` needs. Settles when that is decoded.
    */
-  async retain(timeline: Timeline, assets: readonly Asset[], urls: ReadonlyMap<string, string>) {
-    const audioAssets = new Set(assets.filter((a) => a.kind === 'audio').map((a) => a.id));
-    const wanted = new Map<string, string>();
-    for (const track of timeline.tracks) {
-      for (const clip of track.clips) {
-        const url = urls.get(clip.assetId);
-        if (url && audioAssets.has(clip.assetId)) wanted.set(clip.assetId, url);
-      }
+  async retain(input: ProgramAudioInput, atSec: number): Promise<void> {
+    const { timeline } = input;
+    const sources = new Map<string, SoundSource>();
+    for (const clip of timeline.tracks.flatMap((track) => track.clips)) {
+      const kind = input.kindOf(clip);
+      const source = kind === 'other' ? undefined : input.source(clip.assetId);
+      if (!source || kind === 'other') continue;
+      const seconds =
+        source.seconds ?? Math.max(sources.get(clip.assetId)?.seconds ?? 0, clip.sourceEnd);
+      sources.set(clip.assetId, { url: source.url, seconds, kind });
     }
-    for (const [assetId, file] of [...this.files]) {
-      if (wanted.get(assetId) !== file.url) this.files.delete(assetId);
-    }
+    this.sounds.setSources(sources);
     const placed = new Set(timeline.tracks.flatMap((track) => track.clips.map((c) => c.assetId)));
     for (const [key, entry] of [...this.resampled]) {
       if (placed.has(entry.assetId)) continue;
@@ -130,65 +158,110 @@ export class ProgramAudio {
     const needsStrip = timeline.tracks.some((track) =>
       track.clips.some((clip) => stripSettingsOf(gainParams(clip)) !== null),
     );
-    await Promise.all([
-      ...[...wanted].map(([assetId, url]) => this.load(assetId, url)),
-      ...(needsStrip ? [this.ensureStrip()] : []),
-    ]);
+    this.follow(input, atSec);
+    await Promise.all([this.sounds.settled(), ...(needsStrip ? [this.ensureStrip()] : [])]);
   }
 
   /**
-   * The export's mix from `startSec` to the end, as buffer segments for the audio clock.
+   * Keep decoded what a playhead at `atSec` plays now and next, within the budget. Call it as the
+   * playhead moves; it does nothing while what is held still serves.
+   */
+  follow(input: ProgramAudioInput, atSec: number): void {
+    const needs: SoundNeed[] = [];
+    for (const { clip } of soundingClips(input.timeline, input.kindOf, input.mutedTrackIds)) {
+      // A freeze has no sound, and neither has a muted clip.
+      if (clip.speed === 0 && !hasSpeedRamp(clip)) continue;
+      if (gainParams(clip).muted || !input.source(clip.assetId)) continue;
+      const { assetId, start, end, sourceStart, sourceEnd } = clip;
+      const rate = readsWhole(clip) ? null : (clip.speed ?? 1);
+      needs.push({ assetId, start, end, sourceStart, sourceEnd, rate });
+    }
+    this.sounds.follow(needs, atSec);
+  }
+
+  /**
+   * The export's mix from `startSec` on, as far as its sound is decoded, as buffer segments for
+   * the audio clock.
    *
-   * @param input - The timeline and what the engine has decoded.
+   * @param input - The timeline and where its sound comes from.
    * @param startSec - The timeline second playback starts at.
    */
   segmentsFrom(input: ProgramAudioInput, startSec: number): AudioSegment[] {
     const segments: AudioSegment[] = [];
     for (const { clip, kind } of soundingClips(input.timeline, input.kindOf, input.mutedTrackIds)) {
-      const segStart = Math.max(clip.start, startSec);
-      if (segStart >= clip.end) continue;
-      const sound = this.soundOf(clip, kind, input);
-      if (!sound) continue;
+      if (Math.max(clip.start, startSec) >= clip.end) continue;
+      const held = this.sounds.held(clip.assetId);
+      if (!held) continue;
       const mix = clipMix(clip, input.timeline.tracks);
       if (mix.muted) continue;
-      const read = sourceReadOf(clip, sound.buffer.duration, sound.mirrorFrameSeconds);
+      const frameRate = kind === 'video' ? input.source(clip.assetId)?.frameRate : undefined;
+      const read = sourceReadOf(clip, held.seconds, 1 / (frameRate ?? AUDIO_READER_FPS));
       if (read.kind === 'silent') continue;
-      const buffer =
-        read.kind === 'rate' ? sound.buffer : this.resampledSound(clip, sound, read.sourceAt);
-      if (!buffer) continue;
-      const strip = this.stripFor(clip, { buffer, inputGain: sound.inputGain }, read, sound.id);
-      // The source's read level goes through the strip when there is one (its compressor and
-      // normalize measure the level the export reads), and into the fader otherwise.
-      const readGain = strip ? 1 : sound.inputGain;
-      const local = segStart - clip.start;
-      const timelineSeconds = clip.end - segStart;
-      const gain = mix.varies
-        ? {
-            curve: scaled(
-              sampleClipMix(mix, local, clip.end - clip.start, AUTOMATION_GRID_SECONDS),
-              readGain,
-            ),
-          }
-        : mix.gainAt(local) * readGain;
-      const placed = { mediaStartUs: segStart * 1_000_000, gain, ...(strip ? { strip } : {}) };
-      if (read.kind === 'rate') {
-        segments.push({
-          ...placed,
-          buffer,
-          offsetSec: clip.sourceStart + local * read.rate,
-          durationSec: timelineSeconds * read.rate,
-          ...(read.rate !== 1 ? { playbackRate: read.rate } : {}),
-        });
-        continue;
+      for (const piece of piecesFor(clip, held)) {
+        const segment = this.segmentOf(clip, mix, read, piece, held, startSec);
+        if (segment) segments.push(segment);
       }
-      segments.push({ ...placed, buffer, offsetSec: local, durationSec: timelineSeconds });
     }
     return segments.sort((a, b) => a.mediaStartUs - b.mediaStartUs);
   }
 
-  /** Drop every decoded file and resampled buffer. */
+  /** What `piece` holds of the clip's sound from `startSec` on, or nothing. */
+  private segmentOf(
+    clip: Clip,
+    mix: ClipMix,
+    read: Exclude<SourceRead, { kind: 'silent' }>,
+    piece: SoundPiece,
+    held: HeldSound,
+    startSec: number,
+  ): AudioSegment | undefined {
+    let segStart = Math.max(clip.start, startSec);
+    let segEnd = clip.end;
+    if (read.kind === 'rate') {
+      const timelineAt = (sourceSec: number): number =>
+        clip.start + (sourceSec - clip.sourceStart) / read.rate;
+      if (piece.startSec > 0) segStart = Math.max(segStart, timelineAt(piece.startSec));
+      segEnd = Math.min(segEnd, timelineAt(piece.endSec));
+    }
+    if (segStart >= segEnd) return undefined;
+    const heard: HeardPiece = {
+      buffer: piece.buffer,
+      startSec: piece.startSec,
+      inputGain: inputGainOf(piece.buffer),
+      url: held.url,
+    };
+    const buffer =
+      read.kind === 'rate' ? heard.buffer : this.resampledSound(clip, heard, read.sourceAt);
+    if (!buffer) return undefined;
+    const strip = this.stripFor(clip, { ...heard, buffer }, read);
+    // The source's read level goes through the strip when there is one (its compressor and
+    // normalize measure the level the export reads), and into the fader otherwise.
+    const readGain = strip ? 1 : heard.inputGain;
+    const local = segStart - clip.start;
+    const gain = mix.varies
+      ? {
+          curve: scaled(
+            sampleClipMix(mix, local, segEnd - clip.start, AUTOMATION_GRID_SECONDS),
+            readGain,
+          ),
+        }
+      : mix.gainAt(local) * readGain;
+    const placed = { mediaStartUs: segStart * 1_000_000, gain, ...(strip ? { strip } : {}) };
+    if (read.kind === 'mapped') {
+      return { ...placed, buffer, offsetSec: local, durationSec: segEnd - segStart };
+    }
+    return {
+      ...placed,
+      buffer,
+      // Never below zero by a rounding error: a source node refuses a negative offset.
+      offsetSec: Math.max(0, clip.sourceStart + local * read.rate - piece.startSec),
+      durationSec: (segEnd - segStart) * read.rate,
+      ...(read.rate !== 1 ? { playbackRate: read.rate } : {}),
+    };
+  }
+
+  /** Drop every decoded source and resampled buffer. */
   dispose(): void {
-    this.files.clear();
+    this.sounds.dispose();
     this.resampled.clear();
     this.resampledBytes = 0;
     this.normalizeGains.clear();
@@ -200,16 +273,15 @@ export class ProgramAudio {
    */
   private stripFor(
     clip: Clip,
-    heard: HeardSource,
+    heard: HeardPiece,
     read: SourceRead,
-    sourceId: number,
   ): ((ctx: BaseAudioContext) => AudioNode) | undefined {
     const settings = stripSettingsOf(gainParams(clip));
     if (!settings || !this.stripContext) return undefined;
     const { buffer, inputGain } = heard;
     const program: StripProgram = {
       inputGain,
-      normalizeGainDb: settings.normalize ? this.normalizeFor(clip, heard, read, sourceId) : 0,
+      normalizeGainDb: settings.normalize ? this.normalizeFor(clip, heard, read) : 0,
       bands: settings.bands,
       dynamics: settings.dynamics,
     };
@@ -230,20 +302,19 @@ export class ProgramAudio {
    * `peak_normalize_gain_db` over what the export measures: the clip's sound after its speed.
    * A forward clip is its source range; a resampled one is the buffer already built for it.
    */
-  private normalizeFor(clip: Clip, heard: HeardSource, read: SourceRead, sourceId: number): number {
+  private normalizeFor(clip: Clip, heard: HeardPiece, read: SourceRead): number {
     const { buffer } = heard;
     const rate = buffer.sampleRate;
     const span = clip.end - clip.start;
-    const from = read.kind === 'rate' ? Math.max(0, Math.round(clip.sourceStart * rate)) : 0;
-    const to =
-      read.kind === 'rate'
-        ? Math.min(buffer.length, Math.round((clip.sourceStart + span * read.rate) * rate))
-        : buffer.length;
+    const sampleAt = (sourceSec: number): number =>
+      Math.min(buffer.length, Math.max(0, Math.round((sourceSec - heard.startSec) * rate)));
+    const from = read.kind === 'rate' ? sampleAt(clip.sourceStart) : 0;
+    const to = read.kind === 'rate' ? sampleAt(clip.sourceStart + span * read.rate) : buffer.length;
     const key = JSON.stringify([
-      sourceId,
+      heard.url,
       read.kind,
-      from,
-      to,
+      clip.sourceStart,
+      clip.sourceEnd,
       clip.end - clip.start,
       clip.speed ?? 1,
       clip.speedRamp ?? null,
@@ -276,80 +347,16 @@ export class ProgramAudio {
     }
   }
 
-  private soundOf(
-    clip: Clip,
-    kind: 'video' | 'audio',
-    input: ProgramAudioInput,
-  ): (HeardSource & { id: number; mirrorFrameSeconds: number }) | undefined {
-    let decoded: AudioBuffer | undefined;
-    let mirrorFrameSeconds = 1 / AUDIO_READER_FPS;
-    if (kind === 'video') {
-      const footage = input.footage(clip.assetId);
-      decoded = footage?.buffer;
-      if (footage) mirrorFrameSeconds = 1 / footage.frameRate;
-    } else {
-      decoded = this.files.get(clip.assetId)?.buffer;
-    }
-    if (!decoded) return undefined;
-    const heard = this.heard(decoded);
-    if (!heard) return undefined;
-    return { ...heard, id: this.sourceId(decoded), mirrorFrameSeconds };
-  }
-
-  /**
-   * `decoded` as the export hears it (`exportStereoWeights`). Mono stays one channel read at -3 dB
-   * (Web Audio duplicates it into both sides, as the matrix does); more than two channels fold
-   * into a stereo buffer once, which is also smaller than the source.
-   */
-  private heard(decoded: AudioBuffer): HeardSource | undefined {
-    const known = this.heardSources.get(decoded);
-    if (known) return known;
-    const channels = decoded.numberOfChannels;
-    const weights = exportStereoWeights(channels);
-    let heard: HeardSource;
-    if (!weights || channels === 2) {
-      heard = { buffer: decoded, inputGain: 1 };
-    } else if (channels === 1) {
-      heard = { buffer: decoded, inputGain: weights[0][0]! };
-    } else {
-      const ctx = this.context();
-      if (!ctx) return undefined;
-      const stereo = ctx.createBuffer(2, decoded.length, decoded.sampleRate);
-      const sources = Array.from({ length: channels }, (_, c) => decoded.getChannelData(c));
-      weights.forEach((row, side) => {
-        const out = new Float32Array(decoded.length);
-        row.forEach((weight, c) => {
-          if (weight === 0) return;
-          const source = sources[c]!;
-          for (let n = 0; n < out.length; n += 1) out[n] = out[n]! + weight * source[n]!;
-        });
-        stereo.copyToChannel(out, side);
-      });
-      heard = { buffer: stereo, inputGain: 1 };
-    }
-    this.heardSources.set(decoded, heard);
-    return heard;
-  }
-
-  private sourceId(decoded: AudioBuffer): number {
-    let id = this.sourceIds.get(decoded);
-    if (id === undefined) {
-      id = this.nextSourceId++;
-      this.sourceIds.set(decoded, id);
-    }
-    return id;
-  }
-
   /** The whole clip's sound resampled along its time map, cached by what shapes it. */
   private resampledSound(
     clip: Clip,
-    source: HeardSource & { id: number },
+    source: HeardPiece,
     sourceAt: (local: number) => number,
   ): AudioBuffer | undefined {
     const ctx = this.context();
     if (!ctx) return undefined;
     const key = JSON.stringify([
-      source.id,
+      source.url,
       clip.sourceStart,
       clip.sourceEnd,
       clip.end - clip.start,
@@ -370,7 +377,7 @@ export class ProgramAudio {
         resampleAlong(
           heard.getChannelData(channel),
           heard.sampleRate,
-          clip.sourceStart,
+          clip.sourceStart - source.startSec,
           sourceAt,
           0,
           frames,
@@ -392,42 +399,24 @@ export class ProgramAudio {
     this.resampled.set(key, { assetId, buffer });
     this.resampledBytes += bytes;
   }
+}
 
-  private load(assetId: string, url: string): Promise<void> {
-    if (this.files.get(assetId)?.url === url) return Promise.resolve();
-    const key = `${assetId}|${url}`;
-    const inFlight = this.loading.get(key);
-    if (inFlight) return inFlight;
-    const load = (async () => {
-      const ctx = this.context();
-      let buffer: AudioBuffer | undefined;
-      try {
-        buffer = ctx ? await ctx.decodeAudioData(await this.fetchBytes(url)) : undefined;
-      } catch (err) {
-        // An undecodable file plays as silence in the monitor; the export will say why.
-        log.warn('audio clip could not be decoded for the monitor', {
-          assetId,
-          message: err instanceof Error ? err.message : String(err),
-        });
-        buffer = undefined;
-      } finally {
-        this.loading.delete(key);
-      }
-      this.files.set(assetId, { url, buffer });
-    })();
-    this.loading.set(key, load);
-    return load;
-  }
+/** The held stretches a clip plays from: any for most, the one with all of it for some. */
+function piecesFor(clip: Clip, held: HeldSound): readonly SoundPiece[] {
+  if (!readsWhole(clip)) return held.pieces;
+  const all = { startSec: clip.sourceStart, endSec: Math.min(clip.sourceEnd, held.seconds) };
+  return held.pieces.filter((piece) => spanContains(piece, all)).slice(0, 1);
+}
+
+/** The level the export reads a source at: a mono file reaches the mix at -3 dB per channel. */
+function inputGainOf(buffer: AudioBuffer): number {
+  return buffer.numberOfChannels === 1 ? (exportStereoWeights(1)?.[0][0] ?? 1) : 1;
 }
 
 async function defaultFetchBytes(url: string): Promise<ArrayBuffer> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Failed to load audio ${url}: ${response.status}`);
   return response.arrayBuffer();
-}
-
-function bytesOf(buffer: AudioBuffer): number {
-  return buffer.length * buffer.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
 }
 
 function scaled(curve: Float32Array, factor: number): Float32Array {

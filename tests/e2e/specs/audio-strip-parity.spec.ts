@@ -138,7 +138,12 @@ test.describe('channel strip: monitor worklet vs export filtergraph', () => {
         path: string,
       ) => Promise<Record<string, unknown>>;
       const { ProgramAudio } = (await load('/src/preview/audio/program-audio.ts')) as {
-        ProgramAudio: new (ctx: () => BaseAudioContext) => {
+        ProgramAudio: new (
+          ctx: () => BaseAudioContext,
+          onSoundChange: () => void,
+          fetchBytes: (url: string) => Promise<ArrayBuffer>,
+        ) => {
+          retain(input: unknown, atSec: number): Promise<void>;
           segmentsFrom(input: unknown, startSec: number): unknown[];
         };
       };
@@ -158,8 +163,24 @@ test.describe('channel strip: monitor worklet vs export filtergraph', () => {
         sampleRate: rate,
       });
       const level = 0.5;
-      const source = ctx.createBuffer(1, rate * seconds, rate);
-      source.getChannelData(0).fill(level);
+      // The shot's file: a mono 16-bit WAV of `level`, read and decoded as the monitor reads one.
+      const samples = new Int16Array(rate * seconds).fill(level * 32768);
+      const header = new DataView(new ArrayBuffer(44));
+      const tag = (at: number, text: string): void =>
+        [...text].forEach((char, i) => header.setUint8(at + i, char.charCodeAt(0)));
+      tag(0, 'RIFF');
+      header.setUint32(4, 36 + samples.byteLength, true);
+      tag(8, 'WAVEfmt ');
+      header.setUint32(16, 16, true);
+      header.setUint16(20, 1, true); // PCM
+      header.setUint16(22, 1, true); // channels
+      header.setUint32(24, rate, true);
+      header.setUint32(28, rate * 2, true);
+      header.setUint16(32, 2, true);
+      header.setUint16(34, 16, true);
+      tag(36, 'data');
+      header.setUint32(40, samples.byteLength, true);
+      const wav = new Blob([header, samples]);
       const shot = {
         id: 'shot',
         assetId: 'cam',
@@ -200,15 +221,21 @@ test.describe('channel strip: monitor worklet vs export filtergraph', () => {
           { id: 'vo', type: 'audio', clips: [line] },
         ],
       };
-      const planned = new ProgramAudio(() => ctx).segmentsFrom(
-        {
-          timeline,
-          kindOf: (clip: { assetId: string }) => (clip.assetId === 'cam' ? 'video' : 'audio'),
-          mutedTrackIds: new Set(),
-          footage: () => ({ buffer: source, frameRate: 30 }),
-        },
-        0,
+      const program = {
+        timeline,
+        kindOf: (clip: { assetId: string }) => (clip.assetId === 'cam' ? 'video' : 'audio'),
+        mutedTrackIds: new Set(),
+        // The narration has no file: it only ducks the shot.
+        source: (assetId: string) =>
+          assetId === 'cam' ? { url: 'cam.wav', seconds, frameRate: 30 } : undefined,
+      };
+      const audio = new ProgramAudio(
+        () => ctx,
+        () => undefined,
+        () => wav.arrayBuffer(),
       );
+      await audio.retain(program, 0);
+      const planned = audio.segmentsFrom(program, 0);
       new AudioMasterClock(ctx).scheduleSegments(planned, 0, 0);
       const rendered = (await ctx.startRendering()).getChannelData(0);
       const mix = clipMix(shot, timeline.tracks);
