@@ -25,11 +25,16 @@ test.use({ channel: 'chrome' });
  */
 const TOLERANCE = 1e-6;
 
-/** Source seconds; the last reaches the end. */
-const STRETCHES: readonly (readonly [number, number])[] = [
+/**
+ * Source seconds a stretch runs between; 60 is past the end. A stretch with a time in
+ * between is decoded in two pieces that meet there, as the monitor decodes a long one.
+ */
+const STRETCHES: readonly (readonly number[])[] = [
   [0, 0.5],
   [1.2345, 2.1],
+  [0.4, 1.2345, 2.1],
   [2.75, 60],
+  [0, 1.7777, 60],
   [0, 60],
 ];
 
@@ -101,11 +106,16 @@ for (const { file, contextRate } of CASES) {
         }
         const sound = await openSoundStretches(ctx, url);
         const errors: { stretch: string; worst: number; oneFrameLate: number }[] = [];
-        for (const [startSec, endSec] of stretches) {
-          const from = Math.floor(startSec * contextRate);
-          const to = Math.min(sound.length, Math.ceil(endSec * contextRate));
-          const target = ctx.createBuffer(sound.numberOfChannels, to - from, contextRate);
-          await sound.decodeInto(target, 0, from, to, () => true);
+        for (const seconds of stretches) {
+          const frames = seconds.map((sec) =>
+            Math.min(sound.length, Math.floor(sec * contextRate)),
+          );
+          const from = frames[0]!;
+          const length = frames.at(-1)! - from;
+          const target = ctx.createBuffer(sound.numberOfChannels, length, contextRate);
+          for (const [i, end] of frames.slice(1).entries()) {
+            await sound.decodeInto(target, frames[i]! - from, frames[i]!, end, () => true);
+          }
           let worst = 0;
           let oneFrameLate = 0;
           reference.forEach((channel, c) => {
@@ -118,7 +128,7 @@ for (const { file, contextRate } of CASES) {
               }
             }
           });
-          errors.push({ stretch: `${startSec}-${endSec} s`, worst, oneFrameLate });
+          errors.push({ stretch: `${seconds.join('-')} s`, worst, oneFrameLate });
         }
         return {
           errors,

@@ -52,6 +52,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Editor: on a project cut from many recordings, a clip from another recording just after the playhead could start without sound for a moment when you pressed play right after a jump. The monitor now gets the sound of the next few seconds ready first, whichever recording it comes from.
+- Editor: jumping to another place in a long recording while the monitor was still getting its sound ready could leave you without sound for two or three seconds. It now joins within a fraction of a second.
 - Transcription: projects transcribed before October 2026 on this computer can have word times that are off, which makes cuts and captions timed to a word miss. The Transcription panel now says which clips are affected and transcribes them again when you ask. Captions you already made are not touched. The assistant is told too, so it treats those times as estimates. (#179)
 - Colour: matching or re-balancing a shot no longer covers up a darkened sky or a brightened face you had already added. Those corrections always draw on top. (#159)
 - Colour: deleting the mask of a darkened or brightened area removes that change too. It used to spread over the whole shot. (#159)

@@ -12290,8 +12290,22 @@ issue with a recommendation instead of being built unasked.
   - Still one decode at a time, within the budget, and nothing is decoded twice: a lead grows over the
     held sound it meets. A file only `decodeAudioData` can decode goes after the leads, unless the
     playhead is on it.
-- [ ] **SB8** Left from SB7: the silence is not measured again in the desktop app yet. A jump inside one
-  long uncut stretch while it is being decoded still waits for it, up to the 1.8 to 3.1 s above.
+- [x] **SB8** A jump inside a long stretch that is being decoded no longer waits for all of it.
+  - Cause: one uncut stretch was one decode, so nothing could go before it for 1.8 to 3.1 s.
+  - It is decoded 12 s at a time into its own buffer (`audio/unfinished-stretch.ts`). Between two
+    pieces the plan is asked again; when the next five seconds lack sound the stretch is put aside,
+    the leads are decoded, and it goes on where it stopped. A jump out of its window ends it: what is
+    decoded and still in the window is held. Nothing is decoded twice, so jumping cannot starve it.
+  - By the figures of SB6 a jump waits at most 58 ms for its sound, 99 ms when the rate is converted,
+    and twice that on a machine half as fast: one piece, then the lead. Sped-up clips read more for
+    theirs, in proportion.
+  - Pieces meet on whole frames, each primed by the packet before it: `audio-stretch-decode.spec.ts`
+    decodes stretches in two pieces and finds the samples of `decodeAudioData`.
+  - A replaced file's sound still plays until all of the new one's is decoded. If the window moves
+    during that, the new one is decoded from the start.
+- [ ] **SB9** Left from SB7 and SB8: the silence after a jump and the frame rate during a fill are not
+  measured again in the desktop app, nor what sixty decoders cost over one. A file only
+  `decodeAudioData` can decode is still decoded in one go, and a jump waits for that.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

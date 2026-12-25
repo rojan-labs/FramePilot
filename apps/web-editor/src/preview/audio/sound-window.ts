@@ -60,12 +60,16 @@ export type SpanBytes = (assetId: string, spans: readonly SourceSpan[]) => numbe
 const HORIZON_SEC = 60;
 /**
  * What the playhead meets within this is decoded for every source before the rest of the window is
- * for any. It has to outlast the longest decode that may be under way meanwhile, and the second a
- * playing playhead moves between two reports: a whole budget of one uncut recording takes 1.8 s on
- * an M1 Pro, 3.1 s when its rate is converted. Ten seconds cover a machine half as fast, and take
- * 25 to 45 ms to decode themselves.
+ * for any. The rest of a whole budget takes 1.8 s on an M1 Pro, 3.1 s when its rate is converted:
+ * ten seconds outlast it on a machine half as fast, and take 25 to 45 ms to decode themselves.
  */
-const LEAD_SEC = 10;
+export const LEAD_SEC = 10;
+/**
+ * The rest of the window is put aside when sound the playhead meets within this is missing: after a
+ * jump, but not each time a playing playhead has moved a second into its lead, which would hand the
+ * scheduled sound over every second. It covers that second and the piece being decoded many times.
+ */
+export const SOON_SEC = LEAD_SEC / 2;
 /** Kept behind the playhead, so playing the last moments again needs no decoding. */
 const BEHIND_SEC = 30;
 /**
@@ -83,6 +87,10 @@ export function spanContains(outer: SourceSpan, inner: SourceSpan): boolean {
   return (
     outer.startSec <= inner.startSec + EPSILON_SEC && outer.endSec >= inner.endSec - EPSILON_SEC
   );
+}
+
+export function spansMeet(a: SourceSpan, b: SourceSpan): boolean {
+  return a.startSec < b.endSec && b.startSec < a.endSec;
 }
 
 /** What playing `need` between two timeline seconds inside it reads of its source. */
@@ -205,15 +213,16 @@ export function windowServes(
 }
 
 /**
- * What the next {@link LEAD_SEC} play of each source, nearest first. Never more than `window`
+ * What the next `withinSec` play of each source, nearest first. Never more than `window`
  * keeps: anything else would be let go of as soon as it was decoded.
  */
 export function soundLeadsAt(
   window: SoundWindow,
   needs: readonly SoundNeed[],
   atSec: number,
+  withinSec: number,
 ): SoundLead[] {
-  const untilSec = atSec + LEAD_SEC;
+  const untilSec = atSec + withinSec;
   const soon = needs.filter((need) => need.end > atSec && need.start < untilSec);
   const playing = new Set(soon.filter((need) => need.start <= atSec).map((need) => need.assetId));
   const reads = spansBetween(nearestFirst(soon, atSec), atSec, untilSec);
