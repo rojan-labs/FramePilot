@@ -12278,6 +12278,20 @@ issue with a recommendation instead of being built unasked.
   refill: the decoder reports on the main thread, twelve minutes in 1.8 s of tasks of 19 ms at most
   (3.1 s and 8 ms when the rate is converted; Chrome, M1 Pro). Footage over 256 MB with sound other
   than AAC-LC is still silent.
+- [x] **SB7** After a jump, the monitor decodes what plays next of every source before the rest of any.
+  - Measured in the desktop app: 1,800 clips over 20 sources, played right after a jump to 100 s, had
+    0.2 s of silence ending 1.52 s in. The same cut over 5 sources had none.
+  - Cause: a fill took one source at a time and all the window asks of it, up to minutes, so a cut to
+    another source just after the playhead waited for the first. It also kept the order the window
+    was planned in: a jump inside a window still being decoded moved nothing forward.
+  - The next ten seconds of every source come first (`soundLeadsAt`), asked again after each decode
+    and between two spans of one. Ten, because one decode can take 3.1 s on an M1 Pro and the
+    playhead reports once a second; the ten seconds themselves take 25 to 45 ms.
+  - Still one decode at a time, within the budget, and nothing is decoded twice: a lead grows over the
+    held sound it meets. A file only `decodeAudioData` can decode goes after the leads, unless the
+    playhead is on it.
+- [ ] **SB8** Left from SB7: the silence is not measured again in the desktop app yet. A jump inside one
+  long uncut stretch while it is being decoded still waits for it, up to the 1.8 to 3.1 s above.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

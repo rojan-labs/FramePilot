@@ -42,6 +42,14 @@ export interface SoundWindow {
   readonly spans: ReadonlyMap<string, readonly SourceSpan[]>;
 }
 
+/** What a source plays within the next moments, of what the window keeps of it. */
+export interface SoundLead {
+  readonly assetId: string;
+  readonly spans: readonly SourceSpan[];
+  /** Whether the playhead is on a clip of it. */
+  readonly playing: boolean;
+}
+
 /** Decoded bytes `spans` of a source take. */
 export type SpanBytes = (assetId: string, spans: readonly SourceSpan[]) => number;
 
@@ -50,6 +58,14 @@ export type SpanBytes = (assetId: string, spans: readonly SourceSpan[]) => numbe
  * seconds for minutes of sound, and several sources may be needed at once.
  */
 const HORIZON_SEC = 60;
+/**
+ * What the playhead meets within this is decoded for every source before the rest of the window is
+ * for any. It has to outlast the longest decode that may be under way meanwhile, and the second a
+ * playing playhead moves between two reports: a whole budget of one uncut recording takes 1.8 s on
+ * an M1 Pro, 3.1 s when its rate is converted. Ten seconds cover a machine half as fast, and take
+ * 25 to 45 ms to decode themselves.
+ */
+const LEAD_SEC = 10;
 /** Kept behind the playhead, so playing the last moments again needs no decoding. */
 const BEHIND_SEC = 30;
 /**
@@ -86,10 +102,10 @@ export function nearestFirst(needs: readonly SoundNeed[], atSec: number): SoundN
   });
 }
 
-function merged(spans: SourceSpan[]): SourceSpan[] {
-  spans.sort((a, b) => a.startSec - b.startSec);
+/** `spans` in source order, the ones that touch as one. */
+export function merged(spans: readonly SourceSpan[]): SourceSpan[] {
   const result: SourceSpan[] = [];
-  for (const span of spans) {
+  for (const span of [...spans].sort((a, b) => a.startSec - b.startSec)) {
     const last = result.at(-1);
     if (last !== undefined && span.startSec <= last.endSec) {
       result[result.length - 1] = {
@@ -186,4 +202,34 @@ export function windowServes(
     const read = readBetween(need, Math.max(need.start, atSec), Math.min(need.end, soonSec));
     return (window.spans.get(need.assetId) ?? []).some((span) => spanContains(span, read));
   });
+}
+
+/**
+ * What the next {@link LEAD_SEC} play of each source, nearest first. Never more than `window`
+ * keeps: anything else would be let go of as soon as it was decoded.
+ */
+export function soundLeadsAt(
+  window: SoundWindow,
+  needs: readonly SoundNeed[],
+  atSec: number,
+): SoundLead[] {
+  const untilSec = atSec + LEAD_SEC;
+  const soon = needs.filter((need) => need.end > atSec && need.start < untilSec);
+  const playing = new Set(soon.filter((need) => need.start <= atSec).map((need) => need.assetId));
+  const reads = spansBetween(nearestFirst(soon, atSec), atSec, untilSec);
+  return [...reads].map(([assetId, spans]) => ({
+    assetId,
+    spans: spans.flatMap((span) => partsInside(span, window.spans.get(assetId) ?? [])),
+    playing: playing.has(assetId),
+  }));
+}
+
+/** The parts of `span` inside `kept`. */
+function partsInside(span: SourceSpan, kept: readonly SourceSpan[]): SourceSpan[] {
+  return kept
+    .map(({ startSec, endSec }) => ({
+      startSec: Math.max(span.startSec, startSec),
+      endSec: Math.min(span.endSec, endSec),
+    }))
+    .filter(({ startSec, endSec }) => startSec < endSec);
 }
