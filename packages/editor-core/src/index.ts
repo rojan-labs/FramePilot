@@ -87,6 +87,8 @@ export * from './frame-grid.js';
 // What one exported frame is made of, back to front — the TS twin of the engine's
 // `render/frame_plan.py`, pinned by `tests/fixtures/frame-plan` (PX1).
 export * from './frame-plan.js';
+// The source frames a cut-out or a mask track covers: the clip's, and what a transition plays.
+export * from './matte-range.js';
 // The model states why a transition belongs at a cut; this decides which one and
 // how long, from the cut's measured deltas (plan/visual-understanding §VU4.1).
 export * from './transition-policy.js';

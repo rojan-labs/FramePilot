@@ -28,7 +28,10 @@ export const STORAGE_MIB_PER_MINUTE_1080P = 105;
 /** The same at 4K30. */
 export const STORAGE_MIB_PER_MINUTE_4K = 280;
 
-/** Handles kept either side of the clip, so a later trim does not fall outside the coverage. */
+/**
+ * The least source kept either side of the clip, so a later trim does not fall outside the
+ * coverage. A fast shot gets more: `sourceRangeWithHandles` in editor-core works out each side.
+ */
 export const MATTE_HANDLE_SECONDS = 2;
 
 /** A job estimated above this asks the editor to confirm before it starts (plan 05). */

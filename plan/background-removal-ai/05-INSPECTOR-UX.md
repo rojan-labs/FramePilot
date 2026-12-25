@@ -86,7 +86,7 @@ Silicon macOS or Windows x64)." No install button.
 
 - Subject: `Auto (main subject)` | `Click to pick`. Pick mode on the monitor: click = include,
   Alt-click = exclude, Esc cancels, with an on-canvas hint.
-- "Covers this clip plus 2 s of handles."
+- "Covers this clip plus up to 2 s of handles." (longer for a fast shot, #161)
 - An estimate before running: "About {eta} on this computer · {size} on disk". A job estimated at
   over 10 minutes asks for confirmation.
 - [ Remove background ] (primary).

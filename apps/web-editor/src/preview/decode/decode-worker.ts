@@ -37,6 +37,7 @@ import {
   presentationIndexAtOrBefore,
   type DemuxedSampleTable,
 } from '../demux/mp4-demuxer.js';
+import { httpRangeReader, rangedFileSize } from '../demux/http-range-reader.js';
 
 export interface LoadSourceRequest {
   type: 'load';
@@ -137,14 +138,20 @@ export interface LoadedResponse {
   frameTimesSec: number[] | null;
   codec: string;
   /**
-   * True when the source was opened by range reads (larger than `WHOLE_FILE_MAX_BYTES`):
-   * `fileBytes` is then empty and the monitor has no footage audio for it.
+   * True when the source was opened by range reads: it is larger than `WHOLE_FILE_MAX_BYTES`, or
+   * there was no room for it beside the files already held whole. `fileBytes` is then empty.
    */
   streamed: boolean;
+  /**
+   * Whether the file is small enough to be read whole for its sound, whichever way its picture was
+   * opened: what `decodeAudioData` needs, for sound that cannot be decoded a stretch at a time
+   * (`audio/sound-stretches.ts`).
+   */
+  soundReadable: boolean;
   /** The fetched file bytes, TRANSFERRED back to the main thread once the
    * demux has copied what it needs (EncodedVideoChunk copies sample data at
-   * construction). Main uses them for `decodeAudioData` — the file is read
-   * from disk/network exactly once, not once per consumer. */
+   * construction). `WebCodecsPreviewEngine` uses them for `decodeAudioData`; the
+   * layer engine reads a file for its sound when the playhead needs it (`audio/source-sounds.ts`). */
   fileBytes: ArrayBuffer;
 }
 
@@ -291,30 +298,42 @@ const STALL_OVERFEED_MAX = 8;
 const OUTPUT_STALL_TIMEOUT_MS = 50;
 
 /**
- * Files at or below this size are read whole (PX2.6): the sample table demuxes from memory and
- * the same bytes decode the footage audio. Larger files (unproxied camera originals) are opened
- * by range reads, so nothing near their size is ever held; their footage audio is not decoded
- * into the monitor (see `LoadedResponse.streamed`).
+ * Files at or below this size may be read whole (PX2.6): every sample is then in memory and a seek
+ * reads nothing. Larger files (unproxied camera originals) are opened by range reads, so nothing
+ * near their size is ever held, and their sound is only ever decoded a stretch at a time (see
+ * `LoadedResponse.soundReadable`).
  */
 export const WHOLE_FILE_MAX_BYTES = 256 * 1024 * 1024;
-/** Sample bytes kept around a streamed decode position. */
+/**
+ * What all the files held whole may add up to. A file that does not fit beside those already held
+ * is opened by range reads, as a large one is, so memory stops growing with the number of sources.
+ *
+ * The same figure as one file's limit: that much compressed video was already accepted for a single
+ * source, any file allowed whole fits when it is alone, and a project smaller than it is unaffected.
+ *
+ * First come, first held: a file stays whole until its source is unloaded or given another file,
+ * and a source opened by range reads stays so until it is opened again. Nothing is swapped while
+ * the monitor plays.
+ */
+export const WHOLE_FILES_BUDGET_BYTES = WHOLE_FILE_MAX_BYTES;
+/** Samples a streamed source keeps, for as long as it has a decoder (`DecoderPool` caps those). */
 const STREAMED_CHUNK_CACHE = 240;
 
 /** The demuxed table a session decodes from: chunks in memory, or located in the file. */
 type SessionTable = Omit<DemuxedSampleTable, 'chunks'> & { readonly chunkCount: number };
 
-/** `fetch` range reads, verified to be honoured. */
-function httpRangeReader(url: string, size: number): ByteRangeReader {
-  return {
-    size,
-    async read(start: number, end: number): Promise<ArrayBuffer> {
-      const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-      if (response.status !== 206) {
-        throw new Error(`Range read of ${url} returned ${response.status}, expected 206.`);
-      }
-      return response.arrayBuffer();
-    },
-  };
+/** What opening a source finds out about it. */
+interface LoadedSource {
+  frameCount: number;
+  frameDurationUs: number;
+  presentationTimestampsUs: number[];
+  frameRate: number;
+  frameTimesSec: number[] | null;
+  codec: string;
+  fileBytes: ArrayBuffer;
+  streamed: boolean;
+  soundReadable: boolean;
+  displayRotationCw: number;
 }
 
 class DecoderSession implements PooledDecoderHolder {
@@ -326,6 +345,8 @@ class DecoderSession implements PooledDecoderHolder {
    * Chrome's concurrent hardware-decoder limit (gate #5). */
   private decoder: VideoDecoder | undefined;
   private table: SessionTable | undefined;
+  /** Whole-file mode: the file's size, counted in {@link wholeFileBytesHeld} from before it is read. */
+  wholeFileBytes = 0;
   /** Whole-file mode: every chunk. */
   private chunks: readonly EncodedVideoChunk[] = [];
   /** Streaming mode: where each sample lives, and a small cache of fetched chunks. */
@@ -385,25 +406,19 @@ class DecoderSession implements PooledDecoderHolder {
     private readonly post: Post,
   ) {}
 
-  async load(url: string): Promise<{
-    frameCount: number;
-    frameDurationUs: number;
-    presentationTimestampsUs: number[];
-    frameRate: number;
-    frameTimesSec: number[] | null;
-    codec: string;
-    fileBytes: ArrayBuffer;
-    streamed: boolean;
-    displayRotationCw: number;
-  }> {
+  async load(url: string): Promise<LoadedSource> {
     // Probe with a small range: a server that honours it reports the size; one that ignores it
     // (a plain static route) sends the whole file, which is then used as-is.
     const probe = await fetch(url, { headers: { Range: 'bytes=0-65535' } });
     if (!probe.ok) {
       throw new Error(`Failed to fetch ${url}: ${probe.status} ${probe.statusText}`);
     }
-    const total = Number(/\/(\d+)$/.exec(probe.headers.get('Content-Range') ?? '')?.[1] ?? NaN);
-    if (probe.status === 206 && Number.isFinite(total) && total > WHOLE_FILE_MAX_BYTES) {
+    const total = rangedFileSize(probe);
+    const readableWhole = total === undefined || total <= WHOLE_FILE_MAX_BYTES;
+    if (
+      total !== undefined &&
+      (!readableWhole || wholeFileBytesHeld() + total > WHOLE_FILES_BUDGET_BYTES)
+    ) {
       await probe.body?.cancel();
       this.reader = httpRangeReader(url, total);
       const streamed = await demuxSampleTableStreaming(this.reader);
@@ -418,9 +433,21 @@ class DecoderSession implements PooledDecoderHolder {
         codec: this.table.config.codec,
         fileBytes: new ArrayBuffer(0),
         streamed: true,
+        soundReadable: readableWhole,
         displayRotationCw: streamed.displayRotationCw,
       };
     }
+    // Taken before the read: the sources of a project open at once, and each must see the others.
+    if (total !== undefined) this.wholeFileBytes = total;
+    try {
+      return await this.loadWhole(url, probe);
+    } catch (err) {
+      this.wholeFileBytes = 0;
+      throw err;
+    }
+  }
+
+  private async loadWhole(url: string, probe: Response): Promise<LoadedSource> {
     let arrayBuffer: ArrayBuffer;
     if (probe.status === 206) {
       await probe.body?.cancel();
@@ -432,6 +459,8 @@ class DecoderSession implements PooledDecoderHolder {
     } else {
       arrayBuffer = await probe.arrayBuffer();
     }
+    // A server that ignores ranges leaves no other way to open the file; it counts all the same.
+    if (this.wholeFileBytes === 0) this.wholeFileBytes = arrayBuffer.byteLength;
     const demuxed = await demuxAllVideoSamples(arrayBuffer);
     this.chunks = demuxed.chunks;
     this.table = { ...demuxed, chunkCount: demuxed.chunks.length };
@@ -444,6 +473,7 @@ class DecoderSession implements PooledDecoderHolder {
       codec: this.table.config.codec,
       fileBytes: arrayBuffer,
       streamed: false,
+      soundReadable: true,
       displayRotationCw: demuxed.displayRotationCw,
     };
   }
@@ -661,9 +691,10 @@ class DecoderSession implements PooledDecoderHolder {
         }),
       );
     });
+    // Oldest read first, whichever way the playhead moves; never what this call is about to feed.
     for (const key of [...this.chunkCache.keys()]) {
       if (this.chunkCache.size <= STREAMED_CHUNK_CACHE) break;
-      if (key < from) this.chunkCache.delete(key);
+      if (key < first || key > last) this.chunkCache.delete(key);
     }
   }
 
@@ -718,6 +749,7 @@ class DecoderSession implements PooledDecoderHolder {
   /** Give the decoder back to the pool; the next request reseeks and creates a new one. */
   releaseDecoder(): void {
     this.closeStash();
+    this.chunkCache.clear();
     this.streamActive = false;
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close();
     this.decoder = undefined;
@@ -832,6 +864,14 @@ class DecoderSession implements PooledDecoderHolder {
 
 const sessions = new Map<string, DecoderSession>();
 const matteSessions = new Map<string, MatteDecodeSession>();
+
+/** What the loaded sources hold whole now, the ones still being read included. */
+function wholeFileBytesHeld(): number {
+  let bytes = 0;
+  for (const session of sessions.values()) bytes += session.wholeFileBytes;
+  return bytes;
+}
+
 const decoderPool = new DecoderPool<PooledDecoderHolder>();
 
 function post(message: WorkerResponse, transfer: Transferable[]): void {
@@ -854,6 +894,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         codec,
         fileBytes,
         streamed,
+        soundReadable,
         displayRotationCw,
       } = await session.load(request.url);
       // The file says whether it is stored turned; the asset says by how much (the amount the
@@ -872,6 +913,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           codec,
           fileBytes,
           streamed,
+          soundReadable,
         },
         [fileBytes],
       );

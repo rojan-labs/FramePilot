@@ -426,7 +426,12 @@ export class WebCodecsPreviewEngine {
             if (this.disposed) return;
             let audioBuffer: AudioBuffer | undefined;
             try {
-              audioBuffer = await audioCtx.decodeAudioData(loaded.fileBytes);
+              // The worker hands a file back only when it held it whole.
+              const bytes =
+                loaded.streamed && loaded.soundReadable
+                  ? await (await fetch(url)).arrayBuffer()
+                  : loaded.fileBytes;
+              audioBuffer = await audioCtx.decodeAudioData(bytes);
             } catch {
               audioBuffer = undefined; // e.g. a video-only source with no audio track
             }

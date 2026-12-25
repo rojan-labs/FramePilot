@@ -35,6 +35,7 @@ from framepilot_engine.media.probe import inspect_media
 from framepilot_engine.render.compiler import compile_timeline, expected_render, timeline_duration
 from framepilot_engine.render.encoders import choose_encoder
 from framepilot_engine.render.export_settings import ExportSettings, SourceFacts
+from framepilot_engine.render.frames_ahead import composed_ahead
 from framepilot_engine.render.idle_decoders import close_idle_decoders
 from framepilot_engine.render.mattes import MatteRefusal
 from framepilot_engine.render.presets import ExportPreset, target_from_settings
@@ -375,7 +376,8 @@ def _encode(
     progress: ProgressCallback | None = None,
 ) -> None:
     """Compile + write the composition to ``output`` (frames then FFmpeg encode)."""
-    with close_idle_decoders():
+    fps = preset.fps or project.fps
+    with close_idle_decoders() as decoders:
         composite = compile_timeline(
             project,
             asset_index,
@@ -404,23 +406,28 @@ def _encode(
             preset.audio_bitrate_kbps,
             output.name,
         )
-        composite.write_videofile(
-            str(output),
-            codec=encoder.name,
-            audio_codec=preset.audio_codec,
-            fps=preset.fps or project.fps,
-            pixel_format="yuv420p",
-            threads=os.cpu_count() or 1,
-            ffmpeg_params=encoder.ffmpeg_params,
-            **({"preset": encoder.preset} if encoder.preset else {}),
-            **({"bitrate": f"{preset.video_bitrate_kbps}k"} if preset.video_bitrate_kbps else {}),
-            **(
-                {"audio_bitrate": f"{preset.audio_bitrate_kbps}k"}
-                if preset.audio_bitrate_kbps
-                else {}
-            ),
-            logger=_EncodeProgress(progress) if progress is not None else None,
-        )
+        with composed_ahead(composite, fps, lambda t: decoders.playhead(t, fps)) as playing:
+            playing.write_videofile(
+                str(output),
+                codec=encoder.name,
+                audio_codec=preset.audio_codec,
+                fps=fps,
+                pixel_format="yuv420p",
+                threads=os.cpu_count() or 1,
+                ffmpeg_params=encoder.ffmpeg_params,
+                **({"preset": encoder.preset} if encoder.preset else {}),
+                **(
+                    {"bitrate": f"{preset.video_bitrate_kbps}k"}
+                    if preset.video_bitrate_kbps
+                    else {}
+                ),
+                **(
+                    {"audio_bitrate": f"{preset.audio_bitrate_kbps}k"}
+                    if preset.audio_bitrate_kbps
+                    else {}
+                ),
+                logger=_EncodeProgress(progress) if progress is not None else None,
+            )
     finally:
         # Release the underlying FFmpeg readers/writers deterministically. The
         # composite's own close() spares the clips it composites, so the whole

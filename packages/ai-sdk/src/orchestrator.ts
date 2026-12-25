@@ -3907,7 +3907,7 @@ export function summarizeReadResult(
               mask.tracked === true ? 'tracked' : 'not tracked'
             } · ${String(mask.review)}${
               Number(mask.flaggedCount) > 0 ? ` (${String(mask.flaggedCount)} flagged)` : ''
-            }`,
+            }${mask.underTransition === undefined ? '' : ` · ${String(mask.underTransition)}`}`,
         )
         .join('\n')}`;
     }

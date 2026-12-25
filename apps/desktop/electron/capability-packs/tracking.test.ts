@@ -390,7 +390,12 @@ describe('CapabilityPackTrackingService', () => {
 
     const outcome = await service.run(request(), { projectRevision: 12, mediaRoot: MEDIA_ROOT });
 
-    expect(outcome).toMatchObject({ status: 'failed', code: 'worker_failed', retryable: false });
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      code: 'worker_failed',
+      workerCode: 'target_lost',
+      retryable: false,
+    });
     expect((outcome as { detail: string }).detail).toContain('target_lost');
   });
 

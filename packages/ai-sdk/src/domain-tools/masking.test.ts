@@ -615,6 +615,35 @@ describe('in-process masking tools', () => {
     expect(JSON.stringify(rows)).not.toMatch(/verified/i);
   });
 
+  it('says when a cut-out stops short of a transition, and nothing when it does not (#161)', () => {
+    // The cut-out was made for source seconds 0-6; the shot shows 1-5 and a dissolve plays past 5.
+    const into = (seconds: number, speed: number): Project => {
+      const p = project([matte]);
+      const [track] = p.timeline.tracks;
+      const [shot, next] = track!.clips;
+      const end = 4 / speed;
+      const dissolve = {
+        id: 'unmeasured__in',
+        type: 'transition',
+        params: { kind: 'cross-dissolve', durationSeconds: seconds, fromClipId: 'shot' },
+        keyframes: [],
+      };
+      const clips = [
+        { ...shot!, speed, end },
+        { ...next!, start: end, end: end + 4, effects: [dissolve] },
+      ];
+      return { ...p, timeline: { ...p.timeline, tracks: [{ ...track!, clips }] } };
+    };
+    const rowOf = (p: Project) =>
+      (
+        tool('get_masks').read!({ clipId: 'shot' }, ctxOf(p)) as {
+          masks: Record<string, unknown>[];
+        }
+      ).masks[0]!;
+    expect(rowOf(into(0.8, 1))).not.toHaveProperty('underTransition');
+    expect(rowOf(into(0.8, 4)).underTransition).toMatch(/holds still/);
+  });
+
   it('deletes a mask reversibly', () => {
     const p = project([ellipse]);
     const ops = tool('delete_mask').buildOps!({ clipId: 'shot', maskId: 'm1' }, ctxOf(p));

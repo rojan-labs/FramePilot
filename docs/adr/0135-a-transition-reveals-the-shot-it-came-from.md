@@ -86,20 +86,51 @@ The under-layer keeps its shot's masks. Each is evaluated at the source second o
 under-layer shows, so a keyframed shape and a key stay exact past the cut, and so does a track for
 as long as it was tracked. A track matte is read at the project's time, as the shot's own is.
 
-A **cut-out** (an AI matte) is different: it was made for the frames its clip shows, so past the cut
-there is usually no frame to read. The under-layer holds the nearest frame the artifact has. This
-is **exact for a subject that stays still and an approximation for one that moves**: over a
-sub-second ramp the edge lags the subject by however far it moves. It replaces drawing the shot's
-whole background for the ramp, which was wrong for every subject.
+A **cut-out** (an AI matte) is different: it has frames only for the range it was made over. Inside
+that range the under-layer reads the picture's own frame. Past it the under-layer holds the nearest
+frame the artifact has. This is **exact for a subject that stays still and an approximation for one
+that moves**: over a sub-second ramp the edge lags the subject by however far it moves. It replaces
+drawing the shot's whole background for the ramp, which was wrong for every subject.
 
 The rule is named in the plan (`outsideArtifact: 'hold-nearest'`, set only on an under-layer) rather
 than being a looser lookup. A clip's own picture still never reads a neighbouring matte frame: the
 export refuses it and the monitor calls it unprocessed.
 
-The correct fix is to make mattes with a **handle** as long as the longest transition, so the frames
-exist. That changes what a matte covers, how long it takes to make and how much disk it uses, so it
-is a maintainer decision and still open. When handles exist nothing here changes: the frame is in
-the artifact and is read exactly, and the hold only answers past the handle.
+### Handles (amended 2026-12-25, #161)
+
+This section first said a matte has no frames past its cut. That was wrong: every video matte has
+been made with 2 s of source each side since BR6.1. What was short is that the handle was a fixed
+length of **source**, while a transition plays `speed × length` of it. A 4x shot under a 1 s
+dissolve plays 4 s past its cut. Tracked shapes had no handle at all.
+
+**Decision.** A cut-out and a mask track are made for the clip plus a handle each side
+(`sourceRangeWithHandles`, `packages/editor-core/src/matte-range.ts`), clamped to the ends of the
+file. Each handle is the longest of:
+
+- 2 s of source, the length used so far, which also covers a later trim or slip;
+- what 1.2 s of transition plays at the shot's speed at that cut (never longer than the shot);
+- what the transitions it is under now play.
+
+1.2 s is the longest transition the assistant picks, and the menu stops at 1 s. A longer one can only
+be dragged out by hand, and is covered when the background is removed after it.
+
+**Cost.** Nothing changes for a shot at normal speed. A 1.2 s shot or longer at 4x grows by 3.04 s of
+source a side: by the estimates the app shows, about a minute more in Fast and 11 MiB at 1080p. In
+Best it is about 53 minutes, which the row's estimate includes and asks about before it starts.
+Making the handle only for the transitions a clip has now was rejected: adding one later would need
+the whole job again. So was a longer fixed handle, because most shots would pay for the few fast ones.
+
+**What follows.**
+
+- The range is in the artifact (`coverage`, `frames.json`, `track.json`), so there is no schema
+  change. The export proves the timestamp of every frame in an artifact, handle frames included.
+- A trim or slip inside the handle needs no new job: the clip keeps its artifact and each picture
+  still reads its own frame. A clip whose own frames are missing is refused as before.
+- Existing mattes are never made again by themselves. If one stops short of a transition it is under,
+  the Inspector says so quietly and `get_masks` states it to the assistant. Nothing is blocked.
+- A track stops at the first frame past the cut it is unsure of, and is measured over the clip alone if
+  the subject is lost there. A handle can never fail a track that worked, or flag a moment the editor
+  cannot reach.
 
 ## Consequences
 

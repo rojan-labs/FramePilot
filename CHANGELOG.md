@@ -35,10 +35,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Timeline: zooming and scrolling do far less work per clip on screen.
 - Export: faster, most of all with captions, stickers or other layers on screen. The picture is unchanged.
 - Export: an edit with b-roll, a colour grade and burned captions exports in about half the time (8 seconds at 1080p took 14 seconds before and 6 now, on a busy M1 Pro) and a 4K export holds about a third of the memory. The picture is unchanged.
+- Export: 4K edits with cuts and b-roll export about 40% faster again (8 seconds took 16 seconds before and 9 now, on an M1 Pro), most of all when b-roll covers a colour-graded shot, and use less memory when the cuts are short. The picture is unchanged.
 - Timeline: moving the playhead no longer redraws the timeline.
 - Editor: long projects open faster. The time ruler no longer draws the whole sequence before it knows what is on screen.
 - Editor: edits and undo on long captioned projects render in about half the time.
 - Editor: long projects are much faster to work in. On an hour-long edit with 3,150 clips and captions, dragging a clip is about 6 times faster, scrolling 4 times and zooming 6 times, and playback no longer drops to a few frames a second.
+- Editor: the editor uses far less memory on projects with a lot of footage. The monitor kept the sound of every clip's whole file ready to play; it now keeps the sound around the playhead, about ten minutes of it, and reads more as you go. After a jump to a distant part of a long project, the picture shows first and its sound can take a moment to join. Smaller projects keep everything ready, as before.
+- Editor: memory no longer grows with every video file on the timeline. The monitor kept each file of up to 256 MB in memory; it now keeps 256 MB of them in all and reads the others from disk as they play. Projects with less footage than that work as before. Moving the playhead inside a long recording with few keyframes, such as a screen recording over 256 MB, could stop with an error; that is fixed.
+- Editor: opening and playing a project with long recordings takes less memory at its peak. To play a few minutes of a recording's sound the monitor used to read and decode the whole file; it now decodes only the part it needs. Recordings over 256 MB, which played without sound in the monitor, now have it. Both apply to files with ordinary AAC sound, which covers preview copies, phones and most cameras.
 - AI: an applied edit is stored and sent to the panel without two full copies of the timeline. On a captioned project each edit in a conversation was several hundred kilobytes; it is now the patch plus a few hundred bytes. (#170)
 - **Electron 45.** The desktop app moves from Electron 42 to 45, with that line's Chromium security fixes. Electron 44 drops macOS 12, so FramePilot now needs macOS 13 (Ventura) or newer.
 - Desktop: Open Project starts in your projects folder. Electron 43 stopped remembering the last folder, so the dialog would otherwise open in Downloads.
@@ -47,6 +51,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Editor: on a project cut from many recordings, a clip from another recording just after the playhead could start without sound for a moment when you pressed play right after a jump. The monitor now gets the sound of the next few seconds ready first, whichever recording it comes from.
+- Editor: jumping to another place in a long recording while the monitor was still getting its sound ready could leave you without sound for two or three seconds. It now joins within a fraction of a second.
 - Transcription: projects transcribed before October 2026 on this computer can have word times that are off, which makes cuts and captions timed to a word miss. The Transcription panel now says which clips are affected and transcribes them again when you ask. Captions you already made are not touched. The assistant is told too, so it treats those times as estimates. (#179)
 - Colour: matching or re-balancing a shot no longer covers up a darkened sky or a brightened face you had already added. Those corrections always draw on top. (#159)
 - Colour: deleting the mask of a darkened or brightened area removes that change too. It used to spread over the whole shot. (#159)
@@ -75,7 +81,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Blend modes: a blended clip that outlasts the picture beneath it draws as itself, in the monitor and the export. The export used to blend it over a frozen last frame and the monitor over black. Exports with a blend mode are also faster, since each frame touches only the clips playing in it. (#160)
 - AI: when one edit could not be saved, the summary still lists the edits that were. It used to forget everything the assistant had done before that point. A refusal of the very last edit is now said too, instead of being listed as applied.
 - Transitions: the outgoing shot keeps its own speed and opacity while the next one arrives. A slow-motion, reversed, ramped or faded shot used to jump to normal speed and full opacity for the length of the transition. (#161)
-- Transitions: a masked or cut-out shot stays masked while the next one arrives, in the monitor and the export. Its whole frame, background included, used to appear for the length of the transition. A background-removal cut-out holds its last frame there, so a subject that is moving can drift slightly from its edge. (#161)
+- Transitions: a masked or cut-out shot stays masked while the next one arrives, in the monitor and the export. Its whole frame, background included, used to appear for the length of the transition. (#161)
+- Background removal: a cut-out follows its subject through a transition at any speed. On a sped-up shot it used to stop partway through a long transition while the picture played on. Cut-outs you already have stay as they are, and the Inspector tells you when one stops short of a transition. (#161)
+- Mask tracking: a tracked mask keeps following its subject while the next shot arrives, instead of stopping at the cut. (#161)
+- Background removal: fixing a moment with the brush keeps the rest of the cut-out. The new result used to cover only that moment, so it could not replace the old one.
 - Export: a tracked mask with no keyframes of its own follows its subject. The export left it where it started while the monitor moved it.
 - Media: opening a project finishes preparing clips that were left half done. A clip whose preview was still being made when the app closed never got a waveform or proxy, and long recordings imported before proxies covered them stayed slow to play and silent. (#176)
 - AI: the summary no longer reports trouble that was not there. Looking for filler words and finding none reads as an answer instead of a failure, an edit that went through on a second try is no longer listed as one that did not land, and when the assistant explains why it changed nothing, the notice under it no longer suggests something else. Edits that never went through are still listed.

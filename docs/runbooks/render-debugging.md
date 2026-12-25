@@ -222,8 +222,11 @@ Speed, opacity keyframes and masks are carried too (#161;
 A masked shot that shows its whole frame during a ramp is therefore a regression, with these
 exceptions to rule out first:
 
-- **A cut-out whose edge sits still while the subject moves.** The matte has no frame past the cut,
-  so the plan holds its nearest one (`outsideArtifact: 'hold-nearest'`). Expected; ADR 0135.
+- **A cut-out whose edge sits still while the subject moves.** The transition plays past the matte's
+  handle, so the plan holds its nearest frame (`outsideArtifact: 'hold-nearest'`). Expected for a
+  matte made before the shot was sped up or the transition lengthened, and the Inspector says so
+  under **Remove background**. Running it again covers the transition. Compare the artifact's
+  `coverage` with `sourceRangeWithHandles` (editor-core); ADR 0135.
 - **A shot cut out by another clip (a track matte) that disappears.** The matte clip ends at the
   same cut, so there is nothing to show the shot through. Expected: the matte is read at the
   project's time, as it is outside a transition.

@@ -51,6 +51,8 @@ vi.mock('../decode/worker-client.js', () => {
         frameTimesSec: null,
         presentationTimestampsUs: Array.from({ length: 300 }, (_, i) => Math.round(i * 33_333)),
         fileBytes: new ArrayBuffer(0),
+        streamed: false,
+        soundReadable: true,
       };
     }
     decodePictures(
@@ -192,7 +194,9 @@ vi.mock('./text-raster.js', async (importOriginal) => ({
 
 vi.mock('../audio/program-audio.js', () => ({
   ProgramAudio: class {
+    heldBytes = 0;
     async retain() {}
+    follow() {}
     segmentsFrom() {
       return [];
     }
