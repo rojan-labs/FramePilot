@@ -1,0 +1,377 @@
+/**
+ * Which packets a stretch of sound is decoded from, where their sound lands, and what is held
+ * meanwhile. The decoder is a fake: a packet decodes to its own place in the track, and to noise
+ * when the one before it was not decoded first. `audio-stretch-decode.spec.ts` compares the real
+ * one with `decodeAudioData`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AacTrack, Mp4Sound } from '../demux/aac-track.js';
+import { soundStretchesOf, type SoundStretches } from './sound-stretches.js';
+import { UnfinishedStretch } from './unfinished-stretch.js';
+
+const opened = vi.hoisted(() => ({ sound: 'none' as unknown }));
+vi.mock('../demux/aac-track.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../demux/aac-track.js')>()),
+  readMp4Sound: async () => opened.sound,
+}));
+
+const PACKET = 1024;
+const DELAY = 2112;
+const MEGABYTE = 1024 * 1024;
+/** Packets of 300 bytes with 7000 of video after each, as in a preview copy. */
+const PACKET_BYTES = 300;
+const PACKET_STRIDE = 7300;
+
+const decoder = {
+  supported: true,
+  outputRate: undefined as number | undefined,
+  failAtPacket: undefined as number | undefined,
+  live: 0,
+  liveData: 0,
+  mostLiveData: 0,
+  mostQueued: 0,
+  packets: [] as number[],
+};
+
+class FakeAudioDecoder {
+  static isConfigSupported = async () => ({ supported: decoder.supported });
+  state = 'unconfigured';
+  decodeQueueSize = 0;
+  ondequeue: (() => void) | null = null;
+  private rate = 0;
+  private channels = 0;
+  private previous = -1;
+  private pending: Promise<void> = Promise.resolve();
+  constructor(private readonly init: AudioDecoderInit) {
+    decoder.live++;
+  }
+  configure(config: AudioDecoderConfig): void {
+    this.state = 'configured';
+    this.rate = config.sampleRate;
+    this.channels = config.numberOfChannels;
+  }
+  decode(chunk: { timestamp: number; data: Uint8Array }): void {
+    if (this.state === 'closed') throw new Error('InvalidStateError');
+    const packet = Math.round((chunk.timestamp * this.rate) / 1_000_000 / PACKET);
+    expect(chunk.data.byteLength).toBe(PACKET_BYTES);
+    expect(chunk.data[0]).toBe(packet % 251);
+    decoder.packets.push(packet);
+    decoder.mostQueued = Math.max(decoder.mostQueued, ++this.decodeQueueSize);
+    this.pending = this.pending.then(() => {
+      this.decodeQueueSize--;
+      if (this.state === 'closed') return;
+      if (packet === decoder.failAtPacket) {
+        this.state = 'closed';
+        decoder.live--;
+        this.init.error(new DOMException('Decoding error', 'EncodingError'));
+        return;
+      }
+      const primed = packet === 0 || this.previous === packet - 1;
+      this.previous = packet;
+      this.output(chunk.timestamp, packet * PACKET, primed);
+      this.ondequeue?.();
+    });
+  }
+  private output(timestamp: number, start: number, primed: boolean): void {
+    decoder.mostLiveData = Math.max(decoder.mostLiveData, ++decoder.liveData);
+    this.init.output({
+      timestamp,
+      sampleRate: decoder.outputRate ?? this.rate,
+      numberOfChannels: this.channels,
+      numberOfFrames: PACKET,
+      copyTo: (out: Float32Array, options: AudioDataCopyToOptions) => {
+        const { planeIndex, frameOffset = 0, frameCount = PACKET } = options;
+        for (let n = 0; n < frameCount; n += 1) {
+          out[n] = primed ? (start + frameOffset + n) * (planeIndex + 1) : Number.NaN;
+        }
+      },
+      close: () => decoder.liveData--,
+    } as unknown as AudioData);
+  }
+  async flush(): Promise<void> {
+    await this.pending;
+  }
+  close(): void {
+    this.state = 'closed';
+    decoder.live--;
+  }
+}
+
+function track(sampleRate: number, numberOfChannels: number, seconds: number): AacTrack {
+  const packets = Math.ceil((DELAY + seconds * sampleRate) / PACKET);
+  return {
+    config: { codec: 'mp4a.40.2', sampleRate, numberOfChannels, description: new Uint8Array(2) },
+    offsets: Float64Array.from({ length: packets }, (_, i) => 5000 + i * PACKET_STRIDE),
+    sizes: new Uint32Array(packets).fill(PACKET_BYTES),
+    firstFrame: DELAY,
+    frameCount: seconds * sampleRate,
+  };
+}
+
+/** A file whose packets start with a byte that says which they are. */
+function file(sound: Mp4Sound) {
+  const offsets = typeof sound === 'string' ? new Float64Array(0) : sound.offsets;
+  const reads: [number, number][] = [];
+  return {
+    reads,
+    size: 1e9,
+    read: async (start: number, end: number) => {
+      reads.push([start, end]);
+      const bytes = new Uint8Array(end - start);
+      offsets.forEach((offset, packet) => {
+        if (offset >= start && offset < end) bytes[offset - start] = packet % 251;
+      });
+      return bytes.buffer;
+    },
+  };
+}
+
+function bufferOf(channels: number, length: number, sampleRate: number): AudioBuffer {
+  const data = Array.from({ length: channels }, () => new Float32Array(length));
+  return {
+    numberOfChannels: channels,
+    length,
+    sampleRate,
+    duration: length / sampleRate,
+    getChannelData: (channel: number) => data[channel]!,
+    copyToChannel: (from: Float32Array, channel: number, at = 0) => data[channel]!.set(from, at),
+  } as unknown as AudioBuffer;
+}
+
+/** Converts a float WAV's rate by interpolating, which is exact for sound that is a ramp. */
+function contextAt(sampleRate: number) {
+  const converted: number[] = [];
+  const ctx = {
+    sampleRate,
+    createBuffer: bufferOf,
+    decodeAudioData: async (wav: ArrayBuffer) => {
+      const header = new DataView(wav);
+      const channels = header.getUint16(22, true);
+      const step = header.getUint32(24, true) / sampleRate;
+      const samples = new Float32Array(wav, 44);
+      const frames = samples.length / channels;
+      converted.push(wav.byteLength);
+      const out = bufferOf(channels, Math.trunc(frames / step), sampleRate);
+      for (let c = 0; c < channels; c += 1) {
+        const channel = out.getChannelData(c);
+        for (let n = 0; n < out.length; n += 1) {
+          const at = Math.floor(n * step);
+          const here = samples[at * channels + c]!;
+          const next = samples[Math.min(frames - 1, at + 1) * channels + c]!;
+          channel[n] = here + (next - here) * (n * step - at);
+        }
+      }
+      return out;
+    },
+  } as unknown as BaseAudioContext;
+  return { ctx, converted };
+}
+
+async function open(sound: Mp4Sound, contextRate = 48_000) {
+  opened.sound = sound;
+  const reader = file(sound);
+  const { ctx, converted } = contextAt(contextRate);
+  const stretches = await soundStretchesOf(ctx, reader);
+  return { ctx, stretches: stretches as SoundStretches, reads: reader.reads, converted };
+}
+
+const always = (): boolean => true;
+
+beforeEach(() => {
+  vi.stubGlobal('AudioDecoder', FakeAudioDecoder);
+  vi.stubGlobal(
+    'EncodedAudioChunk',
+    class {
+      constructor(init: object) {
+        Object.assign(this, init);
+      }
+    },
+  );
+  Object.assign(decoder, {
+    supported: true,
+    outputRate: undefined,
+    failAtPacket: undefined,
+    live: 0,
+    liveData: 0,
+    mostLiveData: 0,
+    mostQueued: 0,
+    packets: [],
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  expect(decoder.live).toBe(0);
+  expect(decoder.liveData).toBe(0);
+});
+
+describe('soundStretchesOf', () => {
+  it('decodes a stretch in the middle, primed by one packet, to its exact place', async () => {
+    const { stretches, reads } = await open(track(48_000, 2, 720));
+    const target = bufferOf(2, 5000, 48_000);
+    expect(await stretches.decodeInto(target, 100, 1_000_000, 1_004_000, always)).toBe(true);
+    // Frame 1,000,000 of the sound is decoded frame 1,002,112: 640 frames into packet 978.
+    expect(decoder.packets).toEqual([977, 978, 979, 980, 981, 982]);
+    expect(reads).toEqual([[5000 + 977 * PACKET_STRIDE, 5000 + 982 * PACKET_STRIDE + 300]]);
+    const [left, right] = [target.getChannelData(0), target.getChannelData(1)];
+    expect([left[99], left[100], left[4099], left[4100]]).toEqual([0, 1_002_112, 1_006_111, 0]);
+    expect(right[100]).toBe(2_004_224);
+    expect(left.slice(100, 4100).every((sample, n) => sample === 1_002_112 + n)).toBe(true);
+  });
+
+  it('decodes the start from the first packet, and the end to the last frame', async () => {
+    const { stretches } = await open(track(48_000, 1, 10));
+    expect(stretches.length).toBe(480_000);
+    const target = bufferOf(1, 480_000, 48_000);
+    await stretches.decodeInto(target, 0, 0, 480_000, always);
+    const samples = target.getChannelData(0);
+    expect(samples.every((sample, n) => sample === DELAY + n)).toBe(true);
+  });
+
+  it('holds one read and a few decoded packets beside the stretch, however long it is', async () => {
+    const { stretches, reads } = await open(track(48_000, 2, 720));
+    const target = bufferOf(2, 600 * 48_000, 48_000);
+    await stretches.decodeInto(target, 0, 0, 600 * 48_000, always);
+    expect(Math.max(...reads.map(([start, end]) => end - start))).toBeLessThanOrEqual(MEGABYTE);
+    // 205 MB of file in a read each megabyte, not one for each of 28,000 packets.
+    expect(reads.length).toBeLessThan(210);
+    expect(decoder.mostQueued).toBeLessThanOrEqual(32);
+    expect(decoder.mostLiveData).toBe(1);
+  });
+
+  it('does not read the video between packets that are far apart', async () => {
+    const sound = track(48_000, 2, 60);
+    const apart = sound.offsets.map((offset, i) => offset + Math.floor(i / 25) * 3 * MEGABYTE);
+    const { stretches, reads } = await open({ ...sound, offsets: apart });
+    await stretches.decodeInto(bufferOf(2, 48_000 * 10, 48_000), 0, 0, 48_000 * 10, always);
+    const bytes = reads.reduce((total, [start, end]) => total + end - start, 0);
+    expect(reads).toHaveLength(19);
+    expect(bytes).toBeLessThan(4 * MEGABYTE);
+  });
+
+  it('folds more than two channels to the export’s stereo', async () => {
+    const { stretches } = await open(track(48_000, 6, 10));
+    expect(stretches.numberOfChannels).toBe(2);
+    const target = bufferOf(2, 10, 48_000);
+    await stretches.decodeInto(target, 0, 0, 10, always);
+    // Channel c is c + 1 times the first: L + 0.707 C + 0.707 Ls, over 2.414.
+    const left = (1 + 3 * Math.SQRT1_2 + 5 * Math.SQRT1_2) / (1 + 2 * Math.SQRT1_2);
+    expect(target.getChannelData(0)[0]).toBeCloseTo(DELAY * left, 2);
+  });
+
+  it('converts another sample rate in blocks that meet on the same frames', async () => {
+    const { stretches, converted } = await open(track(44_100, 2, 60));
+    expect(stretches.length).toBe(60 * 48_000);
+    const from = 123_457;
+    const target = bufferOf(2, 25 * 48_000, 48_000);
+    await stretches.decodeInto(target, 0, from, from + 25 * 48_000, always);
+    const samples = target.getChannelData(0);
+    let worst = 0;
+    samples.forEach((sample, n) => {
+      worst = Math.max(worst, Math.abs(sample - (DELAY + (from + n) * (44_100 / 48_000))));
+    });
+    // A quarter frame: float32 holds this ramp to 0.125.
+    expect(worst).toBeLessThan(0.25);
+    expect(converted).toHaveLength(3);
+    // Ten seconds of stereo float and its margins, not the whole stretch.
+    expect(Math.max(...converted)).toBeLessThan(10.1 * 44_100 * 8);
+  });
+
+  it('stops reading when the stretch is no longer wanted', async () => {
+    const { stretches, reads } = await open(track(48_000, 2, 720));
+    const target = bufferOf(2, 600 * 48_000, 48_000);
+    const wanted = (): boolean => reads.length < 3;
+    expect(await stretches.decodeInto(target, 0, 0, 600 * 48_000, wanted)).toBe(false);
+    expect(reads).toHaveLength(3);
+  });
+
+  it('fails rather than leave a hole: a decode error, or sound that is not what the index says', async () => {
+    const { stretches } = await open(track(48_000, 2, 60));
+    const target = bufferOf(2, 480_000, 48_000);
+    decoder.failAtPacket = 200;
+    await expect(stretches.decodeInto(target, 0, 0, 480_000, always)).rejects.toThrow(
+      'Decoding error',
+    );
+    decoder.failAtPacket = undefined;
+    decoder.outputRate = 96_000;
+    await expect(stretches.decodeInto(target, 0, 0, 480_000, always)).rejects.toThrow('96000 Hz');
+  });
+
+  it('tells a silent file from one only decodeAudioData can decode', async () => {
+    expect((await open('none')).stretches).toBe('no-sound');
+    expect((await open('unsupported')).stretches).toBeUndefined();
+    decoder.supported = false;
+    expect((await open(track(48_000, 2, 10))).stretches).toBeUndefined();
+  });
+});
+
+describe('UnfinishedStretch', () => {
+  /** The stretch decoded a piece at a time, and the packets each piece decoded. */
+  async function pieceByPiece(sampleRate: number, startSec: number, endSec: number) {
+    const { ctx, stretches } = await open(track(sampleRate, 2, 60));
+    const stretch = UnfinishedStretch.begin(ctx, stretches, { startSec, endSec })!;
+    const packets: number[][] = [];
+    while (!stretch.complete) {
+      decoder.packets.length = 0;
+      await stretch.decodePiece(always);
+      packets.push([...decoder.packets]);
+    }
+    const piece = stretch.finished();
+    const inOneGo = bufferOf(2, piece.buffer.length, 48_000);
+    const from = Math.round(startSec * 48_000);
+    await stretches.decodeInto(inOneGo, 0, from, from + inOneGo.length, always);
+    return { piece, packets, inOneGo };
+  }
+
+  it('gives the samples of the stretch decoded in one go, and primes each piece', async () => {
+    const { piece, packets, inOneGo } = await pieceByPiece(48_000, 1.5, 31.5);
+    expect([piece.startSec, piece.endSec, piece.buffer.length]).toEqual([1.5, 31.5, 1_440_000]);
+    // The first piece ends at frame 648,000 of the sound: decoded frame 650,112, in packet 634.
+    expect(packets.map((run) => [run[0], run.at(-1)])).toEqual([
+      [71, 634],
+      [633, 1197],
+      [1196, 1478],
+    ]);
+    const samples = piece.buffer.getChannelData(0);
+    // Either side of the first join, 12 s in, and of the second.
+    expect([...samples.subarray(575_999, 576_001)]).toEqual([650_111, 650_112]);
+    expect([...samples.subarray(1_151_999, 1_152_001)]).toEqual([1_226_111, 1_226_112]);
+    for (const channel of [0, 1]) {
+      const expected = inOneGo.getChannelData(channel);
+      expect(
+        piece.buffer.getChannelData(channel).every((sample, n) => sample === expected[n]),
+      ).toBe(true);
+    }
+  });
+
+  it('joins pieces of another sample rate on the same frames', async () => {
+    const { piece, inOneGo } = await pieceByPiece(44_100, 1.5, 31.5);
+    const expected = inOneGo.getChannelData(0);
+    const samples = piece.buffer.getChannelData(0);
+    let worst = 0;
+    samples.forEach((sample, n) => {
+      worst = Math.max(worst, Math.abs(sample - expected[n]!));
+    });
+    // A quarter frame, as for the blocks of one decode: float32 holds this ramp to 0.125.
+    expect(worst).toBeLessThan(0.25);
+  });
+
+  it('copies what is decoded already, keeps it when a piece is abandoned, and gives copies', async () => {
+    const { ctx, stretches } = await open(track(48_000, 2, 60));
+    const begin = (startSec: number, endSec: number) =>
+      UnfinishedStretch.begin(ctx, stretches, { startSec, endSec })!;
+    const lead = begin(5, 8);
+    await lead.decodePiece(always);
+    const stretch = begin(0, 30);
+    for (const part of lead.decoded()) stretch.take(part);
+    decoder.packets.length = 0;
+    // Up to the copied part only, not through it.
+    await stretch.decodePiece(always);
+    expect(decoder.packets.at(-1)).toBe(236);
+    expect(await stretch.decodePiece(() => false)).toBe(false);
+    expect(stretch.decoded().map(({ from, to }) => [from, to])).toEqual([[0, 384_000]]);
+    const [kept] = stretch.decodedWithin([{ startSec: 4, endSec: 20 }]);
+    expect([kept!.startSec, kept!.endSec]).toEqual([4, 8]);
+    const samples = kept!.buffer.getChannelData(0);
+    expect(samples.every((sample, n) => sample === DELAY + 192_000 + n)).toBe(true);
+  });
+});

@@ -315,6 +315,7 @@ export class DecodeWorkerClient {
     codec: string;
     fileBytes: ArrayBuffer;
     streamed: boolean;
+    soundReadable: boolean;
   }> {
     const rotation = options.rotation ?? 0;
     const response = await this.send<Extract<WorkerResponse, { type: 'loaded' }>>({

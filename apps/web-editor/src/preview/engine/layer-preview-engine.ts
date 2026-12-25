@@ -108,7 +108,7 @@ import {
 } from './engine-text-rasters.js';
 import { mediaSrc } from '../../editor/media.js';
 import { clipKind, effectiveMutedTrackIds } from '../../editor/selectors.js';
-import { ProgramAudio } from '../audio/program-audio.js';
+import { ProgramAudio, type ProgramAudioInput } from '../audio/program-audio.js';
 import type {
   PresentedFrame,
   PresentedLayer,
@@ -186,6 +186,13 @@ const TEXT_RECOVERY_RETRY_MS = 5_000;
  * thread, and a project's sources finish decoding within moments of each other.
  */
 const SOUND_HANDOVER_COALESCE_MS = 150;
+/** Playback seconds between two checks that the sound ahead of the playhead is decoded. */
+const SOUND_FOLLOW_INTERVAL_SEC = 1;
+/**
+ * How long a playhead that was moved rests before the sound there is decoded: a scrub passes
+ * places whose sound nobody asked for, and each would let go of sound to read a file.
+ */
+const SOUND_FOLLOW_REST_MS = 200;
 /**
  * How long one paused seek may hold the seeks queued behind it. A seek waits on stages that
  * normally take milliseconds (a decode, a matte frame, a mask's track); one that never settles
@@ -250,12 +257,8 @@ interface VideoSource {
   /** Variable-frame-rate sources: frame pts in seconds from the first frame (PX2.10). */
   readonly frameTimesSec: readonly number[] | null;
   readonly timestampsUs: readonly number[];
-  /**
-   * The source's sound, once decoded. Decoding a whole file's audio takes seconds for minutes of
-   * media, so the picture does not wait for it: the source is shown first and the sound joins
-   * playback when it is ready.
-   */
-  audioBuffer: AudioBuffer | undefined;
+  /** Whether its sound may be decoded by reading the whole file (`LoadedResponse.soundReadable`). */
+  readonly soundReadable: boolean;
 }
 
 /** A caption clip the text prefetch fetches ahead: what the frame plan would draw for it. */
@@ -477,13 +480,20 @@ export class LayerPreviewEngine {
   private lastWorkerRestartMs: number | null = null;
   /** A coalesced sound handover waiting to run (see {@link SOUND_HANDOVER_COALESCE_MS}). */
   private soundHandover: ReturnType<typeof setTimeout> | undefined;
+  /** A moved playhead's pending {@link followSound} (see {@link SOUND_FOLLOW_REST_MS}). */
+  private soundFollow: ReturnType<typeof setTimeout> | undefined;
+  /** Where the sound was last told the playhead is. */
+  private soundFollowedAtSec = 0;
 
   private durationSec = 0;
   private audioCtx: AudioContext | undefined;
   private audioClock: AudioMasterClock | undefined;
   private monitorGain = 1;
   /** Every clip's sound, as the export mixes it, on the audio clock. */
-  private readonly programAudio = new ProgramAudio(() => this.audioCtx);
+  private readonly programAudio = new ProgramAudio(
+    () => this.audioCtx,
+    () => this.soundChanged(),
+  );
   /** Tracks soloed for monitoring (session-only; the export ignores solo). */
   private soloedTrackIds: ReadonlySet<string> = new Set();
   private playing = false;
@@ -686,8 +696,9 @@ export class LayerPreviewEngine {
     if (this.disposed || project !== this.latestProject) return;
     this.swapProject(project, assetsById, wantedVideo, wantedImages);
     // The sound joins when it is decoded; the picture does not wait for minutes of audio.
+    this.soundFollowedAtSec = this.currentTimeSec;
     void this.programAudio
-      .retain(project.timeline, project.assets, project.mediaUrls)
+      .retain(this.soundInput(project), this.soundFollowedAtSec)
       .then(() => this.soundChanged())
       .catch((err: unknown) => {
         log.warn('program audio unavailable', {
@@ -801,8 +812,8 @@ export class LayerPreviewEngine {
   }
 
   /**
-   * A source's sound arrived (or the mix changed): while playing, hand the sound over from where
-   * the clock is, without a seam.
+   * A source's sound arrived or was let go of (or the mix changed): while playing, hand the sound
+   * over from where the clock is, without a seam.
    */
   private soundChanged(): void {
     if (this.disposed || !this.playing || this.soundHandover !== undefined) return;
@@ -815,28 +826,44 @@ export class LayerPreviewEngine {
     }, SOUND_HANDOVER_COALESCE_MS);
   }
 
+  /** Keep the sound around `timeSec` decoded, and let go of what does not fit beside it. */
+  private followSound(timeSec: number): void {
+    if (this.soundFollow !== undefined) clearTimeout(this.soundFollow);
+    this.soundFollow = undefined;
+    if (this.disposed || !this.project) return;
+    this.soundFollowedAtSec = timeSec;
+    this.programAudio.follow(this.soundInput(this.project), timeSec);
+  }
+
+  /** {@link followSound} once a playhead that was moved has rested. */
+  private followSoundAtRest(): void {
+    if (this.soundFollow !== undefined) clearTimeout(this.soundFollow);
+    this.soundFollow = setTimeout(
+      () => this.followSound(this.currentTimeSec),
+      SOUND_FOLLOW_REST_MS,
+    );
+  }
+
   /** @param rotation - Quarter turns the decode worker gives the planes ({@link uprightTurns}). */
   private loadVideo(assetId: string, url: string, rotation: number): Promise<void> {
     if (this.sources.get(assetId)?.url === url) return Promise.resolve();
     const inFlight = this.loadingSources.get(`${assetId}|${url}`);
     if (inFlight) return inFlight;
-    const audioCtx = this.audioCtx;
     const load = (async () => {
       let restarted = false;
       try {
         const loaded = await this.client.loadSource(assetId, url, { rotation });
         if (this.disposed) return;
-        const previous = this.sources.get(assetId);
+        const replaces = this.sources.has(assetId);
         const source: VideoSource = {
           url,
           frameCount: loaded.frameCount,
           frameRate: loaded.frameRate > 0 ? loaded.frameRate : 1_000_000 / loaded.frameDurationUs,
           frameTimesSec: loaded.frameTimesSec ?? null,
           timestampsUs: loaded.presentationTimestampsUs,
-          // The same sound until this file's is decoded (a proxy carries the original's).
-          audioBuffer: previous?.audioBuffer,
+          soundReadable: loaded.soundReadable,
         };
-        if (previous !== undefined) {
+        if (replaces) {
           // Another file for the asset (its proxy just landed): frame N of the old file is not
           // frame N of the new one (a proxy is re-timed to a constant rate), so nothing decoded
           // from the old file, or still decoding from it, may be shown as the new one's.
@@ -847,9 +874,6 @@ export class LayerPreviewEngine {
         }
         this.sources.set(assetId, source);
         this.invalidatePlans();
-        if (audioCtx && loaded.fileBytes.byteLength > 0) {
-          void this.decodeSourceAudio(audioCtx, assetId, source, loaded.fileBytes);
-        }
       } catch (err) {
         // The worker was replaced under this load (a stuck decode): load again, not an error.
         if (err instanceof DecodeWorkerRestartedError) restarted = true;
@@ -863,29 +887,6 @@ export class LayerPreviewEngine {
     })();
     this.loadingSources.set(`${assetId}|${url}`, load);
     return load;
-  }
-
-  /** Decode a source's sound after its picture is up; playing sound picks it up when ready. */
-  private async decodeSourceAudio(
-    audioCtx: AudioContext,
-    assetId: string,
-    source: VideoSource,
-    fileBytes: ArrayBuffer,
-  ): Promise<void> {
-    const started = performance.now();
-    try {
-      const buffer = await audioCtx.decodeAudioData(fileBytes);
-      if (this.disposed || this.sources.get(assetId) !== source) return;
-      source.audioBuffer = buffer;
-      log.debug('source sound decoded', {
-        assetId,
-        seconds: Math.round(buffer.duration),
-        ms: Math.round(performance.now() - started),
-      });
-      this.soundChanged();
-    } catch {
-      // No decodable sound track (a silent or video-only file): the picture plays silent.
-    }
   }
 
   private async loadImage(url: string): Promise<void> {
@@ -1943,6 +1944,7 @@ export class LayerPreviewEngine {
     // `pausedAtSec` while this seek is still waiting on media must land here, not on the time
     // before the seek (which then echoed back and dragged the editor's playhead to it).
     this.pausedAtSec = clamped;
+    this.followSoundAtRest();
     this.seekTarget = clamped;
     this.seekLoop ??= this.serveSeeks();
     return this.seekLoop;
@@ -2021,6 +2023,7 @@ export class LayerPreviewEngine {
     const startSec = timeSec;
     this.generation++;
     this.audioClock.scheduleSegments(this.audioSegmentsFrom(startSec), startSec * 1_000_000);
+    this.followSoundAtRest();
     this.lastTickFrame = null;
     const fps = this.project?.projectFps ?? DEFAULT_FPS;
     const frameSec = projectFrameTime(startSec, fps);
@@ -2138,26 +2141,42 @@ export class LayerPreviewEngine {
   }
 
   private audioSegmentsFrom(startSec: number): AudioSegment[] {
-    const project = this.project;
-    if (!project) return [];
-    const tracks = project.timeline.tracks;
-    return this.programAudio.segmentsFrom(
-      {
-        timeline: project.timeline,
-        kindOf: (clip) => {
-          const kind = clipKind(clip, this.assetsById);
-          return kind === 'video' || kind === 'audio' ? kind : 'other';
-        },
-        mutedTrackIds: effectiveMutedTrackIds(tracks, this.soloedTrackIds, this.assetsById),
-        footage: (assetId) => {
-          const source = this.sources.get(assetId);
-          return source?.audioBuffer
-            ? { buffer: source.audioBuffer, frameRate: source.frameRate }
-            : undefined;
-        },
+    return this.project
+      ? this.programAudio.segmentsFrom(this.soundInput(this.project), startSec)
+      : [];
+  }
+
+  /** What the sound is planned from: `project`'s timeline, its silent tracks and its files. */
+  private soundInput(project: LayerEngineProject): ProgramAudioInput {
+    return {
+      timeline: project.timeline,
+      kindOf: (clip) => {
+        const kind = clipKind(clip, this.assetsById);
+        return kind === 'video' || kind === 'audio' ? kind : 'other';
       },
-      startSec,
-    );
+      mutedTrackIds: effectiveMutedTrackIds(
+        project.timeline.tracks,
+        this.soloedTrackIds,
+        this.assetsById,
+      ),
+      source: (assetId) => {
+        const asset = this.assetsById.get(assetId);
+        const seconds = asset?.durationSeconds;
+        if (asset?.kind !== 'video') {
+          const url = project.mediaUrls.get(assetId);
+          return url ? { url, seconds } : undefined;
+        }
+        const footage = this.sources.get(assetId);
+        return (
+          footage && {
+            url: footage.url,
+            seconds,
+            frameRate: footage.frameRate,
+            tooLargeToReadWhole: !footage.soundReadable,
+          }
+        );
+      },
+    };
   }
 
   /**
@@ -2170,6 +2189,7 @@ export class LayerPreviewEngine {
       [...trackIds].every((id) => this.soloedTrackIds.has(id));
     if (unchanged) return;
     this.soloedTrackIds = new Set(trackIds);
+    this.followSound(this.currentTimeSec);
     this.soundChanged();
   }
 
@@ -2214,6 +2234,7 @@ export class LayerPreviewEngine {
     this.lastTickAtMs = null;
     this.lastTickFrame = null;
     const startSec = this.pausedAtSec >= this.durationSec ? 0 : this.pausedAtSec;
+    this.followSound(startSec);
     this.audioClock.scheduleSegments(this.audioSegmentsFrom(startSec), startSec * 1_000_000);
     this.prefetchText(projectFrameTime(startSec, this.project.projectFps ?? DEFAULT_FPS));
 
@@ -2224,6 +2245,12 @@ export class LayerPreviewEngine {
         this.pause();
         this.callbacks.onTimeUpdate?.(this.durationSec);
         return;
+      }
+      if (
+        this.soundFollow === undefined &&
+        Math.abs(nowSec - this.soundFollowedAtSec) >= SOUND_FOLLOW_INTERVAL_SEC
+      ) {
+        this.followSound(nowSec);
       }
       this.dbg.ticks++;
       const tickAtMs = performance.now();
@@ -2512,6 +2539,7 @@ export class LayerPreviewEngine {
       renderScale: RENDER_SCALES[this.renderScaleIndex] ?? 1,
       cachedFrames: this.cache.size,
       cacheBytes: this.cacheBytes,
+      soundBytes: this.programAudio.heldBytes,
     };
   }
 
@@ -2642,6 +2670,7 @@ export class LayerPreviewEngine {
     // Disposed first, so pausing does not start re-presenting the paused frame.
     this.disposed = true;
     if (this.textRecovery !== undefined) clearTimeout(this.textRecovery);
+    if (this.soundFollow !== undefined) clearTimeout(this.soundFollow);
     this.pause();
     this.stages.dispose();
     for (const [key, entry] of [...this.cache]) this.releaseEntry(key, entry);

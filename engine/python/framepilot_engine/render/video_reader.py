@@ -53,6 +53,7 @@ from moviepy.video.VideoClip import VideoClip
 # reader below is built (see the module).
 import framepilot_engine.render.moviepy_compat  # noqa: F401
 from framepilot_engine.render.audio_reader import LazyAudioFileClip
+from framepilot_engine.render.frames_ahead import FramesAhead
 from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.render.lazy_frames import LazySize
 from framepilot_engine.render.resources import release_reader_pipes
@@ -158,12 +159,17 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
         self.pos = 0
         self.started = False
         self._idle_decoders = current_idle_decoders()
+        #: The frame number the running decoder was started for but not yet asked for.
+        self._opened_for: int | None = None
+        self._reads_since_start = 0
 
     def initialize(self, start_time: float = 0) -> None:
         """MoviePy 2.1's ``FFMPEG_VideoReader.initialize``, with ``-threads`` when capped."""
-        if self.decoder_threads is None:
-            super().initialize(start_time)
-            return
+        self._start_decoder(start_time)
+        self.last_read = self.read_frame()
+
+    def _start_decoder(self, start_time: float) -> None:
+        """MoviePy's ``initialize`` up to its first read: ffmpeg is started, not waited for."""
         self.close(delete_lastread=False)
         self.pos = self.get_frame_number(start_time)
         # MoviePy's seek rule, unchanged: the frame displayed at t, not the first after it.
@@ -186,10 +192,10 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
                 i_arg = ["-c:v", "libvpx-vp9", *i_arg]
             elif codec_name == "vp8":
                 i_arg = ["-c:v", "libvpx", *i_arg]
+        if self.decoder_threads is not None:
+            i_arg = ["-threads", str(int(self.decoder_threads)), *i_arg]
         cmd = [
             FFMPEG_BINARY,
-            "-threads",
-            str(int(self.decoder_threads)),
             *i_arg,
             "-loglevel",
             "error",
@@ -209,26 +215,91 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
             {"bufsize": self.bufsize, "stdout": sp.PIPE, "stderr": sp.PIPE, "stdin": sp.DEVNULL}
         )
         self.proc = sp.Popen(cmd, **popen_params)
-        self.last_read = self.read_frame()
+        self._reads_since_start = 0
+
+    def read_frame(self) -> Any:
+        """MoviePy's ``read_frame``; an export reads the frames after a decoder's first ahead.
+
+        Not the first: a clip played backwards starts a decoder for every frame and reads one.
+        """
+        if self._reads_since_start == 1 and self._idle_decoders is not None:
+            self._read_ahead()
+        self._reads_since_start += 1
+        return super().read_frame()
+
+    def _read_ahead(self, skipping: int = 0) -> None:
+        if isinstance(self.proc.stdout, FramesAhead):
+            return
+        width, height = self.size
+        self.proc.stdout = FramesAhead(self.proc, self.depth * width * height, skipping)
+
+    def close(self, delete_lastread: bool = True) -> None:
+        """MoviePy's ``close``, without waiting for ffmpeg to finish politely.
+
+        A 4K decoder asked to terminate drains its threads for about 0.2 s, once a cut; it only
+        reads the file, so there is nothing for it to finish.
+        """
+        self._opened_for = None
+        if self.proc:
+            self.proc.kill()
+            release_reader_pipes(self)
+        super().close(delete_lastread)
 
     def release(self) -> None:
         """Stop ffmpeg and forget the last frame; the next read opens the file again."""
-        release_reader_pipes(self)
         self.close(delete_lastread=True)
         self.pos = 0
         self.started = False
 
+    def open_ahead(self, t: float) -> None:
+        """Start the decoder the first ``get_frame(t)`` would start, without waiting for it.
+
+        The read that follows takes its frame. If it turns out to ask for another one, this
+        decoder is dropped and that read starts its own, as if this had never been called.
+        """
+        if self.proc or self.started:
+            return
+        frame = self.get_frame_number(t)
+        from_the_start = self._reads_from_the_start(frame)
+        self._start_decoder(0.0 if from_the_start else t)
+        self._read_ahead(skipping=max(0, frame - 1) if from_the_start else 0)
+        self._opened_for = frame
+
+    def _reads_from_the_start(self, frame: int) -> bool:
+        """Whether MoviePy's eager reader, holding frame 0, would have read forward to it."""
+        return self.decoder_threads is None and 0 <= frame <= _SKIP_WINDOW_FRAMES
+
+    def _first_frame_opened_ahead(self, frame: int) -> Any:
+        """The first read of a decoder :meth:`open_ahead` started; ``None`` if it came up short."""
+        started_at = self.pos
+        try:
+            self.last_read = self.read_frame()
+        except OSError:
+            return None
+        if frame == started_at:
+            return self.last_read
+        # Frame 0 was read, and the decoder's thread has dropped those before the one asked for.
+        self.pos = frame
+        return self.read_frame()
+
     def get_frame(self, t: float) -> Any:
         if self._idle_decoders is not None:
             self._idle_decoders.used(self)
+        if self._opened_for is not None:
+            frame, opened_for = self.get_frame_number(t), self._opened_for
+            self._opened_for = None
+            picture = self._first_frame_opened_ahead(frame) if frame == opened_for else None
+            if picture is not None:
+                self.started = True
+                return picture
+            self.release()
         if self.proc:
             return super().get_frame(t)
         if not self.started and self.decoder_threads is None:
             self.started = True
             # The export's reader: where MoviePy's eager reader (at frame 0) would have read
             # forward, start at frame 0 and read forward the same way.
-            target = self.get_frame_number(t) + 1
-            if 1 <= target <= 1 + _SKIP_WINDOW_FRAMES:
+            if self._reads_from_the_start(self.get_frame_number(t)):
                 self._start(0.0)
                 return super().get_frame(t)
         # MoviePy restarts ffmpeg at `t` here too (it also prints, which the sidecar must not).

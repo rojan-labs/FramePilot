@@ -148,6 +148,42 @@ const timelineWithMatte: Timeline = {
   ],
 } as unknown as Timeline;
 
+/** The matted shot at `speed`, dissolving into a second one over `seconds`. */
+function matteUnderTransition(speed: number, seconds: number): Timeline {
+  const [track] = timelineWithMatte.tracks;
+  const shot = track!.clips[0]!;
+  const duration = 4 / speed;
+  return {
+    ...timelineWithMatte,
+    tracks: [
+      {
+        ...track!,
+        clips: [
+          { ...shot, speed, end: duration },
+          {
+            id: 'c2',
+            assetId: 'a1',
+            trackId: 'v1',
+            start: duration,
+            end: duration + 4,
+            sourceStart: 20,
+            sourceEnd: 24,
+            effects: [
+              {
+                id: 'c2__in',
+                type: 'transition',
+                params: { kind: 'cross-dissolve', durationSeconds: seconds, fromClipId: 'c1' },
+                keyframes: [],
+              },
+            ],
+            keyframes: [],
+          },
+        ],
+      },
+    ],
+  } as unknown as Timeline;
+}
+
 /** The shell-level committer, which is what turns an outcome into a notice. */
 function Committer({ jobs }: { readonly jobs: MatteJobStore }): null {
   const editor = useEditor(timeline, { assets });
@@ -169,12 +205,14 @@ function Harness({
   jobs,
   withMatte = false,
   photo = false,
+  project = withMatte ? timelineWithMatte : timeline,
 }: {
   readonly jobs: MatteJobStore;
   readonly withMatte?: boolean;
   readonly photo?: boolean;
+  readonly project?: Timeline;
 }): JSX.Element {
-  const editor = useEditor(withMatte ? timelineWithMatte : timeline, {
+  const editor = useEditor(project, {
     assets: photo ? photoAssets : assets,
   });
   const clip = editor.state.timeline.tracks[0]!.clips[0]!;
@@ -297,6 +335,37 @@ describe('BackgroundRemovalRow', () => {
     });
   });
 
+  it('covers what a transition plays of a fast shot, and says how much that is (#161)', async () => {
+    bridge.matteRecheckMedia.mockResolvedValue({ ok: true, issues: [] });
+    bridge.capabilityPackMatte.mockResolvedValue({ ok: false, code: 'needs_prompt' });
+    render(<Harness jobs={jobs} project={matteUnderTransition(4, 0.5)} />);
+
+    // The shot is 1 s long at 4x, and no transition is longer than its shot: 4 s and the slack.
+    expect(await screen.findByText(/plus up to 4\.2 s of handles/)).toBeTruthy();
+    const button = screen.getByRole('button', { name: 'Remove background' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+
+    await waitFor(() => expect(bridge.capabilityPackMatte).toHaveBeenCalled());
+    const intent = bridge.capabilityPackMatte.mock.calls[0]![0] as { sourceEnd: number };
+    expect(intent.sourceEnd).toBeCloseTo(10.2, 6);
+  });
+
+  it('says, quietly, that a cut-out stops short of a transition, and only then (#161)', async () => {
+    bridge.matteRecheckMedia.mockResolvedValue({ ok: true, issues: [] });
+    const note = /stops short of a transition/;
+    // 0.9 s at 4x plays 3.6 s past the cut; the cut-out was made with 2 s.
+    const { unmount } = render(<Harness jobs={jobs} project={matteUnderTransition(4, 0.9)} />);
+    const said = await screen.findByText(note);
+    expect(said.getAttribute('role')).toBe('status');
+    unmount();
+
+    // The same cut-out covers a transition at normal speed.
+    render(<Harness jobs={jobs} project={matteUnderTransition(1, 1)} />);
+    await screen.findByRole('button', { name: 'Remove background' });
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
   it('runs a photo’s job over the clip’s own range, priced as the one frame it is', async () => {
     bridge.capabilityPackMatte.mockResolvedValue({ ok: false, code: 'needs_prompt' });
     render(<Harness jobs={jobs} photo />);
@@ -335,7 +404,7 @@ describe('BackgroundRemovalRow', () => {
     render(<Harness jobs={jobs} />);
     // 8 s of 1080p coverage at the measured 520 compute-seconds per footage second.
     expect(await screen.findByText(/About 69 minutes on this computer/)).toBeTruthy();
-    expect(screen.getByText(/Covers this clip plus 2 s of handles/)).toBeTruthy();
+    expect(screen.getByText(/Covers this clip plus up to 2 s of handles/)).toBeTruthy();
   });
   it('defaults to Fast where the host offers it, with its own estimate, and sends the choice (plan 13)', async () => {
     bridge.capabilityPackStatus.mockResolvedValue({ ...READY, fastMatte: true });

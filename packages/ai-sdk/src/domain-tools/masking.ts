@@ -22,11 +22,13 @@ import {
   type Clip,
   type EdgeStyleKind,
   type MaskLayer,
+  type Project,
 } from '@framepilot/timeline-schema';
 import {
   CLIP_BLUR_EFFECT_TYPE,
   COLOR_GRADE_EFFECT_TYPE,
   correctionLimitReason,
+  cutoutHeldUnderTransition,
   maskedCorrections,
   syntheticClipKind,
   type Operation,
@@ -609,8 +611,17 @@ function limitedEffectFields(clip: Clip, mask: MaskLayer): Record<string, unknow
   };
 }
 
+/**
+ * A cut-out made for fewer frames than the transition it is under plays (#161). New ones cover
+ * it, so this is an older cut-out, or a shot sped up or a transition lengthened since. Said only
+ * then, and only as a fact: a second cut-out would stack on this one, so it names the order.
+ */
+const CUTOUT_HELD_FACT =
+  'stops short of the transition: its edge holds still while the picture plays on, which shows if ' +
+  'the subject moves. A cut-out made now covers it, once this one is deleted.';
+
 /** How one mask reads in `get_masks`: what it is, what it limits, and what still needs a look. */
-function maskRow(clip: Clip, mask: MaskLayer): Record<string, unknown> {
+function maskRow(project: Project, clip: Clip, mask: MaskLayer): Record<string, unknown> {
   const review = mask.kind === 'matte' ? mask.review : mask.tracking?.review;
   return {
     maskId: mask.id,
@@ -631,6 +642,9 @@ function maskRow(clip: Clip, mask: MaskLayer): Record<string, unknown> {
           ? 'nothing flagged'
           : 'needs a look',
     flaggedCount: review?.flagged.length ?? 0,
+    ...(cutoutHeldUnderTransition(project, { ...clip, masks: [mask] })
+      ? { underTransition: CUTOUT_HELD_FACT }
+      : {}),
   };
 }
 
@@ -1102,7 +1116,10 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     z.object({ clipId: z.string().min(1) }).strict(),
     (args, ctx) => {
       const { clip } = clipWithSize(ctx.project, args.clipId);
-      return { clipId: clip.id, masks: masksOf(clip).map((mask) => maskRow(clip, mask)) };
+      return {
+        clipId: clip.id,
+        masks: masksOf(clip).map((mask) => maskRow(ctx.project, clip, mask)),
+      };
     },
   ),
   mutateTool(

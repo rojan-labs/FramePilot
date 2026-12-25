@@ -245,8 +245,9 @@ export interface MatteFrameRequest {
   readonly sourceFrame: number;
   /**
    * The plan's `outsideArtifact: 'hold-nearest'`, which only an under-layer has (#161): a source
-   * frame the artifact does not hold is read at the nearest one it does. Exact for a subject
-   * that stays still, an approximation for one that moves.
+   * frame the artifact does not hold is read at the nearest one it does. A matte is made with a
+   * handle that covers the transition, so only one made for a slower shot or a shorter transition
+   * gets here. Exact for a subject that stays still, an approximation for one that moves.
    */
   readonly hold?: boolean;
 }

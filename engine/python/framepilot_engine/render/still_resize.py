@@ -22,12 +22,12 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from moviepy.video.fx.Resize import Resize
 
+from framepilot_engine.render.channel_resize import ChannelResize
 from framepilot_engine.render.reuse_budget import ReuseSlot
 
 
-class ReusingResize(Resize):  # type: ignore[misc]
+class ReusingResize(ChannelResize):
     """``moviepy.video.fx.Resize``, reusing its last result for an identical input and size.
 
     MoviePy applies a private copy of an effect to each clip (``Effect.copy``), and the mask is

@@ -751,8 +751,10 @@ def write_case_mattes(out_dir: Path, cases: list[tuple[str, dict[str, Any]]]) ->
     display size, ``frames.json`` with the source's own pts) over the source frames the clips
     read, and rewrites the artifact JSON the ENGINE project carries.
 
-    A case's ``matteArtifacts`` names each key's ``shape`` (``ramp`` by default, ``disc``) and
-    optionally ``processedFrames``: a progressive job. The export always has the whole artifact
+    A case's ``matteArtifacts`` names each key's ``shape`` (``ramp`` by default, ``disc``),
+    optionally ``frames: "coverage"`` for an artifact made with handles (#161: it is written over
+    the range the case pins instead of the clips' own), and optionally ``processedFrames``: a
+    progressive job. The export always has the whole artifact
     (it never renders an unfinished one); the PREVIEW reads a copy holding only the first
     ``processedFrames`` frames, under :data:`PREVIEW_MATTES_DIR`. Samples past that range are
     rendered by the export with the matte disabled (the original picture), which is what the
@@ -790,12 +792,14 @@ def write_case_mattes(out_dir: Path, cases: list[tuple[str, dict[str, Any]]]) ->
             source = out_dir / engine_asset_path(asset)
             timing = video_timing(source)
             fps = float(case["probe"]["fps"][asset["id"]])
-            first = max(
-                0, min(int(float(c["sourceStart"]) * fps) for c, _ in users) - MATTE_FRAME_MARGIN
-            )
+            if spec.get("frames") == "coverage":
+                ranges, margin = [users[0][1]["artifact"]["coverage"]], 0
+            else:
+                ranges, margin = [c for c, _ in users], MATTE_FRAME_MARGIN
+            first = max(0, min(int(float(r["sourceStart"]) * fps) for r in ranges) - margin)
             last = min(
                 timing.count - 1,
-                max(math.ceil(float(c["sourceEnd"]) * fps) for c, _ in users) + MATTE_FRAME_MARGIN,
+                max(math.ceil(float(r["sourceEnd"]) * fps) for r in ranges) + margin,
             )
             size = matte_display_size(AssetMedia.model_validate(asset["media"]))
             assert size is not None, f"matte asset {asset['id']} has no measured size"

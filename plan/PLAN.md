@@ -11959,11 +11959,12 @@ issue with a recommendation instead of being built unasked.
 - [x] **#160** Blend compositor: frozen under-layer, bottom layer's mode ignored.
   Triage: compare with the monitor first, then make both agree.
 
-- [~] **#161** Transition underlay ignores speed, opacity keyframes, masks.
+- [x] **#161** Transition underlay ignores speed, opacity keyframes, masks.
   Triage: fix in the shared frame plan, both renderers.
-  Speed and opacity shipped (#259). Masks now follow the shot; a matte holds its nearest frame past
-  the cut (exact for a still subject only, ADR 0135).
-  Left for the maintainer: mattes made with a handle, which are the correct fix.
+  Speed and opacity shipped (#259), masks in #290. Cut-outs and mask tracks are now made for the
+  source a transition plays, worked out from the shot's speed at each cut
+  (`sourceRangeWithHandles`, ADR 0135). Past that range a matte still holds its nearest frame, and
+  the Inspector and `get_masks` say so. Mattes already made are not redone.
 
 - [x] **#170** Persisted `diff` events carry full timelines.
   Triage: fix: persist the review facts, not the snapshots.
@@ -12194,6 +12195,117 @@ issue with a recommendation instead of being built unasked.
   - Left: reading each decoder one frame ahead on a thread looked faster at 4K but the machine was
     too noisy to say; a shot hidden under b-roll is still decoded and graded, because skipping it
     makes the reader seek later, and a seek is not provably the same frame.
+- [x] **EXPW** An export decodes, composes and encodes side by side, with the same bytes to the encoder.
+  - A 4K frame was read, composed and written in turn: about 55 ms, where the encoder alone needs 21
+    and a decoder 11. At each cut the export also stood still while the next decoder started
+    (0.37 s) and the last one shut down (0.2 s).
+  - `render/frames_ahead.py`: each playing decoder is read one frame ahead, and the next frame is
+    composed while the encoder takes the current one. `render/idle_decoders.py`: a cut's decoder
+    starts up to a second early, at the instant its clip will read (asked for any other frame, it
+    is dropped and opened as before), and is closed when the playhead passes its clip.
+  - `render/channel_resize.py`: a large resize does its three channels on three threads (80 to
+    40 ms for 1080p drawn at 4K). Saturation, shadows/highlights and LUT grades run in strips on
+    four (75 to 26 ms a 4K frame). A video wholly under an opaque layer is read, not graded.
+  - Medians of 4 rounds on an M1 Pro, before to after, wall / engine CPU / peak memory of the
+    whole process tree:
+
+    | Export | Wall | CPU | Memory |
+    | --- | --- | --- | --- |
+    | 4K layered, 1 s cuts, 8 s | 16.0 to 9.3 s | 7.2 to 9.5 s | 3.3 to 2.6 GB |
+    | 4K layered, 4 s cuts, 8 s | 15.0 to 9.3 s | 9.9 to 13.2 s | 2.5 to 2.4 GB |
+    | 4K layered, 0.25 s cuts, 4 s (one round) | 19.4 to 9.3 s | 4.9 to 6.3 s | 5.0 to 3.2 GB |
+    | 4K plain, 1 s cuts, 4 s | 6.1 to 4.2 s | 1.4 to 1.7 s | 2.9 to 2.0 GB |
+    | 4K, saturated shot under b-roll, 4 s | 12.6 to 5.5 s | 9.0 to 8.9 s | 2.7 to 2.6 GB |
+    | 1080p layered, 1 s cuts, 8 s | 8.4 to 5.4 s | 1.4 to 1.7 s | 2.2 to 1.6 GB |
+
+  - What each part is worth on the first row, switched off alone: early opening 2.5 s, the resize
+    1.4 s (3 s with 4 s cuts), killing decoders 0.4 s, composing ahead 0.4 s (0.7 s), reading on
+    ahead about 0.3 s. One uncut 4K take is bound by the encoder and gains nothing from the last two.
+  - Every frame handed to the encoder hashed equal before and after: plain and full at 4K and
+    1080p, 0.25 s and 0.5 s cuts, the covered shot. `test_render_frames_ahead.py` holds it, with no
+    thread or process left after success, failure and interruption.
+  - The `select.poll` time was not polling: it is ffprobe and ffmpeg being waited for, nearly all of
+    it the black-frame check decoding the finished file (0.8 s for 4 s of 4K). Left as it is.
+  - Tried and dropped: a socket instead of a pipe from the decoder (10.9 to 9.1 ms a frame alone,
+    a wait that reading ahead already hides).
+- [x] **SB1** The monitor's decoded sound has a budget (256 MB), whatever the footage adds up to.
+  - Every source's sound was decoded whole and kept: 384 KB a second, 486 MB on a project of 1,800
+    clips and 1,424 s of sources, about half the renderer's memory.
+  - The budget is measured in programme time, not files. Dropping whole files would read one again
+    at nearly every cut between long recordings. `audio/sound-window.ts` picks the longest stretch
+    around the playhead that fits (30 s behind, the rest ahead) and what its clips read of each
+    source; `audio/source-sounds.ts` decodes one file at a time and copies those stretches out.
+  - The next stretch is read a minute before this one ends. A moved playhead reads after 200 ms at
+    rest, so a scrub reads nothing on its way. All sources that fit together stay whole.
+  - Footage and audio files share the budget. An uncut hour is held a stretch at a time. A reversed,
+    ramped or normalized clip needs all its sound at once, so one longer than the budget exceeds it.
+  - Scheduled sound is handed over when something is let go: a scheduled node keeps its buffer alive.
+- [ ] **SB2** Left from SB1: the desktop app's memory after it is not measured yet, nor heard through
+  a refill. (The whole file held while it is decoded: SB5.)
+- [x] **SB3** The compressed video the monitor holds has a budget (256 MB), whatever the number of files.
+  - The decode worker kept every sample of each file of 256 MB or less for as long as its source was
+    loaded, with no total: 282 MB for five sources, 3 GB for thirty of 100 MB.
+  - `decode/decode-worker.ts` counts the files it holds whole. One that does not fit beside them opens
+    by range reads, the path large files already took. The worker counts because it learns a file's
+    size as it opens it and the sources open at once; asking the main thread would cost a round trip.
+  - First come, first held: a file stays whole until its source is unloaded or given another file.
+    Nothing is swapped during playback.
+  - Footage opened that way keeps its sound: only a file over 256 MB has none in the monitor
+    (`LoadedResponse.soundReadable`, apart from `streamed`). SB5 gives those theirs.
+  - Three faults of the range-read path, now that ordinary files take it: a seek deep into a group of
+    pictures longer than 240 frames dropped samples it was about to feed and failed; moving the
+    playhead backwards never let samples go; a source kept its samples after losing its decoder.
+- [ ] **SB4** Left from SB3: memory and frame rate in the desktop app are not measured yet. The range-read
+  windows are counted in samples (240 for each of six decoders), not bytes: an estimated 20 MB for preview
+  copies, several hundred for high-bitrate originals. A preview copy that lands while originals fill
+  the budget is read by ranges until the project is opened again.
+- [x] **SB5** The monitor decodes the stretch of a file's sound it needs, not the file.
+  - SB1 bounded what is held, not the peak: each fill read and decoded a whole file. The renderer
+    peaked at 3.0 GB on five sources (1,424 s), over the 2.3 GB before SB1.
+  - `demux/aac-track.ts` reads the sound track's index by ranges; `audio/sound-stretches.ts` decodes
+    the packets of a stretch with `AudioDecoder` into the stretch's own buffer. Beside it: one read
+    of at most 1 MB and a few decoded packets, plus ten seconds of sound when the rate is converted.
+    A refill copies what is still held and decodes the rest.
+  - Same samples as `decodeAudioData`, in Chrome (`audio-stretch-decode.spec.ts`): no difference at
+    the file's own rate, 1.2e-7 at most when converted. Each stretch decodes one packet before it and
+    drops it; the edit list gives the encoder's delay.
+  - ffmpeg's encoder, so our preview copies, has the decoder invent noise for noisy bands: a stretch
+    decoded from mid-file has other noise there, at the same level. Not an offset, and not a fault.
+  - Footage over 256 MB now has its sound. A file with no sound track is no longer read to learn that.
+  - Left to `decodeAudioData`, as before: wav, mp3, ogg, high-efficiency AAC, fragmented files, more
+    than one edit, iTunes padding tags, and any file whose decode fails.
+- [ ] **SB6** Left from SB5: the desktop app's peak is not measured yet, nor its frame rate during a
+  refill: the decoder reports on the main thread, twelve minutes in 1.8 s of tasks of 19 ms at most
+  (3.1 s and 8 ms when the rate is converted; Chrome, M1 Pro). Footage over 256 MB with sound other
+  than AAC-LC is still silent.
+- [x] **SB7** After a jump, the monitor decodes what plays next of every source before the rest of any.
+  - Measured in the desktop app: 1,800 clips over 20 sources, played right after a jump to 100 s, had
+    0.2 s of silence ending 1.52 s in. The same cut over 5 sources had none.
+  - Cause: a fill took one source at a time and all the window asks of it, up to minutes, so a cut to
+    another source just after the playhead waited for the first. It also kept the order the window
+    was planned in: a jump inside a window still being decoded moved nothing forward.
+  - The next ten seconds of every source come first (`soundLeadsAt`), asked again after each decode
+    and between two spans of one. Ten, because one decode can take 3.1 s on an M1 Pro and the
+    playhead reports once a second; the ten seconds themselves take 25 to 45 ms.
+  - Still one decode at a time, within the budget, and nothing is decoded twice: a lead grows over the
+    held sound it meets. A file only `decodeAudioData` can decode goes after the leads, unless the
+    playhead is on it.
+- [x] **SB8** A jump inside a long stretch that is being decoded no longer waits for all of it.
+  - Cause: one uncut stretch was one decode, so nothing could go before it for 1.8 to 3.1 s.
+  - It is decoded 12 s at a time into its own buffer (`audio/unfinished-stretch.ts`). Between two
+    pieces the plan is asked again; when the next five seconds lack sound the stretch is put aside,
+    the leads are decoded, and it goes on where it stopped. A jump out of its window ends it: what is
+    decoded and still in the window is held. Nothing is decoded twice, so jumping cannot starve it.
+  - By the figures of SB6 a jump waits at most 58 ms for its sound, 99 ms when the rate is converted,
+    and twice that on a machine half as fast: one piece, then the lead. Sped-up clips read more for
+    theirs, in proportion.
+  - Pieces meet on whole frames, each primed by the packet before it: `audio-stretch-decode.spec.ts`
+    decodes stretches in two pieces and finds the samples of `decodeAudioData`.
+  - A replaced file's sound still plays until all of the new one's is decoded. If the window moves
+    during that, the new one is decoded from the start.
+- [ ] **SB9** Left from SB7 and SB8: the silence after a jump and the frame rate during a fill are not
+  measured again in the desktop app, nor what sixty decoders cost over one. A file only
+  `decodeAudioData` can decode is still decoded in one go, and a jump waits for that.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.
