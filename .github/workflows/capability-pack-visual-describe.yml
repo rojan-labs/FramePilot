@@ -118,7 +118,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
       - name: Cache pinned model weights and the llama.cpp runtime
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: workers/visual-describe/models
           key: visual-describe-weights-darwin-arm64-${{ hashFiles('workers/visual-describe/pack/models.lock.toml') }}

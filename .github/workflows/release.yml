@@ -166,7 +166,7 @@ jobs:
       # The encoded set is never restored from a cache, because a cache written by another workflow
       # could supply both the files and the manifest that vouches for them; a release re-encodes it.
       - name: Cache the pinned sticker library's inputs
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/framepilot/elements
           key: packaged-stickers-${{ runner.os }}-${{ hashFiles('scripts/elements/fluent.lock.json', 'scripts/elements/collections.json', 'scripts/elements/build_library.py') }}

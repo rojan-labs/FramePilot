@@ -94,7 +94,7 @@ jobs:
           | tee -a "$GITHUB_OUTPUT"
       - name: Graphs cache
         id: graphs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: workers/smart-mask/.cache/graphs
           key: smart-mask-graphs-linux-x64-v1-${{ hashFiles('workers/smart-mask/pack/models.lock.toml', 'workers/smart-mask/spike/uv.lock', 'workers/smart-mask/spike/export_*.py', 'workers/smart-mask/spike/sam_modules.py', 'workers/smart-mask/spike/fp16_store.py', 'workers/smart-mask/spike/common.py', 'workers/smart-mask/tools/export_onnx.py', 'workers/smart-mask/tools/fetch_models.py', 'workers/smart-mask/eval/ci_export_graphs.sh') }}
@@ -109,7 +109,7 @@ jobs:
         run: eval/ci_export_graphs.sh .cache/graphs 2048 1024
       - name: Save the graphs cache
         if: steps.graphs.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: workers/smart-mask/.cache/graphs
           key: ${{ steps.graphs.outputs.cache-primary-key }}
@@ -122,7 +122,7 @@ jobs:
           cat .cache/ci/graphs.json
       - name: LGPL ffmpeg cache
         id: ffmpeg
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: workers/smart-mask/.cache/ffmpeg-lgpl/bin
           key: smart-mask-ffmpeg-lgpl-linux-x64-${{ hashFiles('workers/smart-mask/tools/build_ffmpeg_lgpl.sh') }}

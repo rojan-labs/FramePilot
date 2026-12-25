@@ -784,7 +784,7 @@ jobs:
       # byte for byte, so the set is cached by the lock; the check then holds every catalogued
       # sticker placeable, verified against the manifest, with its licence, within its budget.
       - name: Cache the pinned sticker library and the packaged set
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cache/framepilot/elements
