@@ -72,7 +72,7 @@ class _MalformedResponseEmbedder:
     dim = 3
 
     def embed_passages(self, images: list[bytes]) -> EmbedResult:
-        raise VisualEmbedError("NVIDIA embeddings request failed with HTTP 400: bad model id")
+        raise VisualEmbedError("The embeddings service refused the request (HTTP 400).")
 
 
 class _FakeDescriber:
@@ -480,10 +480,10 @@ def test_embed_error_stops_slice_instead_of_500(
     response = _index(client, assetIds=["vid"])
     assert response.status_code == 200
     body = response.json()
-    # Same coarse reason as key exhaustion (mirrors existing convention — the
-    # loop stops honestly either way); the specific message is logged server-side.
+    # The failure's own words. It used to be filed as `all_keys_failing`, which sent
+    # people to replace keys that worked.
     assert body["available"] is True
-    assert body["reason"] == "all_keys_failing"
+    assert body["reason"] == "The embeddings service refused the request (HTTP 400)."
     assert body["cursor"] == 0 and body["done"] is False
 
 

@@ -263,6 +263,7 @@ from framepilot_engine.brain.twelvelabs_index import (
 from framepilot_engine.brain.vector_store import VisualVectorStore
 from framepilot_engine.brain.visual_embed import (
     MODEL_ID,
+    EmbeddingsServiceGoneError,
     EmbedResult,
     VisualEmbedClient,
     VisualEmbedderResolution,
@@ -1661,6 +1662,10 @@ class BrainSimilarResponse(BaseModel):
 #: Job ``kind`` for a chunked visual-index job (plan MI4.1); guards ``jobId`` reuse
 #: the same way :data:`BATCH_JOB_KIND` does for analysis.
 VISUAL_JOB_KIND = "visual-index"
+#: Job payload key holding the reason once the embeddings service turned out to be gone.
+#: On the job, not the process: later slices of this job skip the tier without asking
+#: again, and the next job asks once, so a service that comes back is found.
+EMBEDDINGS_GONE_KEY = "embeddingsGone"
 #: Default assets per ``/brain/visual/index`` slice. This was 1, which was the right
 #: number while a slice prepared its assets one after another — sampling + embedding +
 #: captioning is far heavier than an analysis pass, and one call had to stay well under
@@ -1901,8 +1906,9 @@ class VisualIndexResponse(BaseModel):
     Honest-unavailable when the brain journal cannot be reached, or when no
     embedding key resolves (``reason`` set, nothing indexed). Otherwise the
     caller re-posts with ``jobId`` until ``done`` — ``cursor``/``total`` report
-    how far the worklist has been consumed. ``reason`` also carries a mid-batch
-    key-exhaustion signal (``all_keys_failing``) without failing the whole job.
+    how far the worklist has been consumed. ``reason`` also carries why a job stopped
+    early: ``all_keys_failing``, or a sentence when it was not about the keys. An
+    embeddings service that is gone does not stop the job: it is a skip in ``tiers``.
     """
 
     available: bool
@@ -1995,7 +2001,8 @@ class VisualStatusResponse(BaseModel):
     brain reports ``available=False`` with the reason. ``keyConfigured`` is a
     plain bool derived from the env setting (this is a bodyless GET) — the key
     itself is NEVER returned. ``backend`` names the live vector backend
-    (``sqlite-vec`` or the brute-force fallback).
+    (``sqlite-vec`` or the brute-force fallback). ``reason`` on an available report says
+    that the last job found the embeddings service gone.
     """
 
     available: bool
@@ -5031,8 +5038,9 @@ def create_app(
     ) -> _SlicePlan:
         """Decide this slice's pass and starting cursor, preempting for new imports.
 
-        :param deep_possible: Whether tiers 1/2 can run at all this slice (an embedder
-            resolved). A job whose slow tiers cannot run finishes at the end of the
+        :param deep_possible: Whether the second pass has anything to do: tier 1 or
+            tier 2 has a producer, or this job must record on every asset that the
+            embeddings service is gone. Otherwise the job finishes at the end of the
             measured pass rather than sweeping the worklist a second time doing nothing.
         :param want_measured: Whether the caller asked for tier 0. A request for the slow
             tiers alone skips the measured pass entirely.
@@ -5127,12 +5135,24 @@ def create_app(
             for record in failed_outcomes(store)
         ]
 
+    def _last_visual_job_row(store: BrainStore) -> JobRow | None:
+        jobs = [j for j in store.list_jobs() if j.kind == VISUAL_JOB_KIND]
+        return jobs[-1] if jobs else None  # list_jobs is oldest-first
+
+    def _embeddings_gone_reason(store: BrainStore) -> str | None:
+        """Why nothing was embedded, when the last job found the service gone.
+
+        The job itself ends DONE, so without this the readers of its result say footage
+        is "not indexed yet" about footage no further indexing will embed.
+        """
+        job = _last_visual_job_row(store)
+        return None if job is None else job.payload.get(EMBEDDINGS_GONE_KEY)
+
     def _last_visual_job(store: BrainStore) -> VisualJobStatus | None:
         """The most recent visual-index job's journaled state (plan MI4.3)."""
-        jobs = [j for j in store.list_jobs() if j.kind == VISUAL_JOB_KIND]
-        if not jobs:
+        job = _last_visual_job_row(store)
+        if job is None:
             return None
-        job = jobs[-1]  # list_jobs is oldest-first
         return VisualJobStatus(
             job_id=job.id,
             state=job.state,
@@ -5290,6 +5310,9 @@ def create_app(
         Honest-degrade: without an on-device embedding key the item reports why,
         and the cursor still advances — an unpreparable asset must never freeze
         the assets behind it.
+
+        :raises EmbeddingsServiceGoneError: Up to the route, which remembers it for the
+            job so the remaining stills are not each decoded to ask a missing service.
         """
         if still_res.client is None:
             return VisualIndexItem(
@@ -5309,6 +5332,8 @@ def create_app(
                 resolved_root,
                 timeout,
             )
+        except EmbeddingsServiceGoneError:
+            raise
         except (KeyRingExhaustedError, VisualEmbedError) as exc:
             reason = getattr(exc, "last_error", None) or str(exc)
             _log.warning("still-image embed failed: asset=%s reason=%s", asset_id, reason)
@@ -5411,6 +5436,8 @@ def create_app(
                 req.visual_embed_pack or settings.visual_embed_pack,
                 require=(CAPABILITY_EMBED, CAPABILITY_TEXT),
             ),
+            # The job's first call; its slice of stills would otherwise ask together.
+            first_request_alone=req.job_id is None,
         )
         # Tier 0 is the floor under EVERY backend, hosted included (ADR 0175): the hosted
         # index answers questions about footage, but nothing in it is a measurement the
@@ -5490,6 +5517,11 @@ def create_app(
         # unchanged; filled from the slice's worker threads, hence the lock.
         rejected_ids: set[str] = set()
         rejected_lock = threading.Lock()
+        #: Why the embeddings service cannot embed this job's stills, once one asset has
+        #: found out. At most one distinct reason; a list so the workers can append.
+        gone: list[str] = [
+            str(reason) for reason in (job.payload.get(EMBEDDINGS_GONE_KEY),) if reason
+        ]
 
         def prepare_hosted(
             store: BrainStore, vstore: VisualVectorStore, asset_id: str
@@ -5536,11 +5568,23 @@ def create_app(
                     "cannot index a photo)",
                     asset_id,
                 )
-                still_item = _tl_still_image_item(
-                    store, vstore, embed_res, asset_id, resolved_root, timeout
-                )
+                still_item: VisualIndexItem | Pending
+                try:
+                    still_item = (
+                        VisualIndexItem(asset_id=asset_id, ok=False, reason=gone[0])
+                        if gone
+                        else _tl_still_image_item(
+                            store, vstore, embed_res, asset_id, resolved_root, timeout
+                        )
+                    )
+                except EmbeddingsServiceGoneError as exc:
+                    _log.warning("still-image embedding is off for this job: %s", exc)
+                    gone.append(str(exc))
+                    still_item = VisualIndexItem(asset_id=asset_id, ok=False, reason=gone[0])
                 if isinstance(still_item, Pending):
                     return _labelling_outcome(asset_id, tiers)
+                if still_item.reason in gone:
+                    tiers = {**tiers, "labelled": f"skipped: {gone[0]}"}
                 # A still is the one asset the hosted backend cannot describe at all, so
                 # tier 2 runs locally for it — the same producer the built-in route uses,
                 # writing the same `shots.described` rows.
@@ -5736,6 +5780,10 @@ def create_app(
                 # Neither evidence of a broken index nor of a working one: leave the run
                 # count exactly where it was.
                 continue
+            if item.reason in gone:
+                # Another service's outage says nothing about this index. Counted, three
+                # photos in a row stopped the job in front of the footage behind them.
+                continue
             consecutive_failures = 0 if item.ok else consecutive_failures + 1
             if not item.ok and consecutive_failures >= TL_CONSECUTIVE_FAILURE_LIMIT:
                 stop_reason = item.reason
@@ -5812,6 +5860,7 @@ def create_app(
                         "cursor": new_cursor,
                         "consecutiveFailures": consecutive_failures,
                         "failedAssets": job_failures,
+                        **({EMBEDDINGS_GONE_KEY: gone[0]} if gone else {}),
                     },
                     error=stop_reason,
                 )
@@ -5911,13 +5960,21 @@ def create_app(
                 req.visual_embed_pack or settings.visual_embed_pack,
                 require=(CAPABILITY_EMBED, CAPABILITY_TEXT),
             )
-            embedder_res = (
-                resolve_visual_embedder(
-                    req.nvidia_keys or settings.nvidia_embeddings_keys, pack=visual_pack
+
+            def _job_embedder(job: JobRow) -> VisualEmbedderResolution:
+                """The embedder for this job, honouring what an earlier slice learned."""
+                if not want_labelled:
+                    return VisualEmbedderResolution(client=None, reason=NOT_REQUESTED_REASON)
+                resolution = resolve_visual_embedder(
+                    req.nvidia_keys or settings.nvidia_embeddings_keys,
+                    pack=visual_pack,
+                    first_request_alone=not job.payload.get("deepCursor"),
                 )
-                if want_labelled
-                else VisualEmbedderResolution(client=None, reason=NOT_REQUESTED_REASON)
-            )
+                gone_reason = job.payload.get(EMBEDDINGS_GONE_KEY)
+                if gone_reason is None or resolution.local is not None:
+                    return resolution
+                return VisualEmbedderResolution(client=None, reason=str(gone_reason))
+
             caption_config = (
                 CaptionProviderConfig(
                     kind=req.caption_provider.kind,
@@ -5965,11 +6022,6 @@ def create_app(
             # embedding key does too. Neither depends on tier 1 any more.
             tier_states = {
                 "measured": "ok" if want_measured else f"skipped: {NOT_REQUESTED_REASON}",
-                "labelled": (
-                    "ok"
-                    if embedder_res.available
-                    else f"skipped: {embedder_res.reason or 'no embedder'}"
-                ),
                 "described": (
                     "ok"
                     if describe_producer is not None
@@ -6006,10 +6058,18 @@ def create_app(
                 with open_brain(resolved_root, req.project_id) as store:
                     sweep_interrupted_jobs_once(store, req.project_id)
                     job = _resolve_visual_job(store, req)
+                    embedder_res = _job_embedder(job)
+                    tier_states["labelled"] = (
+                        "ok"
+                        if embedder_res.available
+                        else f"skipped: {embedder_res.reason or 'no embedder'}"
+                    )
                     plan = _plan_slice(
                         store,
                         job,
-                        deep_possible=embedder_res.available,
+                        deep_possible=embedder_res.available
+                        or describe_producer is not None
+                        or EMBEDDINGS_GONE_KEY in job.payload,
                         want_measured=want_measured,
                         max_assets=req.max_assets,
                     )
@@ -6072,6 +6132,10 @@ def create_app(
             #: whenever the governor has stood tier 2 down for low memory (§8.3), which is
             #: the whole of the scheduling rule as far as this route is concerned.
             slice_describer: Tier2Producer | None = None
+            #: Why the embeddings service cannot embed anything, once an asset of this
+            #: slice has found out. At most one distinct reason; a list so the workers
+            #: can append.
+            gone: list[str] = []
 
             def prepare_builtin(
                 store: BrainStore, vstore: VisualVectorStore, asset_id: str
@@ -6149,10 +6213,14 @@ def create_app(
                         # exists to prevent.
                         return _AssetOutcome(item=labelled_item, advanced=False)
                     return _with_tier2(labelled_item, advanced=True)
-                if embed_client is None or current.phase == MEASURED_PHASE:
-                    # No embedder, or the tier-0 pass: tier 1 is absent coverage, not a
-                    # dead job. The cursor still advances, so a keyless project measures
-                    # end to end — and, with a local describe pack, describes too.
+
+                def _without_embedding(tiers: dict[str, str]) -> _AssetOutcome:
+                    """Tier 1 is absent coverage here, not a dead job.
+
+                    The cursor still advances, so a keyless project, and one whose
+                    embeddings service is gone, measures end to end — and, with a
+                    describer, describes too.
+                    """
                     return _with_tier2(
                         VisualIndexItem(
                             asset_id=asset_id,
@@ -6162,6 +6230,11 @@ def create_app(
                         ),
                         advanced=True,
                     )
+
+                if embed_client is None or current.phase == MEASURED_PHASE:
+                    return _without_embedding(tiers)
+                if gone:
+                    return _without_embedding({**tiers, "labelled": f"skipped: {gone[0]}"})
                 try:
                     item = _index_one_asset(
                         store,
@@ -6179,14 +6252,23 @@ def create_app(
                             asset_id=asset_id, ok=False, reason=reason, tiers=tiers
                         ),
                         advanced=False,
-                        stop_reason=reason,
+                        stop_reason=EXHAUSTED_REASON,
                     )
+                except EmbeddingsServiceGoneError as exc:
+                    gone.append(str(exc))
+                    _log.warning("Visual embedding is off for this job: %s (%s)", exc, exc.detail)
+                    return _without_embedding({**tiers, "labelled": f"skipped: {exc}"})
                 except VisualEmbedError as exc:
                     # Non-retryable across every key (bad payload, malformed response) —
                     # rotating keys can't fix it, so stop the slice honestly rather than
-                    # crash (mirrors /brain/visual/search).
+                    # crash. The reason is the failure's own: calling it a key problem
+                    # sent people to replace keys that worked.
                     reason = str(exc)
-                    _log.warning("Visual index stopped: embedding request failed (%s)", reason)
+                    _log.warning(
+                        "Visual index stopped: embedding request failed (%s: %s)",
+                        reason,
+                        exc.detail or "-",
+                    )
                     return _AssetOutcome(
                         item=VisualIndexItem(
                             asset_id=asset_id, ok=False, reason=reason, tiers=tiers
@@ -6211,7 +6293,7 @@ def create_app(
             merged: dict[str, VisualIndexItem] = {}
             order: list[str] = []
             indexed = captioned = measured_ok = 0
-            exhausted: str | None = None
+            stopped: str | None = None
             new_cursor, last_phase = plan.cursor, plan.phase
             # A slice runs ONE bounded pass, and continues into the next pass only when
             # this one has just finished the WHOLE worklist. §8.2 is a rule about ORDER,
@@ -6220,7 +6302,7 @@ def create_app(
             # HTTP call to be fully indexed. Each pass gets its own ``maxAssets`` budget,
             # so a call still costs at most one pass's worth of wall clock per pass, and
             # at most one transition — a long worklist paces exactly as it did.
-            while not current.done and exhausted is None:
+            while not current.done and stopped is None:
                 slice_ids = current.asset_ids[current.cursor : current.cursor + budget]
                 if not slice_ids:
                     break
@@ -6235,7 +6317,7 @@ def create_app(
                     else None
                 )
                 try:
-                    items, completed, exhausted = _prepare_slice(
+                    items, completed, stopped = _prepare_slice(
                         slice_ids,
                         prepare_builtin,
                         resolved_root=resolved_root,
@@ -6285,6 +6367,9 @@ def create_app(
                     break
                 budget = req.max_assets
             items = [merged[asset_id] for asset_id in order]
+            if gone:
+                payload = {**payload, EMBEDDINGS_GONE_KEY: gone[0]}
+                tier_states = {**tier_states, "labelled": f"skipped: {gone[0]}"}
 
             # Phase 3 — persist the advanced cursors + terminal state; embed captions.
             #
@@ -6298,7 +6383,8 @@ def create_app(
                 if items and failed_count == len(items)
                 else None
             )
-            done = current.done and exhausted is None and all_failed_reason is None
+            terminal_reason = stopped or all_failed_reason
+            done = current.done and terminal_reason is None
             captions_reason = (
                 None
                 if describe_producer is not None
@@ -6313,14 +6399,14 @@ def create_app(
                         # up on an exhausted key ring is FAILED, never "running".
                         state=(
                             JobState.FAILED
-                            if exhausted is not None or all_failed_reason is not None
+                            if terminal_reason is not None
                             else JobState.DONE
                             if done
                             else JobState.RUNNING
                         ),
                         progress=_job_progress(payload, total, plan.deep_possible),
                         payload=payload,
-                        error=(EXHAUSTED_REASON if exhausted is not None else all_failed_reason),
+                        error=terminal_reason,
                     )
                     if captioned and (req.project is not None or req.project_path is not None):
                         reindex_project_embeddings(
@@ -6355,12 +6441,12 @@ def create_app(
                 captioned,
                 sum(1 for item in items if not item.ok),
                 time.monotonic() - slice_started,
-                exhausted or "-",
+                stopped or "-",
             )
             return _tiered(
                 VisualIndexResponse(
                     available=True,
-                    reason=(EXHAUSTED_REASON if exhausted is not None else all_failed_reason),
+                    reason=terminal_reason,
                     job_id=job.id,
                     cursor=new_cursor,
                     total=total,
@@ -6482,6 +6568,7 @@ def create_app(
                     )
                 counts = store.visual_index_counts()
                 failures = _asset_failures(store)
+                gone_reason = _embeddings_gone_reason(store)
                 backend = VisualVectorStore(store).backend()
         except (BrainError, BrainSchemaError, PathTraversalError, OSError) as exc:
             return VisualStatusResponse(
@@ -6492,6 +6579,7 @@ def create_app(
             )
         return VisualStatusResponse(
             available=True,
+            reason=gone_reason,
             backend=backend,
             counts=counts,
             indexed_assets=counts["assets"],
@@ -7259,6 +7347,7 @@ def create_app(
                 coverage = _map_coverage(store)
                 backend = VisualVectorStore(store).backend()
                 chapters = _builtin_chapters_for(store, req, clips_by_asset)
+                gone_reason = _embeddings_gone_reason(store)
         except (BrainError, BrainSchemaError, PathTraversalError, OSError) as exc:
             return FootageMapResponse(available=False, reason=str(exc))
 
@@ -7266,7 +7355,7 @@ def create_app(
             return FootageMapResponse(
                 available=True,
                 backend=backend,
-                reason="not_indexed",
+                reason=gone_reason or "not_indexed",
                 time_base=_map_time_base(req, project_doc),
                 coverage=coverage,
             )
@@ -7639,14 +7728,19 @@ def create_app(
         try:
             with open_brain(root.resolve(), req.project_id) as store:
                 backend = VisualVectorStore(store).backend()
-                spans = [
+                asset_spans = [
                     span
                     for span in store.list_visual_spans(model=_spans_model_id(store))
                     if span.asset_id == req.asset_id
-                    and (
-                        req.time_range is None
-                        or (span.t0 <= req.time_range[1] and req.time_range[0] <= span.t1)
-                    )
+                ]
+                # Read only for an asset with nothing indexed: an empty time range of an
+                # indexed asset is an ordinary empty answer.
+                gone_reason = None if asset_spans else _embeddings_gone_reason(store)
+                spans = [
+                    span
+                    for span in asset_spans
+                    if req.time_range is None
+                    or (span.t0 <= req.time_range[1] and req.time_range[0] <= span.t1)
                 ]
                 captions = [
                     caption
@@ -7719,7 +7813,9 @@ def create_app(
                     "content."
                 ),
             )
-        return VisualSearchResponse(available=True, backend=backend, packets=packets)
+        return VisualSearchResponse(
+            available=True, backend=backend, packets=packets, reason=gone_reason
+        )
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:

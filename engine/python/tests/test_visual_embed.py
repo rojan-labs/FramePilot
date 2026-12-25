@@ -22,6 +22,7 @@ from framepilot_engine.brain.visual_embed import (
     EMBEDDINGS_URL,
     MODEL_ID,
     NO_API_KEY_REASON,
+    EmbeddingsServiceGoneError,
     VisualEmbedClient,
     VisualEmbedError,
     resolve_visual_embedder,
@@ -330,6 +331,51 @@ def test_other_4xx_is_a_typed_error_without_key_rotation() -> None:
         client.embed_passages([JPEG_A])
     assert respx.calls.call_count == 1  # never retried on the second key
     assert ring.health(0.0)[0].state is KeyState.ALIVE
+
+
+@respx.mock
+@pytest.mark.parametrize(("status", "words"), [(404, "not found"), (410, "gone")])
+def test_a_gone_service_is_asked_once_and_costs_no_key(status: int, words: str) -> None:
+    respx.post(EMBEDDINGS_URL).respond(status, text="page not found")
+    ring = KeyRing([KEY_A, KEY_B])
+    client = VisualEmbedClient(ring, http=httpx.Client(), now=lambda: 0.0, batch_size=1)
+    for _ in range(2):
+        with pytest.raises(EmbeddingsServiceGoneError) as excinfo:
+            client.embed_query("q")
+        assert str(excinfo.value) == f"the embeddings service answered HTTP {status} ({words})"
+    assert respx.calls.call_count == 1
+    assert [key.state for key in ring.health(0.0)] == [KeyState.ALIVE, KeyState.ALIVE]
+
+
+def test_the_first_request_goes_alone_only_until_the_service_answers() -> None:
+    """Four batches over four keys: one, then the other three together."""
+    in_flight = 0
+    seen_in_flight: list[int] = []
+    lock = threading.Lock()
+    rest_together = threading.Barrier(3)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight
+        with lock:
+            in_flight += 1
+            position = len(seen_in_flight)
+            seen_in_flight.append(in_flight)
+        if position > 0:
+            rest_together.wait(timeout=5.0)
+        with lock:
+            in_flight -= 1
+        return httpx.Response(200, json=embeddings_response(1))
+
+    client = VisualEmbedClient(
+        KeyRing(["k1", "k2", "k3", "k4"]),
+        http=httpx.Client(transport=httpx.MockTransport(answer)),
+        now=lambda: 0.0,
+        batch_size=1,
+        first_request_alone=True,
+    )
+    assert len(client.embed_passages([JPEG_A] * 4).vectors) == 4
+    assert seen_in_flight[0] == 1
+    assert len(seen_in_flight) == 4
 
 
 # --- malformed responses ------------------------------------------------------------
