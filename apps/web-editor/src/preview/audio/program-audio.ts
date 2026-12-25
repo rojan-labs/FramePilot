@@ -32,11 +32,11 @@ import {
   DECODED_SOUND_BUDGET_BYTES,
   SourceSounds,
   type HeldSound,
-  type SoundPiece,
   type SoundSource,
 } from './source-sounds.js';
 import { openSoundStretches, type OpenSoundStretches } from './sound-stretches.js';
 import { spanContains, type SoundNeed } from './sound-window.js';
+import type { SoundPiece } from './unfinished-stretch.js';
 import {
   CHANNEL_STRIP_PROCESSOR,
   normalizeGainDb,

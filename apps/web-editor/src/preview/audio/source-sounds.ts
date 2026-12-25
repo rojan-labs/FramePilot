@@ -10,7 +10,9 @@
  *
  * One file at a time, in the order the programme needs the sound: first what the next moments play
  * of every source, then the rest of the window, nearest source first. Going by file alone, a cut to
- * another source just after the playhead would wait, silent, for minutes of the first one.
+ * another source just after the playhead would wait, silent, for minutes of the first one. The rest
+ * is decoded in pieces (`unfinished-stretch.ts`) and put aside between two of them when a jump
+ * needs other sound; what is decoded of it is kept, so jumping about never starts it over.
  *
  * While everything the timeline places fits the budget whole, everything is kept whole.
  */
@@ -19,15 +21,20 @@ import { exportStereoWeights, mixToStereo } from './clip-audio.js';
 import type { OpenSoundStretches, SoundStretches } from './sound-stretches.js';
 import {
   merged,
+  LEAD_SEC,
   nearestFirst,
+  SOON_SEC,
   soundLeadsAt,
   soundWindowAt,
   spanContains,
+  spansMeet,
   windowServes,
+  type SoundLead,
   type SoundNeed,
   type SoundWindow,
   type SourceSpan,
 } from './sound-window.js';
+import { framesOf, UnfinishedStretch, type SoundPiece } from './unfinished-stretch.js';
 
 const log = createLogger('preview:source-sounds');
 
@@ -36,6 +43,13 @@ const log = createLogger('preview:source-sounds');
  * resampled-sound cache and the older engine's admission limit (`MAX_WEBCODECS_DECODED_AUDIO_BYTES`).
  */
 export const DECODED_SOUND_BUDGET_BYTES = 256 * 1024 * 1024;
+
+/**
+ * The longest lead decoded while the rest is put aside: 23 MB, for a clip at up to five times its
+ * speed. A longer one is a clip that needs all its sound at once, and may take the whole budget
+ * over again beside the rest's buffer.
+ */
+const LONGEST_LEAD_BESIDE_REST_SEC = 60;
 
 /** The export mixes in stereo, and a source with more channels is folded to it when decoded. */
 const HELD_CHANNELS = 2;
@@ -49,11 +63,6 @@ export interface SoundSource {
   readonly kind: 'video' | 'audio';
   /** Too large to read whole: its sound is decoded in stretches or not at all. */
   readonly tooLargeToReadWhole?: boolean | undefined;
-}
-
-/** A decoded stretch of a source. `endSec` is `Infinity` when it reaches the source's end. */
-export interface SoundPiece extends SourceSpan {
-  readonly buffer: AudioBuffer;
 }
 
 /** What is held of a source. */
@@ -85,12 +94,29 @@ interface SoundRequest {
   readonly spans: readonly SourceSpan[];
 }
 
+/** Stretches of a source being decoded, a piece at a time. */
+interface DecodeJob {
+  readonly assetId: string;
+  readonly url: string;
+  readonly stretches: SoundStretches;
+  /** What was asked for and not held, in the window's own spans. */
+  readonly asked: readonly SourceSpan[];
+  /** Still to begin: `asked`, grown over the held pieces it meets. */
+  readonly ahead: SourceSpan[];
+  readonly started: number;
+  open?: UnfinishedStretch | undefined;
+  /** Decoded and not held yet. */
+  finished: SoundPiece[];
+}
+
 export class SourceSounds {
   private readonly sources = new Map<string, SourceState>();
   private window: SoundWindow | undefined;
   /** What the last {@link follow} asked for, to plan again when a decode corrects an estimate. */
   private needs: readonly SoundNeed[] = [];
   private atSec = 0;
+  /** The rest of the window for one source, put aside while the next moments lack sound. */
+  private rest: DecodeJob | undefined;
   private filling = false;
   private filled: Promise<void> = Promise.resolve();
   private disposed = false;
@@ -158,6 +184,7 @@ export class SourceSounds {
     this.disposed = true;
     this.sources.clear();
     this.window = undefined;
+    this.rest = undefined;
   }
 
   // --- planning ------------------------------------------------------------------------------
@@ -235,15 +262,16 @@ export class SourceSounds {
   }
 
   /**
-   * The nearest source whose sound for the next moments is missing, or none. Asked again after
+   * The nearest source whose sound for the next `withinSec` is missing, or none. Asked again after
    * each decode, because the playhead has moved: the window keeps the order it was planned in.
    *
    * A file that can only be decoded whole takes seconds, so it waits for those that can be decoded
    * in part; when the playhead is on it, only for the others the playhead is on.
    */
-  private nextLead(): SoundRequest | undefined {
+  private nextLead(withinSec: number): SoundLead | undefined {
     if (!this.window) return undefined;
-    const due = soundLeadsAt(this.window, this.needs, this.atSec).filter(({ assetId, spans }) => {
+    const leads = soundLeadsAt(this.window, this.needs, this.atSec, withinSec);
+    const due = leads.filter(({ assetId, spans }) => {
       const source = this.sources.get(assetId);
       // Another file's sound for the asset still plays: its replacement can wait for the window.
       return source && !source.unusable && uncovered(source.held, spans).length > 0;
@@ -274,13 +302,21 @@ export class SourceSounds {
     this.filling = true;
     try {
       while (!this.disposed) {
-        const next = this.nextLead() ?? this.nextOfWindow();
         const ctx = this.context();
-        if (!next || !ctx) return;
+        if (!ctx) return;
+        if (this.rest && !this.isAskedFor(this.rest)) this.endRest();
+        const lead = this.nextLead(LEAD_SEC);
+        if (!lead && this.rest) {
+          await this.decodeRest(ctx, this.rest);
+          continue;
+        }
+        const next = lead ?? this.nextOfWindow();
+        if (!next) return;
         const { assetId } = next;
         const { stretches, tooLargeToReadWhole, url } = this.sources.get(assetId)!;
         if (stretches === undefined) await this.open(ctx, assetId, url);
-        else if (stretches) await this.decodeStretches(ctx, next, url, stretches);
+        else if (stretches && lead) await this.decodeLead(ctx, lead, stretches);
+        else if (stretches) this.rest = this.jobFor(next, stretches);
         else if (!tooLargeToReadWhole) await this.decodeWhole(ctx, assetId, url);
         else this.giveUp(assetId, url, 'no-sound', new Error('Too large to be read whole.'));
       }
@@ -323,49 +359,150 @@ export class SourceSounds {
     source.bytesPerSecond = samplesPerSecond * Float32Array.BYTES_PER_ELEMENT;
   }
 
-  /**
-   * Decode what is asked of a source and not held. Between two spans, sound the next moments lack
-   * goes first: what is decoded by then is held, and the rest is asked for again.
-   */
-  private async decodeStretches(
-    ctx: BaseAudioContext,
+  /** What is asked of a source that can be decoded in stretches and is not held, as a job. */
+  private jobFor(
     { assetId, spans }: SoundRequest,
-    url: string,
+    stretches: SoundStretches,
+    most = Infinity,
+  ): DecodeJob {
+    const source = this.sources.get(assetId)!;
+    const asked = missingOf(source, spans).slice(0, most);
+    return {
+      assetId,
+      url: source.url,
+      stretches,
+      asked,
+      ahead: [...withHeldAround(asked, source)],
+      started: performance.now(),
+      finished: [],
+    };
+  }
+
+  /**
+   * Decode sound the next moments lack: the first span of it, after which the next is asked for,
+   * from where the playhead is by then.
+   */
+  private async decodeLead(
+    ctx: BaseAudioContext,
+    lead: SoundLead,
     stretches: SoundStretches,
   ): Promise<void> {
-    const started = performance.now();
-    const asked = this.sources.get(assetId)!;
-    const missing = withHeldAround(missingOf(asked, spans), asked);
-    // What another file still plays for the asset is only given up for all of the new one's.
-    const replacing = asked.held !== undefined && asked.held.url !== url;
+    // All the spans when another file's sound still plays for the asset: it goes when they are held.
+    const most = this.playsOldFile(lead.assetId) ? Infinity : 1;
+    if (lead.spans.some((span) => span.endSec - span.startSec > LONGEST_LEAD_BESIDE_REST_SEC)) {
+      this.endRest();
+    }
+    const job = this.jobFor(lead, stretches, most);
+    const elsewhere = (): boolean => {
+      const due = this.nextLead(SOON_SEC);
+      if (!due || this.playsOldFile(job.assetId)) return false;
+      return due.assetId !== job.assetId || !anyMeet(due.spans, job.asked);
+    };
+    const outcome = await this.decodePieces(ctx, job, elsewhere);
+    if (outcome === 'done') this.hold(job, job.finished);
+    else if (outcome === 'put aside') this.holdDecoded(job);
+  }
+
+  /** Decode on at the rest of the window, until it is done or the playhead needs other sound. */
+  private async decodeRest(ctx: BaseAudioContext, job: DecodeJob): Promise<void> {
+    const outcome = await this.decodePieces(
+      ctx,
+      job,
+      () => !this.isAskedFor(job) || this.nextLead(SOON_SEC) !== undefined,
+    );
+    if (outcome === 'abandoned') return;
+    if (outcome === 'done') this.rest = undefined;
+    else if (job.finished.length === 0 || this.playsOldFile(job.assetId)) return;
+    this.hold(job, job.finished);
+    job.finished = [];
+  }
+
+  /**
+   * Decode a job a piece at a time, until it is done or there is something else to do first.
+   *
+   * @param yields - Asked after each piece: whether to put the job aside. It can be taken up again.
+   */
+  private async decodePieces(
+    ctx: BaseAudioContext,
+    job: DecodeJob,
+    yields: () => boolean,
+  ): Promise<'done' | 'put aside' | 'abandoned'> {
+    const { assetId, url, stretches } = job;
     // A playhead that has moved away since needs other sound first.
     const wanted = (): boolean =>
       this.current(assetId, url) !== undefined &&
-      (this.window?.spans.get(assetId) ?? []).some((span) =>
-        missing.some((asked) => spansMeet(asked, span)),
-      );
-    const decoded: SoundPiece[] = [];
+      anyMeet(this.window?.spans.get(assetId) ?? [], job.asked);
     try {
-      for (const span of missing) {
-        if (decoded.length > 0 && !replacing && this.nextLead()) break;
-        const { held } = this.current(assetId, url) ?? {};
-        const near = held?.url === url ? held.pieces : [];
-        const piece = await decodedPiece(ctx, stretches, span, near, wanted);
-        if (piece === 'abandoned') return;
-        if (piece) decoded.push(piece);
+      while (job.open || job.ahead.length > 0) {
+        job.open ??= UnfinishedStretch.begin(ctx, stretches, job.ahead.shift()!);
+        if (!job.open) continue;
+        this.takeDecoded(job.open, assetId, url);
+        const decoding = !job.open.complete;
+        if (decoding && !(await job.open.decodePiece(wanted))) return 'abandoned';
+        if (job.open.complete) {
+          job.finished.push(job.open.finished());
+          job.open = undefined;
+        }
+        if (decoding && (job.open || job.ahead.length > 0) && yields()) return 'put aside';
       }
+      return 'done';
     } catch (err) {
       this.stretchesFailed(assetId, url, err);
-      return;
+      return 'abandoned';
     }
+  }
+
+  /** Copy into `stretch` what is decoded of it already: held, or in the rest put aside. */
+  private takeDecoded(stretch: UnfinishedStretch, assetId: string, url: string): void {
+    const { held } = this.sources.get(assetId) ?? {};
+    const pieces = held?.url === url ? held.pieces : [];
+    for (const piece of pieces) stretch.take(framesOf(piece));
+    const { rest } = this;
+    if (rest?.assetId !== assetId || rest.url !== url || rest.open === stretch) return;
+    for (const piece of rest.finished) stretch.take(framesOf(piece));
+    for (const part of rest.open?.decoded() ?? []) stretch.take(part);
+  }
+
+  /** Whether the window still asks for exactly what `job` decodes, of the same file. */
+  private isAskedFor({ assetId, url, stretches, asked }: DecodeJob): boolean {
+    if (this.current(assetId, url)?.stretches !== stretches) return false;
+    const spans = this.window?.spans.get(assetId) ?? [];
+    return asked.every(({ startSec, endSec }) =>
+      spans.some((span) => span.startSec === startSec && span.endSec === endSec),
+    );
+  }
+
+  /** Give up the rest, and hold what the window still asks for of what is decoded of it. */
+  private endRest(): void {
+    const { rest } = this;
+    this.rest = undefined;
+    // Sound of the old file is not given up for a part of the new one's.
+    if (rest && !this.playsOldFile(rest.assetId)) this.holdDecoded(rest);
+  }
+
+  private holdDecoded(job: DecodeJob): void {
+    const spans = this.window?.spans.get(job.assetId) ?? [];
+    const pieces = [...job.finished, ...(job.open?.decodedWithin(spans) ?? [])];
+    if (pieces.length > 0) this.hold(job, pieces);
+  }
+
+  /** Whether what is held for the asset is from the file it had before. */
+  private playsOldFile(assetId: string): boolean {
+    const source = this.sources.get(assetId);
+    return source?.held !== undefined && source.held.url !== source.url;
+  }
+
+  /** Hold `decoded` beside what is held of the file, in place of the pieces it covers. */
+  private hold({ assetId, url, stretches, started }: DecodeJob, decoded: SoundPiece[]): void {
     const source = this.current(assetId, url);
-    if (!source) return;
+    const sampleRate = this.context()?.sampleRate;
+    if (!source || !sampleRate) return;
     const kept = (source.held?.url === url ? source.held.pieces : []).filter(
-      (piece) => !decoded.some((taken) => spansMeet(taken, piece)),
+      (piece) => !anyMeet(decoded, [piece]),
     );
     source.held = {
       url,
-      seconds: stretches.length / ctx.sampleRate,
+      seconds: stretches.length / sampleRate,
       pieces: [...kept, ...decoded].sort((a, b) => a.startSec - b.startSec),
     };
     this.arrived(assetId, started);
@@ -454,8 +591,8 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function spansMeet(a: SourceSpan, b: SourceSpan): boolean {
-  return a.startSec < b.endSec && b.startSec < a.endSec;
+function anyMeet(some: readonly SourceSpan[], others: readonly SourceSpan[]): boolean {
+  return some.some((span) => others.some((other) => spansMeet(span, other)));
 }
 
 /**
@@ -496,51 +633,6 @@ function uncovered(
         spanContains(piece, { startSec, endSec: Math.min(endSec, held.seconds) }),
       ),
   );
-}
-
-/**
- * `span` as one piece, on whole samples: a clip's sound in two buffers would restart its channel
- * strip between them. What `near` already holds of it is copied, and only the rest is decoded.
- *
- * @returns Nothing when `span` starts past the source's end.
- */
-async function decodedPiece(
-  ctx: BaseAudioContext,
-  stretches: SoundStretches,
-  span: SourceSpan,
-  near: readonly SoundPiece[],
-  wanted: () => boolean,
-): Promise<SoundPiece | 'abandoned' | undefined> {
-  const rate = ctx.sampleRate;
-  const first = Math.max(0, Math.floor(span.startSec * rate));
-  const last = Math.min(stretches.length, Math.ceil(span.endSec * rate));
-  if (last <= first) return undefined;
-  const buffer = ctx.createBuffer(stretches.numberOfChannels, last - first, rate);
-  const gaps: { from: number; to: number }[] = [];
-  let at = first;
-  for (const piece of near) {
-    const pieceFirst = Math.round(piece.startSec * rate);
-    const from = Math.max(at, pieceFirst);
-    const to = Math.min(last, pieceFirst + piece.buffer.length);
-    if (to <= from) continue;
-    if (from > at) gaps.push({ from: at, to: from });
-    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-      const held = piece.buffer
-        .getChannelData(channel)
-        .subarray(from - pieceFirst, to - pieceFirst);
-      buffer.copyToChannel(held, channel, from - first);
-    }
-    at = to;
-  }
-  if (at < last) gaps.push({ from: at, to: last });
-  for (const { from, to } of gaps) {
-    if (!(await stretches.decodeInto(buffer, from - first, from, to, wanted))) return 'abandoned';
-  }
-  return {
-    buffer,
-    startSec: first / rate,
-    endSec: last === stretches.length ? Infinity : last / rate,
-  };
 }
 
 /**

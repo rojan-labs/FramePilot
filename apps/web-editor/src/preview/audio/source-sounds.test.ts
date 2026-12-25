@@ -234,6 +234,14 @@ describe('SourceSounds', () => {
   });
 });
 
+/** A long stretch as it is decoded: 12 s at a time, `[file, from, to]` each. */
+const inPieces = (file: string, from: number, to: number): [string, number, number][] =>
+  Array.from({ length: Math.ceil((to - from) / 12) }, (_, i) => [
+    file,
+    from + i * 12,
+    Math.min(to, from + (i + 1) * 12),
+  ]);
+
 /** How a file's sound can be had: in stretches, or not for the reason given. */
 type Stretched = number | 'whole file only' | 'breaks when decoded' | 'cannot be opened' | 'silent';
 
@@ -370,11 +378,7 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
     place({ a: 'a', b: 'b' }, 50);
     await follow([plays('a', 0, 5)], 0);
     await follow([plays('b', 0, 5, 40)], 3);
-    expect(decodes).toEqual([
-      ['a', 0, 5.5],
-      ['a', 5.5, 50],
-      ['b', 0, 50],
-    ]);
+    expect(decodes).toEqual([['a', 0, 5.5], ...inPieces('a', 5.5, 50), ...inPieces('b', 0, 50)]);
   });
 
   it('decodes the whole file when it cannot be opened in stretches, or breaks', async () => {
@@ -424,7 +428,12 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
       sounds.follow(needs, 3000);
     };
     await follow(needs, 0);
-    expect(decodes.map(([, from]) => from)).toEqual([0, 2999.5, 2969.5, 3010.5]);
+    expect(decodes.slice(0, 6)).toEqual([
+      ['take', 0, 10.5],
+      ['take', 2999.5, 3010.5],
+      ...inPieces('take', 2969.5, 2999.5),
+      ['take', 3010.5, 3022.5],
+    ]);
     expect([sampleAt('take', 5), sampleAt('take', 3000)]).toEqual([undefined, 3_000_000]);
   });
 
@@ -468,7 +477,7 @@ describe('SourceSounds decodes what the programme plays next before the rest of 
       ['a', 199.5, 201.8],
       ['a', 202.5, 210.5],
       ['b', 699.5, 702.2],
-      ['a', 210.5, 400.5],
+      ...inPieces('a', 210.5, 400.5),
     ]);
     // The whole window is held in the end, each part of it in one piece.
     expect([sampleAt('a', 200), sampleAt('b', 701), sampleAt('a', 399)]).toEqual([
@@ -493,12 +502,12 @@ describe('SourceSounds decodes what the programme plays next before the rest of 
     await follow(needs, 0);
     expect(decodes).toEqual([
       ['a', 0, 10.5],
-      // To the end of the window, which is fitted to the budget within a second.
-      ['a', 10.5, expect.closeTo(99, 0)],
+      // The first piece of 90 s.
+      ['a', 10.5, 22.5],
       ['b', 614.5, 620.5],
       ['a', 899.5, 905.5],
-      ['b', 599.5, 614.5],
-      ['a', 905.5, 920.5],
+      ...inPieces('b', 599.5, 614.5),
+      ...inPieces('a', 905.5, 920.5),
     ]);
   });
 
@@ -524,9 +533,9 @@ describe('SourceSounds decodes what the programme plays next before the rest of 
       ['a', 0, 10.5],
       ['a', 10.5, 20.5],
       ['c', 0, 10.5],
-      ['a', 499.5, 520.5],
-      ['a', 799.5, 820.5],
-      ['b', 0, 40.5],
+      ...inPieces('a', 499.5, 520.5),
+      ...inPieces('a', 799.5, 820.5),
+      ...inPieces('b', 0, 40.5),
       ['c', 10.5, 20.5],
     ]);
   });
@@ -540,10 +549,7 @@ describe('SourceSounds decodes what the programme plays next before the rest of 
     decodes.length = 0;
     await follow(needs, 965);
     // Only what is before the held sound is decoded: for the playhead, then behind it.
-    expect(decodes).toEqual([
-      ['take', 964.5, 969.5],
-      ['take', 934.5, 964.5],
-    ]);
+    expect(decodes).toEqual([['take', 964.5, 969.5], ...inPieces('take', 934.5, 964.5)]);
     expect(sampleAt('take', 1050)).toBe(1_050_000);
   });
 
@@ -567,14 +573,170 @@ describe('SourceSounds decodes what the programme plays next before the rest of 
       'a 0-2.5',
       'b 0-6.5',
       'whole',
-      'b 6.5-56.5',
+      ...inPieces('b', 6.5, 56.5).map(([, from, to]) => `b ${from}-${to}`),
     ]);
     // Music under two shots: the shot on screen first, then the music, then the next shot.
     expect(await order([plays('whole', 0, 60), plays('a', 0, 2), plays('b', 2, 60)])).toEqual([
       'a 0-2.5',
       'whole',
       'b 0-8.5',
-      'b 8.5-58.5',
+      ...inPieces('b', 8.5, 58.5).map(([, from, to]) => `b ${from}-${to}`),
     ]);
+  });
+});
+
+describe('SourceSounds decodes a long stretch in pieces', () => {
+  const uncut = [plays('take', 0, 3600)];
+  /** Seconds of sound `decodes` covers, counting any part decoded twice once. */
+  const distinctSeconds = (decodes: readonly [string, number, number][]): number => {
+    let total = 0;
+    let end = 0;
+    for (const [, from, to] of [...decodes].sort((a, b) => a[1] - b[1])) {
+      total += Math.max(0, to - Math.max(from, end));
+      end = Math.max(end, to);
+    }
+    return total;
+  };
+  const totalSeconds = (decodes: readonly [string, number, number][]): number =>
+    decodes.reduce((total, [, from, to]) => total + to - from, 0);
+
+  it('has the sound at a jump inside the stretch after the piece under way, not the stretch', async () => {
+    const { sounds, during, place, follow, decodes, sampleAt } = setupStretched(
+      { take: 3600 },
+      400,
+    );
+    place({ take: 'take' }, 3600);
+    during.decode = () => {
+      if (decodes.length === 3) sounds.follow(uncut, 300);
+      expect(sounds.heldBytes).toBeLessThanOrEqual(400 * SECOND);
+    };
+    await follow(uncut, 0);
+    expect(decodes.slice(0, 6)).toEqual([
+      ['take', 0, 10.5],
+      ['take', 10.5, 22.5],
+      ['take', 22.5, 34.5],
+      ['take', 299.5, 310.5],
+      ['take', 34.5, 46.5],
+      ['take', 46.5, 58.5],
+    ]);
+    // What was decoded before the jump, and for it, is not decoded again.
+    expect(totalSeconds(decodes)).toBeCloseTo(distinctSeconds(decodes), 6);
+    // One piece, every sample in its place either side of each join.
+    expect(sounds.held('take')!.pieces).toHaveLength(1);
+    const { buffer } = sounds.held('take')!.pieces[0]!;
+    expect(buffer.getChannelData(0).every((sample, n) => sample === n)).toBe(true);
+    expect([sampleAt('take', 22.499), sampleAt('take', 22.5), sampleAt('take', 310.5)]).toEqual([
+      22_499, 22_500, 310_500,
+    ]);
+  });
+
+  it('gets through the stretch however often the playhead jumps in it', async () => {
+    const { sounds, during, place, follow, decodes } = setupStretched({ take: 3600 }, 400);
+    place({ take: 'take' }, 3600);
+    during.decode = () => sounds.follow(uncut, (decodes.length * 97) % 300);
+    await follow(uncut, 0);
+    expect(totalSeconds(decodes)).toBeCloseTo(distinctSeconds(decodes), 6);
+    expect(sounds.held('take')!.pieces).toHaveLength(1);
+  });
+
+  it('does not stop for a playhead that only plays on', async () => {
+    const { sounds, during, place, follow, decodes } = setupStretched({ take: 3600 }, 100);
+    place({ take: 'take' }, 3600);
+    during.decode = () => sounds.follow(uncut, Math.min(4, decodes.length));
+    await follow(uncut, 0);
+    // In order to the end: cutting a new lead each second would hand the sound over each time.
+    decodes.slice(1).forEach(([, from], i) => expect(from).toBe(decodes[i]![2]));
+  });
+
+  it('keeps what is decoded of a stretch when the window moves on over it', async () => {
+    const { sounds, during, place, follow, decodes, sampleAt } = setupStretched(
+      { take: 3600 },
+      100,
+    );
+    place({ take: 'take' }, 3600);
+    during.decode = () => {
+      if (decodes.length === 4) sounds.follow(uncut, 60);
+    };
+    await follow(uncut, 0);
+    expect(decodes.slice(3, 7)).toEqual([
+      ['take', 34.5, 46.5],
+      ['take', 59.5, 70.5],
+      ['take', 46.5, 58.5],
+      ['take', 58.5, 59.5],
+    ]);
+    expect(totalSeconds(decodes)).toBeCloseTo(distinctSeconds(decodes), 6);
+    expect([sampleAt('take', 20), sampleAt('take', 40)]).toEqual([undefined, 40_000]);
+    expect(sounds.heldBytes).toBeLessThanOrEqual(100 * SECOND);
+  });
+
+  it('leaves a clip that needs all its sound for a jump to another source, and finishes it after', async () => {
+    const { sounds, during, place, follow, decodes, sampleAt } = setupStretched(
+      { reversed: 1000, b: 1000 },
+      400,
+    );
+    place({ reversed: 'reversed', b: 'b' }, 1000);
+    const needs = [plays('reversed', 0, 40, 0, null), plays('b', 40, 50, 500)];
+    during.decode = () => {
+      if (decodes.length === 2) sounds.follow(needs, 40);
+    };
+    await follow(needs, 0);
+    expect(decodes).toEqual([
+      ['reversed', 0, 12],
+      ['reversed', 12, 24],
+      ['b', 499.5, 510.5],
+      ['reversed', 24, 36],
+      ['reversed', 36, 40.5],
+    ]);
+    expect(sounds.held('reversed')!.pieces).toHaveLength(1);
+    expect(sampleAt('reversed', 24)).toBe(24_000);
+  });
+
+  it('keeps what is decoded of the rest when a jump needs minutes of another source', async () => {
+    const { sounds, during, place, follow, decodes } = setupStretched(
+      { a: 1000, reversed: 1000 },
+      400,
+    );
+    place({ a: 'a', reversed: 'reversed' }, 1000);
+    const needs = [plays('a', 0, 100), plays('reversed', 100, 200, 0, null)];
+    during.decode = () => {
+      if (decodes.length === 3) sounds.follow(needs, 100);
+    };
+    await follow(needs, 0);
+    expect(decodes).toEqual([
+      ['a', 0, 10.5],
+      ...inPieces('a', 10.5, 34.5),
+      ...inPieces('reversed', 0, 100.5),
+      ...inPieces('a', 34.5, 100.5),
+    ]);
+    expect(sounds.held('a')!.pieces).toHaveLength(1);
+    expect(sounds.held('reversed')!.pieces).toHaveLength(1);
+  });
+
+  it('keeps the old file’s sound while a long stretch of its replacement waits for a jump', async () => {
+    const { sounds, during, place, follow, decodes, sampleAt } = setupStretched(
+      { original: 1000, proxy: 1000, b: 1000 },
+      100,
+    );
+    const needs = [plays('cam', 0, 40, 100), plays('b', 40, 60, 500)];
+    place({ cam: 'original' }, 1000);
+    await follow(needs, 0);
+    place({ cam: 'proxy', b: 'b' }, 1000);
+    decodes.length = 0;
+    const heldDuring: (string | undefined)[] = [];
+    during.decode = () => {
+      heldDuring.push(sounds.held('cam')?.url);
+      if (decodes.length === 1) sounds.follow(needs, 40);
+    };
+    await follow(needs, 0);
+    expect(decodes.slice(0, 5)).toEqual([
+      ['proxy', 99.5, 111.5],
+      ['b', 499.5, 510.5],
+      ['proxy', 111.5, 123.5],
+      ['proxy', 123.5, 135.5],
+      ['proxy', 135.5, 140.5],
+    ]);
+    expect(heldDuring.slice(0, 5)).toEqual(Array(5).fill('original'));
+    expect(sounds.held('cam')?.url).toBe('proxy');
+    expect(sampleAt('cam', 120)).toBe(120_000);
   });
 });
