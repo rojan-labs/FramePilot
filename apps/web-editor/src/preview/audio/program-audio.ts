@@ -35,6 +35,7 @@ import {
   type SoundPiece,
   type SoundSource,
 } from './source-sounds.js';
+import { openSoundStretches, type OpenSoundStretches } from './sound-stretches.js';
 import { spanContains, type SoundNeed } from './sound-window.js';
 import {
   CHANNEL_STRIP_PROCESSOR,
@@ -62,6 +63,8 @@ export interface ProgramSource {
   readonly seconds?: number | undefined;
   /** Footage only: its video frame rate. */
   readonly frameRate?: number | undefined;
+  /** Too large to read whole: see {@link SoundSource.tooLargeToReadWhole}. */
+  readonly tooLargeToReadWhole?: boolean | undefined;
 }
 
 /** What the planner needs from the engine at play time. */
@@ -124,8 +127,9 @@ export class ProgramAudio {
     fetchBytes: (url: string) => Promise<ArrayBuffer> = defaultFetchBytes,
     private readonly loadStrip: StripModuleLoader = loadStripModule,
     budgetBytes: number = DECODED_SOUND_BUDGET_BYTES,
+    openStretches: OpenSoundStretches = openSoundStretches,
   ) {
-    this.sounds = new SourceSounds(context, fetchBytes, onSoundChange, budgetBytes);
+    this.sounds = new SourceSounds(context, fetchBytes, openStretches, onSoundChange, budgetBytes);
   }
 
   /** Bytes of decoded source sound held now. */
@@ -146,7 +150,8 @@ export class ProgramAudio {
       if (!source || kind === 'other') continue;
       const seconds =
         source.seconds ?? Math.max(sources.get(clip.assetId)?.seconds ?? 0, clip.sourceEnd);
-      sources.set(clip.assetId, { url: source.url, seconds, kind });
+      const { url, tooLargeToReadWhole } = source;
+      sources.set(clip.assetId, { url, seconds, kind, tooLargeToReadWhole });
     }
     this.sounds.setSources(sources);
     const placed = new Set(timeline.tracks.flatMap((track) => track.clips.map((c) => c.assetId)));

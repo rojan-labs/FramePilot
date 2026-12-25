@@ -219,3 +219,25 @@ export function exportStereoWeights(
   const scale = Math.max(1, sum(left), sum(right));
   return [left.map((w) => w / scale), right.map((w) => w / scale)];
 }
+
+/**
+ * Fold `frames` of a source's channels into `stereo` from its frame `at` on, by the
+ * {@link exportStereoWeights} of its channel count.
+ */
+export function mixToStereo(
+  weights: readonly [readonly number[], readonly number[]],
+  channels: readonly Float32Array[],
+  frames: number,
+  stereo: readonly Float32Array[],
+  at = 0,
+): void {
+  weights.forEach((row, side) => {
+    const out = stereo[side]!;
+    out.fill(0, at, at + frames);
+    row.forEach((weight, c) => {
+      if (weight === 0) return;
+      const channel = channels[c]!;
+      for (let n = 0; n < frames; n += 1) out[at + n] = out[at + n]! + weight * channel[n]!;
+    });
+  });
+}

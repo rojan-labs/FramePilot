@@ -12241,8 +12241,7 @@ issue with a recommendation instead of being built unasked.
     ramped or normalized clip needs all its sound at once, so one longer than the budget exceeds it.
   - Scheduled sound is handed over when something is let go: a scheduled node keeps its buffer alive.
 - [ ] **SB2** Left from SB1: the desktop app's memory after it is not measured yet, nor heard through
-  a refill. One whole file is still in memory while it is decoded, on top of the budget. Reading only
-  a stretch of a file needs a sound demuxer, which would also give files over 256 MB their sound.
+  a refill. (The whole file held while it is decoded: SB5.)
 - [x] **SB3** The compressed video the monitor holds has a budget (256 MB), whatever the number of files.
   - The decode worker kept every sample of each file of 256 MB or less for as long as its source was
     loaded, with no total: 282 MB for five sources, 3 GB for thirty of 100 MB.
@@ -12252,7 +12251,7 @@ issue with a recommendation instead of being built unasked.
   - First come, first held: a file stays whole until its source is unloaded or given another file.
     Nothing is swapped during playback.
   - Footage opened that way keeps its sound: only a file over 256 MB has none in the monitor
-    (`LoadedResponse.soundReadable`, apart from `streamed`).
+    (`LoadedResponse.soundReadable`, apart from `streamed`). SB5 gives those theirs.
   - Three faults of the range-read path, now that ordinary files take it: a seek deep into a group of
     pictures longer than 240 frames dropped samples it was about to feed and failed; moving the
     playhead backwards never let samples go; a source kept its samples after losing its decoder.
@@ -12260,6 +12259,25 @@ issue with a recommendation instead of being built unasked.
   windows are counted in samples (240 for each of six decoders), not bytes: an estimated 20 MB for preview
   copies, several hundred for high-bitrate originals. A preview copy that lands while originals fill
   the budget is read by ranges until the project is opened again.
+- [x] **SB5** The monitor decodes the stretch of a file's sound it needs, not the file.
+  - SB1 bounded what is held, not the peak: each fill read and decoded a whole file. The renderer
+    peaked at 3.0 GB on five sources (1,424 s), over the 2.3 GB before SB1.
+  - `demux/aac-track.ts` reads the sound track's index by ranges; `audio/sound-stretches.ts` decodes
+    the packets of a stretch with `AudioDecoder` into the stretch's own buffer. Beside it: one read
+    of at most 1 MB and a few decoded packets, plus ten seconds of sound when the rate is converted.
+    A refill copies what is still held and decodes the rest.
+  - Same samples as `decodeAudioData`, in Chrome (`audio-stretch-decode.spec.ts`): no difference at
+    the file's own rate, 1.2e-7 at most when converted. Each stretch decodes one packet before it and
+    drops it; the edit list gives the encoder's delay.
+  - ffmpeg's encoder, so our preview copies, has the decoder invent noise for noisy bands: a stretch
+    decoded from mid-file has other noise there, at the same level. Not an offset, and not a fault.
+  - Footage over 256 MB now has its sound. A file with no sound track is no longer read to learn that.
+  - Left to `decodeAudioData`, as before: wav, mp3, ogg, high-efficiency AAC, fragmented files, more
+    than one edit, iTunes padding tags, and any file whose decode fails.
+- [ ] **SB6** Left from SB5: the desktop app's peak is not measured yet, nor its frame rate during a
+  refill: the decoder reports on the main thread, twelve minutes in 1.8 s of tasks of 19 ms at most
+  (3.1 s and 8 ms when the rate is converted; Chrome, M1 Pro). Footage over 256 MB with sound other
+  than AAC-LC is still silent.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

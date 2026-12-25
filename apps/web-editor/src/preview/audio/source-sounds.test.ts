@@ -1,6 +1,7 @@
 /** What decoded sound is held, let go of and read again as the playhead moves over the programme. */
 import { describe, expect, it, vi } from 'vitest';
-import { SourceSounds, type SoundSource } from './source-sounds.js';
+import { bytesOf, SourceSounds, type SoundSource } from './source-sounds.js';
+import type { SoundStretches } from './sound-stretches.js';
 import type { SoundNeed } from './sound-window.js';
 
 const RATE = 1000;
@@ -45,6 +46,7 @@ function setup(files: Files, budgetSeconds: number) {
       if (unreachable.has(url)) throw new Error('404');
       return new ArrayBuffer(names.indexOf(url));
     },
+    async () => undefined,
     onChange,
     budgetSeconds * SECOND,
   );
@@ -229,5 +231,215 @@ describe('SourceSounds', () => {
     expect(onChange).toHaveBeenCalledTimes(arrived);
     await follow(tenInARow, 2400);
     expect(onChange.mock.calls.length).toBeGreaterThan(arrived);
+  });
+});
+
+/** How a file's sound can be had: in stretches, or not for the reason given. */
+type Stretched = number | 'whole file only' | 'breaks when decoded' | 'cannot be opened' | 'silent';
+
+/**
+ * Files whose sound can be decoded in stretches (a number is their length in seconds). Every
+ * decoded sample is its own place in the source, whichever way it was decoded.
+ */
+function setupStretched(files: Record<string, Stretched>, budgetSeconds: number) {
+  const wholeReads: string[] = [];
+  /** `[file, from, to]` in source seconds. */
+  const decodes: [string, number, number][] = [];
+  let mostHeld = 0;
+  /** Runs before each stretch is decoded; what it does happens while the decode is running. */
+  const during = { decode: (): void => undefined };
+  const realBuffer = (channels: number, length: number) => {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return {
+      ...bufferOf(channels, length),
+      getChannelData: (c: number) => data[c]!,
+      copyToChannel: (from: Float32Array, c: number, at = 0) => data[c]!.set(from, at),
+    } as unknown as AudioBuffer;
+  };
+  const context = {
+    sampleRate: RATE,
+    createBuffer: realBuffer,
+    decodeAudioData: async () => {
+      const buffer = realBuffer(2, 100 * RATE);
+      buffer.getChannelData(0).forEach((_, n, all) => (all[n] = n));
+      return buffer;
+    },
+  } as unknown as BaseAudioContext;
+  const sounds = new SourceSounds(
+    () => context,
+    async (url) => {
+      wholeReads.push(url);
+      return new ArrayBuffer(8);
+    },
+    async (_, url): Promise<SoundStretches | 'no-sound' | undefined> => {
+      const file = files[url]!;
+      if (file === 'whole file only') return undefined;
+      if (file === 'silent') return 'no-sound';
+      if (file === 'cannot be opened') throw new Error('404');
+      return {
+        numberOfChannels: 2,
+        length: (typeof file === 'number' ? file : 100) * RATE,
+        async decodeInto(target, at, from, to, wanted) {
+          mostHeld = Math.max(mostHeld, sounds.heldBytes + bytesOf(target));
+          decodes.push([url, from / RATE, to / RATE]);
+          during.decode();
+          await Promise.resolve();
+          if (file === 'breaks when decoded') throw new Error('Decoding error');
+          if (!wanted()) return false;
+          const samples = target.getChannelData(0);
+          for (let n = 0; n < to - from; n += 1) samples[at + n] = from + n;
+          return true;
+        },
+      };
+    },
+    () => undefined,
+    budgetSeconds * SECOND,
+  );
+  const place = (sources: Record<string, string>, seconds: number, tooLargeToReadWhole = false) =>
+    sounds.setSources(
+      new Map(
+        Object.entries(sources).map(([id, url]): [string, SoundSource] => [
+          id,
+          { url, seconds, kind: 'video', tooLargeToReadWhole },
+        ]),
+      ),
+    );
+  const follow = async (needs: readonly SoundNeed[], atSec: number): Promise<void> => {
+    sounds.follow(needs, atSec);
+    await sounds.settled();
+  };
+  /** The sample held at a source second: its place in the source, or nothing. */
+  const sampleAt = (assetId: string, sourceSec: number): number | undefined => {
+    const piece = sounds
+      .held(assetId)
+      ?.pieces.find((p) => p.startSec <= sourceSec && p.endSec > sourceSec);
+    return piece?.buffer.getChannelData(0)[Math.round((sourceSec - piece.startSec) * RATE)];
+  };
+  return {
+    sounds,
+    wholeReads,
+    decodes,
+    during,
+    place,
+    follow,
+    sampleAt,
+    mostHeldSeconds: () => mostHeld / SECOND,
+  };
+}
+
+describe('SourceSounds of files that can be decoded in stretches', () => {
+  it('decodes what the clips ahead read and nothing else, and reads no file whole', async () => {
+    const { place, follow, decodes, wholeReads, sampleAt } = setupStretched(
+      { a: 1000, b: 1000 },
+      100,
+    );
+    place({ a: 'a', b: 'b' }, 1000);
+    await follow([plays('a', 0, 20, 500), plays('b', 20, 30, 900)], 0);
+    expect(decodes).toEqual([
+      ['a', 499.5, 520.5],
+      ['b', 899.5, 910.5],
+    ]);
+    expect(wholeReads).toEqual([]);
+    expect([sampleAt('a', 510), sampleAt('b', 905)]).toEqual([510_000, 905_000]);
+  });
+
+  it('never has more than the budget and one stretch in memory through a long recording', async () => {
+    const { sounds, place, follow, decodes, sampleAt, mostHeldSeconds } = setupStretched(
+      { take: 3600 },
+      400,
+    );
+    place({ take: 'take' }, 3600);
+    for (let atSec = 0; atSec < 3600; atSec += 5) {
+      await follow([plays('take', 0, 3600)], atSec);
+      expect(sampleAt('take', atSec)).toBe(atSec * RATE);
+      // One piece: a clip's channel strip would start again at a seam.
+      expect(sounds.held('take')!.pieces).toHaveLength(1);
+      expect(sounds.heldBytes).toBeLessThanOrEqual(400 * SECOND);
+    }
+    // What is held beside a new stretch is the last minute and a half, copied into it.
+    expect(mostHeldSeconds()).toBeLessThan(500);
+    // Nothing is decoded twice.
+    const decoded = decodes.reduce((total, [, from, to]) => total + to - from, 0);
+    expect(decoded).toBeCloseTo(3600, 0);
+    decodes.slice(1).forEach(([, from], i) => expect(from).toBeCloseTo(decodes[i]![2], 6));
+  });
+
+  it('keeps every source whole while they fit together', async () => {
+    const { place, follow, decodes } = setupStretched({ a: 50, b: 50 }, 100);
+    place({ a: 'a', b: 'b' }, 50);
+    await follow([plays('a', 0, 5)], 0);
+    await follow([plays('b', 0, 5, 40)], 3);
+    expect(decodes).toEqual([
+      ['a', 0, 50],
+      ['b', 0, 50],
+    ]);
+  });
+
+  it('decodes the whole file when it cannot be opened in stretches, or breaks', async () => {
+    for (const how of ['whole file only', 'cannot be opened', 'breaks when decoded'] as const) {
+      const { place, follow, wholeReads, sampleAt } = setupStretched({ [how]: how }, 400);
+      place({ cam: how }, 100);
+      await follow([plays('cam', 0, 10, 50)], 0);
+      expect(sampleAt('cam', 55), how).toBe(55_000);
+      await follow([plays('cam', 0, 10, 20)], 5);
+      expect(wholeReads, how).toEqual([how]);
+    }
+  });
+
+  it('plays a file too large to read whole, and never reads it whole when it cannot', async () => {
+    const files = {
+      long: 5000,
+      'whole file only': 'whole file only',
+      broken: 'breaks when decoded',
+    };
+    const { place, follow, wholeReads, sampleAt, sounds } = setupStretched(
+      files as Record<string, Stretched>,
+      400,
+    );
+    place({ cam: 'long', old: 'whole file only', bad: 'broken' }, 5000, true);
+    await follow([plays('cam', 0, 10, 4000), plays('old', 10, 20), plays('bad', 20, 30)], 0);
+    expect(sampleAt('cam', 4005)).toBe(4_005_000);
+    expect(wholeReads).toEqual([]);
+    expect([sounds.held('old'), sounds.held('bad')]).toEqual([undefined, undefined]);
+  });
+
+  it('does not read a file whose index says it has no sound', async () => {
+    const { place, follow, wholeReads } = setupStretched({ silent: 'silent' }, 400);
+    place({ cam: 'silent' }, 100);
+    await follow([plays('cam', 0, 10)], 0);
+    expect(wholeReads).toEqual([]);
+  });
+
+  it('abandons a stretch the playhead has left', async () => {
+    const { sounds, during, place, follow, decodes, sampleAt } = setupStretched(
+      { take: 3600 },
+      100,
+    );
+    place({ take: 'take' }, 3600);
+    const needs = [plays('take', 0, 3600)];
+    during.decode = () => {
+      during.decode = () => undefined;
+      sounds.follow(needs, 3000);
+    };
+    await follow(needs, 0);
+    expect(decodes.map(([, from]) => from)).toEqual([0, 2969.5]);
+    expect([sampleAt('take', 5), sampleAt('take', 3000)]).toEqual([undefined, 3_000_000]);
+  });
+
+  it('keeps the old file’s sound until all the window asks of its replacement is decoded', async () => {
+    const { sounds, during, place, follow, sampleAt } = setupStretched(
+      { original: 1000, proxy: 1000 },
+      100,
+    );
+    const needs = [plays('cam', 0, 10, 100), plays('cam', 10, 20, 700)];
+    place({ cam: 'original' }, 1000);
+    await follow(needs, 0);
+    place({ cam: 'proxy' }, 1000);
+    const heldDuring: (string | undefined)[] = [];
+    during.decode = () => void heldDuring.push(sounds.held('cam')?.url);
+    await follow(needs, 0);
+    expect(heldDuring).toEqual(['original', 'original']);
+    expect(sounds.held('cam')?.url).toBe('proxy');
+    expect([sampleAt('cam', 105), sampleAt('cam', 705)]).toEqual([105_000, 705_000]);
   });
 });

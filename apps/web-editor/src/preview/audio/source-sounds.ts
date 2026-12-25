@@ -1,16 +1,18 @@
 /**
  * The decoded sound the monitor holds: for footage and audio files alike, within one byte budget.
  *
- * `decodeAudioData` only decodes a whole file, so a file is read and decoded whole, the stretches
- * the programme plays around the playhead (`sound-window.ts`) are copied out of it, and the rest
- * is let go. When the playhead nears the end of what is held, or jumps out of it, the file is read
- * again: on the desktop that is a local disk read. One file at a time, nearest need first, so no
- * more than one whole file is ever in memory on top of the budget.
+ * Held are the stretches the programme plays around the playhead (`sound-window.ts`). When the
+ * playhead nears the end of what is held, or jumps out of it, what is missing is read from the file
+ * and decoded: only that, for the files `sound-stretches.ts` can decode in part, so what is in
+ * memory on top of the budget is the stretch being decoded. `decodeAudioData` only decodes a whole
+ * file; one it is left to is read and decoded whole, the stretches are copied out, and the rest is
+ * let go. One file at a time, nearest need first.
  *
  * While everything the timeline places fits the budget whole, everything is kept whole.
  */
 import { createLogger } from '@framepilot/shared-types';
-import { exportStereoWeights } from './clip-audio.js';
+import { exportStereoWeights, mixToStereo } from './clip-audio.js';
+import type { OpenSoundStretches, SoundStretches } from './sound-stretches.js';
 import {
   nearestFirst,
   soundWindowAt,
@@ -39,6 +41,8 @@ export interface SoundSource {
   readonly seconds: number;
   /** Footage often has no sound track, which is not worth a warning; an audio file always has. */
   readonly kind: 'video' | 'audio';
+  /** Too large to read whole: its sound is decoded in stretches or not at all. */
+  readonly tooLargeToReadWhole?: boolean | undefined;
 }
 
 /** A decoded stretch of a source. `endSec` is `Infinity` when it reaches the source's end. */
@@ -61,6 +65,8 @@ interface SourceState extends SoundSource {
    * read (asked again when the project next changes).
    */
   unusable?: 'no-sound' | 'unreadable' | undefined;
+  /** Decodes part of `url`; `null` when only the whole file can be, absent before it is opened. */
+  stretches?: SoundStretches | null | undefined;
   /** Bytes a second of its decoded sound takes, once known. */
   bytesPerSecond?: number;
   /** Kept when `url` changes, until the new file is decoded: a proxy carries the same sound. */
@@ -84,6 +90,7 @@ export class SourceSounds {
   constructor(
     private readonly context: () => BaseAudioContext | undefined,
     private readonly fetchBytes: (url: string) => Promise<ArrayBuffer>,
+    private readonly openStretches: OpenSoundStretches,
     private readonly onChange: () => void,
     private readonly budgetBytes: number,
   ) {}
@@ -95,9 +102,10 @@ export class SourceSounds {
     }
     for (const [assetId, source] of sources) {
       const known = this.sources.get(assetId);
-      const unusable =
-        known?.url === source.url && known.unusable === 'no-sound' ? known.unusable : undefined;
-      this.sources.set(assetId, { ...known, ...source, unusable });
+      const sameFile = known?.url === source.url;
+      const unusable = sameFile && known.unusable === 'no-sound' ? known.unusable : undefined;
+      const stretches = sameFile && known.unusable !== 'unreadable' ? known.stretches : undefined;
+      this.sources.set(assetId, { ...known, ...source, unusable, stretches });
     }
   }
 
@@ -155,7 +163,7 @@ export class SourceSounds {
   private readonly spanBytes = (assetId: string, spans: readonly SourceSpan[]): number => {
     const source = this.sources.get(assetId);
     if (!source || (source.unusable && !source.held)) return 0;
-    const seconds = source.held?.seconds ?? source.seconds;
+    const seconds = this.lengthOf(source.stretches) ?? source.held?.seconds ?? source.seconds;
     const bytesPerSecond =
       source.bytesPerSecond ??
       (this.context()?.sampleRate ?? 0) * HELD_CHANNELS * Float32Array.BYTES_PER_ELEMENT;
@@ -165,6 +173,12 @@ export class SourceSounds {
     );
     return held * bytesPerSecond;
   };
+
+  /** The length, in seconds, of sound that can be decoded in stretches. */
+  private lengthOf(stretches: SoundStretches | null | undefined): number | undefined {
+    const ctx = this.context();
+    return stretches && ctx ? stretches.length / ctx.sampleRate : undefined;
+  }
 
   private fitsWhole(): boolean {
     let bytes = 0;
@@ -212,17 +226,7 @@ export class SourceSounds {
   private nextMissing(): string | undefined {
     for (const [assetId, spans] of this.window?.spans ?? []) {
       const source = this.sources.get(assetId);
-      if (!source || source.unusable) continue;
-      const { held } = source;
-      if (!held || held.url !== source.url) return assetId;
-      const missing = spans.some(
-        ({ startSec, endSec }) =>
-          startSec < held.seconds &&
-          !held.pieces.some((piece) =>
-            spanContains(piece, { startSec, endSec: Math.min(endSec, held.seconds) }),
-          ),
-      );
-      if (missing) return assetId;
+      if (source && !source.unusable && missingOf(source, spans).length > 0) return assetId;
     }
     return undefined;
   }
@@ -236,15 +240,119 @@ export class SourceSounds {
         const assetId = this.nextMissing();
         const ctx = this.context();
         if (assetId === undefined || !ctx) return;
-        await this.decode(ctx, assetId);
+        const { stretches, tooLargeToReadWhole, url } = this.sources.get(assetId)!;
+        if (stretches === undefined) await this.open(ctx, assetId, url);
+        else if (stretches) await this.decodeStretches(ctx, assetId, url, stretches);
+        else if (!tooLargeToReadWhole) await this.decodeWhole(ctx, assetId, url);
+        else this.giveUp(assetId, url, 'no-sound', new Error('Too large to be read whole.'));
       }
     } finally {
       this.filling = false;
     }
   }
 
-  private async decode(ctx: BaseAudioContext, assetId: string): Promise<void> {
-    const { url } = this.sources.get(assetId)!;
+  /** The asset, unless the project moved on meanwhile: to another file for it, or none. */
+  private current(assetId: string, url: string): SourceState | undefined {
+    const source = this.sources.get(assetId);
+    return !this.disposed && source?.url === url ? source : undefined;
+  }
+
+  /** Find out whether `url` can be decoded in stretches, and what it holds if so. */
+  private async open(ctx: BaseAudioContext, assetId: string, url: string): Promise<void> {
+    let opened: Awaited<ReturnType<OpenSoundStretches>>;
+    try {
+      opened = await this.openStretches(ctx, url);
+    } catch (err) {
+      this.stretchesFailed(assetId, url, err);
+      return;
+    }
+    const source = this.current(assetId, url);
+    if (!source) return;
+    if (opened === 'no-sound') {
+      this.giveUp(assetId, url, 'no-sound', new Error('The file has no sound track.'));
+      return;
+    }
+    source.stretches = opened ?? null;
+    if (!opened) return;
+    this.learned(source, this.lengthOf(opened) ?? 0, opened.numberOfChannels * ctx.sampleRate);
+    this.plan();
+  }
+
+  /** Take on a source's real length and samples a second, which the window was only told. */
+  private learned(source: SourceState, seconds: number, samplesPerSecond: number): void {
+    // Longer than the project said: the window was fitted to too little.
+    if (seconds > source.seconds + 1) this.window = undefined;
+    source.bytesPerSecond = samplesPerSecond * Float32Array.BYTES_PER_ELEMENT;
+  }
+
+  /** Decode what the window asks of a source and is not held. */
+  private async decodeStretches(
+    ctx: BaseAudioContext,
+    assetId: string,
+    url: string,
+    stretches: SoundStretches,
+  ): Promise<void> {
+    const started = performance.now();
+    const missing = missingOf(this.sources.get(assetId)!, this.window?.spans.get(assetId) ?? []);
+    // A playhead that has moved away since needs other sound first.
+    const wanted = (): boolean =>
+      this.current(assetId, url) !== undefined &&
+      (this.window?.spans.get(assetId) ?? []).some((span) =>
+        missing.some((asked) => spansMeet(asked, span)),
+      );
+    const decoded: SoundPiece[] = [];
+    try {
+      for (const span of missing) {
+        const { held } = this.current(assetId, url) ?? {};
+        const near = held?.url === url ? held.pieces : [];
+        const piece = await decodedPiece(ctx, stretches, span, near, wanted);
+        if (piece === 'abandoned') return;
+        if (piece) decoded.push(piece);
+      }
+    } catch (err) {
+      this.stretchesFailed(assetId, url, err);
+      return;
+    }
+    const source = this.current(assetId, url);
+    if (!source) return;
+    const kept = (source.held?.url === url ? source.held.pieces : []).filter(
+      (piece) => !decoded.some((taken) => spansMeet(taken, piece)),
+    );
+    source.held = {
+      url,
+      seconds: stretches.length / ctx.sampleRate,
+      pieces: [...kept, ...decoded].sort((a, b) => a.startSec - b.startSec),
+    };
+    this.arrived(assetId, started);
+  }
+
+  /** Leave a file to `decodeAudioData`, which may still do; if that fails too, it says why. */
+  private stretchesFailed(assetId: string, url: string, err: unknown): void {
+    const source = this.current(assetId, url);
+    if (!source) return;
+    source.stretches = null;
+    if (source.tooLargeToReadWhole) {
+      this.giveUp(assetId, url, 'unreadable', err);
+      return;
+    }
+    log.warn('sound could not be decoded in stretches; reading the whole file', {
+      assetId,
+      message: messageOf(err),
+    });
+  }
+
+  /** Hold what the window asks of a source that was just decoded, and say so. */
+  private arrived(assetId: string, started: number): void {
+    this.release();
+    log.debug('source sound decoded', {
+      assetId,
+      ms: Math.round(performance.now() - started),
+      heldMegabytes: Math.round(this.heldBytes / (1024 * 1024)),
+    });
+    this.onChange();
+  }
+
+  private async decodeWhole(ctx: BaseAudioContext, assetId: string, url: string): Promise<void> {
     const started = performance.now();
     let bytes: ArrayBuffer;
     try {
@@ -260,26 +368,16 @@ export class SourceSounds {
       this.giveUp(assetId, url, 'no-sound', err);
       return;
     }
-    // The project may have moved on meanwhile: another file for the asset, or no use for it.
-    const source = this.sources.get(assetId);
-    if (this.disposed || source?.url !== url) return;
-    // Longer than the project said: the window was fitted to too little.
-    if (buffer.duration > source.seconds + 1) this.window = undefined;
-    source.bytesPerSecond = bytesOf(buffer) / buffer.duration;
+    const source = this.current(assetId, url);
+    if (!source) return;
+    this.learned(source, buffer.duration, buffer.numberOfChannels * buffer.sampleRate);
     source.held = {
       url,
       seconds: buffer.duration,
       pieces: [{ startSec: 0, endSec: Infinity, buffer }],
     };
     this.plan();
-    this.release();
-    log.debug('source sound decoded', {
-      assetId,
-      seconds: Math.round(buffer.duration),
-      ms: Math.round(performance.now() - started),
-      heldMegabytes: Math.round(this.heldBytes / (1024 * 1024)),
-    });
-    this.onChange();
+    this.arrived(assetId, started);
   }
 
   private giveUp(
@@ -288,13 +386,13 @@ export class SourceSounds {
     unusable: 'no-sound' | 'unreadable',
     err: unknown,
   ): void {
-    const source = this.sources.get(assetId);
-    if (this.disposed || source?.url !== url) return;
+    const source = this.current(assetId, url);
+    if (!source) return;
     source.unusable = unusable;
     const details = {
       assetId,
       why: unusable,
-      message: err instanceof Error ? err.message : String(err),
+      message: messageOf(err),
     };
     // It plays as silence in the monitor; the export will say why.
     if (unusable === 'no-sound' && source.kind === 'video') {
@@ -306,6 +404,72 @@ export class SourceSounds {
 }
 
 const WHOLE: readonly SourceSpan[] = [{ startSec: 0, endSec: Infinity }];
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function spansMeet(a: SourceSpan, b: SourceSpan): boolean {
+  return a.startSec < b.endSec && b.startSec < a.endSec;
+}
+
+/** The `spans` of a source that no held piece of its current file covers. */
+function missingOf(source: SourceState, spans: readonly SourceSpan[]): readonly SourceSpan[] {
+  const { held, url } = source;
+  if (!held || held.url !== url) return spans;
+  return spans.filter(
+    ({ startSec, endSec }) =>
+      startSec < held.seconds &&
+      !held.pieces.some((piece) =>
+        spanContains(piece, { startSec, endSec: Math.min(endSec, held.seconds) }),
+      ),
+  );
+}
+
+/**
+ * `span` as one piece, on whole samples: a clip's sound in two buffers would restart its channel
+ * strip between them. What `near` already holds of it is copied, and only the rest is decoded.
+ *
+ * @returns Nothing when `span` starts past the source's end.
+ */
+async function decodedPiece(
+  ctx: BaseAudioContext,
+  stretches: SoundStretches,
+  span: SourceSpan,
+  near: readonly SoundPiece[],
+  wanted: () => boolean,
+): Promise<SoundPiece | 'abandoned' | undefined> {
+  const rate = ctx.sampleRate;
+  const first = Math.max(0, Math.floor(span.startSec * rate));
+  const last = Math.min(stretches.length, Math.ceil(span.endSec * rate));
+  if (last <= first) return undefined;
+  const buffer = ctx.createBuffer(stretches.numberOfChannels, last - first, rate);
+  const gaps: { from: number; to: number }[] = [];
+  let at = first;
+  for (const piece of near) {
+    const pieceFirst = Math.round(piece.startSec * rate);
+    const from = Math.max(at, pieceFirst);
+    const to = Math.min(last, pieceFirst + piece.buffer.length);
+    if (to <= from) continue;
+    if (from > at) gaps.push({ from: at, to: from });
+    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+      const held = piece.buffer
+        .getChannelData(channel)
+        .subarray(from - pieceFirst, to - pieceFirst);
+      buffer.copyToChannel(held, channel, from - first);
+    }
+    at = to;
+  }
+  if (at < last) gaps.push({ from: at, to: last });
+  for (const { from, to } of gaps) {
+    if (!(await stretches.decodeInto(buffer, from - first, from, to, wanted))) return 'abandoned';
+  }
+  return {
+    buffer,
+    startSec: first / rate,
+    endSec: last === stretches.length ? Infinity : last / rate,
+  };
+}
 
 /**
  * The part of `piece` inside `span`, on whole samples: the piece itself when that is all of it,
@@ -342,16 +506,12 @@ function foldedToStereo(ctx: BaseAudioContext, decoded: AudioBuffer): AudioBuffe
   const weights = exportStereoWeights(channels);
   if (!weights || channels <= HELD_CHANNELS) return decoded;
   const stereo = ctx.createBuffer(HELD_CHANNELS, decoded.length, decoded.sampleRate);
-  const sources = Array.from({ length: channels }, (_, c) => decoded.getChannelData(c));
-  weights.forEach((row, side) => {
-    const out = new Float32Array(decoded.length);
-    row.forEach((weight, c) => {
-      if (weight === 0) return;
-      const source = sources[c]!;
-      for (let n = 0; n < out.length; n += 1) out[n] = out[n]! + weight * source[n]!;
-    });
-    stereo.copyToChannel(out, side);
-  });
+  mixToStereo(
+    weights,
+    Array.from({ length: channels }, (_, c) => decoded.getChannelData(c)),
+    decoded.length,
+    [stereo.getChannelData(0), stereo.getChannelData(1)],
+  );
   return stereo;
 }
 

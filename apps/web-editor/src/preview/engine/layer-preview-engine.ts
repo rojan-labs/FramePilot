@@ -257,10 +257,7 @@ interface VideoSource {
   /** Variable-frame-rate sources: frame pts in seconds from the first frame (PX2.10). */
   readonly frameTimesSec: readonly number[] | null;
   readonly timestampsUs: readonly number[];
-  /**
-   * Whether the monitor can play its sound: `decodeAudioData` takes nothing less than a file, and
-   * some are too large to read whole (`LoadedResponse.soundReadable`).
-   */
+  /** Whether its sound may be decoded by reading the whole file (`LoadedResponse.soundReadable`). */
   readonly soundReadable: boolean;
 }
 
@@ -2170,9 +2167,14 @@ export class LayerPreviewEngine {
           return url ? { url, seconds } : undefined;
         }
         const footage = this.sources.get(assetId);
-        return footage?.soundReadable
-          ? { url: footage.url, seconds, frameRate: footage.frameRate }
-          : undefined;
+        return (
+          footage && {
+            url: footage.url,
+            seconds,
+            frameRate: footage.frameRate,
+            tooLargeToReadWhole: !footage.soundReadable,
+          }
+        );
       },
     };
   }

@@ -37,6 +37,7 @@ import {
   presentationIndexAtOrBefore,
   type DemuxedSampleTable,
 } from '../demux/mp4-demuxer.js';
+import { httpRangeReader, rangedFileSize } from '../demux/http-range-reader.js';
 
 export interface LoadSourceRequest {
   type: 'load';
@@ -143,7 +144,8 @@ export interface LoadedResponse {
   streamed: boolean;
   /**
    * Whether the file is small enough to be read whole for its sound, whichever way its picture was
-   * opened. `decodeAudioData` takes nothing less than a file.
+   * opened: what `decodeAudioData` needs, for sound that cannot be decoded a stretch at a time
+   * (`audio/sound-stretches.ts`).
    */
   soundReadable: boolean;
   /** The fetched file bytes, TRANSFERRED back to the main thread once the
@@ -298,7 +300,7 @@ const OUTPUT_STALL_TIMEOUT_MS = 50;
 /**
  * Files at or below this size may be read whole (PX2.6): every sample is then in memory and a seek
  * reads nothing. Larger files (unproxied camera originals) are opened by range reads, so nothing
- * near their size is ever held; their footage audio is not decoded into the monitor (see
+ * near their size is ever held, and their sound is only ever decoded a stretch at a time (see
  * `LoadedResponse.soundReadable`).
  */
 export const WHOLE_FILE_MAX_BYTES = 256 * 1024 * 1024;
@@ -319,20 +321,6 @@ const STREAMED_CHUNK_CACHE = 240;
 
 /** The demuxed table a session decodes from: chunks in memory, or located in the file. */
 type SessionTable = Omit<DemuxedSampleTable, 'chunks'> & { readonly chunkCount: number };
-
-/** `fetch` range reads, verified to be honoured. */
-function httpRangeReader(url: string, size: number): ByteRangeReader {
-  return {
-    size,
-    async read(start: number, end: number): Promise<ArrayBuffer> {
-      const response = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-      if (response.status !== 206) {
-        throw new Error(`Range read of ${url} returned ${response.status}, expected 206.`);
-      }
-      return response.arrayBuffer();
-    },
-  };
-}
 
 /** What opening a source finds out about it. */
 interface LoadedSource {
@@ -425,10 +413,12 @@ class DecoderSession implements PooledDecoderHolder {
     if (!probe.ok) {
       throw new Error(`Failed to fetch ${url}: ${probe.status} ${probe.statusText}`);
     }
-    const total = Number(/\/(\d+)$/.exec(probe.headers.get('Content-Range') ?? '')?.[1] ?? NaN);
-    const sized = probe.status === 206 && Number.isFinite(total);
-    const readableWhole = !sized || total <= WHOLE_FILE_MAX_BYTES;
-    if (sized && (!readableWhole || wholeFileBytesHeld() + total > WHOLE_FILES_BUDGET_BYTES)) {
+    const total = rangedFileSize(probe);
+    const readableWhole = total === undefined || total <= WHOLE_FILE_MAX_BYTES;
+    if (
+      total !== undefined &&
+      (!readableWhole || wholeFileBytesHeld() + total > WHOLE_FILES_BUDGET_BYTES)
+    ) {
       await probe.body?.cancel();
       this.reader = httpRangeReader(url, total);
       const streamed = await demuxSampleTableStreaming(this.reader);
@@ -448,7 +438,7 @@ class DecoderSession implements PooledDecoderHolder {
       };
     }
     // Taken before the read: the sources of a project open at once, and each must see the others.
-    if (sized) this.wholeFileBytes = total;
+    if (total !== undefined) this.wholeFileBytes = total;
     try {
       return await this.loadWhole(url, probe);
     } catch (err) {
