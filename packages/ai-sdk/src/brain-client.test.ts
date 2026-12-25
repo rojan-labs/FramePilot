@@ -471,6 +471,25 @@ describe('visual status (MI6.2)', () => {
       expect(summarizeVisualStatus(gone, SIGHTLESS)).not.toContain('get_frame');
     });
 
+    it.each([
+      [
+        'the embeddings service answered HTTP 404 (this account has no access to the model)',
+        "the NVIDIA account behind the embeddings key has no access to the embeddings model (access is granted on NVIDIA's site)",
+      ],
+      [
+        'the embeddings service answered HTTP 404 (not found)',
+        'the embeddings service answered "not found" and the cause is not known',
+      ],
+    ])('names the cause without clearing the keys: %j', (reason, cause) => {
+      const line = summarizeVisualStatus(
+        status({ reason, indexedAssets: 0, counts: { assets: 0, vectors: 0 } }),
+        SIGHTED,
+      );
+      expect(line).toContain(`Visual index: ${cause}, so search_visual finds nothing`);
+      expect(line).not.toContain('not a problem with the keys');
+      expect(line).not.toContain('no longer available');
+    });
+
     it('explains that indexing is automatic instead of naming a tool it cannot call', () => {
       const line = summarizeVisualStatus(
         status({ indexedAssets: 0, counts: { assets: 0, vectors: 0 } }),

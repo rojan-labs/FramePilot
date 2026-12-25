@@ -76,22 +76,39 @@ const DEFAULT_INDEX_TIMEOUT_MS = 900_000;
 const DEFAULT_MAX_SLICES = 100_000;
 
 /**
- * The opening of the engine's reason for a dead embeddings address (HTTP 404 or 410).
- * Mirrors `EmbeddingsServiceGoneError` in `brain/visual_embed.py`; the two change together.
+ * Why embeddings are unavailable for a whole job: the model was withdrawn for everyone, the
+ * account behind the key was never given it, or a "not found" that says neither.
  */
-export const EMBEDDINGS_GONE_PREFIX = 'the embeddings service answered HTTP ';
+export type EmbeddingsUnavailableCause = 'retired' | 'no-access' | 'not-found';
+
+/**
+ * The engine's reasons for unavailable embeddings. Mirrors the `EMBEDDINGS_*_REASON`
+ * sentences in `brain/visual_embed.py`; `test_brain_client_ts_parity.py` holds them together.
+ */
+export const EMBEDDINGS_UNAVAILABLE_CAUSES: ReadonlyMap<string, EmbeddingsUnavailableCause> =
+  new Map([
+    ['the embeddings service answered HTTP 410 (gone)', 'retired'],
+    [
+      'the embeddings service answered HTTP 404 (this account has no access to the model)',
+      'no-access',
+    ],
+    ['the embeddings service answered HTTP 404 (not found)', 'not-found'],
+  ]);
 const SKIPPED_TIER_PREFIX = 'skipped: ';
 
 /**
- * Whether a reason, or a tier's `skipped: <reason>`, says the embeddings service itself is
- * gone. Another key does not fix that, so no reader may word it as a key problem.
+ * Which cause a reason, or a tier's `skipped: <reason>`, gives for unavailable embeddings.
+ * Only `retired` clears the keys: `no-access` is about the account a key belongs to.
  *
  * @param reason - A `reason` or a `tiers` entry from any `/brain/visual/*` response.
+ * @returns The cause, or `undefined` when the reason is about something else.
  */
-export function isEmbeddingsServiceGone(reason: string | null | undefined): boolean {
+export function embeddingsUnavailableCause(
+  reason: string | null | undefined,
+): EmbeddingsUnavailableCause | undefined {
   const text = reason ?? '';
   const bare = text.startsWith(SKIPPED_TIER_PREFIX) ? text.slice(SKIPPED_TIER_PREFIX.length) : text;
-  return bare.startsWith(EMBEDDINGS_GONE_PREFIX);
+  return EMBEDDINGS_UNAVAILABLE_CAUSES.get(bare);
 }
 
 /**
@@ -150,8 +167,8 @@ export type VisualTierCoverage = z.infer<typeof visualTierCoverageSchema>;
 export const visualStatusResponseSchema = z.object({
   available: z.boolean(),
   /**
-   * Why the brain cannot report, when `available` is false. On an available report, that
-   * the last job found the embeddings service gone ({@link isEmbeddingsServiceGone}).
+   * Why the brain cannot report, when `available` is false. On an available report, why
+   * the last job found embeddings unavailable ({@link embeddingsUnavailableCause}).
    */
   reason: z.string().nullish(),
   /** Live vector backend: `sqlite-vec` or the brute-force fallback. */
@@ -496,8 +513,8 @@ export type VisualIndexLoopStatus =
   | 'cancelled'
   /** The understanding keys failed mid-run; the job is resumable later. */
   | 'keys-failing'
-  /** Nothing could be read because the embeddings service is gone. Not about the keys. */
-  | 'embeddings-gone'
+  /** Nothing could be read: {@link embeddingsUnavailableCause} of `last.reason` says why. */
+  | 'embeddings-unavailable'
   /** The job stopped for the reason in `last.reason`, which is neither of the above. */
   | 'stopped'
   /** The iteration safety bound was hit without a terminal signal. */
@@ -529,7 +546,7 @@ const KEY_FAILURE_REASONS: ReadonlySet<string> = new Set(['all_keys_failing', 'i
 /** What a terminal `reason` on an available, not-done slice says happened. */
 function stopStatus(reason: string): VisualIndexLoopStatus {
   if (reason === 'cancelled') return 'cancelled';
-  if (isEmbeddingsServiceGone(reason)) return 'embeddings-gone';
+  if (embeddingsUnavailableCause(reason)) return 'embeddings-unavailable';
   return KEY_FAILURE_REASONS.has(reason) ? 'keys-failing' : 'stopped';
 }
 

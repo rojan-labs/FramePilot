@@ -370,6 +370,27 @@ describe('FootageUnderstandingPanel', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
+  it('says the NVIDIA account has no access, and does not clear the keys', async () => {
+    fetchFootageMap.mockResolvedValue({
+      ...unreadMap,
+      backend: 'sqlite-vec',
+      reason: 'the embeddings service answered HTTP 404 (this account has no access to the model)',
+    });
+    render(
+      <FootageUnderstandingPanel
+        editor={fakeEditor()}
+        project={project}
+        open={true}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByText(
+      "The NVIDIA account behind your embeddings key does not have access to the embeddings model FramePilot uses, so new footage cannot be searched by what is on screen. Access is granted to that account on NVIDIA's site. Until then, a TwelveLabs key in Settings brings that search back for video.",
+    );
+    expect(screen.queryByText(/not a problem with your keys/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it('names the clip whose last read failed, says why, and offers to try again', async () => {
     /* Regression: a clip TwelveLabs refused answered the footage map with `not_indexed`,
        so the panel said "hasn't watched this footage yet" and the failure was invisible. */

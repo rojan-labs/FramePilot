@@ -22,7 +22,7 @@ from framepilot_engine.brain.visual_embed import (
     EMBEDDINGS_URL,
     MODEL_ID,
     NO_API_KEY_REASON,
-    EmbeddingsServiceGoneError,
+    EmbeddingsUnavailableError,
     VisualEmbedClient,
     VisualEmbedError,
     resolve_visual_embedder,
@@ -334,13 +334,26 @@ def test_other_4xx_is_a_typed_error_without_key_rotation() -> None:
 
 
 @respx.mock
-@pytest.mark.parametrize(("status", "words"), [(404, "not found"), (410, "gone")])
-def test_a_gone_service_is_asked_once_and_costs_no_key(status: int, words: str) -> None:
-    respx.post(EMBEDDINGS_URL).respond(status, text="page not found")
+@pytest.mark.parametrize(
+    ("status", "body", "words"),
+    [
+        (410, "The model has reached its end of life", "gone"),
+        (404, "page not found", "not found"),
+        (
+            404,
+            "{\"detail\":\"Function 'f-1': Not found for account 'a-1'\"}",
+            "this account has no access to the model",
+        ),
+    ],
+)
+def test_unusable_embeddings_are_asked_for_once_and_cost_no_key(
+    status: int, body: str, words: str
+) -> None:
+    respx.post(EMBEDDINGS_URL).respond(status, text=body)
     ring = KeyRing([KEY_A, KEY_B])
     client = VisualEmbedClient(ring, http=httpx.Client(), now=lambda: 0.0, batch_size=1)
     for _ in range(2):
-        with pytest.raises(EmbeddingsServiceGoneError) as excinfo:
+        with pytest.raises(EmbeddingsUnavailableError) as excinfo:
             client.embed_query("q")
         assert str(excinfo.value) == f"the embeddings service answered HTTP {status} ({words})"
     assert respx.calls.call_count == 1

@@ -396,17 +396,24 @@ describe('ensureMediaUnderstanding — reason classification', () => {
 });
 
 describe('classifyUnderstandingReason', () => {
-  it('says a gone embeddings service is not a key problem, and names the setting', () => {
-    for (const raw of [
+  it.each([
+    [
       'the embeddings service answered HTTP 410 (gone)',
+      'The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
+    ],
+    [
+      'the embeddings service answered HTTP 404 (this account has no access to the model)',
+      "The NVIDIA account behind your embeddings key does not have access to the embeddings model FramePilot uses, so new footage cannot be searched by what is on screen. Access is granted to that account on NVIDIA's site. Until then, a TwelveLabs key in Settings brings that search back for video.",
+    ],
+    [
       'the embeddings service answered HTTP 404 (not found)',
-    ]) {
-      expect(classifyUnderstandingReason(raw)).toEqual({
-        reason: 'service_gone',
-        message:
-          'The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
-      });
-    }
+      'The embeddings service FramePilot uses answered "not found" and gave no reason FramePilot recognises, so new footage cannot be searched by what is on screen. For video, a TwelveLabs key in Settings brings that search back.',
+    ],
+  ])('says in plain words why embeddings are unavailable: %j', (raw, message) => {
+    expect(classifyUnderstandingReason(raw)).toEqual({
+      reason: 'embeddings_unavailable',
+      message,
+    });
   });
 
   it('keeps the sentence for keys that really are failing', () => {

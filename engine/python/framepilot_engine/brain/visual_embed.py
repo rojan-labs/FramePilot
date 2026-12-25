@@ -54,7 +54,7 @@ __all__ = [
     "MODEL_ID",
     "NO_API_KEY_REASON",
     "EmbedResult",
-    "EmbeddingsServiceGoneError",
+    "EmbeddingsUnavailableError",
     "VisualEmbedClient",
     "VisualEmbedError",
     "VisualEmbedderResolution",
@@ -89,12 +89,35 @@ NO_API_KEY_REASON = "no_api_key"
 _DATA_URI_PREFIX = "data:image/jpeg;base64,"
 
 
-#: Statuses that say the ADDRESS is wrong rather than the request, and their plain words.
-#: Everything else non-retryable (a 400/422, a malformed body, an oversized frame) is about
-#: one request or about this client, so it stays a :class:`VisualEmbedError` and stops the
-#: job where it is: skipping the tier for good on a fault a later release can fix would
-#: file footage as finished that was never embedded.
-_SERVICE_GONE_STATUSES = {404: "not found", 410: "gone"}
+#: Why no request of a job can be embedded. Fixed sentences that repeat nothing from the
+#: provider's answer: a 404 carries the caller's account id, and these are stored in the
+#: project and shown. The host maps each to its own wording
+#: (``EMBEDDINGS_UNAVAILABLE_CAUSES`` in ``visual-index-client.ts``), so they change together.
+EMBEDDINGS_RETIRED_REASON = "the embeddings service answered HTTP 410 (gone)"
+EMBEDDINGS_NO_ACCESS_REASON = (
+    "the embeddings service answered HTTP 404 (this account has no access to the model)"
+)
+EMBEDDINGS_NOT_FOUND_REASON = "the embeddings service answered HTTP 404 (not found)"
+
+#: What NVIDIA's 404 says when the model exists but this account was never given it.
+_NO_ACCESS_MARKER = "not found for account"
+
+
+def _unavailable_reason(status: int, body: str) -> str | None:
+    """Why this answer rules out every other request too, or ``None`` when it does not.
+
+    Everything else non-retryable (a 400/422, a malformed body, an oversized frame) is
+    about one request or about this client, so it stays a :class:`VisualEmbedError` and
+    stops the job where it is: skipping the tier for good on a fault a later release can
+    fix would file footage as finished that was never embedded.
+    """
+    if status == 410:
+        return EMBEDDINGS_RETIRED_REASON
+    if status != 404:
+        return None
+    if _NO_ACCESS_MARKER in body.lower():
+        return EMBEDDINGS_NO_ACCESS_REASON
+    return EMBEDDINGS_NOT_FOUND_REASON
 
 
 class VisualEmbedError(Exception):
@@ -113,20 +136,12 @@ class VisualEmbedError(Exception):
         self.detail = detail
 
 
-class EmbeddingsServiceGoneError(VisualEmbedError):
-    """Nothing serves embeddings at this address, so no key and no other asset will help.
+class EmbeddingsUnavailableError(VisualEmbedError):
+    """The embeddings model cannot be used at all, so no other asset is worth asking about.
 
-    Its message is the reason recorded on every asset the job then skips. The host matches
-    its opening words (``EMBEDDINGS_GONE_PREFIX`` in ``visual-index-client.ts``), so the
-    two change together.
+    Its message is one of the ``EMBEDDINGS_*_REASON`` sentences, recorded on every asset
+    the job then skips.
     """
-
-    def __init__(self, status: int, *, detail: str | None = None) -> None:
-        super().__init__(
-            f"the embeddings service answered HTTP {status} ({_SERVICE_GONE_STATUSES[status]})",
-            detail=detail,
-        )
-        self.status = status
 
 
 class _PayloadTooLargeError(Exception):
@@ -234,7 +249,7 @@ class VisualEmbedClient:
             split themselves on 413.
         :param timeout_seconds: Per-request timeout.
         :param first_request_alone: Hold concurrent requests back until one has been
-            answered, so a service that is gone is asked once rather than once per asset
+            answered, so an unusable service is asked once rather than once per asset
             in flight. Costs one round trip, so callers set it only until a job has
             embedded something.
         :raises ValueError: On a non-positive batch size or timeout.
@@ -257,7 +272,7 @@ class VisualEmbedClient:
         self._last_error: str | None = None
         self._answered = not first_request_alone
         self._first_request = threading.Lock()
-        self._gone: EmbeddingsServiceGoneError | None = None
+        self._unavailable: str | None = None
 
     @property
     def dim(self) -> int | None:
@@ -399,14 +414,14 @@ class VisualEmbedClient:
           the key is NOT penalized — the payload is at fault, not the key.
         - ``401/403/429/5xx`` → reported to the ring (dead / cooldown) and the
           next key is tried immediately.
-        - ``404/410`` → :class:`EmbeddingsServiceGoneError`, remembered: every later
+        - ``404/410`` → :class:`EmbeddingsUnavailableError`, remembered: every later
           call on this client raises it without a request.
         - any other status → :class:`VisualEmbedError`; rotating keys cannot
           fix a malformed request.
         """
         while True:
-            if self._gone is not None:
-                raise EmbeddingsServiceGoneError(self._gone.status, detail=self._gone.detail)
+            if self._unavailable is not None:
+                raise EmbeddingsUnavailableError(self._unavailable)
             # `exclusive` so concurrent batches draw DIFFERENT keys rather than all
             # queueing behind the first alive one. Released in `finally` whatever the
             # outcome — a key held by a failed request would shrink the ring silently.
@@ -437,9 +452,10 @@ class VisualEmbedClient:
                     _log.warning("visual embed request failed with HTTP %d; rotating key", status)
                     self._ring.report_failure(key, status, self._now())
                     continue
-                if status in _SERVICE_GONE_STATUSES:
-                    self._gone = EmbeddingsServiceGoneError(status, detail=body_snippet)
-                    raise self._gone
+                unavailable = _unavailable_reason(status, response.text)
+                if unavailable is not None:
+                    self._unavailable = unavailable
+                    raise EmbeddingsUnavailableError(unavailable)
                 raise VisualEmbedError(
                     f"The embeddings service refused the request (HTTP {status}).",
                     detail=body_snippet,

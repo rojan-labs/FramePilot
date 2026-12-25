@@ -958,7 +958,7 @@ describe('visual grounding (MI6.1)', () => {
 
     it('blames the keys only for a key failure', () => {
       const gone = interpretIndexLoop(
-        result({ status: 'embeddings-gone', last: { reason: GONE } as never }),
+        result({ status: 'embeddings-unavailable', last: { reason: GONE } as never }),
         true,
       );
       expect(gone.status).toBe('warning');
@@ -975,6 +975,39 @@ describe('visual grounding (MI6.1)', () => {
         'stopped at 1/4: TwelveLabs API error (HTTP 500). The rest is resumable later.',
       );
       expect(stopped.summary).not.toContain('keys');
+    });
+
+    it.each([
+      [
+        'the embeddings service answered HTTP 404 (this account has no access to the model)',
+        "the NVIDIA account behind the embeddings key does not have access to the embeddings model FramePilot uses (access is granted to that account on NVIDIA's site)",
+      ],
+      [
+        'the embeddings service answered HTTP 404 (not found)',
+        'the embeddings service answered "not found" and the cause is not known',
+      ],
+    ])('names the cause without clearing the keys: %j', (reason, cause) => {
+      const summaries = [
+        interpretIndexLoop(
+          result({
+            status: 'done',
+            last: { indexed: 0, total: 3, tiers: { labelled: `skipped: ${reason}` } } as never,
+          }),
+          true,
+        ).summary,
+        interpretIndexLoop(
+          result({ status: 'embeddings-unavailable', last: { reason } as never }),
+          true,
+        ).summary,
+        unwrapVisualSearch('search_visual', { available: false, reason, packets: [] }).summary,
+      ];
+      for (const summary of summaries) {
+        expect(summary).toContain(cause);
+        expect(summary).toContain('TwelveLabs key (for video)');
+        expect(summary).toContain('get_frame');
+        expect(summary).not.toContain('not a problem with the keys');
+        expect(summary).not.toContain('no longer available');
+      }
     });
 
     it.each(['search_visual', 'describe_footage'])('tells %s what a gone service means', (tool) => {

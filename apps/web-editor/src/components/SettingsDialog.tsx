@@ -1225,8 +1225,8 @@ function describeCoverage(
   }
 
   const cause = classifyUnderstandingReason(status.reason);
-  const serviceGone = cause.reason === 'service_gone';
-  if (serviceGone && job?.state !== 'running') {
+  const embeddingsUnavailable = cause.reason === 'embeddings_unavailable';
+  if (embeddingsUnavailable && job?.state !== 'running') {
     // The job itself finished: everything that needs no embeddings ran. Without the cause
     // the line reads "labelled 0" beside a key that is set, and the key looks at fault.
     return {
@@ -1295,7 +1295,7 @@ function describeCoverage(
         ? `uploading to TwelveLabs (${job.cursor}/${job.total})`
         : coverage && coverage.measured < coverage.total
           ? `measuring footage (${job.cursor}/${job.total})`
-          : serviceGone
+          : embeddingsUnavailable
             ? 'reading the rest of the footage'
             : `embedding frames (${job.cursor}/${job.total})`;
     return {

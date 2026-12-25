@@ -938,6 +938,24 @@ describe('SettingsDialog', () => {
         expect(screen.getByRole('button', { name: 'Retry preparation' })).toBeTruthy();
       });
 
+      it('sends an account without access to the account, not away from the keys', async () => {
+        applyBrowserUpdate({ nvidiaEmbeddings: 'nvapi-1' });
+        stopped({
+          reason:
+            'the embeddings service answered HTTP 404 (this account has no access to the model)',
+        });
+        openAiForProject('p1');
+        await waitFor(() =>
+          expect(
+            screen.getByText(
+              "measured 9/9 · labelled 0/9 · described 9/9. The NVIDIA account behind your embeddings key does not have access to the embeddings model FramePilot uses, so new footage cannot be searched by what is on screen. Access is granted to that account on NVIDIA's site. Until then, a TwelveLabs key in Settings brings that search back for video.",
+            ),
+          ).toBeTruthy(),
+        );
+        expect(screen.queryByText(/not a problem with your keys/)).toBeNull();
+        expect(screen.getByRole('button', { name: 'Retry preparation' })).toBeTruthy();
+      });
+
       it('does not claim to embed frames while the rest of that job runs', async () => {
         stopped({
           reason: 'the embeddings service answered HTTP 410 (gone)',

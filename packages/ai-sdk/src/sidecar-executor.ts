@@ -41,10 +41,11 @@ import {
   loudnessWindow,
 } from './loudness-measurement.js';
 import {
-  EMBEDDINGS_GONE_PREFIX,
+  EMBEDDINGS_UNAVAILABLE_CAUSES,
   VisualIndexClient,
-  isEmbeddingsServiceGone,
+  embeddingsUnavailableCause,
   runVisualIndexLoop,
+  type EmbeddingsUnavailableCause,
   type VisualIndexLoopResult,
   type VisualIndexRequestInput,
 } from './visual-index-client.js';
@@ -750,14 +751,39 @@ const VISUAL_REASON_GUIDANCE: Readonly<Record<string, string>> = {
     'meanwhile, and get_frame { assetId, sourceSeconds } shows a moment right now.',
 };
 
-/** What a dead embeddings service means for the run; its reason carries a status, so no token. */
-const EMBEDDINGS_GONE_GUIDANCE =
-  'the embeddings service is no longer available, which is not a problem with the keys, so ' +
-  'footage that has no index yet will not get one in this run and no query can be matched ' +
-  'against any of it. Do not call this again. Look at moments directly with get_frame, use ' +
-  'the transcript for anything that was said, and tell the editor that the embeddings ' +
-  'service is gone and that a TwelveLabs key (for video) or the Visual Embed pack brings ' +
-  'visual search back.';
+/** Per cause: the fact, and how to put it to the editor. Only `retired` clears the keys. */
+const EMBEDDINGS_UNAVAILABLE_WORDS: Readonly<
+  Record<EmbeddingsUnavailableCause, { readonly fact: string; readonly tell: string }>
+> = {
+  retired: {
+    fact: 'the embeddings service is no longer available, which is not a problem with the keys',
+    tell: 'the embeddings service is gone',
+  },
+  'no-access': {
+    fact:
+      'the NVIDIA account behind the embeddings key does not have access to the embeddings ' +
+      "model FramePilot uses (access is granted to that account on NVIDIA's site)",
+    tell:
+      'the NVIDIA account behind their embeddings key needs access to the embeddings model, ' +
+      "which is granted on NVIDIA's site,",
+  },
+  'not-found': {
+    fact: 'the embeddings service answered "not found" and the cause is not known',
+    tell: 'the embeddings service answered "not found" without a known cause',
+  },
+};
+
+/** What unavailable embeddings mean for the run. */
+function embeddingsUnavailableGuidance(cause: EmbeddingsUnavailableCause): string {
+  const { fact, tell } = EMBEDDINGS_UNAVAILABLE_WORDS[cause];
+  return (
+    `${fact}, so footage that has no index yet will not get one in this run and no query can ` +
+    'be matched against any of it. Do not call this again. Look at moments directly with ' +
+    'get_frame, use the transcript for anything that was said, and tell the editor that ' +
+    `${tell} and that a TwelveLabs key (for video) or the Visual Embed pack brings visual ` +
+    'search back.'
+  );
+}
 
 /**
  * Per-tool wording for the SAME reasons, where the INSTEAD differs by what was asked.
@@ -799,7 +825,8 @@ const TOOL_VISUAL_REASON_GUIDANCE: Readonly<Record<string, Readonly<Record<strin
  */
 export function visualReasonGuidance(reason: string, toolName?: string): string {
   const key = reason.trim();
-  if (isEmbeddingsServiceGone(key)) return EMBEDDINGS_GONE_GUIDANCE;
+  const embeddingsCause = embeddingsUnavailableCause(key);
+  if (embeddingsCause) return embeddingsUnavailableGuidance(embeddingsCause);
   const perTool = toolName === undefined ? undefined : TOOL_VISUAL_REASON_GUIDANCE[toolName]?.[key];
   return perTool ?? VISUAL_REASON_GUIDANCE[key] ?? reason;
 }
@@ -818,9 +845,10 @@ export function visualReasonGuidanceEntries(): readonly {
   readonly toolName: string | null;
   readonly guidance: string;
 }[] {
-  const entries: { reason: string; toolName: string | null; guidance: string }[] = [
-    { reason: EMBEDDINGS_GONE_PREFIX, toolName: null, guidance: EMBEDDINGS_GONE_GUIDANCE },
-  ];
+  const entries: { reason: string; toolName: string | null; guidance: string }[] = [];
+  for (const [reason, cause] of EMBEDDINGS_UNAVAILABLE_CAUSES) {
+    entries.push({ reason, toolName: null, guidance: embeddingsUnavailableGuidance(cause) });
+  }
   for (const [reason, guidance] of Object.entries(VISUAL_REASON_GUIDANCE)) {
     entries.push({ reason, toolName: null, guidance });
   }
@@ -1658,10 +1686,10 @@ export function interpretIndexLoop(result: VisualIndexLoopResult, wait: boolean)
         typeof labelledTier === 'string' &&
         labelledTier.startsWith('skipped');
       if (nothingSearchable) {
-        const remedy = isEmbeddingsServiceGone(labelledTier)
-          ? 'that the embeddings service is no longer available, which is not a problem with ' +
-            'the keys, and that a TwelveLabs key (for video) or the Visual Embed pack brings ' +
-            'footage search back.'
+        const embeddingsCause = embeddingsUnavailableCause(labelledTier);
+        const remedy = embeddingsCause
+          ? `that ${EMBEDDINGS_UNAVAILABLE_WORDS[embeddingsCause].fact}, and that a TwelveLabs ` +
+            'key (for video) or the Visual Embed pack brings footage search back.'
           : 'that footage search needs an embeddings key or the Visual Embed pack.';
         return {
           status: 'warning',
@@ -1728,12 +1756,14 @@ export function interpretIndexLoop(result: VisualIndexLoopResult, wait: boolean)
           'get_frame, and tell the editor the index is incomplete.',
         data: result.last,
       };
-    case 'embeddings-gone':
+    case 'embeddings-unavailable': {
+      const cause = embeddingsUnavailableCause(result.last?.reason) ?? 'not-found';
       return {
         status: 'warning',
-        summary: `"index_media": ${EMBEDDINGS_GONE_GUIDANCE}`,
+        summary: `"index_media": ${embeddingsUnavailableGuidance(cause)}`,
         data: result.last,
       };
+    }
     case 'stopped':
       return {
         status: 'warning',
