@@ -6,7 +6,11 @@
  * and decoded: only that, for the files `sound-stretches.ts` can decode in part, so what is in
  * memory on top of the budget is the stretch being decoded. `decodeAudioData` only decodes a whole
  * file; one it is left to is read and decoded whole, the stretches are copied out, and the rest is
- * let go. One file at a time, nearest need first.
+ * let go.
+ *
+ * One file at a time, in the order the programme needs the sound: first what the next moments play
+ * of every source, then the rest of the window, nearest source first. Going by file alone, a cut to
+ * another source just after the playhead would wait, silent, for minutes of the first one.
  *
  * While everything the timeline places fits the budget whole, everything is kept whole.
  */
@@ -14,7 +18,9 @@ import { createLogger } from '@framepilot/shared-types';
 import { exportStereoWeights, mixToStereo } from './clip-audio.js';
 import type { OpenSoundStretches, SoundStretches } from './sound-stretches.js';
 import {
+  merged,
   nearestFirst,
+  soundLeadsAt,
   soundWindowAt,
   spanContains,
   windowServes,
@@ -71,6 +77,12 @@ interface SourceState extends SoundSource {
   bytesPerSecond?: number;
   /** Kept when `url` changes, until the new file is decoded: a proxy carries the same sound. */
   held?: HeldSound;
+}
+
+/** Sound to decode next: these stretches of a source. */
+interface SoundRequest {
+  readonly assetId: string;
+  readonly spans: readonly SourceSpan[];
 }
 
 export class SourceSounds {
@@ -222,11 +234,36 @@ export class SourceSounds {
     );
   }
 
+  /**
+   * The nearest source whose sound for the next moments is missing, or none. Asked again after
+   * each decode, because the playhead has moved: the window keeps the order it was planned in.
+   *
+   * A file that can only be decoded whole takes seconds, so it waits for those that can be decoded
+   * in part; when the playhead is on it, only for the others the playhead is on.
+   */
+  private nextLead(): SoundRequest | undefined {
+    if (!this.window) return undefined;
+    const due = soundLeadsAt(this.window, this.needs, this.atSec).filter(({ assetId, spans }) => {
+      const source = this.sources.get(assetId);
+      // Another file's sound for the asset still plays: its replacement can wait for the window.
+      return source && !source.unusable && uncovered(source.held, spans).length > 0;
+    });
+    const inPart = due.filter(({ assetId }) => this.sources.get(assetId)?.stretches !== null);
+    return (
+      inPart.find(({ playing }) => playing) ??
+      due.find(({ playing }) => playing) ??
+      inPart[0] ??
+      due[0]
+    );
+  }
+
   /** The nearest source the window asks for and does not have, or none. */
-  private nextMissing(): string | undefined {
+  private nextOfWindow(): SoundRequest | undefined {
     for (const [assetId, spans] of this.window?.spans ?? []) {
       const source = this.sources.get(assetId);
-      if (source && !source.unusable && missingOf(source, spans).length > 0) return assetId;
+      if (source && !source.unusable && missingOf(source, spans).length > 0) {
+        return { assetId, spans };
+      }
     }
     return undefined;
   }
@@ -237,12 +274,13 @@ export class SourceSounds {
     this.filling = true;
     try {
       while (!this.disposed) {
-        const assetId = this.nextMissing();
+        const next = this.nextLead() ?? this.nextOfWindow();
         const ctx = this.context();
-        if (assetId === undefined || !ctx) return;
+        if (!next || !ctx) return;
+        const { assetId } = next;
         const { stretches, tooLargeToReadWhole, url } = this.sources.get(assetId)!;
         if (stretches === undefined) await this.open(ctx, assetId, url);
-        else if (stretches) await this.decodeStretches(ctx, assetId, url, stretches);
+        else if (stretches) await this.decodeStretches(ctx, next, url, stretches);
         else if (!tooLargeToReadWhole) await this.decodeWhole(ctx, assetId, url);
         else this.giveUp(assetId, url, 'no-sound', new Error('Too large to be read whole.'));
       }
@@ -285,15 +323,21 @@ export class SourceSounds {
     source.bytesPerSecond = samplesPerSecond * Float32Array.BYTES_PER_ELEMENT;
   }
 
-  /** Decode what the window asks of a source and is not held. */
+  /**
+   * Decode what is asked of a source and not held. Between two spans, sound the next moments lack
+   * goes first: what is decoded by then is held, and the rest is asked for again.
+   */
   private async decodeStretches(
     ctx: BaseAudioContext,
-    assetId: string,
+    { assetId, spans }: SoundRequest,
     url: string,
     stretches: SoundStretches,
   ): Promise<void> {
     const started = performance.now();
-    const missing = missingOf(this.sources.get(assetId)!, this.window?.spans.get(assetId) ?? []);
+    const asked = this.sources.get(assetId)!;
+    const missing = withHeldAround(missingOf(asked, spans), asked);
+    // What another file still plays for the asset is only given up for all of the new one's.
+    const replacing = asked.held !== undefined && asked.held.url !== url;
     // A playhead that has moved away since needs other sound first.
     const wanted = (): boolean =>
       this.current(assetId, url) !== undefined &&
@@ -303,6 +347,7 @@ export class SourceSounds {
     const decoded: SoundPiece[] = [];
     try {
       for (const span of missing) {
+        if (decoded.length > 0 && !replacing && this.nextLead()) break;
         const { held } = this.current(assetId, url) ?? {};
         const near = held?.url === url ? held.pieces : [];
         const piece = await decodedPiece(ctx, stretches, span, near, wanted);
@@ -413,10 +458,37 @@ function spansMeet(a: SourceSpan, b: SourceSpan): boolean {
   return a.startSec < b.endSec && b.startSec < a.endSec;
 }
 
+/**
+ * `spans` grown over the held pieces they meet, so the new pieces replace those whole: a piece is
+ * copied, not decoded, and what it holds outside `spans` is not lost.
+ */
+function withHeldAround(
+  spans: readonly SourceSpan[],
+  { held, url }: SourceState,
+): readonly SourceSpan[] {
+  const pieces = held?.url === url ? held.pieces : [];
+  return merged(
+    spans.map((span) => {
+      const met = [span, ...pieces.filter((piece) => spansMeet(piece, span))];
+      return {
+        startSec: Math.min(...met.map(({ startSec }) => startSec)),
+        endSec: Math.max(...met.map(({ endSec }) => endSec)),
+      };
+    }),
+  );
+}
+
 /** The `spans` of a source that no held piece of its current file covers. */
 function missingOf(source: SourceState, spans: readonly SourceSpan[]): readonly SourceSpan[] {
-  const { held, url } = source;
-  if (!held || held.url !== url) return spans;
+  return source.held?.url === source.url ? uncovered(source.held, spans) : spans;
+}
+
+/** The `spans` no held piece covers, whichever file it is from. */
+function uncovered(
+  held: HeldSound | undefined,
+  spans: readonly SourceSpan[],
+): readonly SourceSpan[] {
+  if (!held) return spans;
   return spans.filter(
     ({ startSec, endSec }) =>
       startSec < held.seconds &&

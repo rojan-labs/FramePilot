@@ -336,7 +336,8 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
     place({ a: 'a', b: 'b' }, 1000);
     await follow([plays('a', 0, 20, 500), plays('b', 20, 30, 900)], 0);
     expect(decodes).toEqual([
-      ['a', 499.5, 520.5],
+      ['a', 499.5, 510.5],
+      ['a', 510.5, 520.5],
       ['b', 899.5, 910.5],
     ]);
     expect(wholeReads).toEqual([]);
@@ -370,7 +371,8 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
     await follow([plays('a', 0, 5)], 0);
     await follow([plays('b', 0, 5, 40)], 3);
     expect(decodes).toEqual([
-      ['a', 0, 50],
+      ['a', 0, 5.5],
+      ['a', 5.5, 50],
       ['b', 0, 50],
     ]);
   });
@@ -422,7 +424,7 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
       sounds.follow(needs, 3000);
     };
     await follow(needs, 0);
-    expect(decodes.map(([, from]) => from)).toEqual([0, 2969.5]);
+    expect(decodes.map(([, from]) => from)).toEqual([0, 2999.5, 2969.5, 3010.5]);
     expect([sampleAt('take', 5), sampleAt('take', 3000)]).toEqual([undefined, 3_000_000]);
   });
 
@@ -441,5 +443,138 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
     expect(heldDuring).toEqual(['original', 'original']);
     expect(sounds.held('cam')?.url).toBe('proxy');
     expect([sampleAt('cam', 105), sampleAt('cam', 705)]).toEqual([105_000, 705_000]);
+  });
+});
+
+describe('SourceSounds decodes what the programme plays next before the rest of its window', () => {
+  /** Two recordings cut together from 1000 s on; `a` alone has minutes in the window. */
+  const twoCameras = [
+    plays('c', 0, 900),
+    plays('a', 1000, 1001.3, 200),
+    plays('b', 1001.3, 1003, 700),
+    plays('a', 1003, 1200, 203),
+  ];
+
+  it('has the second source’s sound before the first source’s minutes are decoded', async () => {
+    const { sounds, place, follow, decodes, sampleAt, mostHeldSeconds } = setupStretched(
+      { a: 1000, b: 1000, c: 1000 },
+      400,
+    );
+    place({ a: 'a', b: 'b', c: 'c' }, 1000);
+    await follow(twoCameras, 0);
+    decodes.length = 0;
+    await follow(twoCameras, 1000);
+    expect(decodes).toEqual([
+      ['a', 199.5, 201.8],
+      ['a', 202.5, 210.5],
+      ['b', 699.5, 702.2],
+      ['a', 210.5, 400.5],
+    ]);
+    // The whole window is held in the end, each part of it in one piece.
+    expect([sampleAt('a', 200), sampleAt('b', 701), sampleAt('a', 399)]).toEqual([
+      200_000, 701_000, 399_000,
+    ]);
+    expect(sounds.held('a')!.pieces.map((p) => [p.startSec, p.endSec])).toEqual([
+      [199.5, 201.8],
+      [202.5, 400.5],
+    ]);
+    expect(sounds.heldBytes).toBeLessThanOrEqual(400 * SECOND);
+    // Beside what is held, only the stretch being decoded: the budget is never needed twice.
+    expect(mostHeldSeconds()).toBeLessThan(500);
+  });
+
+  it('stops the rest of a window when the playhead leaves it, and leads at the new place', async () => {
+    const { sounds, during, place, follow, decodes } = setupStretched({ a: 1000, b: 1000 }, 100);
+    place({ a: 'a', b: 'b' }, 1000);
+    const needs = [plays('a', 0, 500), plays('b', 2000, 2020, 600), plays('a', 2020, 2040, 900)];
+    during.decode = () => {
+      if (decodes.length === 2) sounds.follow(needs, 2015);
+    };
+    await follow(needs, 0);
+    expect(decodes).toEqual([
+      ['a', 0, 10.5],
+      // To the end of the window, which is fitted to the budget within a second.
+      ['a', 10.5, expect.closeTo(99, 0)],
+      ['b', 614.5, 620.5],
+      ['a', 899.5, 905.5],
+      ['b', 599.5, 614.5],
+      ['a', 905.5, 920.5],
+    ]);
+  });
+
+  it('goes to a playhead that jumped inside a window still being decoded', async () => {
+    const { sounds, during, place, follow, decodes } = setupStretched(
+      { a: 1000, b: 1000, c: 1000 },
+      400,
+    );
+    place({ a: 'a', b: 'b', c: 'c' }, 1000);
+    const needs = [
+      plays('a', 0, 20),
+      plays('b', 20, 60),
+      plays('a', 60, 80, 500),
+      plays('a', 80, 100, 800),
+      plays('c', 100, 120),
+    ];
+    during.decode = () => {
+      // The second decode is the first of the three `a` still lacks.
+      if (decodes.length === 2) sounds.follow(needs, 100);
+    };
+    await follow(needs, 0);
+    expect(decodes).toEqual([
+      ['a', 0, 10.5],
+      ['a', 10.5, 20.5],
+      ['c', 0, 10.5],
+      ['a', 499.5, 520.5],
+      ['a', 799.5, 820.5],
+      ['b', 0, 40.5],
+      ['c', 10.5, 20.5],
+    ]);
+  });
+
+  it('keeps the sound already held around a lead it decodes', async () => {
+    const { place, follow, decodes, sampleAt } = setupStretched({ take: 3600 }, 200);
+    place({ take: 'take' }, 3600);
+    const needs = [plays('take', 0, 3600)];
+    await follow(needs, 1000);
+    expect(sampleAt('take', 970)).toBe(970_000);
+    decodes.length = 0;
+    await follow(needs, 965);
+    // Only what is before the held sound is decoded: for the playhead, then behind it.
+    expect(decodes).toEqual([
+      ['take', 964.5, 969.5],
+      ['take', 934.5, 964.5],
+    ]);
+    expect(sampleAt('take', 1050)).toBe(1_050_000);
+  });
+
+  it('reads a file that can only be read whole after the leads, unless it plays now', async () => {
+    const order = async (needs: readonly SoundNeed[]): Promise<string[]> => {
+      const { place, follow, decodes, wholeReads, during } = setupStretched(
+        { whole: 'whole file only', a: 1000, b: 1000 },
+        400,
+      );
+      place({ whole: 'whole', a: 'a', b: 'b' }, 100);
+      const seen: string[] = [];
+      during.decode = () => {
+        if (wholeReads.length > 0 && !seen.includes('whole')) seen.push('whole');
+        const [url, from, to] = decodes.at(-1)!;
+        seen.push(`${url} ${from}-${to}`);
+      };
+      await follow(needs, 0);
+      return seen;
+    };
+    expect(await order([plays('a', 0, 2), plays('whole', 2, 4), plays('b', 4, 60)])).toEqual([
+      'a 0-2.5',
+      'b 0-6.5',
+      'whole',
+      'b 6.5-56.5',
+    ]);
+    // Music under two shots: the shot on screen first, then the music, then the next shot.
+    expect(await order([plays('whole', 0, 60), plays('a', 0, 2), plays('b', 2, 60)])).toEqual([
+      'a 0-2.5',
+      'whole',
+      'b 0-8.5',
+      'b 8.5-58.5',
+    ]);
   });
 });
