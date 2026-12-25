@@ -13,6 +13,7 @@ is real SQLite, as in ``test_service_visual_index.py``.
 
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 from typing import Any
@@ -41,21 +42,33 @@ from tests.test_service_visual_index import (
 
 GONE = "the embeddings service answered HTTP 410 (gone)"
 SKIPPED_GONE = f"skipped: {GONE}"
+NO_ACCESS = "the embeddings service answered HTTP 404 (this account has no access to the model)"
+NOT_FOUND = "the embeddings service answered HTTP 404 (not found)"
+#: The ids are made up; the shape is what NVIDIA answers a valid key whose account was
+#: never given the model.
+FUNCTION_ID = "0b5c1d7e-1111-4222-8333-944444444444"
+ACCOUNT_ID = "Zx9-account_Qk3"
+NO_ACCESS_BODY = {
+    "status": 404,
+    "title": "Not Found",
+    "detail": f"Function '{FUNCTION_ID}': Not found for account '{ACCOUNT_ID}'",
+}
 ASSETS = ["a", "b", "c"]
 
 
 class _FakeEmbeddingsHttp:
-    """Answers every embeddings request with one status; counts the requests."""
+    """Answers every embeddings request with one status and body; counts the requests."""
 
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, body: dict[str, Any] | None = None) -> None:
         self.status = status
+        self.body = body or {"detail": "answered by the test"}
         self.keys: list[str] = []
         self._lock = threading.Lock()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         with self._lock:
             self.keys.append(request.headers["Authorization"].removeprefix("Bearer "))
-        return httpx.Response(self.status, json={"detail": "answered by the test"})
+        return httpx.Response(self.status, json=self.body)
 
 
 def _client(
@@ -125,6 +138,42 @@ def test_a_gone_endpoint_ends_the_job_done_with_honest_coverage(
         assert failed_outcomes(store) == []
 
 
+def test_an_account_without_access_degrades_the_same_way_and_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A 404 can be about the account, which is the one thing here an editor can fix."""
+    caplog.set_level(logging.DEBUG)
+    http = _FakeEmbeddingsHttp(404, NO_ACCESS_BODY)
+    client = _client(tmp_path, monkeypatch, http, keys="k1,k2")
+    _seed(tmp_path)
+
+    slices = _drain(client, maxAssets=1, visualDescribePack=_pack_handle(tmp_path))
+    last = slices[-1]
+
+    assert (last["done"], last["reason"], last["cursor"]) == (True, None, 3)
+    assert last["coverage"] == {"measured": 3, "labelled": 0, "described": 3, "total": 3}
+    assert {tiers["labelled"] for tiers in _outcome_tiers(tmp_path).values()} == {
+        f"skipped: {NO_ACCESS}"
+    }
+    assert len(http.keys) == 1
+
+    params = {"projectId": "p1"}
+    answers = [
+        client.get("/brain/visual/status", params=params).json(),
+        client.post("/brain/visual/footage-map", json=params).json(),
+        client.post("/brain/visual/describe", json={**params, "assetId": "a"}).json(),
+        client.post("/brain/visual/search", json={**params, "query": "a dog"}).json(),
+    ]
+    assert [answer["reason"] for answer in answers] == [NO_ACCESS] * 4
+
+    with open_brain(tmp_path, "p1") as store:
+        jobs = [(job.state, job.error, job.payload) for job in store.list_jobs()]
+    seen = f"{slices}{answers}{jobs}{_outcome_tiers(tmp_path)}{caplog.text}"
+    assert NO_ACCESS in caplog.text
+    assert FUNCTION_ID not in seen
+    assert ACCOUNT_ID not in seen
+
+
 def test_every_asset_records_the_skip_without_a_tier2_producer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,7 +185,7 @@ def test_every_asset_records_the_skip_without_a_tier2_producer(
 
     assert (last["done"], last["cursor"], len(http.keys)) == (True, 3, 1)
     assert {tiers["labelled"] for tiers in _outcome_tiers(tmp_path).values()} == {
-        "skipped: the embeddings service answered HTTP 404 (not found)"
+        f"skipped: {NOT_FOUND}"
     }
 
 

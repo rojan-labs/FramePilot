@@ -11,7 +11,11 @@ import type {
   VisualIndexLoopResult,
   VisualStatusResponse,
 } from './visual-index-client.js';
-import { isEmbeddingsServiceGone, runVisualIndexLoop } from './visual-index-client.js';
+import {
+  embeddingsUnavailableCause,
+  runVisualIndexLoop,
+  type EmbeddingsUnavailableCause,
+} from './visual-index-client.js';
 import type { MediaProbe, TimestampAnswer, VisualEvidence } from './media-evidence.js';
 
 export type UnderstandingBackend = 'local' | 'twelvelabs' | 'builtin';
@@ -35,8 +39,8 @@ export type UnderstandingUnavailableReason =
    * step is a different copy of the clip, not a retry.
    */
   | 'media_rejected'
-  /** The embeddings service is gone. The keys are fine, and a retry changes nothing. */
-  | 'service_gone'
+  /** The embeddings model cannot be used; the message says whose move it is. */
+  | 'embeddings_unavailable'
   | 'unknown';
 
 export interface UnderstandingEvent {
@@ -184,10 +188,13 @@ const TRANSPORT_FAILURE_PREFIX = 'TwelveLabs request failed:';
 /** Python's OSError text for a file that is not on disk. */
 const FILE_NOT_FOUND_MARKER = /\[Errno 2\]|No such file or directory/;
 
-const SERVICE_GONE: ClassifiedUnderstandingReason = {
-  reason: 'service_gone',
-  message:
+const EMBEDDINGS_UNAVAILABLE_MESSAGES: Readonly<Record<EmbeddingsUnavailableCause, string>> = {
+  retired:
     'The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
+  'no-access':
+    "The NVIDIA account behind your embeddings key does not have access to the embeddings model FramePilot uses, so new footage cannot be searched by what is on screen. Access is granted to that account on NVIDIA's site. Until then, a TwelveLabs key in Settings brings that search back for video.",
+  'not-found':
+    'The embeddings service FramePilot uses answered "not found" and gave no reason FramePilot recognises, so new footage cannot be searched by what is on screen. For video, a TwelveLabs key in Settings brings that search back.',
 };
 
 const NO_REASON_MESSAGE = 'Reading the footage stopped without saying why.';
@@ -253,7 +260,13 @@ export function classifyUnderstandingReason(
 ): ClassifiedUnderstandingReason {
   const text = (raw ?? '').trim();
   if (text === '') return { reason: 'unknown', message: NO_REASON_MESSAGE };
-  if (isEmbeddingsServiceGone(text)) return SERVICE_GONE;
+  const embeddingsCause = embeddingsUnavailableCause(text);
+  if (embeddingsCause) {
+    return {
+      reason: 'embeddings_unavailable',
+      message: EMBEDDINGS_UNAVAILABLE_MESSAGES[embeddingsCause],
+    };
+  }
   return TOKEN_REASONS.get(text) ?? classifyProse(text);
 }
 

@@ -12515,6 +12515,16 @@ issue with a recommendation instead of being built unasked.
   endpoint address is a constant, so there is no replacement service to point at without a code
   change. Each new job still asks once, after sampling its first file. On the TwelveLabs route a gone
   service leaves stills failed, so a job with stills ends failed.
+- [x] **EG3** A 404 for an NVIDIA account without access to the model is no longer called a service that
+  is gone with nothing wrong with the keys.
+  - Three reasons now: withdrawn (410), no access for this account (404 naming it), and a 404 that
+    says neither. All three still skip embeddings for the job as in EG1. Nothing from the provider's
+    answer is stored, shown or logged, because it names the account.
+  - Renamed, since "gone" no longer covers all three: payload key `embeddingsUnavailable`, loop
+    status `embeddings-unavailable`.
+- [ ] **EG4** Left from EG3: with keys from several NVIDIA accounts, a 404 for the first account skips
+  embeddings for the job even if another account has access. The text of a 401, 403 or 429 answer
+  still reaches an asset's failure reason (older than EG1).
 
 **Last updated:** 2026-12-25
 

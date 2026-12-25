@@ -563,7 +563,7 @@ describe('every model-facing failure names a next action', () => {
       'unreachable',
       'cancelled',
       'keys-failing',
-      'embeddings-gone',
+      'embeddings-unavailable',
       'stopped',
       'exhausted-slices',
     ];

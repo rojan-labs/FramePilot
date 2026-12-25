@@ -21,6 +21,11 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from framepilot_engine.brain.models import AnalysisResultRow, SessionContext
+from framepilot_engine.brain.visual_embed import (
+    EMBEDDINGS_NO_ACCESS_REASON,
+    EMBEDDINGS_NOT_FOUND_REASON,
+    EMBEDDINGS_RETIRED_REASON,
+)
 from framepilot_engine.service import BrainAnalysisResponse, VisualStatusResponse
 
 # tests → python → engine → repo root.
@@ -113,3 +118,17 @@ def test_session_context_parity() -> None:
     assert py_keys - ts_keys == {"status"}, (
         f"Unexpected Python-only session-context fields: {sorted(py_keys - ts_keys - {'status'})}"
     )
+
+
+def test_embeddings_unavailable_reasons_parity() -> None:
+    """The host matches these sentences whole; one reworded alone would reach the editor raw."""
+    source = _TS_VISUAL_INDEX_CLIENT.read_text(encoding="utf-8")
+    table = re.search(
+        r"EMBEDDINGS_UNAVAILABLE_CAUSES.*?new Map\(\[(.*?)\n\s*\]\);", source, re.DOTALL
+    )
+    assert table is not None
+    assert set(re.findall(r"'(the embeddings service [^']*)'", table.group(1))) == {
+        EMBEDDINGS_RETIRED_REASON,
+        EMBEDDINGS_NO_ACCESS_REASON,
+        EMBEDDINGS_NOT_FOUND_REASON,
+    }

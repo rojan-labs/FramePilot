@@ -249,9 +249,9 @@ function isUnindexed(map: FootageMap | undefined): boolean {
 }
 
 /** The sentence for an empty map whose footage nothing could embed, or `undefined`. */
-function serviceGoneMessage(map: FootageMap | undefined): string | undefined {
+function embeddingsUnavailableMessage(map: FootageMap | undefined): string | undefined {
   const { reason, message } = classifyUnderstandingReason(map?.reason);
-  return reason === 'service_gone' ? message : undefined;
+  return reason === 'embeddings_unavailable' ? message : undefined;
 }
 
 /**
@@ -292,7 +292,7 @@ function failureCopy({ reason, message }: ClassifiedUnderstandingReason): string
       return ALREADY_SAYS_EXPORT.test(message) ? message : `${message} ${MEDIA_REJECTED_NEXT_STEP}`;
     case 'not_indexed':
     case 'provider_unavailable':
-    case 'service_gone':
+    case 'embeddings_unavailable':
     case 'unknown':
       return message;
     default: {
@@ -373,7 +373,7 @@ function coverageMessage(map: FootageMap): string {
     case 'invalid_api_key':
       return 'The configured understanding key was rejected. Check the key in Settings.';
     default:
-      return serviceGoneMessage(map) ?? 'No structure was found for this footage yet.';
+      return embeddingsUnavailableMessage(map) ?? 'No structure was found for this footage yet.';
   }
 }
 
@@ -665,8 +665,9 @@ export function FootageUnderstandingPanel({
   const loading = useLoadingStage(view.kind === 'loading');
   // The header action does the useful thing for the state we are in: read the footage
   // when there is nothing to map, otherwise re-read an existing map.
-  const serviceGone = view.kind === 'map' && serviceGoneMessage(view.map) !== undefined;
-  const needsRead = view.kind === 'map' && (isUnindexed(view.map) || serviceGone);
+  const embeddingsUnavailable =
+    view.kind === 'map' && embeddingsUnavailableMessage(view.map) !== undefined;
+  const needsRead = view.kind === 'map' && (isUnindexed(view.map) || embeddingsUnavailable);
   const busy = view.kind === 'loading' || view.kind === 'preparing';
 
   const assetLabel = useCallback(
@@ -841,7 +842,7 @@ export function FootageUnderstandingPanel({
               <p className="understanding-empty-text">{coverageMessage(map)}</p>
               {needsRead && (
                 <Button variant="secondary" type="button" onClick={() => void prepare()}>
-                  {serviceGone ? 'Try again' : 'Read this footage'}
+                  {embeddingsUnavailable ? 'Try again' : 'Read this footage'}
                 </Button>
               )}
             </div>

@@ -25,7 +25,8 @@ import type { AnalysisResultsBag } from './kernel/semantic-index/semantic-index.
 // exports it from visual-index-client.js; re-exporting would make the name ambiguous
 // across the two `export *`s in index.ts).
 import {
-  isEmbeddingsServiceGone,
+  embeddingsUnavailableCause,
+  type EmbeddingsUnavailableCause,
   type VisualStatusResponse,
   visualStatusResponseSchema,
 } from './visual-index-client.js';
@@ -427,6 +428,14 @@ export function createVisualStatusReader(options: BrainClientOptions): VisualSta
   };
 }
 
+/** What stopped the embeddings, as the opening clause of the status line. */
+const EMBEDDINGS_CAUSE_CLAUSES: Readonly<Record<EmbeddingsUnavailableCause, string>> = {
+  retired: 'the embeddings service is no longer available (not a problem with the keys)',
+  'no-access':
+    "the NVIDIA account behind the embeddings key has no access to the embeddings model (access is granted on NVIDIA's site)",
+  'not-found': 'the embeddings service answered "not found" and the cause is not known',
+};
+
 /**
  * Render a {@link VisualStatusResponse} as the one compact line the context builder
  * injects (`ContextInput.visualStatus`, plan MI6.2), so the model knows when it can SEE
@@ -435,7 +444,7 @@ export function createVisualStatusReader(options: BrainClientOptions): VisualSta
  * - unavailable (no sandbox root / unusable brain) → the honest reason;
  * - nothing indexed and no embeddings key → content SEARCH is off (search_visual and
  *   describe_footage stay empty);
- * - the embeddings service is gone → search is off for good, whatever the keys;
+ * - embeddings are unavailable → search is off until the named cause changes;
  * - available but nothing indexed → search is not ready yet;
  * - available and indexed → coverage, unit count, and backend, and that it can search.
  *
@@ -480,8 +489,9 @@ export function summarizeVisualStatus(
   const vectors = status.counts.vectors ?? 0;
   const hostedUnits = (status.counts.videos ?? 0) + (status.counts.images ?? 0);
   const searchable = status.indexedAssets > 0 && (vectors > 0 || hostedUnits > 0);
-  if (isEmbeddingsServiceGone(status.reason)) {
-    return `Visual index: the embeddings service is no longer available (not a problem with the keys), so search_visual finds nothing and footage without an index will not get one — there is no content search. ${fallback}; never guess what is on screen.`;
+  const embeddingsCause = embeddingsUnavailableCause(status.reason);
+  if (embeddingsCause) {
+    return `Visual index: ${EMBEDDINGS_CAUSE_CLAUSES[embeddingsCause]}, so search_visual finds nothing and footage without an index will not get one — there is no content search. ${fallback}; never guess what is on screen.`;
   }
   // Only claim "no key" when there is also nothing to search. On a TwelveLabs project
   // keyed through Settings the engine cannot see a key on this GET, and saying "search
