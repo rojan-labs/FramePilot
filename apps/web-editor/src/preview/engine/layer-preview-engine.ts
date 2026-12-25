@@ -258,8 +258,8 @@ interface VideoSource {
   readonly frameTimesSec: readonly number[] | null;
   readonly timestampsUs: readonly number[];
   /**
-   * Whether the monitor can play its sound: a file too large to read whole is opened by range
-   * reads, and `decodeAudioData` takes nothing less than a file (`LoadedResponse.streamed`).
+   * Whether the monitor can play its sound: `decodeAudioData` takes nothing less than a file, and
+   * some are too large to read whole (`LoadedResponse.soundReadable`).
    */
   readonly soundReadable: boolean;
 }
@@ -864,7 +864,7 @@ export class LayerPreviewEngine {
           frameRate: loaded.frameRate > 0 ? loaded.frameRate : 1_000_000 / loaded.frameDurationUs,
           frameTimesSec: loaded.frameTimesSec ?? null,
           timestampsUs: loaded.presentationTimestampsUs,
-          soundReadable: !loaded.streamed,
+          soundReadable: loaded.soundReadable,
         };
         if (replaces) {
           // Another file for the asset (its proxy just landed): frame N of the old file is not
