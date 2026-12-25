@@ -248,6 +248,12 @@ function isUnindexed(map: FootageMap | undefined): boolean {
   return map !== undefined && map.available !== false && map.reason === 'not_indexed';
 }
 
+/** The sentence for an empty map whose footage nothing could embed, or `undefined`. */
+function serviceGoneMessage(map: FootageMap | undefined): string | undefined {
+  const { reason, message } = classifyUnderstandingReason(map?.reason);
+  return reason === 'service_gone' ? message : undefined;
+}
+
 /**
  * What to do about a clip the provider refused. The engine's own pre-flight sentence
  * already says "Export a smaller proxy…", so the step is added only when it is missing.
@@ -286,6 +292,7 @@ function failureCopy({ reason, message }: ClassifiedUnderstandingReason): string
       return ALREADY_SAYS_EXPORT.test(message) ? message : `${message} ${MEDIA_REJECTED_NEXT_STEP}`;
     case 'not_indexed':
     case 'provider_unavailable':
+    case 'service_gone':
     case 'unknown':
       return message;
     default: {
@@ -366,7 +373,7 @@ function coverageMessage(map: FootageMap): string {
     case 'invalid_api_key':
       return 'The configured understanding key was rejected. Check the key in Settings.';
     default:
-      return 'No structure was found for this footage yet.';
+      return serviceGoneMessage(map) ?? 'No structure was found for this footage yet.';
   }
 }
 
@@ -658,7 +665,8 @@ export function FootageUnderstandingPanel({
   const loading = useLoadingStage(view.kind === 'loading');
   // The header action does the useful thing for the state we are in: read the footage
   // when there is nothing to map, otherwise re-read an existing map.
-  const needsRead = view.kind === 'map' && isUnindexed(view.map);
+  const serviceGone = view.kind === 'map' && serviceGoneMessage(view.map) !== undefined;
+  const needsRead = view.kind === 'map' && (isUnindexed(view.map) || serviceGone);
   const busy = view.kind === 'loading' || view.kind === 'preparing';
 
   const assetLabel = useCallback(
@@ -833,7 +841,7 @@ export function FootageUnderstandingPanel({
               <p className="understanding-empty-text">{coverageMessage(map)}</p>
               {needsRead && (
                 <Button variant="secondary" type="button" onClick={() => void prepare()}>
-                  Read this footage
+                  {serviceGone ? 'Try again' : 'Read this footage'}
                 </Button>
               )}
             </div>

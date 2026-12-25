@@ -24,7 +24,11 @@ import type { AnalysisResultsBag } from './kernel/semantic-index/semantic-index.
 // Imported for the reader/summarizer only — NOT re-exported here (the barrel already
 // exports it from visual-index-client.js; re-exporting would make the name ambiguous
 // across the two `export *`s in index.ts).
-import { type VisualStatusResponse, visualStatusResponseSchema } from './visual-index-client.js';
+import {
+  isEmbeddingsServiceGone,
+  type VisualStatusResponse,
+  visualStatusResponseSchema,
+} from './visual-index-client.js';
 
 const log = createLogger('ai-sdk:brain-client');
 
@@ -431,6 +435,7 @@ export function createVisualStatusReader(options: BrainClientOptions): VisualSta
  * - unavailable (no sandbox root / unusable brain) → the honest reason;
  * - nothing indexed and no embeddings key → content SEARCH is off (search_visual and
  *   describe_footage stay empty);
+ * - the embeddings service is gone → search is off for good, whatever the keys;
  * - available but nothing indexed → search is not ready yet;
  * - available and indexed → coverage, unit count, and backend, and that it can search.
  *
@@ -475,6 +480,9 @@ export function summarizeVisualStatus(
   const vectors = status.counts.vectors ?? 0;
   const hostedUnits = (status.counts.videos ?? 0) + (status.counts.images ?? 0);
   const searchable = status.indexedAssets > 0 && (vectors > 0 || hostedUnits > 0);
+  if (isEmbeddingsServiceGone(status.reason)) {
+    return `Visual index: the embeddings service is no longer available (not a problem with the keys), so search_visual finds nothing and footage without an index will not get one — there is no content search. ${fallback}; never guess what is on screen.`;
+  }
   // Only claim "no key" when there is also nothing to search. On a TwelveLabs project
   // keyed through Settings the engine cannot see a key on this GET, and saying "search
   // returns nothing" over a 1/1-indexed project sent run a53b7c1f to ask_user for ten

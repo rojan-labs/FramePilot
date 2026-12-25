@@ -936,6 +936,55 @@ describe('visual grounding (MI6.1)', () => {
       expect(failing.summary).toContain('resumable');
     });
 
+    const GONE = 'the embeddings service answered HTTP 410 (gone)';
+
+    it('does not ask for a key when the embeddings service is what is missing', () => {
+      const outcome = interpretIndexLoop(
+        result({
+          status: 'done',
+          last: {
+            indexed: 0,
+            total: 3,
+            tiers: { measured: 'ok', labelled: `skipped: ${GONE}`, described: 'ok' },
+          } as never,
+        }),
+        true,
+      );
+      expect(outcome.status).toBe('warning');
+      expect(outcome.summary).toContain('embeddings service is no longer available');
+      expect(outcome.summary).toContain('not a problem with the keys');
+      expect(outcome.summary).not.toContain('needs an embeddings key');
+    });
+
+    it('blames the keys only for a key failure', () => {
+      const gone = interpretIndexLoop(
+        result({ status: 'embeddings-gone', last: { reason: GONE } as never }),
+        true,
+      );
+      expect(gone.status).toBe('warning');
+      expect(gone.summary).toContain('not a problem with the keys');
+      const stopped = interpretIndexLoop(
+        result({
+          status: 'stopped',
+          last: { cursor: 1, total: 4, reason: 'TwelveLabs API error (HTTP 500).' } as never,
+        }),
+        true,
+      );
+      expect(stopped.status).toBe('warning');
+      expect(stopped.summary).toContain(
+        'stopped at 1/4: TwelveLabs API error (HTTP 500). The rest is resumable later.',
+      );
+      expect(stopped.summary).not.toContain('keys');
+    });
+
+    it.each(['search_visual', 'describe_footage'])('tells %s what a gone service means', (tool) => {
+      for (const available of [true, false]) {
+        const outcome = unwrapVisualSearch(tool, { available, reason: GONE, packets: [] });
+        expect(outcome.summary).toContain('not a problem with the keys');
+        expect(outcome.summary).toContain('get_frame');
+      }
+    });
+
     it('treats a single-slice (wait:false) stop as in-progress, but a waited stop as unfinished', () => {
       const kicked = interpretIndexLoop(
         result({ status: 'exhausted-slices', last: { cursor: 1, total: 4 } as never }),

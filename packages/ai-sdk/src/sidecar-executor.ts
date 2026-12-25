@@ -41,7 +41,9 @@ import {
   loudnessWindow,
 } from './loudness-measurement.js';
 import {
+  EMBEDDINGS_GONE_PREFIX,
   VisualIndexClient,
+  isEmbeddingsServiceGone,
   runVisualIndexLoop,
   type VisualIndexLoopResult,
   type VisualIndexRequestInput,
@@ -748,6 +750,15 @@ const VISUAL_REASON_GUIDANCE: Readonly<Record<string, string>> = {
     'meanwhile, and get_frame { assetId, sourceSeconds } shows a moment right now.',
 };
 
+/** What a dead embeddings service means for the run; its reason carries a status, so no token. */
+const EMBEDDINGS_GONE_GUIDANCE =
+  'the embeddings service is no longer available, which is not a problem with the keys, so ' +
+  'footage that has no index yet will not get one in this run and no query can be matched ' +
+  'against any of it. Do not call this again. Look at moments directly with get_frame, use ' +
+  'the transcript for anything that was said, and tell the editor that the embeddings ' +
+  'service is gone and that a TwelveLabs key (for video) or the Visual Embed pack brings ' +
+  'visual search back.';
+
 /**
  * Per-tool wording for the SAME reasons, where the INSTEAD differs by what was asked.
  *
@@ -788,6 +799,7 @@ const TOOL_VISUAL_REASON_GUIDANCE: Readonly<Record<string, Readonly<Record<strin
  */
 export function visualReasonGuidance(reason: string, toolName?: string): string {
   const key = reason.trim();
+  if (isEmbeddingsServiceGone(key)) return EMBEDDINGS_GONE_GUIDANCE;
   const perTool = toolName === undefined ? undefined : TOOL_VISUAL_REASON_GUIDANCE[toolName]?.[key];
   return perTool ?? VISUAL_REASON_GUIDANCE[key] ?? reason;
 }
@@ -806,7 +818,9 @@ export function visualReasonGuidanceEntries(): readonly {
   readonly toolName: string | null;
   readonly guidance: string;
 }[] {
-  const entries: { reason: string; toolName: string | null; guidance: string }[] = [];
+  const entries: { reason: string; toolName: string | null; guidance: string }[] = [
+    { reason: EMBEDDINGS_GONE_PREFIX, toolName: null, guidance: EMBEDDINGS_GONE_GUIDANCE },
+  ];
   for (const [reason, guidance] of Object.entries(VISUAL_REASON_GUIDANCE)) {
     entries.push({ reason, toolName: null, guidance });
   }
@@ -888,7 +902,7 @@ export function unwrapVisualSearch(toolName: string, data: unknown): HostToolOut
   if (record.available !== true) {
     const reason =
       typeof record.reason === 'string'
-        ? record.reason
+        ? visualReasonGuidance(record.reason, toolName)
         : unreadableEngineAnswer('the visual index answered with no result list');
     return { status: 'failed', summary: `"${toolName}" failed: ${reason}`, data: reason };
   }
@@ -1644,6 +1658,11 @@ export function interpretIndexLoop(result: VisualIndexLoopResult, wait: boolean)
         typeof labelledTier === 'string' &&
         labelledTier.startsWith('skipped');
       if (nothingSearchable) {
+        const remedy = isEmbeddingsServiceGone(labelledTier)
+          ? 'that the embeddings service is no longer available, which is not a problem with ' +
+            'the keys, and that a TwelveLabs key (for video) or the Visual Embed pack brings ' +
+            'footage search back.'
+          : 'that footage search needs an embeddings key or the Visual Embed pack.';
         return {
           status: 'warning',
           summary:
@@ -1651,7 +1670,7 @@ export function interpretIndexLoop(result: VisualIndexLoopResult, wait: boolean)
             `labelled or embedded (${labelledTier}), so search_visual, describe_footage and ` +
             'map_footage have nothing to read in this run. Do not call them, and do not call ' +
             'index_media again. Look at moments directly with get_frame, and tell the editor ' +
-            'that footage search needs an embeddings key or the Visual Embed pack.',
+            remedy,
           data: result.last,
         };
       }
@@ -1707,6 +1726,23 @@ export function interpretIndexLoop(result: VisualIndexLoopResult, wait: boolean)
           'the rest is resumable later. Do not call it again in this run; the same keys will ' +
           'fail. Search what is already indexed with search_visual, look at the rest with ' +
           'get_frame, and tell the editor the index is incomplete.',
+        data: result.last,
+      };
+    case 'embeddings-gone':
+      return {
+        status: 'warning',
+        summary: `"index_media": ${EMBEDDINGS_GONE_GUIDANCE}`,
+        data: result.last,
+      };
+    case 'stopped':
+      return {
+        status: 'warning',
+        summary:
+          `"index_media" stopped at ${cursor}/${total}: ` +
+          `${(result.last?.reason ?? 'no reason was given').replace(/\.$/, '')}. The rest is ` +
+          'resumable later. Do not call it again in this run. Search what is already indexed ' +
+          'with search_visual, look at the rest with get_frame, and tell the editor the index ' +
+          'is incomplete and why.',
         data: result.last,
       };
     case 'exhausted-slices':

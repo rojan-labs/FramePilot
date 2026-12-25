@@ -39,6 +39,7 @@ import {
   type LocalAsrStatus,
   type UserAsrProviderName,
   type UserPreferenceKey,
+  classifyUnderstandingReason,
   runVisualIndexLoop,
   type VisualStatusResponse,
 } from '@framepilot/ai-sdk';
@@ -1223,6 +1224,19 @@ function describeCoverage(
     };
   }
 
+  const cause = classifyUnderstandingReason(status.reason);
+  const serviceGone = cause.reason === 'service_gone';
+  if (serviceGone && job?.state !== 'running') {
+    // The job itself finished: everything that needs no embeddings ran. Without the cause
+    // the line reads "labelled 0" beside a key that is set, and the key looks at fault.
+    return {
+      statusText: `${prepared}. ${cause.message}`,
+      tone: 'warning',
+      recovery: 'retry',
+      failures,
+    };
+  }
+
   const finished = status.indexedAssets + failures.length >= status.totalAssets;
   if (status.totalAssets > 0 && failures.length > 0 && finished) {
     // Partial: preparation ran to the end of the worklist and some assets could not be
@@ -1251,7 +1265,7 @@ function describeCoverage(
     return {
       statusText: cancelled
         ? `${prepared}. Preparation was cancelled. It resumes on the next semantic request.`
-        : `${prepared}. Preparation stopped${job.error ? `: ${job.error}` : '.'}`,
+        : `${prepared}. Preparation stopped${job.error ? `: ${classifyUnderstandingReason(job.error).message}` : '.'}`,
       tone: cancelled ? 'idle' : 'warning',
       recovery: cancelled ? undefined : 'retry',
       failures,
@@ -1281,7 +1295,9 @@ function describeCoverage(
         ? `uploading to TwelveLabs (${job.cursor}/${job.total})`
         : coverage && coverage.measured < coverage.total
           ? `measuring footage (${job.cursor}/${job.total})`
-          : `embedding frames (${job.cursor}/${job.total})`;
+          : serviceGone
+            ? 'reading the rest of the footage'
+            : `embedding frames (${job.cursor}/${job.total})`;
     return {
       statusText: `${prepared} · ${Math.round(job.progress * 100)}%, ${waiting}.`,
       tone: 'running',
@@ -1461,7 +1477,8 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
               {failures
                 .slice(0, MAX_LISTED_FAILURES)
                 .map(
-                  (failure) => `${failure.assetId}${failure.reason ? `: ${failure.reason}` : ''}`,
+                  (failure) =>
+                    `${failure.assetId}${failure.reason ? `: ${classifyUnderstandingReason(failure.reason).message}` : ''}`,
                 )
                 .join(' · ')}
               {failures.length > MAX_LISTED_FAILURES

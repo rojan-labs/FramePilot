@@ -563,6 +563,8 @@ describe('every model-facing failure names a next action', () => {
       'unreachable',
       'cancelled',
       'keys-failing',
+      'embeddings-gone',
+      'stopped',
       'exhausted-slices',
     ];
     const dead = new DeadEnds();
