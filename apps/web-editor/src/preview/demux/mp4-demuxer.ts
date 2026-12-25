@@ -15,7 +15,14 @@
  * e.g. `onError` takes `(module, message)`, and `Sample.is_sync` — not the
  * README's documented `is_rap` — is what v2.4.1 actually sets).
  */
-import { MP4BoxBuffer, createFile, DataStream, Endianness, type Sample } from 'mp4box';
+import {
+  MP4BoxBuffer,
+  createFile,
+  DataStream,
+  Endianness,
+  type ISOFile,
+  type Sample,
+} from 'mp4box';
 
 export interface DemuxedSampleTable {
   config: VideoDecoderConfig;
@@ -402,11 +409,9 @@ const STREAM_PARSE_STEP_BYTES = 4 * 1024 * 1024;
  * Parse only the sample tables of an MP4 through range reads (PX2.6): `ftyp`/`moov` are read,
  * `mdat` is skipped, so opening a feature-length camera original costs its index, not its size.
  *
- * @throws Error when there is no video track or no decodable codec configuration.
+ * @throws Error when mp4box cannot parse the file.
  */
-export async function demuxSampleTableStreaming(
-  reader: ByteRangeReader,
-): Promise<StreamedSampleTable> {
+export async function parseMp4Index(reader: ByteRangeReader): Promise<ISOFile> {
   const file = createFile();
   let failure: Error | null = null;
   let ready = false;
@@ -428,6 +433,18 @@ export async function demuxSampleTableStreaming(
   }
   if (!ready) file.flush();
   if (failure !== null) throw failure;
+  return file;
+}
+
+/**
+ * The video sample table of an MP4, through {@link parseMp4Index}.
+ *
+ * @throws Error when there is no video track or no decodable codec configuration.
+ */
+export async function demuxSampleTableStreaming(
+  reader: ByteRangeReader,
+): Promise<StreamedSampleTable> {
+  const file = await parseMp4Index(reader);
   const info = file.getInfo();
   const track = info.videoTracks[0];
   if (!track?.video) throw new Error('No video track found in media.');
