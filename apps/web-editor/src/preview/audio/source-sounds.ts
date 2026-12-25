@@ -14,11 +14,13 @@
  * is decoded in pieces (`unfinished-stretch.ts`) and put aside between two of them when a jump
  * needs other sound; what is decoded of it is kept, so jumping about never starts it over.
  *
- * While everything the timeline places fits the budget whole, everything is kept whole.
+ * While everything the timeline places fits the budget whole, everything is kept whole. An audio
+ * file is then decoded whole too, in one go: decoding it in parts would save no memory, and once it
+ * is in, no jump waits for sound or has to join it late.
  */
 import { createLogger } from '@framepilot/shared-types';
 import { exportStereoWeights, mixToStereo } from './clip-audio.js';
-import type { OpenSoundStretches, SoundStretches } from './sound-stretches.js';
+import type { OpenedSound, OpenSoundStretches, SoundStretches } from './sound-stretches.js';
 import {
   merged,
   LEAD_SEC,
@@ -80,8 +82,11 @@ interface SourceState extends SoundSource {
    * read (asked again when the project next changes).
    */
   unusable?: 'no-sound' | 'unreadable' | undefined;
-  /** Decodes part of `url`; `null` when only the whole file can be, absent before it is opened. */
-  stretches?: SoundStretches | null | undefined;
+  /**
+   * Decodes part of `url`; `null` when only the whole file can be, `whole` when it is quicker while
+   * everything is kept whole, absent before it is opened.
+   */
+  stretches?: SoundStretches | 'whole' | null | undefined;
   /** Bytes a second of its decoded sound takes, once known. */
   bytesPerSecond?: number;
   /** Kept when `url` changes, until the new file is decoded: a proxy carries the same sound. */
@@ -214,9 +219,9 @@ export class SourceSounds {
   };
 
   /** The length, in seconds, of sound that can be decoded in stretches. */
-  private lengthOf(stretches: SoundStretches | null | undefined): number | undefined {
+  private lengthOf(stretches: SourceState['stretches']): number | undefined {
     const ctx = this.context();
-    return stretches && ctx ? stretches.length / ctx.sampleRate : undefined;
+    return isInPart(stretches) && ctx ? stretches.length / ctx.sampleRate : undefined;
   }
 
   private fitsWhole(): boolean {
@@ -276,7 +281,10 @@ export class SourceSounds {
       // Another file's sound for the asset still plays: its replacement can wait for the window.
       return source && !source.unusable && uncovered(source.held, spans).length > 0;
     });
-    const inPart = due.filter(({ assetId }) => this.sources.get(assetId)?.stretches !== null);
+    const inPart = due.filter(({ assetId }) => {
+      const stretches = this.sources.get(assetId)?.stretches;
+      return stretches === undefined || isInPart(stretches);
+    });
     return (
       inPart.find(({ playing }) => playing) ??
       due.find(({ playing }) => playing) ??
@@ -314,10 +322,14 @@ export class SourceSounds {
         if (!next) return;
         const { assetId } = next;
         const { stretches, tooLargeToReadWhole, url } = this.sources.get(assetId)!;
-        if (stretches === undefined) await this.open(ctx, assetId, url);
-        else if (stretches && lead) await this.decodeLead(ctx, lead, stretches);
-        else if (stretches) this.rest = this.jobFor(next, stretches);
-        else if (!tooLargeToReadWhole) await this.decodeWhole(ctx, assetId, url);
+        const outgrown = stretches === 'whole' && !this.fitsWhole();
+        if (stretches === undefined || outgrown) await this.open(ctx, assetId, url);
+        else if (isInPart(stretches) && lead) await this.decodeLead(ctx, lead, stretches);
+        else if (isInPart(stretches)) {
+          if (await this.readIndex(assetId, url, stretches)) {
+            this.rest = this.jobFor(next, stretches);
+          }
+        } else if (!tooLargeToReadWhole) await this.decodeWhole(ctx, assetId, url);
         else this.giveUp(assetId, url, 'no-sound', new Error('Too large to be read whole.'));
       }
     } finally {
@@ -333,9 +345,9 @@ export class SourceSounds {
 
   /** Find out whether `url` can be decoded in stretches, and what it holds if so. */
   private async open(ctx: BaseAudioContext, assetId: string, url: string): Promise<void> {
-    let opened: Awaited<ReturnType<OpenSoundStretches>>;
+    let opened: OpenedSound;
     try {
-      opened = await this.openStretches(ctx, url);
+      opened = await this.openStretches(ctx, url, this.fitsWhole());
     } catch (err) {
       this.stretchesFailed(assetId, url, err);
       return;
@@ -347,9 +359,31 @@ export class SourceSounds {
       return;
     }
     source.stretches = opened ?? null;
-    if (!opened) return;
+    if (!isInPart(opened)) return;
     this.learned(source, this.lengthOf(opened) ?? 0, opened.numberOfChannels * ctx.sampleRate);
     this.plan();
+  }
+
+  /**
+   * Find where all of a source's sound is, once what plays next is decoded and before the rest is:
+   * a jump then finds its sound at once, wherever it goes.
+   *
+   * @returns Whether to go on to the rest: not when the playhead needs other sound first.
+   */
+  private async readIndex(
+    assetId: string,
+    url: string,
+    stretches: SoundStretches,
+  ): Promise<boolean> {
+    if (!stretches.readIndex) return true;
+    try {
+      return await stretches.readIndex(
+        () => this.current(assetId, url) !== undefined && this.nextLead(SOON_SEC) === undefined,
+      );
+    } catch (err) {
+      this.stretchesFailed(assetId, url, err);
+      return false;
+    }
   }
 
   /** Take on a source's real length and samples a second, which the window was only told. */
@@ -583,6 +617,11 @@ export class SourceSounds {
       log.warn('no sound for the monitor from a source', details);
     }
   }
+}
+
+/** Whether a source is open for decoding in part. */
+function isInPart(stretches: OpenedSound | null): stretches is SoundStretches {
+  return typeof stretches === 'object' && stretches !== null;
 }
 
 const WHOLE: readonly SourceSpan[] = [{ startSec: 0, endSec: Infinity }];

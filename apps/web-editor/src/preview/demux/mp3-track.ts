@@ -1,6 +1,6 @@
 /**
  * The frames of an MP3, for decoding part of it: an MP3 has no index, so its frame headers are
- * walked once, from the first to the last.
+ * walked from the first, as far as they are needed.
  *
  * The sound is timed as `decodeAudioData` times it (`audio-stretch-decode.spec.ts`): the frame an
  * encoder writes its tag in is not sound; what the tag says was added is dropped, with the
@@ -43,8 +43,6 @@ interface FrameHeader {
   readonly numberOfChannels: number;
   /** Bytes of the whole frame. */
   readonly size: number;
-  /** Bytes before its sound data: the header, a checksum, and how the data is laid out. */
-  readonly dataOffset: number;
 }
 
 /** The frame header at `at`, or nothing when there is none that can be followed. */
@@ -66,13 +64,11 @@ function frameHeaderAt(bytes: Uint8Array, at: number): FrameHeader | undefined {
   const sampleRate = mpeg1SampleRate / (isMpeg1 ? 1 : version === MPEG_2 ? 2 : 4);
   const numberOfChannels = mode >> 6 === SINGLE_CHANNEL ? 1 : 2;
   const padding = (rates >> 1) & 1;
-  const checksum = (kind & 1) === 0 ? CRC_BYTES : 0;
   return {
     version,
     sampleRate,
     numberOfChannels,
     size: Math.floor(((framesPerPacketOf(version) / 8) * bitrate * 1000) / sampleRate) + padding,
-    dataOffset: HEADER_BYTES + checksum + sideInfoBytes(version, numberOfChannels),
   };
 }
 
@@ -83,8 +79,13 @@ function sideInfoBytes(version: number, numberOfChannels: number): number {
   return numberOfChannels === 1 ? 9 : 17;
 }
 
+/** The longest frame: 320 kb/s at 32 kHz, or 160 kb/s at 8 kHz, with the padding byte. */
+const MAX_FRAME_BYTES = 1441;
+
 /**
- * List an MP3's frames. The whole file passes through, {@link MAX_READ_BYTES} at a time.
+ * Open an MP3 for decoding in part. When its tag says how much sound it holds, and accounts for the
+ * file's every byte, only its first frame is read, and {@link PacketTrack.locate} finds the rest;
+ * otherwise they are counted first.
  *
  * @returns Nothing when the file is not an MP3, or not one timed here as `decodeAudioData` does.
  * @throws Error when the file cannot be read.
@@ -92,54 +93,95 @@ function sideInfoBytes(version: number, numberOfChannels: number): number {
 export async function readMp3Sound(reader: ByteRangeReader): Promise<PacketTrack | undefined> {
   const start = await firstFrameOffset(reader);
   if (start === undefined) return undefined;
-  const offsets: number[] = [];
-  const sizes: number[] = [];
-  let first: FrameHeader | undefined;
-  let tag: EncoderTag | undefined;
-  let leastData = Infinity;
-  let offset = start;
-  while (offset < reader.size) {
-    const block = new Uint8Array(
-      await reader.read(offset, Math.min(reader.size, offset + MAX_READ_BYTES)),
-    );
-    const blockOffset = offset;
-    let header = frameHeaderAt(block, 0);
-    if (!header || offset + header.size > reader.size) break;
-    while (header && offset + header.size <= reader.size) {
-      const at = offset - blockOffset;
-      if (!first) {
-        // The first block holds the first frame whole: it is the largest read, or all there is.
-        const found = encoderTagOf(block.subarray(0, header.size), header);
-        if (found === 'unsupported') return undefined;
-        tag = found;
-      } else if (!isSameStream(header, first)) return undefined;
-      if (first || !tag) {
-        offsets.push(offset);
-        sizes.push(header.size);
-        leastData = Math.min(leastData, header.size - header.dataOffset);
+  const frame = await bytesAt(reader, start, MAX_FRAME_BYTES);
+  const first = frameHeaderAt(frame, 0);
+  if (!first || first.size > frame.length) return undefined;
+  const tag = encoderTagOf(frame.subarray(0, first.size), first);
+  if (tag === 'unsupported') return undefined;
+  const walk = new FrameWalk(reader, first, tag ? start + first.size : start);
+  let packets = tag?.frames ?? 0;
+  if (!tag || !(await accountsForFile(reader, tag, start))) {
+    await walk.to(Infinity, () => true);
+    packets = walk.offsets.length;
+    if (packets === 0 || !(await endsAt(reader, walk.end))) return undefined;
+  }
+  const framesPerPacket = framesPerPacketOf(first.version);
+  const heard = heardFrames(tag, packets, framesPerPacket);
+  if (!heard) return undefined;
+  const { sampleRate, numberOfChannels } = first;
+  return {
+    config: { codec: 'mp3', sampleRate, numberOfChannels },
+    offsets: walk.offsets,
+    sizes: walk.sizes,
+    framesPerPacket,
+    ...heard,
+    firstToDecode: (packet) => firstToDecode(packet, walk.sizes, first),
+    async locate(count, wanted) {
+      if (!(await walk.to(count, wanted))) return false;
+      const found = walk.offsets.length;
+      // Its sound was timed by the tag's word for how many there are.
+      const isWrong = count >= packets && (found > packets || !(await endsAt(reader, walk.end)));
+      if (found < count || isWrong) {
+        throw new Error(`The file holds ${found} of ${packets} packets.`);
       }
-      first ??= header;
-      offset += header.size;
-      header = frameHeaderAt(block, at + header.size);
+      return true;
+    },
+  };
+}
+
+/** The frames of a file, found by going from each header to the next. */
+class FrameWalk {
+  readonly offsets: number[] = [];
+  readonly sizes: number[] = [];
+
+  /** @param end - Where the first frame of sound is; then, where the last one found ends. */
+  constructor(
+    private readonly reader: ByteRangeReader,
+    private readonly stream: FrameHeader,
+    public end: number,
+  ) {}
+
+  /**
+   * Go on until `count` frames are found or no more follow, {@link MAX_READ_BYTES} at a time.
+   *
+   * @returns Whether it got there, not abandoned.
+   */
+  async to(count: number, wanted: () => boolean): Promise<boolean> {
+    while (this.offsets.length < count && this.end < this.reader.size) {
+      if (!wanted()) return false;
+      const found = this.offsets.length;
+      this.list(await bytesAt(this.reader, this.end, MAX_READ_BYTES));
+      if (this.offsets.length === found) break;
+    }
+    return true;
+  }
+
+  /** List the frames that start in `block`, the bytes from {@link end} on. */
+  private list(block: Uint8Array): void {
+    const blockOffset = this.end;
+    for (;;) {
+      const header = frameHeaderAt(block, this.end - blockOffset);
+      if (!header || this.end + header.size > this.reader.size) return;
+      if (!isSameStream(header, this.stream)) return;
+      this.offsets.push(this.end);
+      this.sizes.push(header.size);
+      this.end += header.size;
     }
   }
-  if (!first || offsets.length === 0 || !(await endsAt(reader, offset))) return undefined;
-  const framesPerPacket = framesPerPacketOf(first.version);
-  const heard = heardFrames(tag, offsets.length, framesPerPacket);
-  if (!heard) return undefined;
-  const reservoir = first.version === MPEG_1 ? MPEG_1_RESERVOIR_BYTES : MPEG_2_RESERVOIR_BYTES;
-  return {
-    config: {
-      codec: 'mp3',
-      sampleRate: first.sampleRate,
-      numberOfChannels: first.numberOfChannels,
-    },
-    offsets: Float64Array.from(offsets),
-    sizes: Uint32Array.from(sizes),
-    framesPerPacket,
-    primingPackets: OVERLAPPING_FRAMES + Math.ceil(reservoir / Math.max(1, leastData)),
-    ...heard,
-  };
+}
+
+/** Back from `packet` to where decoding has to start for its sound to be right. */
+function firstToDecode(packet: number, sizes: ArrayLike<number>, stream: FrameHeader): number {
+  const { version, numberOfChannels } = stream;
+  // As if every frame had a checksum: at worst one frame more is decoded.
+  const overhead = HEADER_BYTES + CRC_BYTES + sideInfoBytes(version, numberOfChannels);
+  let first = Math.max(0, packet - OVERLAPPING_FRAMES);
+  let reservoir = version === MPEG_1 ? MPEG_1_RESERVOIR_BYTES : MPEG_2_RESERVOIR_BYTES;
+  while (first > 0 && reservoir > 0) {
+    first -= 1;
+    reservoir -= Math.max(0, sizes[first]! - overhead);
+  }
+  return first;
 }
 
 function isSameStream(a: FrameHeader, b: FrameHeader): boolean {
@@ -205,7 +247,9 @@ async function endsAt(reader: ByteRangeReader, offset: number): Promise<boolean>
   const left = reader.size - offset;
   if (left < HEADER_BYTES) return true;
   const head = await bytesAt(reader, offset, APE_HEADER_BYTES);
-  if (frameHeaderAt(head, 0) || (left === ID3V1_BYTES && textOf(head, 0, 3) === 'TAG')) return true;
+  const cutShort = frameHeaderAt(head, 0);
+  if (cutShort) return cutShort.size > left;
+  if (left === ID3V1_BYTES && textOf(head, 0, 3) === 'TAG') return true;
   if (textOf(head, 0, 8) !== 'APETAGEX' || head.length < APE_HEADER_BYTES) return false;
   const end = offset + APE_HEADER_BYTES + new DataView(head.buffer).getUint32(12, true);
   if (end > reader.size || end - offset > MAX_READ_BYTES) return false;
@@ -230,20 +274,18 @@ function textOf(bytes: Uint8Array, start: number, length: number): string {
 
 /** A first frame that holds no sound, but what the encoder has to say. */
 interface EncoderTag {
-  /** Frames the encoder wrote; 0 when it does not say. */
+  /** Frames the encoder wrote, and the bytes from this frame to their end; 0 when it does not say. */
   readonly frames: number;
+  readonly bytes: number;
   /** Sample frames it added before and after the sound, when it says. */
   readonly added?: { readonly before: number; readonly after: number } | undefined;
 }
 
-const TAG_FRAMES_FLAG = 1;
-/** The optional fields before the encoder's name: their flags and bytes. */
-const TAG_FIELDS = [
-  [TAG_FRAMES_FLAG, 4],
-  [2, 4],
-  [4, 100],
-  [8, 4],
-] as const;
+/** Flags of the optional fields before the encoder's name, in order, and the bytes they take. */
+const TAG_FRAMES = { flag: 1, size: 4 };
+const TAG_BYTES = { flag: 2, size: 4 };
+const TAG_SEEK_TABLE = { flag: 4, size: 100 };
+const TAG_QUALITY = { flag: 8, size: 4 };
 /** The encoders whose word `decodeAudioData` takes for what was added. */
 const ENCODERS = ['LAME', 'Lavf', 'Lavc'];
 /** From the encoder's name to what it added: twelve bits before, twelve after. */
@@ -262,18 +304,36 @@ function encoderTagOf(
   const name = textOf(frame, at, 4);
   if (name !== 'Xing' && name !== 'Info') return undefined;
   const view = new DataView(frame.buffer, frame.byteOffset, frame.length);
-  if (at + 12 > frame.length) return 'unsupported';
+  if (at + 16 > frame.length) return 'unsupported';
   const flags = view.getUint32(at + 4);
-  const frames = (flags & TAG_FRAMES_FLAG) === 0 ? 0 : view.getUint32(at + 8);
-  const encoderAt = TAG_FIELDS.reduce(
-    (offset, [flag, bytes]) => offset + ((flags & flag) === 0 ? 0 : bytes),
-    at + 8,
-  );
-  if (!ENCODERS.includes(textOf(frame, encoderAt, 4))) return { frames };
+  let encoderAt = at + 8;
+  /** Step over a field, to where it is when it is there. */
+  const take = ({ flag, size }: typeof TAG_FRAMES): number | undefined => {
+    if ((flags & flag) === 0) return undefined;
+    encoderAt += size;
+    return encoderAt - size;
+  };
+  const framesAt = take(TAG_FRAMES);
+  const bytesFieldAt = take(TAG_BYTES);
+  take(TAG_SEEK_TABLE);
+  take(TAG_QUALITY);
+  const frames = framesAt === undefined ? 0 : view.getUint32(framesAt);
+  const bytes = bytesFieldAt === undefined ? 0 : view.getUint32(bytesFieldAt);
+  if (!ENCODERS.includes(textOf(frame, encoderAt, 4))) return { frames, bytes };
   if (encoderAt + ADDED_OFFSET + 3 > frame.length) return 'unsupported';
   const before = view.getUint16(encoderAt + ADDED_OFFSET) >> 4;
   const after = view.getUint16(encoderAt + ADDED_OFFSET + 1) & 0xfff;
-  return { frames, added: { before, after } };
+  return { frames, bytes, added: { before, after } };
+}
+
+/** Whether the sound the tag of a frame at `start` tells of is all the file holds. */
+async function accountsForFile(
+  reader: ByteRangeReader,
+  { frames, bytes }: EncoderTag,
+  start: number,
+): Promise<boolean> {
+  if (frames === 0 || bytes === 0 || start + bytes > reader.size) return false;
+  return endsAt(reader, start + bytes);
 }
 
 /** The part of the sound of `packets` packets that is heard, or nothing when it is not known. */

@@ -84,7 +84,7 @@ function aacTrackOf(file: ISOFile, track: Track, movieTimescale: number): AacTra
     offsets: Float64Array.from(samples, (sample) => sample.offset),
     sizes: Uint32Array.from(samples, (sample) => sample.size),
     framesPerPacket: FRAMES_PER_PACKET,
-    primingPackets: PRIMING_PACKETS,
+    firstToDecode: (packet) => Math.max(0, packet - PRIMING_PACKETS),
     ...heard,
   };
 }

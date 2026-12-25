@@ -41,18 +41,37 @@ export interface SoundStretches {
     to: number,
     wanted: () => boolean,
   ): Promise<boolean>;
+  /**
+   * Find where all of the sound is, for a file that does not say: a stretch is then decoded without
+   * looking for it first. Only what is missing is read; absent when there is nothing to find.
+   *
+   * @param wanted - Asked before each read; `false` abandons it, keeping what was found.
+   * @returns Whether all is found, not abandoned.
+   * @throws Error when the file cannot be read, or its sound is not what it says.
+   */
+  readIndex?(wanted: () => boolean): Promise<boolean>;
 }
 
 /**
- * Open a file's sound for decoding in stretches: `no-sound` when it has no sound track, nothing
- * when only `decodeAudioData` can decode it.
+ * What a file can be opened as: `no-sound` when it has no sound track, `whole` when it was to be
+ * kept whole and is quicker decoded so, and nothing when only `decodeAudioData` can decode it.
+ */
+export type OpenedSound = SoundStretches | 'no-sound' | 'whole' | undefined;
+
+/**
+ * Open a file's sound for decoding in stretches.
  *
+ * @param keptWhole - All of the sound is going to be held. Footage is decoded in stretches all the
+ *   same, since reading it whole would read its video. Any other file is not looked into: one
+ *   `decodeAudioData` takes half a second for nine minutes of music, off the main thread, and has
+ *   it all before anyone jumps; the same in pieces takes two seconds.
  * @throws Error when the file cannot be read.
  */
 export type OpenSoundStretches = (
   ctx: BaseAudioContext,
   url: string,
-) => Promise<SoundStretches | 'no-sound' | undefined>;
+  keptWhole: boolean,
+) => Promise<OpenedSound>;
 
 /** Packets given to the decoder ahead of its output. */
 const MAX_QUEUED_PACKETS = 32;
@@ -76,32 +95,37 @@ interface FileSound {
     at: number,
     wanted: () => boolean,
   ): Promise<boolean>;
+  readonly readIndex?: SoundStretches['readIndex'];
 }
 
-export const openSoundStretches: OpenSoundStretches = async (ctx, url) => {
+export const openSoundStretches: OpenSoundStretches = async (ctx, url, keptWhole) => {
   const reader = await openByteRanges(url);
-  return reader && soundStretchesOf(ctx, reader);
+  return reader && soundStretchesOf(ctx, reader, keptWhole);
 };
 
 /** {@link openSoundStretches} for a file open for range reads. */
 export async function soundStretchesOf(
   ctx: BaseAudioContext,
   reader: ByteRangeReader,
-): Promise<SoundStretches | 'no-sound' | undefined> {
-  const sound = await fileSoundOf(reader);
-  if (!sound || sound === 'no-sound') return sound;
-  const { sampleRate, frameCount } = sound;
-  const numberOfChannels = Math.min(sound.numberOfChannels, 2);
+  keptWhole: boolean,
+): Promise<OpenedSound> {
+  const sound = await fileSoundOf(reader, keptWhole);
+  if (typeof sound !== 'object') return sound;
+  const { sampleRate, frameCount, readIndex } = sound;
+  const shared = {
+    numberOfChannels: Math.min(sound.numberOfChannels, 2),
+    ...(readIndex && { readIndex }),
+  };
   if (sampleRate === ctx.sampleRate) {
     return {
-      numberOfChannels,
+      ...shared,
       length: frameCount,
       decodeInto: (target, at, from, to, wanted) =>
         sound.decode(from, to, channelsOf(target), at, wanted),
     };
   }
   return {
-    numberOfChannels,
+    ...shared,
     // As Chromium's own conversion rounds it.
     length: Math.trunc(frameCount / (sampleRate / ctx.sampleRate)),
     decodeInto: (target, at, from, to, wanted) =>
@@ -109,10 +133,14 @@ export async function soundStretchesOf(
   };
 }
 
-async function fileSoundOf(reader: ByteRangeReader): Promise<FileSound | 'no-sound' | undefined> {
+async function fileSoundOf(
+  reader: ByteRangeReader,
+  keptWhole: boolean,
+): Promise<FileSound | Exclude<OpenedSound, SoundStretches>> {
   const mp4 = await readMp4Sound(reader);
   if (mp4 === 'none') return 'no-sound';
   if (mp4 !== 'unsupported') return packetSoundOf(reader, mp4);
+  if (keptWhole) return 'whole';
   const wav = await readWavSound(reader);
   if (wav) {
     const { sampleRate, numberOfChannels, frameCount, encoding } = wav;
@@ -138,7 +166,7 @@ async function packetSoundOf(
   const { supported } = await AudioDecoder.isConfigSupported(track.config);
   if (!supported) return undefined;
   const { codec, sampleRate, numberOfChannels } = track.config;
-  const packets = track.sizes.length;
+  const packets = Math.ceil((track.firstFrame + track.frameCount) / track.framesPerPacket);
   log.debug('sound opened for decoding in stretches', {
     codec,
     sampleRate,
@@ -151,6 +179,7 @@ async function packetSoundOf(
     frameCount: track.frameCount,
     decode: (from, to, target, at, wanted) =>
       decodeFrames(reader, track, from, to, target, at, wanted),
+    ...(track.locate && { readIndex: (wanted) => track.locate!(packets, wanted) }),
   };
 }
 
@@ -205,12 +234,13 @@ async function decodeFrames(
   wanted: () => boolean,
 ): Promise<boolean> {
   if (to <= from) return true;
-  const { framesPerPacket, primingPackets } = track;
+  const { framesPerPacket } = track;
   const { sampleRate, numberOfChannels } = track.config;
   const firstDecoded = track.firstFrame + from;
   const endDecoded = track.firstFrame + to;
-  const firstPacket = Math.max(0, Math.floor(firstDecoded / framesPerPacket) - primingPackets);
   const endPacket = Math.ceil(endDecoded / framesPerPacket);
+  if (track.locate && !(await track.locate(endPacket, wanted))) return false;
+  const firstPacket = track.firstToDecode(Math.floor(firstDecoded / framesPerPacket));
   const packetUs = (framesPerPacket * MICROSECONDS) / sampleRate;
   const write = packetWriter(numberOfChannels, framesPerPacket, target);
   let written = 0;

@@ -109,7 +109,7 @@ function track(sampleRate: number, numberOfChannels: number, seconds: number): A
     offsets: Float64Array.from({ length: packets }, (_, i) => 5000 + i * PACKET_STRIDE),
     sizes: new Uint32Array(packets).fill(PACKET_BYTES),
     framesPerPacket: PACKET,
-    primingPackets: 1,
+    firstToDecode: (packet) => Math.max(0, packet - 1),
     firstFrame: DELAY,
     frameCount: seconds * sampleRate,
   };
@@ -117,7 +117,7 @@ function track(sampleRate: number, numberOfChannels: number, seconds: number): A
 
 /** A file whose packets start with a byte that says which they are. */
 function file(sound: Mp4Sound) {
-  const offsets = typeof sound === 'string' ? new Float64Array(0) : sound.offsets;
+  const offsets = typeof sound === 'string' ? [] : Array.from(sound.offsets);
   const reads: [number, number][] = [];
   return {
     reads,
@@ -178,7 +178,7 @@ async function open(sound: Mp4Sound, contextRate = 48_000) {
   opened.sound = sound;
   const reader = file(sound);
   const { ctx, converted } = contextAt(contextRate);
-  const stretches = await soundStretchesOf(ctx, reader);
+  const stretches = await soundStretchesOf(ctx, reader, false);
   return { ctx, stretches: stretches as SoundStretches, reads: reader.reads, converted };
 }
 
@@ -248,7 +248,10 @@ describe('soundStretchesOf', () => {
 
   it('does not read the video between packets that are far apart', async () => {
     const sound = track(48_000, 2, 60);
-    const apart = sound.offsets.map((offset, i) => offset + Math.floor(i / 25) * 3 * MEGABYTE);
+    const apart = Array.from(
+      sound.offsets,
+      (offset, i) => offset + Math.floor(i / 25) * 3 * MEGABYTE,
+    );
     const { stretches, reads } = await open({ ...sound, offsets: apart });
     await stretches.decodeInto(bufferOf(2, 48_000 * 10, 48_000), 0, 0, 48_000 * 10, always);
     const bytes = reads.reduce((total, [start, end]) => total + end - start, 0);
@@ -324,7 +327,7 @@ async function openBytes(bytes: Buffer, contextRate = 48_000) {
     },
   };
   const { ctx } = contextAt(contextRate);
-  const stretches = (await soundStretchesOf(ctx, reader)) as SoundStretches;
+  const stretches = (await soundStretchesOf(ctx, reader, false)) as SoundStretches;
   reads.length = 0;
   return { stretches, reads };
 }
@@ -421,7 +424,11 @@ describe('soundStretchesOf an uncompressed file', () => {
       read: async (start: number, end: number) =>
         new Uint8Array(file.subarray(start, short ? end - 8 : end)).buffer,
     };
-    const stretches = (await soundStretchesOf(contextAt(48_000).ctx, reader)) as SoundStretches;
+    const stretches = (await soundStretchesOf(
+      contextAt(48_000).ctx,
+      reader,
+      false,
+    )) as SoundStretches;
     short = true;
     await expect(
       stretches.decodeInto(bufferOf(2, 1000, 48_000), 0, 0, 1000, always),
@@ -470,6 +477,87 @@ describe('soundStretchesOf an MP3', () => {
     expect(reads).toEqual([[4336 * FRAME_BYTES, 4343 * FRAME_BYTES]]);
     const samples = target.getChannelData(0);
     expect(samples.every((sample, n) => sample === 5_000_000 + n)).toBe(true);
+  });
+
+  /** A file whose tag says how many frames it holds, and in how many bytes. */
+  const taggedMp3 = (frames: number, holds = frames): Buffer => {
+    const file = Buffer.alloc((holds + 1) * FRAME_BYTES);
+    for (let at = 0; at < file.length; at += FRAME_BYTES) file.set([0xff, 0xfb, 0x90, 0x00], at);
+    file.write('Info', 36, 'latin1');
+    file.writeUInt32BE(3, 40);
+    file.writeUInt32BE(frames, 44);
+    file.writeUInt32BE(file.length, 48);
+    return file;
+  };
+  const megabytes = (reads: readonly [number, number][]): number =>
+    reads.reduce((total, [start, end]) => total + end - start, 0) / MEGABYTE;
+
+  it('finds only the frames up to the stretch in a long file, and the rest when asked', async () => {
+    decoder.framesPerPacket = 1152;
+    // 26 minutes, 25 MB.
+    const file = taggedMp3(60_000);
+    const reads: [number, number][] = [];
+    const reader = {
+      size: file.length,
+      read: async (start: number, end: number) => {
+        reads.push([start, end]);
+        return new Uint8Array(file.subarray(start, end)).buffer;
+      },
+    };
+    opened.sound = 'unsupported';
+    const { ctx } = contextAt(44_100);
+    const stretches = (await soundStretchesOf(ctx, reader, false)) as SoundStretches;
+    expect(stretches.length).toBe(60_000 * 1152);
+    expect(megabytes(reads)).toBeLessThan(0.01);
+    // Eleven seconds from the start: 422 frames, in the first megabyte.
+    await stretches.decodeInto(bufferOf(2, 485_100, 44_100), 0, 0, 485_100, always);
+    expect(megabytes(reads)).toBeLessThan(1.2);
+    expect(Math.max(...reads.map(([, end]) => end))).toBe(FRAME_BYTES + MEGABYTE);
+    // A jump ahead walks on from there, to there.
+    const target = bufferOf(2, 1000, 44_100);
+    await stretches.decodeInto(target, 0, 11_520_000, 11_521_000, always);
+    expect(target.getChannelData(0)[999]).toBe(11_520_999);
+    expect(Math.max(...reads.map(([, end]) => end))).toBeLessThan(6 * MEGABYTE);
+    // Put aside between two reads, and taken up again.
+    let asked = 0;
+    expect(await stretches.readIndex!(() => ++asked < 4)).toBe(false);
+    reads.length = 0;
+    expect(await stretches.readIndex!(always)).toBe(true);
+    expect(reads.at(-1)![1]).toBe(file.length);
+    expect(megabytes(reads)).toBeLessThan(17);
+    reads.length = 0;
+    expect(await stretches.readIndex!(always)).toBe(true);
+    expect(reads).toEqual([]);
+  });
+
+  it('fails when a file holds fewer frames than its tag says', async () => {
+    decoder.framesPerPacket = 1152;
+    const { stretches } = await openBytes(taggedMp3(5000, 4000), 44_100);
+    expect(stretches.length).toBe(5_760_000);
+    const target = bufferOf(2, 1000, 44_100);
+    await expect(stretches.decodeInto(target, 0, 5_700_000, 5_701_000, always)).rejects.toThrow(
+      '4000 of 5000 packets',
+    );
+  });
+
+  it('is not indexed when the whole file is to be kept', async () => {
+    opened.sound = 'unsupported';
+    for (const file of [mp3(), wavOf({}, 1000, () => undefined)]) {
+      const reads: [number, number][] = [];
+      const reader = {
+        size: file.length,
+        read: async (start: number, end: number) => {
+          reads.push([start, end]);
+          return new Uint8Array(file.subarray(start, end)).buffer;
+        },
+      };
+      expect(await soundStretchesOf(contextAt(48_000).ctx, reader, true)).toBe('whole');
+      expect(reads).toEqual([]);
+    }
+    // Footage is decoded in stretches all the same.
+    opened.sound = track(48_000, 2, 10);
+    const footage = await soundStretchesOf(contextAt(48_000).ctx, file(track(48_000, 2, 10)), true);
+    expect(footage).toMatchObject({ length: 480_000 });
   });
 
   it('leaves it to decodeAudioData where the browser has no decoder for it', async () => {

@@ -243,7 +243,14 @@ const inPieces = (file: string, from: number, to: number): [string, number, numb
   ]);
 
 /** How a file's sound can be had: in stretches, or not for the reason given. */
-type Stretched = number | 'whole file only' | 'breaks when decoded' | 'cannot be opened' | 'silent';
+type Stretched =
+  | number
+  | 'whole file only'
+  | 'breaks when decoded'
+  | 'cannot be opened'
+  | 'silent'
+  /** An MP3 or WAV, decoded whole while everything is kept whole. */
+  | { readonly music: number };
 
 /**
  * Files whose sound can be decoded in stretches (a number is their length in seconds). Every
@@ -255,7 +262,10 @@ function setupStretched(files: Record<string, Stretched>, budgetSeconds: number)
   const decodes: [string, number, number][] = [];
   let mostHeld = 0;
   /** Runs before each stretch is decoded; what it does happens while the decode is running. */
-  const during = { decode: (): void => undefined };
+  const during = { decode: (): void => undefined, index: (): void => undefined };
+  /** What happened to music files: opened in stretches, and their index read to its end. */
+  const music: string[] = [];
+  const indexed = new Set<string>();
   const realBuffer = (channels: number, length: number) => {
     const data = Array.from({ length: channels }, () => new Float32Array(length));
     return {
@@ -279,14 +289,32 @@ function setupStretched(files: Record<string, Stretched>, budgetSeconds: number)
       wholeReads.push(url);
       return new ArrayBuffer(8);
     },
-    async (_, url): Promise<SoundStretches | 'no-sound' | undefined> => {
+    async (_, url, keptWhole): Promise<SoundStretches | 'no-sound' | 'whole' | undefined> => {
       const file = files[url]!;
+      if (typeof file === 'object') {
+        if (keptWhole) return 'whole';
+        music.push(`${url} opened`);
+      }
       if (file === 'whole file only') return undefined;
       if (file === 'silent') return 'no-sound';
       if (file === 'cannot be opened') throw new Error('404');
       return {
         numberOfChannels: 2,
-        length: (typeof file === 'number' ? file : 100) * RATE,
+        length:
+          (typeof file === 'object' ? file.music : typeof file === 'number' ? file : 100) * RATE,
+        ...(typeof file === 'object' && {
+          async readIndex(wanted: () => boolean) {
+            if (indexed.has(url)) return true;
+            during.index();
+            await Promise.resolve();
+            const done = wanted();
+            music.push(
+              `${url} index ${done ? 'read' : 'put aside'} after ${decodes.length} decodes`,
+            );
+            if (done) indexed.add(url);
+            return done;
+          },
+        }),
         async decodeInto(target, at, from, to, wanted) {
           mostHeld = Math.max(mostHeld, sounds.heldBytes + bytesOf(target));
           decodes.push([url, from / RATE, to / RATE]);
@@ -328,6 +356,7 @@ function setupStretched(files: Record<string, Stretched>, budgetSeconds: number)
     wholeReads,
     decodes,
     during,
+    music,
     place,
     follow,
     sampleAt,
@@ -452,6 +481,78 @@ describe('SourceSounds of files that can be decoded in stretches', () => {
     expect(heldDuring).toEqual(['original', 'original']);
     expect(sounds.held('cam')?.url).toBe('proxy');
     expect([sampleAt('cam', 105), sampleAt('cam', 705)]).toEqual([105_000, 705_000]);
+  });
+});
+
+describe('SourceSounds of music files', () => {
+  it('decodes one whole, and never opens it in stretches, while everything is kept whole', async () => {
+    const { place, follow, wholeReads, decodes, music, sampleAt } = setupStretched(
+      { song: { music: 100 }, cam: 200 },
+      300,
+    );
+    place({ song: 'song', cam: 'cam' }, 100);
+    await follow([plays('song', 0, 100)], 0);
+    // A jump finds it there.
+    await follow([plays('song', 0, 100)], 80);
+    expect(wholeReads).toEqual(['song']);
+    expect(music).toEqual([]);
+    expect(decodes.filter(([file]) => file === 'song')).toEqual([]);
+    expect(sampleAt('song', 95)).toBe(95_000);
+  });
+
+  it('decodes stretches of one too long for the budget, or that does not fit beside the others', async () => {
+    for (const files of [
+      { song: { music: 1000 } },
+      { song: { music: 100 }, other: { music: 100 }, third: { music: 100 } },
+    ]) {
+      const { place, follow, wholeReads, decodes, sampleAt } = setupStretched(files, 250);
+      const names = Object.keys(files);
+      place(Object.fromEntries(names.map((name) => [name, name])), 1000);
+      await follow([plays('song', 0, 20, 50)], 0);
+      expect(wholeReads).toEqual([]);
+      expect(decodes[0]).toEqual(['song', 49.5, 60.5]);
+      expect(sampleAt('song', 60)).toBe(60_000);
+    }
+  });
+
+  it('opens one it kept whole in stretches once the project has outgrown the budget', async () => {
+    const { place, follow, wholeReads, music, sampleAt } = setupStretched(
+      { song: { music: 100 }, take: 3600 },
+      150,
+    );
+    const needs = [plays('song', 0, 100), plays('take', 100, 3000)];
+    place({ song: 'song' }, 100);
+    await follow([plays('song', 0, 100)], 0);
+    place({ song: 'song', take: 'take' }, 3600);
+    await follow(needs, 2000);
+    await follow(needs, 50);
+    expect(sampleAt('song', 55)).toBe(55_000);
+    expect(wholeReads).toEqual(['song']);
+    expect(music[0]).toBe('song opened');
+  });
+
+  it('decodes what plays next before reading the rest of a long one’s index, which a jump puts aside', async () => {
+    const { sounds, during, place, follow, decodes, music } = setupStretched(
+      { mix: { music: 3600 } },
+      100,
+    );
+    place({ mix: 'mix' }, 3600);
+    const needs = [plays('mix', 0, 3600)];
+    during.index = () => {
+      during.index = () => undefined;
+      sounds.follow(needs, 3000);
+    };
+    await follow(needs, 0);
+    expect(decodes.slice(0, 3)).toEqual([
+      ['mix', 0, 10.5],
+      ['mix', 2999.5, 3010.5],
+      ['mix', 2969.5, 2981.5],
+    ]);
+    expect(music).toEqual([
+      'mix opened',
+      'mix index put aside after 1 decodes',
+      'mix index read after 2 decodes',
+    ]);
   });
 });
 

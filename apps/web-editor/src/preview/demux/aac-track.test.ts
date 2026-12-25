@@ -38,6 +38,7 @@ describe('readMp4Sound', () => {
     expect([track.firstFrame, track.frameCount]).toEqual([1024, 192_000]);
     expect(track.offsets).toHaveLength(189);
     expect(track.sizes).toHaveLength(189);
+    expect([track.firstToDecode(0), track.firstToDecode(100)]).toEqual([0, 99]);
   });
 
   it('finds them in a QuickTime file, which nests the format', async () => {

@@ -21,14 +21,22 @@ const LSF = frame([0xff, 0xf3, 0x80, 0xc0], 208);
 const LSF_LOW = frame([0xff, 0xe3, 0x40, 0xc0], 208);
 
 /** An MPEG-1 stereo frame holding a tag instead of sound. */
-function tagFrame({ name = 'Info', frames = 0, encoder = '', delay = 0, padding = 0 }): Buffer {
-  const bytes = Buffer.from(F128);
-  bytes.write(name, 36, 'latin1');
-  bytes.writeUInt32BE(1, 40);
-  bytes.writeUInt32BE(frames, 44);
-  bytes.write(encoder, 48, 'latin1');
-  bytes.writeUIntBE(delay * 4096 + padding, 69, 3);
-  return bytes;
+function tagFrame({
+  name = 'Info',
+  frames = 0,
+  bytes = 0,
+  encoder = '',
+  delay = 0,
+  padding = 0,
+}): Buffer {
+  const frame = Buffer.from(F128);
+  frame.write(name, 36, 'latin1');
+  frame.writeUInt32BE(3, 40);
+  frame.writeUInt32BE(frames, 44);
+  frame.writeUInt32BE(bytes, 48);
+  frame.write(encoder, 52, 'latin1');
+  frame.writeUIntBE(delay * 4096 + padding, 73, 3);
+  return frame;
 }
 
 /** An ID3v2 tag; its size is written seven bits to a byte. */
@@ -60,6 +68,7 @@ function readerOf(...parts: Buffer[]) {
   };
 }
 const soundOf = (...parts: Buffer[]) => readMp3Sound(readerOf(...parts));
+const always = (): boolean => true;
 const times = (count: number, bytes: Buffer): Buffer[] =>
   Array.from({ length: count }, () => bytes);
 
@@ -67,8 +76,8 @@ describe('readMp3Sound', () => {
   it('finds frames of differing sizes past an ID3v2 tag', async () => {
     const track = (await soundOf(ID3V2, F128, F128_PADDED, F64, F320, F128))!;
     expect(track.config).toEqual({ codec: 'mp3', sampleRate: 44_100, numberOfChannels: 2 });
-    expect([...track.offsets]).toEqual([210, 627, 1045, 1253, 2297]);
-    expect([...track.sizes]).toEqual([417, 418, 208, 1044, 417]);
+    expect(Array.from(track.offsets)).toEqual([210, 627, 1045, 1253, 2297]);
+    expect(Array.from(track.sizes)).toEqual([417, 418, 208, 1044, 417]);
     // Without a tag that says otherwise, everything the frames decode to is the file's sound.
     expect(track).toMatchObject({ framesPerPacket: 1152, firstFrame: 0, frameCount: 5 * 1152 });
   });
@@ -104,13 +113,54 @@ describe('readMp3Sound', () => {
     );
   });
 
-  it('primes with the frames a frame may borrow its data from', async () => {
-    // 417 bytes hold 381 of sound data: up to 511 bytes back is two frames, before two decoded whole.
-    expect((await soundOf(F128, F128))!.primingPackets).toBe(4);
-    // The smallest frame decides: 208 bytes hold 172.
-    expect((await soundOf(F128, F64, F128))!.primingPackets).toBe(5);
-    // The lower rates reach back 255 bytes, less than two frames of 195.
-    expect((await soundOf(LSF, LSF))!.primingPackets).toBe(4);
+  it('starts at the frames a frame may borrow its data from', async () => {
+    const startFor = async (packet: number, ...frames: Buffer[]) =>
+      (await soundOf(...frames))!.firstToDecode(packet);
+    // 417 bytes hold 379 of sound data at least: 511 back is two frames, before two decoded whole.
+    expect(await startFor(10, ...times(20, F128))).toBe(6);
+    // 208 bytes hold 170, so those that are small count for less.
+    expect(await startFor(10, ...times(20, F64))).toBe(4);
+    expect(await startFor(10, ...times(6, F128), F64, F64, ...times(5, F128))).toBe(5);
+    // The lower rates reach back 255 bytes, less than two frames of 193.
+    expect(await startFor(10, ...times(20, LSF))).toBe(6);
+    expect(await startFor(3, ...times(20, F128))).toBe(0);
+  });
+
+  it('takes the length from a tag that accounts for the whole file, and finds frames as asked', async () => {
+    const long = { frames: 6000, encoder: 'LAME3.100', delay: 576, padding: 1000 };
+    const bytes = 6001 * 417;
+    for (const end of [[], [ID3V1], [APE, ID3V1]]) {
+      const reader = readerOf(tagFrame({ ...long, bytes }), ...times(6000, F128), ...end);
+      const track = (await readMp3Sound(reader))!;
+      expect(track).toMatchObject({ firstFrame: 1105, frameCount: 6000 * 1152 - 1105 - 471 });
+      expect(reader.reads.reduce((total, [from, to]) => total + to - from, 0)).toBeLessThan(3000);
+      expect(await track.locate!(100, always)).toBe(true);
+      // Those that start in its first megabyte.
+      expect(track.offsets).toHaveLength(2515);
+      expect(await track.locate!(6000, always)).toBe(true);
+      expect([track.offsets.length, track.offsets[5999]]).toEqual([6000, 6000 * 417]);
+    }
+  });
+
+  it('fails on reaching the end of a file with other than the frames its tag says', async () => {
+    for (const [says, holds] of [
+      [6000, 5000],
+      [5000, 6000],
+    ] as const) {
+      const tag = tagFrame({ frames: says, bytes: (holds + 1) * 417 });
+      const track = (await soundOf(tag, ...times(holds, F128)))!;
+      expect(await track.locate!(4000, always)).toBe(true);
+      await expect(track.locate!(says, always)).rejects.toThrow(`of ${says} packets`);
+    }
+  });
+
+  it('counts the frames when the tag does not account for the file', async () => {
+    const tag = { frames: 4, encoder: 'LAME3.100', delay: 576 };
+    const cutShort = (await soundOf(tagFrame({ ...tag, bytes: 5 * 417 }), ...times(3, F128)))!;
+    expect(cutShort.offsets).toHaveLength(3);
+    expect(cutShort.frameCount).toBe(3 * 1152 - 1105);
+    const joined = [tagFrame({ ...tag, bytes: 5 * 417 }), ...times(4, F128)];
+    expect(await soundOf(...joined, ...joined)).toBeUndefined();
   });
 
   it('knows the tags at the end, and a last frame cut short, from damage', async () => {

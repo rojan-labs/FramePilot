@@ -139,6 +139,7 @@ for (const { file, contextRate } of CASES) {
           openSoundStretches: (
             ctx: BaseAudioContext,
             url: string,
+            keptWhole: boolean,
           ) => Promise<{
             numberOfChannels: number;
             length: number;
@@ -172,7 +173,7 @@ for (const { file, contextRate } of CASES) {
           mixToStereo(exportStereoWeights(reference.length)!, reference, whole.length, stereo);
           reference = stereo;
         }
-        const sound = await openSoundStretches(ctx, url);
+        const sound = await openSoundStretches(ctx, url, false);
         const errors: { stretch: string; worst: number; oneFrameLate: number }[] = [];
         for (const seconds of stretches) {
           const frames = seconds.map((sec) =>
