@@ -8,21 +8,16 @@
  */
 import type { AudioSampleEntry, ISOFile, Track } from 'mp4box';
 import { parseMp4Index, type ByteRangeReader } from './mp4-demuxer.js';
+import type { PacketTrack } from './packet-track.js';
 
 /** Sample frames an AAC-LC packet decodes to. */
-export const FRAMES_PER_PACKET = 1024;
+const FRAMES_PER_PACKET = 1024;
+/** A packet's sound is overlapped with the one before it, and with no other. */
+const PRIMING_PACKETS = 1;
 
-/** An AAC-LC track, one entry per packet in play order. */
-export interface AacTrack {
+/** An AAC-LC track. */
+export interface AacTrack extends PacketTrack {
   readonly config: AudioDecoderConfig & { readonly description: Uint8Array };
-  /** Byte offset of each packet in the file. */
-  readonly offsets: Float64Array;
-  /** Bytes in each packet. */
-  readonly sizes: Uint32Array;
-  /** The decoded frame the track's sound starts at: what the encoder put before it is not heard. */
-  readonly firstFrame: number;
-  /** How many decoded frames from there are the track's sound. */
-  readonly frameCount: number;
 }
 
 /** What an MP4's index says of its sound: an AAC-LC track, no sound track, or one of another kind. */
@@ -88,6 +83,8 @@ function aacTrackOf(file: ISOFile, track: Track, movieTimescale: number): AacTra
     config: { codec: `mp4a.40.${AUDIO_OBJECT_TYPE_LC}`, ...format, description },
     offsets: Float64Array.from(samples, (sample) => sample.offset),
     sizes: Uint32Array.from(samples, (sample) => sample.size),
+    framesPerPacket: FRAMES_PER_PACKET,
+    primingPackets: PRIMING_PACKETS,
     ...heard,
   };
 }

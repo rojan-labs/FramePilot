@@ -1,6 +1,9 @@
 /** Reading part of a media file over `fetch` (`fp-media://` on the desktop, http in the browser). */
 import type { ByteRangeReader } from './mp4-demuxer.js';
 
+/** The most of a file's sound one read takes, and so holds. */
+export const MAX_READ_BYTES = 1024 * 1024;
+
 /** The whole file's size, from the answer to a range request; none when the range was ignored. */
 export function rangedFileSize(response: Response): number | undefined {
   if (response.status !== 206) return undefined;

@@ -12303,9 +12303,28 @@ issue with a recommendation instead of being built unasked.
     decodes stretches in two pieces and finds the samples of `decodeAudioData`.
   - A replaced file's sound still plays until all of the new one's is decoded. If the window moves
     during that, the new one is decoded from the start.
-- [ ] **SB9** Left from SB7 and SB8: the silence after a jump and the frame rate during a fill are not
-  measured again in the desktop app, nor what sixty decoders cost over one. A file only
-  `decodeAudioData` can decode is still decoded in one go, and a jump waits for that.
+- [x] **SB9** An MP3 or WAV no longer makes the first play wait for the whole file.
+  - Measured in the desktop app: a project with one 549 s MP3, played 0.6 s after it opened, was silent
+    for 2.4 s. Decoded, it starts in 57 to 87 ms. The wait was `decodeAudioData` on the whole file.
+  - WAV (`demux/wav-track.ts`, `audio/pcm-frames.ts`): 8, 16, 24 and 32-bit integer and 32-bit float.
+    The bytes of the stretch are read and scaled; there is no decoder. The highest value is 1 and the
+    lowest -1, as Chrome scales them, not one over 32,768 for both.
+  - MP3 (`demux/mp3-track.ts`): the frame headers are walked once, 1 MB at a time, since an MP3 has no
+    index. A stretch is primed by two frames, plus as many as hold 511 bytes of sound data (255 at the
+    lower sample rates), which is how far back a frame may borrow: 4 at 128 kb/s.
+  - MP3 timing, found by comparing: a LAME or ffmpeg tag drops the stated delay and 529 frames at the
+    start, and the stated padding less 529 at the end. Without one nothing is dropped.
+  - `audio-stretch-decode.spec.ts` in Chrome 159: MP3 is the same to the bit at the file's rate and
+    2.4e-7 at most for any file when converted. Primed by two frames alone, all six MP3 cases fail.
+  - In that Chrome, on a 549 s MP3: 63 ms for the index and 18 to 34 ms for 11 s of sound, against
+    0.5 to 0.96 s for the whole file.
+  - Found on the way, in AAC too: at another output rate, a short stretch at a file's end lost its last
+    frame to rounding. Each block now goes to the converter with silence past the end.
+- [ ] **SB10** Left from SB7 to SB9: the first play, the silence after a jump and the frame rate during a
+  fill are not measured again in the desktop app (Chromium 156), nor what sixty decoders cost over one.
+  - Still decoded whole, and waited for: OGG, Opus, FLAC, high-efficiency AAC. MP3s with iTunes padding,
+    a VBRI tag, a picture in an APE tag, files joined under one tag, or damage between frames. WAVs that
+    are compressed, 64-bit, over eight channels, or whose stated size is not the file's.
 - [~] **CSV1** #153 parts 2 and 3: a solved grade is measured on a render and corrected once.
   Built and tested; open until it is seen on a real agent run.
   - Cause, beyond the issue's text: exposure was solved as if contrast left the mean alone.

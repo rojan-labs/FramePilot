@@ -31,6 +31,7 @@ const decoder = {
   mostLiveData: 0,
   mostQueued: 0,
   packets: [] as number[],
+  framesPerPacket: PACKET,
 };
 
 class FakeAudioDecoder {
@@ -52,9 +53,13 @@ class FakeAudioDecoder {
   }
   decode(chunk: { timestamp: number; data: Uint8Array }): void {
     if (this.state === 'closed') throw new Error('InvalidStateError');
-    const packet = Math.round((chunk.timestamp * this.rate) / 1_000_000 / PACKET);
-    expect(chunk.data.byteLength).toBe(PACKET_BYTES);
-    expect(chunk.data[0]).toBe(packet % 251);
+    const { framesPerPacket } = decoder;
+    const packet = Math.round((chunk.timestamp * this.rate) / 1_000_000 / framesPerPacket);
+    // An MP3's packets start with their own header, the AAC ones here with their number.
+    if (framesPerPacket === PACKET) {
+      expect(chunk.data.byteLength).toBe(PACKET_BYTES);
+      expect(chunk.data[0]).toBe(packet % 251);
+    } else expect(chunk.data[0]).toBe(0xff);
     decoder.packets.push(packet);
     decoder.mostQueued = Math.max(decoder.mostQueued, ++this.decodeQueueSize);
     this.pending = this.pending.then(() => {
@@ -68,7 +73,7 @@ class FakeAudioDecoder {
       }
       const primed = packet === 0 || this.previous === packet - 1;
       this.previous = packet;
-      this.output(chunk.timestamp, packet * PACKET, primed);
+      this.output(chunk.timestamp, packet * framesPerPacket, primed);
       this.ondequeue?.();
     });
   }
@@ -78,9 +83,9 @@ class FakeAudioDecoder {
       timestamp,
       sampleRate: decoder.outputRate ?? this.rate,
       numberOfChannels: this.channels,
-      numberOfFrames: PACKET,
+      numberOfFrames: decoder.framesPerPacket,
       copyTo: (out: Float32Array, options: AudioDataCopyToOptions) => {
-        const { planeIndex, frameOffset = 0, frameCount = PACKET } = options;
+        const { planeIndex, frameOffset = 0, frameCount = decoder.framesPerPacket } = options;
         for (let n = 0; n < frameCount; n += 1) {
           out[n] = primed ? (start + frameOffset + n) * (planeIndex + 1) : Number.NaN;
         }
@@ -103,6 +108,8 @@ function track(sampleRate: number, numberOfChannels: number, seconds: number): A
     config: { codec: 'mp4a.40.2', sampleRate, numberOfChannels, description: new Uint8Array(2) },
     offsets: Float64Array.from({ length: packets }, (_, i) => 5000 + i * PACKET_STRIDE),
     sizes: new Uint32Array(packets).fill(PACKET_BYTES),
+    framesPerPacket: PACKET,
+    primingPackets: 1,
     firstFrame: DELAY,
     frameCount: seconds * sampleRate,
   };
@@ -196,6 +203,7 @@ beforeEach(() => {
     mostLiveData: 0,
     mostQueued: 0,
     packets: [],
+    framesPerPacket: PACKET,
   });
 });
 afterEach(() => {
@@ -301,6 +309,176 @@ describe('soundStretchesOf', () => {
     expect((await open('unsupported')).stretches).toBeUndefined();
     decoder.supported = false;
     expect((await open(track(48_000, 2, 10))).stretches).toBeUndefined();
+  });
+});
+
+/** A real file's bytes, and what is read of them. */
+async function openBytes(bytes: Buffer, contextRate = 48_000) {
+  opened.sound = 'unsupported';
+  const reads: [number, number][] = [];
+  const reader = {
+    size: bytes.length,
+    read: async (start: number, end: number) => {
+      reads.push([start, end]);
+      return new Uint8Array(bytes.subarray(start, end)).buffer;
+    },
+  };
+  const { ctx } = contextAt(contextRate);
+  const stretches = (await soundStretchesOf(ctx, reader)) as SoundStretches;
+  reads.length = 0;
+  return { stretches, reads };
+}
+
+/** An uncompressed file of `frames` frames, whose samples `write` puts after its 44 bytes of header. */
+function wavOf(
+  { tag = 1, channels = 1, bits = 16, sampleRate = 48_000 },
+  frames: number,
+  write: (samples: Buffer) => void,
+): Buffer {
+  const frameBytes = (channels * bits) / 8;
+  const file = Buffer.alloc(44 + frames * frameBytes);
+  file.write('RIFF', 0);
+  file.writeUInt32LE(file.length - 8, 4);
+  file.write('WAVEfmt ', 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(tag, 20);
+  file.writeUInt16LE(channels, 22);
+  file.writeUInt32LE(sampleRate, 24);
+  file.writeUInt32LE(sampleRate * frameBytes, 28);
+  file.writeUInt16LE(frameBytes, 32);
+  file.writeUInt16LE(bits, 34);
+  file.write('data', 36);
+  file.writeUInt32LE(frames * frameBytes, 40);
+  write(file.subarray(44));
+  return file;
+}
+
+describe('soundStretchesOf an uncompressed file', () => {
+  it('reads the bytes of the stretch and no others', async () => {
+    const file = wavOf({ channels: 2 }, 100_000, (samples) => {
+      for (let n = 0; n < 200_000; n += 1) samples.writeInt16LE(n % 30_000, n * 2);
+    });
+    const { stretches, reads } = await openBytes(file);
+    expect([stretches.numberOfChannels, stretches.length]).toEqual([2, 100_000]);
+    const target = bufferOf(2, 12, 48_000);
+    expect(await stretches.decodeInto(target, 1, 50_000, 50_010, always)).toBe(true);
+    // Four bytes a frame, after 44 of header.
+    expect(reads).toEqual([[200_044, 200_084]]);
+    // Frame 50,000 is samples 100,000 and 100,001: 10,000 and 10,001 as written.
+    const [left, right] = [target.getChannelData(0), target.getChannelData(1)];
+    const written = [left[0], left[1], right[1], left[10], left[11]].map((x) => x! * 32_767);
+    expect(written.map((sample) => Math.round(sample * 100) / 100)).toEqual([
+      0, 10_000, 10_001, 10_018, 0,
+    ]);
+  });
+
+  it.each([
+    [{ bits: 8 }, [0, 64, 128, 255], [-1, -0.5, 0, 1]],
+    [{ bits: 16 }, [0, 0x80, 0, 0xc0, 0xff, 0x7f], [-1, -0.5, 1]],
+    [{ bits: 24 }, [0, 0, 0x80, 0, 0, 0x40, 0xff, 0xff, 0xff], [-1, 0.5, -(2 ** -23)]],
+    [{ bits: 32 }, [0, 0, 0, 0x80, 0xff, 0xff, 0xff, 0x7f], [-1, 1]],
+    [{ bits: 32, tag: 3 }, [0, 0, 0xc0, 0x3f, 0, 0, 0, 0xbf], [1.5, -0.5]],
+  ])('gives %o the values its bytes stand for', async (format, bytes, expected) => {
+    const file = wavOf(format, expected.length, (samples) => samples.set(bytes));
+    const { stretches } = await openBytes(file);
+    const target = bufferOf(1, expected.length, 48_000);
+    await stretches.decodeInto(target, 0, 0, expected.length, always);
+    expect([...target.getChannelData(0)]).toEqual(expected);
+  });
+
+  it('folds more than two channels to the export’s stereo', async () => {
+    const file = wavOf({ channels: 6 }, 10, (samples) => {
+      for (let n = 0; n < 10; n += 1) samples.writeInt16LE(16_384, n * 12 + 4);
+    });
+    const { stretches } = await openBytes(file);
+    expect(stretches.numberOfChannels).toBe(2);
+    const target = bufferOf(2, 10, 48_000);
+    await stretches.decodeInto(target, 0, 0, 10, always);
+    // Half scale in the centre alone: 0.707 of it in each side, over 2.414.
+    expect(target.getChannelData(0)[9]).toBeCloseTo(0.146_447, 5);
+    expect(target.getChannelData(1)[9]).toBeCloseTo(0.146_447, 5);
+  });
+
+  it('reads a long stretch a megabyte at a time, until it is no longer wanted', async () => {
+    const file = wavOf({ channels: 2 }, 1_000_000, () => undefined);
+    const { stretches, reads } = await openBytes(file);
+    const target = bufferOf(2, 1_000_000, 48_000);
+    expect(await stretches.decodeInto(target, 0, 0, 1_000_000, always)).toBe(true);
+    expect(reads.map(([start, end]) => end - start)).toEqual([
+      1_048_576, 1_048_576, 1_048_576, 854_272,
+    ]);
+    reads.length = 0;
+    expect(await stretches.decodeInto(target, 0, 0, 1_000_000, () => reads.length < 2)).toBe(false);
+    expect(reads).toHaveLength(2);
+  });
+
+  it('fails rather than leave a hole when the file gives less than was asked', async () => {
+    const file = wavOf({ channels: 2 }, 1000, () => undefined);
+    opened.sound = 'unsupported';
+    let short = false;
+    const reader = {
+      size: file.length,
+      read: async (start: number, end: number) =>
+        new Uint8Array(file.subarray(start, short ? end - 8 : end)).buffer,
+    };
+    const stretches = (await soundStretchesOf(contextAt(48_000).ctx, reader)) as SoundStretches;
+    short = true;
+    await expect(
+      stretches.decodeInto(bufferOf(2, 1000, 48_000), 0, 0, 1000, always),
+    ).rejects.toThrow('3992 of 4000 bytes');
+  });
+
+  it('converts another sample rate', async () => {
+    const file = wavOf({ sampleRate: 24_000 }, 24_000, (samples) => {
+      for (let n = 0; n < 24_000; n += 1) samples.writeInt16LE(n, n * 2);
+    });
+    const { stretches } = await openBytes(file);
+    expect(stretches.length).toBe(48_000);
+    const target = bufferOf(1, 100, 48_000);
+    await stretches.decodeInto(target, 0, 10_001, 10_101, always);
+    expect(target.getChannelData(0)[0]! * 32_767).toBeCloseTo(5000.5, 2);
+  });
+
+  it('gives a converted sound its last frame, however little of the end is asked for', async () => {
+    const file = wavOf({}, 288_000, (samples) => {
+      for (let n = 0; n < 288_000; n += 1) samples.writeInt16LE(-16_384, n * 2);
+    });
+    const { stretches } = await openBytes(file, 44_100);
+    expect(stretches.length).toBe(264_600);
+    const target = bufferOf(1, 100, 44_100);
+    await stretches.decodeInto(target, 0, 264_500, 264_600, always);
+    expect([...target.getChannelData(0).subarray(97)]).toEqual([-0.5, -0.5, -0.5]);
+  });
+});
+
+describe('soundStretchesOf an MP3', () => {
+  const FRAME_BYTES = 417;
+  const mp3 = (): Buffer => {
+    const file = Buffer.alloc(10_000 * FRAME_BYTES);
+    for (let at = 0; at < file.length; at += FRAME_BYTES) file.set([0xff, 0xfb, 0x90, 0x00], at);
+    return file;
+  };
+
+  it('decodes a stretch from the frames that hold it and the four before', async () => {
+    decoder.framesPerPacket = 1152;
+    const { stretches, reads } = await openBytes(mp3(), 44_100);
+    expect(stretches.length).toBe(11_520_000);
+    const target = bufferOf(2, 2000, 44_100);
+    expect(await stretches.decodeInto(target, 0, 5_000_000, 5_002_000, always)).toBe(true);
+    // Frame 5,000,000 of the sound is 320 into packet 4340.
+    expect(decoder.packets).toEqual([4336, 4337, 4338, 4339, 4340, 4341, 4342]);
+    expect(reads).toEqual([[4336 * FRAME_BYTES, 4343 * FRAME_BYTES]]);
+    const samples = target.getChannelData(0);
+    expect(samples.every((sample, n) => sample === 5_000_000 + n)).toBe(true);
+  });
+
+  it('leaves it to decodeAudioData where the browser has no decoder for it', async () => {
+    decoder.supported = false;
+    expect((await openBytes(mp3())).stretches).toBeUndefined();
+    vi.stubGlobal('AudioDecoder', undefined);
+    expect((await openBytes(mp3())).stretches).toBeUndefined();
+    // An uncompressed file needs none.
+    expect((await openBytes(wavOf({}, 100, () => undefined))).stretches?.length).toBe(100);
   });
 });
 

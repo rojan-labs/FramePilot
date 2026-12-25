@@ -4,13 +4,20 @@
  * `decodeAudioData` only takes a whole file, and holds all of its sound at once: 275 MB for twelve
  * minutes, however little of it is wanted. Here the packets covering a stretch are read from the
  * file and decoded straight into the stretch's own buffer, so besides that buffer only one read
- * ({@link READ_BYTES}) and a few decoded packets are held.
+ * ({@link MAX_READ_BYTES}) and a few decoded packets are held.
+ *
+ * That takes a file whose packets are known and whose timing `decodeAudioData` is known to share:
+ * AAC in MP4 or QuickTime, MP3, and uncompressed WAV, which needs no decoder.
  */
 import { createLogger } from '@framepilot/shared-types';
-import { FRAMES_PER_PACKET, readMp4Sound, type AacTrack } from '../demux/aac-track.js';
-import { openByteRanges } from '../demux/http-range-reader.js';
+import { readMp4Sound } from '../demux/aac-track.js';
+import { MAX_READ_BYTES, openByteRanges } from '../demux/http-range-reader.js';
+import { readMp3Sound } from '../demux/mp3-track.js';
 import type { ByteRangeReader } from '../demux/mp4-demuxer.js';
+import type { PacketTrack } from '../demux/packet-track.js';
+import { readWavSound } from '../demux/wav-track.js';
 import { exportStereoWeights, mixToStereo } from './clip-audio.js';
+import { readPcmFrames } from './pcm-frames.js';
 
 const log = createLogger('preview:sound-stretches');
 
@@ -47,23 +54,31 @@ export type OpenSoundStretches = (
   url: string,
 ) => Promise<SoundStretches | 'no-sound' | undefined>;
 
-/**
- * The most one read takes, and so holds, of the file. The video between two packets is read along
- * when both fit in one read: a preview copy has some after every packet, and a read each would
- * take thirty thousand for ten minutes.
- */
-const READ_BYTES = 1024 * 1024;
-/**
- * Packets decoded and discarded before a stretch: a packet's sound is overlapped with the one
- * before it, and with no other.
- */
-const PRIMING_PACKETS = 1;
 /** Packets given to the decoder ahead of its output. */
 const MAX_QUEUED_PACKETS = 32;
 const MICROSECONDS = 1_000_000;
 
+/** A file's sound at its own sample rate. */
+interface FileSound {
+  readonly sampleRate: number;
+  readonly numberOfChannels: number;
+  readonly frameCount: number;
+  /**
+   * Decode frames `[from, to)` into `target` from its frame `at` on, folded to the export's stereo
+   * when they have more channels.
+   *
+   * @returns Whether it was decoded, not abandoned.
+   */
+  decode(
+    from: number,
+    to: number,
+    target: readonly Float32Array<ArrayBuffer>[],
+    at: number,
+    wanted: () => boolean,
+  ): Promise<boolean>;
+}
+
 export const openSoundStretches: OpenSoundStretches = async (ctx, url) => {
-  if (typeof AudioDecoder === 'undefined') return undefined;
   const reader = await openByteRanges(url);
   return reader && soundStretchesOf(ctx, reader);
 };
@@ -73,32 +88,69 @@ export async function soundStretchesOf(
   ctx: BaseAudioContext,
   reader: ByteRangeReader,
 ): Promise<SoundStretches | 'no-sound' | undefined> {
-  const track = await readMp4Sound(reader);
-  if (track === 'none') return 'no-sound';
-  if (track === 'unsupported') return undefined;
-  const { supported } = await AudioDecoder.isConfigSupported(track.config);
-  if (!supported) return undefined;
-  const { sampleRate, numberOfChannels } = track.config;
-  log.debug('sound opened for decoding in stretches', {
-    sampleRate,
-    numberOfChannels,
-    packets: track.sizes.length,
-  });
-  const shared = { numberOfChannels: Math.min(numberOfChannels, 2) };
+  const sound = await fileSoundOf(reader);
+  if (!sound || sound === 'no-sound') return sound;
+  const { sampleRate, frameCount } = sound;
+  const numberOfChannels = Math.min(sound.numberOfChannels, 2);
   if (sampleRate === ctx.sampleRate) {
     return {
-      ...shared,
-      length: track.frameCount,
+      numberOfChannels,
+      length: frameCount,
       decodeInto: (target, at, from, to, wanted) =>
-        decodeFrames(reader, track, from, to, channelsOf(target), at, wanted),
+        sound.decode(from, to, channelsOf(target), at, wanted),
     };
   }
   return {
-    ...shared,
+    numberOfChannels,
     // As Chromium's own conversion rounds it.
-    length: Math.trunc(track.frameCount / (sampleRate / ctx.sampleRate)),
+    length: Math.trunc(frameCount / (sampleRate / ctx.sampleRate)),
     decodeInto: (target, at, from, to, wanted) =>
-      decodeConverted(ctx, reader, track, from, to, target, at, wanted),
+      decodeConverted(ctx, sound, from, to, target, at, wanted),
+  };
+}
+
+async function fileSoundOf(reader: ByteRangeReader): Promise<FileSound | 'no-sound' | undefined> {
+  const mp4 = await readMp4Sound(reader);
+  if (mp4 === 'none') return 'no-sound';
+  if (mp4 !== 'unsupported') return packetSoundOf(reader, mp4);
+  const wav = await readWavSound(reader);
+  if (wav) {
+    const { sampleRate, numberOfChannels, frameCount, encoding } = wav;
+    log.debug('uncompressed sound opened', { sampleRate, numberOfChannels, encoding });
+    return {
+      sampleRate,
+      numberOfChannels,
+      frameCount,
+      decode: (from, to, target, at, wanted) =>
+        readPcmFrames(reader, wav, from, to, target, at, wanted),
+    };
+  }
+  const mp3 = await readMp3Sound(reader);
+  return mp3 && packetSoundOf(reader, mp3);
+}
+
+/** The sound of a track of packets, when the browser has a decoder for them. */
+async function packetSoundOf(
+  reader: ByteRangeReader,
+  track: PacketTrack,
+): Promise<FileSound | undefined> {
+  if (typeof AudioDecoder === 'undefined') return undefined;
+  const { supported } = await AudioDecoder.isConfigSupported(track.config);
+  if (!supported) return undefined;
+  const { codec, sampleRate, numberOfChannels } = track.config;
+  const packets = track.sizes.length;
+  log.debug('sound opened for decoding in stretches', {
+    codec,
+    sampleRate,
+    numberOfChannels,
+    packets,
+  });
+  return {
+    sampleRate,
+    numberOfChannels,
+    frameCount: track.frameCount,
+    decode: (from, to, target, at, wanted) =>
+      decodeFrames(reader, track, from, to, target, at, wanted),
   };
 }
 
@@ -116,8 +168,12 @@ interface PacketRun {
   readonly end: number;
 }
 
-/** The reads that cover packets `[first, last)`, in play order. */
-function* packetRuns(track: AacTrack, first: number, last: number): Generator<PacketRun> {
+/**
+ * The reads that cover packets `[first, last)`, in play order. The video between two packets is
+ * read along when both fit in one read: a preview copy has some after every packet, and a read each
+ * would take thirty thousand for ten minutes.
+ */
+function* packetRuns(track: PacketTrack, first: number, last: number): Generator<PacketRun> {
   let from = first;
   while (from < last) {
     const start = track.offsets[from]!;
@@ -125,7 +181,7 @@ function* packetRuns(track: AacTrack, first: number, last: number): Generator<Pa
     let next = from + 1;
     while (next < last) {
       const nextEnd = track.offsets[next]! + track.sizes[next]!;
-      if (track.offsets[next]! < end || nextEnd - start > READ_BYTES) break;
+      if (track.offsets[next]! < end || nextEnd - start > MAX_READ_BYTES) break;
       end = nextEnd;
       next += 1;
     }
@@ -141,7 +197,7 @@ function* packetRuns(track: AacTrack, first: number, last: number): Generator<Pa
  */
 async function decodeFrames(
   reader: ByteRangeReader,
-  track: AacTrack,
+  track: PacketTrack,
   from: number,
   to: number,
   target: readonly Float32Array<ArrayBuffer>[],
@@ -149,13 +205,14 @@ async function decodeFrames(
   wanted: () => boolean,
 ): Promise<boolean> {
   if (to <= from) return true;
+  const { framesPerPacket, primingPackets } = track;
   const { sampleRate, numberOfChannels } = track.config;
   const firstDecoded = track.firstFrame + from;
   const endDecoded = track.firstFrame + to;
-  const firstPacket = Math.max(0, Math.floor(firstDecoded / FRAMES_PER_PACKET) - PRIMING_PACKETS);
-  const endPacket = Math.ceil(endDecoded / FRAMES_PER_PACKET);
-  const packetUs = (FRAMES_PER_PACKET * MICROSECONDS) / sampleRate;
-  const write = packetWriter(numberOfChannels, target);
+  const firstPacket = Math.max(0, Math.floor(firstDecoded / framesPerPacket) - primingPackets);
+  const endPacket = Math.ceil(endDecoded / framesPerPacket);
+  const packetUs = (framesPerPacket * MICROSECONDS) / sampleRate;
+  const write = packetWriter(numberOfChannels, framesPerPacket, target);
   let written = 0;
   let failure: Error | undefined;
   let wake: () => void = () => undefined;
@@ -165,12 +222,12 @@ async function decodeFrames(
         if (data.sampleRate !== sampleRate || data.numberOfChannels !== numberOfChannels) {
           throw new Error(`Decoded ${data.numberOfChannels} channels at ${data.sampleRate} Hz.`);
         }
-        if (data.numberOfFrames !== FRAMES_PER_PACKET) {
+        if (data.numberOfFrames !== framesPerPacket) {
           throw new Error(`A packet decoded to ${data.numberOfFrames} frames.`);
         }
-        const packetStart = Math.round(data.timestamp / packetUs) * FRAMES_PER_PACKET;
+        const packetStart = Math.round(data.timestamp / packetUs) * framesPerPacket;
         const first = Math.max(packetStart, firstDecoded);
-        const end = Math.min(packetStart + FRAMES_PER_PACKET, endDecoded);
+        const end = Math.min(packetStart + framesPerPacket, endDecoded);
         if (end <= first) return;
         write(data, first - packetStart, end - first, at + first - firstDecoded);
         written += end - first;
@@ -224,6 +281,7 @@ async function decodeFrames(
 /** Copies part of a decoded packet into `target`, folded to the export's stereo when it is more. */
 function packetWriter(
   channels: number,
+  framesPerPacket: number,
   target: readonly Float32Array<ArrayBuffer>[],
 ): (data: AudioData, frameOffset: number, frameCount: number, at: number) => void {
   const weights = channels > target.length ? exportStereoWeights(channels) : null;
@@ -245,7 +303,7 @@ function packetWriter(
   if (!weights) {
     return (data, frameOffset, frameCount, at) => copy(data, target, frameOffset, frameCount, at);
   }
-  const packet = Array.from({ length: channels }, () => new Float32Array(FRAMES_PER_PACKET));
+  const packet = Array.from({ length: channels }, () => new Float32Array(framesPerPacket));
   return (data, frameOffset, frameCount, at) => {
     copy(data, packet, frameOffset, frameCount, 0);
     mixToStereo(weights, packet, frameCount, target, at);
@@ -260,22 +318,21 @@ const CONVERT_SECONDS = 10;
 const CONVERT_MARGIN_FRAMES = 512;
 
 /**
- * {@link decodeFrames} for a track of another rate than the context's; `from` and `to` are at the
+ * {@link FileSound.decode} for sound of another rate than the context's; `from` and `to` are at the
  * context's. The browser converts it, as it does inside `decodeAudioData` for a whole file: a block
  * at a time, as an uncompressed file. A buffer left at its own rate would be interpolated linearly
  * by the node that plays it, which takes the treble off 44.1 kHz footage on a 48 kHz output.
  */
 async function decodeConverted(
   ctx: BaseAudioContext,
-  reader: ByteRangeReader,
-  track: AacTrack,
+  sound: FileSound,
   from: number,
   to: number,
   target: AudioBuffer,
   at: number,
   wanted: () => boolean,
 ): Promise<boolean> {
-  const { sampleRate } = track.config;
+  const { sampleRate, frameCount } = sound;
   const divisor = greatestCommonDivisor(sampleRate, ctx.sampleRate);
   // The two rates meet on a whole frame every `unit` frames of the source; blocks start there.
   const unit = sampleRate / divisor;
@@ -288,11 +345,11 @@ async function decodeConverted(
     const firstUnit = Math.max(0, Math.floor(start / convertedUnit) - marginUnits);
     const endUnit = Math.ceil(end / convertedUnit) + marginUnits;
     const sourceStart = firstUnit * unit;
-    const sourceEnd = Math.min(track.frameCount, endUnit * unit);
-    const samples = out.map(() => new Float32Array(sourceEnd - sourceStart));
-    if (!(await decodeFrames(reader, track, sourceStart, sourceEnd, samples, 0, wanted))) {
-      return false;
-    }
+    const sourceEnd = Math.min(frameCount, endUnit * unit);
+    // Silence past the sound's end, as the converter takes it to be. Cut there instead, a block's
+    // converted length can round down to one frame less than the file's has.
+    const samples = out.map(() => new Float32Array(endUnit * unit - sourceStart));
+    if (!(await sound.decode(sourceStart, sourceEnd, samples, 0, wanted))) return false;
     const converted = await ctx.decodeAudioData(floatWav(samples, sampleRate));
     const skip = start - firstUnit * convertedUnit;
     out.forEach((channel, c) =>
