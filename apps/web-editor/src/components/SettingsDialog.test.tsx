@@ -901,6 +901,87 @@ describe('SettingsDialog', () => {
       expect(screen.queryByText(/· 0%/)).toBeNull();
     });
 
+    describe('says whether the keys or the service failed', () => {
+      const stopped = (over: Record<string, unknown>) =>
+        stubVisualFetch({
+          available: true,
+          backend: 'sqlite-vec',
+          counts: {},
+          indexedAssets: 0,
+          totalAssets: 3,
+          keyConfigured: true,
+          coverage: { measured: 9, labelled: 0, described: 9, total: 9 },
+          ...over,
+        });
+
+      it('names a gone embeddings service, and says the keys are not the problem', async () => {
+        applyBrowserUpdate({ nvidiaEmbeddings: 'nvapi-1' });
+        stopped({
+          reason: 'the embeddings service answered HTTP 410 (gone)',
+          lastJob: {
+            jobId: 'job-1',
+            state: 'done',
+            progress: 1,
+            cursor: 3,
+            total: 3,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+        openAiForProject('p1');
+        await waitFor(() =>
+          expect(
+            screen.getByText(
+              'measured 9/9 · labelled 0/9 · described 9/9. The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
+            ),
+          ).toBeTruthy(),
+        );
+        expect(screen.getByRole('button', { name: 'Retry preparation' })).toBeTruthy();
+      });
+
+      it('does not claim to embed frames while the rest of that job runs', async () => {
+        stopped({
+          reason: 'the embeddings service answered HTTP 410 (gone)',
+          lastJob: {
+            jobId: 'job-1',
+            state: 'running',
+            progress: 0.5,
+            cursor: 3,
+            total: 3,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+        openAiForProject('p1');
+        await waitFor(() =>
+          expect(screen.getByText(/50%, reading the rest of the footage\.$/)).toBeTruthy(),
+        );
+        expect(screen.queryByText(/embedding frames/)).toBeNull();
+      });
+
+      it('gives failing keys their own sentence, never the engine token', async () => {
+        stopped({
+          coverage: { measured: 3, labelled: 0, described: 0, total: 9 },
+          lastJob: {
+            jobId: 'job-1',
+            state: 'failed',
+            progress: 0.5,
+            error: 'all_keys_failing',
+            cursor: 3,
+            total: 3,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+        openAiForProject('p1');
+        await waitFor(() =>
+          expect(
+            screen.getByText(
+              /Preparation stopped: Every footage-understanding key is failing right now: rejected or rate-limited\. Check the keys in Settings, or wait and try again\.$/,
+            ),
+          ).toBeTruthy(),
+        );
+        expect(screen.queryByText(/all_keys_failing/)).toBeNull();
+      });
+    });
+
     it('reads a cancelled preparation as idle, not as a fault', async () => {
       stubVisualFetch({
         available: true,

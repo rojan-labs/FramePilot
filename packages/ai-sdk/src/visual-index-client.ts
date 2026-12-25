@@ -76,6 +76,25 @@ const DEFAULT_INDEX_TIMEOUT_MS = 900_000;
 const DEFAULT_MAX_SLICES = 100_000;
 
 /**
+ * The opening of the engine's reason for a dead embeddings address (HTTP 404 or 410).
+ * Mirrors `EmbeddingsServiceGoneError` in `brain/visual_embed.py`; the two change together.
+ */
+export const EMBEDDINGS_GONE_PREFIX = 'the embeddings service answered HTTP ';
+const SKIPPED_TIER_PREFIX = 'skipped: ';
+
+/**
+ * Whether a reason, or a tier's `skipped: <reason>`, says the embeddings service itself is
+ * gone. Another key does not fix that, so no reader may word it as a key problem.
+ *
+ * @param reason - A `reason` or a `tiers` entry from any `/brain/visual/*` response.
+ */
+export function isEmbeddingsServiceGone(reason: string | null | undefined): boolean {
+  const text = reason ?? '';
+  const bare = text.startsWith(SKIPPED_TIER_PREFIX) ? text.slice(SKIPPED_TIER_PREFIX.length) : text;
+  return bare.startsWith(EMBEDDINGS_GONE_PREFIX);
+}
+
+/**
  * One visual-index job's journaled state, as `GET /brain/visual/status`'
  * `lastJob` returns it. Mirrors the engine's Pydantic `VisualJobStatus`.
  * `state` is the brain `JobState` string (`queued|running|done|failed|
@@ -130,6 +149,10 @@ export type VisualTierCoverage = z.infer<typeof visualTierCoverageSchema>;
  */
 export const visualStatusResponseSchema = z.object({
   available: z.boolean(),
+  /**
+   * Why the brain cannot report, when `available` is false. On an available report, that
+   * the last job found the embeddings service gone ({@link isEmbeddingsServiceGone}).
+   */
   reason: z.string().nullish(),
   /** Live vector backend: `sqlite-vec` or the brute-force fallback. */
   backend: z.string().nullish(),
@@ -173,9 +196,8 @@ export type VisualIndexItem = z.infer<typeof visualIndexItemSchema>;
 /**
  * `POST /brain/visual/index` slice response. Mirrors Pydantic
  * `VisualIndexResponse`. The caller re-POSTs with `jobId` until `done`;
- * `reason` also carries the honest no-op signals (`all_keys_failing`,
- * `cancelled`, or an `available: true` response with no
- * `jobId`).
+ * `reason` also carries why a job stopped (`all_keys_failing`, `cancelled`, or
+ * the failure's own sentence), or an `available: true` response with no `jobId`.
  */
 export const visualIndexResponseSchema = z.object({
   available: z.boolean(),
@@ -472,8 +494,12 @@ export type VisualIndexLoopStatus =
   | 'nothing-to-index'
   /** The job was cancelled (by the user or an aborted signal). */
   | 'cancelled'
-  /** All embedding keys failed mid-run; the job is resumable later. */
+  /** The understanding keys failed mid-run; the job is resumable later. */
   | 'keys-failing'
+  /** Nothing could be read because the embeddings service is gone. Not about the keys. */
+  | 'embeddings-gone'
+  /** The job stopped for the reason in `last.reason`, which is neither of the above. */
+  | 'stopped'
   /** The iteration safety bound was hit without a terminal signal. */
   | 'exhausted-slices';
 
@@ -495,6 +521,16 @@ export interface RunVisualIndexLoopOptions {
   readonly signal?: AbortSignal;
   /** Iteration safety bound (defaults to {@link DEFAULT_MAX_SLICES}). */
   readonly maxSlices?: number;
+}
+
+/** The engine's reasons that really are about the keys. */
+const KEY_FAILURE_REASONS: ReadonlySet<string> = new Set(['all_keys_failing', 'invalid_api_key']);
+
+/** What a terminal `reason` on an available, not-done slice says happened. */
+function stopStatus(reason: string): VisualIndexLoopStatus {
+  if (reason === 'cancelled') return 'cancelled';
+  if (isEmbeddingsServiceGone(reason)) return 'embeddings-gone';
+  return KEY_FAILURE_REASONS.has(reason) ? 'keys-failing' : 'stopped';
 }
 
 /**
@@ -533,8 +569,7 @@ export async function runVisualIndexLoop(
     if (!jobId) return { status: 'nothing-to-index', last: response };
     if (response.done) return { status: 'done', jobId, last: response };
     // A `reason` on an available, not-done slice is a terminal signal.
-    if (response.reason === 'cancelled') return { status: 'cancelled', jobId, last: response };
-    if (response.reason) return { status: 'keys-failing', jobId, last: response };
+    if (response.reason) return { status: stopStatus(response.reason), jobId, last: response };
   }
   log.warn('visual index loop hit the slice safety bound without completing', {
     projectId: request.projectId,

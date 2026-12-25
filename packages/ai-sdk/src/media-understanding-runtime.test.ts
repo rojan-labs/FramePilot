@@ -396,6 +396,27 @@ describe('ensureMediaUnderstanding — reason classification', () => {
 });
 
 describe('classifyUnderstandingReason', () => {
+  it('says a gone embeddings service is not a key problem, and names the setting', () => {
+    for (const raw of [
+      'the embeddings service answered HTTP 410 (gone)',
+      'the embeddings service answered HTTP 404 (not found)',
+    ]) {
+      expect(classifyUnderstandingReason(raw)).toEqual({
+        reason: 'service_gone',
+        message:
+          'The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
+      });
+    }
+  });
+
+  it('keeps the sentence for keys that really are failing', () => {
+    expect(classifyUnderstandingReason('all_keys_failing')).toEqual({
+      reason: 'provider_unavailable',
+      message:
+        'Every footage-understanding key is failing right now: rejected or rate-limited. Check the keys in Settings, or wait and try again.',
+    });
+  });
+
   it('reports `unknown` with a sentence for an empty reason', () => {
     expect(classifyUnderstandingReason(undefined)).toEqual({
       reason: 'unknown',

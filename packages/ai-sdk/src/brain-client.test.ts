@@ -458,6 +458,19 @@ describe('visual status (MI6.2)', () => {
       expect(line).toContain('never guess what is on screen');
     });
 
+    it('does not promise an index that a gone embeddings service will never fill', () => {
+      const gone = status({
+        reason: 'the embeddings service answered HTTP 410 (gone)',
+        indexedAssets: 0,
+        counts: { assets: 0, vectors: 0 },
+      });
+      const line = summarizeVisualStatus(gone, SIGHTED);
+      expect(line).toContain('embeddings service is no longer available');
+      expect(line).not.toContain('until it finishes');
+      expect(line).toContain('get_frame');
+      expect(summarizeVisualStatus(gone, SIGHTLESS)).not.toContain('get_frame');
+    });
+
     it('explains that indexing is automatic instead of naming a tool it cannot call', () => {
       const line = summarizeVisualStatus(
         status({ indexedAssets: 0, counts: { assets: 0, vectors: 0 } }),

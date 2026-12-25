@@ -11,7 +11,7 @@ import type {
   VisualIndexLoopResult,
   VisualStatusResponse,
 } from './visual-index-client.js';
-import { runVisualIndexLoop } from './visual-index-client.js';
+import { isEmbeddingsServiceGone, runVisualIndexLoop } from './visual-index-client.js';
 import type { MediaProbe, TimestampAnswer, VisualEvidence } from './media-evidence.js';
 
 export type UnderstandingBackend = 'local' | 'twelvelabs' | 'builtin';
@@ -35,6 +35,8 @@ export type UnderstandingUnavailableReason =
    * step is a different copy of the clip, not a retry.
    */
   | 'media_rejected'
+  /** The embeddings service is gone. The keys are fine, and a retry changes nothing. */
+  | 'service_gone'
   | 'unknown';
 
 export interface UnderstandingEvent {
@@ -182,6 +184,12 @@ const TRANSPORT_FAILURE_PREFIX = 'TwelveLabs request failed:';
 /** Python's OSError text for a file that is not on disk. */
 const FILE_NOT_FOUND_MARKER = /\[Errno 2\]|No such file or directory/;
 
+const SERVICE_GONE: ClassifiedUnderstandingReason = {
+  reason: 'service_gone',
+  message:
+    'The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
+};
+
 const NO_REASON_MESSAGE = 'Reading the footage stopped without saying why.';
 
 /** End a sentence exactly once, so a caller can quote it without adding a full stop. */
@@ -245,6 +253,7 @@ export function classifyUnderstandingReason(
 ): ClassifiedUnderstandingReason {
   const text = (raw ?? '').trim();
   if (text === '') return { reason: 'unknown', message: NO_REASON_MESSAGE };
+  if (isEmbeddingsServiceGone(text)) return SERVICE_GONE;
   return TOKEN_REASONS.get(text) ?? classifyProse(text);
 }
 

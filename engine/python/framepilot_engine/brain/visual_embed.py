@@ -54,6 +54,7 @@ __all__ = [
     "MODEL_ID",
     "NO_API_KEY_REASON",
     "EmbedResult",
+    "EmbeddingsServiceGoneError",
     "VisualEmbedClient",
     "VisualEmbedError",
     "VisualEmbedderResolution",
@@ -88,13 +89,44 @@ NO_API_KEY_REASON = "no_api_key"
 _DATA_URI_PREFIX = "data:image/jpeg;base64,"
 
 
+#: Statuses that say the ADDRESS is wrong rather than the request, and their plain words.
+#: Everything else non-retryable (a 400/422, a malformed body, an oversized frame) is about
+#: one request or about this client, so it stays a :class:`VisualEmbedError` and stops the
+#: job where it is: skipping the tier for good on a fault a later release can fix would
+#: file footage as finished that was never embedded.
+_SERVICE_GONE_STATUSES = {404: "not found", 410: "gone"}
+
+
 class VisualEmbedError(Exception):
     """A request failed in a way key rotation cannot fix.
 
     Raised for non-retryable HTTP errors (a 4xx that is not an auth/rate
     problem), malformed response bodies, and a single frame that exceeds the
     payload limit even alone (the split floor).
+
+    :param message: What an editor may read; it is stored as the job's reason.
+    :param detail: The provider's own answer, for the log only.
     """
+
+    def __init__(self, message: str, *, detail: str | None = None) -> None:
+        super().__init__(message)
+        self.detail = detail
+
+
+class EmbeddingsServiceGoneError(VisualEmbedError):
+    """Nothing serves embeddings at this address, so no key and no other asset will help.
+
+    Its message is the reason recorded on every asset the job then skips. The host matches
+    its opening words (``EMBEDDINGS_GONE_PREFIX`` in ``visual-index-client.ts``), so the
+    two change together.
+    """
+
+    def __init__(self, status: int, *, detail: str | None = None) -> None:
+        super().__init__(
+            f"the embeddings service answered HTTP {status} ({_SERVICE_GONE_STATUSES[status]})",
+            detail=detail,
+        )
+        self.status = status
 
 
 class _PayloadTooLargeError(Exception):
@@ -192,6 +224,7 @@ class VisualEmbedClient:
         batch_size: int = DEFAULT_BATCH_SIZE,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
+        first_request_alone: bool = False,
     ) -> None:
         """
         :param ring: The failover key ring (from the user's comma-separated setting).
@@ -200,6 +233,10 @@ class VisualEmbedClient:
         :param batch_size: Max frames per request; oversized payloads still
             split themselves on 413.
         :param timeout_seconds: Per-request timeout.
+        :param first_request_alone: Hold concurrent requests back until one has been
+            answered, so a service that is gone is asked once rather than once per asset
+            in flight. Costs one round trip, so callers set it only until a job has
+            embedded something.
         :raises ValueError: On a non-positive batch size or timeout.
         """
         if batch_size <= 0:
@@ -218,6 +255,9 @@ class VisualEmbedClient:
         self._timeout = timeout_seconds
         self._dim: int | None = None
         self._last_error: str | None = None
+        self._answered = not first_request_alone
+        self._first_request = threading.Lock()
+        self._gone: EmbeddingsServiceGoneError | None = None
 
     @property
     def dim(self) -> int | None:
@@ -342,6 +382,14 @@ class VisualEmbedClient:
         }
 
     def _post(self, payload: dict[str, object]) -> dict[str, object]:
+        """:meth:`_send`, one at a time until the service has answered once."""
+        if not self._answered:
+            with self._first_request:
+                if not self._answered:
+                    return self._send(payload)
+        return self._send(payload)
+
+    def _send(self, payload: dict[str, object]) -> dict[str, object]:
         """POST once per live key until a key succeeds or the ring is exhausted.
 
         Status handling (plan §3.2 / D5):
@@ -351,10 +399,14 @@ class VisualEmbedClient:
           the key is NOT penalized — the payload is at fault, not the key.
         - ``401/403/429/5xx`` → reported to the ring (dead / cooldown) and the
           next key is tried immediately.
+        - ``404/410`` → :class:`EmbeddingsServiceGoneError`, remembered: every later
+          call on this client raises it without a request.
         - any other status → :class:`VisualEmbedError`; rotating keys cannot
           fix a malformed request.
         """
         while True:
+            if self._gone is not None:
+                raise EmbeddingsServiceGoneError(self._gone.status, detail=self._gone.detail)
             # `exclusive` so concurrent batches draw DIFFERENT keys rather than all
             # queueing behind the first alive one. Released in `finally` whatever the
             # outcome — a key held by a failed request would shrink the ring silently.
@@ -373,6 +425,7 @@ class VisualEmbedClient:
                 status = response.status_code
                 if status == 200:
                     self._ring.report_success(key)
+                    self._answered = True
                     result: dict[str, object] = response.json()
                     return result
                 body_snippet = response.text[:200]
@@ -384,8 +437,12 @@ class VisualEmbedClient:
                     _log.warning("visual embed request failed with HTTP %d; rotating key", status)
                     self._ring.report_failure(key, status, self._now())
                     continue
+                if status in _SERVICE_GONE_STATUSES:
+                    self._gone = EmbeddingsServiceGoneError(status, detail=body_snippet)
+                    raise self._gone
                 raise VisualEmbedError(
-                    f"NVIDIA embeddings request failed with HTTP {status}: {body_snippet}"
+                    f"The embeddings service refused the request (HTTP {status}).",
+                    detail=body_snippet,
                 )
             finally:
                 self._ring.release(key)
@@ -450,6 +507,7 @@ def resolve_visual_embedder(
     pack: PackHandle | None = None,
     http: httpx.Client | None = None,
     now: Callable[[], float] = time.monotonic,
+    first_request_alone: bool = False,
 ) -> VisualEmbedderResolution:
     """The visual-embedder capability gate (plan §3.2 / VU5.3, honest-unavailable).
 
@@ -470,6 +528,7 @@ def resolve_visual_embedder(
     :param pack: An installed, host-verified ``framepilot.visual-embed`` handle. Arrives
         on the index request beside the keys; the engine never discovers a pack itself.
     :param http: Injected for tests; the default is the shared process client.
+    :param first_request_alone: See :class:`VisualEmbedClient`; ignored by the local arm.
     """
     if pack is not None and pack.provides(CAPABILITY_EMBED) and pack.provides(CAPABILITY_TEXT):
         _log.info("ACT visual embedder resolved: backend=local pack=%s", pack.pack_id)
@@ -484,5 +543,6 @@ def resolve_visual_embedder(
         KeyRing(keys),
         http=http if http is not None else _default_http(),
         now=now,
+        first_request_alone=first_request_alone,
     )
     return VisualEmbedderResolution(client=client)

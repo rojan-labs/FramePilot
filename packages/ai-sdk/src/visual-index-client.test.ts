@@ -387,6 +387,28 @@ describe('runVisualIndexLoop', () => {
     expect(result.status).toBe('keys-failing');
   });
 
+  it.each([
+    // The keys: another key, or a wait, fixes these.
+    ['all_keys_failing', 'keys-failing'],
+    ['invalid_api_key', 'keys-failing'],
+    // The service: no key makes it answer.
+    ['the embeddings service answered HTTP 410 (gone)', 'embeddings-gone'],
+    ['the embeddings service answered HTTP 404 (not found)', 'embeddings-gone'],
+    // Anything else says its own reason and blames neither.
+    ['The embeddings service refused the request (HTTP 422).', 'stopped'],
+    ['TwelveLabs API error (HTTP 500).', 'stopped'],
+    ['1 of 3 assets failed to index; last: ffmpeg produced no frame', 'stopped'],
+  ])('tells a key problem from every other stop: %j is %j', async (reason, status) => {
+    const { fetchFn } = fetchQueue([
+      { available: true, jobId: 'j1', cursor: 1, total: 3, done: false, reason },
+    ]);
+    const result = await runVisualIndexLoop({
+      client: new VisualIndexClient({ baseUrl: BASE, fetchFn }),
+      request,
+    });
+    expect(result.status).toBe(status);
+  });
+
   it('reports cancelled when a slice reason is cancelled', async () => {
     const { fetchFn } = fetchQueue([
       { available: true, jobId: 'j1', cursor: 1, total: 3, done: false, reason: 'cancelled' },

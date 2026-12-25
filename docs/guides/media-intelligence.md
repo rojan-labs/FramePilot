@@ -223,6 +223,14 @@ described needs a vision provider`.
   fake result. Per-key health is surfaced in `/brain/visual/status` and the
   settings UI. Concurrent embedding requests now draw **different** keys rather than
   queueing behind the first healthy one, so extra keys buy speed as well as resilience.
+- **A service that is gone is not a key problem.** HTTP 404 and 410 say the endpoint no longer
+  serves what we ask for, so no key is marked and none is rotated. The job asks once, writes
+  `embeddingsGone` into its own payload, records `labelled` on every asset as
+  `skipped: the embeddings service answered HTTP 410 (gone)`, and keeps running the tiers that
+  need no embeddings. It ends `done`. Only the next job asks again. Any other refusal (400, 422, a
+  malformed answer) concerns one request or our client rather than the service, so it still
+  stops the job, as `failed`, with its own sentence; filing that footage as skipped would hide
+  a bug as finished work.
 - **Concurrent preparation.** `FRAMEPILOT_VISUAL_INDEX_CONCURRENCY` (default 4) sets how
   many assets one index slice prepares at once. Preparation is dominated by waiting on
   the provider, not by local work — 60 photos measured 92.7 s of wall clock against about
@@ -288,6 +296,12 @@ says so with a typed reason and never fabricates a result.
   for `index_media` or falls back to transcript/heuristic recall honestly.
 - **All keys failing** → `reason:"all_keys_failing"` with the last error, not a
   silent empty list.
+- **The embeddings service is gone** →
+  `reason:"the embeddings service answered HTTP 410 (gone)"` on status, search, the footage map and `describe` for footage with no spans. Search
+  stays `available:false`; status stays `available:true`, because measurements and
+  descriptions still are. `isEmbeddingsServiceGone` (`visual-index-client.ts`) matches the
+  sentence's fixed opening, which `EmbeddingsServiceGoneError` (`brain/visual_embed.py`) writes:
+  change the two together.
 - **No sqlite-vec** (packaging miss) → search degrades to brute-force
   `cosine_top_k`, logged, identical top-k on the fixture set.
 

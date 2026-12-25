@@ -192,7 +192,7 @@ def _assert_still_working(body: dict[str, Any], *, reason: str) -> None:
     """Not done, NOT terminal, cursor kept, and the state on the item only.
 
     A response-level ``reason`` on a not-done slice is the host loop's TERMINAL signal
-    (``visual-index-client.ts``: "keys-failing"), so a step that is merely still running
+    (``visual-index-client.ts``: "keys-failing", "stopped"), so a step that is merely still running
     must never put one there.
     """
     assert body["available"] is True

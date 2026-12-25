@@ -12501,6 +12501,20 @@ issue with a recommendation instead of being built unasked.
 - [ ] **TW2** Duplicating a text overlay (menu, toolbar, modifier-drag) is refused with "Unknown asset
   '__text__'": the duplicate builders only write `add_clip`, which carries neither effects nor
   keyframes. Older than TW1 and true of every text overlay; found while testing it.
+- [x] **EG1** A dead embeddings endpoint (HTTP 404 or 410) no longer ends footage understanding or
+  blames the keys.
+  - One request per job, then `labelled` is recorded as skipped on every asset, the tiers that need
+    no embeddings run, and the job ends done. The verdict is journaled in the job payload
+    (`embeddingsGone`), so a resumed slice does not ask again. 401, 403, 429 and 5xx are unchanged.
+  - Other refusals still stop the job, now with their own reason instead of `all_keys_failing`.
+  - Status, search, the footage map and `describe` carry the cause; Settings, the understanding panel
+    and the assistant say it in plain words. New loop statuses `embeddings-gone` and `stopped`.
+  - Found on the way: a project with a vision provider and no embeddings key never got descriptions,
+    because the deep pass required an embedder.
+- [ ] **EG2** Left from EG1: not yet run against the real dead endpoint or seen in the desktop app. The
+  endpoint address is a constant, so there is no replacement service to point at without a code
+  change. Each new job still asks once, after sampling its first file. On the TwelveLabs route a gone
+  service leaves stills failed, so a job with stills ends failed.
 
 **Last updated:** 2026-12-25
 

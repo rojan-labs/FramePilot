@@ -349,6 +349,27 @@ describe('FootageUnderstandingPanel', () => {
     expect(screen.queryByText(/last try/i)).toBeNull();
   });
 
+  it('says the embeddings service is gone instead of asking for another first read', async () => {
+    fetchFootageMap.mockResolvedValue({
+      ...unreadMap,
+      backend: 'sqlite-vec',
+      reason: 'the embeddings service answered HTTP 410 (gone)',
+    });
+    render(
+      <FootageUnderstandingPanel
+        editor={fakeEditor()}
+        project={project}
+        open={true}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByText(
+      'The embeddings service FramePilot uses is no longer available, so new footage cannot be searched by what is on screen. This is not a problem with your keys. For video, a TwelveLabs key in Settings brings that search back.',
+    );
+    expect(screen.queryByRole('button', { name: 'Read this footage' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it('names the clip whose last read failed, says why, and offers to try again', async () => {
     /* Regression: a clip TwelveLabs refused answered the footage map with `not_indexed`,
        so the panel said "hasn't watched this footage yet" and the failure was invisible. */
