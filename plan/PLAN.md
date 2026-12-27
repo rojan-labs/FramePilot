@@ -12748,6 +12748,22 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the shared frame-plan vectors. Deferred: decoding straight to an odd width (a phone clip in a 720p frame
   is resized once more per frame). Evidence: `test_crop_fills_the_frame.py`; the monitor against the
   engine's rectangles at two sizes; podcast 2 at 2 s. Left: PX4 in CI, the podcast brief run again.
+- [~] **PE26** The level of each voice. Outcome: two people in one recording are heard at one level. Gap: two judges
+  found one host 3 to 6 dB under the other for minutes; the run had compressed the whole recording and never compared
+  the voices. Slice: `measure_loudness` meters each speaking clip by its words alone, after its gain and effects and
+  without the other tracks, and names those off the middle with the gain that levels them; `adjust_audio` takes
+  `clips`. Reuse: the `loudness` request and its mix, the isolated-track compile, `heardWords`. No new tool, no gate.
+  Deferred: a clip two people speak in, which has one level; levelling inside a clip. Evidence: engine and SDK tests;
+  on podcast 2 the reading names both passages the judges named, and levelling by it takes the voices from a range of
+  8.7 LU to 3.8 (standard deviation 1.53 to 0.81). Left: an agent run.
+- [~] **PE27** Craft the judges marked down more than once. Outcome: a recorded call looks like a show, cards and
+  montages stop repeating the same faults. Gap: thirteen two-ups were bare crops, ten punch-in cuts ran on one face, cards
+  covered lines, a documentary had no captions and did not say so, ads led with the product in 8.6 of 22 s. Slice: one
+  line each in the skill that owns it; a two-up recipe built with the real tools and looked at; the storytelling skill now
+  names ads, which no run had loaded it for; the colour check measures a cropped shot as cropped (it had called two people
+  from one call a match). Reuse: shapes, crops, keyframes, `apply_look`. Deferred: rounded panels, a two-up command.
+  Evidence: a dispatch test of the recipe, a rendered podcast frame, the colour-check test, +7 tokens a turn. Left: agent
+  runs on the podcast, an ad and a montage.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 
