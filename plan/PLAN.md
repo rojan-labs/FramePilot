@@ -12569,6 +12569,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   after a fade. Evidence: tiny-clip renders of a faded,
   a cut-short and a truncated export; the refused 62.5 s travel film passes every check on re-validation
   (black tail 0.267 s, authored 1.2 s).
+- [x] **PE4** A still answers with its one frame at any time. Outcome: a logo or photo in the bin is
+  described and hashed. Gap: keyframes were sought 2.5 s into a file with one frame, and ffmpeg reported
+  the empty result as a JPEG pixel-format error (scoreboard D3). Slice: `_seek_args` never seeks a still.
+  Reuse: the same extractor for both passes. Deferred: HEIC. Evidence: real PNG test at 2.5 s.
 
 **Last updated:** 2026-12-27
 

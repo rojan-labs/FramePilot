@@ -10,10 +10,12 @@ scene.
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from framepilot_engine import visual_indexing
 from framepilot_engine.visual_indexing import (
@@ -119,13 +121,22 @@ def test_image_is_a_single_zero_length_span() -> None:
 def test_seek_args_omits_ss_at_zero_but_keeps_it_for_a_real_seek() -> None:
     """ffmpeg 8.1's ``image2`` demuxer returns 0 frames for ANY ``-ss`` before
     ``-i`` — including ``-ss 0`` — verified against a real still image; the
-    identical command with ``-ss`` omitted decodes correctly. Still images
-    always sample at t=0.0, so this must be dropped there but still emitted
-    for a genuine (nonzero) video seek, where fast input-seeking matters.
+    identical command with ``-ss`` omitted decodes correctly. It must still be
+    emitted for a genuine (nonzero) video seek, where fast input-seeking matters.
     """
-    assert visual_indexing._seek_args(0.0) == []
-    assert visual_indexing._seek_args(0) == []
-    assert visual_indexing._seek_args(1.5) == ["-ss", "1.5"]
+    assert visual_indexing._seek_args(_MEDIA, 0.0) == []
+    assert visual_indexing._seek_args(_MEDIA, 0) == []
+    assert visual_indexing._seek_args(_MEDIA, 1.5) == ["-ss", "1.5"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_still_answers_with_its_one_frame_at_any_time(tmp_path: Path) -> None:
+    """A logo in the bin is a 5 s shot, so its keyframe and hash are asked for at 2.5 s."""
+    logo = tmp_path / "logo.PNG"
+    Image.linear_gradient("L").save(logo, "PNG")
+
+    assert extract_keyframe_jpeg(logo, 2.5) == extract_keyframe_jpeg(logo, 0.0)
+    assert len(keyframe_dhashes(logo, [2.5])) == 1
 
 
 def test_image_grid_extraction_never_emits_ss(monkeypatch: pytest.MonkeyPatch) -> None:

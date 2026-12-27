@@ -98,21 +98,22 @@ class FrameExtractionError(Exception):
     """ffmpeg produced output that could not be read as the expected frame."""
 
 
-def _seek_args(t: float) -> list[str]:
-    """Input-seek flags (before ``-i``), omitted entirely at ``t <= 0``.
+#: Files that hold one frame. Animated containers (gif, apng) are left out: they have time.
+_STILL_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"})
 
-    ffmpeg 8.1's ``image2`` still-image demuxer returns ZERO frames for ANY
-    ``-ss`` value placed before ``-i`` — including ``-ss 0`` — even though the
-    identical command with ``-ss`` simply omitted decodes correctly (verified
-    against a real still image: ``-ss 0.0`` before ``-i`` yields 0 bytes on
-    ffmpeg 8.1; dropping it yields the expected frame). Every still-image
-    extraction requests ``t=0.0`` (:func:`~framepilot_engine.analysis.
-    visual_sampler.image_span` — there is only one frame), and skipping a
-    seek-to-the-start is a no-op for any stream regardless of format (verified
-    equivalent on a real video too), so this guard is safe for every caller,
-    not just images.
+
+def _seek_args(media_path: Path, t: float) -> list[str]:
+    """Input-seek flags (before ``-i``), omitted at ``t <= 0`` and for a still image.
+
+    ffmpeg's still-image demuxers return ZERO frames for ANY ``-ss`` before ``-i``, ``-ss 0``
+    included. A still in the ledger is a shot with a length (5 s in the bin), so callers ask for
+    its middle like any other shot's; its one frame is the answer at every time. Unhandled, no
+    logo or photo was ever described or hashed, and the mjpeg encoder reported the empty stream
+    as a pixel-format error.
     """
-    return [] if t <= 0 else ["-ss", f"{t}"]
+    if t <= 0 or media_path.suffix.lower() in _STILL_SUFFIXES:
+        return []
+    return ["-ss", f"{t}"]
 
 
 def _grid_argv(ffmpeg: str, media_path: Path, t: float) -> list[str]:
@@ -125,7 +126,7 @@ def _grid_argv(ffmpeg: str, media_path: Path, t: float) -> list[str]:
         ffmpeg,
         "-v",
         "error",
-        *_seek_args(t),
+        *_seek_args(media_path, t),
         "-i",
         str(media_path),
         "-frames:v",
@@ -153,7 +154,7 @@ def _keyframe_argv(ffmpeg: str, media_path: Path, t: float, max_edge: int) -> li
         ffmpeg,
         "-v",
         "error",
-        *_seek_args(t),
+        *_seek_args(media_path, t),
         "-i",
         str(media_path),
         "-frames:v",
