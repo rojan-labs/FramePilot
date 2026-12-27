@@ -12561,6 +12561,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   `claude-opus-5-6` is in the model catalogue. Never writes `ai-config.json`.
 - [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
 - [ ] **PE2** Baseline run and score for each set.
+- [x] **PE4** A still answers with its one frame at any time. Outcome: a logo or photo in the bin is
+  described and hashed. Gap: keyframes were sought 2.5 s into a file with one frame, and ffmpeg reported
+  the empty result as a JPEG pixel-format error (scoreboard D3). Slice: `_seek_args` never seeks a still.
+  Reuse: the same extractor for both passes. Deferred: HEIC. Evidence: real PNG test at 2.5 s.
 
 ## Home, new project and import — `[~]` in progress (2026-12-27)
 
