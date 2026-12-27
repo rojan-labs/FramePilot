@@ -49,7 +49,8 @@
  *     `projectSnapshotForAiRun` (no live editor state), `captureEditorInteractionContext` at
  *     playhead 0 with no selection, `userMemory` = the SDK's empty scope (the app's localStorage
  *     holds none), the agent options from Settings (`--max-usd`/`--max-minutes`/`--plan-first`),
- *     `provider` = the active provider. Events are appended to a conversation exactly as
+ *     `provider` = the active provider (`--provider`/`--model`/`--reasoning-effort` override it for
+ *     the run, in memory). Events are appended to a conversation exactly as
  *     `AiSidebar` does (user_message first, stream events as published, a failure card on a
  *     thrown run) and exported with the app's own `toMarkdown`. The usage chip and "no edits"
  *     notices the sidebar adds from its own settings are not reproduced.
@@ -126,6 +127,8 @@ const { values: args } = parseArgs({
     'max-minutes': { type: 'string' },
     'plan-first': { type: 'boolean', default: false },
     provider: { type: 'string' },
+    model: { type: 'string' },
+    'reasoning-effort': { type: 'string' },
     'ask-policy': { type: 'string', default: 'first-option' },
     'max-rss-gb': { type: 'string', default: '10' },
     'max-swap-growth-gb': { type: 'string', default: '1.5' },
@@ -436,6 +439,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   );
   const { resolveWithin } = await import('@framepilot/shared-types/safety');
   const { AiConfigStore } = await import('../electron/ai/ai-config.js');
+  const { applyRunModel, applyRunModelToTiers, parseRunModelOverride } = await import('./harness-model.js');
   const { visualIndexCredentialsFor } = await import('../electron/ai/visual-index-credentials.js');
   const { AiStreamHub, parseAiStreamRequest, prepareAiEventForTransport } = await import(
     '../electron/ai/ai-stream.js'
@@ -507,6 +511,20 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
 
   // ---- configuration + host stores (userData → <out>/state) --------------------------------
   const aiConfig = new AiConfigStore(path.join(DESKTOP_USER_DATA, 'ai-config.json'));
+  const provider = (args.provider ?? aiConfig.activeProvider()) as AiProviderName;
+  const runModel = parseRunModelOverride(provider, {
+    model: args.model,
+    reasoningEffort: args['reasoning-effort'],
+  });
+  /** Every config that serves the agent under test comes from here, so `--model` reaches them all. */
+  const agentConfig = (name: AiProviderName) => applyRunModel(aiConfig.resolveConfig(name), runModel);
+  const agentProvider = {
+    provider,
+    model: agentConfig(provider).model ?? null,
+    // null: nothing fixed it, so each call asks for its own effort.
+    reasoningEffort: agentConfig(provider).reasoningEffort ?? null,
+  };
+  say('agent under test', agentProvider);
   const stockQuotaSource = path.join(DESKTOP_USER_DATA, 'stock-quota.json');
   if (existsSync(stockQuotaSource)) cloneFile(stockQuotaSource, path.join(STATE_DIR, 'stock-quota.json'));
   const fileIO = (file: string) => ({
@@ -955,7 +973,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   const buildTierProviders = (name: AiProviderName) => {
     let configs: Partial<Record<import('@framepilot/ai-sdk').ModelTier, import('@framepilot/ai-sdk').ProviderConfig>>;
     try {
-      configs = aiConfig.resolveTierConfigs(name);
+      configs = applyRunModelToTiers(aiConfig.resolveTierConfigs(name), runModel);
     } catch (error) {
       say('tier provider config invalid — every tier uses the active provider', { error: String(error) });
       return {};
@@ -974,7 +992,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   };
   const getOrchestrator = (requested?: AiProviderName, effectObserver?: EffectRuntimeObserver) => {
     const name: AiProviderName = requested ?? aiConfig.activeProvider();
-    const resolved = aiConfig.resolveConfig(name);
+    const resolved = agentConfig(name);
     say('getOrchestrator — provider selected', { provider: name, model: resolved.model, hasKey: Boolean(resolved.apiKey) });
     const orchestratorOptions = {
       executor: toolExecutor,
@@ -1125,7 +1143,6 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   const conversationId = args['conversation-id'] ?? randomUUID();
   const turnId = randomUUID();
   const history = await loadHistory(args.history);
-  const provider = (args.provider ?? aiConfig.activeProvider()) as AiProviderName;
   const maxUsd = Number(args['max-usd'] ?? ai.DEFAULT_MAX_RUN_USD);
   const maxMinutes = Number(args['max-minutes'] ?? ai.DEFAULT_MAX_RUN_MINUTES);
   const planFirst = args['plan-first'] === true;
@@ -1154,7 +1171,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     createConversation({
       id: conversationId,
       projectId: project0.id,
-      model: aiConfig.resolveConfig(provider).model ?? provider,
+      model: agentProvider.model ?? provider,
       mode: 'agent',
       now: userMessage.ts,
     }),
@@ -1474,8 +1491,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     conversationId,
     turnId,
     durableRunId,
-    provider,
-    model: aiConfig.resolveConfig(provider).model,
+    ...agentProvider,
     agentOptions,
     finalRevision: projectCommands.revision(project.id),
   });
@@ -1523,7 +1539,8 @@ interface SummaryContext {
   readonly turnId: string;
   readonly durableRunId: string;
   readonly provider: string;
-  readonly model: string | undefined;
+  readonly model: string | null;
+  readonly reasoningEffort: string | null;
   readonly agentOptions: unknown;
   readonly finalRevision: number | undefined;
 }
@@ -1574,6 +1591,7 @@ function summarize(events: readonly Record<string, unknown>[] & readonly unknown
     durableRunId: context.durableRunId,
     provider: context.provider,
     model: context.model,
+    reasoningEffort: context.reasoningEffort,
     agentOptions: context.agentOptions,
     finalStatus:
       context.terminal.error !== undefined

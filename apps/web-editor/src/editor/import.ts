@@ -257,7 +257,8 @@ export async function placeImportedMedia(
   return materializeImportedMedia(media, file, projectId);
 }
 
-const IMAGE_DEFAULT_SECONDS = 5;
+/** How long a still runs when it is placed: a picture file has no duration of its own. */
+export const IMAGE_DEFAULT_SECONDS = 5;
 
 export function probeMediaFile(file: File): Promise<ImportedMedia> {
   const kind = kindOf(file.type);
