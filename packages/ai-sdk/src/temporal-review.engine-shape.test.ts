@@ -152,6 +152,7 @@ const ENGINE_BATCH = {
         satMean: 0.12,
         warmth: 0.0918,
         contrastIdx: 0.5,
+        skin: null,
       },
     },
     {

@@ -1,5 +1,9 @@
 /**
- * Where a solved grade landed, read off a render, and one correction for what it missed (#153).
+ * What shots measure on screen, and where a grade solved from that landed (#153, ADR 0214).
+ *
+ * {@link measureOnScreen} reads each shot as it is drawn now, grades and all. A solve starts
+ * from that reading: the imported footage's own measurements cannot tell a graded shot from an
+ * ungraded one cut from the same file.
  *
  * A solve is arithmetic on a shot's averages, and two things it leaves out depend on the
  * pixels: how much contrast clipping eats, and what white balance does to saturation. Both are
@@ -26,6 +30,7 @@ import {
   type LookAmount,
   type LookIntent,
   type Operation,
+  type SkinMeasurement,
   applyOperation,
   assetDisplaySize,
   colorMiss,
@@ -45,6 +50,13 @@ import {
 
 const log = createLogger('ai-sdk:color-check');
 
+/** What one shot measures as it is drawn now. */
+export interface ScreenReading {
+  readonly measurement: ColorMeasurement;
+  /** Its skin-coloured pixels, when it shows any. */
+  readonly skin?: SkinMeasurement;
+}
+
 /** What a grade was meant to make its shot measure. */
 export type ColorAim =
   /** Another shot, as it looks on the timeline. */
@@ -60,11 +72,8 @@ export interface ColorCheckJob {
   readonly attempt: ColorAttempt;
   readonly options: ColorSolverOptions;
   readonly aim: ColorAim;
-  /**
-   * The solve read the shot without its grades, so "the shot itself" is the shot without them.
-   * False when the reading was a render, which has them in it.
-   */
-  readonly solvedUngraded: boolean;
+  /** What the aim is read from: the reference, or the shot before this grade. */
+  readonly basis: ColorMeasurement;
   /** The operation that writes a solution to this clip. */
   readonly write: (solution: ColorSolution) => Operation;
 }
@@ -100,13 +109,11 @@ interface CheckShot {
   readonly clip: Clip;
 }
 
-const REFERENCE_KEY = 'reference';
-
 const clipById = (tracks: readonly Track[], clipId: string): Clip | undefined =>
   tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 
-/** The clip's whole-picture grading alone, with or without the grades on it. */
-function gradingOnly(clip: Clip, keepGrades: boolean): Clip {
+/** The clip with its whole-picture grading and nothing else drawn on it. */
+function gradingOnly(clip: Clip): Clip {
   const maskLimited = new Set(
     masksOf(clip).flatMap((mask) =>
       mask.enabled && mask.target.kind === 'effect' ? [mask.target.effectId] : [],
@@ -124,12 +131,14 @@ function gradingOnly(clip: Clip, keepGrades: boolean): Clip {
     ...picture,
     keyframes: [],
     effects: clip.effects.filter(
-      (effect) =>
-        GRADING_EFFECTS.has(effect.type) &&
-        !maskLimited.has(effect.id) &&
-        (keepGrades || effect.type !== 'color_grade'),
+      (effect) => GRADING_EFFECTS.has(effect.type) && !maskLimited.has(effect.id),
     ),
   };
+}
+
+/** Whether something changes the colour of the clip's whole picture, so its source cannot stand in for it. */
+export function isGraded(clip: Clip): boolean {
+  return gradingOnly(clip).effects.length > 0;
 }
 
 /** The frame a shot is rendered in: its own shape, or `undefined` when nothing measured it. */
@@ -144,12 +153,15 @@ function checkFrameOf(
   return { width: even(size.width), height: even(size.height) };
 }
 
-function measurementOf(sample: ShotColorSample): ColorMeasurement {
+function readingOf(sample: ShotColorSample): ScreenReading {
   return {
-    luma: { mean: sample.lumaMean, p10: sample.lumaP10, p90: sample.lumaP90 },
-    chroma: { uMean: sample.uMean, vMean: sample.vMean, satMean: sample.satMean },
-    warmth: sample.warmth,
-    contrastIdx: sample.contrastIdx,
+    measurement: {
+      luma: { mean: sample.lumaMean, p10: sample.lumaP10, p90: sample.lumaP90 },
+      chroma: { uMean: sample.uMean, vMean: sample.vMean, satMean: sample.satMean },
+      warmth: sample.warmth,
+      contrastIdx: sample.contrastIdx,
+    },
+    ...(sample.skin === undefined ? {} : { skin: sample.skin }),
   };
 }
 
@@ -178,7 +190,7 @@ function scratchTimeline(
       schemaVersion: TEMPORAL_EVIDENCE_VERSION,
       requestId: shot.key,
       projectRevision,
-      reason: 'Where a solved grade landed.',
+      reason: 'What the shot measures as it is drawn.',
       kind: 'shot_color',
       startFrame,
       endFrame,
@@ -208,8 +220,8 @@ async function measureShots(
   shots: readonly CheckShot[],
   acquire: TemporalEvidenceAcquirer,
   signal: AbortSignal | undefined,
-): Promise<ReadonlyMap<string, ColorMeasurement>> {
-  const measured = new Map<string, ColorMeasurement>();
+): Promise<ReadonlyMap<string, ScreenReading>> {
+  const measured = new Map<string, ScreenReading>();
   // One frame shape per render: a shot in a frame of another shape is measured with bars on it.
   const groups = new Map<string, { resolution: Project['resolution']; shots: CheckShot[] }>();
   for (const shot of shots) {
@@ -229,17 +241,47 @@ async function measureShots(
       const batch = await acquire(scratch.project, scratch.requests, stop);
       for (const result of batch.results) {
         if (result.kind === 'shot_color') {
-          measured.set(result.requestId, measurementOf(result.sample));
+          measured.set(result.requestId, readingOf(result.sample));
         }
       }
     } catch (error) {
-      log.warn('a solved grade could not be measured on a render', {
+      log.warn('shots could not be measured on a render', {
         shots: group.shots.length,
         reason: error instanceof Error ? error.message : String(error),
       });
     }
   }
   return measured;
+}
+
+/**
+ * What each clip measures as it is drawn now: its grades and LUT, without crop, masked
+ * corrections or anything over it.
+ *
+ * @param project - The working copy.
+ * @param clipIds - The clips to read. An id that names no clip is skipped.
+ * @param acquire - The host's evidence route.
+ * @param signal - The run's abort signal.
+ * @returns The readings by clip. A clip nothing could render is absent.
+ */
+export async function measureOnScreen(
+  project: Project,
+  clipIds: readonly string[],
+  acquire: TemporalEvidenceAcquirer,
+  signal?: AbortSignal,
+): Promise<ReadonlyMap<string, ScreenReading>> {
+  const startedAt = Date.now();
+  const shots = [...new Set(clipIds)].flatMap((clipId) => {
+    const clip = clipById(project.timeline.tracks, clipId);
+    return clip === undefined ? [] : [{ key: clipId, clip: gradingOnly(clip) }];
+  });
+  const readings = await measureShots(project, shots, acquire, signal);
+  log.action('measured shots as they are on screen', {
+    shots: shots.length,
+    measured: readings.size,
+    ms: Date.now() - startedAt,
+  });
+  return readings;
 }
 
 function wantedFor(aim: ColorAim, basis: ColorMeasurement): ColorMeasurement {
@@ -256,7 +298,6 @@ function wantedFor(aim: ColorAim, basis: ColorMeasurement): ColorMeasurement {
 /** A first solve that measured short, and the correction still to be rendered. */
 interface PendingCorrection {
   readonly job: ColorCheckJob;
-  readonly key: string;
   readonly wanted: ColorMeasurement;
   readonly corrected: ColorSolution;
 }
@@ -278,13 +319,12 @@ const isBrightnessOnly = (axes: readonly ColorAxis[]): boolean =>
 
 function correctionFor(
   job: ColorCheckJob,
-  basis: ColorMeasurement,
   got: ColorMeasurement,
   wanted: ColorMeasurement,
 ): ColorSolution {
   const axes = axesOf(job.aim);
   return isBrightnessOnly(axes)
-    ? correctExposure(job.attempt.solution.params.exposure ?? 0, basis, got, wanted)
+    ? correctExposure(job.attempt.solution.params.exposure ?? 0, job.basis, got, wanted)
     : correctColorMatch(job.attempt, got, wanted, job.options, axes);
 }
 
@@ -292,23 +332,13 @@ function correctionFor(
 function gradedShot(project: Project, job: ColorCheckJob, solution: ColorSolution): Clip | null {
   const timeline = applyOperation(project.timeline, job.write(solution));
   const clip = clipById(timeline.tracks, job.clipId);
-  return clip === undefined ? null : gradingOnly(clip, true);
-}
-
-/** The shot a job's aim is read from: the reference, or the shot before this grade. */
-function basisShot(project: Project, job: ColorCheckJob): Clip | null {
-  const isReference = job.aim.kind === 'shot';
-  const clip = clipById(
-    project.timeline.tracks,
-    job.aim.kind === 'shot' ? job.aim.clipId : job.clipId,
-  );
-  return clip === undefined ? null : gradingOnly(clip, isReference || !job.solvedUngraded);
+  return clip === undefined ? null : gradingOnly(clip);
 }
 
 /**
  * Render each solved grade, correct it once from what it measured, and keep the nearer one.
  *
- * Two renders at most: the first solves with what they are aimed at, then the corrections.
+ * Two renders at most: the first solves, then the corrections.
  *
  * @param project - The working copy the grades were solved from, before they are applied.
  * @param jobs - The solved grades.
@@ -324,27 +354,19 @@ export async function landGrades(
   signal?: AbortSignal,
 ): Promise<ReadonlyMap<string, LandedGrade>> {
   const landed = new Map<string, LandedGrade>();
-  const shots = new Map<string, CheckShot>();
-  const add = (key: string, clip: Clip | null): void => {
-    if (clip !== null && !shots.has(key)) shots.set(key, { key, clip });
-  };
-  const basisKey = (job: ColorCheckJob): string =>
-    job.aim.kind === 'shot' ? REFERENCE_KEY : `before:${job.clipId}`;
-  const firstKey = (job: ColorCheckJob): string => `first:${job.clipId}`;
-  for (const job of jobs) {
-    add(basisKey(job), basisShot(project, job));
-    add(firstKey(job), gradedShot(project, job, job.attempt.solution));
-  }
+  const firstSolves = jobs.flatMap((job) => {
+    const clip = gradedShot(project, job, job.attempt.solution);
+    return clip === null ? [] : [{ key: job.clipId, clip }];
+  });
 
   const startedAt = Date.now();
-  const first = await measureShots(project, [...shots.values()], acquire, signal);
+  const first = await measureShots(project, firstSolves, acquire, signal);
   const pending: PendingCorrection[] = [];
   const corrections: CheckShot[] = [];
   for (const job of jobs) {
-    const basis = first.get(basisKey(job));
-    const got = first.get(firstKey(job));
-    if (basis === undefined || got === undefined) continue;
-    const wanted = wantedFor(job.aim, basis);
+    const got = first.get(job.clipId)?.measurement;
+    if (got === undefined) continue;
+    const wanted = wantedFor(job.aim, job.basis);
     const axes = axesOf(job.aim);
     const attempt: LandedGrade = {
       solution: job.attempt.solution,
@@ -353,22 +375,21 @@ export async function landGrades(
     };
     landed.set(job.clipId, attempt);
     if (colorMissDistance(attempt.miss) <= COLOR_LANDED_DISTANCE) continue;
-    const corrected = correctionFor(job, basis, got, wanted);
+    const corrected = correctionFor(job, got, wanted);
     if (Object.keys(corrected.params).length === 0) continue;
     const clip = gradedShot(project, job, corrected);
     if (clip === null) continue;
-    const key = `corrected:${job.clipId}`;
-    pending.push({ job, key, wanted, corrected });
-    corrections.push({ key, clip });
+    pending.push({ job, wanted, corrected });
+    corrections.push({ key: job.clipId, clip });
   }
 
   const second =
     corrections.length === 0
-      ? new Map<string, ColorMeasurement>()
+      ? new Map<string, ScreenReading>()
       : await measureShots(project, corrections, acquire, signal);
   let improved = 0;
-  for (const { job, key, wanted, corrected } of pending) {
-    const got = second.get(key);
+  for (const { job, wanted, corrected } of pending) {
+    const got = second.get(job.clipId)?.measurement;
     const previous = landed.get(job.clipId);
     if (got === undefined || previous === undefined) continue;
     const attempt: LandedGrade = {

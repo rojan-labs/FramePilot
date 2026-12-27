@@ -50,7 +50,13 @@ import {
   automaticTrackingOpsFromMeasurement,
 } from './domain-tools/automatic-tracking.js';
 import { clipCandidates } from './domain-tools/clip-candidates.js';
-import { type LandedGrades, checkColorSolve, colorSolveNote } from './domain-tools/solved-color.js';
+import { cutColorTable, isCutColorReading } from './domain-tools/cut-color.js';
+import {
+  type LandedGrades,
+  checkColorSolve,
+  colorSolveNote,
+  readColorOnScreen,
+} from './domain-tools/solved-color.js';
 import { magnificationNote } from './domain-tools/magnification-note.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { spokenFillerNote } from './filler-words.js';
@@ -3644,6 +3650,7 @@ export function summarizeReadResult(
       return `indexed ${indexed} span${indexed === 1 ? '' : 's'} across ${cursor}/${total} asset${total === 1 ? '' : 's'}${remaining}${reason}`;
     }
     case 'measure_color': {
+      if (isCutColorReading(value)) return cutColorTable(value);
       // The numbers are deliberately NOT rendered. `measure_color`'s contract is that the
       // model passes the revision-bound HANDLE to professional_color match_reference and
       // never copies the measurements — printing a hundred percentile readings into the log
@@ -5954,11 +5961,18 @@ export class Orchestrator {
     // `applyProjectPatch` below are not, and a throw from any of them was being
     // relabelled as the model's bad arguments AND banked as permanent.
     let ops: AnyOperation[];
-    // ONE context for the tool and for the note that explains it. The solved colour tools
-    // find their readings in the run's evidence store; the note (`colorSolveNote`) re-derives
-    // the tool's plan, and it was handed `ctx` WITHOUT the store — so it could only ever see
-    // ledger rows and called every rendered reading "nothing has measured" (AL29).
-    const toolCtx: ToolContext = host.evidence ? { ...ctx, evidence: host.evidence } : ctx;
+    // ONE context for the tool and for the note that explains it: the note (`colorSolveNote`)
+    // re-derives the tool's plan, so it has to see the same readings (AL29).
+    let toolCtx: ToolContext = host.evidence ? { ...ctx, evidence: host.evidence } : ctx;
+    if (host.temporalEvidence !== undefined) {
+      toolCtx = await readColorOnScreen(
+        call.name,
+        toolCtx,
+        call.arguments,
+        host.temporalEvidence,
+        host.signal,
+      );
+    }
     try {
       ops = this.operationsFor(call, toolCtx);
     } catch (error) {

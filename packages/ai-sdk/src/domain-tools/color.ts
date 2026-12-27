@@ -22,7 +22,7 @@ import {
 import { analysisTool, mutateTool } from './tool-factories.js';
 import { id } from './tool-args.js';
 
-const measureColorSchema = z.object({ clipId: z.string().trim().min(1) }).strict();
+const measureColorSchema = z.object({ clipId: z.string().trim().min(1).optional() }).strict();
 
 /**
  * The grade's parameters and their real ranges, written out for the model.
@@ -109,11 +109,11 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_color',
       description:
-        'Measure one clip on the timeline as it renders: RGB, luma and saturation ' +
-        'distributions, and whether another visible layer contaminated the sample. ' +
-        'Returns an evidence handle bound to this revision of the timeline. Measure ' +
-        'the shot to change and the reference, then match_color grades one to the ' +
-        'other from those readings — never type the numbers yourself.',
+        'Read the colour of the cut as it renders. Without clipId, one call measures every ' +
+        'shot on screen in order: brightness, warmth and tint against the middle of the cut, ' +
+        'and the biggest steps between neighbours. With clipId, one shot in full (RGB, luma, ' +
+        'saturation and skin), kept as a handle for professional_color match_reference. ' +
+        'match_color, normalize_exposure and apply_look measure for themselves.',
       capabilities: ['color', 'vision'],
       hostUiOnly: true,
     },

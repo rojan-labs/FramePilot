@@ -1111,6 +1111,60 @@ describe('visual grounding (MI6.1)', () => {
       });
     });
 
+    it('measures every shot of the cut when no clip is named', async () => {
+      const project = makeProject();
+      for (const asset of project.assets) {
+        if (asset.kind === 'video') asset.media = { width: 1920, height: 1080 };
+      }
+      const renderSettings = {
+        identity: 'temporal-evidence:480x270@30:captions=false',
+        presetId: 'temporal-evidence',
+        width: 480,
+        height: 270,
+        fps: 30,
+        burnCaptions: false,
+      };
+      const fetchFn = (async (_url: unknown, init?: RequestInit) => {
+        const { requests } = JSON.parse(String(init?.body)) as {
+          requests: { requestId: string; kind: string; projectRevision: number }[];
+        };
+        expect(requests.every(({ kind }) => kind === 'shot_color')).toBe(true);
+        return new Response(
+          JSON.stringify({
+            renderSettings,
+            results: requests.map(({ requestId, projectRevision }) => ({
+              schemaVersion: 1,
+              requestId,
+              projectRevision,
+              renderSettings,
+              kind: 'shot_color',
+              sample: {
+                lumaMean: 0.4,
+                lumaP10: 0.2,
+                lumaP90: 0.7,
+                uMean: 128,
+                vMean: 128,
+                satMean: 0.1,
+                warmth: 0,
+                contrastIdx: 0.5,
+                skin: null,
+              },
+            })),
+          }),
+        );
+      }) as unknown as typeof fetch;
+      const executor = createSidecarExecutor({ baseUrl: 'http://x', fetchFn });
+      const outcome = await executor.run(call('measure_color', {}), { ...ctx, project });
+      const shots = project.timeline.tracks
+        .filter((track) => track.type === 'video')
+        .flatMap((track) => track.clips);
+      expect(outcome).toMatchObject({
+        status: 'completed',
+        summary: `Measured the colour of ${String(shots.length)} shot${shots.length === 1 ? '' : 's'}`,
+      });
+      expect((outcome.data as { shots: unknown[] }).shots).toHaveLength(shots.length);
+    });
+
     it('rejects color measurement for a missing clip before host I/O', async () => {
       let called = false;
       const executor = createSidecarExecutor({

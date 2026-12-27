@@ -64,9 +64,7 @@ model. `match_reference` accepts a target and reference handle, then verifies:
   retired it and the clip to measure again. Only an id the run never issued is `evidence_missing`;
 - their `timeline.revision` is still current. This is the timeline's own clock, the one
   `measure_color` stamps, and not the host authority revision `projectRevision` in the tool
-  context. The solved tools (`match_color`, `normalize_exposure`, `apply_look`) apply the same
-  two checks when they look a clip's reading up themselves, and name a retired reading as
-  "measured before <tool> changed the picture" instead of "nothing has measured";
+  context;
 - target evidence names the clip resolved from live editor state;
 - all five channels contain means, tonal percentiles, and near-black/near-white ratios;
 - no other visible clip/caption overlapped the sampled window.
@@ -79,41 +77,45 @@ applies it. This is required because the measured timeline composite already inc
 grade; replacing the grade with a measured delta would regress repeated matching. The model never
 supplies the measurements or computed grade values.
 
-The solved tools write the same primary layer and follow the same rule for a timeline-composite
-reading. When they fall back to the ledger's tier-0 reading of the **ungraded source**, the solve
-is the whole grade the shot needs, so the primary is written as that solve **minus every other
-`color_grade` on the clip** (an Inspector grade, an earlier `apply_color_grade`), per axis and
-clamped to the contract. The renderer draws every grade on a clip, so this is what makes the drawn
-total equal the solve; writing the solve alone stacked it on the earlier grade and crushed shots
-to black. Axes the solve did not move are left to the other grades. A grade an enabled mask limits
-(a masked darken from `create_shape_mask`) is not subtracted: it moves only part of the picture, so
-it stays a local move on top of the solve.
+The solved tools (`match_color`, `normalize_exposure`, `apply_look`) write the same primary layer by
+the same rule: a solve is what the shot is still missing as it is drawn now, so it is added to the
+primary and every other grade on the clip stays as it is.
 
 The primary is the clip's **unmasked** grade. When an editor has masked the grade a solve would
 write, that grade is a correction and the solve writes `<id>_2` beside it (`primaryGradeId`). It
 always draws under the clip's masked corrections, however late it is written
 ([ADR 0208](../adr/0208-a-base-grade-and-capped-masked-corrections.md)).
 
-### Measured before it is written
+### Measured on screen, before and after
+
+The solved tools measure every shot they work on themselves, as it is drawn now, before anything is
+solved ([ADR 0214](../adr/0214-colour-is-measured-on-screen-before-it-is-solved.md)). The model is
+never sent to call `measure_color` first. The reading is `shot_color` evidence
+([temporal evidence](temporal-evidence.md)) in the shot ledger's own units, and carries the shot's
+skin-coloured pixels for the skin cap. A `measure_color` reading of the whole cut that the run still
+holds is used instead of rendering those shots again.
+
+The shot ledger measures the imported file. It stands in only when nothing could render a shot and
+nothing has graded it, and the result says so. A graded shot nothing could render is left alone:
+"could not be rendered, so nothing could be measured".
 
 A solve works from a shot's averages, and two things it leaves out depend on the pixels: how much
-contrast clipping eats, and what white balance does to saturation. So when the host has an evidence
-route, a solved tool renders its grades before writing them (`domain-tools/color-check.ts`, #153):
+contrast clipping eats, and what white balance does to saturation. So each grade is rendered before
+it is written (`domain-tools/color-check.ts`, #153):
 
-1. Each graded shot is rendered on its own, with what it is aimed at: the reference shot, or the
-   shot before the grade. Crops, masks, captions, overlays and letterbox bars are left out, because
-   they would be measured as if the grade had put them there. The reading is `shot_color` evidence
-   ([temporal evidence](temporal-evidence.md)), in the shot ledger's own units. Masked corrections
-   are left out of the shot and its reference alike, so the check judges the base grade and does not
-   lift a sky somebody darkened. The result says so.
+1. Each graded shot is rendered on its own and compared with what it is aimed at: the reference as
+   it was read, or the shot before the grade. Crops, masks, captions, overlays and letterbox bars are
+   left out of both readings, because they would be measured as if the grade had put them there.
+   Masked corrections are left out as well, so the check judges the base grade and does not lift a
+   sky somebody darkened. The result says so.
 2. A shot that missed is solved once more from the same start, aimed past the target by what the
    render fell short (`correctColorMatch`, `correctExposure`). Every range and the skin cap still
    apply. When a full saturation cut would push the colour cast out of reach, saturation comes down
    only as far as the cast allows.
 3. The corrections are rendered, and whichever grade measured nearer is written.
 
-That is two renders at most, never a loop. `match_color` is corrected on every axis,
-`normalize_exposure` on brightness alone, and `apply_look` only on what the look names, so a
+With the reading that is three renders at most, never a loop. `match_color` is corrected on every
+axis, `normalize_exposure` on brightness alone, and `apply_look` only on what the look names, so a
 "brighter" is not traded for contrast nobody asked for.
 
 The result says where the grades landed, as the furthest shot on each axis: "measured on a render of
@@ -121,8 +123,9 @@ The result says where the grades landed, as the furthest shot on each axis: "mea
 cast matched". Shots well off the target are named with what they missed.
 
 Without a render (no engine, a failed or slow measurement, media whose size nobody measured) the
-first solve is written and the result says it is not verified. The check never refuses an edit. The
-MCP server and the single-shot edit routes have no evidence route, so they always take this path.
+first solve of an ungraded shot is written and the result says it is not verified. The check never
+refuses an edit. The MCP server and the single-shot edit routes have no evidence route, so they
+always take this path, and a shot that already carries a grade is left alone there.
 
 Cost on an Apple Silicon laptop: about 0.2 s per rendered shot from 720p sources and 0.7 s from
 1080p camera files, at under 100 MB in the engine process. A shot is rendered two or three times,
@@ -149,6 +152,21 @@ explainable to the person reviewing the edit. Multicam needs no special case: an
 _is_ one recording, so "camera B's shots" and "clips of B's asset" are the same set, and an
 ungrouped project groups exactly as well as a grouped one. A one-off shot groups to itself, which is
 the honest answer rather than a refusal.
+
+## Reading the whole cut
+
+`measure_color {}` reads every shot the viewer sees, in order, in one call. The answer is a table:
+each shot's brightness (stops), warmth and tint against the middle of the cut, then the biggest
+steps between neighbours. Warmth and tint are in hundredths of the ledger's scale, where the subtle
+step of "warmer" is 5. A step is printed from a third of a stop, or 5 points, up; the eight biggest
+are listed. It is a fact. Nothing fails on it and no finding comes from it (ADR 0199).
+
+A cutaway is its own shot, a buried clip is not in the table, and a blurred fill counts once with
+the footage in front of it. The step is taken from the rear picture where layers share the screen.
+
+Cost for 20 two-second shots, half of them 4K HEVC and half 1080p, with no preview copies, on an M1
+Pro that was already running another render: 31 to 37 s, about 1 s a 1080p shot and 2.5 s a 4K one.
+The same shots measured one by one took 42 s and 20 calls. The time is decoding the source.
 
 ## Skin preservation
 

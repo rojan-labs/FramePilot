@@ -552,6 +552,12 @@ describe('professional_color domain tool', () => {
         data: measurement('shot_a', {}, { occlusionFree: false }),
       }),
     ).toMatchObject({ code: 'measurement_occluded' });
+    expect(
+      resolveWith({ source: 'measure_color', data: { shots: [], neighbours: [] } }),
+    ).toMatchObject({
+      code: 'evidence_invalid',
+      detail: expect.stringContaining('is a reading of the whole cut'),
+    });
   });
 
   it('carries host measurement handles into a real agent match operation', async () => {

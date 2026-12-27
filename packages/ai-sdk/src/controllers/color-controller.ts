@@ -9,6 +9,7 @@ import {
 } from '@framepilot/editor-core';
 import { createLogger } from '@framepilot/shared-types';
 import type { Project } from '@framepilot/timeline-schema';
+import { isCutColorReading } from '../domain-tools/cut-color.js';
 import type { EditorInteractionContext } from '../editor-context/interaction-context.js';
 import { resolveEditorTarget, type TargetEvidence } from '../editor-context/target-resolver.js';
 import {
@@ -526,7 +527,10 @@ function readMeasurement(
     return rejected(
       input.objective,
       'evidence_invalid',
-      `Evidence "${evidenceId}" lacks complete color statistics.`,
+      isCutColorReading(entry.data)
+        ? `Evidence "${evidenceId}" is a reading of the whole cut. Measure the one shot with ` +
+            'measure_color and its clipId, and pass that handle.'
+        : `Evidence "${evidenceId}" lacks complete color statistics.`,
     );
   if (parsed.data.projectRevision !== (input.project.timeline.revision ?? 0)) {
     return rejected(

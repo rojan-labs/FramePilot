@@ -1,7 +1,7 @@
 ---
 name: travel-montage
 description: Travel, destination, trip-recap and event montages cut to music — the opening image, energy arc, shot length and variety, completed camera moves, motion matched across cuts, earning the hero shot — and realising a brief that brings its own shot list and treatments.
-tools: [map_footage, describe_footage, search_visual, get_frame, detect_beats, map_time, get_timeline, get_clips, list_edit_boundaries, add_clips, trim_clip, reorder_clips, tighten_clips, set_clip_speed, set_clip_speed_ramp, reframe_pan, punch_in, discover_transitions, add_transitions]
+tools: [map_footage, describe_footage, search_visual, get_frame, detect_beats, map_time, get_timeline, get_clips, list_edit_boundaries, measure_color, match_color, add_clips, trim_clip, reorder_clips, tighten_clips, set_clip_speed, set_clip_speed_ramp, reframe_pan, punch_in, discover_transitions, add_transitions]
 ---
 
 # Travel montage
@@ -34,7 +34,7 @@ Footage of places and moments cut to music with no narration leading: travel fil
 - With a list: every row is on the timeline, in order, near its duration, with its treatments, or is named as changed with the reason. If the build drifted from the list, rebuild that section against it, not the whole reel.
 - Look through the reel with `get_frame { shots: {} }`: the first frame is a strong image and not black, every shot is sharp with its subject whole, neighbours differ in size or subject, no moment appears twice, and the last shot closes it. Replace or re-crop what fails, then look at that stretch again.
 - `get_timeline`: lengths vary, the shortest shots sit at the peak, the opening and the ending have room to breathe.
-- `list_edit_boundaries`: an `"exposure_jump"` or `"wb_jump"` between neighbours is one to grade or re-order (`color-grading`).
+- `measure_color {}`: one reading of the whole cut's brightness and colour. Fix the outliers or re-order them (`color-grading`), then read it again.
 - `get_frame` at the last frame of any camera move you trimmed: the move has landed. Each new place opens on a shot that shows where it is.
 - Whether cuts feel on the music and whether a move plays smoothly cannot be judged from stills. Say so, and name the passage to play.
 

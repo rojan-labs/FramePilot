@@ -294,6 +294,15 @@ class ScopeSample(_ContractModel):
     coverage_ratio: float | None = Field(default=None, ge=0, le=1)
 
 
+class SkinColorSample(_ContractModel):
+    """The mean colour of a shot's skin-coloured pixels, and how much of the frame they are."""
+
+    red: float = Field(ge=0, le=1)
+    green: float = Field(ge=0, le=1)
+    blue: float = Field(ge=0, le=1)
+    coverage: float = Field(gt=0, le=1)
+
+
 class ShotColorSample(_ContractModel):
     """The colour half of a ledger row, in the units ``shot_stats.ShotStats`` stores."""
 
@@ -305,6 +314,8 @@ class ShotColorSample(_ContractModel):
     sat_mean: float = Field(ge=0, le=1)
     warmth: float = Field(ge=-1, le=1)
     contrast_idx: float = Field(ge=0, le=1)
+    #: ``None`` when no pixel qualified as skin, which is not a reading of black skin.
+    skin: SkinColorSample | None = None
 
 
 class Point(_ContractModel):
@@ -554,6 +565,18 @@ def _scope_values(
     return samples
 
 
+def _skin_sample(frames: Sequence[npt.NDArray[np.uint8]]) -> SkinColorSample | None:
+    """The skin in a shot's sampled instants, so a solve can hold a face's hue."""
+    rgb = np.stack([pixels[..., :_FRAME_CHANNELS] for pixels in frames]) / 255.0
+    qualified = skin_qualifier_mask(rgb)
+    if not qualified.any():
+        return None
+    red, green, blue = rgb[qualified].mean(axis=0)
+    return SkinColorSample(
+        red=float(red), green=float(green), blue=float(blue), coverage=float(np.mean(qualified))
+    )
+
+
 def _shot_color_sample(frames: Sequence[npt.NDArray[np.uint8]]) -> ShotColorSample:
     """``frames`` (one shot's sampled instants) through the ledger's own signalstats chain."""
     height, width = frames[0].shape[:2]
@@ -574,6 +597,7 @@ def _shot_color_sample(frames: Sequence[npt.NDArray[np.uint8]]) -> ShotColorSamp
         sat_mean=stats.sat_mean,
         warmth=stats.warmth,
         contrast_idx=stats.contrast_idx,
+        skin=_skin_sample(frames),
     )
 
 

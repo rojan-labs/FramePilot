@@ -22,7 +22,6 @@ import {
   LOOK_AMOUNTS,
   LOOK_INTENTS,
   SKIN_MIN_COVERAGE_RATIO,
-  ledgerMeasurementFromLight,
   solveColorMatch,
   solveExposureNormalize,
   solveLook,
@@ -305,16 +304,14 @@ describe('skin protection', () => {
 });
 
 describe('luma is solved as light, not as a code value (#153)', () => {
+  const code = (light: number): number => (16 + 219 * light) / 255;
   /** What the ledger would store for a neutral frame of these light levels. */
-  const greyFacts = (lumaMean: number, lumaP10: number, lumaP90: number): ColorMeasurement =>
-    ledgerMeasurementFromLight({
-      lumaMean,
-      lumaP10,
-      lumaP90,
-      red: lumaMean,
-      blue: lumaMean,
-      satMean: 0.1,
-    });
+  const greyFacts = (lumaMean: number, lumaP10: number, lumaP90: number): ColorMeasurement => ({
+    luma: { mean: code(lumaMean), p10: code(lumaP10), p90: code(lumaP90) },
+    chroma: { uMean: 128, vMean: 128, satMean: 0.1 },
+    warmth: 0,
+    contrastIdx: code(lumaP90) - code(lumaP10),
+  });
 
   it('one stop on a dark frame is solved as one stop', () => {
     // Read as codes this pair is only 0.62 stops apart, because both carry the 16-code floor.
@@ -643,25 +640,5 @@ describe('#107 — white balance is solved in the ledger’s own units', () => {
     expect(param(solution, 'saturation')).toBeGreaterThan(0);
     expect(Math.abs(param(solution, 'temperature'))).toBeLessThan(1e-3);
     expect(Math.abs(param(solution, 'tint'))).toBeLessThan(1e-3);
-  });
-
-  it('a rendered reading and a ledger reading of the same frame agree: an identity match', () => {
-    // The two provenances used to sit on scales 255/224 apart with and without the
-    // 16-code luma floor, so matching a frame to itself across them solved a grade.
-    const rgb: Rgb = [0.52, 0.44, 0.33];
-    const ledger = ledgerFacts(rgb);
-    const y = KR * rgb[0] + KG * rgb[1] + KB * rgb[2];
-    const rendered = ledgerMeasurementFromLight({
-      lumaMean: y,
-      lumaP10: Math.max(0, y - 0.25),
-      lumaP90: Math.min(1, y + 0.25),
-      red: rgb[0],
-      blue: rgb[2],
-      satMean: ledger.chroma.satMean,
-    });
-    expect(rendered.luma.mean).toBeCloseTo(ledger.luma.mean, 9);
-    expect(rendered.chroma.uMean).toBeCloseTo(ledger.chroma.uMean, 9);
-    expect(rendered.chroma.vMean).toBeCloseTo(ledger.chroma.vMean, 9);
-    expect(solveColorMatch(ledger, rendered).params).toEqual({});
   });
 });

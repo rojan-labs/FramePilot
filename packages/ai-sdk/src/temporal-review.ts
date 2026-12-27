@@ -280,6 +280,17 @@ const ShotColorSampleSchema = z
     satMean: unitInterval,
     warmth: finite,
     contrastIdx: unitInterval,
+    /** The shot's skin-coloured pixels, for the solver's skin cap. Absent where there are none. */
+    skin: fromEngine(
+      z
+        .object({
+          red: unitInterval,
+          green: unitInterval,
+          blue: unitInterval,
+          coverage: unitInterval,
+        })
+        .strict(),
+    ),
   })
   .strict();
 export type ShotColorSample = z.infer<typeof ShotColorSampleSchema>;

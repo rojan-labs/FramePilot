@@ -438,18 +438,6 @@ export class EvidenceStore {
   }
 
   /**
-   * Every handle the run has retired, oldest first.
-   *
-   * A tool that looks readings up by SUBJECT rather than by handle (the solved colour tools
-   * find a clip's `measure_color` reading themselves) needs this to tell "measured, then an
-   * edit made it untrue" from "never measured". Run 11 got the second sentence for the
-   * first case and was sent to re-measure clips it believed it had just measured.
-   */
-  public expiredEntries(): readonly ExpiredEvidence[] {
-    return [...this.expired.values()];
-  }
-
-  /**
    * Store a fresh result. Re-storing the same key returns the existing entry unchanged,
    * so a handle the model has already been given never silently changes meaning.
    */

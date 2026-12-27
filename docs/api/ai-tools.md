@@ -236,6 +236,15 @@ computes the result and returns it. Each takes an optional `assetId` (defaulting
 audio-bearing / video asset) plus tuning parameters (`noiseFloorDb`/`minSilenceSeconds` for
 silence, `threshold` for scenes). They return data only and never mutate the timeline.
 
+### Reading colour: `measure_color`
+
+`measure_color {}` measures every shot on screen in order and answers with one table: brightness,
+warmth and tint against the middle of the cut, and the biggest steps between neighbours.
+`measure_color { clipId }` measures one shot in full and returns a handle for `professional_color`
+`match_reference`. `match_color`, `normalize_exposure` and `apply_look` need neither: they measure
+their shots as they look on screen, grades included, before they solve. `apply_look` moves a shot from
+how it looks now, so a second call goes further. See [color commands](color-commands.md).
+
 ### Reading music: `detect_beats`
 
 Maps a piece of music (`framepilot_engine.analysis.music`, ADR 0212). Arguments: `assetId`, and
