@@ -116,7 +116,7 @@ interface CheckShot {
 const clipById = (tracks: readonly Track[], clipId: string): Clip | undefined =>
   tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 
-/** The clip with its whole-picture grading and nothing else drawn on it. */
+/** The part of the picture the clip shows, with its whole-picture grading and nothing else on it. */
 function gradingOnly(clip: Clip): Clip {
   const maskLimited = new Set(
     masksOf(clip).flatMap((mask) =>
@@ -124,7 +124,6 @@ function gradingOnly(clip: Clip): Clip {
     ),
   );
   const {
-    crop: _crop,
     blendMode: _blend,
     masks: _masks,
     captionStyle: _style,
@@ -145,16 +144,23 @@ export function isGraded(clip: Clip): boolean {
   return gradingOnly(clip).effects.length > 0;
 }
 
-/** The frame a shot is rendered in: its own shape, or `undefined` when nothing measured it. */
+/**
+ * The frame a shot is rendered in: the shape of what it shows. Two people cropped out of one
+ * recording of a call are two pictures, not the whole screen twice.
+ *
+ * @returns The frame, or `undefined` when nothing measured the source.
+ */
 function checkFrameOf(
   project: Project,
   clip: Clip,
 ): { readonly width: number; readonly height: number } | undefined {
   const size = assetDisplaySize(project.assets.find((asset) => asset.id === clip.assetId)?.media);
   if (size === null) return undefined;
-  const scale = CHECK_LONG_SIDE / Math.max(size.width, size.height);
+  const width = size.width * (clip.crop?.width ?? 1);
+  const height = size.height * (clip.crop?.height ?? 1);
+  const scale = CHECK_LONG_SIDE / Math.max(width, height);
   const even = (value: number): number => Math.max(2, Math.round((value * scale) / 2) * 2);
-  return { width: even(size.width), height: even(size.height) };
+  return { width: even(width), height: even(height) };
 }
 
 function readingOf(sample: ShotColorSample): ScreenReading {

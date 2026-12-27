@@ -385,13 +385,13 @@ describe('a solved grade the host can render', () => {
 });
 
 describe('what the check renders', () => {
-  it('is the graded picture alone, in its own shape', async () => {
+  it('is the part of the graded picture the shot shows, in its own shape', async () => {
     const engine = fakeEngine();
     const cropped = project(
       (clip) =>
         ({
           ...clip,
-          crop: { x: 0.2, y: 0, width: 0.4, height: 1 },
+          crop: { x: 0.2, y: 0, width: 0.5, height: 0.5 },
           keyframes: [{ time: 0, property: 'opacity', value: 0.2, easing: 'linear' }],
           effects: [{ id: 'soft', type: 'blur', params: { radius: 9 }, keyframes: [] }],
         }) as Clip,
@@ -401,7 +401,8 @@ describe('what the check renders', () => {
     expect(sent.resolution).toEqual({ width: 480, height: 270 });
     expect(sent.timeline.tracks).toHaveLength(1);
     for (const clip of sent.timeline.tracks[0]!.clips) {
-      expect(clip.crop).toBeUndefined();
+      // Two people cropped out of one recording are two pictures, not one screen twice.
+      expect(clip.crop).toEqual({ x: 0.2, y: 0, width: 0.5, height: 0.5 });
       expect(clip.keyframes).toEqual([]);
       expect(clip.effects.filter((effect) => effect.type !== 'color_grade')).toEqual([]);
     }
