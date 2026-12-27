@@ -1,6 +1,6 @@
 # ADR 0217: A cut is judged by the sound at its edge
 
-- **Status:** Accepted
+- **Status:** Accepted. Item 5 is replaced by ADR 0219: the errors do share a direction.
 - **Date:** 2026-12-27
 - **Builds on:** ADR 0175 (the shot ledger carries what was measured), ADR 0199 (facts, not gates).
 

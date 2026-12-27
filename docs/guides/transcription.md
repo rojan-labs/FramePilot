@@ -155,6 +155,20 @@ step before, but for one of two words that its length gave away; at most 6.7% af
 Two limits. Words with no clip recorded against them are not judged. If whisper-cli ever returns no
 measured times at all, the engine falls back to estimates, and that new transcript is reported too.
 
+## Word times are settled against the sound
+
+Whisper times words about 0.2 s late and TwelveLabs about 0.8 s early, all through a recording. As a
+transcript enters the project the engine measures the recording's pauses, moves the whole transcript by the
+offset those pauses show, and keeps every word out of them (`audio/word_times.py`,
+[ADR 0219](../adr/0219-word-times-are-settled-against-the-sound.md)). With fewer than ten pauses, as under
+music, the transcript is not moved. A transcript already in a project changes only when you transcribe again.
+
+## Sentences (local whisper.cpp)
+
+A recording that starts mid-sentence can come back in lower case without a full stop. The engine first asks
+whisper which language it hears. When that is certainly English, a short prompt makes it write sentences.
+Other languages are not prompted, because an English prompt turned them into a translation.
+
 ## Repetition collapse (local whisper.cpp)
 
 whisper.cpp can fall into a decoding loop on audio with no speech in it — wind, room tone,
@@ -170,7 +184,11 @@ the first two cycles are kept, the rest dropped, and one `warning` names the phr
 many words went. Words are only removed, never rewritten, so timings stay monotonic. Real
 speech does not repeat an identical multi-word segment five times consecutively at
 word-boundary precision; the accepted cost is a genuine single word said five or more times
-("no no no no no") keeping only two copies.
+("no no no no no") keeping only two copies. After a loop of several words, the pieces it leaves
+behind are dropped too.
+
+`drop_stacked_repeats` then removes repeats that vary too much to be a loop: ten or more words that
+alignment put within half a second and that were all said just before.
 
 ## Model management internals
 
