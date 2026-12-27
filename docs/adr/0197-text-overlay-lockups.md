@@ -103,3 +103,9 @@ The Inspector's colour and weight had the same trap. "Make the title white" mean
 
 The cost: a person can no longer recolour only the headline of a lockup in the Inspector, until it
 has a line picker. The assistant can, with `line`.
+
+**2026-12-27: one line's gap can be asked for.** In a travel film the supporting line stood twice the
+headline's height below it. The client asked for the lines closer; no argument reached `spaceBefore`,
+so the assistant split the title into two overlays. `set_text_style` and `add_text_layer` now take
+`gapPercent`, the clear space a viewer sees, and convert it. Six styles ship with a closer supporting
+line. Stored titles keep their values.
