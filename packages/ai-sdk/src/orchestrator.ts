@@ -283,6 +283,7 @@ import type {
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
 import { bakedPictureAreas } from './picture-area.js';
+import { knownPauses } from './pauses.js';
 import { knownSourceCuts } from './source-shots.js';
 import { autoCropNote } from './subject-framing.js';
 import { subjectTracks } from './subject-position.js';
@@ -4235,6 +4236,7 @@ export class Orchestrator {
     const pictureAreas = bakedPictureAreas(input.ledger);
     const subjects = subjectTracks(input.ledger);
     const sourceCuts = knownSourceCuts(input.ledger);
+    const pauses = knownPauses(input.ledger);
     return {
       userPrompt: input.userPrompt,
       ...(producedChanges !== undefined ? { producedChanges } : {}),
@@ -4252,6 +4254,7 @@ export class Orchestrator {
       ...(pictureAreas === undefined ? {} : { pictureAreas }),
       ...(subjects === undefined ? {} : { subjectTracks: subjects }),
       ...(sourceCuts === undefined ? {} : { sourceCuts }),
+      ...(pauses === undefined ? {} : { pauses }),
     };
   }
 
@@ -6213,7 +6216,7 @@ export class Orchestrator {
             autoCropNote(call.name, normalized, applied, toolCtx.ledger) +
             // The words the touched clips now play: source seconds alone let a run describe a
             // closing line its clip ran past (`heard-speech.ts`).
-            heardWordsNote(ctx.project, applied) +
+            heardWordsNote(ctx.project, applied, knownPauses(toolCtx.ledger)) +
             spokenFillerNote(call.name, applied, call.arguments) +
             // What a line of a title still keeps after the whole of it was restyled.
             lockupLineNote(call.name, applied, call.arguments) +

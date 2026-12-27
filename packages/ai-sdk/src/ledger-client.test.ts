@@ -464,11 +464,15 @@ describe('ledgerAssetIds', () => {
     });
 
   it('covers the whole bin before anything is placed: crops are aimed on placement', () => {
-    expect(ledgerAssetIds(project([]))).toEqual(['a', 'b', 'c']);
+    expect(ledgerAssetIds(project([]))).toEqual(['a', 'b', 'c', 'song']);
   });
 
   it('puts what the timeline shows first, and leaves out what is not in the bin', () => {
-    expect(ledgerAssetIds(project(['c', 'caption:1', 'c']))).toEqual(['c', 'a', 'b']);
+    expect(ledgerAssetIds(project(['c', 'caption:1', 'c']))).toEqual(['c', 'a', 'b', 'song']);
+  });
+
+  it('puts a narration the timeline plays with the footage it plays over', () => {
+    expect(ledgerAssetIds(project(['c', 'song']))).toEqual(['c', 'song', 'a', 'b']);
   });
 });
 
@@ -503,6 +507,22 @@ describe('LedgerClient.snapshot — a picture area measured late', () => {
 
     expect(first?.digests[0]?.subjectTrack).toBeNull();
     expect(second?.digests[0]?.subjectTrack).toEqual(subjectTrack);
+    expect(third).toBe(second);
+    expect(calls()).toBe(2);
+  });
+
+  it('does the same for the pauses of a narration, which has no shots and no digest', async () => {
+    const voice = (ranges: [number, number][] | null) => ({
+      ...page([], []),
+      pauses: [{ assetId: 'a1', ranges }],
+    });
+    const { client, calls } = clientFor([voice(null), voice([[1.5, 2]])]);
+    const first = await client.snapshot(request());
+    const second = await client.snapshot(request());
+    const third = await client.snapshot(request());
+
+    expect(first?.pauses).toEqual([{ assetId: 'a1', ranges: null }]);
+    expect(second?.pauses).toEqual([{ assetId: 'a1', ranges: [[1.5, 2]] }]);
     expect(third).toBe(second);
     expect(calls()).toBe(2);
   });

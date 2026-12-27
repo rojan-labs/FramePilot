@@ -18,6 +18,11 @@
  * range used twice reads the same in both places. Nothing is claimed when it could be false: a
  * looping transcript yields no clips, and words with no `assetId` count only when a single
  * asset can be the one speaking.
+ *
+ * ## What decides an edge
+ *
+ * The sound, where the engine measured its pauses (`pauses.ts`): an edge in a pause goes through
+ * no word, whatever the transcript's times say. Without a measurement the transcript decides.
  */
 import {
   assetsWithEstimatedWordTimes,
@@ -34,6 +39,7 @@ import { createLogger } from '@framepilot/shared-types';
 import type { Project, TranscriptWord } from '@framepilot/timeline-schema';
 import { spanIsHeard } from './audible-sound.js';
 import { frameToSeconds, secondsToFrame } from './frame-time.js';
+import { HEARABLE_SECONDS, pauseAt, type SourcePauses } from './pauses.js';
 import { detectTranscriptLoop } from './transcript-loop.js';
 
 const log = createLogger('ai-sdk:heard-speech');
@@ -43,13 +49,6 @@ const log = createLogger('ai-sdk:heard-speech');
  * or more is a phrase somebody may have meant to keep.
  */
 const STRAY_MAX_WORDS = 2;
-
-/**
- * The least of a word anyone hears, in timeline seconds. Shorter than a consonant, and inside
- * the timing error of word-level speech recognition: recorded interview cuts that sound clean
- * overlap the next word by 7 to 40 ms.
- */
-const HEARABLE_SECONDS = 0.05;
 
 /**
  * Source continuity within this many frames is not a cut at all.
@@ -187,6 +186,38 @@ function heardRange(
   return { words, first: heard[0]!, last: heard[heard.length - 1]!, touched };
 }
 
+const middleOf = (word: TranscriptWord): number => (word.start + word.end) / 2;
+
+/**
+ * The words `span` plays, without a neighbouring sentence the transcript puts in the silence at
+ * its edge.
+ *
+ * A clip cut in the pause after "liar." ends in silence, but the next sentence's first word is
+ * timed 0.7 s early and so reads as heard. Only a sentence the clip would play part of is left
+ * out: a whole one ("No.") may be a word timed into the pause it was spoken beside.
+ */
+function withoutSilentSentences(
+  range: HeardRange,
+  span: ClipSpan,
+  pauses: SourcePauses | undefined,
+): HeardRange {
+  const { words } = range;
+  let { first, last } = range;
+  const closing = pauseAt(pauses, span.assetId, span.sourceEnd, span.speed);
+  if (closing !== undefined && words[last + 1]?.sentence === words[last]!.sentence) {
+    let opens = last;
+    while (opens > first && words[opens - 1]!.sentence === words[last]!.sentence) opens -= 1;
+    if (opens > first && middleOf(words[opens]!) >= closing[0]) last = opens - 1;
+  }
+  const opening = pauseAt(pauses, span.assetId, span.sourceStart, span.speed);
+  if (opening !== undefined && words[first - 1]?.sentence === words[first]!.sentence) {
+    let closes = first;
+    while (closes < last && words[closes + 1]!.sentence === words[first]!.sentence) closes += 1;
+    if (closes < last && middleOf(words[closes]!) <= opening[1]) first = closes + 1;
+  }
+  return { ...range, first, last };
+}
+
 /** Everything one edge needs to be judged. */
 interface EdgeInput {
   readonly side: 'start' | 'end';
@@ -198,6 +229,7 @@ interface EdgeInput {
   readonly heard: readonly ClipSpan[];
   readonly fps: number;
   readonly mediaEnd: number | undefined;
+  readonly pauses: SourcePauses | undefined;
 }
 
 /** Whether another heard clip plays on from this edge, so the sound never stops here. */
@@ -221,13 +253,15 @@ function soundCarriesOn({ side, span, heard, fps }: EdgeInput): boolean {
 
 /**
  * The word this edge falls strictly inside, by frame: its first and last frames are clean. An
- * edge that keeps or loses less of the word than anyone hears is clean too.
+ * edge that keeps or loses less of the word than anyone hears is clean too, and so is one in a
+ * measured pause.
  */
 function wordCutAt(input: EdgeInput): CutWord | undefined {
-  const { side, span, range, fps, mediaEnd } = input;
+  const { side, span, range, fps, mediaEnd, pauses } = input;
   const source = side === 'end' ? span.sourceEnd : span.sourceStart;
   // The recording stops here; there is no more of the word to keep.
   if (side === 'end' && mediaEnd !== undefined && source >= mediaEnd - 1 / fps) return undefined;
+  if (pauseAt(pauses, span.assetId, source, span.speed) !== undefined) return undefined;
   const edge = secondsToFrame(source, fps);
   const cut = range.touched
     .map((i) => range.words[i]!)
@@ -298,10 +332,12 @@ function readEdge(input: EdgeInput): SpeechEdge {
  * last frame do to the words there.
  *
  * @param project - The project to read. Not mutated.
+ * @param pauses - Where each recording's speech stops, when it was measured.
  * @param wanted - Limits which clips are described; the rest still count as neighbours.
  */
 export function heardClips(
   project: Project,
+  pauses?: SourcePauses,
   wanted: (clipId: string) => boolean = () => true,
 ): readonly HeardClip[] {
   if (project.transcript.length === 0) return [];
@@ -323,7 +359,9 @@ export function heardClips(
   const estimated = new Set(assetsWithEstimatedWordTimes(project.transcript));
   const speaking = heard.flatMap((span) => {
     const range = heardRange(map, span, wordsOf(span.assetId));
-    return range === undefined ? [] : [{ span, range }];
+    return range === undefined
+      ? []
+      : [{ span, range: withoutSilentSentences(range, span, pauses) }];
   });
   const slack = 0.5 / fps;
   return speaking.flatMap(({ span, range }, index) => {
@@ -334,7 +372,8 @@ export function heardClips(
     while (before >= 0 && speaking[before]!.span.end > span.start + slack) before -= 1;
     let after = index + 1;
     while (after < speaking.length && speaking[after]!.span.start < span.end - slack) after += 1;
-    const shared = { span, range, heard, fps, mediaEnd: assets.get(span.assetId)?.durationSeconds };
+    const mediaEnd = assets.get(span.assetId)?.durationSeconds;
+    const shared = { span, range, heard, fps, mediaEnd, pauses };
     return [
       {
         clipId: span.clipId,
@@ -405,18 +444,23 @@ function edgeRank({ start, end }: HeardClip): number {
  *
  * @param before - The working copy the edit was applied to.
  * @param after - The working copy the edit produced.
+ * @param pauses - Where each recording's speech stops, when it was measured.
  */
-export function heardWordsNote(before: Project, after: Project): string {
+export function heardWordsNote(before: Project, after: Project, pauses?: SourcePauses): string {
   // The edit has already applied and validated; a description that fails costs a log line.
   try {
-    return describeChangedSpeech(before, after);
+    return describeChangedSpeech(before, after, pauses);
   } catch (error) {
     log.warn('heard-words note skipped; the edit stands', { error: String(error) });
     return '';
   }
 }
 
-function describeChangedSpeech(before: Project, after: Project): string {
+function describeChangedSpeech(
+  before: Project,
+  after: Project,
+  pauses: SourcePauses | undefined,
+): string {
   if (after.transcript.length === 0) return '';
   const was = playedSource(before);
   const now = playedSource(after);
@@ -424,7 +468,7 @@ function describeChangedSpeech(before: Project, after: Project): string {
     [...now].filter(([id, played]) => was.get(id) !== played).map(([id]) => id),
   );
   if (changed.size === 0) return '';
-  const clips = heardClips(after, (id) => changed.has(id));
+  const clips = heardClips(after, pauses, (id) => changed.has(id));
   if (clips.length === 0) return '';
   const quoted = new Set(
     clips.length <= NOTE_QUOTE_ALL_CLIPS

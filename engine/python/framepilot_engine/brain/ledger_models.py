@@ -37,6 +37,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from framepilot_engine.analysis.pauses import Pause
 from framepilot_engine.analysis.picture_area import PictureArea
 from framepilot_engine.analysis.prompt_bank import PROMPT_BANK_VERSION
 from framepilot_engine.analysis.subject_track import SubjectTrack
@@ -367,6 +368,18 @@ class AssetDigest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class SourcePauses(BaseModel):
+    """Where one source's speech stops, which says whether a cut there goes through a word."""
+
+    asset_id: str = Field(alias="assetId")
+    ranges: list[Pause] | None = Field(
+        description="Asset seconds, in order. Null while they are still being measured, which "
+        "is not the same as having none.",
+    )
+
+    model_config = {"populate_by_name": True}
+
+
 class LedgerSnapshot(BaseModel):
     """What one run reads: the shots of the assets its timeline references, plus digests.
 
@@ -376,6 +389,11 @@ class LedgerSnapshot(BaseModel):
 
     shots: list[ShotRecord] = Field(default_factory=list)
     digests: list[AssetDigest] = Field(default_factory=list)
+    pauses: list[SourcePauses] = Field(
+        default_factory=list,
+        description="One entry for each asked-for asset with sound, whether or not it has "
+        "shots: a narration has no picture and no digest.",
+    )
     coverage: TierCoverage = Field(default_factory=TierCoverage)
     next_cursor: str | None = Field(default=None, alias="nextCursor")
 

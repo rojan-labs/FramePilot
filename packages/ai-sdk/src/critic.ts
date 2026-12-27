@@ -73,6 +73,7 @@ import {
 } from './picture-area.js';
 import { cutSubjectFinding } from './subject-framing.js';
 import type { SubjectTracks } from './subject-position.js';
+import { pauseAt, type SourcePauses } from './pauses.js';
 import type { SourceCuts } from './source-shots.js';
 import type { VisionReviewReport } from './vision-review.js';
 import { createLogger } from '@framepilot/shared-types';
@@ -239,6 +240,11 @@ export interface CritiqueOptions {
    * one shot. Absent when nothing was measured, and the jump cut check then says so.
    */
   readonly sourceCuts?: SourceCuts;
+  /**
+   * Where each recording's speech stops (`pauses.ts`). Absent when nothing was measured, and the
+   * checks on where speech is cut then go by the transcript's word times.
+   */
+  readonly pauses?: SourcePauses;
 }
 
 /** One measured subject's face, over the timeline span it was measured for. */
@@ -2405,12 +2411,16 @@ function unattributedSpeechAssets(project: Project): ReadonlySet<string> | undef
  * track) warns, because there the word may be meant to be cut off. Those edges come from
  * `heard-speech.ts`, which claims a word for a clip only when the clip's asset surely spoke it.
  * A split with nothing removed is neither: the sound runs straight across it.
+ *
+ * An edge in a measured pause goes through no word, however the transcript timed the words
+ * around it (ADR 0217).
  */
 function checkWordSevered(
   project: Project,
   fps: number,
   loop: TranscriptLoop | undefined,
   speech: readonly HeardClip[],
+  pauses: SourcePauses | undefined,
 ): CriticCheck {
   if (project.transcript.length === 0) {
     return check(
@@ -2478,6 +2488,8 @@ function checkWordSevered(
   /** The word a source instant falls strictly inside, for this clip's asset. */
   const severedWordAt = (clip: Clip | undefined, sourceSeconds: number): string | undefined => {
     if (!clip || !audible.has(clip.id)) return undefined;
+    const speed = Math.abs(clip.speed ?? 1);
+    if (pauseAt(pauses, clip.assetId, sourceSeconds, speed) !== undefined) return undefined;
     const frame = secondsToFrame(sourceSeconds, fps);
     // Binary search to the first word starting at or after `frame`…
     let low = 0;
@@ -3408,7 +3420,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     (word) => loop === undefined || word.end <= loop.startSeconds || word.start >= loop.endSeconds,
   );
   // Which words each audible clip plays, read once for the two checks on where speech breaks.
-  const speech = heardClips(project);
+  const speech = heardClips(project, options.pauses);
   const checks: CriticCheck[] = [
     checkRequestMatch(options),
     checkPicturePresent(project, options),
@@ -3426,7 +3438,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkTranscriptReliable(project, loop),
     // Editorial checks (Phase 4) — "is this a good cut?", after "is it well-formed?".
     checkJumpCut(screen, spokenIn, options.sourceCuts),
-    checkWordSevered(project, fps, loop, speech),
+    checkWordSevered(project, fps, loop, speech, options.pauses),
     checkStrayWords(speech),
     checkDeadAir(project, fps, options, loop),
     checkTransitionFit(project, fps),

@@ -103,7 +103,11 @@ interface CachedAsset {
   readonly key: string;
   readonly shots: readonly ShotRecord[];
   readonly digest: AssetDigest | null;
+  /** Absent when the asset has no sound to measure. */
+  readonly pauses?: SourcePauses;
 }
+
+type SourcePauses = NonNullable<LedgerSnapshot['pauses']>[number];
 
 const EMPTY_COVERAGE: TierCoverage = { measured: 0, labelled: 0, described: 0, total: 0 };
 
@@ -165,6 +169,7 @@ function cacheKey(
   assetId: string,
   shots: readonly ShotRecord[],
   digest: AssetDigest | null,
+  pauses: SourcePauses | undefined,
 ): string {
   const contentHash = digest?.contentHash ?? shots[0]?.contentHash ?? '-';
   const [t0, t1, t2] = tierVersionsOf(shots);
@@ -175,7 +180,8 @@ function cacheKey(
     ? `|${String(area.x)},${String(area.y)},${String(area.width)},${String(area.height)}`
     : '';
   const subject = digest?.subjectTrack ? '|subject' : '';
-  return `${assetId}|${contentHash}|${String(t0)}.${String(t1)}.${String(t2)}${picture}${subject}`;
+  const speech = pauses?.ranges ? '|pauses' : '';
+  return `${assetId}|${contentHash}|${String(t0)}.${String(t1)}.${String(t2)}${picture}${subject}${speech}`;
 }
 
 /** Count how many of the served rows carry each tier. */
@@ -202,14 +208,16 @@ const LEDGER_RUN_ASSETS = 200;
  * once the clip is there arrive too late to aim it.
  *
  * Only ids the bin holds: a caption or a title clip has an asset id that can never have facts.
+ * Sound files come last. They have no picture, but a narration's pauses decide where it is cut.
  *
  * @param project - The project the run starts on.
  * @returns Asset ids, the timeline's first, at most {@link LEDGER_RUN_ASSETS}.
  */
 export function ledgerAssetIds(project: Project): string[] {
-  const inBin = new Set(
-    project.assets.filter((asset) => asset.kind !== 'audio').map((asset) => asset.id),
-  );
+  const isSound = (asset: Project['assets'][number]): boolean => asset.kind === 'audio';
+  const seen = project.assets.filter((asset) => !isSound(asset)).map((asset) => asset.id);
+  const heard = project.assets.filter(isSound).map((asset) => asset.id);
+  const inBin = new Set([...seen, ...heard]);
   const placed = project.timeline.tracks
     .flatMap((track) => track.clips.map((clip) => clip.assetId))
     .filter((assetId) => inBin.has(assetId));
@@ -274,7 +282,8 @@ export class LedgerClient {
       return (
         entry === undefined ||
         entry.digest?.pictureArea === null ||
-        entry.digest?.subjectTrack === null
+        entry.digest?.subjectTrack === null ||
+        entry.pauses?.ranges === null
       );
     });
     let failed = false;
@@ -286,6 +295,7 @@ export class LedgerClient {
 
     const shots: ShotRecord[] = [];
     const digests: AssetDigest[] = [];
+    const pauses: SourcePauses[] = [];
     const identity: string[] = [];
     for (const assetId of wanted) {
       const slot = cacheSlot(request.projectId, assetId);
@@ -298,6 +308,7 @@ export class LedgerClient {
       identity.push(entry.key);
       shots.push(...entry.shots);
       if (entry.digest) digests.push(entry.digest);
+      if (entry.pauses) pauses.push(entry.pauses);
     }
     if (failed && identity.length === 0) return null;
 
@@ -310,6 +321,7 @@ export class LedgerClient {
     const snapshot: LedgerSnapshot = {
       shots,
       digests,
+      ...(pauses.length > 0 ? { pauses } : {}),
       coverage: shots.length > 0 ? coverageOf(shots) : EMPTY_COVERAGE,
     };
     this.lastKey = key;
@@ -399,6 +411,7 @@ export class LedgerClient {
   ): void {
     const shotsByAsset = new Map<string, ShotRecord[]>();
     const digestByAsset = new Map<string, AssetDigest>();
+    const pausesByAsset = new Map<string, SourcePauses>();
     for (const page of pages) {
       for (const shot of page.shots) {
         const bucket = shotsByAsset.get(shot.assetId);
@@ -406,16 +419,23 @@ export class LedgerClient {
         else shotsByAsset.set(shot.assetId, [shot]);
       }
       for (const digest of page.digests) digestByAsset.set(digest.assetId, digest);
+      for (const entry of page.pauses ?? []) pausesByAsset.set(entry.assetId, entry);
     }
     for (const assetId of requested) {
       const shots = shotsByAsset.get(assetId) ?? [];
       const digest = digestByAsset.get(assetId) ?? null;
+      const pauses = pausesByAsset.get(assetId);
       const slot = cacheSlot(projectId, assetId);
       // Delete before set: `Map` keeps insertion order and a plain `set` on an existing key
       // leaves it where it was, so a re-read would not refresh its recency and the oldest
       // key would not be the least recently stored one.
       this.cache.delete(slot);
-      this.cache.set(slot, { key: cacheKey(assetId, shots, digest), shots, digest });
+      this.cache.set(slot, {
+        key: cacheKey(assetId, shots, digest, pauses),
+        shots,
+        digest,
+        ...(pauses === undefined ? {} : { pauses }),
+      });
     }
     while (this.cache.size > this.maxCachedAssets) {
       const oldest = this.cache.keys().next();

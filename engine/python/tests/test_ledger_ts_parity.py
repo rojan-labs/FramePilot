@@ -40,6 +40,7 @@ from framepilot_engine.brain.ledger_models import (
     ScreenContent,
     ShotRecord,
     ShotSize,
+    SourcePauses,
     SubjectKind,
     TierCoverage,
 )
@@ -143,6 +144,7 @@ def test_small_object_parity() -> None:
         ("SubjectBoxSchema", SubjectBox),
         ("SubjectLookSchema", SubjectLook),
         ("SubjectTrackSchema", SubjectTrack),
+        ("SourcePausesSchema", SourcePauses),
         ("LedgerSnapshotSchema", LedgerSnapshot),
     ):
         ts_keys = _ts_schema_keys(schema_name)

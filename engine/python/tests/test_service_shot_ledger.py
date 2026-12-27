@@ -832,3 +832,59 @@ def test_a_subject_still_being_measured_reads_as_null(
     started[0]()
     assert _tracks(held) == {"a0": RIDER_WIRE}
     assert len(started) == 1
+
+
+# --- The pauses in the speech ----------------------------------------------------
+
+
+def _fake_pauses(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[str]:
+    """Replace the pause decode; returns the file names it was asked about."""
+    asked: list[str] = []
+
+    def _measure(path: Path, **kw: Any) -> list[tuple[float, float]]:
+        asked.append(path.name)
+        if isinstance(answer, Exception):
+            raise answer
+        return list(answer)
+
+    monkeypatch.setattr(service_module, "measure_pauses", _measure)
+    return asked
+
+
+def _seed_narration(root: Path) -> None:
+    (root / "voice.mp3").write_bytes(b"\x00\x00fake\x00\x00")
+    probe = MediaInfo(
+        path="/voice.mp3",
+        duration_seconds=12.0,
+        format_name="mp3",
+        streams=[StreamInfo(index=0, codec_type="audio")],
+    ).model_dump(mode="json")
+    with open_brain(root, "p1") as store:
+        store.upsert_asset("voice", path="voice.mp3", content_sha256="sha-voice", probe=probe)
+
+
+def _pauses(client: TestClient) -> Any:
+    params = {"projectId": "p1", "assetIds": "a0,voice"}
+    return client.get("/brain/shots", params=params).json()["pauses"]
+
+
+def test_a_narration_has_pauses_though_it_has_no_picture_and_a_silent_video_has_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_assets(tmp_path, tmp_path, count=1)
+    _seed_narration(tmp_path)
+    asked = _fake_pauses(monkeypatch, [(1.5, 2.0)])
+    client = _client(tmp_path, monkeypatch)
+
+    assert _pauses(client) == [{"assetId": "voice", "ranges": [[1.5, 2.0]]}]
+    assert _pauses(client) == [{"assetId": "voice", "ranges": [[1.5, 2.0]]}]
+    assert asked == ["voice.mp3"]
+
+
+def test_pauses_nobody_could_measure_are_null_and_never_an_empty_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_narration(tmp_path)
+    _fake_pauses(monkeypatch, FFmpegError("no decoder"))
+
+    assert _pauses(_client(tmp_path, monkeypatch)) == [{"assetId": "voice", "ranges": None}]

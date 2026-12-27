@@ -94,6 +94,7 @@ def _patch_all_analyzers(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> N
         # The silence analyzer now measures at the probe floor and filters after (see
         # `summarize_silence`), so the fake takes whatever thresholds it is called with.
         "detect_silence": lambda path, **kwargs: [SilentRange(start=1.0, end=2.0, duration=1.0)],
+        "measure_pauses": lambda path, **kwargs: [(1.0, 2.0)],
         "detect_scenes": lambda path, *, timeout=None: [SceneCut(time=3.0)],
         "measure_loudness": lambda path, *, timeout=None: LoudnessAnalysis(
             integrated_lufs=-16.0, loudness_range_lu=4.0, true_peak_dbfs=-1.2
@@ -578,6 +579,26 @@ def test_analyze_persists_results_and_serves_cache_hits(
     }
 
 
+def test_an_imported_recording_has_its_pauses_before_a_run_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    measured: list[Path] = []
+
+    def _measure(path: Path, **kwargs: Any) -> list[tuple[float, float]]:
+        measured.append(path)
+        return [(1.5, 2.0)]
+
+    client, project_path, _ = _sandboxed_setup(tmp_path, monkeypatch, measure_pauses=_measure)
+
+    for _ in range(2):
+        body = _post_analyze(client, project_path, depth="quick", projectId="pa").json()
+        assert "pauses" not in [entry["kind"] for entry in body["results"]]
+
+    ledger = client.get("/brain/shots", params={"projectId": "pa", "assetIds": "vid"}).json()
+    assert ledger["pauses"] == [{"assetId": "vid", "ranges": [[1.5, 2.0]]}]
+    assert len(measured) == 1
+
+
 def test_analyze_cache_invalidates_when_source_bytes_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -600,7 +621,7 @@ def test_analyze_non_ok_entries_are_not_persisted(
 
     resp = _post_analyze(client, project_path, kinds=["loudness"], projectId="pa")
     assert resp.json()["results"][0]["status"] == "unavailable"
-    listing = client.get("/brain/analysis", params={"projectId": "pa"})
+    listing = client.get("/brain/analysis", params={"projectId": "pa", "kind": "loudness"})
     assert listing.status_code == 200
     assert listing.json()["available"] is True
     assert listing.json()["results"] == []
@@ -626,10 +647,11 @@ def test_brain_analysis_route_lists_and_filters_rows(
     body = listing.json()
     assert body["available"] is True
     kinds = {row["kind"] for row in body["results"]}
-    assert kinds == {"probe", "silence"}
+    assert kinds == {"probe", "silence", "pauses"}
     assert all(row["assetId"] == "vid" for row in body["results"])
     assert all(row["source"] == "machine" for row in body["results"])
-    assert body["results"][0]["tool"].endswith("@v1")
+    tools = {row["kind"]: row["tool"] for row in body["results"]}
+    assert tools["probe"].endswith("@v1")
 
     only_silence = client.get("/brain/analysis", params={"projectId": "pa", "kind": "silence"})
     assert [r["kind"] for r in only_silence.json()["results"]] == ["silence"]
