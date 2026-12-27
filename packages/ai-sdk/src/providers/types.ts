@@ -15,6 +15,7 @@
  * tool boundary.
  */
 
+import type { AiReasoningEffort } from '@framepilot/shared-types';
 import type { Usage } from '../reliability/types.js';
 
 /**
@@ -188,9 +189,10 @@ export interface AiCompletionRequest {
 
 /**
  * How much thinking to ask for. Mirrors the `reasoning_effort` values every
- * OpenAI-compatible gateway accepts; Anthropic-style budgets are derived from it.
+ * OpenAI-compatible gateway accepts, plus the two higher levels the login providers offer on
+ * some models. A model that lacks the level runs at the nearest one it has.
  */
-export type ReasoningEffort = 'low' | 'medium' | 'high';
+export type ReasoningEffort = AiReasoningEffort;
 
 /**
  * A model's request to invoke one registered tool. `arguments` is untrusted JSON

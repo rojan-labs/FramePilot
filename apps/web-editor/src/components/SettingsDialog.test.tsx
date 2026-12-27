@@ -11,7 +11,7 @@ import { applyBrowserUpdate, loadBrowserAiConfig } from '../editor/aiConfigStora
 import { loadUserMemory } from '../editor/userMemoryStorage.js';
 import { SettingsDialog } from './SettingsDialog.js';
 import type { FramePilotBridge } from '@framepilot/shared-types';
-import { capabilitiesFor, DEFAULT_MAX_RUN_MINUTES, DEFAULT_MAX_RUN_USD } from '@framepilot/ai-sdk';
+import { DEFAULT_MAX_RUN_MINUTES, DEFAULT_MAX_RUN_USD } from '@framepilot/ai-sdk';
 
 afterEach(() => {
   localStorage.clear();
@@ -130,7 +130,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByLabelText('Search shortcuts')).toBeDefined();
   });
 
-  it('saves a provider API key and model from the AI section (no bridge → localStorage)', () => {
+  it('saves a provider API key, and makes the first connected provider the one in use', () => {
     open();
     fireEvent.click(screen.getByText('AI'));
     // Anthropic's row is the one expanded by default, so its fields are the visible
@@ -138,60 +138,36 @@ describe('SettingsDialog', () => {
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'sk-abc' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]!);
     expect(loadBrowserAiConfig().keys.anthropic).toBe('sk-abc');
-
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'claude-x' } });
-    expect(loadBrowserAiConfig().models.anthropic).toBe('claude-x');
+    expect(loadBrowserAiConfig().activeProvider).toBe('anthropic');
   });
 
-  it('switches the active provider from the AI section via the Select (H11)', () => {
+  it('leaves the provider in use alone when another one is connected', () => {
+    applyBrowserUpdate({ activeProvider: 'anthropic', keys: { anthropic: 'sk-abc' } });
     open();
     fireEvent.click(screen.getByText('AI'));
-    fireEvent.click(screen.getByRole('combobox', { name: 'Active provider' }));
-    fireEvent.click(screen.getByRole('option', { name: 'NVIDIA NIM' }));
-    expect(loadBrowserAiConfig().activeProvider).toBe('nvidia');
+    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter settings' }));
+    const keyField = document.getElementById('ai-key-openrouter') as HTMLInputElement;
+    fireEvent.change(keyField, { target: { value: 'sk-or' } });
+    fireEvent.keyDown(keyField, { key: 'Enter' });
+    expect(loadBrowserAiConfig().activeProvider).toBe('anthropic');
   });
 
-  it('lists the hosted providers in the picker, and no longer offers GitHub', () => {
-    // GitHub Models / GitHub Copilot were removed from the product 2026-08-07. Asserted
-    // as an absence, not just deleted from the list, so re-adding them is a decision
-    // rather than an accident.
+  it('connects providers and leaves choosing a model to the composer', () => {
     open();
     fireEvent.click(screen.getByText('AI'));
-    fireEvent.click(screen.getByRole('combobox', { name: 'Active provider' }));
-    expect(screen.getByRole('option', { name: 'OpenRouter' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'DeepSeek' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: /GitHub/i })).toBeNull();
-    fireEvent.click(screen.getByRole('option', { name: 'DeepSeek' }));
-    expect(loadBrowserAiConfig().activeProvider).toBe('deepseek');
+    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter settings' }));
+    expect(screen.queryByRole('combobox', { name: 'Active provider' })).toBeNull();
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Reasoning' })).toBeNull();
+    // GitHub Models was removed from the product; an absence so re-adding it is a decision.
+    expect(screen.queryByRole('button', { name: /GitHub/i })).toBeNull();
   });
 
-  it('gives every provider the picker offers a settings row of its own', () => {
-    // The regression this guards: the picker was built from the HOST's provider list
-    // while the accordions below were built from a hardcoded browser roster. On desktop
-    // those diverged — `claude-agent-sdk` was selectable but had no panel, so choosing it
-    // left another provider's API-key field open underneath as if it were the one being
-    // configured. One source of truth, asserted rather than assumed.
-    open();
-    fireEvent.click(screen.getByText('AI'));
-    fireEvent.click(screen.getByRole('combobox', { name: 'Active provider' }));
-    const offered = screen
-      .getAllByRole('option')
-      .map((option) => option.textContent ?? '')
-      .filter((label) => label !== 'Offline mock');
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Active provider' }), {
-      key: 'Escape',
-    });
-
-    for (const label of offered) {
-      expect(screen.getByRole('button', { name: `${label} settings` })).toBeTruthy();
-    }
-  });
-
-  it('gives the Claude-login provider a panel with directions and a model field, and no key box', async () => {
+  it('gives the Claude-login provider a panel with directions and no key box', async () => {
     // The desktop case the browser roster cannot reach: `claude-agent-sdk` is offered by
     // the host, so it must get a real settings row. A key field here would be a dead end —
     // the credential is an OS-keychain login — so the row has to explain how signing in
-    // works instead, while still letting the model be set.
+    // works instead.
     window.framepilot = {
       aiConfigGet: vi.fn(async () => ({
         activeProvider: 'claude-agent-sdk' as const,
@@ -234,40 +210,11 @@ describe('SettingsDialog', () => {
     await screen.findByRole('button', { name: 'Claude (your Claude Code login) settings' });
 
     // The ACTIVE provider's row is the one that opens, so its fields are the visible ones.
-    await waitFor(() => expect(document.getElementById('ai-model-claude-agent-sdk')).toBeTruthy());
+    expect(await screen.findByText('How this signs in')).toBeTruthy();
     expect(document.getElementById('ai-key-claude-agent-sdk')).toBeNull();
-    expect(screen.getByText('How this signs in')).toBeTruthy();
     expect(screen.getAllByText('claude login').length).toBeGreaterThan(0);
-    // Models come from the authenticated Claude Code catalog, not a bundled list.
-    fireEvent.click(screen.getByRole('button', { name: 'Load models' }));
-    await waitFor(() => {
-      expect(window.framepilot?.aiModelCatalog).toHaveBeenCalledWith('claude-agent-sdk');
-    });
-
-    // The model is picked from the app's Select, not a native datalist.
-    const picker = document.getElementById('ai-model-claude-agent-sdk') as HTMLElement;
-    expect(picker.getAttribute('role')).toBe('combobox');
-    fireEvent.click(picker);
-    expect(screen.getByRole('option', { name: 'Claude Sonnet 5' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('option', { name: 'Claude Sonnet 5' }));
-    await waitFor(() => {
-      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
-        models: { 'claude-agent-sdk': 'claude-sonnet-5' },
-      });
-    });
-
-    // A custom id is still possible, so a model newer than this build stays usable.
-    fireEvent.click(picker);
-    fireEvent.click(screen.getByRole('option', { name: 'Custom model id…' }));
-    expect(screen.getByRole('textbox', { name: 'Custom model id' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('combobox', { name: 'Reasoning' }));
-    fireEvent.click(screen.getByRole('option', { name: 'High' }));
-    await waitFor(() => {
-      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
-        reasoningEfforts: { 'claude-agent-sdk': 'high' },
-      });
-    });
+    // Reading the account's models starts the Claude CLI, so opening Settings must not do it.
+    expect(window.framepilot?.aiModelCatalog).not.toHaveBeenCalled();
   });
 
   it('connects Codex through the desktop ChatGPT login and never shows an API-key field', async () => {
@@ -303,35 +250,13 @@ describe('SettingsDialog', () => {
     );
     fireEvent.click(screen.getByText('AI'));
     await screen.findByRole('button', { name: 'Codex (your ChatGPT login) settings' });
-    await waitFor(() => expect(document.getElementById('ai-model-openai-codex')).toBeTruthy());
+    expect(await screen.findByRole('button', { name: 'Continue with ChatGPT' })).toBeTruthy();
     expect(document.getElementById('ai-key-openai-codex')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Continue with ChatGPT' })).toBeTruthy();
     expect(screen.getByText(/opens in your browser/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue with ChatGPT' }));
     await screen.findByRole('button', { name: 'Disconnect' });
     expect(window.framepilot?.chatGptLoginStart).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      expect(window.framepilot?.aiModelCatalog).toHaveBeenCalledWith('openai-codex');
-    });
-    const modelPicker = screen.getByRole('combobox', { name: 'Model' });
-    fireEvent.click(modelPicker);
-    expect(screen.getByRole('option', { name: 'GPT-6 Luna' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'GPT-6 Codex' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('option', { name: 'GPT-6 Codex' }));
-    await waitFor(() => {
-      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
-        models: { 'openai-codex': 'gpt-6-codex' },
-      });
-    });
-
-    fireEvent.click(screen.getByRole('combobox', { name: 'Reasoning' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Medium' }));
-    await waitFor(() => {
-      expect(window.framepilot?.aiConfigSet).toHaveBeenCalledWith({
-        reasoningEfforts: { 'openai-codex': 'medium' },
-      });
-    });
   });
 
   it('expands a collapsed provider row to reveal its fields (accordion)', () => {
@@ -345,47 +270,6 @@ describe('SettingsDialog', () => {
     fireEvent.change(keyField, { target: { value: 'sk-or-1' } });
     fireEvent.keyDown(keyField, { key: 'Enter' });
     expect(loadBrowserAiConfig().keys.openrouter).toBe('sk-or-1');
-  });
-
-  it('warns that an unknown model id makes the context capacity a guess', () => {
-    open();
-    fireEvent.click(screen.getByText('AI'));
-    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter settings' }));
-    const modelField = document.getElementById('ai-model-openrouter') as HTMLInputElement;
-    fireEvent.change(modelField, { target: { value: 'openrouter/auto' } });
-
-    // A hint, not a validation error: the value still saves exactly as typed, because a
-    // model newer than the bundled catalog must stay usable.
-    expect(loadBrowserAiConfig().models.openrouter).toBe('openrouter/auto');
-    expect(screen.getByText(/Context capacity will be assumed at 128K tokens/)).toBeTruthy();
-    expect(screen.getByRole('note')).toBeTruthy();
-    expect(screen.getByRole('note').textContent).toMatch(/each model keeps its own prompt cache/);
-  });
-
-  it('says nothing about capacity or caching for a model the catalog knows', () => {
-    // Guard the premise: if this id ever leaves the catalog the test must fail loudly
-    // rather than pass because both hints are absent for the wrong reason.
-    expect(capabilitiesFor('openrouter', 'anthropic/claude-sonnet-4-5').source).toBe('known_model');
-    open();
-    fireEvent.click(screen.getByText('AI'));
-    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter settings' }));
-    fireEvent.change(document.getElementById('ai-model-openrouter') as HTMLInputElement, {
-      target: { value: 'anthropic/claude-sonnet-4-5' },
-    });
-    expect(screen.queryByText(/Context capacity will be assumed/)).toBeNull();
-    expect(screen.queryByRole('note')).toBeNull();
-  });
-
-  it('warns about capacity but not caching for an unknown id that is not auto-routed', () => {
-    expect(capabilitiesFor('openrouter', 'some-unreleased-model').source).toBe('provider_default');
-    open();
-    fireEvent.click(screen.getByText('AI'));
-    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter settings' }));
-    fireEvent.change(document.getElementById('ai-model-openrouter') as HTMLInputElement, {
-      target: { value: 'some-unreleased-model' },
-    });
-    expect(screen.getByText(/Context capacity will be assumed at 128K tokens/)).toBeTruthy();
-    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('expands the collapsed DeepSeek row to reveal its fields (accordion)', () => {

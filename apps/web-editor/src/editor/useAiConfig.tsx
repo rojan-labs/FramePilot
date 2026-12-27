@@ -38,15 +38,33 @@ import {
   toAiConfig as browserToAiConfig,
 } from './aiConfigStorage.js';
 
+/** A signed-in account's model list, as far as it has been read this session. */
+export interface ModelCatalog {
+  readonly status: 'loading' | 'ready' | 'error';
+  readonly models: readonly AiModelOption[];
+  readonly error?: string;
+}
+
+export type ModelCatalogs = Partial<Record<AiLoginProviderName, ModelCatalog>>;
+
+/** What the composer's picker saves when a model is chosen. */
+export interface ModelSelection {
+  readonly provider: AiProviderName;
+  readonly model: string;
+  /** Set when the saved effort does not exist on the new model; `null` clears it. */
+  readonly reasoningEffort?: AiReasoningEffort | null;
+}
+
 /** The config value plus mutators exposed through the context. */
 export interface AiConfigContextValue {
   readonly config: AiConfig;
-  /** Switch the provider AI runs use by default. */
-  readonly setActiveProvider: (name: AiProviderName) => void;
-  /** Save (`string`) or clear (`null`) a provider's API key. */
+  /** Run the agent on this model, switching provider when it belongs to another one. */
+  readonly selectModel: (selection: ModelSelection) => void;
+  /**
+   * Save (`string`) or clear (`null`) a provider's API key. Connecting one while the active
+   * provider cannot run makes it the active one, so the first key is all the setup there is.
+   */
   readonly setKey: (name: AiProviderName, key: string | null) => void;
-  /** Set a provider's model id (empty string restores the default). */
-  readonly setModel: (name: AiProviderName, model: string) => void;
   /** Set a fixed login-provider reasoning level or clear it to preserve automatic behavior. */
   readonly setReasoningEffort: (
     name: AiLoginProviderName,
@@ -97,8 +115,15 @@ export interface AiConfigContextValue {
   readonly chatGptLoginCancel: () => Promise<void>;
   /** Remove desktop-encrypted ChatGPT credentials. */
   readonly chatGptLogout: () => Promise<void>;
-  /** Read a login provider's account-backed model list in the desktop main process. */
-  readonly aiModelCatalog: (name: AiLoginProviderName) => Promise<readonly AiModelOption[]>;
+  /** The account model lists read so far. Kept here so the composer remounting keeps them. */
+  readonly modelCatalogs: ModelCatalogs;
+  /**
+   * Read a login provider's model list, once per session unless the last read failed.
+   *
+   * Only call it on a person's request: reading Claude's starts its CLI, which can raise the
+   * OS keychain prompt.
+   */
+  readonly loadModelCatalog: (name: AiLoginProviderName) => void;
 }
 
 /**
@@ -107,6 +132,34 @@ export interface AiConfigContextValue {
  * import — e.g. the readable embeddings key slot — is visible when the UI opens.
  */
 const loadInitialConfig = (): AiConfig => browserToAiConfig(loadBrowserAiConfig());
+
+/**
+ * Add the active-provider switch to an update that connects `name`, when nothing else can run.
+ */
+function withFirstConnection(
+  config: AiConfig,
+  name: AiProviderName,
+  update: AiConfigUpdate,
+): AiConfigUpdate {
+  const active = config.providers.find((provider) => provider.name === config.activeProvider);
+  const canRun = active !== undefined && active.name !== 'mock' && active.ready;
+  return canRun ? update : { ...update, activeProvider: name };
+}
+
+/** Electron wraps a host error as `Error invoking remote method '<channel>': <Name>: <message>`. */
+const HOST_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:\w*Error: )?/;
+
+function hostMessage(cause: unknown, fallback: string): string {
+  return cause instanceof Error ? cause.message.replace(HOST_ERROR_PREFIX, '') : fallback;
+}
+
+function selectionUpdate({ provider, model, reasoningEffort }: ModelSelection): AiConfigUpdate {
+  return {
+    activeProvider: provider,
+    models: { [provider]: model },
+    ...(reasoningEffort === undefined ? {} : { reasoningEfforts: { [provider]: reasoningEffort } }),
+  };
+}
 
 const AiConfigContext = createContext<AiConfigContextValue | null>(null);
 
@@ -140,13 +193,23 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
     }
   }, []);
 
+  const [modelCatalogs, setModelCatalogs] = useState<ModelCatalogs>({});
+  const dropModelCatalog = useCallback((name: AiLoginProviderName): void => {
+    setModelCatalogs(({ [name]: _dropped, ...rest }) => rest);
+  }, []);
+
   const chatGptLoginStart = useCallback(async (): Promise<void> => {
     const bridge = getBridge();
     if (!bridge?.chatGptLoginStart) {
       throw new Error('Sign in with ChatGPT is available in the FramePilot desktop app.');
     }
-    setConfig(await bridge.chatGptLoginStart());
-  }, []);
+    const next = await bridge.chatGptLoginStart();
+    // Another account can have other models.
+    dropModelCatalog('openai-codex');
+    setConfig(next);
+    const update = withFirstConnection(next, 'openai-codex', {});
+    if (update.activeProvider !== undefined) applyUpdate(update);
+  }, [applyUpdate, dropModelCatalog]);
 
   const chatGptLoginCancel = useCallback(async (): Promise<void> => {
     await getBridge()?.chatGptLoginCancel?.();
@@ -158,17 +221,28 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
       throw new Error('ChatGPT credentials can only be managed in the FramePilot desktop app.');
     }
     setConfig(await bridge.chatGptLogout());
-  }, []);
+    dropModelCatalog('openai-codex');
+  }, [dropModelCatalog]);
 
-  const aiModelCatalog = useCallback(
-    async (name: AiLoginProviderName): Promise<readonly AiModelOption[]> => {
-      const bridge = getBridge();
-      if (!bridge?.aiModelCatalog) {
-        throw new Error('Provider model lists are available in the FramePilot desktop app.');
-      }
-      return bridge.aiModelCatalog(name);
+  const loadModelCatalog = useCallback(
+    (name: AiLoginProviderName): void => {
+      const known = modelCatalogs[name];
+      const read = getBridge()?.aiModelCatalog;
+      if (!read || known?.status === 'loading' || known?.status === 'ready') return;
+      const settle = (catalog: ModelCatalog): void =>
+        setModelCatalogs((current) => ({ ...current, [name]: catalog }));
+      settle({ status: 'loading', models: [] });
+      read(name).then(
+        (models) => settle({ status: 'ready', models }),
+        (cause: unknown) =>
+          settle({
+            status: 'error',
+            models: [],
+            error: hostMessage(cause, 'Could not load models.'),
+          }),
+      );
     },
-    [],
+    [modelCatalogs],
   );
 
   // Keep the agent's ASR provider in lockstep with the renderer's Speech-to-text
@@ -188,11 +262,16 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
   const value = useMemo<AiConfigContextValue>(
     () => ({
       config,
-      setActiveProvider: (name) => applyUpdate({ activeProvider: name }),
-      setKey: (name, key) => applyUpdate({ keys: { [name]: key } }),
-      setModel: (name, model) => applyUpdate({ models: { [name]: model } }),
+      selectModel: (selection) => applyUpdate(selectionUpdate(selection)),
+      setKey: (name, key) => {
+        const update = { keys: { [name]: key } };
+        applyUpdate(key === null ? update : withFirstConnection(config, name, update));
+      },
       setReasoningEffort: (name, effort) => applyUpdate({ reasoningEfforts: { [name]: effort } }),
-      setBaseUrl: (name, baseUrl) => applyUpdate({ baseUrls: { [name]: baseUrl } }),
+      setBaseUrl: (name, baseUrl) => {
+        const update = { baseUrls: { [name]: baseUrl } };
+        applyUpdate(baseUrl ? withFirstConnection(config, name, update) : update);
+      },
       setNvidiaEmbeddings: (keys) => applyUpdate({ nvidiaEmbeddings: keys }),
       setTwelveLabs: (key) => applyUpdate({ twelveLabs: key }),
       setVisualCaptionProvider: (visualCaptionProvider) => applyUpdate({ visualCaptionProvider }),
@@ -203,9 +282,18 @@ export function AiConfigProvider({ children }: AiConfigProviderProps): JSX.Eleme
       chatGptLoginStart,
       chatGptLoginCancel,
       chatGptLogout,
-      aiModelCatalog,
+      modelCatalogs,
+      loadModelCatalog,
     }),
-    [config, applyUpdate, chatGptLoginStart, chatGptLoginCancel, chatGptLogout, aiModelCatalog],
+    [
+      config,
+      applyUpdate,
+      chatGptLoginStart,
+      chatGptLoginCancel,
+      chatGptLogout,
+      modelCatalogs,
+      loadModelCatalog,
+    ],
   );
 
   return <AiConfigContext.Provider value={value}>{children}</AiConfigContext.Provider>;
@@ -222,12 +310,16 @@ export function useAiConfig(): AiConfigContextValue {
   const fallback = useMemo<AiConfigContextValue>(
     () => ({
       config: standalone,
-      setActiveProvider: (name) =>
-        setStandalone(browserToAiConfig(applyBrowserUpdate({ activeProvider: name }))),
-      setKey: (name, key) =>
-        setStandalone(browserToAiConfig(applyBrowserUpdate({ keys: { [name]: key } }))),
-      setModel: (name, model) =>
-        setStandalone(browserToAiConfig(applyBrowserUpdate({ models: { [name]: model } }))),
+      selectModel: (selection) =>
+        setStandalone(browserToAiConfig(applyBrowserUpdate(selectionUpdate(selection)))),
+      setKey: (name, key) => {
+        const update = { keys: { [name]: key } };
+        setStandalone(
+          browserToAiConfig(
+            applyBrowserUpdate(key === null ? update : withFirstConnection(standalone, name, update)),
+          ),
+        );
+      },
       setReasoningEffort: (name, effort) =>
         setStandalone(
           browserToAiConfig(applyBrowserUpdate({ reasoningEfforts: { [name]: effort } })),
@@ -257,9 +349,8 @@ export function useAiConfig(): AiConfigContextValue {
       chatGptLogout: async () => {
         throw new Error('ChatGPT credentials can only be managed in the FramePilot desktop app.');
       },
-      aiModelCatalog: async () => {
-        throw new Error('Provider model lists are available in the FramePilot desktop app.');
-      },
+      modelCatalogs: {},
+      loadModelCatalog: () => undefined,
     }),
     [standalone],
   );

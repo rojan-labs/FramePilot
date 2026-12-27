@@ -34,7 +34,7 @@ cp .env.example .env
 ```
 
 The default mock provider supports deterministic offline work. A live provider can be
-selected later in `.env` or **Settings > AI > Providers**.
+selected later in `.env`, or under the message box once connected in **Settings → AI**.
 
 ## 3. Learn the repository shape
 

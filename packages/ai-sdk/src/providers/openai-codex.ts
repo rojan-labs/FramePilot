@@ -222,7 +222,7 @@ function classifyPlanUseError(args: {
       return makeError(
         'This ChatGPT account or workspace is not eligible for plan usage',
         'auth',
-        'This ChatGPT account or workspace cannot use Codex through plan access. Check the account or choose another provider in Settings → AI.',
+        'This ChatGPT account or workspace cannot use Codex through plan access. Check the account, or choose a model from another provider under the message box.',
       );
     case 'subscription_sharing_invalid_user':
       return makeError(

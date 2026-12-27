@@ -292,48 +292,30 @@ describe('Composer', () => {
  * stylesheet still described the old one, and the composer rendered with a truncated
  * placeholder for a full commit because nothing asserted the shape at all.
  */
-describe('the writing row', () => {
-  const row = (): HTMLElement => {
-    const element = document.querySelector('.ai-composer');
-    if (!element) throw new Error('no composer row');
-    return element as HTMLElement;
-  };
+describe('the message over its controls', () => {
+  const composer = (): HTMLElement => document.querySelector('.ai-composer') as HTMLElement;
 
-  it('puts the lead controls, the message and send in that order', () => {
-    setup({ onAttachFiles: vi.fn() });
-    const children = Array.from(row().children);
-    expect(children).toHaveLength(3);
-    expect(children[0]?.className).toContain('ai-composer-lead');
-    expect(children[1]?.tagName).toBe('TEXTAREA');
-    expect(children[2]?.className).toContain('ai-composer-send');
+  it('gives the message the full width, with every control in one row below it', () => {
+    setup({ onAttachFiles: vi.fn(), modelControls: <button type="button">Model</button> });
+    const [message, bar, ...rest] = Array.from(composer().children);
+    expect(message?.tagName).toBe('TEXTAREA');
+    expect(rest).toHaveLength(0);
+    expect(
+      Array.from(bar?.querySelectorAll('button') ?? []).map(
+        (button) => button.getAttribute('aria-label') ?? button.textContent,
+      ),
+    ).toEqual(['Attach reference video or image', 'Model', 'Send']);
   });
 
-  it('keeps the message between the clusters when the host cannot attach files', () => {
-    // The paperclip is absent on a host that cannot import; the lead cluster stays, so
-    // the grid still has exactly three children and the columns still line up.
-    setup();
-    const children = Array.from(row().children);
-    expect(children).toHaveLength(3);
-    expect(children[1]?.tagName).toBe('TEXTAREA');
-  });
-
-  it('swaps send for stop in place while a run is going', () => {
-    setup({ running: true, runStatus: 'generating' });
-    const children = Array.from(row().children);
-    expect(children).toHaveLength(3);
-    expect(children[2]?.className).toContain('ai-composer-actions');
-    expect(children[2]?.querySelector('.ai-composer-stop')).not.toBeNull();
-    expect(document.querySelector('.ai-composer-send')).toBeNull();
-  });
-
-  it('keeps the lead cluster as the first column even when it is empty', () => {
-    // On a host that cannot attach files it renders nothing — but it still has to
-    // occupy column one, or the message shifts left on one host and not the other.
-    setup();
-    const lead = document.querySelector('.ai-composer-lead');
-    expect(lead).not.toBeNull();
-    expect(lead?.querySelectorAll('button')).toHaveLength(0);
-    expect(Array.from(row().children)).toHaveLength(3);
+  it('swaps send for stop in place while a run is going, and keeps the model in reach', () => {
+    setup({
+      running: true,
+      runStatus: 'generating',
+      modelControls: <button type="button">Model</button>,
+    });
+    expect(screen.getByLabelText('Stop agent')).toBeDefined();
+    expect(screen.queryByLabelText('Send')).toBeNull();
+    expect(screen.getByText('Model')).toBeDefined();
   });
 
   it('labels every icon-only control', () => {
@@ -341,51 +323,6 @@ describe('the writing row', () => {
     for (const label of ['Attach reference video or image', 'Send']) {
       expect(screen.getByLabelText(label)).toBeDefined();
     }
-  });
-});
-
-/**
- * Pill while it is one line, rounded rectangle once it is not.
- *
- * The flag is measured from layout rather than read off the text, because a long
- * paragraph wraps without ever containing a newline. jsdom reports `scrollHeight` as 0,
- * so these stub it — what is under test is the THRESHOLD and the fact that the shape
- * follows measured height, not the browser's layout engine.
- */
-describe('the shape follows the content', () => {
-  const withScrollHeight = (px: number): void => {
-    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', {
-      configurable: true,
-      get: () => px,
-    });
-  };
-
-  const shell = (): HTMLElement => document.querySelector('.ai-composer-shell') as HTMLElement;
-
-  it('is a pill while empty', () => {
-    setup({ value: '' });
-    expect(shell().hasAttribute('data-multiline')).toBe(false);
-  });
-
-  it('stays a pill for a message that fits on one line', () => {
-    // 28px: one 18px line plus the input's 10px of vertical padding.
-    withScrollHeight(28);
-    setup({ value: 'tighten the intro' });
-    expect(shell().hasAttribute('data-multiline')).toBe(false);
-  });
-
-  it('becomes a rectangle once the message wraps, with no newline in the value', () => {
-    withScrollHeight(64);
-    setup({ value: 'a single long paragraph that wraps across several lines on its own' });
-    expect(shell().hasAttribute('data-multiline')).toBe(true);
-  });
-
-  it('returns to a pill when the message is cleared', () => {
-    withScrollHeight(64);
-    const { rerender } = renderComposer({ value: 'wrapped\nmessage' });
-    expect(shell().hasAttribute('data-multiline')).toBe(true);
-    rerender({ value: '' });
-    expect(shell().hasAttribute('data-multiline')).toBe(false);
   });
 });
 

@@ -211,12 +211,22 @@ the ID of the project that owns it; History lists and loads only that project's 
 Older records that predate project ownership stay hidden rather than being guessed into
 the wrong project.
 
-## Choosing a model and setting API keys
+## Choosing a model and its effort
 
-Open **Settings → AI** (⌘, then the **AI** tab) to choose the active provider —
-Claude (Anthropic), NVIDIA NIM, or the offline mock — and to enter each provider's
-**API key** and **model**. The sidebar header shows a compact **active-model badge**;
-click it to jump straight to Settings → AI.
+The model is a button inside the message box. It lists the models of every provider you have
+connected, the one in use first; choosing one also switches provider. Type to filter, or paste
+a full model id to use one no list has yet. A change applies from the next message, so a run
+in progress finishes on the model it started with.
+
+For the Claude Code and ChatGPT logins a second button sets how long the model thinks:
+**Effort** for Claude, **Reasoning effort** for OpenAI. **Automatic** lets FramePilot choose per
+step. The levels offered are the ones the model takes, and moving to a model without the saved
+level keeps the closest lighter one. Models used with an API key have no effort button yet.
+
+## Connecting a provider
+
+**Settings → AI** (or **Connect a provider** at the foot of the model list) holds API keys,
+sign-in and server addresses. The first provider you connect becomes the one in use.
 
 Keys are stored locally on your machine — a plaintext `ai-config.json` in the app data
 folder on desktop, or `localStorage` in the browser build — and are sent only to the

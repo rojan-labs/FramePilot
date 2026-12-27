@@ -269,7 +269,7 @@ export function ContextWindowIndicator({
   const assumedNote = value.limitAssumed
     ? `Capacity is assumed: "${
         manifest?.model ?? manifest?.provider ?? 'this model'
-      }" is not a model this app knows, so the meter uses the provider's floor and the run budget cannot be sized to the real limit. Pin a specific model in Settings → AI.`
+      }" is not a model this app knows, so the meter uses the provider's floor and the run budget cannot be sized to the real limit. Pin a specific model under the message box.`
     : undefined;
 
   const reserved = manifest?.usage.reservedOutputTokens ?? 0;

@@ -57,8 +57,8 @@ layout.
 - **Playback** controls loop, composition-grid and safe-area defaults, plus reduced
   motion. The program monitor uses the product preview path automatically, so
   preview-engine selection is not exposed as a preference.
-- **AI** configures the active reasoning provider and each provider's key/model
-  fields. It also configures local or TwelveLabs speech-to-text, TwelveLabs media
+- **AI** connects providers: API keys, sign-in and server addresses. The model and its effort
+  are chosen inside the message box ([`ai-sidebar.md`](ai-sidebar.md)). It also configures local or TwelveLabs speech-to-text, TwelveLabs media
   understanding, project preparation status, the Pexels key behind Elements → Photos
   and Videos, and the optional AI usage-details diagnostic.
   - **Photos & videos (Pexels)** is the one key field that never shows its value back. It is

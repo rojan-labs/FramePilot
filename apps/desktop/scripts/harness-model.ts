@@ -4,12 +4,8 @@
  * never written from here.
  */
 import type { ModelTier, ProviderConfig } from '@framepilot/ai-sdk';
-import type { AiReasoningEffort } from '@framepilot/shared-types';
-import {
-  isReasoningEffort,
-  LOGIN_REASONING_PROVIDERS,
-  REASONING_EFFORTS,
-} from '../electron/ai/ai-config.js';
+import { AI_REASONING_EFFORTS, type AiReasoningEffort } from '@framepilot/shared-types';
+import { isReasoningEffort, LOGIN_REASONING_PROVIDERS } from '../electron/ai/ai-config.js';
 import type { AiProviderName } from '../electron/ipc/contract.js';
 
 export interface RunModelOverride {
@@ -45,7 +41,7 @@ export function parseRunModelOverride(
   if (effort === undefined) return { provider, ...(model === undefined ? {} : { model }) };
   if (!isReasoningEffort(effort)) {
     throw new Error(
-      `--reasoning-effort "${effort}" is not supported. Expected one of: ${REASONING_EFFORTS.join(', ')}.`,
+      `--reasoning-effort "${effort}" is not supported. Expected one of: ${AI_REASONING_EFFORTS.join(', ')}.`,
     );
   }
   if (!LOGIN_REASONING_PROVIDERS.some((name) => name === provider)) {

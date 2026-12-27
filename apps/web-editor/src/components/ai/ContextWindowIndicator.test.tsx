@@ -204,7 +204,7 @@ describe('ContextWindowIndicator', () => {
     expect(screen.getByRole('button').getAttribute('data-limit-assumed')).toBe('true');
     expect(screen.getByRole('button').getAttribute('aria-label')).toContain('capacity assumed');
     expect(screen.getByText(/"openrouter\/auto" is not a model this app knows/)).toBeTruthy();
-    expect(screen.getByText(/Pin a specific model in Settings → AI/)).toBeTruthy();
+    expect(screen.getByText(/Pin a specific model under the message box/)).toBeTruthy();
   });
 
   it('says nothing about assumption when the model window is a known fact', () => {

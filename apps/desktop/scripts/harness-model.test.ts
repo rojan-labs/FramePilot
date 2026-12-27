@@ -23,8 +23,8 @@ describe('parseRunModelOverride', () => {
     expect(() => parseRunModelOverride('claude-agent-sdk', { model: ' ' })).toThrow(
       '--model needs',
     );
-    expect(() => parseRunModelOverride('claude-agent-sdk', { reasoningEffort: 'max' })).toThrow(
-      'low, medium, high',
+    expect(() => parseRunModelOverride('claude-agent-sdk', { reasoningEffort: 'ultra' })).toThrow(
+      'low, medium, high, xhigh, max',
     );
   });
 

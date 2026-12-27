@@ -229,6 +229,43 @@ export function isRouterAlias(model: string | undefined): boolean {
   return id === 'auto' || id === 'router' || id.endsWith('/auto');
 }
 
+/**
+ * First-party services whose models share an id prefix, so the catalog can list them.
+ *
+ * An aggregator, a local daemon or a user's own server serves whatever it serves under ids of
+ * its own (`anthropic/claude-sonnet-4.6`), which this table cannot spell.
+ */
+const FIRST_PARTY_MODEL_PREFIX: Partial<Record<ProviderName, string>> = {
+  anthropic: 'claude-',
+  google: 'gemini-',
+  deepseek: 'deepseek-',
+};
+
+/** Catalog ids that are not chat models, or pin a dated build of one that is listed undated. */
+const NOT_A_CHAT_MODEL =
+  /-(?:image|tts|live|embedding|robotics|computer-use|omni|customtools)\b|-\d{8}$/;
+
+/**
+ * The chat models this build knows for a provider, newest version first.
+ *
+ * @param provider - The provider whose model list is wanted.
+ * @returns Wire ids, or an empty list when the provider's ids cannot be known offline.
+ */
+export function knownModelIds(provider: ProviderName): readonly string[] {
+  const prefix = FIRST_PARTY_MODEL_PREFIX[provider];
+  if (prefix === undefined) return [];
+  const version = (id: string): number => Number.parseFloat(versionText(id));
+  return Object.keys(MODEL_CATALOG)
+    .filter((id) => id.startsWith(prefix) && !NOT_A_CHAT_MODEL.test(id))
+    .sort((a, b) => version(b) - version(a) || a.localeCompare(b));
+}
+
+/** `claude-opus-5-6` and `gemini-3.1-pro` both carry their version as the first number. */
+function versionText(id: string): string {
+  const match = /(\d+)(?:[.-](\d+))?/.exec(id);
+  return match ? `${match[1]}.${match[2] ?? 0}` : '0';
+}
+
 export function capabilitiesFor(
   provider: ProviderName | undefined,
   model: string | undefined,

@@ -51,7 +51,7 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--plan-first` | off | The composer's plan-first toggle. |
 | `--provider` | `activeProvider` from `ai-config.json` | For example `mock` for a free plumbing check. |
 | `--model` | the provider's model in Settings → AI | Model under test for this run, for example `claude-opus-5-6`. See [Model under test](#model-under-test). |
-| `--reasoning-effort` | the provider's effort in Settings → AI | `low`, `medium` or `high`, the values Settings offers. Only `claude-agent-sdk` and `openai-codex` use it, so it is refused for any other provider. |
+| `--reasoning-effort` | the provider's effort in the app | `low`, `medium`, `high`, `xhigh` or `max`. A model that lacks the level runs at the nearest one it has. Only `claude-agent-sdk` and `openai-codex` use it, so it is refused for any other provider. |
 | `--ask-policy` | `first-option` | How `ask_user` gets answered: `first-option`, `text:<answer>`, or anything else to send a fixed "decide yourself" sentence. |
 | `--port` | `8812` | The harness starts its own sidecar on this port. |
 | `--max-rss-gb` / `--max-swap-growth-gb` | `10` / `1.5` | Watchdog limits. Crossing either kills the whole process tree. |
