@@ -12570,6 +12570,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   line picker in the Inspector, `line` on `add_text_layer`, per-line geometry in the overlap check.
   Evidence: the travel title before and after through `grab_frame`, unit tests, undo. Left: the travel
   brief run again. ADR 0197 amended.
+- [x] **PE4** A still answers with its one frame at any time. Outcome: a logo or photo in the bin is
+  described and hashed. Gap: keyframes were sought 2.5 s into a file with one frame, and ffmpeg reported
+  the empty result as a JPEG pixel-format error (scoreboard D3). Slice: `_seek_args` never seeks a still.
+  Reuse: the same extractor for both passes. Deferred: HEIC. Evidence: real PNG test at 2.5 s.
 
 **Last updated:** 2026-12-27
 
