@@ -9653,6 +9653,11 @@ details.inspector-panel[open] > .inspector-section-head::before {
   font-size: 0.72rem;
   color: var(--text-tertiary);
 }
+
+.export-result-note {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
 .export-status--error {
   color: var(--danger);
 }

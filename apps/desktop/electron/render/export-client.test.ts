@@ -97,6 +97,34 @@ describe('exportViaSidecar — /render/preview (unchanged synchronous contract)'
 });
 
 describe('exportViaSidecar — /render (async submit + poll contract, H1.3a)', () => {
+  it('carries the warnings of a finished render, and only those', async () => {
+    const warning = 'The last 0.4 s is black. If that is your fade out, ignore this.';
+    const fetchFn = vi.fn(async () =>
+      jsonResponse({
+        state: 'completed',
+        output_path: '/p/preview.mp4',
+        validation: {
+          checks: [
+            { name: 'duration', status: 'pass', detail: 'actual=5.000s expected=5.000s' },
+            { name: 'black_tail', status: 'warn', detail: warning },
+          ],
+        },
+      }),
+    ) as unknown as typeof fetch;
+
+    const result = await exportViaSidecar(
+      'http://x',
+      { projectPath: '/p/a.fp.json', preview: true },
+      fetchFn,
+    );
+    expect(result).toEqual({
+      ok: true,
+      outputPath: '/p/preview.mp4',
+      state: 'completed',
+      warnings: [warning],
+    });
+  });
+
   it('submits, polls queued → running → completed, and reports every transition', async () => {
     const jobId = 'job-1';
     const statuses = ['queued', 'running', 'running', 'completed'];
