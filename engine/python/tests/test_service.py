@@ -1620,55 +1620,46 @@ def test_a_long_waveform_gets_time_in_proportion_to_the_footage(
 
 def test_detect_beats_route(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import framepilot_engine.service as service_module
-    from framepilot_engine.analysis.beats import Beat, BeatAnalysis
+    from framepilot_engine.analysis.music import MusicMap
 
     seen: dict[str, object] = {}
 
-    def _fake_detect(
-        path: Path, *, sensitivity: float, timeout: float | None = None
-    ) -> BeatAnalysis:
+    def _fake_detect(path: Path, *, timeout: float | None = None) -> MusicMap:
         seen["path"] = str(path)
-        seen["sensitivity"] = sensitivity
         seen["timeout"] = timeout
-        return BeatAnalysis(beats=[Beat(time=0.5, strength=1.0)], bpm=120.0)
+        return MusicMap(duration=8.0, beats=[0.5], tempo_bpm=120.0)
 
-    monkeypatch.setattr(service_module, "detect_beats", _fake_detect)
+    monkeypatch.setattr(service_module, "analyze_music", _fake_detect)
     project_path = _write_analysis_project(tmp_path)
     client = TestClient(create_app(Settings(projects_root=tmp_path, asset_media_timeout_seconds=9)))
 
     resp = client.post(
         "/detect-beats",
-        json={"project_path": str(project_path), "asset_id": "mus", "sensitivity": 2.0},
+        json={"project_path": str(project_path), "asset_id": "mus"},
     )
     assert resp.status_code == 200
     body = resp.json()
     assert body["assetId"] == "mus"
-    assert body["beats"] == [{"time": 0.5, "strength": 1.0, "on_grid": True}]
-    assert body["bpm"] == 120.0
-    assert seen["sensitivity"] == 2.0
+    assert body["beats"] == [0.5]
+    assert body["tempoBpm"] == 120.0
     assert seen["timeout"] == 9.0
     assert seen["path"] == str(project_path.parent / "song.mp3")
 
 
-def test_detect_beats_route_defaults_and_ffmpeg_error_422(
+def test_detect_beats_route_reports_an_ffmpeg_error_as_422(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import framepilot_engine.service as service_module
-    from framepilot_engine.analysis.beats import DEFAULT_SENSITIVITY
     from framepilot_engine.media.ffmpeg import FFmpegError
 
-    seen: dict[str, object] = {}
-
-    def _boom(path: Path, *, sensitivity: float, timeout: float | None = None) -> object:
-        seen["sensitivity"] = sensitivity
+    def _boom(path: Path, *, timeout: float | None = None) -> object:
         raise FFmpegError("decode failed")
 
-    monkeypatch.setattr(service_module, "detect_beats", _boom)
+    monkeypatch.setattr(service_module, "analyze_music", _boom)
     project_path = _write_analysis_project(tmp_path)
     client = TestClient(create_app(Settings(projects_root=tmp_path)))
     resp = client.post("/detect-beats", json={"project_path": str(project_path)})
     assert resp.status_code == 422
-    assert seen["sensitivity"] == DEFAULT_SENSITIVITY
 
 
 def test_detect_beats_route_reports_a_silent_asset_as_an_empty_result(
@@ -1683,17 +1674,17 @@ def test_detect_beats_route_reports_a_silent_asset_as_an_empty_result(
     import framepilot_engine.service as service_module
     from framepilot_engine.media.ffmpeg import NoAudioStreamError
 
-    def _silent(path: Path, *, sensitivity: float, timeout: float | None = None) -> object:
+    def _silent(path: Path, *, timeout: float | None = None) -> object:
         raise NoAudioStreamError(f"{path.name} has no audio track, so there are no beats.")
 
-    monkeypatch.setattr(service_module, "detect_beats", _silent)
+    monkeypatch.setattr(service_module, "analyze_music", _silent)
     project_path = _write_analysis_project(tmp_path)
     client = TestClient(create_app(Settings(projects_root=tmp_path)))
     resp = client.post("/detect-beats", json={"project_path": str(project_path)})
     assert resp.status_code == 200
     body = resp.json()
     assert body["beats"] == []
-    assert body["bpm"] is None
+    assert body["tempoBpm"] is None
     assert "has no audio track" in body["reason"]
 
 
@@ -1703,15 +1694,15 @@ def test_detect_beats_route_prefers_an_audio_asset_when_given_no_id(
     """Beat detection wants the soundtrack: an id-less call must not land on footage
     just because it comes first in the bin."""
     import framepilot_engine.service as service_module
-    from framepilot_engine.analysis.beats import BeatAnalysis
+    from framepilot_engine.analysis.music import MusicMap
 
     seen: dict[str, object] = {}
 
-    def _detect(path: Path, *, sensitivity: float, timeout: float | None = None) -> BeatAnalysis:
+    def _detect(path: Path, *, timeout: float | None = None) -> MusicMap:
         seen["path"] = path.name
-        return BeatAnalysis(beats=[], bpm=None)
+        return MusicMap(duration=8.0)
 
-    monkeypatch.setattr(service_module, "detect_beats", _detect)
+    monkeypatch.setattr(service_module, "analyze_music", _detect)
     # The fixture lists the video first and the music track second.
     project_path = _write_analysis_project(tmp_path)
     client = TestClient(create_app(Settings(projects_root=tmp_path)))
@@ -1724,21 +1715,21 @@ def test_detect_beats_route_prefers_an_audio_asset_when_given_no_id(
 def test_detect_beats_route_logs_an_underivable_tempo_without_crashing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Too few beats to estimate a tempo returns ``bpm: null`` — the log must not
+    """Too few beats to estimate a tempo returns ``tempoBpm: null`` — the log must not
     try to format ``None`` as a float and turn a valid answer into a 500."""
     import framepilot_engine.service as service_module
-    from framepilot_engine.analysis.beats import BeatAnalysis
+    from framepilot_engine.analysis.music import MusicMap
 
     monkeypatch.setattr(
         service_module,
-        "detect_beats",
-        lambda path, *, sensitivity, timeout=None: BeatAnalysis(beats=[], bpm=None),
+        "analyze_music",
+        lambda path, *, timeout=None: MusicMap(duration=8.0),
     )
     project_path = _write_analysis_project(tmp_path)
     client = TestClient(create_app(Settings(projects_root=tmp_path)))
     resp = client.post("/detect-beats", json={"project_path": str(project_path)})
     assert resp.status_code == 200
-    assert resp.json()["bpm"] is None
+    assert resp.json()["tempoBpm"] is None
 
 
 def test_analysis_route_accepts_inline_project(

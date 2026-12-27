@@ -52,7 +52,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic import ValidationError as PydanticValidationError
 
 from framepilot_engine import __version__
-from framepilot_engine.analysis.beats import DEFAULT_SENSITIVITY, Beat, detect_beats
 from framepilot_engine.analysis.black import (
     DEFAULT_MIN_BLACK_SECONDS,
     DEFAULT_PICTURE_THRESHOLD,
@@ -65,6 +64,7 @@ from framepilot_engine.analysis.freeze import (
     detect_freezes,
 )
 from framepilot_engine.analysis.loudness import measure_loudness, measure_shot_loudness
+from framepilot_engine.analysis.music import MusicMap, analyze_music
 from framepilot_engine.analysis.picture_area import (
     PICTURE_AREA_VERSION,
     PictureArea,
@@ -1049,8 +1049,6 @@ def analyzer_effective_params(kind: AnalysisKind) -> dict[str, Any]:
             "pictureThreshold": DEFAULT_PICTURE_THRESHOLD,
             "pixelThreshold": DEFAULT_PIXEL_THRESHOLD,
         }
-    if kind is AnalysisKind.BEATS:
-        return {"sensitivity": DEFAULT_SENSITIVITY}
     if kind is AnalysisKind.FREEZE:
         return {
             "noiseDb": DEFAULT_FREEZE_NOISE_DB,
@@ -2596,26 +2594,16 @@ class DetectBeatsRequest(AnalysisProjectSource):
     asset_id: str | None = Field(
         default=None, description="Asset to analyse; omit for the first audio-bearing asset."
     )
-    sensitivity: float | None = Field(
-        default=None,
-        ge=0.5,
-        le=4.0,
-        description="Peak-pick sensitivity; lower finds more (softer) beats.",
-    )
 
 
-class BeatAnalysisResponse(BaseModel):
-    """Detected beats + estimated tempo for an asset (camelCase aliases)."""
+class BeatAnalysisResponse(MusicMap):
+    """An asset's music map (camelCase aliases)."""
 
-    asset_id: str = Field(alias="assetId")
-    beats: list[Beat]
-    bpm: float | None = None
+    asset_id: str
     #: Why the result is empty, when the media itself has nothing to detect (silent
-    #: footage). ``None`` on a real detection — an empty ``beats`` with no reason means
-    #: the detector ran over real audio and found no onsets.
+    #: footage). ``None`` on a real detection: empty ``beats`` with no reason means the
+    #: track was mapped and has no steady beat.
     reason: str | None = None
-
-    model_config = {"populate_by_name": True}
 
 
 class AsrStatusResponse(BaseModel):
@@ -9119,7 +9107,7 @@ def create_app(
                 result = {"ranges": [r.model_dump(mode="json") for r in blacks]}
             elif kind is AnalysisKind.BEATS:
                 try:
-                    beat_analysis = detect_beats(media_path, timeout=timeout)
+                    music = analyze_music(media_path, timeout=timeout)
                 except NoAudioStreamError as exc:
                     # Silent footage has nothing to detect — UNAVAILABLE (the analyzer had
                     # no input), not FAILED (the analyzer broke). Same shape as LOUDNESS
@@ -9127,10 +9115,7 @@ def create_app(
                     return AnalysisEntry(
                         kind=kind, status=AnalysisEntryStatus.UNAVAILABLE, reason=str(exc)
                     )
-                result = {
-                    "beats": [b.model_dump(mode="json") for b in beat_analysis.beats],
-                    "bpm": beat_analysis.bpm,
-                }
+                result = music.model_dump(mode="json", by_alias=True)
             elif kind is AnalysisKind.FREEZE:
                 freezes = detect_freezes(media_path, total_duration=duration, timeout=timeout)
                 result = {"ranges": [r.model_dump(mode="json") for r in freezes]}
@@ -9788,16 +9773,14 @@ def create_app(
 
     @app.post("/detect-beats", response_model=BeatAnalysisResponse)
     def detect_beats_route(req: DetectBeatsRequest) -> BeatAnalysisResponse:
-        """Detect beat/onset timestamps + BPM in an asset's audio (plan AGENT-NATIVE-UX T6)."""
+        """Map an asset's music: tempo, beats, bars, sections, hits and ending (ADR 0212)."""
         timeout = float(settings.asset_media_timeout_seconds)
         resolved_id, media_path = resolve_asset_media(
             req, req.asset_id, need_audio=True, prefer_kind="audio"
         )
-        sensitivity = req.sensitivity if req.sensitivity is not None else DEFAULT_SENSITIVITY
         try:
-            analysis = _analysis_flight.join(
-                f"beats:{media_path}:{sensitivity}",
-                lambda: detect_beats(media_path, sensitivity=sensitivity, timeout=timeout),
+            music = _analysis_flight.join(
+                f"beats:{media_path}", lambda: analyze_music(media_path, timeout=timeout)
             )
         except NoAudioStreamError as exc:
             # A silent clip is a fact about the asset, not a decode fault — and "this media
@@ -9806,16 +9789,17 @@ def create_app(
             # asset terminate a whole agent run; reporting it as an empty analysis with the
             # reason attached lets the caller pick a music asset or edit without a grid.
             _log.info("ACT detect-beats: asset=%s → no audio track (%s)", resolved_id, exc)
-            return BeatAnalysisResponse(asset_id=resolved_id, beats=[], bpm=None, reason=str(exc))
+            return BeatAnalysisResponse(asset_id=resolved_id, duration=0.0, reason=str(exc))
         except (FFmpegError, FileNotFoundError) as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
         _log.info(
-            "ACT detect-beats: asset=%s → %d beats, bpm=%s",
+            "ACT detect-beats: asset=%s → %d beats, bpm=%s, %d sections",
             resolved_id,
-            len(analysis.beats),
-            f"{analysis.bpm:.1f}" if analysis.bpm is not None else "unknown",
+            len(music.beats),
+            f"{music.tempo_bpm:.1f}" if music.tempo_bpm is not None else "not steady",
+            len(music.sections),
         )
-        return BeatAnalysisResponse(asset_id=resolved_id, beats=analysis.beats, bpm=analysis.bpm)
+        return BeatAnalysisResponse(asset_id=resolved_id, **music.model_dump())
 
     @app.get("/asr/status", response_model=AsrStatusResponse)
     def asr_status_route(model: str = DEFAULT_ASR_MODEL) -> AsrStatusResponse:

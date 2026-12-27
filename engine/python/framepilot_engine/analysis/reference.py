@@ -7,8 +7,8 @@ here infers meaning (no "cinematic", no "energetic"): every field is a number a 
 run would reproduce, and a field the media cannot yield is simply absent.
 
 Built entirely on primitives that already exist: :func:`inspect_media`,
-:func:`detect_scenes`, :func:`detect_beats`, :func:`detect_silence`, and ffmpeg's raw
-RGB output for colour statistics (numpy is already a dependency for beats).
+:func:`detect_scenes`, :func:`analyze_music`, :func:`detect_silence`, and ffmpeg's raw
+RGB output for colour statistics (numpy is already a dependency for the music map).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from framepilot_engine.analysis.beats import detect_beats
+from framepilot_engine.analysis.music import analyze_music
 from framepilot_engine.analysis.scenes import detect_scenes
 from framepilot_engine.analysis.silence import detect_silence
 from framepilot_engine.media.ffmpeg import FFmpegError, NoAudioStreamError, find_ffmpeg, run_bytes
@@ -172,8 +172,8 @@ def analyze_reference_video(path: Path, *, timeout: float | None = 120.0) -> Ref
     speech_share: float | None = None
     if has_audio and duration > 0:
         try:
-            beats = detect_beats(path, timeout=timeout)
-            music = ReferenceMusic(bpm=beats.bpm, beat_count=len(beats.beats))
+            track = analyze_music(path, timeout=timeout)
+            music = ReferenceMusic(bpm=track.tempo_bpm, beat_count=len(track.beats))
         except (NoAudioStreamError, FFmpegError) as exc:
             _log.info("reference beats unavailable for %s: %s", path.name, exc)
         try:
