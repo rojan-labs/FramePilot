@@ -342,6 +342,19 @@ const ShotColorSampleSchema = z
         })
         .strict(),
     ),
+    /** The tonal zones that show greys, and how far those lean. Empty where nothing is neutral. */
+    neutrals: z
+      .array(
+        z
+          .object({
+            zone: z.enum(['shadows', 'mids', 'highlights']),
+            warmth: finite,
+            greenMagenta: finite,
+            coverage: unitInterval,
+          })
+          .strict(),
+      )
+      .default([]),
   })
   .strict();
 export type ShotColorSample = z.infer<typeof ShotColorSampleSchema>;

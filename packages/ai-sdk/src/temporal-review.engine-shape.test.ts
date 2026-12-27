@@ -153,6 +153,7 @@ const ENGINE_BATCH = {
         warmth: 0.0918,
         contrastIdx: 0.5,
         skin: null,
+        neutrals: [{ zone: 'mids', warmth: 0.021, greenMagenta: 0.043, coverage: 0.12 }],
       },
     },
     {

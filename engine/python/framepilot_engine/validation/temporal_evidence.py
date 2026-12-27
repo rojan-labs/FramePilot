@@ -23,7 +23,7 @@ import tempfile
 import wave
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from itertools import chain, pairwise
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Protocol, cast
@@ -34,6 +34,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from framepilot_engine.analysis.loudness import measure_loudness
+from framepilot_engine.analysis.neutrals import read_neutrals
 from framepilot_engine.analysis.shot_stats import measure_rendered_frames
 from framepilot_engine.audio.asr import (
     AsrError,
@@ -352,6 +353,15 @@ class SkinColorSample(_ContractModel):
     coverage: float = Field(gt=0, le=1)
 
 
+class NeutralColorSample(_ContractModel):
+    """The lean of one tonal zone's greys (``analysis.neutrals.NeutralReading``)."""
+
+    zone: Literal["shadows", "mids", "highlights"]
+    warmth: float = Field(ge=-1, le=1)
+    green_magenta: float = Field(ge=-1, le=1)
+    coverage: float = Field(gt=0, le=1)
+
+
 class ShotColorSample(_ContractModel):
     """The colour half of a ledger row, in the units ``shot_stats.ShotStats`` stores."""
 
@@ -365,6 +375,8 @@ class ShotColorSample(_ContractModel):
     contrast_idx: float = Field(ge=0, le=1)
     #: ``None`` when no pixel qualified as skin, which is not a reading of black skin.
     skin: SkinColorSample | None = None
+    #: The zones that show something grey. Empty is "nothing neutral here", never "no cast".
+    neutrals: list[NeutralColorSample] = Field(default_factory=list)
 
 
 class Point(_ContractModel):
@@ -677,6 +689,9 @@ def _shot_color_sample(frames: Sequence[npt.NDArray[np.uint8]]) -> ShotColorSamp
         warmth=stats.warmth,
         contrast_idx=stats.contrast_idx,
         skin=_skin_sample(frames),
+        neutrals=[
+            NeutralColorSample.model_validate(asdict(reading)) for reading in read_neutrals(frames)
+        ],
     )
 
 
