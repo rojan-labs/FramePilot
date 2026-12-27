@@ -2144,12 +2144,17 @@
               "string"
             ]
           },
-          "sensitivity": {
+          "end": {
             "type": [
               "number"
             ],
-            "minimum": 0.5,
-            "maximum": 4
+            "minimum": 0
+          },
+          "start": {
+            "type": [
+              "number"
+            ],
+            "minimum": 0
           }
         }
       }

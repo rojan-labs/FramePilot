@@ -560,18 +560,14 @@ function caseResultPath(scenarioId, run) {
 
 
 /**
- * The onsets the engine detects in a fixture's music, in source seconds — the grid the
- * runtime itself snaps cuts to (`kernel/beat-grid/beat-alignment.ts`).
- *
- * Scoring beat cases against the case's NOMINAL period instead was worth 45 points: the
- * detector reads `beat-100bpm.wav` as 99.4 BPM and returns onsets that mostly do not sit on
- * an ideal 0.6s grid, so a run that snapped every cut correctly scored 45-54%. Fetched once
+ * The beats the engine tracks in a fixture's music, in source seconds: the times a run was
+ * given to cut to, so the times its cuts are scored against. Fetched once
  * per case and cached by the sidecar; a failure returns undefined and the check falls back
  * to the nominal grid rather than the run failing over an analysis it only needed to score.
  *
  * @param {object} project - The composed fixture project.
  * @param {string|undefined} assetId - The music asset the case named.
- * @returns {Promise<number[]|undefined>} Detected onset times, or undefined.
+ * @returns {Promise<number[]|undefined>} Beat times, or undefined.
  */
 async function detectedBeatTimes(project, assetId) {
   if (!assetId) return undefined;
@@ -583,9 +579,7 @@ async function detectedBeatTimes(project, assetId) {
     });
     if (!res.ok) return undefined;
     const body = await res.json();
-    const times = (body.beats ?? [])
-      .map((b) => (typeof b === 'number' ? b : b?.time))
-      .filter((t) => typeof t === 'number' && Number.isFinite(t));
+    const times = (body.beats ?? []).filter((t) => typeof t === 'number' && Number.isFinite(t));
     return times.length > 0 ? times : undefined;
   } catch {
     return undefined;

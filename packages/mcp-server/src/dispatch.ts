@@ -13,7 +13,7 @@ import { EditorSession, SessionError, type SessionState } from './session.js';
 import { RenderClient, RenderError } from './render-client.js';
 import { AnalysisClient, AnalysisError, type AnalysisToolName } from './analysis-client.js';
 import { getSessionTool } from './tools.js';
-import { shotsAsTimes, unwrapFrame } from '@framepilot/ai-sdk';
+import { musicMapReading, parseMusicMap, shotsAsTimes, unwrapFrame } from '@framepilot/ai-sdk';
 import { createLogger } from '@framepilot/shared-types';
 import { timelineHasCaptions } from '@framepilot/editor-core';
 
@@ -162,6 +162,15 @@ async function callRegistryTool(
         // (no timeline references to check) never produces; see applyHostTranscript.
         /* v8 ignore next */
         diff: mutation.diff ?? null,
+      });
+    }
+    const music = name === 'detect_beats' ? parseMusicMap(data) : undefined;
+    if (music !== undefined) {
+      return ok({
+        analysis: name,
+        result: data,
+        // The editor's own reading: the same facts in timeline seconds.
+        reading: musicMapReading(music, state.project, result.args),
       });
     }
     return ok({ analysis: name, result: data });

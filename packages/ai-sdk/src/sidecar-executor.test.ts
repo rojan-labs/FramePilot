@@ -73,9 +73,10 @@ describe('analysisBody', () => {
       project,
       threshold: 0.3,
     });
-    expect(analysisBody('detect_beats', project, { sensitivity: 1.5 })).toEqual({
+    // The stretch asked for is read out of the whole track's map, so the engine never sees it.
+    expect(analysisBody('detect_beats', project, { assetId: 'm', start: 4 })).toEqual({
       project,
-      sensitivity: 1.5,
+      asset_id: 'm',
     });
     // Absent optionals are dropped so the engine applies its own defaults.
     expect(analysisBody('analyze_silence', project, {})).toEqual({ project });
@@ -98,10 +99,12 @@ describe('summarizeAnalysis', () => {
     expect(summarizeAnalysis('analyze_silence', { ranges: [1, 2] })).toBe('Found 2 silent ranges');
     expect(summarizeAnalysis('analyze_silence', { ranges: [1] })).toBe('Found 1 silent range');
     expect(summarizeAnalysis('detect_scenes', { cuts: [1] })).toBe('Found 1 scene cut');
-    expect(summarizeAnalysis('detect_beats', { beats: [1, 2, 3], bpm: 120.4 })).toBe(
-      'Found 3 beats · ~120 BPM',
+    expect(
+      summarizeAnalysis('detect_beats', { beats: [1, 2, 3], tempoBpm: 120.4, sections: [1, 2] }),
+    ).toBe('Steady beat · 120 BPM · 2 sections');
+    expect(summarizeAnalysis('detect_beats', { beats: [], tempoBpm: null, sections: [1] })).toBe(
+      'No steady beat · 1 section',
     );
-    expect(summarizeAnalysis('detect_beats', { beats: [] })).toBe('Found 0 beats');
     expect(summarizeAnalysis('detect_beats', null)).toBe('Analysis complete');
   });
 
@@ -143,20 +146,16 @@ describe('summarizeAnalysis', () => {
     );
   });
 
-  it('reports why a beat result is empty instead of "Found 0 beats"', () => {
-    // "Found 0 beats" reads as a detector that listened and heard nothing; the engine's
+  it('reports why a beat result is empty instead of "No steady beat"', () => {
+    // "No steady beat" reads as a detector that listened and heard nothing; the engine's
     // reason says the media never had audio to listen to, which is what the caller acts on.
     expect(
       summarizeAnalysis('detect_beats', {
         beats: [],
-        bpm: null,
+        tempoBpm: null,
         reason: 'clip.mp4 has no audio track, so there are no beats to detect.',
       }),
     ).toBe('clip.mp4 has no audio track, so there are no beats to detect.');
-    // A reason alongside real beats is not a degrade — the beats are the answer.
-    expect(summarizeAnalysis('detect_beats', { beats: [1], bpm: null, reason: 'x' })).toBe(
-      'Found 1 beat',
-    );
   });
 
   it('reports why a silence result is empty instead of "Found 0 silent ranges"', () => {
@@ -176,8 +175,6 @@ describe('summarizeAnalysis', () => {
 
   it('pluralizes/singularizes each shape correctly', () => {
     expect(summarizeAnalysis('detect_scenes', { cuts: [1, 2] })).toBe('Found 2 scene cuts');
-    // A single beat with no derivable tempo: singular, no BPM suffix.
-    expect(summarizeAnalysis('detect_beats', { beats: [1], bpm: null })).toBe('Found 1 beat');
   });
 
   it('summarizes a transcribe result, singular and plural', () => {
@@ -249,7 +246,7 @@ describe('canUseUnifiedRoute', () => {
     // Custom tuning params cannot ride the unified route (it runs engine defaults).
     expect(canUseUnifiedRoute('analyze_silence', { assetId: 'a1', noiseFloorDb: -35 })).toBe(false);
     expect(canUseUnifiedRoute('detect_scenes', { assetId: 'a1', threshold: 0.3 })).toBe(false);
-    expect(canUseUnifiedRoute('detect_beats', { assetId: 'a1', sensitivity: 1.5 })).toBe(false);
+    expect(canUseUnifiedRoute('detect_beats', { assetId: 'a1', start: 4, end: 8 })).toBe(true);
     expect(canUseUnifiedRoute('render_preview', { assetId: 'a1' })).toBe(false);
   });
 });
@@ -1424,10 +1421,13 @@ describe('visual grounding (MI6.1)', () => {
       const reason = 'clip.mp4 has no audio track, so there are no beats to detect.';
       const executor = createSidecarExecutor({
         baseUrl: 'http://x',
-        // Legacy route (a custom sensitivity cannot ride the unified one).
-        fetchFn: fetchStub({ ok: true, json: { assetId: 'a1', beats: [], bpm: null, reason } }),
+        // Legacy route: a call that names no asset cannot ride the unified one.
+        fetchFn: fetchStub({
+          ok: true,
+          json: { assetId: 'a1', beats: [], tempoBpm: null, reason },
+        }),
       });
-      const outcome = await executor.run(call('detect_beats', { sensitivity: 1.5 }), ctx);
+      const outcome = await executor.run(call('detect_beats'), ctx);
       // The run continues: `failed` here ended whole planned edits on video-only footage.
       expect(outcome.status).toBe('warning');
       expect(outcome.summary).toMatch(/has no audio track/);
@@ -1854,10 +1854,10 @@ describe('createSidecarExecutor', () => {
   it('routes detect_beats and summarizes the BPM', async () => {
     const executor = createSidecarExecutor({
       baseUrl: 'http://x',
-      fetchFn: fetchStub({ ok: true, json: { beats: [0.5, 1.0], bpm: 120 } }),
+      fetchFn: fetchStub({ ok: true, json: { beats: [0.5, 1.0], tempoBpm: 120, sections: [] } }),
     });
     const outcome = await executor.run(call('detect_beats'), ctx);
-    expect(outcome.summary).toBe('Found 2 beats · ~120 BPM');
+    expect(outcome.summary).toBe('Steady beat · 120 BPM · 0 sections');
   });
 
   it('fails honestly on a non-2xx sidecar response', async () => {

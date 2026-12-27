@@ -77,18 +77,17 @@ describe('AnalysisClient', () => {
     });
   });
 
-  it('posts detect_beats to /detect-beats with only the sensitivity param', async () => {
-    const fetchFn = vi.fn(async () => jsonResponse({ assetId: 'm', beats: [], bpm: null }));
+  it('posts detect_beats to /detect-beats for the whole track, whatever stretch was asked for', async () => {
+    const fetchFn = vi.fn(async () => jsonResponse({ assetId: 'm', beats: [], tempoBpm: null }));
     const client = new AnalysisClient('http://sidecar', fetchFn as unknown as typeof fetch);
 
-    await client.analyze('detect_beats', '/p/project.fp.json', { assetId: 'm', sensitivity: 2 });
+    await client.analyze('detect_beats', '/p/project.fp.json', { assetId: 'm', start: 4, end: 8 });
 
     const [url, init] = fetchFn.mock.calls[0]!;
     expect(url).toBe('http://sidecar/detect-beats');
     expect(JSON.parse(init!.body as string)).toEqual({
       project_path: '/p/project.fp.json',
       asset_id: 'm',
-      sensitivity: 2,
     });
   });
 
