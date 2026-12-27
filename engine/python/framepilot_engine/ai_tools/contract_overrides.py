@@ -385,10 +385,21 @@ class _ApplyColorGradeArgs(BaseModel):
         return self
 
 
+def _gain_in_range(value: float) -> float:
+    if not -120.0 <= value <= 24.0:
+        raise ValueError("gainDb must be within -120..24 dB")
+    return value
+
+
 class _ClipGain(BaseModel):
     model_config = _STRICT
     clip_id: str = Field(alias="clipId", min_length=1)
-    gain_db: float = Field(alias="gainDb", ge=-120.0, le=24.0)
+    gain_db: float = Field(alias="gainDb")
+
+    @field_validator("gain_db")
+    @classmethod
+    def _gain_range(cls, value: float) -> float:
+        return _gain_in_range(value)
 
 
 class _AdjustAudioArgs(BaseModel):
@@ -413,9 +424,7 @@ class _AdjustAudioArgs(BaseModel):
     @field_validator("gain_db")
     @classmethod
     def _gain_range(cls, value: float | None) -> float | None:
-        if value is not None and not -120.0 <= value <= 24.0:
-            raise ValueError("gainDb must be within -120..24 dB")
-        return value
+        return value if value is None else _gain_in_range(value)
 
 
 class _BoundsArg(BaseModel):
