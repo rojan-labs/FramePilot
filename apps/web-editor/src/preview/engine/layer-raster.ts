@@ -3,16 +3,17 @@
  *
  * `framePlanAt` says WHAT the export composites (which layers, which source frame, where they
  * sit in floating point). This module says HOW MANY PIXELS: the size ffmpeg decodes a source at,
- * the integer crop MoviePy slices, the truncated size Pillow resizes to, the truncated position
- * `compute_position` pastes at, and the 8-bit alpha a mask becomes. Each rule is copied from the
+ * the integer crop MoviePy slices, the whole frame pixels a layer covers (`pixel_rect`), and the
+ * 8-bit alpha a mask becomes. Each rule is copied from the
  * compiler (`_open_source_reader`, `fitted_decode_size`, `decode_cap_for_clip`, `_apply_crop`,
- * `_attach_mask`, `_place_video_clip`) and MoviePy (`vfx.Resize`, `compute_position`), because a
+ * `_attach_mask`, `picture_placement_at`) and MoviePy (`vfx.Crop`), because a
  * one-pixel difference in any of them moves an edge the parity oracle measures.
  *
  * Pure: no GL, no decoding. `layer-compositor.ts` executes the steps.
  */
 import {
   COLOR_GRADE_EFFECT_TYPE,
+  assetDisplaySize,
   gradesInDrawOrder,
   readAlignment,
   titleEnvelopeAnimates,
@@ -269,6 +270,57 @@ export function cropRect(clip: Clip, decoded: PixelSize): PixelRect | null {
   return { x: x1, y: y1, width: Math.max(0, x2 - x1), height: Math.max(0, y2 - y1) };
 }
 
+/**
+ * `_nearest_pixel`: the nearest whole pixel, a half going down. The first rounding drops float
+ * noise, which would tear edges meeting on a half apart; `+ 0` turns `-0` into `0`.
+ */
+const nearestPixel = (value: number): number => Math.ceil(Math.round(value * 1e6) / 1e6 - 0.5) + 0;
+
+/**
+ * `pixel_rect`: the `width` x `height` rectangle about a centre with each EDGE at its nearest
+ * whole pixel, so pictures sharing an edge stop at the same one. The engine writes the expected
+ * rectangles both sides are tested against (`frame-plan-offset-units.json`).
+ */
+function pixelRectAbout(
+  centre: { readonly x: number; readonly y: number },
+  width: number,
+  height: number,
+): PixelRect {
+  const [left, top] = [centre.x - width / 2, centre.y - height / 2];
+  const [x, y] = [nearestPixel(left), nearestPixel(top)];
+  return {
+    x,
+    y,
+    width: Math.max(1, nearestPixel(left + width) - x),
+    height: Math.max(1, nearestPixel(top + height) - y),
+  };
+}
+
+/** The Pillow resize that brings a raster to `rect`; `null` when it is that size already. */
+function resizeTo(rect: PixelRect, raster: PixelSize): PixelSize | null {
+  return rect.width === raster.width && rect.height === raster.height
+    ? null
+    : { width: rect.width, height: rect.height };
+}
+
+/**
+ * `exact_picture_size`: the cropped picture's size in exact fractions. The raster's own shape is
+ * bent by the crop's whole pixels and a scaled decode's even ones, so the probed size gives the
+ * shape, unless the file is another shape than was probed.
+ */
+function exactPictureSize(clip: Clip, decoded: PixelSize, asset: Asset): PixelSize {
+  const probed = assetDisplaySize(asset.media);
+  const agrees =
+    probed !== null &&
+    Math.abs(probed.width * decoded.height - probed.height * decoded.width) <=
+      probed.width + probed.height;
+  const whole = agrees ? probed : decoded;
+  return {
+    width: whole.width * (clip.crop?.width ?? 1),
+    height: whole.height * (clip.crop?.height ?? 1),
+  };
+}
+
 /** Whether `_attach_mask` wraps this clip in a mask at all (v21 opacity/fade/wipe inputs). */
 function attachesOpacityMask(clip: Clip, layer: FramePlanLayer): boolean {
   const opacityAnimated =
@@ -356,51 +408,17 @@ export function pictureRasterStep(
     alphaStack,
   );
 
-  const base = Math.min(target.width / placed.width, target.height / placed.height);
-  // The plan's `scale` is its own base × the authored scale × a geometry transition's zoom; the
-  // compiler's base comes from the integer-cropped decoded size, so recover the factor.
+  const exact = exactPictureSize(clip, decoded, asset);
+  const base = Math.min(target.width / exact.width, target.height / exact.height);
+  // The plan's `scale` is its own base × the authored scale × a geometry transition's zoom. Its
+  // base is the probed size's; recover the factor for a file of another shape.
   const authoredScale = geometry.baseScale === 0 ? 1 : geometry.scale / geometry.baseScale;
-  // An under-layer is the neighbour (`clip`) with its own reframe: the plan evaluated its
-  // keyframes on its clip clock, and the export's `_underlay_layer` places it the same way (AL40).
-  const keyframes = clip.keyframes;
-  const transformed = keyframes.some((keyframe) =>
-    RENDERED_TRANSFORM_PROPERTIES.has(keyframe.property),
+  const scale = base * authoredScale;
+  const rect = pixelRectAbout(
+    { x: geometry.anchorX, y: geometry.anchorY },
+    exact.width * scale * (geometry.stretchX ?? 1),
+    exact.height * scale * (geometry.stretchY ?? 1),
   );
-  const geometryTransition = layer.transitions.some(
-    (t) => t.path === 'legacy' && LEGACY_GEOMETRY_KINDS.has(t.kind),
-  );
-  const hasGeometryTransitionEffect =
-    layer.role === 'clip' && legacyGeometryTransition(clip) && !transformed;
-
-  let resize: PixelSize | null;
-  let x: number;
-  let y: number;
-  if (!transformed && !geometryTransition && !hasGeometryTransitionEffect) {
-    resize =
-      base === 1
-        ? null
-        : { width: pyInt(base * placed.width), height: pyInt(base * placed.height) };
-    // Pillow returns a copy for a same-size resize.
-    if (resize !== null && resize.width === placed.width && resize.height === placed.height) {
-      resize = null;
-    }
-    const w = resize?.width ?? placed.width;
-    const h = resize?.height ?? placed.height;
-    x = pyInt((target.width - w) / 2);
-    y = pyInt((target.height - h) / 2);
-  } else {
-    const scale = base * authoredScale;
-    // `layer_axis_scales_at`: a `scaleX`/`scaleY` stretch multiplies each axis (× 1 exactly when
-    // the layer has none), and MoviePy truncates the per-axis size as it truncates a factor's.
-    const scaleX = scale * (geometry.stretchX ?? 1);
-    const scaleY = scale * (geometry.stretchY ?? 1);
-    resize = { width: pyInt(scaleX * placed.width), height: pyInt(scaleY * placed.height) };
-    if (resize.width === placed.width && resize.height === placed.height) resize = null;
-    // `layer_position_at` keeps float sizes: centre + offset − float width / 2.
-    x = pyInt(geometry.anchorX - (placed.width * scaleX) / 2);
-    y = pyInt(geometry.anchorY - (placed.height * scaleY) / 2);
-  }
-  if (resize !== null && (resize.width <= 0 || resize.height <= 0)) return null;
 
   return {
     assetId: source.assetId,
@@ -415,12 +433,12 @@ export function pictureRasterStep(
     blurRadius,
     wipe,
     transitions,
-    resize,
-    rotation: keyframes.some((keyframe) => keyframe.property === 'rotation')
+    resize: resizeTo(rect, placed),
+    rotation: clip.keyframes.some((keyframe) => keyframe.property === 'rotation')
       ? geometry.rotation
       : 0,
-    x,
-    y,
+    x: rect.x,
+    y: rect.y,
     blendMode: layer.blendMode,
     effects: layer.effects,
     // The plan gives an under-layer no edge styles, so it draws none.
@@ -579,23 +597,14 @@ export function textRasterStep(
     raster,
     alphaStack,
   );
-  let resize: PixelSize | null = null;
-  let x: number;
-  let y: number;
-  if (!animated) {
-    x = pyInt(centre.x - raster.width / 2);
-    y = pyInt(centre.y - raster.height / 2);
-  } else {
-    // Base scale 1 (`fit_to_frame=False`), then the stretch per axis (`layer_axis_scales_at`).
-    const scaleX = geometry.scale * (geometry.stretchX ?? 1);
-    const scaleY = geometry.scale * (geometry.stretchY ?? 1);
-    const width = pyInt(scaleX * raster.width);
-    const height = pyInt(scaleY * raster.height);
-    if (width <= 0 || height <= 0) return null;
-    if (width !== raster.width || height !== raster.height) resize = { width, height };
-    x = pyInt(geometry.anchorX - (raster.width * scaleX) / 2);
-    y = pyInt(geometry.anchorY - (raster.height * scaleY) / 2);
-  }
+  // Base scale 1 (`fit_to_frame=False`), then the stretch per axis (`layer_axis_scales_at`).
+  const rect = animated
+    ? pixelRectAbout(
+        { x: geometry.anchorX, y: geometry.anchorY },
+        raster.width * geometry.scale * (geometry.stretchX ?? 1),
+        raster.height * geometry.scale * (geometry.stretchY ?? 1),
+      )
+    : pixelRectAbout(centre, raster.width, raster.height);
   return {
     assetId: `text:${clip.id}`,
     assetKind: 'image',
@@ -612,12 +621,12 @@ export function textRasterStep(
     blurRadius,
     wipe,
     transitions,
-    resize,
+    resize: resizeTo(rect, raster),
     rotation: clip.keyframes.some((keyframe) => keyframe.property === 'rotation')
       ? geometry.rotation
       : 0,
-    x,
-    y,
+    x: rect.x,
+    y: rect.y,
     blendMode: layer.blendMode,
     effects: [],
     edgeStyles: traced ? (layer.edgeStyles ?? []) : [],
