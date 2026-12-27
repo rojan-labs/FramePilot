@@ -61,6 +61,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Split screens, grids and picture in picture no longer show a thin black line between or beside the pictures, in the monitor or the export, and slow zooms hold their centre.
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
 - Titles set in two or more lines hold together: the Cinematic, Documentary, Serif + wide, Wedding, Editorial and Testimonial styles set the supporting line closer to the headline, and the assistant can change one line's size, spacing or gap without splitting the title.
 - Transcripts: word times now match the sound, with local speech-to-text and with TwelveLabs. Silence removal no longer skips real pauses because a word seemed to be in them, and cuts and captions land closer to the words. Transcribe a clip again to get the new times.

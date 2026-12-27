@@ -12740,6 +12740,14 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the text while its words are heard. Reuse: `heard-speech.ts`, the result note, the self-check. No schema change.
   Deferred: a placed card that follows its words by itself. Evidence: `quoted-speech.test.ts`; 30 texts of six recorded
   edits, 7 of 7 quotes found and none of the 23 titles. Left: an agent run.
+- [~] **PE25** A picture that fills half the frame fills all of it. Outcome: split screens, grids and picture
+  in picture show no background line between or beside them. Gap: podcast 2's side-by-side shots came out 959
+  pixels wide each: sizes and positions were cut to the pixel below, and a crop's shape depended on where it
+  sat. Slice: one rectangle, the frame plan's geometry with each edge at its nearest pixel, read by the
+  export, mattes, frame masks and the desktop monitor. Reuse: `layer_position_at`, `layer_axis_scales_at`,
+  the shared frame-plan vectors. Deferred: decoding straight to an odd width (a phone clip in a 720p frame
+  is resized once more per frame). Evidence: `test_crop_fills_the_frame.py`; the monitor against the
+  engine's rectangles at two sizes; podcast 2 at 2 s. Left: PX4 in CI, the podcast brief run again.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 
