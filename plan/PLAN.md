@@ -12610,6 +12610,65 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the capacity manifest; no new tool, operation or schema. Deferred: pictures across a resume, the question
   route. Evidence: replay of the recorded run (266 of the 268 would still have been in the request), a live
   cache check, behaviour tests. Left: the product-ad brief run again.
+- [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
+  `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
+  imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools
+  render and measure their shots before solving; `measure_color` without a clip reads the whole cut as
+  one table; skills say read once, fix the outliers, read again. Reuse: the `shot_color` render that
+  already checked a grade, the evidence store; no new tool, operation or schema (ADR 0214). Deferred: a
+  render route for the MCP server and the single-shot edit routes, faster reads of 4K sources. Evidence:
+  the recorded failure as a test and on the real engine (4.1 s, saturation miss 7.4% to 1.2%), 20 shots
+  read in 31 to 37 s. Left: the product-ad and travel briefs run again.
+- [~] **PE11** Swap a shot in place. Outcome: an editor's replace edit, asked for in words. Gap: the
+  assistant could only delete and add, so the replacement for a shot with a competitor's logo lost its
+  grade and crop and the ad shipped with one cold shot (scoreboard, product-ad run 1). Slice:
+  `replace_clip` (clip, asset, source second); the replace command now also takes off cut-outs and
+  tracked masks, refits a crop to a file of another shape, moves drawn masks and keeps a silent shot
+  silent; the result says what was kept and what is heard. Reuse: `set_clip_media`, `replace_edit`,
+  `paste_masks`; no new operation or schema. Deferred: a Replace command in the editor's own menus,
+  the same mask rule for a camera switch. Evidence: compile and undo tests, a scripted run, a rendered
+  frame of the new footage with the old grade and crop. Left: the product-ad brief run again.
+- [~] **PE12** Footage that is already cut. Outcome: a trailer or news piece cut from one finished file is
+  not told its correct cuts are mistakes, and hears about the real one. Gap: the review read "same file"
+  as "same shot", so trailer run 1 ended with six false jump cuts, while a clip that opened with two
+  frames of another shot passed in silence. Slice: `source-shots.ts` answers which shot of its source a
+  clip shows; the jump-cut check and the cut flags the transition planner reads both ask it; an edit's
+  result and the flash check name a few stray frames at a clip's edge and the source second to cut on.
+  Reuse: the shot ledger, `screen-defects.ts`, the result notes; no new tool, operation or schema.
+  Deferred: cuts the shot measurement misses (a hard cut in the X-59 reel scores 3.2 against a threshold
+  of 10, so one false jump cut remains there), `detect_scenes` results as a second source. Evidence: both
+  recorded final cuts checked again (trailer six false findings to none and both stray edges named, news
+  six to one), a one-take interview with a second removed still reported, a scripted run. Left: the
+  trailer and event-news briefs run again.
+- [~] **PE13** A shot starts on the frame it was asked to start on (ADR 0215). Outcome: a cut to a shot
+  shows that shot from its first frame. Gap: a source cut written at three decimals (388.958 for
+  388.958333) opened on the last frame of the shot before it, seen in the trailer at 43.75 s and 55.5 s.
+  Slice: one rule for which source frame a second means, with a millisecond of tolerance, asked by the
+  export's readers, its mattes, the stills and the preview's frame plan. Reuse: `frame-grid.ts` and
+  `frame_grid.py`, the frame-plan vectors; no schema change, no rewrite of stored times. Deferred: the
+  legacy monitor and the `<video>` fallback. Evidence: a generated film of flat-coloured shots at 23.976,
+  24, 25, 29.97 and 30 fps, exported and grabbed: wrong at four of the five before (three decimals write
+  25 fps exactly), right at all five now. Left: the trailer brief run again.
+- [~] **PE14** The sound of a shot on its own (ADR 0216). Outcome: the sound of a place under other
+  pictures, a line heard before its speaker is seen, a voice carried over a cut. Gap: a video was picture
+  wherever it was put, so two recorded runs asking for its sound were refused or got a picture layer.
+  Slice: an audio track plays a video's sound and shows nothing; `separate_sound`, `j_cut` and `l_cut` by
+  clip id; fillers, silences and the checks follow the sound that is heard. Reuse: `clipRenderKind` and
+  its twin, the J/L compile, `add_clip` and `adjust_audio`; no new operation. Schema v29 keeps old
+  projects' picture. Deferred: a menu action for separating, a stored link between the two clips.
+  Evidence: both recorded calls as tests, a rendered frame unchanged and the sound in a rendered mix, a
+  rendered J cut, exact undo, the mapped transcript the same before and after. Left: the documentary and
+  trailer briefs run again.
+- [~] **PE15** A cut in a pause is not a cut word (ADR 0217). Outcome: the assistant is told about edges
+  that go through a word and about no others. Gap: the checks compared an edge with the transcript's word
+  times, which are off by 0.17 to 0.48 s (median) next to a pause, so a documentary run was told six
+  silent edges were faults. Slice: pauses measured at import, served with the shot ledger, read by the
+  word-edge check, the stray-word check and the words an edit's result quotes. Reuse: the
+  `analyze_silence` pass, the loudness pass, the ledger's source facts. Deferred: `remove_silences` and
+  the filler cuts still read word times; speech under music has no pauses to measure. Evidence: word
+  warnings over the recorded final edits 13 before, 6 after, each one left checked against the level of
+  the sound; 62 of 65 cuts planted in loud speech caught before and after. Left: the documentary brief
+  run again.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 

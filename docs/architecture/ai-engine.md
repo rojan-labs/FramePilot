@@ -133,9 +133,10 @@ in P1.1.
 ### Exact analysis handoff and loop recovery
 
 Analysis results that directly determine edit points are executable inputs, not prose
-summaries. In particular, `detect_beats` passes every observed onset to the agent in a
-compact times-only digest. BPM is an average and must not be used to reconstruct missing
-timestamps from a non-uniform grid.
+summaries. `detect_beats` writes out times to cut on, in timeline seconds once the music is
+placed (`music-map.ts`), and lists every beat of a stretch on request, so the agent never adds
+beat lengths up. After an edit, `kernel/beat-note.ts` states how far the picture cuts sit from
+the nearest beat. See ADR 0212.
 
 Successful reads and analyses are memoized for the run, so a repeated call returns the same
 answer and teaches the run nothing: the stall streak climbs, and `STALL_CONFIRM_TURNS` such

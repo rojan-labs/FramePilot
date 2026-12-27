@@ -80,11 +80,12 @@ tools edit `project.fp.json` directly and bypass validation/undo.
 - **action** (`render_preview`, `export_video`) → the server saves the project, then
   POSTs to the sidecar; `result` is `{ action, job }` where `job` is the sidecar's
   render-job JSON. Requires `FRAMEPILOT_PYTHON_API_URL`.
-- **analysis** (`analyze_silence`, `detect_scenes`) → the server validates the args,
-  saves the project, then POSTs to the sidecar's `/analyze-silence` / `/detect-scenes`
-  routes (ffmpeg runs in the Python engine, never in Node); `result` is
+- **analysis** (`analyze_silence`, `detect_scenes`, `detect_beats`) → the server validates the args,
+  saves the project, then POSTs to the sidecar's `/analyze-silence` / `/detect-scenes` /
+  `/detect-beats` routes (ffmpeg runs in the Python engine, never in Node); `result` is
   `{ analysis, result }` where `result` is the sidecar's data (silent ranges / scene
-  cuts). Requires `FRAMEPILOT_PYTHON_API_URL`.
+  cuts / music map). `detect_beats` adds `reading`, the same map as text in timeline seconds
+  once the music is placed. Requires `FRAMEPILOT_PYTHON_API_URL`.
 
 ## Result shape
 

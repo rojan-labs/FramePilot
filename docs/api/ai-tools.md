@@ -235,6 +235,27 @@ computes the result and returns it. Each takes an optional `assetId` (defaulting
 audio-bearing / video asset) plus tuning parameters (`noiseFloorDb`/`minSilenceSeconds` for
 silence, `threshold` for scenes). They return data only and never mutate the timeline.
 
+### Reading music: `detect_beats`
+
+Maps a piece of music (`framepilot_engine.analysis.music`, ADR 0212). Arguments: `assetId`, and
+optional `start` and `end` to list every beat of one stretch. The model reads:
+
+- the tempo and whether the beat is steady. "No steady beat" is a normal answer for a free
+  performance, and says to cut to the hits and section changes;
+- bar starts when they are clear, sections with a level word and dB against the whole track, the
+  strongest hits, the final hit and where the sound ends;
+- **timeline seconds** once the music is placed, trims and moves included, and the track's own seconds
+  before that. `start` and `end` are on the same clock.
+
+It is measured once per file. Limits: one tempo per track, slow music can read at double its felt
+tempo, and bars are withheld when which beat starts them is not clear. The old `sensitivity` and
+`hardSync` arguments are accepted and ignored.
+
+After an edit, when the run has mapped a steady track that is heard under the picture, the result also
+says how the cuts sit on it: `picture cuts on a beat: 2 of 4; 9.18s is 0.18s late (beat 9s)`. A cut
+within 0.045 s counts as on the beat, and cuts next to a speaking shot are left out. It is a
+measurement: nothing snaps, refuses or reports it as a problem.
+
 `transcribe` (plan H0.1/T0) accepts only an optional `assetId`; the model cannot supply
 `TranscriptWord[]`. The trusted host resolves that asset, invokes the configured ASR provider
 (local `whisper-cli`, TwelveLabs, Groq, or NVIDIA; see

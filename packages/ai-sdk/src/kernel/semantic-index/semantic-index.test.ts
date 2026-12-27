@@ -632,8 +632,8 @@ describe('analysis-fed slices — beats (detect_beats ingestion, P4.1)', () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
       beats: {
         assetId: 'music',
-        beats: [{ time: 0, strength: 1 }, { time: 1 }, { time: 2 }],
-        bpm: 120,
+        beats: [0, 1, 2],
+        tempoBpm: 120,
       },
     });
     // music is placed 1:1 at timeline 0 -> beat times pass through unchanged.
@@ -642,42 +642,42 @@ describe('analysis-fed slices — beats (detect_beats ingestion, P4.1)', () => {
 
   it('dedupes/sorts translated beat times via the shared beat-grid normalization', () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
-      beats: { assetId: 'music', beats: [{ time: 2 }, { time: 0 }, { time: 0 }, { time: 1 }] },
+      beats: { assetId: 'music', beats: [2, 0, 0, 1] },
     });
     expect(idx.beats).toEqual({ times: [0, 1, 2] });
   });
 
   it("drops a beat outside the clip's trimmed source window", () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
-      beats: { assetId: 'music', beats: [{ time: 5 }, { time: 15 }] }, // clip source window is [0,10)
+      beats: { assetId: 'music', beats: [5, 15] }, // clip source window is [0,10)
     });
     expect(idx.beats).toEqual({ times: [5] });
   });
 
   it('omits bpm when the payload does not carry a finite number', () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
-      beats: { assetId: 'music', beats: [{ time: 1 }], bpm: null },
+      beats: { assetId: 'music', beats: [1], tempoBpm: null },
     });
     expect(idx.beats).toEqual({ times: [1] });
   });
 
   it('yields null when the analyzed asset is not placed on the timeline', () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
-      beats: { assetId: 'ghost', beats: [{ time: 1 }] },
+      beats: { assetId: 'ghost', beats: [1] },
     });
     expect(idx.beats).toBeNull();
   });
 
   it('yields null when every beat falls outside every clip (nothing survives translation)', () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
-      beats: { assetId: 'music', beats: [{ time: 50 }] },
+      beats: { assetId: 'music', beats: [50] },
     });
     expect(idx.beats).toBeNull();
   });
 
   it('drops one malformed row (non-numeric time) but keeps the well-formed rows beside it', () => {
     const idx = buildSemanticIndex(placedAssetProject(), {
-      beats: { assetId: 'music', beats: [{ time: 'nope' }, { time: 1 }, { time: 2 }] },
+      beats: { assetId: 'music', beats: ['nope', 1, 2] },
     });
     expect(idx.beats).toEqual({ times: [1, 2] });
   });
@@ -720,7 +720,7 @@ describe('semanticIndexFor memoization', () => {
 
   it('derives a fresh index when the analysis bag actually differs', () => {
     const p = placedAssetProject();
-    const withBeats = semanticIndexFor(p, { beats: { assetId: 'music', beats: [{ time: 1 }] } });
+    const withBeats = semanticIndexFor(p, { beats: { assetId: 'music', beats: [1] } });
     const withoutBeats = semanticIndexFor(p);
     expect(withBeats).not.toBe(withoutBeats);
     expect(withBeats.beats).toEqual({ times: [1] });

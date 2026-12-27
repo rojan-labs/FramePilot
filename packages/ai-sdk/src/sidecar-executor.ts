@@ -132,7 +132,7 @@ const TUNING_PARAM_KEYS: Record<string, readonly string[]> = {
   analyze_silence: ['noiseFloorDb', 'minSilenceSeconds'],
   remove_silences: ['noiseFloorDb', 'minSilenceSeconds'],
   detect_scenes: ['threshold'],
-  detect_beats: ['sensitivity'],
+  detect_beats: [],
 };
 
 /**
@@ -418,8 +418,6 @@ export function analysisBody(
       body.min_silence_seconds = args.minSilenceSeconds;
   } else if (name === 'detect_scenes') {
     if (typeof args.threshold === 'number') body.threshold = args.threshold;
-  } else if (name === 'detect_beats') {
-    if (typeof args.sensitivity === 'number') body.sensitivity = args.sensitivity;
   }
   return body;
 }
@@ -497,11 +495,14 @@ export function summarizeAnalysis(name: string, data: unknown): string {
   }
   if (name === 'detect_beats' && Array.isArray(record.beats)) {
     // An engine `reason` means the media had nothing to detect (silent footage) — say
-    // that, not "Found 0 beats", which reads as a detector that ran and came up empty.
-    if (record.beats.length === 0 && typeof record.reason === 'string') return record.reason;
-    const n = record.beats.length;
-    const bpm = typeof record.bpm === 'number' ? ` · ~${Math.round(record.bpm)} BPM` : '';
-    return `Found ${n} beat${n === 1 ? '' : 's'}${bpm}`;
+    // that, not "No steady beat", which reads as music that was listened to.
+    if (typeof record.reason === 'string') return record.reason;
+    const pulse =
+      typeof record.tempoBpm === 'number'
+        ? `Steady beat · ${Math.round(record.tempoBpm)} BPM`
+        : 'No steady beat';
+    const n = Array.isArray(record.sections) ? record.sections.length : 0;
+    return `${pulse} · ${n} section${n === 1 ? '' : 's'}`;
   }
   return 'Analysis complete';
 }
@@ -525,7 +526,7 @@ export function unifiedAnalysisBody(
 /**
  * Settle a unified `/analyze` response into the LEGACY tool outcome shape —
  * consumers (`summarizeAnalysis`, the semantic-index bag, recipe leaves) all
- * read `{ assetId, ranges | cuts | beats+bpm }`, so the entry's `result` is
+ * read `{ assetId, ranges | cuts | the music map }`, so the entry's `result` is
  * re-wrapped with the response's resolved asset id. A malformed response never
  * fabricates a success.
  *

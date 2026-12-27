@@ -467,8 +467,8 @@ describe('agent mode', () => {
 
   it('converges and stops when the model re-analyzes the same asset without editing (arg-varying spin)', async () => {
     // Replaces the old "edit nudge": there is no prompt forcing function anymore. Instead
-    // the run converges deterministically. detect_beats on the SAME asset with a different
-    // sensitivity each turn dodges the exact-repeat guard (novel signature) yet reveals
+    // the run converges deterministically. detect_beats on the SAME asset over a different
+    // stretch each turn dodges the exact-repeat guard (novel signature) yet reveals
     // nothing new about the track (the coarse novelty key is `detect_beats:<asset>`), so
     // after the first (novel) turn each further turn is non-progress. STALL_CONFIRM_TURNS
     // such turns converge → the run stops honestly WITHOUT editing, long before it could
@@ -488,7 +488,7 @@ describe('agent mode', () => {
     const provider = new ScriptedProvider([
       ...Array.from({ length: scriptedTurns }, (_, i) => ({
         text: `turn-${i}`,
-        toolCalls: [call('detect_beats', { assetId: 'asset_1', sensitivity: i + 1 })],
+        toolCalls: [call('detect_beats', { assetId: 'asset_1', start: i + 1 })],
       })),
       { text: 'done', toolCalls: [] },
     ]);
@@ -1474,11 +1474,11 @@ describe('callNoveltyKey (reconnaissance vs the analysis spin)', () => {
   });
 
   it('collapses the same analysis on the same asset, however the args are tuned', () => {
-    // THE spin the no-progress guard exists to catch: detect_beats at sensitivity 1.5,
-    // then 3.5, then 2 is one question asked three ways — re-analysing the same media
+    // THE spin the no-progress guard exists to catch: analyze_silence at one threshold,
+    // then two more, is one question asked three ways — re-analysing the same media
     // cannot reveal anything new about it, so it must not read as progress.
-    const a = callNoveltyKey(c('detect_beats', { assetId: 'm', sensitivity: 1.5 }));
-    const b = callNoveltyKey(c('detect_beats', { assetId: 'm', sensitivity: 3.5 }));
+    const a = callNoveltyKey(c('analyze_silence', { assetId: 'm', noiseFloorDb: -30 }));
+    const b = callNoveltyKey(c('analyze_silence', { assetId: 'm', noiseFloorDb: -40 }));
     expect(a).toBe(b);
   });
 
@@ -1641,10 +1641,7 @@ describe('callNoveltyKey (reconnaissance vs the analysis spin)', () => {
  * actually has rather than a hand-kept copy of them that could drift from it. Same
  * technique as the tool-parity fixture guard: rebuild the claim from the live source.
  */
-const summarizeReadResultSource = readFileSync(
-  new URL('./orchestrator.ts', import.meta.url),
-  'utf8',
-);
+const orchestratorSource = readFileSync(new URL('./orchestrator.ts', import.meta.url), 'utf8');
 
 /**
  * Reads that are honestly served by the bounded JSON preview, each with the reason.
@@ -1668,23 +1665,31 @@ const READS_SERVED_BY_JSON_PREVIEW: Readonly<Record<string, string>> = {
   detect_faces: 'unavailable in this build — it returns a refusal, not a payload',
 };
 
+/** Read out by its own module, because the answer depends on where the music is placed. */
+const READS_WITH_THEIR_OWN_READING: ReadonlySet<string> = new Set(['detect_beats']);
+
 describe('every read tool can be summarized (no silent previewJson fallthrough)', () => {
   it('either has a digest arm or is listed as served by the JSON preview, with a reason', () => {
     const digested = new Set(
-      [...summarizeReadResultSource.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1] as string),
+      [...orchestratorSource.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1] as string),
     );
     const undigested = TOOL_REGISTRY.filter((tool) => {
       const role = classifyTool(tool.name, tool.kind).role;
       return role === 'inspection' || role === 'analysis' || role === 'guidance';
     })
       .map((tool) => tool.name)
-      .filter((name) => !digested.has(name) && !(name in READS_SERVED_BY_JSON_PREVIEW));
+      .filter(
+        (name) =>
+          !digested.has(name) &&
+          !READS_WITH_THEIR_OWN_READING.has(name) &&
+          !(name in READS_SERVED_BY_JSON_PREVIEW),
+      );
     expect(undigested).toEqual([]);
   });
 
   it('does not list a tool as preview-served that actually has a digest', () => {
     const digested = new Set(
-      [...summarizeReadResultSource.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1] as string),
+      [...orchestratorSource.matchAll(/case '([a-z_]+)':/g)].map((m) => m[1] as string),
     );
     const contradictory = Object.keys(READS_SERVED_BY_JSON_PREVIEW).filter((name) =>
       digested.has(name),
@@ -2647,64 +2652,9 @@ describe('summarizeReadResult (agent must never invent ids)', () => {
     expect(note).not.toContain('raise offset');
   });
 
-  it('detect_beats: gives the model every exact onset, not a BPM approximation (W4)', () => {
-    // The beat grid IS the deliverable, and it went through the default JSON preview: a
-    // 366-beat payload was sliced at 1200 escaped chars, so the model saw 33 beats
-    // covering the first 15s of a 20s track, ending mid-number — then was asked to cut to
-    // a grid it had never received. Same defect class as the load_skill truncation.
-    const beats = Array.from({ length: 366 }, (_, i) => ({
-      time: Math.round(i * 0.4878 * 1000) / 1000,
-      strength: 0.82,
-    }));
-    const note = summarizeReadResult('detect_beats', { beats, bpm: 123.1 });
-    // A montage needs the detected onsets themselves. BPM is an average and cannot
-    // reconstruct non-uniform timing, swing, or detector jitter.
-    expect(note).toContain('366 exact beat onsets');
-    expect(note).toContain('~123 BPM');
-    expect(note).toContain('178.047'); // the last onset — the span, not a mid-cut fragment
-    expect(note).not.toContain('more beats not listed');
-    expect(note).not.toContain('Compute any beat');
-    expect(note.split('\n')[1]!.split(', ')).toHaveLength(366);
-  });
-
-  it('detect_beats: preserves all 37 non-uniform onsets needed by a 20s montage', () => {
-    const times = Array.from(
-      { length: 37 },
-      (_, index) => Math.round((index * 0.53 + (index % 4) * 0.017) * 1000) / 1000,
-    );
-    const note = summarizeReadResult('detect_beats', {
-      beats: times.map((time) => ({ time, strength: 0.8 })),
-      bpm: 113.2,
-    });
-    expect(note).toContain('37 exact beat onsets');
-    for (const time of times) expect(note).toContain(time.toString());
-    expect(note.split('\n')[1]!.split(', ')).toHaveLength(37);
-  });
-
-  it('detect_beats: lists a short grid in full, with no "more beats" tail', () => {
-    const note = summarizeReadResult('detect_beats', {
-      beats: [{ time: 0 }, { time: 0.5 }, { time: 1 }],
-      bpm: 120,
-    });
-    expect(note).toContain('3 exact beat onsets');
-    expect(note).toContain('0, 0.5, 1');
-    expect(note).not.toContain('more beats');
-  });
-
-  it('detect_beats: says so honestly when there are none', () => {
-    expect(summarizeReadResult('detect_beats', { beats: [], bpm: 0 })).toBe('no beats detected');
-    expect(summarizeReadResult('detect_beats', {})).toBe('no beats detected');
-    // A payload whose times are junk is the same case — not a grid.
-    expect(summarizeReadResult('detect_beats', { beats: [{ strength: 1 }] })).toBe(
-      'no beats detected',
-    );
-  });
-
   it('detect_beats: a failed call keeps the instruction the executor wrote', () => {
     // End-to-end pin for the unreachable-engine path: `sidecar-executor` puts its
     // sentence in `data`, and `data` is what this digest turns into the model's note.
-    // This arm used to report the string as "no beats detected" — the model was told the
-    // track had no beats when the truth was that nothing had run, and it retried.
     const data = describeTransportFailure(
       'detect_beats',
       new TypeError('fetch failed'),
@@ -2713,13 +2663,6 @@ describe('summarizeReadResult (agent must never invent ids)', () => {
     const note = summarizeReadResult('detect_beats', data);
     expect(note).toContain('could not reach the media engine');
     expect(note).toContain('retry this call once');
-    expect(note).not.toContain('no beats detected');
-  });
-
-  it('detect_beats: omits the tempo when the engine could not determine one', () => {
-    const note = summarizeReadResult('detect_beats', { beats: [{ time: 0 }, { time: 1 }] });
-    expect(note).toContain('2 exact beat onsets');
-    expect(note).not.toContain('BPM');
   });
 
   it('load_skill: delivers the whole playbook, never a truncated fragment (ADR 0057)', () => {

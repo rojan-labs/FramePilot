@@ -15,14 +15,6 @@ thin subprocess wrapper that takes an injectable
 
 from __future__ import annotations
 
-from framepilot_engine.analysis.beats import (
-    Beat,
-    BeatAnalysis,
-    detect_beats,
-    estimate_bpm,
-    onset_envelope,
-    pick_beats,
-)
 from framepilot_engine.analysis.black import (
     BlackRange,
     detect_black,
@@ -39,6 +31,7 @@ from framepilot_engine.analysis.loudness import (
     measure_loudness,
     parse_loudness_summary,
 )
+from framepilot_engine.analysis.music import MusicMap, analyze_music
 from framepilot_engine.analysis.scenes import (
     SceneCut,
     detect_scenes,
@@ -70,37 +63,33 @@ __all__ = [
     "DEFAULT_HAMMING_THRESHOLD",
     "SAMPLER_VERSION",
     "SILENCE_PROBE_FLOOR_SECONDS",
-    "Beat",
-    "BeatAnalysis",
     "BlackRange",
     "FrameCandidate",
     "FrozenRange",
     "LoudnessAnalysis",
+    "MusicMap",
     "SceneCut",
     "SilenceMeasurement",
     "SilentRange",
     "VisualSpan",
+    "analyze_music",
     "build_candidates",
     "build_spans",
     "candidate_timestamps",
-    "detect_beats",
     "detect_black",
     "detect_freezes",
     "detect_scenes",
     "detect_silence",
     "dhash",
-    "estimate_bpm",
     "hamming",
     "image_span",
     "measure_loudness",
-    "onset_envelope",
     "parse_black_ranges",
     "parse_black_seconds",
     "parse_frozen_ranges",
     "parse_loudness_summary",
     "parse_scene_changes",
     "parse_silence_ranges",
-    "pick_beats",
     "plan_spans",
     "summarize_silence",
 ]

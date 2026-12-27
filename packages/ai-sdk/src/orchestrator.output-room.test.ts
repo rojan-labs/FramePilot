@@ -173,17 +173,17 @@ describe('agent step reasoning effort and surface (ADR 0199)', () => {
 });
 
 describe('callMemoKey (P1.1c)', () => {
-  it('treats detect_beats with a stray hardSync as the same question (ADR 0174)', () => {
+  it('measures a track once, whichever stretch of it is asked for', () => {
     const a = callMemoKey({ id: '1', name: 'detect_beats', arguments: { assetId: 'm' } });
     const b = callMemoKey({
       id: '2',
       name: 'detect_beats',
-      arguments: { assetId: 'm', hardSync: true },
+      arguments: { assetId: 'm', start: 10, end: 20 },
     });
     const c = callMemoKey({
       id: '3',
       name: 'detect_beats',
-      arguments: { assetId: 'm', sensitivity: 2 },
+      arguments: { assetId: 'other' },
     });
     expect(a).toBe(b);
     expect(a).not.toBe(c);

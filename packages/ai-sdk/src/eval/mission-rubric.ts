@@ -118,9 +118,8 @@ export interface RubricContext {
   /** Beat period in seconds for the fixture music, when the scenario needs a grid. */
   readonly beatPeriodSeconds?: number;
   /**
-   * The onsets the engine DETECTED in the placed music, in source seconds. Preferred over
-   * `beatPeriodSeconds` when present — see {@link checkCutsOnBeats} for why the nominal
-   * grid and the detected one are 45 points apart.
+   * The beats the engine MEASURED in the placed music, in source seconds. Preferred over
+   * `beatPeriodSeconds` when present, see {@link checkCutsOnBeats}.
    */
   readonly beatTimes?: readonly number[];
   /** Clip ids the refinement request named as "keep"; must survive unchanged. */
@@ -475,16 +474,9 @@ export function checkHasMusic(project: Project): RubricCheck {
 /**
  * Share of picture cuts that land on the beat, anchored at the placed music.
  *
- * Scored against the onsets the engine actually DETECTED when `beatTimes` is supplied, and
- * only against the nominal `beatPeriodSeconds` grid when it is not.
- *
- * The two are not the same grid, and the difference was worth 45 points. `detect_beats`
- * reads `beat-100bpm.wav` as 99.4 BPM and returns onsets at 0.581, 0.975, 1.184, 1.788,
- * 1.974 … — only 30 of its 50 onsets sit within this check's tolerance of an ideal 0.6s
- * grid. A run that cuts on the onsets it was handed is doing exactly what the brief asked,
- * and scoring the result against the ideal grid failed all three baseline runs at 45–54%
- * for hitting exactly what they were aimed at. (A runtime beat-grid validator used to snap
- * cuts onto those onsets; ADR 0174 retired it, and the placement is now the model's own.)
+ * Scored against the beats the engine MEASURED when `beatTimes` is supplied, and only against
+ * the nominal `beatPeriodSeconds` grid when it is not: a run is judged on the times it was
+ * given. Before ADR 0212 those were raw onsets, and the two grids disagreed by 45 points.
  *
  * The case this serves says so itself: "Cuts must land on a measured beat grid, not an
  * estimated one." The nominal period was the estimated one.
@@ -510,7 +502,7 @@ export function checkCutsOnBeats(
   const distanceToBeat = (t: number): number => {
     const rel = t - offset;
     if (measured) {
-      // Source-time onsets, so they are compared in the same domain the offset maps into.
+      // Source-time beats, so they are compared in the same domain the offset maps into.
       return Math.min(...beatTimes.map((b) => Math.abs(rel - b)));
     }
     const nearest = Math.round(rel / beatPeriodSeconds) * beatPeriodSeconds;
@@ -523,7 +515,7 @@ export function checkCutsOnBeats(
     ok: share >= 0.8,
     detail:
       `${onBeat}/${cuts.length} cuts within ${BEAT_TOLERANCE_SECONDS}s of a ` +
-      `${measured ? `measured onset (${String(beatTimes.length)} detected)` : `${beatPeriodSeconds}s nominal beat`} ` +
+      `${measured ? `measured beat (${String(beatTimes.length)} detected)` : `${beatPeriodSeconds}s nominal beat`} ` +
       `(${(share * 100).toFixed(0)}%)`,
     weight: 2,
   };

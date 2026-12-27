@@ -15,10 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import framepilot_engine.service as service_module
-from framepilot_engine.analysis.beats import Beat, BeatAnalysis
 from framepilot_engine.analysis.black import BlackRange
 from framepilot_engine.analysis.freeze import FrozenRange
 from framepilot_engine.analysis.loudness import LoudnessAnalysis
+from framepilot_engine.analysis.music import MusicMap
 from framepilot_engine.analysis.scenes import SceneCut
 from framepilot_engine.analysis.silence import SilentRange
 from framepilot_engine.analysis.tiers import (
@@ -101,8 +101,8 @@ def _patch_all_analyzers(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> N
         "detect_black": lambda path, *, timeout=None: [
             BlackRange(start=0.0, end=0.6, duration=0.6)
         ],
-        "detect_beats": lambda path, *, timeout=None: BeatAnalysis(
-            beats=[Beat(time=0.5, strength=1.0)], bpm=120.0
+        "analyze_music": lambda path, *, timeout=None: MusicMap(
+            duration=8.0, beats=[0.5], tempo_bpm=120.0
         ),
         "detect_freezes": lambda path, *, total_duration=None, timeout=None: [
             FrozenRange(start=4.0, end=6.5, duration=2.5)
@@ -236,7 +236,7 @@ def test_analyze_deep_runs_everything(tmp_path: Path, monkeypatch: pytest.Monkey
     assert set(statuses) == {k.value for k in AnalysisKind}
     assert set(statuses.values()) == {"ok"}
     beats = next(e for e in body["results"] if e["kind"] == "beats")
-    assert beats["result"]["bpm"] == 120.0
+    assert beats["result"]["tempoBpm"] == 120.0
     transcription = next(e for e in body["results"] if e["kind"] == "transcription")
     assert transcription["result"]["words"][0]["word"] == "hello"
     freeze = next(e for e in body["results"] if e["kind"] == "freeze")
@@ -424,7 +424,7 @@ def test_analyze_beats_on_silent_media_is_unavailable_not_failed(
     def _silent(path: Path, *, timeout: float | None = None) -> object:
         raise NoAudioStreamError(f"{path.name} has no audio track, so there are no beats.")
 
-    _patch_all_analyzers(monkeypatch, detect_beats=_silent)
+    _patch_all_analyzers(monkeypatch, analyze_music=_silent)
     project_path = _write_analysis_project(tmp_path)
     client = TestClient(create_app(Settings(projects_root=tmp_path)))
 

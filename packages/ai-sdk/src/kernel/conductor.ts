@@ -725,7 +725,7 @@ export interface ApprovalResult {
  * `key` is the call's **novelty key**, deliberately coarser than its raw arguments for
  * analysis tools (`name + assetId`, dropping the tuning args — see
  * `orchestrator.ts#callNoveltyKey`). That coarseness is the whole point: re-running
- * `detect_beats` on the same asset at sensitivity 1.5 → 3.5 → 2 collapses to ONE key, so
+ * `analyze_silence` on the same asset at three thresholds collapses to ONE key, so
  * the arg-varying spin the old guard was built to catch is still caught — while
  * analysing a *different* asset stays genuinely novel.
  */

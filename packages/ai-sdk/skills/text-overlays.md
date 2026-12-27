@@ -1,7 +1,7 @@
 ---
 name: text-overlays
 description: On-screen text that is not speech — titles, typography and type choice, brand fonts, headings, lower thirds, labels, quotes, end cards, kinetic type, text over silent footage: choosing typefaces and styles that fit the brief, pairing, hold time, safe placement, lockups, restyling placed text.
-tools: [get_timeline, get_mapped_transcript, get_frame, discover_text_overlay_styles, add_text_layer, set_text_style, set_element_animation, add_keyframes, trim_clip, move_clip, detect_beats, map_time]
+tools: [get_timeline, get_mapped_transcript, get_frame, discover_text_overlay_styles, add_text_layer, set_text_style, set_element_animation, add_keyframes, trim_clip, move_clip, detect_beats]
 ---
 
 # Text overlays
@@ -33,7 +33,7 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 - Two overlays at once are fine: a busy track sends the new one to another overlay track and the result says where. The same words over an overlapping time are refused, because the copies would draw on top of each other.
 - `set_element_animation` gives an overlay an in, an out (`fade`, `pop`, a slide, `wipe`, `blur`) and one loop, and `add_keyframes` moves, scales, rotates or fades it with easing. No word-by-word entrance, tracking animation or stroke-on: build the nearest honest version (one overlay per line, each on its beat) and say so. `motion-design` sets the language.
 - `typewriter` (an in) suits short text that reads as being written (a place stamp, a search), at about 0.06 s a letter.
-- Timed to music: `detect_beats`, then `map_time`, and start each overlay on its onset so the entrance begins on the beat.
+- Timed to music: `detect_beats` on the placed music, and start each overlay on a beat it gives.
 
 ## Check
 

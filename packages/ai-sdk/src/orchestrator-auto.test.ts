@@ -201,8 +201,8 @@ describe('Orchestrator.streamAuto', () => {
             summary: 'Found four non-uniform onsets',
             data: {
               assetId: 'music',
-              beats: [0, 0.75, 1.75, 3].map((time) => ({ time, strength: 1 })),
-              bpm: 96,
+              beats: [0, 0.75, 1.75, 3],
+              tempoBpm: 96,
             },
           };
         }

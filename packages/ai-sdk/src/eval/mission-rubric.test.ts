@@ -80,10 +80,9 @@ function withClips(clips: Clip[], audio: Clip[] = []): Project {
   } as Project;
 }
 
-describe('cuts-on-beats — measured onsets, not a nominal grid', () => {
-  // The first fourteen onsets `detect_beats` actually returns for the fixture's
-  // `beat-100bpm.wav`. It reads the file as 99.4 BPM, and only 30 of its 50 onsets fall
-  // within the check's tolerance of an ideal 0.6s grid.
+describe('cuts-on-beats — measured beats, not a nominal grid', () => {
+  // Times a recorded run was given to cut to. Most sit off an ideal 0.6s grid, which is what
+  // makes the two ways of scoring disagree.
   const detected = [
     0.581, 0.975, 1.184, 1.788, 1.974, 2.972, 3.971, 4.18, 4.992, 5.991, 6.595, 6.989, 7.779,
     7.988,
@@ -124,11 +123,10 @@ describe('cuts-on-beats — measured onsets, not a nominal grid', () => {
     } as Project;
   };
 
-  it('passes a cut placed on every detected onset', () => {
-    // Which is exactly what the runtime's own beat snapping produces.
+  it('passes a cut placed on every measured beat', () => {
     const check = checkCutsOnBeats(cutOn(detected), 0.6, detected);
     expect(check.ok).toBe(true);
-    expect(check.detail).toContain('measured onset');
+    expect(check.detail).toContain('measured beat');
   });
 
   it('fails that same cut when scored against the nominal grid', () => {

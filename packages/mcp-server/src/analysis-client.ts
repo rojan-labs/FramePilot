@@ -155,8 +155,6 @@ const toBody = (
       body.min_silence_seconds = args.minSilenceSeconds;
   } else if (name === 'detect_scenes') {
     if (typeof args.threshold === 'number') body.threshold = args.threshold;
-  } else {
-    if (typeof args.sensitivity === 'number') body.sensitivity = args.sensitivity;
   }
   return body;
 };

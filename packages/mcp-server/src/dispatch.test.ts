@@ -323,6 +323,35 @@ describe('callTool — analysis tools (ffmpeg delegation)', () => {
     expect((parse(result) as { analysis: string }).analysis).toBe('detect_scenes');
   });
 
+  it('gives detect_beats a reading in timeline seconds beside the raw map', async () => {
+    const { session } = await setup();
+    await callTool(session, null, 'open_project', { path: 'project.fp.json' });
+    const map = {
+      assetId: 'song',
+      duration: 4,
+      tempoBpm: 120,
+      beats: [0, 0.5, 1],
+      beatsPerBar: null,
+      downbeats: [],
+      sections: [{ start: 0, end: 4, levelDb: 0, level: 'full' }],
+      loudestSection: 0,
+      hits: [],
+      finalHit: null,
+      musicEnd: null,
+    };
+    const result = await callTool(
+      session,
+      null,
+      'detect_beats',
+      { assetId: 'song' },
+      stubAnalysisClient(vi.fn(async () => map)),
+    );
+    const body = parse(result) as { result: unknown; reading: string };
+    expect(body.result).toEqual(map);
+    expect(body.reading).toContain('Steady beat, 120 BPM');
+    expect(body.reading).toContain('Beats at: 0 0.5 1');
+  });
+
   it('looks through the cut: a picture block for each sheet, and which clip each tile is', async () => {
     const { session } = await setup();
     await callTool(session, null, 'open_project', { path: 'project.fp.json' });

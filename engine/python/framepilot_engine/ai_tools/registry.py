@@ -1363,19 +1363,18 @@ class GetFrameArgs(BaseModel):
 
 
 class DetectBeatsArgs(BaseModel):
-    """Detect beat/onset timestamps in an asset's audio (plan AGENT-NATIVE-UX T6).
+    """Map an asset's music (ADR 0212).
 
     ``asset_id`` selects which media to analyse; omit it to analyse the first
-    audio-bearing asset. ``sensitivity`` tunes the onset peak picker (lower
-    finds more, softer beats). The result is a measurement and nothing more: where a
-    cut lands against it is the model's editorial call (ADR 0174 retired the runtime
-    beat-grid validator and its ``hardSync`` declaration). Mirrors the TS
-    ``detectBeatsSchema``.
+    audio-bearing asset. ``start``/``end`` choose the stretch whose beats are listed one by
+    one. The result is a measurement and nothing more: where a cut lands against it is the
+    model's editorial call (ADR 0174). Mirrors the TS ``detectBeatsSchema``.
     """
 
     model_config = _STRICT
     asset_id: FilterStr = Field(default=None, alias="assetId")
-    sensitivity: float | None = Field(default=None, ge=0.5, le=4.0)
+    start: float | None = Field(default=None, ge=0)
+    end: float | None = Field(default=None, ge=0)
 
 
 # `search_music`, `add_music`, `search_stock` and `add_stock` are deliberately
@@ -2342,10 +2341,9 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     ),
     "detect_beats": _spec(
         "detect_beats",
-        "Detect musical beat/onset timestamps in an asset's audio (energy-flux onset "
-        "detection) plus an estimated BPM. Use for beat-synced montage cuts. Returns "
-        "beat times in seconds; does not edit the timeline. Needs an asset that has an "
-        "audio track — silent footage has no beats, so pass the music asset's id.",
+        "Map a piece of music: tempo and whether it is steady, bars, sections with how loud "
+        "each is, the strongest hits and where the music ends. Does not edit the timeline. "
+        "Needs an asset that has an audio track, so pass the music asset's id.",
         kind="analysis",
         input_model=DetectBeatsArgs,
     ),

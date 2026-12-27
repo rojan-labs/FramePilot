@@ -159,6 +159,8 @@ import { type AnalysisBudget, createAnalysisBudget } from './kernel/cost/analysi
 import { estimateUsd, runPricingFor } from './kernel/cost/cost-meter.js';
 import type { TierPrice } from './kernel/cost/cost-meter.js';
 import { toolRole } from './kernel/stage-policy.js';
+import { musicMapReading, parseMusicMap, type BeatWindow } from './music-map.js';
+import { beatNote } from './kernel/beat-note.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
 import { gradeNote } from './kernel/grade-note.js';
 import { soundNote } from './kernel/sound-note.js';
@@ -1770,7 +1772,7 @@ const NO_ARG_KEYS: ReadonlySet<string> = new Set();
  * Analysis arguments that TUNE a call without changing the question it asks: how many
  * results to return, how sensitive the detector is, which slice of an asset to look at,
  * whether to bypass a cache. Dropped from an unasseted analysis call's
- * {@link callNoveltyKey} for exactly the reason `sensitivity` is dropped from an asseted
+ * {@link callNoveltyKey} for exactly the reason a threshold is dropped from an asseted
  * one — asking the same question with a bigger `limit` is the same question.
  *
  * `timeRange` rides here rather than in {@link WINDOW_ARG_KEYS} so the read branch keeps
@@ -1779,7 +1781,6 @@ const NO_ARG_KEYS: ReadonlySet<string> = new Set();
 const ANALYSIS_TUNING_ARG_KEYS = new Set([
   'limit',
   'k',
-  'sensitivity',
   'threshold',
   'minDuration',
   'refresh',
@@ -1823,12 +1824,11 @@ export function callMemoKey(call: ToolCall): string {
     const { maxDimension: _size, ...rest } = call.arguments as Record<string, unknown>;
     return `${call.name}:${JSON.stringify(rest)}`;
   }
-  // `hardSync` is stripped before `detect_beats` parses (ADR 0174); a call that still
-  // carries it asks the same question as one that does not, and re-running the engine
-  // for it (6–10s of ffmpeg in run `cc907070`) buys nothing.
+  // The track is measured whole, so every `detect_beats` on one asset has one result. Its
+  // `start`/`end` choose which beats of it are read out (`music-map.ts`), and the retired
+  // `hardSync`/`sensitivity` choose nothing; re-running the engine for either buys nothing.
   if (call.name === 'detect_beats' && call.arguments && typeof call.arguments === 'object') {
-    const { hardSync: _retired, ...rest } = call.arguments as Record<string, unknown>;
-    return `${call.name}:${JSON.stringify(rest)}`;
+    return `${call.name}:${JSON.stringify({ assetId: (call.arguments as Record<string, unknown>).assetId })}`;
   }
   return `${call.name}:${JSON.stringify(call.arguments)}`;
 }
@@ -1898,8 +1898,8 @@ function appliedCallKey(call: ToolCall): string {
  *
  * Coarser for **analysis** tools that name an asset — keyed by `name + assetId`,
  * dropping the tuning arguments. That is the precise fix for the spin the no-progress
- * guard exists to catch: `detect_beats` on the same track at sensitivity 1.5, then 3.5,
- * then 2 is the same question asked three ways, and re-analysing the same media cannot
+ * guard exists to catch: `analyze_silence` on the same track at one threshold, then two more,
+ * is the same question asked three ways, and re-analysing the same media cannot
  * reveal something new about it. Analysing a DIFFERENT asset is genuinely new, and
  * keying on the asset keeps it so.
  *
@@ -1915,7 +1915,7 @@ function appliedCallKey(call: ToolCall): string {
  * reset the stall streak on every turn, and researched until the step cap without ever
  * editing. Window arguments ({@link WINDOW_ARG_KEYS}) therefore do not confer novelty —
  * re-reading a different slice of the same unchanged transcript is the same question,
- * exactly as re-running the same analysis at a new sensitivity is. Identity-bearing
+ * exactly as re-running the same analysis at a new threshold is. Identity-bearing
  * arguments (`clipId`, `assetId`, `name`, …) are KEPT, so reading a different clip, asset
  * or skill stays genuinely novel.
  *
@@ -1964,7 +1964,7 @@ export function callNoveltyKey(call: ToolCall, revision: number | string = 0): s
   if (tool?.kind === 'analysis') {
     const assetId = (call.arguments as { assetId?: unknown }).assetId;
     // An asseted analysis keys on the asset alone — see the doc above: re-running
-    // `detect_beats` on the same track at a new sensitivity is one question asked twice.
+    // `analyze_silence` on the same track at a new threshold is one question asked twice.
     if (typeof assetId === 'string') return `${asked}:${assetId}`;
     // An analysis with NO asset is a different animal, and collapsing it to `name:*` was
     // a real, run-ending bug. `search_music` / `search_stock` / `search_media` /
@@ -2986,6 +2986,17 @@ export function evidencePayload(toolName: string, value: unknown): unknown {
   };
 }
 
+/** What the model reads from a host tool's result. */
+function analysisReading(call: ToolCall, data: unknown, project: Project): string {
+  const music = call.name === 'detect_beats' ? parseMusicMap(data) : undefined;
+  if (music === undefined) return summarizeReadResult(call.name, data, project.assets);
+  // Read against the project as it stands, not when it was measured: the same track reads in
+  // timeline seconds once it is placed.
+  const tool = getTool(call.name)!;
+  const window = tool.parse(sanitizeToolArgs(tool, call.arguments)) as BeatWindow;
+  return musicMapReading(music, project, window);
+}
+
 /**
  * A `## <assetId> (<path>)` heading in the brain's media-bin summary.
  *
@@ -3296,52 +3307,6 @@ export function summarizeReadResult(
         'clips',
         'read a window with get_clips (trackId/start/end, offset/limit) instead',
       )}`;
-    }
-    case 'detect_beats': {
-      // The beat grid is the whole deliverable — and it went through the default JSON
-      // preview, which sliced a 366-beat / 13.6 KB payload at 1200 escaped chars: the
-      // model saw 33 beats, covering the first 15s of a 20s track, ending mid-number.
-      // It was then asked to cut to a grid it had never received. Same defect class as
-      // the load_skill truncation; the fix is the same shape as the read digests — bound
-      // by whole records with an explicit tail, never a blind character cut.
-      // A FAILED call's `data` is a string, not a payload: "no beats detected" would
-      // bury the reason the call failed. An object with no beats is still no beats.
-      if (typeof value !== 'object' || value === null)
-        return previewJson(value, ANALYSIS_PREVIEW_MAX);
-      const beats = (Array.isArray(obj.beats) ? obj.beats : []) as Record<string, unknown>[];
-      const timeOf = (b: Record<string, unknown>): number | undefined =>
-        typeof b?.time === 'number' && Number.isFinite(b.time) ? b.time : undefined;
-      const allTimes = beats.map(timeOf).filter((t): t is number => t !== undefined);
-      if (allTimes.length === 0) return 'no beats detected';
-      // An onset detector answers "something happened here", and music routinely puts
-      // loud events off the beat — so the digest leads with the onsets the engine marked
-      // as sitting on the tempo grid, which are the ones a cut "on the beat" wants. Every
-      // onset is still there when nothing is marked (an older sidecar, a track with no
-      // derivable tempo). The runtime does not hold cuts to any of these: where a cut
-      // lands is the model's editorial call (ADR 0174), so the numbers have to be exact
-      // and complete rather than sliced.
-      const onGrid = beats
-        .filter((b) => b?.on_grid === true)
-        .map(timeOf)
-        .filter((t): t is number => t !== undefined);
-      const times = onGrid.length > 0 ? onGrid : allTimes;
-      const bpm = typeof obj.bpm === 'number' ? ` · ~${Math.round(obj.bpm)} BPM` : '';
-      const first = times[0] as number;
-      const last = times[times.length - 1] as number;
-      // Detector onsets are observations, not a mathematically uniform tempo grid.
-      // Average BPM cannot reconstruct swing, drift, syncopation, or onset jitter — and
-      // those exact timestamps are the edit contract. Times-only encoding is compact
-      // enough to preserve the complete result while dropping per-beat strength fields.
-      const exactGrid = times.map(round3).join(', ');
-      const span = `from ${round3(first)}s to ${round3(last)}s`;
-      const head =
-        onGrid.length > 0
-          ? `${onGrid.length} beat onsets on the tempo grid (of ${allTimes.length} detected)${bpm}`
-          : `${times.length} exact beat onsets${bpm}`;
-      return (
-        `${head}, ${span}, in the music's own seconds — once the bed is on the timeline, ` +
-        `map_time converts them; cutting on them is your call, nothing enforces it:\n${exactGrid}`
-      );
     }
     case 'get_timeline_summary': {
       // The cheap orientation read. Through `previewJson` its per-track rows were the
@@ -5838,8 +5803,7 @@ export class Orchestrator {
       // Built from `data`, NOT `outcome.data`: this preview is what the model actually
       // reads (the payload is digested into the note), so a rewrite that skipped it would
       // fix the card and leave the model with the same false claim.
-      const preview =
-        data !== undefined ? ` → ${summarizeReadResult(call.name, data, ctx.project.assets)}` : '';
+      const preview = data !== undefined ? ` → ${analysisReading(call, data, ctx.project)}` : '';
       // THE ONE HOST FAILURE THE RUN IS ALLOWED TO REMEMBER — the one that says so itself.
       //
       // The call site of `deterministicFailureKey` states that host work is never keyed,
@@ -6417,7 +6381,9 @@ export class Orchestrator {
             heardWordsNote(ctx.project, applied) +
             spokenFillerNote(call.name, applied, call.arguments) +
             // What a line of a title still keeps after the whole of it was restyled.
-            lockupLineNote(call.name, applied, call.arguments)
+            lockupLineNote(call.name, applied, call.arguments) +
+            // How far the cuts sit from the beat of music this run has mapped (`beat-note.ts`).
+            beatNote(ctx.project, applied, host.evidence?.entries() ?? [])
           : unchangedNote(normalized, ctx.project)) +
         // What the sound is now set to, so a level is not tuned blind and re-measured to find
         // out (`kernel/sound-note.ts`).

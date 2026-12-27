@@ -91,7 +91,9 @@ ANALYZER_VERSIONS: dict[AnalysisKind, int] = {
     AnalysisKind.SCENES: 1,
     AnalysisKind.LOUDNESS: 1,
     AnalysisKind.BLACK: 1,
-    AnalysisKind.BEATS: 1,
+    # v2 (2026-12-27): the music map (ADR 0212) replaced the onset list. A v1 row names the
+    # median gap between onsets as the tempo and marks off-beats as beats.
+    AnalysisKind.BEATS: 2,
     AnalysisKind.FREEZE: 1,
     # v2 (2026-10-03): word times come from whisper.cpp DTW (flash attention off) with a
     # median-relative duration cap, and punctuation-only tokens are no longer words. A

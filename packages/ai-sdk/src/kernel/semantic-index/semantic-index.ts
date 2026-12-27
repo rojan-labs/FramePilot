@@ -48,7 +48,13 @@
  *
  * Do not read the empty `speedRamps` slice below as evidence the op is missing.
  */
-import { masksOf, type Clip, type Effect, type Project, type Track } from '@framepilot/timeline-schema';
+import {
+  masksOf,
+  type Clip,
+  type Effect,
+  type Project,
+  type Track,
+} from '@framepilot/timeline-schema';
 import { clipKindOf, indexFor, type ProjectIndex } from '../../project-index.js';
 import { projectAssetSpan } from './picture.js';
 
@@ -190,7 +196,7 @@ export interface AnalysisResultsBag {
   readonly shots?: unknown;
   /** `analyze_silence` result: `{ assetId, ranges: [{ start, end, duration }] }`. */
   readonly silences?: unknown;
-  /** `detect_beats` result: `{ assetId, beats: [{ time, strength }], bpm }`. */
+  /** `detect_beats` result: `{ assetId, beats: [seconds], tempoBpm }`. */
   readonly beats?: unknown;
   /** Brain `loudness` row (B2.4): `{ assetId, integratedLufs, loudnessRangeLu?, truePeakDbfs? }`. */
   readonly loudness?: unknown;
@@ -574,7 +580,7 @@ function deriveLoudness(index: ProjectIndex, loudness: unknown): LoudnessInfo | 
 
 /**
  * Derive the {@link BeatGrid} from a `detect_beats` result
- * (`{ assetId, beats: [{ time, strength }], bpm }`), translating every beat that falls
+ * (`{ assetId, beats: [seconds], tempoBpm }`), translating every beat that falls
  * inside a clip's trimmed source window into timeline time. `null` when the asset isn't
  * placed on the timeline or no beat survives translation - an untethered beat grid is not
  * honestly reportable in timeline time.
@@ -586,9 +592,8 @@ function deriveBeats(index: ProjectIndex, beats: unknown): BeatGrid | null {
   const rows = Array.isArray(record.beats) ? record.beats : [];
   const times: number[] = [];
   for (const { clip } of index.clipsOfAsset(assetId)) {
-    for (const row of rows) {
-      const time = readTime(row, 'time');
-      if (time === undefined) continue;
+    for (const time of rows) {
+      if (typeof time !== 'number' || !Number.isFinite(time)) continue;
       const translated = translateSourceTime(clip, time);
       if (translated !== null) times.push(translated);
     }
@@ -596,7 +601,9 @@ function deriveBeats(index: ProjectIndex, beats: unknown): BeatGrid | null {
   if (times.length === 0) return null;
   const grid = buildBeatGrid(times);
   const bpm =
-    typeof record.bpm === 'number' && Number.isFinite(record.bpm) ? record.bpm : undefined;
+    typeof record.tempoBpm === 'number' && Number.isFinite(record.tempoBpm)
+      ? record.tempoBpm
+      : undefined;
   return bpm !== undefined ? { times: grid, bpm } : { times: grid };
 }
 

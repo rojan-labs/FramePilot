@@ -32,20 +32,24 @@ const analyzeSilenceSchema = z
     minSilenceSeconds: seconds.optional(),
   })
   .strict();
-// `hardSync` was the beat-grid validator's declaration (ADR 0174 retired it). A model that
-// learned it — from an older skill text, or its own earlier turns in a resumed session —
-// still sends it, and a strict schema would spend a turn on "unrecognized key". Dropped
-// silently: it never reached the engine, and nothing acts on it any more.
+// `hardSync` (ADR 0174) and `sensitivity` (ADR 0212) are retired. A model that learned them,
+// from an older skill text or its own earlier turns in a resumed session, still sends them, and
+// a strict schema would spend a turn on "unrecognized key". Dropped silently: nothing reads them.
 const detectBeatsSchema = z.preprocess(
   (value) => {
-    if (typeof value !== 'object' || value === null || !('hardSync' in value)) return value;
-    const { hardSync: _retired, ...rest } = value as Record<string, unknown>;
+    if (typeof value !== 'object' || value === null) return value;
+    const {
+      hardSync: _hardSync,
+      sensitivity: _sensitivity,
+      ...rest
+    } = value as Record<string, unknown>;
     return rest;
   },
   z
     .object({
       assetId: filterString(),
-      sensitivity: numeric(z.number().min(0.5).max(4)).optional(),
+      start: seconds.optional(),
+      end: seconds.optional(),
     })
     .strict(),
 );
@@ -249,14 +253,13 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'detect_beats',
       description:
-        "Find the onsets in an asset's audio and estimate its BPM (energy-flux " +
-        'onset detection: no bars, downbeats or sections). Takes seconds, is free, ' +
-        "and is cached per file at the default sensitivity. Pass the music asset's " +
-        "id — silent footage has no beats. Onsets come back in the music's own " +
-        'source seconds; once the music is on the timeline, map_time converts them. ' +
-        'Nothing snaps or refuses a cut for you: when the editor asks for cuts on ' +
-        'the beat, place each cut on an onset time as returned. Does not edit the ' +
-        'timeline.',
+        'Map a piece of music: its tempo and whether the beat is steady, where bars ' +
+        'start, its sections and how loud each is, the strongest hits, and where it ' +
+        "ends. Pass the music asset's id. Times are timeline seconds once the music " +
+        "is on the timeline, and the track's own seconds before that. start and end, " +
+        'on that same clock, list every beat of a stretch. Free, takes seconds, ' +
+        'measured once per file. Nothing snaps a cut: use the times as given. Does ' +
+        'not edit the timeline.',
     },
     detectBeatsSchema,
   ),

@@ -77,12 +77,13 @@ describe('trim_clip fills in the edge that was left out', () => {
   });
 });
 
-describe('detect_beats tolerates the retired hardSync argument', () => {
-  it('drops hardSync instead of refusing the call over an unrecognized key', () => {
-    const parsed = getTool('detect_beats')!.parse({ assetId: 'a', hardSync: true }) as Record<
-      string,
-      unknown
-    >;
+describe('detect_beats tolerates its retired arguments', () => {
+  it('drops hardSync and sensitivity instead of refusing the call over an unrecognized key', () => {
+    const parsed = getTool('detect_beats')!.parse({
+      assetId: 'a',
+      hardSync: true,
+      sensitivity: 2,
+    }) as Record<string, unknown>;
     expect(parsed).toEqual({ assetId: 'a' });
     expect(() => getTool('detect_beats')!.parse({ assetId: 'a', wobble: 1 })).toThrow();
   });
