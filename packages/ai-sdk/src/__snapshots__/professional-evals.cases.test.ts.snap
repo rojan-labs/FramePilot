@@ -37,6 +37,7 @@ exports[`professional capability outcome evals > records a machine-readable scor
   "timeline.replace.outcome passed not_acquired",
   "timeline.ripple-trim.outcome passed not_acquired",
   "timeline.roll.outcome passed not_acquired",
+  "timeline.separate-sound.outcome passed not_acquired",
   "timeline.slide.outcome passed not_acquired",
   "timeline.slip.outcome passed not_acquired",
   "timeline.switch-angle.outcome passed not_acquired",
