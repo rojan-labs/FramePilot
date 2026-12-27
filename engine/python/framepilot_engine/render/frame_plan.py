@@ -28,9 +28,10 @@ them, and the plan describes that. Masks and edge styles on stills are still vid
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from framepilot_engine.effects.speed_curve import has_speed_ramp, rate_at, source_time_at
 from framepilot_engine.effects.transform import (
@@ -549,25 +550,64 @@ def fit_scale(
     return float(min(target_w / clip_w, target_h / clip_h))
 
 
-def shape_to_fill(size: tuple[int, int], target: tuple[int, int]) -> tuple[float, float]:
-    """The size a fitted picture is laid out as, so whole pixels leave no line at the frame's edge.
+def cropped_size(clip: Clip, size: tuple[float, float]) -> tuple[float, float]:
+    """What the clip's crop leaves of a ``size`` picture, in exact fractions of its pixels."""
+    width, height = float(size[0]), float(size[1])
+    crop = clip.crop
+    return (width, height) if crop is None else (crop.width * width, crop.height * height)
 
-    A crop keeps whole source pixels, which bends its shape by up to one of them: 57% of 1920x1080
-    is 1094x616, and fitting that to the frame it was cut for came out 1918 wide, a black line down
-    each side the preview never showed. A side short of the frame by no more than that rounding is
-    laid out as reaching it; a real bar is far wider and is left as it is.
+
+def exact_picture_size(
+    clip: Clip, decoded: tuple[int, int], media_size: tuple[float, float] | None
+) -> tuple[float, float]:
+    """The exact size of a clip's cropped picture, whose shape decides where it is laid out.
+
+    The raster itself cannot say: a crop keeps whole source pixels, a different number of them
+    depending on where it sits, and a capped decode rounds to even ones.
+
+    :param decoded: The source as it was decoded, before the crop. Used when ``media_size`` is
+        unknown, or is another shape than the file has (a stale probe must not stretch it).
+    :param media_size: The asset's probed display size, which the frame plan measures.
     """
-    base = fit_scale(size, target, fit_to_frame=True)
-    rounding = base + 1.0
-    laid = [
-        frame / base * _KEEP_WHOLE if 0.0 < frame - side * base <= rounding else float(side)
-        for side, frame in zip(size, target, strict=True)
-    ]
-    return (laid[0], laid[1])
+    whole = (float(decoded[0]), float(decoded[1]))
+    if media_size is not None:
+        skew = abs(media_size[0] * whole[1] - media_size[1] * whole[0])
+        # A decode rounds each side by up to a pixel.
+        if skew <= media_size[0] + media_size[1]:
+            whole = media_size
+    return cropped_size(clip, whole)
 
 
-_KEEP_WHOLE = 1.0 + 1e-9
-"""``frame / base * base`` can land a hair under ``frame``, which MoviePy truncates a pixel off."""
+class PixelRect(NamedTuple):
+    """Whole frame pixels a picture covers."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+def pixel_rect(left: float, top: float, width: float, height: float) -> PixelRect:
+    """The rectangle with each EDGE at its nearest whole pixel.
+
+    Edges, not a position and a size: two pictures meeting at 959.7 both stop there, so nothing
+    shows between them, and a picture growing about its centre grows evenly on both sides.
+    """
+    x, y = _nearest_pixel(left), _nearest_pixel(top)
+    return PixelRect(
+        x,
+        y,
+        max(1, _nearest_pixel(left + width) - x),
+        max(1, _nearest_pixel(top + height) - y),
+    )
+
+
+def _nearest_pixel(value: float) -> int:
+    """The nearest whole pixel; a half goes down, so an odd-sized title keeps its place.
+
+    The first rounding drops float noise, which would tear edges meeting on a half apart.
+    """
+    return math.ceil(round(value, 6) - 0.5)
 
 
 @dataclass(frozen=True)
@@ -1021,28 +1061,17 @@ def _crop_json(clip: Clip) -> dict[str, float] | None:
     return {"x": crop.x, "y": crop.y, "width": crop.width, "height": crop.height}
 
 
-def _cropped_size(
-    clip: Clip, size: tuple[float, float], *, honour_crop: bool
-) -> tuple[float, float]:
-    width, height = float(size[0]), float(size[1])
-    crop = clip.crop if honour_crop else None
-    if crop is None:
-        return (width, height)
-    return (crop.width * width, crop.height * height)
-
-
 def _picture_geometry(
     ctx: _Context,
     clip: Clip,
     local: float,
     *,
-    honour_crop: bool,
     transition: transitions.Transition | None,
 ) -> LayerGeometry | None:
     size = ctx.asset_sizes.get(clip.asset_id)
     if size is None:
         return None
-    source_size = _cropped_size(clip, size, honour_crop=honour_crop)
+    source_size = cropped_size(clip, size)
     base = fit_scale(source_size, ctx.target, fit_to_frame=True)
     centre = (ctx.target[0] / 2, ctx.target[1] / 2)
     scale = base * layer_scale_at(clip, local, transition)
@@ -1129,7 +1158,7 @@ def _video_layer(ctx: _Context, track: Track, clip: Clip) -> PlanLayer:
         local_time=local,
         source=LayerSource(clip.asset_id, "video", source_time, frame),
         crop=_crop_json(clip),
-        geometry=_picture_geometry(ctx, clip, local, honour_crop=True, transition=transition),
+        geometry=_picture_geometry(ctx, clip, local, transition=transition),
         opacity=layer_opacity_at(clip, local, transition),
         blend_mode=_blend(clip),
         effects=_effects_json(clip),
@@ -1169,7 +1198,7 @@ def _image_layer(ctx: _Context, track: Track, clip: Clip) -> PlanLayer:
         local_time=local,
         source=LayerSource(clip.asset_id, "image", None, None),
         crop=_crop_json(clip),
-        geometry=_picture_geometry(ctx, clip, local, honour_crop=True, transition=transition),
+        geometry=_picture_geometry(ctx, clip, local, transition=transition),
         opacity=layer_opacity_at(clip, local, transition),
         blend_mode=_blend(clip),
         effects=_effects_json(clip),
@@ -1203,7 +1232,7 @@ def _underlay_layer(ctx: _Context, track: Track, clip: Clip, underlay: Underlay)
         source=LayerSource(neighbour.asset_id, "video", source_time, frame),
         crop=_crop_json(neighbour),
         # The neighbour's reframe on its own clock, without its transition (AL40).
-        geometry=_picture_geometry(ctx, neighbour, clock, honour_crop=True, transition=None),
+        geometry=_picture_geometry(ctx, neighbour, clock, transition=None),
         opacity=layer_opacity_at(neighbour, clock, None),
         blend_mode=_blend(neighbour),
         effects=_effects_json(neighbour),

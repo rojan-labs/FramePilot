@@ -100,7 +100,6 @@ from framepilot_engine.effects.transform import (
     deferred_transform_properties,
     evaluate_clip_transform,
     has_rendered_transform,
-    has_stretch,
 )
 from framepilot_engine.media.assets import AssetIndex
 from framepilot_engine.render import transitions
@@ -146,6 +145,7 @@ from framepilot_engine.render.frame_plan import (
     back_to_front,
     caption_tracks,
     clips_in_sequence,
+    exact_picture_size,
     fit_scale,
     frame_plan_at,
     layer_axis_scales_at,
@@ -153,11 +153,10 @@ from framepilot_engine.render.frame_plan import (
     layer_matte_sources,
     layer_opacity_at,
     layer_position_at,
-    layer_scale_at,
     legacy_transition,
     live_catalog_transitions,
     picture_effects,
-    shape_to_fill,
+    pixel_rect,
     text_overlay_text,
     title_envelope_animates,
     transition_underlays,
@@ -603,6 +602,7 @@ def _compile_image_clip(
     """
     source = image_clip_cls(path).with_duration(clip.end - clip.start)
     decoded = (int(source.size[0]), int(source.size[1]))
+    laid_out = exact_picture_size(clip, decoded, media_size)
     source = _apply_crop(source, clip)
     use_legacy = _uses_legacy_transition_path(clip)
     transition = legacy_transition(clip)
@@ -615,9 +615,16 @@ def _compile_image_clip(
         None
         if layer_mattes is None
         else _layer_matte_binding(
-            layer_mattes, clip, target, transition, project_size=project_size
+            layer_mattes,
+            clip,
+            target,
+            transition,
+            project_size=project_size,
+            picture_size=laid_out,
         ),
-        _frame_placement_binding(clip, target, transition, project_size=project_size),
+        _frame_placement_binding(
+            clip, target, transition, project_size=project_size, picture_size=laid_out
+        ),
         project_size=project_size,
     )
     if stacks is not None and stacks.mattes:
@@ -629,7 +636,14 @@ def _compile_image_clip(
     source = _apply_key_despill(source, stacks)
     source = _apply_edge_styles(source, clip, stacks, media_size, transition, own_alpha, still=True)
     placed = _place_with_transitions(
-        source, clip, target, transition, use_legacy, still=True, project_size=project_size
+        source,
+        clip,
+        target,
+        transition,
+        use_legacy,
+        still=True,
+        project_size=project_size,
+        picture_size=laid_out,
     )
     return placed.with_start(clip.start)
 
@@ -889,6 +903,7 @@ def _place_video_clip(
     still: bool = False,
     project_size: tuple[int, int] | None,
     clock_offset: float = 0.0,
+    picture_size: tuple[float, float] | None = None,
 ) -> VideoClip:
     """Scale, animate and position one picture layer inside the target frame.
 
@@ -910,70 +925,51 @@ def _place_video_clip(
         for a transition under-layer, which is the neighbour carried across the cut and so reads
         its reframe on the neighbour's own clip clock (:func:`underlay_clock_offset`). Adding
         ``0.0`` leaves every other layer's time exactly as it was.
+    :param picture_size: The fitted picture's exact size (:func:`exact_picture_size`); ``None``
+        when the layer's own pixels are exact.
     """
-    target_w, target_h = target
-    clip_w, clip_h = source.size
-    base_scale = fit_scale((clip_w, clip_h), target, fit_to_frame=fit_to_frame)
-    laid_w, laid_h = shape_to_fill((clip_w, clip_h), target) if fit_to_frame else (clip_w, clip_h)
-    reshaped = (laid_w, laid_h) != (clip_w, clip_h)
-    centre_x, centre_y = centre if centre is not None else (target_w / 2, target_h / 2)
-    geo_transition = transition is not None and transitions.affects_geometry(transition)
-    animated = has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)
-    if not animated:
-        if reshaped:
-            placed = _resized(source, (laid_w * base_scale, laid_h * base_scale), still)
-        else:
-            placed = source if base_scale == 1.0 else _resized(source, base_scale, still)
-        if centre is None:
-            return placed.with_position("center")
-        width = clip_w * base_scale
-        height = clip_h * base_scale
-        return placed.with_position((centre_x - width / 2, centre_y - height / 2))
+    raster = (int(source.size[0]), int(source.size[1]))
 
-    # The arithmetic lives in `frame_plan` so the plan the preview is tested against and the
-    # export are one computation, not two that agree today.
-    def scale_at(t: float) -> float:
-        return base_scale * layer_scale_at(clip, t + clock_offset, transition)
-
-    # A stretched layer (scaleX/scaleY) resizes to a per-axis pixel size; MoviePy truncates a
-    # (w, h) exactly as it truncates ``scale * size``. An unstretched one keeps the uniform
-    # factor, so its resize is the one it always was.
-    def size_at(t: float) -> tuple[float, float]:
-        scale_x, scale_y = layer_axis_scales_at(clip, t + clock_offset, base_scale, transition)
-        return (laid_w * scale_x, laid_h * scale_y)
-
-    def position_at(t: float) -> tuple[float, float]:
-        return layer_position_at(
+    def placement_at(t: float) -> PicturePlacement:
+        return picture_placement_at(
             clip,
             t + clock_offset,
-            (laid_w, laid_h),
-            base_scale,
+            raster,
             target,
-            (centre_x, centre_y),
             transition,
+            fit_to_frame=fit_to_frame,
+            centre=centre,
             project_size=project_size,
+            picture_size=picture_size,
         )
 
-    placed = _resized(source, size_at if reshaped or has_stretch(clip) else scale_at, still)
+    def size_at(t: float) -> tuple[int, int]:
+        spot = placement_at(t)
+        return (spot.width, spot.height)
+
+    def position_at(t: float) -> tuple[int, int]:
+        spot = placement_at(t)
+        return (spot.x, spot.y)
+
+    geo_transition = transition is not None and transitions.affects_geometry(transition)
+    if not (has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)):
+        placed = source if size_at(0.0) == raster else _resized(source, size_at(0.0), still)
+        return placed.with_position(position_at(0.0))
+
+    placed = _resized(source, size_at, still)
     if ROTATION in animated_properties(clip):
-        placed = placed.rotated(
-            lambda t: evaluate_clip_transform(clip, t + clock_offset).rotation, expand=False
-        )
+        placed = placed.rotated(lambda t: placement_at(t).rotation, expand=False)
     return placed.with_position(position_at)
 
 
 def _resized(
     source: VideoClip,
-    new_size: float
-    | tuple[float, float]
-    | Callable[[float], float]
-    | Callable[[float], tuple[float, float]],
+    new_size: tuple[int, int] | Callable[[float], tuple[int, int]],
     still: bool,
 ) -> Any:
     """``source.resized(new_size)``; for a still, the same resize, reused while nothing changes.
 
-    ``new_size`` is a factor or a ``(width, height)`` in pixels (a stretched layer), or a function
-    of time returning either, as MoviePy's ``Resize`` takes it.
+    ``new_size`` is a ``(width, height)`` in pixels, or a function of time returning one.
 
     MoviePy resizes a layer again on every frame, and a still's picture is usually the same
     picture every frame; :class:`~framepilot_engine.render.still_resize.ReusingResize` returns
@@ -1018,15 +1014,24 @@ def _underlay_mask_stacks(
     keyframes at the source second the picture shows (``plan.mask_time``), placement at the
     neighbour's clip time (``clock``), a track matte at the sequence instant.
     """
-    at_placement = _frame_placement_binding(neighbour, target, None, project_size=project_size)
+    decoded = (int(reader.size[0]), int(reader.size[1]))
+    laid_out = exact_picture_size(neighbour, decoded, masks.media_size)
+    at_placement = _frame_placement_binding(
+        neighbour, target, None, project_size=project_size, picture_size=laid_out
+    )
     layer_matte = _layer_matte_binding(
-        masks.layer_mattes, neighbour, target, None, project_size=project_size
+        masks.layer_mattes,
+        neighbour,
+        target,
+        None,
+        project_size=project_size,
+        picture_size=laid_out,
     )
     stacks = _clip_mask_stacks(
         neighbour,
         masks.media_size,
         _bind_underlay_mattes(neighbour, masks.mattes, reader, plan, opened),
-        (int(reader.size[0]), int(reader.size[1])),
+        decoded,
         masks.tracks,
         lambda mask, t, width, height: layer_matte(mask, t + clock, width, height),
         lambda t, width, height: at_placement(t + clock, width, height),
@@ -1145,6 +1150,9 @@ def _underlay_layer(
     stacks = _underlay_mask_stacks(
         neighbour, plan, clock, reader, target, project_size, masks, opened
     )
+    laid_out = exact_picture_size(
+        neighbour, (int(material.size[0]), int(material.size[1])), masks.media_size
+    )
     material = _apply_crop(material, neighbour)
     decoders = current_idle_decoders()
     if decoders is not None and plan.mode == "subclip":
@@ -1165,6 +1173,7 @@ def _underlay_layer(
         None,
         project_size=project_size,
         clock_offset=clock,
+        picture_size=laid_out,
     )
     return placed.with_start(start).with_duration(span)
 
@@ -1233,46 +1242,32 @@ def picture_placement_at(
     fit_to_frame: bool = True,
     centre: tuple[float, float] | None = None,
     project_size: tuple[int, int] | None = None,
+    picture_size: tuple[float, float] | None = None,
 ) -> PicturePlacement:
-    """Where :func:`_place_video_clip` lands a clip's ``size`` picture at clip-local ``t``.
+    """Which whole frame pixels a clip's ``size`` raster covers at clip-local ``t``.
 
-    The same decisions, as integers: MoviePy's ``Resize`` truncates ``size * scale``,
-    ``compute_position`` truncates the position (``"center"`` is ``(W - w) / 2``), and rotation is
-    PIL's counter-clockwise angle, applied only when the clip animates rotation. A track matte
-    (MK8.2) needs this to know which frame pixel each of the clip's pixels lands on.
+    The frame plan's own arithmetic, each edge taken to its nearest pixel (:func:`pixel_rect`).
+    :func:`_place_video_clip` draws the layer here, and a track matte (MK8.2) and a frame-space
+    mask read it to know which frame pixel each of the clip's pixels lands on. Rotation is PIL's
+    counter-clockwise angle, applied only when the clip animates it.
 
     :param fit_to_frame: ``False`` and ``centre`` for a layer drawn at its finished size around
         its own centre, as a title is (EL2b): the arguments ``_place_video_clip`` takes.
     :param project_size: The frame the clip's ``x``/``y`` keyframes are authored in, when
         ``target`` is not the project's own (``_place_video_clip``'s argument). ``None``: it is.
+    :param picture_size: The exact size to lay out (:func:`exact_picture_size`), when whole pixels
+        bent the raster's shape. ``None``: ``size`` is exact.
     """
-    clip_w, clip_h = size
-    target_w, target_h = target
-    base_scale = fit_scale((clip_w, clip_h), target, fit_to_frame=fit_to_frame)
-    laid_w, laid_h = shape_to_fill(size, target) if fit_to_frame else size
-    geo_transition = transition is not None and transitions.affects_geometry(transition)
-    animated = has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)
-    if not animated:
-        width, height = (
-            (clip_w, clip_h)
-            if base_scale == 1.0 and (laid_w, laid_h) == size
-            else (int(laid_w * base_scale), int(laid_h * base_scale))
-        )
-        if centre is None:
-            x, y = int((target_w - width) / 2), int((target_h - height) / 2)
-        else:
-            x = int(centre[0] - clip_w * base_scale / 2)
-            y = int(centre[1] - clip_h * base_scale / 2)
-        return PicturePlacement(clip_w, clip_h, width, height, 0.0, x, y)
+    exact = picture_size if picture_size is not None else size
+    base_scale = fit_scale(exact, target, fit_to_frame=fit_to_frame)
     scale_x, scale_y = layer_axis_scales_at(clip, t, base_scale, transition)
-    centre_xy = centre if centre is not None else (target_w / 2, target_h / 2)
     left, top = layer_position_at(
         clip,
         t,
-        (laid_w, laid_h),
+        exact,
         base_scale,
         target,
-        centre_xy,
+        centre if centre is not None else (target[0] / 2, target[1] / 2),
         transition,
         project_size=project_size,
     )
@@ -1281,9 +1276,8 @@ def picture_placement_at(
         if ROTATION in animated_properties(clip)
         else 0.0
     )
-    return PicturePlacement(
-        clip_w, clip_h, int(laid_w * scale_x), int(laid_h * scale_y), rotation, int(left), int(top)
-    )
+    rect = pixel_rect(left, top, exact[0] * scale_x, exact[1] * scale_y)
+    return PicturePlacement(*size, rect.width, rect.height, rotation, rect.x, rect.y)
 
 
 def _frame_placement_binding(
@@ -1293,6 +1287,7 @@ def _frame_placement_binding(
     centre: tuple[float, float] | None = None,
     *,
     project_size: tuple[int, int] | None,
+    picture_size: tuple[float, float] | None = None,
 ) -> Callable[[float, int, int], tuple[PicturePlacement, tuple[int, int]]]:
     """Where a clip's raster lands on the frame at clip-local ``t``, and the frame's size (MK9.1).
 
@@ -1311,6 +1306,7 @@ def _frame_placement_binding(
             fit_to_frame=centre is None,
             centre=centre,
             project_size=project_size,
+            picture_size=picture_size,
         )
         return placement, target
 
@@ -1325,6 +1321,7 @@ def _layer_matte_binding(
     centre: tuple[float, float] | None = None,
     *,
     project_size: tuple[int, int] | None,
+    picture_size: tuple[float, float] | None = None,
 ) -> Callable[[Any, float, int, int], tuple[LayerMatteFrame, PicturePlacement]]:
     """A clip's track mattes at clip-local ``t``: the source frame and this clip's placement.
 
@@ -1344,6 +1341,7 @@ def _layer_matte_binding(
             fit_to_frame=centre is None,
             centre=centre,
             project_size=project_size,
+            picture_size=picture_size,
         )
         return frame, placement
 
@@ -1986,6 +1984,7 @@ def _place_with_transitions(
     centre: tuple[float, float] | None = None,
     still: bool = False,
     project_size: tuple[int, int] | None,
+    picture_size: tuple[float, float] | None = None,
 ) -> VideoClip:
     """The finished layer with its transitions, placed on the frame (:func:`_place_video_clip`).
 
@@ -2008,6 +2007,7 @@ def _place_with_transitions(
             centre=centre,
             still=still,
             project_size=project_size,
+            picture_size=picture_size,
         )
 
     boxed = placed(_apply_transitions(source, clip, transition, use_legacy))
@@ -2028,6 +2028,7 @@ def _place_with_transitions(
             fit_to_frame=fit_to_frame,
             centre=centre,
             project_size=project_size,
+            picture_size=picture_size,
         )
         return (spot.x, spot.y), (spot.width, spot.height)
 
@@ -2686,6 +2687,10 @@ def compile_timeline(
                         )
                         opened.append(reader)
                         source = _subclipped_source(reader, clip)
+                        decoded = (int(reader.size[0]), int(reader.size[1]))
+                        laid_out = exact_picture_size(
+                            clip, decoded, _asset_media_size(project, clip)
+                        )
                         source = _apply_crop(source, clip)
                         source = _apply_speed(source, clip)
                         if decoders is not None and not matte_sources.consumes(
@@ -2704,7 +2709,7 @@ def compile_timeline(
                             _bind_mattes(
                                 clip, prepared_mattes.get(clip.id, {}), reader, fps, opened
                             ),
-                            (int(reader.size[0]), int(reader.size[1])),
+                            decoded,
                             prepared_tracks.get(clip.id, {}),
                             _layer_matte_binding(
                                 layer_mattes,
@@ -2712,9 +2717,14 @@ def compile_timeline(
                                 target,
                                 legacy_transition(clip),
                                 project_size=project_size,
+                                picture_size=laid_out,
                             ),
                             _frame_placement_binding(
-                                clip, target, legacy_transition(clip), project_size=project_size
+                                clip,
+                                target,
+                                legacy_transition(clip),
+                                project_size=project_size,
+                                picture_size=laid_out,
                             ),
                             project_size=project_size,
                         )
@@ -2730,7 +2740,13 @@ def compile_timeline(
                             source, clip, stacks, _asset_media_size(project, clip), transition
                         )
                         placed = _place_with_transitions(
-                            source, clip, target, transition, use_legacy, project_size=project_size
+                            source,
+                            clip,
+                            target,
+                            transition,
+                            use_legacy,
+                            project_size=project_size,
+                            picture_size=laid_out,
                         )
                         if stacks is None:
                             # Every stage above reads the source at its own `t` and nothing else;

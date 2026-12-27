@@ -71,10 +71,9 @@ LAYER_CHANNELS = ("alpha", "luma", "inverted-alpha", "inverted-luma")
 class PicturePlacement:
     """Where a clip's masked (cropped) picture lands on the frame at one instant.
 
-    ``local_*`` is the raster the stack is attached at; ``width``/``height`` the size MoviePy
-    resizes it to (``int(size * scale)``); ``rotation`` degrees counter-clockwise as PIL rotates
-    (0 when the clip does not animate rotation); ``x``/``y`` the integer paste position
-    (``compute_position`` truncates).
+    ``local_*`` is the raster the stack is attached at; ``width``/``height`` the size it is
+    resized to and ``x``/``y`` where it is pasted (``frame_plan.pixel_rect``); ``rotation`` degrees
+    counter-clockwise as PIL rotates (0 when the clip does not animate rotation).
     """
 
     local_width: int
