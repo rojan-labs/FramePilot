@@ -98,12 +98,12 @@ class FramePlanError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def clip_kind(clip: Clip, asset_kinds: Mapping[str, str | None]) -> str:
-    """Derive a clip's renderable kind from its asset (or synthetic id).
+def clip_kind(clip: Clip, track: Track, asset_kinds: Mapping[str, str | None]) -> str:
+    """Derive a clip's renderable kind from its asset (or synthetic id) and its track.
 
     ``timeline/synthetic_assets.py`` is the one definition; this keeps the renderer's name.
     """
-    return clip_render_kind(clip.asset_id, asset_kinds.get(clip.asset_id))
+    return clip_render_kind(clip.asset_id, asset_kinds.get(clip.asset_id), track.type)
     return "video"
 
 
@@ -216,6 +216,7 @@ class Underlay:
 
 def transition_underlays(
     clip: Clip,
+    track: Track,
     position: int,
     ordered: Sequence[Clip],
     asset_kinds: Mapping[str, str | None],
@@ -228,7 +229,7 @@ def transition_underlays(
         ("out", ordered[position + 1] if position + 1 < len(ordered) else None),
     ):
         neighbour = transition_neighbour(clip, role, adjacent, by_id)
-        if neighbour is None or clip_kind(neighbour, asset_kinds) != "video":
+        if neighbour is None or clip_kind(neighbour, track, asset_kinds) != "video":
             continue
         window = transition_underlay_window(clip, neighbour, role)
         if window is None:
@@ -498,7 +499,7 @@ def layer_matte_sources(
         if track.type != TrackType.VIDEO or track.hidden:
             continue
         for clip in track.clips:
-            if clip_kind(clip, asset_kinds) != "video":
+            if clip_kind(clip, track, asset_kinds) != "video":
                 continue
             for mask in enabled_masks(clip):
                 if mask.kind != "layer":
@@ -1330,12 +1331,12 @@ def _placed_track_layers(ctx: _Context, track: Track) -> list[PlanLayer]:
     ordered = clips_in_sequence(track)
     layers: list[PlanLayer] = []
     for position, clip in enumerate(ordered):
-        kind = clip_kind(clip, ctx.asset_kinds)
+        kind = clip_kind(clip, track, ctx.asset_kinds)
         if kind == "image":
             if layer_is_active(clip.start, clip.end, ctx.t):
                 layers.append(_image_layer(ctx, track, clip))
         elif kind == "video":
-            for underlay in transition_underlays(clip, position, ordered, ctx.asset_kinds):
+            for underlay in transition_underlays(clip, track, position, ordered, ctx.asset_kinds):
                 if layer_is_active(underlay.window[0], underlay.window[1], ctx.t):
                     layers.append(_underlay_layer(ctx, track, clip, underlay))
             if layer_is_active(clip.start, clip.end, ctx.t):
@@ -1356,7 +1357,7 @@ def _has_picture_anywhere(project: Project, asset_kinds: Mapping[str, str | None
         if track.hidden:
             continue
         for clip in track.clips:
-            kind = clip_kind(clip, asset_kinds)
+            kind = clip_kind(clip, track, asset_kinds)
             if kind in PICTURE_KINDS or (kind == "text" and text_overlay_text(clip) is not None):
                 return True
             if kind == "shape" and shape_clip_params(clip) is not None:
@@ -1366,7 +1367,7 @@ def _has_picture_anywhere(project: Project, asset_kinds: Mapping[str, str | None
 
 def _has_audio_anywhere(project: Project, asset_kinds: Mapping[str, str | None]) -> bool:
     return any(
-        not track.muted and any(clip_kind(c, asset_kinds) == "audio" for c in track.clips)
+        not track.muted and any(clip_kind(c, track, asset_kinds) == "audio" for c in track.clips)
         for track in project.timeline.tracks
     )
 

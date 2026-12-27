@@ -707,6 +707,28 @@ Recipes, pinned end to end by `domain-tools/layered-picture-recipes.test.ts` and
 - **3-up split (9:16):** three shots, each `crop` `{ x: 0.025391, y: 0, width: 0.949219,
   height: 1 }` (a 1080×640 panel), moved with a `y` keyframe of −640, 0 and +640.
 
+## Sound on its own (ADR 0216)
+
+A video placed on an audio track by `add_clip`, `add_clips` or `move_clip` is its sound: no crop, no
+picture layer, and nothing of it is seen. Two things are refused there:
+
+- **A file with no sound.**
+- **The same sound at the same moment**, whether the other copy is on an audio track or is a picture
+  clip playing its own sound: it would be twice as loud. The refusal names what to do instead
+  (`separate_sound`, or `trim_clip` on the sound that is there). A muted picture does not count.
+
+`professional_edit` works on shots named by `clipIds` for three commands, so a run with no selection
+can call them:
+
+- `separate_sound`: each shot's sound goes on an audio track in sync, with its level, fades and
+  processing, and its picture is muted. `trim_clip` then moves either edge of the sound.
+- `j_cut` (one shot, whose sound comes in early) and `l_cut` (one shot, whose sound runs on) with
+  `frames`. A shot still playing its own sound is separated first, in the same patch.
+
+`remove_filler_words` and `remove_silences` read each recording where it is heard and cut every track
+that plays it in step, so picture and separated sound stay together. A recording heard nowhere is read
+wherever it is placed.
+
 ## When a placement is refused
 
 Two refusals guard `add_clip` / `add_clips` / `move_clip` beyond schema validation, both
@@ -732,9 +754,7 @@ visible):
   punch-in or Ken Burns; every clip transform but opacity): that is a blurred-fill foreground,
   not an invisible duplicate. A picture refusal always ends with the blurred-fill route (keep
   the clip that is there as the background and add this one with `crop: null`; or, when the
-  call already asked for `crop: null`, give the one there a fill crop first). Audio goes
-  through the same path, where the defect is audible rather than invisible: the same bed on
-  two lanes plays over itself, and no route is offered.
+  call already asked for `crop: null`, give the one there a fill crop first).
 
 `add_stock` keeps a third, `picture_over_picture`: it places a full-frame cutaway at a moment
 and takes no geometry, so a stock clip that cannot be shown to hide the footage under it (an
@@ -743,7 +763,7 @@ it on purpose (download to the bin, then `add_clip`).
 
 The Critic's `hidden_picture` check reports the same condition on a finished project. It
 `warn`s and never `fail`s, because buried picture can be inherited from the project the run
-was handed. Only picture that HIDES a clip counts as covering it (coverage is a relation,
+was handed. A covered clip whose sound is heard is not reported. Only picture that HIDES a clip counts as covering it (coverage is a relation,
 ADR 0170): the A-roll under a picture-in-picture is not buried. Likewise `reframe_coverage`
 does not call a fitted clip letterboxed when frame-filling picture sits behind it for its
 whole span.

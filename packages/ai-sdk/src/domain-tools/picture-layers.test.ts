@@ -1231,6 +1231,27 @@ describe('hiddenPictureClips', () => {
     expect(hiddenPictureClips(muted).map((clip) => clip.clipId)).toEqual(['clip_mid', 'clip_a']);
   });
 
+  it('spares a covered shot whose own sound is heard, and names it once it is muted', () => {
+    const stack = buriedStack();
+    const listenable = (muted: boolean): Project => ({
+      ...stack,
+      assets: stack.assets.map((asset) =>
+        asset.id === 'asset_v' ? { ...asset, media: { peaks: [0.5], peaksPerSecond: 1 } } : asset,
+      ),
+      timeline: {
+        ...stack.timeline,
+        tracks: stack.timeline.tracks.map((track) =>
+          track.id === 'v_main' ? { ...track, muted } : track,
+        ),
+      },
+    });
+    expect(hiddenPictureClips(listenable(false)).map(({ clipId }) => clipId)).toEqual(['clip_mid']);
+    expect(hiddenPictureClips(listenable(true)).map(({ clipId }) => clipId)).toEqual([
+      'clip_mid',
+      'clip_a',
+    ]);
+  });
+
   it('measures the visible seconds a lift leaves behind', () => {
     const project = buriedStack();
     const front = project.timeline.tracks[0]?.clips[0];

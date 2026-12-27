@@ -15,12 +15,15 @@
  */
 import { z } from 'zod/v4';
 import { AudioRoleSchema, BlendModeSchema, CropRectSchema } from '@framepilot/timeline-schema';
-import type { CropRect, Project, Timeline, Track } from '@framepilot/timeline-schema';
+import type { Clip, CropRect, Project, Timeline, Track } from '@framepilot/timeline-schema';
 import {
   CLIP_TRANSFORM_PROPERTIES,
   addClipId,
+  assetHasSound,
   assetsWithEstimatedWordTimes,
   buildTimelineMap,
+  clipIsAudible,
+  clipRenderKind,
   compileEditorCommand,
   coverCropFor,
   listCutawayEdges,
@@ -227,7 +230,7 @@ const getClipsSchema = z
   .strict();
 
 /**
- * A non-colliding, deterministic id for a new track of the given advisory role.
+ * A non-colliding, deterministic id for a new track of the given role.
  * Mirrors the web editor's `nextLayerId` (`apps/web-editor/.../patch-builders.ts`)
  * so AI- and user-created tracks share one naming scheme (`layer_<role>_<n>`).
  * Pure over the current track list.
@@ -638,18 +641,21 @@ interface SameFramesPlacement {
  * {@link bookedPlacement} asks the same question of. A different pin is a different moment
  * of the file at that instant: a strange edit, but a real one, and not this function's to
  * refuse. See {@link addClipOperation}.
+ *
+ * @param doubles - Whether a clip reading the same frames doubles the new one: a shot hides behind
+ *   a shot, a sound plays over a sound, and a shot and its own sound on an audio track do neither.
  */
 function existingPlacement(
   project: Project,
   clip: Placement,
-  geometry: KnownGeometry,
+  doubles: (existing: Clip, track: Track) => boolean,
 ): SameFramesPlacement | undefined {
   const frame = frameSlack(project);
   for (const track of project.timeline.tracks) {
     for (const existing of track.clips) {
       const shared = sameFrames(frame, existing, clip);
       if (!shared) continue;
-      if (differentGeometry(geometry, existing)) continue;
+      if (!doubles(existing, track)) continue;
       return { trackId: track.id, clipId: existing.id, ...shared };
     }
   }
@@ -690,15 +696,10 @@ interface BookedPlacement extends Placement {
 }
 
 /**
- * "You already put these frames here", worded once for picture and for sound.
+ * "You already put these frames here", for picture: a second copy of a shot sits behind the first
+ * and renders nothing. {@link sameSoundRefusal} says the same of sound, which doubles instead.
  *
- * The asset's KIND decides the verb, because the two defects are not the same defect. A
- * second copy of a shot is invisible — it sits behind the first and renders nothing. A
- * second copy of a music bed is audible, twice: run `137d8fd0` finished with the same
- * track playing 0–60s on two lanes, which is not a mix, it is the same file 6dB louder
- * with any drift between the two decodes phasing against itself.
- *
- * @param ctx - For the asset's name and kind.
+ * @param ctx - For the asset's name.
  * @param clip - The refused placement.
  * @param existing - What is already there, or `undefined` when this same call placed it.
  */
@@ -712,23 +713,56 @@ function sameFramesRefusal(
   },
   existing: SameFramesPlacement | undefined,
 ): string {
-  const isSound = ctx.project.assets?.find((a) => a.id === clip.assetId)?.kind === 'audio';
+  return (
+    `"${projectNames(ctx.project).asset(clip.assetId)}" already shows these same frames ` +
+    `${sharedSpan(clip, existing)}. A second copy of the same shot over the same moment cannot ` +
+    `be seen behind the first. Place it at a different time, use a different shot, ` +
+    `or ${lengthenRoute(existing)}.` +
+    blurredFillRoute(clip.crop === null, existing)
+  );
+}
+
+/** "from 2s to 5s, on video_1": where the two copies coincide. */
+function sharedSpan(
+  clip: { readonly start: number; readonly end: number },
+  existing: SameFramesPlacement | undefined,
+): string {
   const from = roundSeconds(existing ? existing.overlapStart : clip.start);
   const to = roundSeconds(existing ? existing.overlapEnd : clip.end);
-  const where = existing ? `, on ${existing.trackId}` : ' — this call placed it already';
-  const lengthen = existing
+  return `from ${from}s to ${to}s${
+    existing ? `, on ${existing.trackId}` : ' — this call placed it already'
+  }`;
+}
+
+const lengthenRoute = (existing: SameFramesPlacement | undefined): string =>
+  existing
     ? `to make the one that is there longer use trim_clip on ${existing.clipId}`
     : 'make that entry longer rather than adding a second one';
-  const doubles = isSound
-    ? 'A second copy of the same sound over the same moment does not mix — it plays the ' +
-      'same file over itself, twice as loud.'
-    : 'A second copy of the same shot over the same moment cannot be seen behind the first.';
+
+/**
+ * The refusal for a sound that is already heard over the same seconds. Run `137d8fd0` finished
+ * with one music track playing 0–60s on two lanes, which is not a mix: it is the same file 6dB
+ * louder. When the copy that is there is a shot playing its own sound, what the call wants is that
+ * sound on its own track, so the refusal names the one move that does it.
+ *
+ * @param shot - Whether `existing` is a shot, heard under its own picture.
+ */
+function sameSoundRefusal(
+  ctx: ToolContext,
+  clip: { readonly assetId: string; readonly start: number; readonly end: number },
+  existing: SameFramesPlacement | undefined,
+  shot: boolean,
+): string {
+  const route =
+    existing && shot
+      ? `${existing.clipId} is a shot playing its own sound. To put that sound on an audio ` +
+        `track, use professional_edit separate_sound with clipIds ["${existing.clipId}"]; or ` +
+        `mute the shot first (professional_audio level, muted: true) and add this again.`
+      : `Place it at a different time, use different media, or ${lengthenRoute(existing)}.`;
   return (
-    `"${projectNames(ctx.project).asset(clip.assetId)}" already ${isSound ? 'plays' : 'shows'} these same ` +
-    `${isSound ? 'seconds' : 'frames'} from ${from}s to ${to}s${where}. ${doubles} ` +
-    `Place it at a different time, use ${isSound ? 'different media' : 'a different shot'}, ` +
-    `or ${lengthen}.` +
-    (isSound ? '' : blurredFillRoute(clip.crop === null, existing))
+    `"${projectNames(ctx.project).asset(clip.assetId)}" already plays these same seconds ` +
+    `${sharedSpan(clip, existing)}. A second copy of the same sound over the same moment does ` +
+    `not mix — it plays the same file over itself, twice as loud. ${route}`
   );
 }
 
@@ -766,6 +800,70 @@ function blurredFillRoute(askedWhole: boolean, existing: SameFramesPlacement | u
   );
 }
 
+/** Whether a clip on the timeline is sounding: a sound, or a shot heard under its picture. */
+function playsItsSound(project: Project, clip: Clip, track: Track): boolean {
+  const asset = project.assets.find((candidate) => candidate.id === clip.assetId);
+  if (clipRenderKind(clip.assetId, asset?.kind, track.type) === 'audio') return true;
+  return (
+    track.hidden !== true &&
+    clip.speed !== 0 &&
+    clipIsAudible(track, clip) &&
+    (asset === undefined || assetHasSound(asset) !== false)
+  );
+}
+
+/** Refuse a file that would play nothing on an audio track, where its picture is not shown. */
+function assertCarriesSound(ctx: ToolContext, assetId: string, trackId: string): void {
+  const asset = ctx.project.assets.find((candidate) => candidate.id === assetId);
+  if (asset === undefined || assetHasSound(asset) !== false) return;
+  throw new ToolRefusalError(
+    `"${projectNames(ctx.project).asset(assetId)}" has no sound, and ${trackId} is an audio ` +
+      'track: it plays sound and shows no picture. Put it on a video track to show it, or use ' +
+      'a file that has sound.',
+  );
+}
+
+/**
+ * A placement that is heard and not seen: an audio file, or footage on an audio track (ADR 0216).
+ * No crop, no layer to be in front of; only the same sound twice over the same seconds is refused.
+ */
+function addSoundOperation(
+  clip: Placement & { readonly trackId: string },
+  ctx: ToolContext,
+  lanes: LaneAllocator,
+  booked: BookedPlacement[],
+): Operation[] {
+  assertCarriesSound(ctx, clip.assetId, clip.trackId);
+  const existing = existingPlacement(ctx.project, clip, (other, track) =>
+    playsItsSound(ctx.project, other, track),
+  );
+  if (existing) {
+    const track = ctx.project.timeline.tracks.find(({ id }) => id === existing.trackId);
+    const asset = ctx.project.assets.find(({ id }) => id === clip.assetId);
+    const shot = clipRenderKind(clip.assetId, asset?.kind, track?.type) !== 'audio';
+    throw new ToolRefusalError(sameSoundRefusal(ctx, clip, existing, shot));
+  }
+  const twice = bookedPlacement(ctx.project, booked, clip, undefined);
+  if (twice) {
+    const shared = { assetId: clip.assetId, start: twice.overlapStart, end: twice.overlapEnd };
+    throw new ToolRefusalError(sameSoundRefusal(ctx, shared, undefined, false));
+  }
+  const lane = lanes.allocate(clip.trackId, clip.start, clip.end);
+  booked.push({ ...clip, crop: undefined });
+  return [
+    ...lane.setupOps,
+    {
+      type: 'add_clip',
+      trackId: lane.trackId,
+      assetId: clip.assetId,
+      start: clip.start,
+      end: clip.end,
+      sourceStart: clip.sourceStart,
+      sourceEnd: clip.sourceStart + (clip.end - clip.start),
+    },
+  ];
+}
+
 function addClipOperation(
   clip: {
     readonly trackId: string;
@@ -795,9 +893,8 @@ function addClipOperation(
   // different rules, because picture and everything else fail differently.
   //
   // Clips on one track can never overlap, and a placement that collided used to
-  // take the whole patch down with the validator's overlap error. For an overlay,
-  // a caption or an audio bed that is a dead end for an intent lanes exist to
-  // express, so those are relocated to a lane with room.
+  // take the whole patch down with the validator's overlap error. For a sound that is
+  // a dead end for an intent lanes exist to express, so it is relocated to a lane with room.
   //
   // Picture is answered by `picture-layers.ts` (ADR 0169) because "a lane with
   // room" is not enough for it: the clip has to end up in FRONT of everything it
@@ -838,8 +935,10 @@ function addClipOperation(
       artFraction: elementArtFraction(elementAsset),
     }).operations as Operation[];
   }
-  const kind = ctx.project.assets?.find((a) => a.id === clip.assetId)?.kind;
-  const isPicture = kind === 'video' || kind === 'image' || kind === undefined;
+  const named = ctx.project.timeline.tracks.find((track) => track.id === clip.trackId);
+  if (elementAsset?.kind === 'audio' || named?.type === 'audio') {
+    return addSoundOperation(clip, ctx, lanes, booked);
+  }
   // The caller's crop wins; otherwise the portrait auto-reframe (see `autoReframeCrop`).
   const chosen = clip.crop;
   const fillCrop = (centred: CropRect): CropRect =>
@@ -856,7 +955,11 @@ function addClipOperation(
     chosen !== undefined || reframe !== undefined
       ? { crop: planned, isDefault: chosen === undefined }
       : undefined;
-  const alreadyThere = existingPlacement(ctx.project, clip, geometry);
+  const alreadyThere = existingPlacement(
+    ctx.project,
+    clip,
+    (existing, track) => track.type !== 'audio' && !differentGeometry(geometry, existing),
+  );
   if (alreadyThere) throw new ToolRefusalError(sameFramesRefusal(ctx, clip, alreadyThere));
   const alreadyBooked = bookedPlacement(ctx.project, booked, clip, geometry);
   if (alreadyBooked) {
@@ -874,16 +977,14 @@ function addClipOperation(
   // Past both checks, a copy of the same frames on the lane it names is a LAYERED copy (its
   // framing differs). The placer counts picture on the named lane like picture on any other
   // (AL45), so it goes in front of the copy it covers without being told which one it is.
-  const placed: { trackId: string; setupOps: readonly Operation[]; crop?: CropRect } = isPicture
-    ? picture.place({
-        trackId: clip.trackId,
-        assetId: clip.assetId,
-        start: clip.start,
-        end: clip.end,
-        compositing: planned ? { crop: planned } : {},
-        ...(chosen !== undefined ? { keepGeometry: true } : {}),
-      })
-    : lanes.allocate(clip.trackId, clip.start, clip.end);
+  const placed = picture.place({
+    trackId: clip.trackId,
+    assetId: clip.assetId,
+    start: clip.start,
+    end: clip.end,
+    compositing: planned ? { crop: planned } : {},
+    ...(chosen !== undefined ? { keepGeometry: true } : {}),
+  });
   // The placer's own cover crop wins when it applied one: it is the crop the lane was
   // chosen on (`PicturePlacement.crop`), and the placer only applies it to an uncropped
   // candidate whose caller chose no geometry, so the two never both exist. Aimed like the
@@ -1631,6 +1732,13 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
           { type: 'move_clip', clipId: a.clipId, toTrackId: lane.trackId, toStart: a.toStart },
         ];
       }
+      const lane = ctx.project.timeline.tracks.find((track) => track.id === a.toTrackId);
+      if (lane?.type === 'audio') {
+        assertCarriesSound(ctx, found.clip.assetId, lane.id);
+        return [
+          { type: 'move_clip', clipId: a.clipId, toTrackId: a.toTrackId, toStart: a.toStart },
+        ];
+      }
       const placed = createPicturePlacer(ctx.project).place({
         trackId: a.toTrackId,
         assetId: found.clip.assetId,
@@ -1652,9 +1760,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         'Create an empty track. Clips on one track cannot overlap, so a new track ' +
         'is how things that play together stack — text overlays, captions, an audio ' +
         'bed — when no existing track is free there. Picture placed over footage ' +
-        'rarely needs it: add_clip opens a track in front itself. type (video, ' +
-        'audio, caption, overlay) sets the label and icon only; any clip can live ' +
-        'on any track. atIndex is the stacking slot, 0 being the front (nearest the ' +
+        'rarely needs it: add_clip opens a track in front itself. type audio is ' +
+        'for sound: footage there is heard and not seen. The others (video, ' +
+        'caption, overlay) set the label and icon only. atIndex is the stacking slot, 0 being the front (nearest the ' +
         'viewer); left out, the track is added in front. Pass id to name the track ' +
         'and use it as trackId in the same step; otherwise an id is generated and ' +
         'appears in the next timeline read.',
@@ -1709,7 +1817,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         '1×, reading the source from sourceStart for the length of its timeline ' +
         'span; a sourceEnd you send is ignored. Copy assetId from the asset list ' +
         'and trackId from the timeline: they are different ids. Clips on one track ' +
-        'cannot overlap. Video or an image placed over footage that is already ' +
+        'cannot overlap. On an audio track a video file plays its sound and shows ' +
+        'nothing. On any other, video or an image placed over footage already ' +
         'there lands on a track in front of it (one is opened if needed; the result ' +
         'says where) and fills the frame: a cutaway. For a layered look — ' +
         'picture-in-picture, a split-screen panel, a blurred-fill foreground — pass ' +

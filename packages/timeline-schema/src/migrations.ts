@@ -359,7 +359,54 @@ export const MIGRATIONS: readonly Migration[] = [
       'so an older build refuses a project it would draw without the reveal.',
     migrate: (raw) => raw,
   },
+  {
+    from: 28,
+    to: 29,
+    describe:
+      'Footage on an audio track is its sound (ADR 0216). Until v28 it drew its picture there, so ' +
+      'an audio track that holds footage becomes a video track, in the timeline and in the ' +
+      'persisted undo history: the project looks and sounds exactly as it did. An audio track ' +
+      'of audio files, or an empty one, is untouched.',
+    migrate: migrateFootageLanesToVideo,
+  },
 ];
+
+/** The ids of `raw`'s audio tracks that hold footage, live or anywhere in the undo history. */
+function audioTracksOfFootage(raw: RawProject): ReadonlySet<string> {
+  const footage = new Set<unknown>();
+  for (const asset of Array.isArray(raw.assets) ? raw.assets : []) {
+    if (asset?.kind === 'video') footage.add(asset.id);
+  }
+  const trackIds = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(visit);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
+    const { id, type, clips } = value as Record<string, unknown>;
+    if (type === 'audio' && typeof id === 'string' && Array.isArray(clips)) {
+      if (clips.some((clip) => footage.has(clip?.assetId))) trackIds.add(id);
+      return;
+    }
+    Object.values(value).forEach(visit);
+  };
+  visit(raw.timeline);
+  visit(raw.history);
+  return trackIds;
+}
+
+/** v28 → v29: a track that drew footage keeps drawing it, as a video track. */
+function migrateFootageLanesToVideo(raw: RawProject): RawProject {
+  const trackIds = audioTracksOfFootage(raw);
+  if (trackIds.size === 0) return raw;
+  return rewriteRecords(raw, (record) => {
+    const isTrack = record.type === 'audio' && Array.isArray(record.clips);
+    if (isTrack && trackIds.has(record.id as string)) return { ...record, type: 'video' };
+    const addsTrack = record.type === 'add_layer' && record.layerType === 'audio';
+    if (addsTrack && trackIds.has(record.layerId as string)) {
+      return { ...record, layerType: 'video' };
+    }
+    return record;
+  }) as RawProject;
+}
 
 /** The v25 single-trigger key and its v26 list replacement. */
 const LEGACY_DUCK_KEY = 'duckUnderTrackId';
@@ -373,18 +420,17 @@ function liftDuckTrigger(record: Record<string, unknown>): Record<string, unknow
 }
 
 /**
- * Rewrite one raw JSON value, returning the SAME reference when nothing under it changed, so
- * a large project (peaks, transcripts) is walked but not copied.
- *
- * Only two shapes carry the trigger: an `audio_gain` effect's `params`, and an `adjust_audio`
- * operation (in the undo history). Both are matched by `type`, so a same-named key anywhere
- * else is left alone. Defensive about shape throughout: the raw file is unvalidated here.
+ * Rewrite every record under a raw JSON value, innermost first, returning the SAME reference
+ * when nothing under it changed, so a large project (peaks, transcripts) is walked but not copied.
  */
-function rewriteDuckTriggers(value: unknown): unknown {
+function rewriteRecords(
+  value: unknown,
+  rewrite: (record: Record<string, unknown>) => Record<string, unknown>,
+): unknown {
   if (Array.isArray(value)) {
     let changed = false;
     const next = value.map((item) => {
-      const rewritten = rewriteDuckTriggers(item);
+      const rewritten = rewriteRecords(item, rewrite);
       if (rewritten !== item) changed = true;
       return rewritten;
     });
@@ -395,11 +441,20 @@ function rewriteDuckTriggers(value: unknown): unknown {
   let changed = false;
   const next: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(record)) {
-    const rewritten = rewriteDuckTriggers(child);
+    const rewritten = rewriteRecords(child, rewrite);
     if (rewritten !== child) changed = true;
     next[key] = rewritten;
   }
-  let result = changed ? next : record;
+  return rewrite(changed ? next : record);
+}
+
+/**
+ * Only two shapes carry the trigger: an `audio_gain` effect's `params`, and an `adjust_audio`
+ * operation (in the undo history). Both are matched by `type`, so a same-named key anywhere
+ * else is left alone. Defensive about shape throughout: the raw file is unvalidated here.
+ */
+function rewriteDuckTriggers(record: Record<string, unknown>): Record<string, unknown> {
+  let result = record;
   if (result.type === 'adjust_audio' && LEGACY_DUCK_KEY in result) {
     result = liftDuckTrigger(result);
   }
@@ -418,7 +473,7 @@ function rewriteDuckTriggers(value: unknown): unknown {
 
 /** v25 → v26: every single duck trigger, live or in the undo history, becomes a list. */
 function migrateDuckTriggersToList(raw: RawProject): RawProject {
-  return rewriteDuckTriggers(raw) as RawProject;
+  return rewriteRecords(raw, rewriteDuckTriggers) as RawProject;
 }
 
 /**

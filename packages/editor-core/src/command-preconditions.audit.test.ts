@@ -31,6 +31,7 @@ const COMPILER_COMMANDS: Readonly<
   compileOverwrite: ['overwrite_edit'],
   compileReplace: ['replace_edit'],
   compileSwitchAngle: ['switch_angle_edit'],
+  compileSeparateSound: ['separate_sound_edit'],
   compileAsymmetricCut: ['j_cut_edit', 'l_cut_edit'],
 };
 

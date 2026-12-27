@@ -83,6 +83,12 @@ Its characters appear one by one, in reading order, from the clip's start (#152)
 - Absent, or anything the schema does not accept, means the plain overlay. The migration changes
   nothing in an older project.
 
+### Footage on an audio track is its sound (schema v29)
+
+A clip of a `video` asset on a track of `type: "audio"` plays its sound and shows nothing (ADR 0216).
+No field changed. Version 28 drew such a clip, so the migration turns an audio track that holds footage
+into a `video` track, in the timeline and in the undo history, and the project looks as it did.
+
 The one definition is `text-reveal.ts`, with its Python twin `render/text_reveal.py`; both are held
 to `tests/fixtures/text-reveal/vectors.json`. Set it through `planElementAnimation` as the
 overlay's In, which also removes any other In.

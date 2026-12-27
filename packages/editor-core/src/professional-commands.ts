@@ -8,12 +8,13 @@
  */
 import type { PatchId } from '@framepilot/shared-types';
 import type { Angle, AngleGroup, Asset, Clip, Timeline, Track } from '@framepilot/timeline-schema';
-import { splitClipRightId } from './operations.js';
+import { applyOperation, splitClipRightId, type Operation } from './operations.js';
 import { applyPatch, invertPatch, type Patch } from './patch.js';
 import { validatePatch } from './validator.js';
 import { isElementAsset } from './element-assets.js';
 import type { DisplaySize } from './mask-geometry.js';
-import { replaceShotOperations } from './replace-shot.js';
+import { assetHasSound, replaceShotOperations } from './replace-shot.js';
+import { separateSoundOperations, separationIssue } from './separate-sound.js';
 import { clipRenderKind } from './synthetic-assets.js';
 
 const TIME_EPSILON = 1e-6;
@@ -109,11 +110,18 @@ export interface ReplaceEditCommand extends EditorCommandBase {
   readonly sourceIn: FramePoint<'source'>;
 }
 
+/** Put each shot's sound on its own clip under it, in sync, and mute the picture (ADR 0216). */
+export interface SeparateSoundEditCommand extends EditorCommandBase {
+  readonly type: 'separate_sound_edit';
+  readonly clipIds: readonly string[];
+}
+
 interface AsymmetricCutEditCommandBase extends EditorCommandBase {
   readonly videoOutgoingClipId: string;
   readonly videoIncomingClipId: string;
-  readonly audioOutgoingClipId: string;
-  readonly audioIncomingClipId: string;
+  /** Absent when the shot still plays its own sound, which is then separated in the same patch. */
+  readonly audioOutgoingClipId?: string;
+  readonly audioIncomingClipId?: string;
   /** Positive magnitude by which the audio edit leads or trails the picture edit. */
   readonly delta: FrameDelta<'sequence'>;
 }
@@ -153,6 +161,7 @@ export type EditorCommand =
   | OverwriteEditCommand
   | ReplaceEditCommand
   | SwitchAngleEditCommand
+  | SeparateSoundEditCommand
   | JCutEditCommand
   | LCutEditCommand;
 
@@ -168,6 +177,7 @@ export const EDITOR_COMMAND_TYPES = [
   'overwrite_edit',
   'replace_edit',
   'switch_angle_edit',
+  'separate_sound_edit',
   'j_cut_edit',
   'l_cut_edit',
 ] as const satisfies readonly EditorCommand['type'][];
@@ -248,7 +258,9 @@ const INLINE_REJECTION_CODES = {
     'retimed_boundary_unsupported',
     'switch_point_outside_clip',
   ],
+  separate_sound_edit: ['no_separable_sound'],
   j_cut_edit: [
+    'no_separable_sound',
     'wrong_track_kind',
     'different_tracks',
     'linked_media_mismatch',
@@ -257,6 +269,7 @@ const INLINE_REJECTION_CODES = {
     'clip_too_short',
   ],
   l_cut_edit: [
+    'no_separable_sound',
     'wrong_track_kind',
     'different_tracks',
     'linked_media_mismatch',
@@ -292,6 +305,7 @@ export type EditorCommandRejectionCode =
   | 'source_range_out_of_bounds'
   | 'wrong_track_kind'
   | 'wrong_media_kind'
+  | 'no_separable_sound'
   | 'linked_media_mismatch'
   | 'unaligned_linked_cut'
   | 'ungrouped_angle_media'
@@ -1011,18 +1025,21 @@ function compileOverwrite(
 /** Why `asset` cannot stand where `clip` is, or `undefined` when it can. */
 function replacementKindIssue(
   input: CompileEditorCommandInput,
-  clip: Clip,
+  { clip, track }: ClipLocation,
   asset: Asset,
 ): string | undefined {
   const shown = input.assets.find((candidate) => candidate.id === clip.assetId);
-  const kind = clipRenderKind(clip.assetId, shown?.kind);
+  const kind = clipRenderKind(clip.assetId, shown?.kind, track.type);
   if (kind === 'text' || kind === 'caption' || kind === 'shape') {
     return `Clip "${clip.id}" is a ${kind} clip: it shows no footage, so there is nothing to replace.`;
   }
-  if ((kind === 'audio') !== (asset.kind === 'audio')) {
-    return kind === 'audio'
-      ? `Clip "${clip.id}" is sound and "${asset.id}" is picture. Replace sound with sound.`
-      : `Clip "${clip.id}" is picture and "${asset.id}" is sound only. Replace picture with picture.`;
+  if (kind === 'audio') {
+    return assetHasSound(asset) === false
+      ? `Clip "${clip.id}" is sound and "${asset.id}" has none. Replace sound with sound.`
+      : undefined;
+  }
+  if (asset.kind === 'audio') {
+    return `Clip "${clip.id}" is picture and "${asset.id}" is sound only. Replace picture with picture.`;
   }
   if (isElementAsset(shown) !== isElementAsset(asset)) {
     return `One of "${clip.assetId}" and "${asset.id}" is a sticker and the other is footage.`;
@@ -1043,7 +1060,7 @@ function compileReplace(
   // A still has no length and one frame, so there is no second of it to start from.
   const asset = still ?? assetForCommand(input.assets, command, command.assetId);
   if ('status' in asset) return asset;
-  const kindIssue = replacementKindIssue(input, clip, asset);
+  const kindIssue = replacementKindIssue(input, found[0]!, asset);
   if (kindIssue !== undefined) return rejected(command, 'wrong_media_kind', kindIssue);
   const sourceStart = still === undefined ? pointSeconds(command.sourceIn) : 0;
   const needed = clip.sourceEnd - clip.sourceStart;
@@ -1248,6 +1265,100 @@ function compileSwitchAngle(
   ]);
 }
 
+/** A timeline part-way through a patch, and the operations that brought it there. */
+interface Staged {
+  readonly timeline: Timeline;
+  readonly operations: readonly Operation[];
+}
+
+/** Stage one shot's separation, or say why it has no sound to separate. */
+function stageSeparation(
+  input: CompileEditorCommandInput,
+  command: EditorCommand,
+  staged: Staged,
+  clipId: string,
+  preferredTrackId: string | undefined,
+): (Staged & { readonly sound: ClipLocation }) | EditorCommandCompileResult {
+  const found = assertLocations(staged.timeline, command, [clipId]);
+  if (!Array.isArray(found)) return found;
+  const shot = found[0]!;
+  const asset = input.assets.find((candidate) => candidate.id === shot.clip.assetId);
+  const issue = separationIssue(shot.clip, shot.track, asset);
+  if (issue !== undefined) return rejected(command, 'no_separable_sound', issue);
+  const separated = separateSoundOperations(staged.timeline, input.assets, shot, preferredTrackId);
+  const { numerator, denominator } = input.sequenceRate;
+  const timeline = separated.operations.reduce(
+    (current, operation) => applyOperation(current, operation, { fps: numerator / denominator }),
+    staged.timeline,
+  );
+  return {
+    timeline,
+    operations: [...staged.operations, ...separated.operations],
+    sound: clipLocation(timeline, separated.soundClipId)!,
+  };
+}
+
+function compileSeparateSound(
+  input: CompileEditorCommandInput,
+  command: SeparateSoundEditCommand,
+): EditorCommandCompileResult {
+  const clipIds = [...new Set(command.clipIds)];
+  if (clipIds.length === 0) {
+    return rejected(command, 'empty_target', 'Name at least one shot to separate.');
+  }
+  let staged: Staged = { timeline: input.timeline, operations: [] };
+  const sounds: ClipLocation[] = [];
+  for (const clipId of clipIds) {
+    const next = stageSeparation(input, command, staged, clipId, sounds.at(-1)?.track.id);
+    if ('status' in next) return next;
+    staged = next;
+    sounds.push(next.sound);
+  }
+  const patch: Patch = {
+    patchId: `command__separate_sound__${clipIds.join('__')}` as PatchId,
+    createdBy: 'agent',
+    reason: 'Put the sound on its own track',
+    operations: staged.operations,
+  };
+  return compilePatch(input.timeline, input.assets, command, patch, input.sequenceRate, [
+    { name: 'soundClipIds', value: sounds.map(({ clip }) => clip.id).join(',') },
+    { name: 'soundTrackIds', value: [...new Set(sounds.map(({ track }) => track.id))].join(',') },
+  ]);
+}
+
+/** The sound clips of a J/L cut, each separated from its shot first when it still plays there. */
+function stageCutSounds(
+  input: CompileEditorCommandInput,
+  command: JCutEditCommand | LCutEditCommand,
+):
+  | (Staged & { readonly outgoing: ClipLocation; readonly incoming: ClipLocation })
+  | EditorCommandCompileResult {
+  const named = [command.audioOutgoingClipId, command.audioIncomingClipId].filter(
+    (id) => id !== undefined,
+  );
+  const given = assertLocations(input.timeline, command, named);
+  if (!Array.isArray(given)) return given;
+  const byId = new Map(given.map((location) => [location.clip.id, location]));
+  let staged: Staged = { timeline: input.timeline, operations: [] };
+  let laneId = given[0]?.track.id;
+  const sides: ClipLocation[] = [];
+  for (const [videoId, audioId] of [
+    [command.videoOutgoingClipId, command.audioOutgoingClipId],
+    [command.videoIncomingClipId, command.audioIncomingClipId],
+  ] as const) {
+    if (audioId !== undefined) {
+      sides.push(byId.get(audioId)!);
+      continue;
+    }
+    const next = stageSeparation(input, command, staged, videoId, laneId);
+    if ('status' in next) return next;
+    staged = next;
+    laneId = next.sound.track.id;
+    sides.push(next.sound);
+  }
+  return { ...staged, outgoing: sides[0]!, incoming: sides[1]! };
+}
+
 function compileAsymmetricCut(
   input: CompileEditorCommandInput,
   command: JCutEditCommand | LCutEditCommand,
@@ -1262,20 +1373,21 @@ function compileAsymmetricCut(
   const found = assertLocations(input.timeline, command, [
     command.videoOutgoingClipId,
     command.videoIncomingClipId,
-    command.audioOutgoingClipId,
-    command.audioIncomingClipId,
   ]);
   if (!Array.isArray(found)) return found;
-  const [videoOutgoing, videoIncoming, audioOutgoing, audioIncoming] = found;
+  const [videoOutgoing, videoIncoming] = found;
   if (videoOutgoing!.track.type !== 'video' || videoIncoming!.track.type !== 'video') {
     return rejected(command, 'wrong_track_kind', 'Picture sides of a J/L cut must be video clips.');
   }
-  if (audioOutgoing!.track.type !== 'audio' || audioIncoming!.track.type !== 'audio') {
+  const sounds = stageCutSounds(input, command);
+  if ('status' in sounds) return sounds;
+  const { outgoing: audioOutgoing, incoming: audioIncoming } = sounds;
+  if (audioOutgoing.track.type !== 'audio' || audioIncoming.track.type !== 'audio') {
     return rejected(command, 'wrong_track_kind', 'Sound sides of a J/L cut must be audio clips.');
   }
   if (
     videoOutgoing!.track.id !== videoIncoming!.track.id ||
-    audioOutgoing!.track.id !== audioIncoming!.track.id
+    audioOutgoing.track.id !== audioIncoming.track.id
   ) {
     return rejected(
       command,
@@ -1284,8 +1396,8 @@ function compileAsymmetricCut(
     );
   }
   if (
-    videoOutgoing!.clip.assetId !== audioOutgoing!.clip.assetId ||
-    videoIncoming!.clip.assetId !== audioIncoming!.clip.assetId
+    videoOutgoing!.clip.assetId !== audioOutgoing.clip.assetId ||
+    videoIncoming!.clip.assetId !== audioIncoming.clip.assetId
   ) {
     return rejected(
       command,
@@ -1294,19 +1406,20 @@ function compileAsymmetricCut(
     );
   }
   const pictureCut = videoOutgoing!.clip.end;
-  const soundCut = audioOutgoing!.clip.end;
+  const soundCut = audioOutgoing.clip.end;
   if (
     Math.abs(pictureCut - videoIncoming!.clip.start) > TIME_EPSILON ||
-    Math.abs(soundCut - audioIncoming!.clip.start) > TIME_EPSILON ||
+    Math.abs(soundCut - audioIncoming.clip.start) > TIME_EPSILON ||
     Math.abs(pictureCut - soundCut) > TIME_EPSILON
   ) {
     return rejected(
       command,
       'unaligned_linked_cut',
-      'A new J/L cut requires aligned, butt-joined picture and sound cuts.',
+      'The picture cut and the sound cut must be at the same moment, with no gap at either. ' +
+        'Once they are apart, move one edge of the sound with trim_clip.',
     );
   }
-  if (isRetimed(audioOutgoing!.clip) || isRetimed(audioIncoming!.clip)) {
+  if (isRetimed(audioOutgoing.clip) || isRetimed(audioIncoming.clip)) {
     return rejected(
       command,
       'retimed_boundary_unsupported',
@@ -1319,8 +1432,8 @@ function compileAsymmetricCut(
   const nextSoundCut = soundCut + seconds;
   const minDuration = input.sequenceRate.denominator / input.sequenceRate.numerator;
   if (
-    nextSoundCut - audioOutgoing!.clip.start < minDuration - TIME_EPSILON ||
-    audioIncoming!.clip.end - nextSoundCut < minDuration - TIME_EPSILON
+    nextSoundCut - audioOutgoing.clip.start < minDuration - TIME_EPSILON ||
+    audioIncoming.clip.end - nextSoundCut < minDuration - TIME_EPSILON
   ) {
     return rejected(
       command,
@@ -1330,29 +1443,32 @@ function compileAsymmetricCut(
   }
   const handleIssue =
     seconds > 0
-      ? ensureHandle(command, input.assets, audioOutgoing!.clip, 'tail', seconds)
-      : ensureHandle(command, input.assets, audioIncoming!.clip, 'head', -seconds);
+      ? ensureHandle(command, input.assets, audioOutgoing.clip, 'tail', seconds)
+      : ensureHandle(command, input.assets, audioIncoming.clip, 'head', -seconds);
   if (handleIssue) return handleIssue;
 
   const outgoingTrim = {
     type: 'trim_clip' as const,
-    clipId: audioOutgoing!.clip.id,
-    start: audioOutgoing!.clip.start,
+    clipId: audioOutgoing.clip.id,
+    start: audioOutgoing.clip.start,
     end: nextSoundCut,
   };
   const incomingTrim = {
     type: 'trim_clip' as const,
-    clipId: audioIncoming!.clip.id,
+    clipId: audioIncoming.clip.id,
     start: nextSoundCut,
-    end: audioIncoming!.clip.end,
+    end: audioIncoming.clip.end,
   };
   const style = command.type === 'j_cut_edit' ? 'j_cut' : 'l_cut';
   const patch: Patch = {
     patchId:
-      `command__${style}__${audioOutgoing!.clip.id}__${audioIncoming!.clip.id}__${command.delta.frames}` as PatchId,
+      `command__${style}__${audioOutgoing.clip.id}__${audioIncoming.clip.id}__${command.delta.frames}` as PatchId,
     createdBy: 'agent',
     reason: `${command.type === 'j_cut_edit' ? 'Lead' : 'Trail'} sound by ${command.delta.frames} frame(s)`,
-    operations: seconds > 0 ? [incomingTrim, outgoingTrim] : [outgoingTrim, incomingTrim],
+    operations: [
+      ...sounds.operations,
+      ...(seconds > 0 ? [incomingTrim, outgoingTrim] : [outgoingTrim, incomingTrim]),
+    ],
   };
   return compilePatch(input.timeline, input.assets, command, patch, input.sequenceRate, [
     { name: 'pictureCutSeconds', value: pictureCut },
@@ -1388,6 +1504,8 @@ export function compileEditorCommand(input: CompileEditorCommandInput): EditorCo
       return compileReplace(input, input.command);
     case 'switch_angle_edit':
       return compileSwitchAngle(input, input.command);
+    case 'separate_sound_edit':
+      return compileSeparateSound(input, input.command);
     case 'j_cut_edit':
     case 'l_cut_edit':
       return compileAsymmetricCut(input, input.command);

@@ -42,7 +42,8 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+      27, 28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: the v1 asset is preserved untouched (no `media`/`folderId` required).
@@ -60,7 +61,8 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+      28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     expect(result.raw.assets).toEqual([{ id: 'a', path: 'a.mp4', media: { peaks: [0.1] } }]);
@@ -75,6 +77,7 @@ describe('migrateToCurrent', () => {
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
       4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: no locked/hidden/muted is injected; the schema supplies the
@@ -114,7 +117,7 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: no `captionStyle` is injected; the schema treats absent as
@@ -153,7 +156,7 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: no `speed` is injected; the schema treats absent as 1x on parse,
@@ -192,7 +195,7 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: no `crop` is injected; the schema treats absent as "uncropped"
@@ -231,7 +234,7 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: no `blendMode` is injected; the schema treats absent as
@@ -251,7 +254,7 @@ describe('migrateToCurrent', () => {
     };
     const result = migrateToCurrent(raw);
     expect(result.appliedTo).toEqual([
-      9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+      9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
     ]);
     expect(result.raw.schemaVersion).toBe(SCHEMA_VERSION);
     // Additive: no `markers` is injected; the schema treats absent as `[]`
@@ -458,7 +461,7 @@ describe('migrateToCurrent', () => {
     it('attributes the transcript when the project has exactly one asset', () => {
       const result = migrateToCurrent(v11Project(single));
       expect(result.appliedTo).toEqual([
-        12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+        12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
       ]);
       expect(result.raw.transcript).toEqual([
         { word: 'we', start: 6.9, end: 7.2, assetId: 'asset_a' },
@@ -523,7 +526,7 @@ describe('migrateToCurrent', () => {
       },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
     const timeline = result.raw.timeline as {
       tracks: { clips: { captionStyle?: Record<string, unknown> }[] }[];
     };
@@ -542,7 +545,7 @@ describe('migrateToCurrent', () => {
       },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
     const timeline = result.raw.timeline as { tracks: Record<string, unknown>[] };
     // Track names are the most tempting possible signal and the most dangerous: a lane called
     // "music" routinely holds a voice-over. Every migrated track stays role-less.
@@ -562,7 +565,7 @@ describe('migrateToCurrent', () => {
       timeline: { tracks: [] },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
     expect(result.raw.angleGroups).toBeUndefined();
   });
 
@@ -581,7 +584,7 @@ describe('migrateToCurrent', () => {
       },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([19, 20, 21, 22, 23, 24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
     expect(result.raw.capabilityPacks).toBeUndefined();
   });
 
@@ -595,7 +598,7 @@ describe('migrateToCurrent', () => {
       timeline: { tracks: [] },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([21, 22, 23, 24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29]);
     // Absent is the truthful reading: the engine probes dimensions when it derives media,
     // and a guessed 1920x1080 would be worse than silence — `list_assets` would then tell
     // the model a portrait photo is landscape and send it to crop the wrong axis.
@@ -630,7 +633,7 @@ describe('migrateToCurrent', () => {
       },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([24, 25, 26, 27, 28, 29]);
     // Absent `textOpacity` is solid letters and absent `blur` a flat chip — exactly the
     // v23 look — so nothing is written into the style.
     const track = (result.raw.timeline as { tracks: Array<Record<string, unknown>> }).tracks[0];
@@ -655,7 +658,7 @@ describe('migrateToCurrent', () => {
     const result = migrateToCurrent(raw);
     // No v24 project can contain a shape, so the step only stamps the envelope: an older build
     // then refuses a project with shapes instead of opening it with them missing.
-    expect(result.appliedTo).toEqual([25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([25, 26, 27, 28, 29]);
     expect(result.raw.timeline).toEqual(before.timeline);
   });
 
@@ -691,7 +694,7 @@ describe('migrateToCurrent', () => {
       const result = migrateToCurrent(
         v25([gain({ gainDb: -6, duckUnderTrackId: 'vo', duckAmountDb: -18 })]),
       );
-      expect(result.appliedTo).toEqual([26, 27, 28]);
+      expect(result.appliedTo).toEqual([26, 27, 28, 29]);
       expect(bedParams(result.raw)).toEqual({
         gainDb: -6,
         duckUnderTrackIds: ['vo'],
@@ -754,7 +757,7 @@ describe('migrateToCurrent', () => {
       timeline: { tracks: [] },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28]);
+    expect(result.appliedTo).toEqual([20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
     // Absent is the truthful reading: neither of these came from a provider, and
     // guessing a licence for a file the user dragged in would be worse than silence.
     for (const asset of result.raw.assets as Array<Record<string, unknown>>) {
@@ -782,10 +785,10 @@ describe('migrateToCurrent', () => {
       timeline: { tracks: [] },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([27, 28]);
+    expect(result.appliedTo).toEqual([27, 28, 29]);
     // "ro_2.mp4" may be a second copy of ro.mp4 or a file really called that: only the import
     // knew, so the field stays absent.
-    expect(result.raw).toEqual({ ...raw, schemaVersion: 28 });
+    expect(result.raw).toEqual({ ...raw, schemaVersion: 29 });
   });
 
   it('migrates v27 to v28 leaving every text overlay as it was', () => {
@@ -804,8 +807,47 @@ describe('migrateToCurrent', () => {
       },
     };
     const result = migrateToCurrent(raw);
-    expect(result.appliedTo).toEqual([28]);
-    expect(result.raw).toEqual({ ...raw, schemaVersion: 28 });
+    expect(result.appliedTo).toEqual([28, 29]);
+    expect(result.raw).toEqual({ ...raw, schemaVersion: 29 });
+  });
+
+  describe('v28 → v29: footage on an audio track is its sound', () => {
+    const v28 = (clips: unknown[], history: unknown[] = []): RawProject => ({
+      schemaVersion: 28,
+      assets: [
+        { id: 'film', path: 'media/p/film.mp4', kind: 'video' },
+        { id: 'song', path: 'media/p/song.mp3', kind: 'audio' },
+      ],
+      timeline: { tracks: [{ id: 'lane', type: 'audio', clips }] },
+      history,
+    });
+    const film = { id: 'c1', assetId: 'film', start: 0, end: 4 };
+    const song = { id: 'c2', assetId: 'song', start: 4, end: 8 };
+
+    it('turns an audio track that drew footage into a video track', () => {
+      const raw = v28([film, song]);
+      const result = migrateToCurrent(raw);
+      expect(result.appliedTo).toEqual([29]);
+      expect(result.raw).toEqual({
+        ...raw,
+        schemaVersion: 29,
+        timeline: { tracks: [{ id: 'lane', type: 'video', clips: [film, song] }] },
+      });
+    });
+
+    it('leaves a track of audio files as it was', () => {
+      const raw = v28([song]);
+      expect(migrateToCurrent(raw).raw).toEqual({ ...raw, schemaVersion: 29 });
+    });
+
+    it('rewrites the undo history, so redo cannot turn the picture into sound', () => {
+      const added = { type: 'add_layer', layerId: 'lane', layerType: 'audio', atIndex: 0 };
+      const other = { ...added, layerId: 'music' };
+      const result = migrateToCurrent(v28([film], [{ patch: { operations: [added, other] } }]));
+      expect(result.raw.history).toEqual([
+        { patch: { operations: [{ ...added, layerType: 'video' }, other] } },
+      ]);
+    });
   });
 
   it('applies registered migrations in sequence (v1 → v3)', () => {

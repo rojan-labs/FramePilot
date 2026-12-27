@@ -1013,8 +1013,7 @@ const DEFAULT_CHITCHAT_REPLY =
  * The other four editorial checks are deliberately absent, each for its own reason:
  * `jump_cut` and `dead_air` ship as `warn` until they have been observed correct on real
  * runs (the phase's own risk rule — `warn` informs the model, `fail` triggers repair);
- * `audio_slam`'s repair is `professional_edit` j_cut/l_cut, which needs a live editor
- * selection a repair pass does not have; and `shot_rhythm` is diagnostic by design —
+ * `audio_slam` cannot say which cuts want an offset; and `shot_rhythm` is diagnostic by design —
  * "fixing" it would produce random re-trimming that satisfies a variance metric and looks
  * worse.
  */

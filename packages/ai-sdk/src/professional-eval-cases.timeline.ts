@@ -343,6 +343,29 @@ const SPECS: readonly TimelineEvalSpec[] = [
       ]),
   },
   {
+    fixtureId: 'timeline.separate-sound.outcome',
+    capabilityId: 'timeline.separate_sound',
+    command: { type: 'separate_sound_edit', timelineRevision: 0, clipIds: ['selected'] },
+    playheadSeconds: 15,
+    // The shot stays where it is, muted, and its own sound plays beneath it.
+    expectOutcome: (persisted) => {
+      const sound = persisted.timeline.tracks
+        .flatMap((track) => track.clips)
+        .find((clip) => clip.id === 'selected__sound');
+      const shot = videoClips(persisted)[1]!;
+      return outcomeIssues([
+        { label: 'sound.assetId', actual: sound?.assetId, expected: 'selected_asset' },
+        { label: 'sound.start', actual: sound?.start, expected: 10 },
+        { label: 'sound.end', actual: sound?.end, expected: 20 },
+        {
+          label: 'picture muted',
+          actual: shot.effects.find(({ type }) => type === 'audio_gain')?.params.muted,
+          expected: true,
+        },
+      ]);
+    },
+  },
+  {
     fixtureId: 'timeline.switch-angle.outcome',
     capabilityId: 'timeline.switch_angle',
     command: {
@@ -395,17 +418,19 @@ function objectiveFor(spec: TimelineEvalSpec): TimelineEditObjective {
               ? { command: 'j_cut', frames: 15 }
               : spec.capabilityId === 'timeline.l_cut'
                 ? { command: 'l_cut', frames: 15 }
-                : spec.capabilityId === 'timeline.switch_angle'
-                  ? { command: 'switch_angle', cameraAngleId: 'tight' }
-                  : spec.capabilityId === 'timeline.lift'
-                    ? { command: 'lift', target: 'this' }
-                    : spec.capabilityId === 'timeline.extract'
-                      ? { command: 'extract', target: 'this' }
-                      : spec.capabilityId === 'timeline.insert'
-                        ? { command: 'insert' }
-                        : spec.capabilityId === 'timeline.overwrite'
-                          ? { command: 'overwrite' }
-                          : { command: 'replace', target: 'this' };
+                : spec.capabilityId === 'timeline.separate_sound'
+                  ? { command: 'separate_sound', target: 'this' }
+                  : spec.capabilityId === 'timeline.switch_angle'
+                    ? { command: 'switch_angle', cameraAngleId: 'tight' }
+                    : spec.capabilityId === 'timeline.lift'
+                      ? { command: 'lift', target: 'this' }
+                      : spec.capabilityId === 'timeline.extract'
+                        ? { command: 'extract', target: 'this' }
+                        : spec.capabilityId === 'timeline.insert'
+                          ? { command: 'insert' }
+                          : spec.capabilityId === 'timeline.overwrite'
+                            ? { command: 'overwrite' }
+                            : { command: 'replace', target: 'this' };
   return TimelineEditObjectiveSchema.parse(values);
 }
 

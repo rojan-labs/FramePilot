@@ -10,13 +10,13 @@ registration covering these required stages:
 
 | Domain        | Registered editable rows | Explicitly unsupported |
 | ------------- | -----------------------: | ---------------------: |
-| Timeline      |                       12 |                      0 |
+| Timeline      |                       13 |                      0 |
 | Motion        |                        7 |                      0 |
 | Color         |                        7 |                      0 |
 | Tracking/mask |                        2 |                      0 |
 | Audio         |                        8 |                      0 |
 | Graphics      |                        4 |                      0 |
-| **Total**     |                   **40** |                  **0** |
+| **Total**     |                   **41** |                  **0** |
 
 Automatic subject tracking is registered (2026-08): its executable case compiles a measured
 sample set — the exact payload a Capability Pack worker returns — into the same validated,

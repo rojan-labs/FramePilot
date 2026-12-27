@@ -57,25 +57,31 @@ export function hasTimeBasedSource(clip: { readonly assetId: string }): boolean 
 }
 
 /**
- * A clip's renderable kind, from its asset id and its asset's `kind` — never from its lane's
- * advisory `type`, so a clip behaves the same on any lane. An id absent from the bin (or an
- * unknown asset kind) reads as `video`, as the renderer draws it.
+ * A clip's renderable kind, from its asset id, its asset's `kind` and its lane.
+ *
+ * The lane decides one thing: footage on an `audio` lane is sound (ADR 0216). It plays the
+ * file's sound and draws nothing. Every other kind is the same on any lane. An id absent from
+ * the bin (or an unknown asset kind) reads as `video`, as the renderer draws it.
  *
  * @param assetId - The clip's `assetId`.
  * @param assetKind - The bin asset's `kind`, or `null`/`undefined` when the bin has none.
+ * @param laneType - The `type` of the track the clip is on. Required, so no caller can forget
+ *   that a video file is not always picture.
  */
 export function clipRenderKind(
   assetId: string,
   assetKind: string | null | undefined,
+  laneType: Track['type'] | undefined,
 ): ClipRenderKind {
   const synthetic = syntheticClipKind(assetId);
   if (synthetic !== null) return synthetic;
   if (assetKind === 'audio') return 'audio';
   if (assetKind === 'image') return 'image';
+  if (laneType === 'audio') return 'audio';
   return 'video';
 }
 
-/** The advisory `track.type` of a lane that hosts clips of `kind`. Video and stills share one. */
+/** The `track.type` of a lane that hosts clips of `kind`. Video and stills share one. */
 export function laneTypeForKind(kind: ClipRenderKind): Track['type'] {
   switch (kind) {
     case 'audio':
@@ -111,7 +117,7 @@ export function isDrawnClipKind(kind: ClipRenderKind): boolean {
 }
 
 /**
- * The advisory lane types that host drawn clips (`laneTypeForKind` of each drawn kind): `video`
+ * The lane types that host drawn clips (`laneTypeForKind` of each drawn kind): `video`
  * and `overlay`. A track matte may read a whole track of one of these types.
  */
 export const PICTURE_LANE_TYPES: ReadonlySet<Track['type']> = new Set(

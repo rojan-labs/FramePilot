@@ -187,6 +187,18 @@ describe('remove_filler_words on spoken filler', () => {
     ).toEqual(['v1', 'a1']);
     expect(nothing(linked).message).toContain('2 spoken-filler phrases found');
   });
+
+  it('reads the sound that is heard, and cuts the picture with it', () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        fileURLToPath(
+          new URL('../../../tests/fixtures/sound-alone/filler-in-overhang.json', import.meta.url),
+        ),
+        'utf8',
+      ),
+    ) as { project: Project; cuts: unknown };
+    expect(cut(fixture.project)).toEqual(fixture.cuts);
+  });
 });
 
 describe('the words list', () => {

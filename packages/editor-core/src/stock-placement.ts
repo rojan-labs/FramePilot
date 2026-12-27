@@ -77,15 +77,6 @@ function stockKind(asset: Asset): StockKind {
 }
 
 /**
- * A clip's renderable kind, derived from its content — never from its layer's
- * advisory `type`, so a clip behaves the same on any layer. An asset id absent
- * from the bin reads as `video`, matching the renderer.
- */
-function clipKindOf(assetId: string, kindByAssetId: ReadonlyMap<string, Asset['kind']>): ClipKind {
-  return clipRenderKind(assetId, kindByAssetId.get(assetId));
-}
-
-/**
  * The dominant kind of an existing layer, by clip count — the same rule the
  * renderer's auto-layering uses to decide "does this clip belong here?". An
  * empty layer has no kind and never matches, so a clip is never dropped onto a
@@ -98,7 +89,7 @@ function dominantClipKind(
   if (track.clips.length === 0) return null;
   const counts = new Map<ClipKind, number>();
   for (const clip of track.clips) {
-    const kind = clipKindOf(clip.assetId, kindByAssetId);
+    const kind = clipRenderKind(clip.assetId, kindByAssetId.get(clip.assetId), track.type);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   let best: ClipKind | null = null;

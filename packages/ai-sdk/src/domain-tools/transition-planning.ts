@@ -187,8 +187,16 @@ export function planTransitions(
 ): readonly TransitionDecision[] {
   const slice = pictureOf(ctx);
   const cuts = cutIndexOf(slice);
+  // A pass over the edit treats the cuts that are seen; a shot's separated sound is cut too.
+  const soundTracks = new Set(
+    ctx.project.timeline.tracks.filter(({ type }) => type === 'audio').map(({ id }) => id),
+  );
   const boundaries = listEditBoundaries(ctx.project.timeline, ctx.project.assets)
-    .filter((boundary) => request.trackId === undefined || boundary.trackId === request.trackId)
+    .filter((boundary) =>
+      request.trackId === undefined
+        ? request.cuts !== undefined || !soundTracks.has(boundary.trackId)
+        : boundary.trackId === request.trackId,
+    )
     .sort((a, b) => a.at - b.at || a.trackId.localeCompare(b.trackId));
 
   const wanted =

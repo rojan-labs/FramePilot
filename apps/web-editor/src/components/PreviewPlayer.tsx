@@ -328,12 +328,12 @@ export function PreviewPlayer({
   };
 
   const active = activeClipsAt(playbackIndex, playhead);
-  // Pick the topmost (index 0 = front) picture clip by its derived kind, across ALL
-  // non-hidden layers — never by the layer's advisory `type` (Phase 2, ADR 0032).
+  // Pick the topmost (index 0 = front) picture clip by its derived kind, across
+  // all non-hidden layers (ADR 0032, ADR 0216).
   // A hidden track contributes no picture/overlays (mirrors the render); audio
   // muting is a render concern handled by the mixer, not the picture path.
   const videoLocation = active.find(
-    (l) => !l.track.hidden && isPictureKind(clipKind(l.clip, assetById)),
+    (l) => !l.track.hidden && isPictureKind(clipKind(l.clip, l.track, assetById)),
   );
   const videoClip = videoLocation?.clip ?? null;
   const videoAsset = videoClip ? assetById.get(videoClip.assetId) : undefined;
@@ -371,7 +371,7 @@ export function PreviewPlayer({
   // ride. We mount it as an <img> and let the wall-clock advance the playhead
   // through its duration — riding a non-existent <video> clock would freeze the
   // playhead the moment it reached the still (the element never plays or "ends").
-  const isImageClip = videoClip ? clipKind(videoClip, assetById) === 'image' : false;
+  const isImageClip = videoAsset?.kind === 'image';
   const isVideoElement = videoClip !== null && !isImageClip;
   const imageAssetId = isImageClip ? (videoAsset?.id ?? null) : null;
   useEffect(() => {
@@ -734,7 +734,7 @@ export function PreviewPlayer({
   // their look from the resolved caption template — never the text-overlay
   // params path below.
   const captions = active
-    .filter((l) => !l.track.hidden && clipKind(l.clip, assetById) === 'caption')
+    .filter((l) => !l.track.hidden && clipKind(l.clip, l.track, assetById) === 'caption')
     .map((l) => {
       const cue = resolveCaptionCue(l.clip, transcript ?? []);
       return {
@@ -753,8 +753,8 @@ export function PreviewPlayer({
     .filter(
       (l) =>
         !l.track.hidden &&
-        isOverlayKind(clipKind(l.clip, assetById)) &&
-        clipKind(l.clip, assetById) !== 'caption',
+        isOverlayKind(clipKind(l.clip, l.track, assetById)) &&
+        clipKind(l.clip, l.track, assetById) !== 'caption',
     )
     .map((l) => {
       const params = readTextParams(l.clip);

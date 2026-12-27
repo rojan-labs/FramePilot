@@ -185,6 +185,7 @@ describe('declared time domains match the command signatures', () => {
     'timeline.replace': ['source'],
     'timeline.j_cut': ['sequence'],
     'timeline.l_cut': ['sequence'],
+    'timeline.separate_sound': [],
     'timeline.switch_angle': ['sequence'],
   };
 

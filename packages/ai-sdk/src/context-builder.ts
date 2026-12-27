@@ -14,7 +14,7 @@ import {
   type ReferenceImage,
 } from './references/images.js';
 import { createLogger, type Seconds } from '@framepilot/shared-types';
-import type { Clip, Project, Timeline } from '@framepilot/timeline-schema';
+import type { Clip, Project, Timeline, Track } from '@framepilot/timeline-schema';
 import {
   assetsWithEstimatedWordTimes,
   clipRenderKind,
@@ -267,23 +267,15 @@ export { SYSTEM_PROMPT } from './prompts.js';
 
 const round = (n: number): string => (Math.round(n * 1000) / 1000).toString();
 
-/**
- * Derive a clip's kind from its asset (or synthetic id, ADR 0032) — from its content, never
- * from its layer, since layers are type-agnostic. editor-core's one definition.
- */
-function deriveClipKind(clip: Clip, assetKinds: ReadonlyMap<string, string | undefined>): string {
-  return clipRenderKind(clip.assetId, assetKinds.get(clip.assetId));
-}
-
 /** The dominant kind of a layer's clips (by count), or 'empty'. */
 function layerKindLabel(
-  clips: readonly Clip[],
+  { clips, type }: Track,
   assetKinds: ReadonlyMap<string, string | undefined>,
 ): string {
   if (clips.length === 0) return 'empty';
   const counts = new Map<string, number>();
   for (const clip of clips) {
-    const kind = deriveClipKind(clip, assetKinds);
+    const kind = clipRenderKind(clip.assetId, assetKinds.get(clip.assetId), type);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
@@ -487,7 +479,7 @@ export function summarizeTimeline(
   const count = timeline.tracks.length;
   const lines = timeline.tracks.map((track, i) => {
     const z = i === 0 ? 'front' : i === count - 1 ? 'back' : 'mid';
-    const kind = layerKindLabel(track.clips, assetKinds);
+    const kind = layerKindLabel(track, assetKinds);
     // The authored mix role rides on the line the model plans from. Without it a run that
     // had labelled its music track kept re-labelling it — twenty-two turns of "labelling
     // the music track so the duck has a target" in run `cc907070` — and later reported

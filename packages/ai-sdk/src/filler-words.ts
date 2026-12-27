@@ -14,7 +14,8 @@
  */
 import type { AnyOperation } from '@framepilot/editor-core';
 import type { Clip, Project, Track, TranscriptWord } from '@framepilot/timeline-schema';
-import { type SilenceCut, frameSnap, wordSafeRange } from './silence-cut.js';
+import { heardPlacements } from './heard-placements.js';
+import { type SilenceCut, cutMoments, frameSnap, wordSafeRange } from './silence-cut.js';
 
 /** The words that are hesitation and nothing else, cut without being asked about one by one. */
 export const DEFAULT_FILLER_WORDS: readonly string[] = [
@@ -207,13 +208,15 @@ interface FoundSpan extends WordSpan {
   readonly track: Track;
   readonly clip: Clip;
   readonly words: readonly TranscriptWord[];
-  readonly cut: SilenceCut;
+  /** The cut that takes it out of each track in step with the clip. */
+  readonly cuts: readonly SilenceCut[];
 }
 
 /**
- * Every span `find` names, on every clip that plays it: the transcript's own timings, widened by
- * `padSeconds`, pulled out of any neighbouring word ({@link wordSafeRange}), clipped to the clip,
- * and snapped to the frame grid. Speed-changed clips are skipped, as in `silenceCuts`.
+ * Every span `find` names, on every clip it is heard in ({@link heardPlacements}): the
+ * transcript's own timings, widened by `padSeconds`, pulled out of any neighbouring word
+ * ({@link wordSafeRange}), clipped to the clip, and snapped to the frame grid. Speed-changed clips
+ * are skipped, as in `silenceCuts`.
  */
 function locate(project: Project, options: FillerCutOptions, find: SpanFinder): FoundSpan[] {
   const pad = options.padSeconds ?? DEFAULT_FILLER_PAD_SECONDS;
@@ -228,35 +231,32 @@ function locate(project: Project, options: FillerCutOptions, find: SpanFinder): 
     spoken.set(assetId, read);
     return read;
   };
-  for (const track of project.timeline.tracks) {
-    if (options.trackId && track.id !== options.trackId) continue;
-    for (const clip of track.clips) {
-      if (options.assetId && clip.assetId !== options.assetId) continue;
-      if ((clip.speed ?? 1) !== 1) continue;
-      const { words, spans } = spokenIn(clip.assetId);
-      for (const span of spans) {
-        const from = words[span.first]!.start;
-        const to = words[span.last]!.end;
-        if (to <= clip.sourceStart || from >= clip.sourceEnd) continue;
-        // Never eat into the words either side; the filler itself is the range's interior.
-        const others = words.filter((_, i) => i < span.first || i > span.last);
-        const safe = wordSafeRange(
-          Math.max(from - pad, clip.sourceStart),
-          Math.min(to + pad, clip.sourceEnd),
-          others,
-        );
-        if (safe === null) continue;
-        const start = frameSnap(clip.start + (safe.start - clip.sourceStart), project.fps);
-        const end = frameSnap(clip.start + (safe.end - clip.sourceStart), project.fps);
-        if (end - start <= EPS) continue;
-        found.push({
-          ...span,
-          track,
-          clip,
-          words,
-          cut: { trackId: track.id, clipId: clip.id, start, end },
-        });
-      }
+  for (const { clip, track, inStep } of heardPlacements(project, options.trackId)) {
+    if (options.assetId && clip.assetId !== options.assetId) continue;
+    if ((clip.speed ?? 1) !== 1) continue;
+    const { words, spans } = spokenIn(clip.assetId);
+    for (const span of spans) {
+      const from = words[span.first]!.start;
+      const to = words[span.last]!.end;
+      if (to <= clip.sourceStart || from >= clip.sourceEnd) continue;
+      // Never eat into the words either side; the filler itself is the range's interior.
+      const others = words.filter((_, i) => i < span.first || i > span.last);
+      const safe = wordSafeRange(
+        Math.max(from - pad, clip.sourceStart),
+        Math.min(to + pad, clip.sourceEnd),
+        others,
+      );
+      if (safe === null) continue;
+      const start = frameSnap(clip.start + (safe.start - clip.sourceStart), project.fps);
+      const end = frameSnap(clip.start + (safe.end - clip.sourceStart), project.fps);
+      if (end - start <= EPS) continue;
+      found.push({
+        ...span,
+        track,
+        clip,
+        words,
+        cuts: inStep.map(({ trackId, id }) => ({ trackId, clipId: id, start, end })),
+      });
     }
   }
   return found;
@@ -330,7 +330,7 @@ export function spokenFillers(project: Project, options: FillerCutOptions = {}):
       at,
       phrase,
       heard: known?.heard ?? heardAround(around, span),
-      cuts: [...(known?.cuts ?? []), span.cut],
+      cuts: [...(known?.cuts ?? []), ...span.cuts],
     });
   }
   return [...heard.values()].sort((a, b) => a.at - b.at);
@@ -390,7 +390,7 @@ export function fillerCutOps(
 ): { ops: AnyOperation[]; cuts: SilenceCut[]; removedSeconds: number } {
   const sounds = locate(project, options, phraseSpans(options.words ?? DEFAULT_FILLER_WORDS));
   const spoken = chosenSpokenFillers(project, options).flatMap((filler) => filler.cuts);
-  const cuts = joinOverlaps([...sounds.map((span) => span.cut), ...spoken]).sort(
+  const cuts = joinOverlaps([...sounds.flatMap((span) => span.cuts), ...spoken]).sort(
     (a, b) => b.start - a.start,
   );
   const ops: AnyOperation[] = cuts.map((cut) => ({
@@ -399,7 +399,8 @@ export function fillerCutOps(
     start: cut.start,
     end: cut.end,
   }));
-  return { ops, cuts, removedSeconds: cuts.reduce((sum, c) => sum + (c.end - c.start), 0) };
+  const removedSeconds = cutMoments(cuts).reduce((sum, c) => sum + (c.end - c.start), 0);
+  return { ops, cuts, removedSeconds };
 }
 
 // ---------------------------------------------------------------------------

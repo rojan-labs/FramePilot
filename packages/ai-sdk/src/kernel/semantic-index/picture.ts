@@ -651,7 +651,7 @@ export function derivePicture(
   // Picture only: audio carries no picture and captions/text are drawn, not shot.
   const entries: ClipEntry[] = [];
   for (const entry of index.clipById.values()) {
-    const kind = clipKindOf(entry.clip, index.assetById);
+    const kind = clipKindOf(entry.clip, entry.track, index.assetById);
     if (kind === 'video' || kind === 'image') entries.push(entry);
   }
 

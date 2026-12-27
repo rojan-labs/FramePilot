@@ -1,0 +1,141 @@
+{
+  "comment": "A J cut: the answer (source 20-30) is heard from 9s, its picture starts at 10s. The um at source 20.4 is under the shot before; the um at source 9.4 is in picture nobody hears.",
+  "project": {
+    "id": "p",
+    "name": "Two shots",
+    "version": 1,
+    "fps": 30,
+    "resolution": {
+      "width": 1920,
+      "height": 1080
+    },
+    "assets": [
+      {
+        "id": "ask",
+        "path": "ask.mp4",
+        "kind": "video",
+        "durationSeconds": 60
+      },
+      {
+        "id": "interview",
+        "path": "interview.mp4",
+        "kind": "video",
+        "durationSeconds": 60
+      }
+    ],
+    "timeline": {
+      "tracks": [
+        {
+          "id": "v1",
+          "type": "video",
+          "clips": [
+            {
+              "id": "a",
+              "assetId": "ask",
+              "trackId": "v1",
+              "start": 0,
+              "end": 10,
+              "sourceStart": 0,
+              "sourceEnd": 10,
+              "effects": [
+                {
+                  "id": "a_gain",
+                  "type": "audio_gain",
+                  "params": {
+                    "gainDb": 0,
+                    "muted": true
+                  },
+                  "keyframes": []
+                }
+              ],
+              "keyframes": []
+            },
+            {
+              "id": "b",
+              "assetId": "interview",
+              "trackId": "v1",
+              "start": 10,
+              "end": 19,
+              "sourceStart": 21,
+              "sourceEnd": 30,
+              "effects": [
+                {
+                  "id": "b_gain",
+                  "type": "audio_gain",
+                  "params": {
+                    "gainDb": 0,
+                    "muted": true
+                  },
+                  "keyframes": []
+                }
+              ],
+              "keyframes": []
+            }
+          ]
+        },
+        {
+          "id": "a1",
+          "type": "audio",
+          "clips": [
+            {
+              "id": "a__sound",
+              "assetId": "ask",
+              "trackId": "a1",
+              "start": 0,
+              "end": 9,
+              "sourceStart": 0,
+              "sourceEnd": 9,
+              "effects": [],
+              "keyframes": []
+            },
+            {
+              "id": "b__sound",
+              "assetId": "interview",
+              "trackId": "a1",
+              "start": 9,
+              "end": 19,
+              "sourceStart": 20,
+              "sourceEnd": 30,
+              "effects": [],
+              "keyframes": []
+            }
+          ]
+        }
+      ]
+    },
+    "transcript": [
+      {
+        "word": "um",
+        "start": 9.4,
+        "end": 9.7,
+        "assetId": "ask"
+      },
+      {
+        "word": "um",
+        "start": 20.4,
+        "end": 20.7,
+        "assetId": "interview"
+      },
+      {
+        "word": "home",
+        "start": 22,
+        "end": 22.5,
+        "assetId": "interview"
+      }
+    ]
+  },
+  "cuts": [
+    {
+      "type": "ripple_delete",
+      "trackId": "v1",
+      "start": 9.366666666666667,
+      "end": 9.733333333333333
+    },
+    {
+      "type": "ripple_delete",
+      "trackId": "a1",
+      "start": 9.366666666666667,
+      "end": 9.733333333333333
+    }
+  ]
+}

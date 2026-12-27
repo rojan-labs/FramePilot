@@ -417,7 +417,8 @@ def timeline_duration(timeline: Timeline) -> float:
 
 def has_audio_content(timeline: Timeline, asset_kinds: Mapping[str, str | None]) -> bool:
     return any(
-        not track.muted and any(clip_kind(clip, asset_kinds) == "audio" for clip in track.clips)
+        not track.muted
+        and any(clip_kind(clip, track, asset_kinds) == "audio" for clip in track.clips)
         for track in timeline.tracks
     )
 
@@ -425,7 +426,7 @@ def has_audio_content(timeline: Timeline, asset_kinds: Mapping[str, str | None])
 def has_video_content(timeline: Timeline, asset_kinds: Mapping[str, str | None]) -> bool:
     return any(
         not track.hidden
-        and any(clip_kind(clip, asset_kinds) in _PICTURE_KINDS for clip in track.clips)
+        and any(clip_kind(clip, track, asset_kinds) in _PICTURE_KINDS for clip in track.clips)
         for track in timeline.tracks
     )
 
@@ -441,10 +442,10 @@ def unsupported_track_types(
         {"caption"} if burn_captions else set()
     )
     deferred = {
-        clip_kind(clip, kinds)
+        clip_kind(clip, track, kinds)
         for track in timeline.tracks
         for clip in track.clips
-        if clip_kind(clip, kinds) not in rendered
+        if clip_kind(clip, track, kinds) not in rendered
     }
     return sorted(deferred)
 
@@ -1839,7 +1840,7 @@ def _refuse_unrenderable_masks(
             continue
         for clip in track.clips:
             # EL2b: a title draws the masks it can take and traces its glyphs.
-            if clip_kind(clip, kinds) == "text" and (clip.masks or clip_edge_styles(clip)):
+            if clip_kind(clip, track, kinds) == "text" and (clip.masks or clip_edge_styles(clip)):
                 _refuse_masks_a_title_cannot_take(clip)
                 # Its stack is sized by its raster at compile time; any size checks it here.
                 _clip_mask_stacks(clip, _TITLE_CHECK_SIZE)
@@ -2428,7 +2429,7 @@ def compile_timeline(
             ordered = clips_in_sequence(track)
             for position, clip in enumerate(ordered):
                 _prepared_one()
-                kind = clip_kind(clip, asset_kinds)
+                kind = clip_kind(clip, track, asset_kinds)
                 if window is not None and clip.id not in window.clip_ids:
                     # Still in `ordered`, so a windowed clip's transition finds this one as
                     # its neighbour and borrows its handle exactly as the full compile does.
@@ -2538,7 +2539,9 @@ def compile_timeline(
                         # neighbour's handle is placed beneath the ramp before the clip itself
                         # goes on top. Appended in this order because a later entry in the
                         # list composites above an earlier one.
-                        for planned in transition_underlays(clip, position, ordered, asset_kinds):
+                        for planned in transition_underlays(
+                            clip, track, position, ordered, asset_kinds
+                        ):
                             resolved_neighbour = planned.neighbour
                             underlay = _underlay_layer(
                                 open_video,
@@ -2577,7 +2580,11 @@ def compile_timeline(
                     if track.muted:
                         continue
                     path = _resolve_clip_asset(clip, asset_index)
-                    reader = audio_reader.LazyAudioFileClip(path, video_reader.probe_video(path))
+                    infos = video_reader.probe_video(path)
+                    if not infos["audio_found"]:
+                        # Silent footage on an audio track: there is nothing to play.
+                        continue
+                    reader = audio_reader.LazyAudioFileClip(path, infos)
                     opened.append(reader)
                     source = _subclipped_source(reader, clip)
                     source = _apply_speed(source, clip)

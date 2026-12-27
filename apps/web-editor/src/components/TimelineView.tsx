@@ -25,6 +25,7 @@ import {
 } from 'react';
 import { observeElementRect, useVirtualizer } from '@tanstack/react-virtual';
 import {
+  assetHasSound,
   buildTransitionBoundaryIndex,
   evaluateKeyframes,
   readAlignment,
@@ -981,7 +982,7 @@ const TimelineClip = memo(function TimelineClip({
   const keyframeMarkers = clipKeyframeMarkers(clip);
   // Colour/label each clip by its OWN kind (Phase 2), so a clip reads correctly on
   // any layer it is placed on.
-  const kind = clipKind(clip, assetById);
+  const kind = clipKind(clip, track, assetById);
   const effectBadges = clipWidthPx >= EFFECT_BADGE_MIN_CLIP_PX ? clipEffectBadges(clip) : [];
   // Same narrow-clip cutoff as the effect badges: on a sliver it would cover the clip.
   const speedBadge = clipWidthPx >= EFFECT_BADGE_MIN_CLIP_PX ? clipSpeedBadge(clip) : null;
@@ -2567,7 +2568,9 @@ export function TimelineView({
       }
       // Insert mode: push the downstream same-lane clips right by the dropped
       // clip's duration (one patch), instead of placing/auto-layering on overlap.
-      if (editMode === 'insert' && !track.locked) {
+      // An audio track plays a file's sound, so one with none is placed as picture instead.
+      const nothingToPlayHere = track.type === 'audio' && assetHasSound(asset) === false;
+      if (editMode === 'insert' && !track.locked && !nothingToPlayHere) {
         const patch = insertClipPatch(timeline, track.id, asset, start);
         if (patch) applyPatch(patch);
         return;
@@ -2583,7 +2586,10 @@ export function TimelineView({
         (c) => c.start < start + (asset.durationSeconds ?? 5) && c.end > start,
       );
       const droppedLaneFits =
-        !track.locked && (laneKind === null || laneKind === kind) && !overlaps;
+        !track.locked &&
+        !nothingToPlayHere &&
+        (laneKind === null || laneKind === kind) &&
+        !overlaps;
       const patch = droppedLaneFits
         ? addClipPatch(timeline, track.id, asset, start)
         : placeAssetPatch(timeline, assetById, asset, start);

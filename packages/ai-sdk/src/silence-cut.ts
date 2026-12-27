@@ -10,8 +10,9 @@
  * rest. Pure.
  */
 import { z } from 'zod/v4';
-import type { Clip, Project } from '@framepilot/timeline-schema';
+import type { Project } from '@framepilot/timeline-schema';
 import type { AnyOperation } from '@framepilot/editor-core';
+import { heardPlacements } from './heard-placements.js';
 
 /**
  * What `/analyze-silence` (and the unified `/analyze` silence entry) returns.
@@ -145,7 +146,8 @@ export function frameSnap(seconds: number, fps: number): number {
 }
 
 /**
- * Map source-domain silences onto the clips that play `assetId`, as timeline ranges.
+ * Map source-domain silences onto the clips `assetId` is heard in, as timeline ranges, one for
+ * each track that plays it in step ({@link heardPlacements}).
  * A silence qualifies on its MEASURED length (`>= minSilenceSeconds`), is then trimmed by
  * `keepSeconds` on both sides, clipped to the clip's source window, pulled out of any word
  * it lands in, dropped if less than {@link MIN_CUT_SECONDS} survives, and snapped to the
@@ -162,56 +164,60 @@ export function silenceCuts(
   const skip = (reason: SilenceSkipReason): void => {
     if (skips) skips[reason] = (skips[reason] ?? 0) + 1;
   };
-  for (const track of project.timeline.tracks) {
-    if (options.trackId && track.id !== options.trackId) continue;
-    for (const clip of track.clips as readonly Clip[]) {
-      if (clip.assetId !== payload.assetId) continue;
-      const speed = (clip as { speed?: number }).speed ?? 1;
-      if (speed !== 1) {
-        for (const range of payload.ranges) {
-          if (range.end > clip.sourceStart && range.start < clip.sourceEnd) skip('speed_changed_clip');
-        }
+  for (const { clip, inStep } of heardPlacements(project, options.trackId)) {
+    if (clip.assetId !== payload.assetId) continue;
+    if ((clip.speed ?? 1) !== 1) {
+      for (const range of payload.ranges) {
+        if (range.end > clip.sourceStart && range.start < clip.sourceEnd) skip('speed_changed_clip');
+      }
+      continue;
+    }
+    for (const range of payload.ranges) {
+      // Qualify on the MEASURED span, not the trimmed one. Testing the trimmed span
+      // applied the threshold a second time — ffmpeg had already enforced it — making
+      // the real floor `minSilenceSeconds + 2 * keepSeconds`: a run asking for 0.55s
+      // was quietly cutting nothing under 0.85s. `keepSeconds` shrinks a cut; it must
+      // never disqualify the silence.
+      if (range.end - range.start < options.minSilenceSeconds - EPS) {
+        skip('below_threshold');
         continue;
       }
-      for (const range of payload.ranges) {
-        // Qualify on the MEASURED span, not the trimmed one. Testing the trimmed span
-        // applied the threshold a second time — ffmpeg had already enforced it — making
-        // the real floor `minSilenceSeconds + 2 * keepSeconds`: a run asking for 0.55s
-        // was quietly cutting nothing under 0.85s. `keepSeconds` shrinks a cut; it must
-        // never disqualify the silence.
-        if (range.end - range.start < options.minSilenceSeconds - EPS) {
-          skip('below_threshold');
-          continue;
-        }
-        const trimmedStart = Math.max(range.start + options.keepSeconds, clip.sourceStart);
-        const trimmedEnd = Math.min(range.end - options.keepSeconds, clip.sourceEnd);
-        // A silence that does not fall inside this clip's source window is another clip's
-        // business (or nobody's); it is not a skip of this clip.
-        if (trimmedEnd <= clip.sourceStart || trimmedStart >= clip.sourceEnd) continue;
-        // Never open a cut inside a spoken word, whatever the energy said.
-        const safe = wordSafeRange(trimmedStart, trimmedEnd, project.transcript);
-        if (safe === null) {
-          skip('inside_spoken_word');
-          continue;
-        }
-        const { start: s, end: e } = safe;
-        if (e - s < MIN_CUT_SECONDS) {
-          skip('too_short_after_breath');
-          continue;
-        }
-        const start = frameSnap(clip.start + (s - clip.sourceStart), project.fps);
-        const end = frameSnap(clip.start + (e - clip.sourceStart), project.fps);
-        if (end - start <= EPS) continue;
-        cuts.push({ trackId: track.id, clipId: clip.id, start, end });
+      const trimmedStart = Math.max(range.start + options.keepSeconds, clip.sourceStart);
+      const trimmedEnd = Math.min(range.end - options.keepSeconds, clip.sourceEnd);
+      // A silence that does not fall inside this clip's source window is another clip's
+      // business (or nobody's); it is not a skip of this clip.
+      if (trimmedEnd <= clip.sourceStart || trimmedStart >= clip.sourceEnd) continue;
+      // Never open a cut inside a spoken word, whatever the energy said.
+      const safe = wordSafeRange(trimmedStart, trimmedEnd, project.transcript);
+      if (safe === null) {
+        skip('inside_spoken_word');
+        continue;
+      }
+      const { start: s, end: e } = safe;
+      if (e - s < MIN_CUT_SECONDS) {
+        skip('too_short_after_breath');
+        continue;
+      }
+      const start = frameSnap(clip.start + (s - clip.sourceStart), project.fps);
+      const end = frameSnap(clip.start + (e - clip.sourceStart), project.fps);
+      if (end - start <= EPS) continue;
+      for (const { trackId, id } of inStep) {
+        const known = cuts.some((c) => c.trackId === trackId && c.start === start && c.end === end);
+        if (!known) cuts.push({ trackId, clipId: id, start, end });
       }
     }
   }
   return cuts;
 }
 
+/** The cuts as the viewer meets them: one for each moment, however many tracks it leaves. */
+export function cutMoments(cuts: readonly SilenceCut[]): SilenceCut[] {
+  return [...new Map(cuts.map((cut) => [`${String(cut.start)}-${String(cut.end)}`, cut])).values()];
+}
+
 /**
  * Ripple deletes for the cuts, ordered **last to first** so each delete leaves every
- * earlier timeline position untouched. Returns the ops and the seconds removed.
+ * earlier timeline position untouched. Returns the ops, and the moments and seconds removed.
  */
 export function silenceCutOps(
   project: Project,
@@ -226,8 +232,9 @@ export function silenceCutOps(
     start: cut.start,
     end: cut.end,
   }));
-  const removedSeconds = cuts.reduce((sum, c) => sum + (c.end - c.start), 0);
-  return { ops, cuts, removedSeconds, skips };
+  const moments = cutMoments(cuts);
+  const removedSeconds = moments.reduce((sum, c) => sum + (c.end - c.start), 0);
+  return { ops, cuts: moments, removedSeconds, skips };
 }
 
 /**

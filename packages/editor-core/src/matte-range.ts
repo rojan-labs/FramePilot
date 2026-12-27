@@ -57,7 +57,7 @@ function underlaysShowing(project: TimelineAndAssets, clip: Clip): readonly Unde
   const byId = new Map(ordered.map((entry) => [entry.id, entry]));
   const kinds = new Map(project.assets.map((asset) => [asset.id, asset.kind]));
   return ordered
-    .flatMap((entry, position) => transitionUnderlays(entry, position, ordered, byId, kinds))
+    .flatMap((entry, position) => transitionUnderlays(entry, track, position, ordered, byId, kinds))
     .filter(({ neighbour }) => neighbour.id === clip.id);
 }
 

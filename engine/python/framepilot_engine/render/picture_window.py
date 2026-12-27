@@ -133,7 +133,7 @@ def picture_window_at(
         if track.hidden:
             continue
         for clip in track.clips:
-            kind = clip_kind(clip, asset_kinds)
+            kind = clip_kind(clip, track, asset_kinds)
             if kind not in WINDOWED_KINDS:
                 continue
             start, end = clip_reach(clip, kind)

@@ -45,7 +45,9 @@
 import type { Asset, Clip, CropRect, Project, Track } from '@framepilot/timeline-schema';
 import type { Operation } from '@framepilot/editor-core';
 import {
+  assetHasSound,
   buildTimelineMap,
+  clipRenderKind,
   coverageVerdict,
   isElementAsset,
   LANE_OVERLAP_EPSILON,
@@ -58,6 +60,7 @@ import {
   type ShapedClip,
   type SourceShape,
 } from '@framepilot/editor-core';
+import { spanIsHeard } from '../audible-sound.js';
 import { projectNames } from '../names.js';
 import { clipKindOf } from '../project-index.js';
 import { timelineDurationSeconds } from '../state-block.js';
@@ -169,9 +172,13 @@ export function pictureOverlapAcross(
   const assetById = new Map<string, Asset>(
     (project.assets ?? []).map((asset) => [asset.id, asset]),
   );
-  // The candidate's own kind, derived exactly as a placed clip's would be — a
-  // clip's kind comes from its content, never from the layer it lands on.
-  const candidateKind = clipKindOf({ assetId: candidate.assetId } as Clip, assetById);
+  // The candidate's own kind, derived exactly as a placed clip's would be.
+  const lane = project.timeline.tracks.find((track) => track.id === candidate.trackId);
+  const candidateKind = clipRenderKind(
+    candidate.assetId,
+    assetById.get(candidate.assetId)?.kind,
+    lane?.type,
+  );
   if (!PICTURE_KINDS.has(candidateKind)) return [];
 
   const conflicts: PictureConflict[] = [];
@@ -181,7 +188,7 @@ export function pictureOverlapAcross(
     const overlaps = track.id === candidate.trackId ? ownLane : overlapsInTime(candidate);
     for (const clip of track.clips) {
       if (clip.id === candidate.ignoreClipId) continue;
-      if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
       if (!overlaps(clip)) continue;
       conflicts.push({
         clipId: clip.id,
@@ -632,7 +639,7 @@ export function tracksCoveredByPictureInFront(project: Project): ReadonlySet<str
     spansByDepth.push({
       depth,
       spans: track.clips
-        .filter((clip) => PICTURE_KINDS.has(clipKindOf(clip, assetById)))
+        .filter((clip) => PICTURE_KINDS.has(clipKindOf(clip, track, assetById)))
         .filter((clip) => occludes(project, shapedOf(project, clip), wholeFrame(project)))
         .map((clip) => ({ start: clip.start, end: clip.end })),
     });
@@ -681,7 +688,7 @@ function pictureSpansInFrontOf(
     if (index >= depth) return;
     if (!carriesPicture(track)) return;
     for (const clip of track.clips) {
-      if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
       if (!occludes(project, shapedOf(project, clip), covered)) continue;
       spans.push({ start: clip.start, end: clip.end });
     }
@@ -724,7 +731,8 @@ function uncoveredSeconds(
  */
 export function visiblePictureSeconds(project: Project, trackIndex: number, clip: Clip): number {
   const assetById = assetsById(project);
-  if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) return 0;
+  const track = project.timeline.tracks[trackIndex];
+  if (track === undefined || !PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) return 0;
   return uncoveredSeconds(
     { start: clip.start, end: clip.end },
     pictureSpansInFrontOf(project, trackIndex, assetById, shapedOf(project, clip)),
@@ -755,11 +763,12 @@ export function pictureChanges(project: Project): readonly PictureOnScreen[] {
   const assetById = assetsById(project);
   const layers = project.timeline.tracks
     .filter((track) => carriesPicture(track) && track.hidden !== true)
-    .flatMap((track) => track.clips)
-    .filter(
-      (clip) =>
-        PICTURE_KINDS.has(clipKindOf(clip, assetById)) &&
-        !isElementAsset(assetById.get(clip.assetId)),
+    .flatMap((track) =>
+      track.clips.filter(
+        (clip) =>
+          PICTURE_KINDS.has(clipKindOf(clip, track, assetById)) &&
+          !isElementAsset(assetById.get(clip.assetId)),
+      ),
     );
   const end = timelineDurationSeconds(project.timeline);
   const edges = [...new Set([0, end, ...layers.flatMap((clip) => [clip.start, clip.end])])]
@@ -816,7 +825,7 @@ export function backedByFullFramePicture(project: Project, clip: Clip): boolean 
     if (index <= depth) return;
     if (!carriesPicture(track) || track.hidden === true) return;
     for (const back of track.clips) {
-      if (!PICTURE_KINDS.has(clipKindOf(back, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(back, track, assetById))) continue;
       if (!occludes(project, shapedOf(project, back), wholeFrame(project))) continue;
       behind.push({ start: back.start, end: back.end });
     }
@@ -856,12 +865,12 @@ export interface HiddenPictureClip {
  */
 export function hiddenPictureClips(project: Project): readonly HiddenPictureClip[] {
   const assetById = assetsById(project);
-  const speaking = clipsCarryingHeardSpeech(project);
+  const heard = clipsHeard(project, assetById);
   const hidden: HiddenPictureClip[] = [];
   project.timeline.tracks.forEach((track, depth) => {
     if (!carriesPicture(track)) return;
     for (const clip of track.clips) {
-      if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
       const inFront = pictureSpansInFrontOf(project, depth, assetById, shapedOf(project, clip));
       if (inFront.length === 0) continue;
       if (uncoveredSeconds({ start: clip.start, end: clip.end }, inFront) > COVERAGE_EPSILON) {
@@ -872,12 +881,9 @@ export function hiddenPictureClips(project: Project): readonly HiddenPictureClip
       // of the clip in front, matte and all), and the clip underneath carries the sound —
       // the check's "Remove them" pointed the agent at the one clip with the speech on it.
       if (hasSynchronizedCopyInFront(project, depth, clip)) continue;
-      // Covered while its words are heard is the A-roll under a cutaway: the interview the
-      // editor covers with B-roll to hide a jump cut. Its picture is meant to be covered and
-      // its speech is the point, so "Remove them" would cut the soundbite (Moon Watch e2e
-      // run, 2026-10-03). Only HEARD speech counts — `mapTranscript` maps words through
-      // audible clips — so stacked B-roll with incidental sound is still reported.
-      if (speaking.has(clip.id)) continue;
+      // Covered while it is heard is the A-roll under a cutaway, or the place whose sound carries
+      // the scene. "Remove them" would cut the soundbite (Moon Watch e2e run, 2026-10-03).
+      if (heard.has(clip.id)) continue;
       hidden.push({
         clipId: clip.id,
         trackId: track.id,
@@ -890,15 +896,32 @@ export function hiddenPictureClips(project: Project): readonly HiddenPictureClip
   return hidden;
 }
 
-/** The clips whose transcript words are heard in the cut (each mapped word names its clip). */
-function clipsCarryingHeardSpeech(project: Project): ReadonlySet<string> {
-  if (project.transcript.length === 0) return new Set();
-  const mapped = mapTranscript(
-    buildTimelineMap(project.timeline),
-    project.transcript,
-    speechAssetIdsFor(project.assets, project.transcript),
+/**
+ * The clips whose sound reaches the mix, known from their file or from words mapped through them.
+ * A file nobody measured and nobody transcribed is not claimed to be heard.
+ */
+function clipsHeard(project: Project, assetById: ReadonlyMap<string, Asset>): ReadonlySet<string> {
+  const map = buildTimelineMap(project.timeline);
+  const words =
+    project.transcript.length === 0
+      ? []
+      : mapTranscript(
+          map,
+          project.transcript,
+          speechAssetIdsFor(project.assets, project.transcript),
+        ).words;
+  const speaking = new Set(words.map((word) => word.clipId));
+  const trackById = new Map(project.timeline.tracks.map((track) => [track.id, track]));
+  return new Set(
+    map.spans
+      .filter((span) => {
+        const asset = assetById.get(span.assetId);
+        const hasSound =
+          speaking.has(span.clipId) || (asset !== undefined && assetHasSound(asset) === true);
+        return hasSound && spanIsHeard(span, trackById.get(span.trackId), asset);
+      })
+      .map((span) => span.clipId),
   );
-  return new Set(mapped.words.map((word) => word.clipId));
 }
 
 /** Seconds within which two clips count as the same placement of the same material. */
@@ -940,7 +963,7 @@ function isCutaway(
     if (!carriesPicture(track)) return false;
     return track.clips.some(
       (behind) =>
-        PICTURE_KINDS.has(clipKindOf(behind, assetById)) &&
+        PICTURE_KINDS.has(clipKindOf(behind, track, assetById)) &&
         behind.start < span.end - COVERAGE_EPSILON &&
         behind.end > span.start + COVERAGE_EPSILON,
     );

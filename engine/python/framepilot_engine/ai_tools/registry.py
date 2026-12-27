@@ -244,7 +244,7 @@ class AddClipsArgs(BaseModel):
 class AddTrackArgs(BaseModel):
     """Create a new empty track/layer (mirrors the TS ``add_track`` tool).
 
-    ``type`` is the track's advisory role (default ``overlay``); ``at_index`` is
+    ``type`` is the track's role (default ``overlay``); ``at_index`` is
     the z-order slot (0 = visual front) and defaults to the front when omitted; an
     explicit ``id`` may be supplied, otherwise the handler derives a
     non-colliding deterministic one.
@@ -1869,7 +1869,7 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
         "would otherwise overlap. Clips on one track can never overlap, so this is "
         "how you stack simultaneous elements — a text overlay over b-roll, picture-in-"
         "picture, an extra overlay, or a second audio bed — when no existing track "
-        "has a free range. type is the track's advisory role "
+        "has a free range. type is the track's role "
         "(video/audio/caption/overlay): it sets the default label/icon only, not a "
         "content limit. atIndex is the z-order slot where index 0 is the visual front; "
         "omit it to add the track in front. Pass id to name the track so you can "

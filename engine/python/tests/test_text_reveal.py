@@ -18,7 +18,7 @@ from framepilot_engine.render.text_reveal import (
     text_reveal_characters,
     text_reveal_of,
 )
-from framepilot_engine.timeline.models import Project, ProjectFile, TextReveal
+from framepilot_engine.timeline.models import SCHEMA_VERSION, Project, ProjectFile, TextReveal
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VECTORS: dict[str, Any] = json.loads(
@@ -78,6 +78,6 @@ def test_a_reveal_survives_an_engine_save(tmp_path: Path) -> None:
     project = Project.model_validate({"id": "p", "name": "P", "timeline": timeline})
     destination = tmp_path / "project.fp.json"
     ProjectFile.save(project, destination)
-    assert json.loads(destination.read_text(encoding="utf-8"))["schemaVersion"] == 28
+    assert json.loads(destination.read_text(encoding="utf-8"))["schemaVersion"] == SCHEMA_VERSION
     loaded = ProjectFile.load(destination)
     assert loaded.timeline.tracks[0].clips[0].effects[0].params["reveal"] == reveal

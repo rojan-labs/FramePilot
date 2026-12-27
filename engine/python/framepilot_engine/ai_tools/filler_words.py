@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from framepilot_engine.timeline.models import Clip, Project, Track, TranscriptWord
+from framepilot_engine.timeline.synthetic_assets import clip_render_kind
 
 DEFAULT_FILLER_WORDS = (
     "um",
@@ -32,6 +33,8 @@ DEFAULT_FILLER_WORDS = (
 )
 DEFAULT_FILLER_PAD_SECONDS = 0.04
 _EPS = 1e-6
+#: How closely two clips of one recording must line up to be cut together.
+_STEP_SECONDS = 1e-3
 
 #: A silence this long between two words sets them apart as a comma would.
 _PAUSE_SECONDS = 0.2
@@ -317,7 +320,7 @@ class _Found:
     clip: Clip
     words: list[TranscriptWord]
     span: _Span
-    cut: _Cut
+    cuts: list[_Cut]
 
 
 @dataclass
@@ -353,44 +356,84 @@ def _word_safe_range(
     return (s, e) if e - s > _EPS else None
 
 
+def _speed(clip: Clip) -> float:
+    # `or 1` would collapse a freeze (speed 0.0) to 1x and cut it. A freeze pins a whole source
+    # window onto its span, so source-offset != timeline-offset and the cut would land in the
+    # wrong place; the TS mirror's `speed ?? 1` skips it.
+    return 1 if clip.speed is None else clip.speed
+
+
+def _is_heard(project: Project, track: Track, clip: Clip) -> bool:
+    gain = next((e.params for e in clip.effects if e.type == "audio_gain"), {})
+    if track.muted or gain.get("muted"):
+        return False
+    kind = next((a.kind for a in project.assets if a.id == clip.asset_id), None)
+    return not track.hidden or clip_render_kind(clip.asset_id, kind, track.type) == "audio"
+
+
+def _plays_in_step(clip: Clip, other: Clip) -> bool:
+    return (
+        clip.asset_id == other.asset_id
+        and _speed(clip) == _speed(other)
+        and abs((clip.start - clip.source_start) - (other.start - other.source_start))
+        < _STEP_SECONDS
+    )
+
+
+def _heard_placements(
+    project: Project, track_id: str | None
+) -> list[tuple[Track, Clip, list[str]]]:
+    """Mirror of ``heard-placements.ts``: each heard clip, and the tracks to cut in step with it."""
+    placed = [(track, clip) for track in project.timeline.tracks for clip in track.clips]
+    heard = [(track, clip) for track, clip in placed if _is_heard(project, track, clip)]
+    heard_assets = {clip.asset_id for _, clip in heard}
+    unheard = [(track, clip) for track, clip in placed if clip.asset_id not in heard_assets]
+    placements = []
+    for track, clip in heard + unheard:
+        in_step = [
+            other.id
+            for other in project.timeline.tracks
+            if track_id in (None, other.id)
+            and (other is track or any(_plays_in_step(clip, twin) for twin in other.clips))
+        ]
+        if in_step:
+            placements.append((track, clip, in_step))
+    return placements
+
+
 def _locate(project: Project, scope: FillerScope, find: _SpanFinder) -> list[_Found]:
-    """Every span ``find`` names, on every clip that plays it, as frame-grid timeline cuts."""
+    """Every span ``find`` names, on every clip it is heard in, as frame-grid timeline cuts."""
     fps = float(project.fps)
     pad = scope.pad_seconds
     spoken: dict[str, tuple[list[TranscriptWord], list[_Span]]] = {}
     found: list[_Found] = []
-    for track in project.timeline.tracks:
-        if scope.track_id and track.id != scope.track_id:
+    for track, clip, in_step in _heard_placements(project, scope.track_id):
+        if scope.asset_id and clip.asset_id != scope.asset_id:
             continue
-        for clip in track.clips:
-            if scope.asset_id and clip.asset_id != scope.asset_id:
+        if _speed(clip) != 1:
+            continue
+        if clip.asset_id not in spoken:
+            asset_words = _words_of(project, clip.asset_id)
+            spoken[clip.asset_id] = (asset_words, find(asset_words))
+        words, spans = spoken[clip.asset_id]
+        source_end = _source_end(clip)
+        for span in spans:
+            said_from, said_to = words[span.first].start, words[span.last].end
+            if said_to <= clip.source_start or said_from >= source_end:
                 continue
-            # `or 1` would collapse a freeze (speed 0.0) to 1x and cut it. A freeze pins a
-            # whole source window onto its span, so source-offset != timeline-offset and the
-            # cut would land in the wrong place; the TS mirror's `speed ?? 1` skips it.
-            if (1 if clip.speed is None else clip.speed) != 1:
+            safe = _word_safe_range(
+                max(said_from - pad, clip.source_start),
+                min(said_to + pad, source_end),
+                words[: span.first] + words[span.last + 1 :],
+            )
+            if safe is None:
                 continue
-            if clip.asset_id not in spoken:
-                asset_words = _words_of(project, clip.asset_id)
-                spoken[clip.asset_id] = (asset_words, find(asset_words))
-            words, spans = spoken[clip.asset_id]
-            source_end = _source_end(clip)
-            for span in spans:
-                said_from, said_to = words[span.first].start, words[span.last].end
-                if said_to <= clip.source_start or said_from >= source_end:
-                    continue
-                safe = _word_safe_range(
-                    max(said_from - pad, clip.source_start),
-                    min(said_to + pad, source_end),
-                    words[: span.first] + words[span.last + 1 :],
-                )
-                if safe is None:
-                    continue
-                start = round((clip.start + (safe[0] - clip.source_start)) * fps) / fps
-                end = round((clip.start + (safe[1] - clip.source_start)) * fps) / fps
-                if end - start <= _EPS:
-                    continue
-                found.append(_Found(track, clip, words, span, _Cut(track.id, start, end)))
+            start = round((clip.start + (safe[0] - clip.source_start)) * fps) / fps
+            end = round((clip.start + (safe[1] - clip.source_start)) * fps) / fps
+            if end - start <= _EPS:
+                continue
+            cuts = [_Cut(cut_track, start, end) for cut_track in in_step]
+            found.append(_Found(track, clip, words, span, cuts))
     return found
 
 
@@ -438,12 +481,12 @@ def spoken_fillers(project: Project, scope: FillerScope) -> list[SpokenFiller]:
         known = heard.get((at, phrase))
         if known is not None:
             # Picture and its linked sound play the same moment: one filler, cut from both.
-            known.cuts.append(found.cut)
+            known.cuts.extend(found.cuts)
             continue
         if found.track.id not in played:
             played[found.track.id] = _played_words(project, found.track)
         around = _heard_around(played[found.track.id], found)
-        heard[(at, phrase)] = SpokenFiller(at, phrase, around, [found.cut])
+        heard[(at, phrase)] = SpokenFiller(at, phrase, around, list(found.cuts))
     return sorted(heard.values(), key=lambda filler: filler.at)
 
 
@@ -519,7 +562,9 @@ def filler_cut_ops(
     """
     sounds = _locate(project, scope, _phrase_spans(words or DEFAULT_FILLER_WORDS))
     chosen = _chosen(project, scope, choice)
-    cuts = _join_overlaps([f.cut for f in sounds] + [cut for f in chosen for cut in f.cuts])
+    cuts = _join_overlaps(
+        [cut for f in sounds for cut in f.cuts] + [cut for f in chosen for cut in f.cuts]
+    )
     if not cuts:
         raise ValueError(_describe_none(project, scope, words, offer=choice is None))
     return [

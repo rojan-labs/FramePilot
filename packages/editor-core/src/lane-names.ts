@@ -4,7 +4,7 @@
  * WHY it lives here and not in the timeline component: a lane name is what an editor says
  * ("mute A2", "put it on V1"), so everything that names a track to them has to agree. The
  * timeline header derived these in `apps/web-editor`, while the assistant's sidebar named
- * the same track "Video 1" from its advisory type — two names for one lane, and the
+ * the same track "Video 1" from its type — two names for one lane, and the
  * assistant's was the one that appeared nowhere on screen (ADR 0200 follow-up PA-F1).
  *
  * Numbering is per prefix, in display order (top first), from 1. It does not follow a
@@ -29,7 +29,7 @@ const EFFECT_PREFIX = 'FX';
 /** Fallback prefix for a lane whose kind could not be resolved. */
 const UNKNOWN_PREFIX = 'L';
 
-/** What an empty lane's advisory type implies it will hold. */
+/** What an empty lane's type implies it will hold. */
 export const ADVISORY_LANE_KIND: Record<Exclude<Track['type'], 'effect'>, ClipRenderKind> = {
   video: 'video',
   audio: 'audio',
@@ -50,7 +50,7 @@ export function laneKind(
 ): ClipRenderKind | null {
   const counts = new Map<ClipRenderKind, number>();
   for (const clip of track.clips) {
-    const kind = clipRenderKind(clip.assetId, assetKindOf(clip.assetId));
+    const kind = clipRenderKind(clip.assetId, assetKindOf(clip.assetId), track.type);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   let best: ClipRenderKind | null = null;
@@ -91,7 +91,7 @@ export function laneNames(
 }
 
 /**
- * The names the timeline shows: each lane by what it holds, or by what its advisory type
+ * The names the timeline shows: each lane by what it holds, or by what its type
  * implies while it is still empty.
  *
  * @param tracks - Lanes in display order (top first).

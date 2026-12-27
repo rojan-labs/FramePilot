@@ -38,6 +38,7 @@ const COVERED_FIXTURES = {
   'timeline.replace': 'timeline.replace.outcome',
   'timeline.j_cut': 'timeline.j-cut.outcome',
   'timeline.l_cut': 'timeline.l-cut.outcome',
+  'timeline.separate_sound': 'timeline.separate-sound.outcome',
   'timeline.switch_angle': 'timeline.switch-angle.outcome',
   'motion.clip.scale': 'motion.scale.outcome',
   'motion.clip.x': 'motion.x.outcome',

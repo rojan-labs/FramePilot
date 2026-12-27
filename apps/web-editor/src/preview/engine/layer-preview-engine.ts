@@ -795,8 +795,9 @@ export class LayerPreviewEngine {
           overlays.push(clip);
           continue;
         }
-        const asset = this.assetsById.get(clip.assetId);
-        if (asset?.kind === 'video') pictures.push({ start: clip.start, assetId: asset.id });
+        if (clipKind(clip, track, this.assetsById) === 'video') {
+          pictures.push({ start: clip.start, assetId: clip.assetId });
+        }
       }
     }
     this.textPrefetchCues = cues.sort((a, b) => a.clip.start - b.clip.start);
@@ -2150,8 +2151,8 @@ export class LayerPreviewEngine {
   private soundInput(project: LayerEngineProject): ProgramAudioInput {
     return {
       timeline: project.timeline,
-      kindOf: (clip) => {
-        const kind = clipKind(clip, this.assetsById);
+      kindOf: (clip, track) => {
+        const kind = clipKind(clip, track, this.assetsById);
         return kind === 'video' || kind === 'audio' ? kind : 'other';
       },
       mutedTrackIds: effectiveMutedTrackIds(

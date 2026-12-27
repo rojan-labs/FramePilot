@@ -58,7 +58,7 @@ export function trackMatteOptions(timeline: Timeline, clip: Clip): TrackMatteOpt
       if (candidate.id === clip.id) continue;
       if (candidate.end <= clip.start || candidate.start >= clip.end) continue;
       // No asset table here: a media id reads as picture, as the renderer draws it.
-      if (!isDrawnClipKind(clipRenderKind(candidate.assetId, undefined))) continue;
+      if (!isDrawnClipKind(clipRenderKind(candidate.assetId, undefined, track.type))) continue;
       clips.push({
         value: trackMatteValue({ kind: 'clip', clipId: candidate.id }),
         label: `${clipName(candidate)} (${trackName})`,

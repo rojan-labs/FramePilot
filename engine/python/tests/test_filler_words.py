@@ -124,3 +124,14 @@ def test_overlapping_breaths_never_cut_into_the_next_word() -> None:
     assert run_tool("remove_filler_words", {}, context).operations == [
         {"type": "ripple_delete", "trackId": "v1", "start": 29 / 30, "end": 45 / 30}
     ]
+
+
+def test_reads_the_sound_that_is_heard_and_cuts_the_picture_with_it() -> None:
+    """A line's separated sound opens under the shot before; that shot's muted um is not heard."""
+    fixture = json.loads(
+        (
+            Path(__file__).parents[3] / "tests/fixtures/sound-alone/filler-in-overhang.json"
+        ).read_text(encoding="utf-8")
+    )
+    context = ToolContext(project=Project.model_validate(fixture["project"]))
+    assert run_tool("remove_filler_words", {}, context).operations == fixture["cuts"]

@@ -701,9 +701,7 @@ describe('audio_slam and shot_rhythm — the diagnostic pair', () => {
     const found = checkOf(critique(p), 'audio_slam');
     expect(found.status).toBe('warn');
     expect(found.detail).toContain('no J or L cut anywhere');
-    // Honestly gated: its repair tool is not reachable from a repair pass, and it says so
-    // rather than sending the agent at a call that must refuse.
-    expect(found.detail).toContain('Diagnostic only here');
+    expect(found.detail).toContain('j_cut or l_cut with the clipId');
   });
 
   it('audio_slam passes when something actually leads or trails', () => {

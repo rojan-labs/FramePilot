@@ -250,6 +250,20 @@ describe('LayerPreviewEngine sound on a project with more footage than fits', ()
     expect(engine.debugStats().soundBytes! / MEGABYTE).toBeLessThanOrEqual(256);
   });
 
+  it('plays footage on an audio track as sound, which hiding the track does not silence', async () => {
+    const project = sixCameraProject();
+    const tracks = project.timeline.tracks.map((track) => ({
+      ...track,
+      type: 'audio' as const,
+      hidden: true,
+    }));
+    engine = new LayerPreviewEngine(canvas());
+    await engine.setProject({ ...project, timeline: { ...project.timeline, tracks } });
+    await settle();
+    await engine.play();
+    expect(startsUntil(30)).toEqual([0, 5, 10, 15, 20, 25]);
+  });
+
   it('plays the sound of footage whose picture is read a stretch at a time', async () => {
     opened.streamed = true;
     engine = new LayerPreviewEngine(canvas());

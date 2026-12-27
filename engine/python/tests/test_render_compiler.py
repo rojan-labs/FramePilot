@@ -31,7 +31,7 @@ from framepilot_engine.render.compiler import (
 )
 from framepilot_engine.render.presets import frame_target
 from framepilot_engine.render.resources import close_clip_tree
-from framepilot_engine.timeline.models import CaptionStyle, Clip, Effect, Project
+from framepilot_engine.timeline.models import CaptionStyle, Clip, Effect, Project, Track
 
 #: The 9:16 1080p target these fixtures render to (formerly the "reels" preset).
 REELS = frame_target(1080, 1920, 30)
@@ -303,7 +303,8 @@ def _kinds(project: Project) -> dict[str, str | None]:
 def test_clip_kind_derivation(
     asset_id: str, asset_kinds: dict[str, str | None], expected: str
 ) -> None:
-    assert clip_kind(_clip_model_for(asset_id), asset_kinds) == expected
+    track = Track.model_validate({"id": "t", "type": "video", "clips": []})
+    assert clip_kind(_clip_model_for(asset_id), track, asset_kinds) == expected
 
 
 def _clip_model_for(asset_id: str) -> Clip:

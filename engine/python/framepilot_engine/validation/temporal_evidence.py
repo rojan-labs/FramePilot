@@ -975,7 +975,7 @@ def _splice_is_heard(
     """
     wanted = set(track_ids)
     return any(
-        clip_kind(clip, asset_kinds) in ("audio", "video")
+        clip_kind(clip, track, asset_kinds) in ("audio", "video")
         for track in project.timeline.tracks
         if track.id in wanted and not track.muted
         for clip in track.clips

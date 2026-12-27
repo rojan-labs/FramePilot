@@ -697,15 +697,20 @@ describe('clipKind', () => {
   ]);
 
   it('derives kind from the asset, defaulting unknown assets to video', () => {
-    expect(clipKind(mk('c1', 'vid'), assets)).toBe('video');
-    expect(clipKind(mk('c2', 'aud'), assets)).toBe('audio');
-    expect(clipKind(mk('c3', 'img'), assets)).toBe('image');
-    expect(clipKind(mk('c4', 'missing'), assets)).toBe('video');
+    expect(clipKind(mk('c1', 'vid'), { type: 'video' }, assets)).toBe('video');
+    expect(clipKind(mk('c2', 'aud'), { type: 'video' }, assets)).toBe('audio');
+    expect(clipKind(mk('c3', 'img'), { type: 'video' }, assets)).toBe('image');
+    expect(clipKind(mk('c4', 'missing'), { type: 'video' }, assets)).toBe('video');
+  });
+
+  it('reads footage on an audio track as sound', () => {
+    expect(clipKind(mk('c1', 'vid'), { type: 'audio' }, assets)).toBe('audio');
+    expect(clipKind(mk('c3', 'img'), { type: 'audio' }, assets)).toBe('image');
   });
 
   it('recognises text/caption clips by their synthetic asset id', () => {
-    expect(clipKind(mk('c5', '__text__'), assets)).toBe('text');
-    expect(clipKind(mk('c6', '__caption__'), assets)).toBe('caption');
+    expect(clipKind(mk('c5', '__text__'), { type: 'video' }, assets)).toBe('text');
+    expect(clipKind(mk('c6', '__caption__'), { type: 'video' }, assets)).toBe('caption');
   });
 });
 

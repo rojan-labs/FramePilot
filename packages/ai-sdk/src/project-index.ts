@@ -81,11 +81,15 @@ export interface ProjectIndex {
 }
 
 /**
- * Derive a clip's kind from its asset (or synthetic id) — from its content, never its layer.
+ * Derive a clip's kind from its asset (or synthetic id) and the track it is on.
  * editor-core's one definition, which the engine mirrors.
  */
-export function clipKindOf(clip: Clip, assetById: ReadonlyMap<string, Asset>): string {
-  return clipRenderKind(clip.assetId, assetById.get(clip.assetId)?.kind);
+export function clipKindOf(
+  clip: Pick<Clip, 'assetId'>,
+  track: Pick<Track, 'type'>,
+  assetById: ReadonlyMap<string, Asset>,
+): string {
+  return clipRenderKind(clip.assetId, assetById.get(clip.assetId)?.kind, track.type);
 }
 
 /** The per-track slice of the index, reusable while the Track object is unchanged. */
@@ -193,7 +197,7 @@ export function buildProjectIndex(project: Project): ProjectIndex {
     tracksOfType: (type) => timeline.tracks.filter((t) => t.type === type),
 
     clipsOfKind: (kind) =>
-      [...clipById.values()].filter((e) => clipKindOf(e.clip, assetById) === kind),
+      [...clipById.values()].filter((e) => clipKindOf(e.clip, e.track, assetById) === kind),
 
     clipsInRange: (start, end) =>
       [...clipById.values()].filter((e) => e.clip.start < end && e.clip.end > start),

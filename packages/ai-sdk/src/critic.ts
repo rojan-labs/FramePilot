@@ -325,15 +325,16 @@ const overlayOrCaptionClips = (timeline: Timeline): readonly Clip[] =>
  *
  * An asset the project does not list is treated as picture: a missing asset is
  * `checkMissingAssets`'s finding to report, and guessing "audio" here would hide a broken
- * reference behind a skipped check.
+ * reference behind a skipped check. Footage on an audio track is heard and not seen (ADR 0216).
  */
 function pictureClips(project: Project): readonly Clip[] {
   const audioAssetIds = new Set(
     project.assets.filter((asset) => asset.kind === 'audio').map((asset) => asset.id),
   );
-  return allClips(project.timeline).filter(
-    (clip) => !isOverlayClip(clip) && !audioAssetIds.has(clip.assetId),
-  );
+  return project.timeline.tracks
+    .filter((track) => track.type !== 'audio')
+    .flatMap((track) => track.clips)
+    .filter((clip) => !isOverlayClip(clip) && !audioAssetIds.has(clip.assetId));
 }
 
 /** End time of the latest clip on the timeline (0 for an empty timeline). */
@@ -743,7 +744,8 @@ function checkHiddenPicture(project: Project): CriticCheck {
     'warn',
     `${String(hidden.length)} picture clip${hidden.length === 1 ? ' is' : 's are'} completely ` +
       `covered by the layers in front of ${hidden.length === 1 ? 'it' : 'them'} and ` +
-      `${hidden.length === 1 ? 'is' : 'are'} never seen: ${named}` +
+      `${hidden.length === 1 ? 'is' : 'are'} never seen, and nothing shows ` +
+      `${hidden.length === 1 ? 'it is' : 'they are'} heard: ${named}` +
       `${hidden.length > 3 ? ', …' : ''}. Remove them, or move them where they show.`,
   );
 }
@@ -805,11 +807,9 @@ export function repairTrailingSoundOverrun(
   // out for a whole second of them leaves the run a finding it cannot act on.
   if (programme - cursor < programmeTailThreshold(fps)) return [];
   const pictureEnd = cursor;
-  const audioAssetIds = new Set(
-    project.assets.filter((asset) => asset.kind === 'audio').map((asset) => asset.id),
-  );
+  const pictures = new Set(pictureClips(project));
   const overrunning = allClips(project.timeline).filter(
-    (clip) => !isOverlayClip(clip) && audioAssetIds.has(clip.assetId) && clip.end > pictureEnd,
+    (clip) => !isOverlayClip(clip) && !pictures.has(clip) && clip.end > pictureEnd,
   );
   // Every clip past the picture must be sound. If any picture clip ends beyond
   // `pictureEnd` the span merge above was wrong, and if something else runs past it this
@@ -940,7 +940,7 @@ function checkShotLengthTarget(project: Project, options: CritiqueOptions): Crit
       'No reference set a shot-length target.',
     );
   }
-  const durations = pictureClipsInOrder(project.timeline)
+  const durations = pictureClips(project)
     .map((clip) => clip.end - clip.start)
     .filter((duration) => duration > 0)
     .sort((left, right) => left - right);
@@ -1742,13 +1742,6 @@ const SLAM_MIN_BOUNDARIES = 4;
 /** Frames of offset that count as a real J/L relationship rather than float noise. */
 const SLAM_OFFSET_FRAMES = 2;
 
-/** The picture clips of a track, in timeline order. */
-function pictureClipsInOrder(timeline: Timeline): readonly Clip[] {
-  return allClips(timeline)
-    .filter((clip) => !isOverlayClip(clip))
-    .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
-}
-
 /**
  * Is that a jump cut?
  *
@@ -2305,7 +2298,11 @@ function checkSoundEnd(project: Project, fps: number, spokenIn: SpokenIn): Criti
         .filter((clip) => {
           if (isOverlayClip(clip) || !clipIsAudible(track, clip)) return false;
           const kind = kinds.get(clip.assetId);
-          if (kind === 'image' || (kind === 'video' && track.hidden === true)) return false;
+          if (
+            kind === 'image' ||
+            (track.hidden === true && track.type !== 'audio' && kind === 'video')
+          )
+            return false;
           if (secondsToFrame(clip.end, fps) < lastFrame) return false;
           if (track.role !== undefined) return track.role !== 'dialogue';
           return kind === 'audio' && !spokenIn(clip.assetId, clip.sourceStart, clip.sourceEnd);
@@ -2432,7 +2429,7 @@ function checkWordSevered(
       'No cuts in the sequence to judge.',
     );
   }
-  const byId = new Map(pictureClipsInOrder(project.timeline).map((clip) => [clip.id, clip]));
+  const byId = new Map(allClips(project.timeline).map((clip) => [clip.id, clip]));
   // A cut severs a word only where that word is HEARD. A clip on a muted track — the
   // footage under a separate voiceover, desktop run `001be135` — carries no speech into the
   // mix however its edges fall, and judging its picture cuts against its own silent
@@ -2959,9 +2956,7 @@ function checkTransitionFit(project: Project, fps: number): CriticCheck {
  * anywhere leads or trails — the signature of an assembly with no J or L cuts in it, which
  * is what an automated cut produces and what a human edit essentially never is.
  *
- * Report-only, deliberately. Its repair is `professional_edit` j_cut/l_cut, which requires
- * a live editor selection and the desktop app; a repair pass has neither, so promoting
- * this to `fail` would send the agent at a tool that must refuse it.
+ * Report-only, deliberately: which cuts want the sound to lead or trail is a choice.
  */
 function checkAudioSlam(project: Project, fps: number): CriticCheck {
   const tracks = project.timeline.tracks;
@@ -2973,7 +2968,10 @@ function checkAudioSlam(project: Project, fps: number): CriticCheck {
       audioEdges.add(secondsToFrame(clip.end, fps));
     }
   }
-  const boundaries = listEditBoundaries(project.timeline, project.assets);
+  const pictures = new Set(pictureClips(project).map((clip) => clip.id));
+  const boundaries = listEditBoundaries(project.timeline, project.assets).filter((boundary) =>
+    pictures.has(boundary.toClipId),
+  );
   if (audioEdges.size === 0 || boundaries.length < SLAM_MIN_BOUNDARIES) {
     return check(
       'audio_slam',
@@ -3009,9 +3007,8 @@ function checkAudioSlam(project: Project, fps: number): CriticCheck {
     'warn',
     `All ${boundaries.length} cuts land on the same frame for picture and sound — no J or L ` +
       'cut anywhere. Sound that starts and stops exactly with the picture reads as an ' +
-      'assembly rather than an edit. Diagnostic only here: the fix is professional_edit ' +
-      'j_cut/l_cut, which needs a live selection in the desktop app and is not reachable ' +
-      'from a repair pass.',
+      'assembly rather than an edit. professional_edit j_cut or l_cut with the clipId of a ' +
+      'shot beside a cut lets its sound lead or trail.',
   );
 }
 
@@ -3023,7 +3020,7 @@ function checkAudioSlam(project: Project, fps: number): CriticCheck {
  * own number is worse than no check.
  */
 function checkShotRhythm(project: Project, fps: number): CriticCheck {
-  const durations = pictureClipsInOrder(project.timeline).map((clip) => clip.end - clip.start);
+  const durations = pictureClips(project).map((clip) => clip.end - clip.start);
   if (durations.length < RHYTHM_MIN_SHOTS) {
     return check(
       'shot_rhythm',
