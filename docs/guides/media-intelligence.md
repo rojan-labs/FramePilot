@@ -59,6 +59,13 @@ A source with nobody in it says nothing. In a checkout, build the helper once wi
 `workers/smart-mask/native/vision-matte/build.sh`. See
 [ADR 0209](../adr/0209-the-subject-of-a-source-comes-from-the-os-vision-framework.md).
 
+**Where speech stops.** Importing a source with sound also measures its pauses: the gaps of 0.2 s or
+more under a level that follows the recording's loudness. One row per source (`kind = 'pauses'`), and
+`GET /brain/shots` returns them as `pauses`, one entry per asset; `ranges: null` means not measured
+yet, and an empty list means the sound never stops. The checks on words at a cut read them, because a
+transcript's word times are off by a fifth of a second or more next to a pause. See
+[ADR 0217](../adr/0217-a-cut-is-judged-by-the-sound-at-its-edge.md).
+
 **Cost, measured:** tier 0 runs at ~29× real-time (a ten-hour library in ~20 minutes) and
 stores ~643 bytes per shot (~6.3 MB for ten hours). An unindexed project's prompt is
 byte-identical to before — zero extra tokens. A fully covered twelve-clip layer costs about

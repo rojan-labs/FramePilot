@@ -57,6 +57,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
+- AI: the assistant is no longer told that a cut in a pause goes through a word. It now goes by the sound, because a transcript's word times are often off by a fifth of a second and sometimes by more than half. Speech with music under it is still judged by the transcript.
 - Export: some exports ended one frame before the timeline did, most often at 25 and 50 fps. Every frame is now in the file.
 - AI: the assistant no longer suggests removing a shot that is covered by other pictures but still heard.
 - AI: removing filler words and silences follows the sound you hear. When a shot's sound is on its own track, both are cut together, and words only in muted footage are left alone.
