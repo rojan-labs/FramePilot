@@ -61,7 +61,8 @@ import {
   type SettingsFocusField,
   type SettingsSection,
 } from './components/SettingsDialog.js';
-import { NewProjectDialog } from './components/NewProjectDialog.js';
+import type { NewProjectStart } from './components/HomeStart.js';
+import { NewProjectDialog, type NewProjectSetup } from './components/NewProjectDialog.js';
 import { CapabilityPackDependencyDialog } from './components/CapabilityPackDependencyDialog.js';
 
 const log = createLogger('web-editor:app');
@@ -93,7 +94,17 @@ export function App(): JSX.Element {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('display');
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusField | undefined>(undefined);
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  /** Non-null while the New project dialog is open: what was chosen on the way to it. */
+  const [newProjectStart, setNewProjectStart] = useState<NewProjectStart | null>(null);
+  const openNewProject = useCallback((start?: NewProjectStart) => {
+    setNewProjectStart(start ?? {});
+  }, []);
+  /** Footage chosen with the project, waiting for that project's bin to import it. */
+  const [startingFootage, setStartingFootage] = useState<{
+    readonly projectId: string;
+    readonly files: readonly File[];
+  } | null>(null);
+  const clearStartingFootage = useCallback(() => setStartingFootage(null), []);
   /** Why the last open attempt failed. Cleared when the user starts another one. */
   const [openError, setOpenError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -461,8 +472,8 @@ export function App(): JSX.Element {
    * never having been saved.
    */
   const createNew = useCallback(
-    (name: string) => {
-      const created = newProject(name, { id: uniqueProjectId(name) });
+    ({ name, resolution, fps, files }: NewProjectSetup) => {
+      const created = newProject(name, { id: uniqueProjectId(name), resolution, fps });
       // The immediate save below stands in for the debounced autosave.
       suppressAutosave.current = true;
       setProject(created);
@@ -473,8 +484,19 @@ export function App(): JSX.Element {
       setCapabilityPacks(null);
       setOpenedMattes([]);
       setCapabilityGateDismissed(false);
-      log.action('project created', { name, projectId: created.id });
-      void persistCreated(created);
+      log.action('project created', {
+        name,
+        projectId: created.id,
+        resolution,
+        fps,
+        footage: files.length,
+      });
+      // The bin imports only once the first save has settled: its edits are committed against
+      // the saved project's revision. A failed save has its own message and must not also
+      // lose the footage, so the hand-over follows either outcome.
+      void persistCreated(created).finally(() => {
+        if (files.length > 0) setStartingFootage({ projectId: created.id, files });
+      });
     },
     [persistCreated],
   );
@@ -627,7 +649,7 @@ export function App(): JSX.Element {
         <div className="framepilot-shell">
           {project === null ? (
             <HomeScreen
-              onNew={() => setNewProjectOpen(true)}
+              onNew={openNewProject}
               onOpen={() => void open()}
               onOpenRecent={(p) => void openRecent(p)}
               openError={openError}
@@ -642,7 +664,7 @@ export function App(): JSX.Element {
                 saveCount={saveCount}
                 saveErrorDetail={saveError ?? undefined}
                 onHome={() => void goHome()}
-                onNew={() => setNewProjectOpen(true)}
+                onNew={() => openNewProject()}
                 onOpen={() => void open()}
                 onSave={() => void persist()}
                 onReveal={() => void reveal()}
@@ -691,6 +713,10 @@ export function App(): JSX.Element {
                 onProjectCommit={commitAuthoritativeProject}
                 onProjectChange={handleEditorProjectChange}
                 ensureSavedForTranscription={ensureSavedForExport}
+                {...(startingFootage?.projectId === project.id
+                  ? { startingFootage: startingFootage.files }
+                  : {})}
+                onStartingFootageTaken={clearStartingFootage}
                 helpOpen={helpOpen}
                 onToggleHelp={toggleHelp}
                 historyOpen={historyOpen}
@@ -710,9 +736,10 @@ export function App(): JSX.Element {
           )}
 
           <NewProjectDialog
-            open={newProjectOpen}
+            open={newProjectStart !== null}
+            start={newProjectStart ?? undefined}
             onConfirm={createNew}
-            onClose={() => setNewProjectOpen(false)}
+            onClose={() => setNewProjectStart(null)}
           />
           <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
           <SettingsDialog

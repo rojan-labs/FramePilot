@@ -76,7 +76,7 @@ export function PreviewViewControls({
             ...ORIENTATION_PRESETS.map((preset) => ({
               value: preset.id,
               label: preset.label,
-              hint: preset.hint,
+              hint: `${preset.name}: ${preset.uses}`,
             })),
             {
               value: CUSTOM_ORIENTATION_ID,

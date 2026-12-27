@@ -160,7 +160,6 @@ body {
 /* Titles tighten slightly as they grow; body stays at 0. */
 h1,
 h2,
-.new-project-dialog-head h2,
 .settings-head h2 {
   letter-spacing: -0.012em;
 }

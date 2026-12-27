@@ -5,8 +5,9 @@
  *
  * 1. **Continue** the project they had open last — almost every launch. A resume card at the
  *    top with a real primary button; plain Enter does the same.
- * 2. **Start or open** something — global actions, so they live in the header, not in the
- *    content.
+ * 2. **Start** something: by the shape it will be watched in, or from footage. Beside the
+ *    resume card, and the whole page on a first run. Footage dropped anywhere on this screen
+ *    starts a project with it ({@link HomeStart}).
  * 3. **Find** an older project — the bin below, searchable and grouped by when each project
  *    was last worked on (Today, Yesterday, This week, …), because people remember projects by
  *    when, not by an alphabetical name.
@@ -23,6 +24,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Button } from '@framepilot/ui';
 import { isDesktop, revealProject } from '../editor/bridge.js';
 import { mediaSrc } from '../editor/media.js';
+import { selectFootage } from '../editor/footageDrop.js';
 import { eventToChord, formatChord, isMacPlatform } from '../editor/shortcuts.js';
 import { useSettings } from '../editor/useSettings.js';
 import {
@@ -40,12 +42,15 @@ import {
   relativeMoment,
   sizeLabel,
 } from './homeProjectFormat.js';
+import { HomeStart, type NewProjectStart } from './HomeStart.js';
 import { Tooltip } from './Tooltip.js';
-import { Contrast, Film, FolderOpen, Plus, Search, X } from './icons.js';
+import { useFileDrop } from './useFileDrop.js';
+import { Contrast, Film, FolderOpen, Search, X } from './icons.js';
 import './HomeScreen.css';
 
 export interface HomeScreenProps {
-  readonly onNew: () => void;
+  /** Open the New project dialog, with a shape or footage already chosen if there is one. */
+  readonly onNew: (start?: NewProjectStart) => void;
   readonly onOpen: () => void;
   readonly onOpenRecent: (path: string) => void;
   /**
@@ -221,10 +226,10 @@ function ResumeCard({
         <p className="home-resume-eyebrow">
           {entry.date > 0 ? `${dateWord} ${relativeMoment(entry.date)}` : 'Last project'}
         </p>
-        <h2 id={nameId} className="home-resume-name" title={entry.path}>
+        <h2 id={nameId} className="home-resume-name">
           {entry.name}
         </h2>
-        {facts !== null && <p className="home-resume-facts">{facts}</p>}
+        {facts !== null && <p className="home-resume-facts tabular">{facts}</p>}
         <div className="home-resume-actions">
           <Button variant="primary" type="button" onClick={() => onOpen(entry.path)}>
             Continue editing
@@ -270,16 +275,16 @@ const ProjectTile = memo(function ProjectTile({
         type="button"
         className="home-tile-open"
         data-tile=""
-        title={entry.path}
         onClick={() => onOpen(entry.path)}
       >
         <TileMonitor entry={entry} />
         <span className="home-tile-copy">
           <span className="home-tile-name">{entry.name}</span>
           <span className="home-tile-meta">
-            {facts !== null && <span className="home-tile-facts">{facts}</span>}
+            {facts !== null && <span className="home-tile-facts tabular">{facts}</span>}
             {entry.date > 0 && (
-              <span className="home-tile-date tabular" title={`Last ${dateWord}`}>
+              <span className="home-tile-date tabular">
+                <span className="sr-only">Last {dateWord} </span>
                 {relativeDay(entry.date)}
               </span>
             )}
@@ -333,33 +338,66 @@ function TileGrid({
   );
 }
 
-function HomeSkeleton(): JSX.Element {
+/**
+ * `alert`, not a toast: this is the answer to something the person just did (opened a project,
+ * dropped a file), and a notice that disappears on its own is how "the button does nothing"
+ * happened in the first place.
+ */
+function HomeAlert({
+  message,
+  onDismiss,
+}: {
+  readonly message: string;
+  readonly onDismiss?: (() => void) | undefined;
+}): JSX.Element {
   return (
-    <div className="home-skeleton-screen" aria-hidden="true">
-      <div className="home-resume">
-        <span className="home-resume-media">
-          <span className="home-monitor home-skeleton" />
-        </span>
-        <div className="home-resume-body">
-          <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
-          <span className="home-skeleton home-skeleton-line home-skeleton-line--title" />
-          <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
-        </div>
-      </div>
-      <ul className="home-grid">
-        {Array.from({ length: SKELETON_TILES }, (_, index) => (
-          <li key={index} className="home-tile">
-            <span className="home-tile-open">
-              <span className="home-monitor home-skeleton" />
-              <span className="home-tile-copy">
-                <span className="home-skeleton home-skeleton-line" />
-                <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div className="home-alert" role="alert">
+      <span className="home-alert-text">{message}</span>
+      {onDismiss !== undefined && (
+        <Button
+          variant="ghost"
+          type="button"
+          className="home-icon-button"
+          aria-label="Dismiss"
+          onClick={onDismiss}
+        >
+          <X size={14} aria-hidden="true" />
+        </Button>
+      )}
     </div>
+  );
+}
+
+function ResumeSkeleton(): JSX.Element {
+  return (
+    <div className="home-resume home-resume--loading" aria-hidden="true">
+      <span className="home-resume-media">
+        <span className="home-monitor home-skeleton" />
+      </span>
+      <div className="home-resume-body">
+        <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
+        <span className="home-skeleton home-skeleton-line home-skeleton-line--title" />
+        <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
+      </div>
+    </div>
+  );
+}
+
+function GridSkeleton(): JSX.Element {
+  return (
+    <ul className="home-grid home-grid--loading" aria-hidden="true">
+      {Array.from({ length: SKELETON_TILES }, (_, index) => (
+        <li key={index} className="home-tile">
+          <span className="home-tile-open">
+            <span className="home-monitor home-skeleton" />
+            <span className="home-tile-copy">
+              <span className="home-skeleton home-skeleton-line" />
+              <span className="home-skeleton home-skeleton-line home-skeleton-line--short" />
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -483,6 +521,18 @@ export function HomeScreen({
     }
   };
 
+  const [dropProblem, setDropProblem] = useState<string | null>(null);
+  const startWithFiles = useCallback(
+    (files: readonly File[]): void => {
+      const footage = selectFootage(files);
+      setDropProblem(footage.files.length === 0 ? footage.problem : null);
+      // The dialog sorts them again, so it can say what it left out.
+      if (footage.files.length > 0) onNew({ files });
+    },
+    [onNew],
+  );
+  const drop = useFileDrop(startWithFiles);
+
   const openButton = (
     <Tooltip
       label={desktop ? 'Open a project file' : 'Only available in the desktop app'}
@@ -508,114 +558,79 @@ export function HomeScreen({
   const gridProps = { desktop, revealLabel, onOpen: onOpenRecent };
 
   return (
-    <div className="home">
+    <div className="home" {...drop.handlers}>
       <header className="home-header">
-        <div className="home-brand">
-          <img className="home-logo" src="/logo.png" alt="" width={22} height={22} />
-          <span className="home-brand-name" translate="no">
-            FramePilot
-          </span>
-        </div>
-        <div className="home-header-actions">
-          {/* On a first run the empty state carries these, so the page offers one of each. */}
-          {!firstRun && (
-            <>
-              {openButton}
-              <Tooltip
-                label="Start a new project"
-                shortcut={hint(CHORD.newProject)}
-                placement="bottom"
-              >
-                <Button variant="secondary" type="button" onClick={onNew}>
-                  <Plus size={14} aria-hidden="true" />
-                  New project
-                </Button>
-              </Tooltip>
-              <span className="home-header-divider" aria-hidden="true" />
-            </>
-          )}
-          <Tooltip
-            label={effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            placement="bottom"
-          >
-            <Button
-              variant="ghost"
-              className="home-icon-button"
-              type="button"
-              aria-label="Toggle theme"
-              onClick={toggleTheme}
+        <div className="home-header-column">
+          <div className="home-brand">
+            <img className="home-logo" src="/logo.png" alt="" width={22} height={22} />
+            <span className="home-brand-name" translate="no">
+              FramePilot
+            </span>
+          </div>
+          <div className="home-header-actions">
+            {/* On a first run the start panel carries it, so the page offers one of each. */}
+            {!firstRun && openButton}
+            <Tooltip
+              label={effectiveTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              placement="bottom"
             >
-              <Contrast size={16} aria-hidden="true" />
-            </Button>
-          </Tooltip>
+              <Button
+                variant="ghost"
+                className="home-icon-button"
+                type="button"
+                aria-label="Toggle theme"
+                onClick={toggleTheme}
+              >
+                <Contrast size={16} aria-hidden="true" />
+              </Button>
+            </Tooltip>
+          </div>
         </div>
       </header>
 
       <main className="home-main">
         <div className="home-content" aria-busy={projects.loading}>
           {openError != null && openError !== '' && (
-            // `alert`, not a toast: this is the answer to a click the user just made, and a
-            // notice that disappears on its own is how "the button does nothing" happened
-            // in the first place.
-            <div className="home-alert" role="alert">
-              <span className="home-alert-text">{openError}</span>
-              {onDismissOpenError !== undefined && (
-                <Button
-                  variant="ghost"
-                  type="button"
-                  className="home-icon-button"
-                  aria-label="Dismiss"
-                  onClick={onDismissOpenError}
-                >
-                  <X size={14} aria-hidden="true" />
-                </Button>
-              )}
-            </div>
+            <HomeAlert message={openError} onDismiss={onDismissOpenError} />
+          )}
+          {dropProblem !== null && (
+            <HomeAlert message={dropProblem} onDismiss={() => setDropProblem(null)} />
           )}
 
-          {projects.loading ? (
-            <HomeSkeleton />
-          ) : firstRun ? (
-            <section className="home-empty" aria-labelledby={headingId}>
-              <span className="home-monitor home-empty-monitor" aria-hidden="true">
-                <span className="home-empty-frame" />
-              </span>
-              <div className="home-empty-copy">
-                <h1 id={headingId} className="home-empty-title">
-                  No projects yet
-                </h1>
-                <p className="home-empty-body">
-                  Start a project, bring in your footage, and FramePilot will help you cut it.
-                </p>
-                <div className="home-empty-actions">
-                  <Button variant="primary" type="button" onClick={onNew}>
-                    <Plus size={14} aria-hidden="true" />
-                    New project
-                    <kbd className="home-kbd home-kbd--on-accent" aria-hidden="true">
-                      {hint(CHORD.newProject)}
-                    </kbd>
-                  </Button>
+          <div className="home-top" data-first-run={firstRun ? '' : undefined}>
+            {projects.loading && <ResumeSkeleton />}
+            {resume && (
+              <ResumeCard
+                entry={resume}
+                desktop={desktop}
+                revealLabel={revealLabel}
+                resumeHint={hint(CHORD.resume)}
+                onOpen={onOpenRecent}
+              />
+            )}
+            <HomeStart
+              firstRun={firstRun}
+              newHint={hint(CHORD.newProject)}
+              onNew={onNew}
+              onFiles={startWithFiles}
+            >
+              {firstRun ? (
+                <>
                   {openButton}
                   {desktop && (
                     <Button variant="ghost" type="button" onClick={() => void revealProject('')}>
                       Show projects folder
                     </Button>
                   )}
-                </div>
-              </div>
-            </section>
+                </>
+              ) : undefined}
+            </HomeStart>
+          </div>
+
+          {projects.loading ? (
+            <GridSkeleton />
           ) : (
             <>
-              {resume && (
-                <ResumeCard
-                  entry={resume}
-                  desktop={desktop}
-                  revealLabel={revealLabel}
-                  resumeHint={hint(CHORD.resume)}
-                  onOpen={onOpenRecent}
-                />
-              )}
-
               {/* With one project, the resume card IS the whole list: an empty
                   "Recent projects" header and a search box over nothing read as a
                   broken load. The bin appears from the second project on. */}
@@ -723,6 +738,12 @@ export function HomeScreen({
           )}
         </div>
       </main>
+      {drop.dragging && (
+        <div className="home-drop" aria-hidden="true">
+          <p className="home-drop-title">Drop to start a project</p>
+          <p className="home-drop-hint">It takes the shape of your footage.</p>
+        </div>
+      )}
     </div>
   );
 }

@@ -50,7 +50,7 @@ describe('modal dialog focus and keyboard contract', () => {
   it('NewProjectDialog keeps Tab inside the dialog', () => {
     render(<NewProjectDialog open onConfirm={() => {}} onClose={() => {}} />);
     const dialog = screen.getByRole('dialog', { name: 'New project' });
-    const create = screen.getByRole('button', { name: 'Create' });
+    const create = screen.getByRole('button', { name: 'Create project' });
     // Tab from the LAST focusable wraps to the first rather than reaching the page.
     create.focus();
     fireEvent.keyDown(dialog, { key: 'Tab' });

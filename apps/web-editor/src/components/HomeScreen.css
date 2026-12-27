@@ -1,5 +1,5 @@
 /*
- * Home screen: a resume card for the last project, then a bin of projects grouped by when
+ * Home screen: a resume card for the last project beside the ways to start a new one, then a bin of projects grouped by when
  * they were last worked on. Each project is a poster in a program monitor at its own frame
  * shape. Token-driven, so it follows the editor's light and dark palettes; the one
  * deliberate exception is the monitor, which stays dark in both themes the way a program
@@ -32,21 +32,22 @@
 
 .home-header {
   flex: none;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  /* Same column as the content below, so the wordmark sits over the content's left edge. */
-  padding-inline: max(
-    var(--home-gutter),
-    calc((100% - var(--home-column)) / 2 + var(--home-gutter))
-  );
-  border-bottom: 1px solid var(--border-subtle);
   /* Reserve the same scrollbar gutter as the scrolling content, or the two columns drift
      apart by the scrollbar's width wherever scrollbars take space. */
   overflow: hidden;
   scrollbar-gutter: stable;
+}
+
+/* Same column as the content below, so the wordmark sits over the content's left edge. */
+.home-header-column {
+  height: 56px;
+  max-width: var(--home-column);
+  margin: 0 auto;
+  padding-inline: var(--home-gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .home-brand {
@@ -79,13 +80,6 @@
 /* Tooltip anchors wrap the buttons; letting them shrink spills the button past the row. */
 .home-header-actions > .tooltip-anchor {
   flex: none;
-}
-
-.home-header-divider {
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--border-default);
 }
 
 .home-action-label {
@@ -220,7 +214,6 @@
 }
 
 .home-frame-size {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
 }
 
@@ -230,9 +223,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  margin-bottom: 36px;
   padding: 10px;
-  border: 1px solid var(--border-subtle);
   border-radius: calc(var(--home-card-radius) + 4px);
   background: var(--bg-panel);
   animation: home-rise 200ms var(--home-ease-out) both;
@@ -279,8 +270,7 @@
 .home-resume-facts {
   margin: 0;
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
 }
 
 .home-resume-actions {
@@ -288,6 +278,201 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
+}
+
+/* ── Start: a new project by shape, or from footage ──────────────────────── */
+
+.home-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  margin-bottom: 40px;
+}
+
+.home-start {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.home-start-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-start-title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.home-start-body {
+  margin: 0;
+  max-width: 48ch;
+  color: var(--text-secondary);
+  font-size: var(--font-size-lg);
+  line-height: var(--leading);
+  text-wrap: pretty;
+}
+
+/* The frames stand on one line, drawn to scale, so the shapes compare at a glance. */
+.home-shapes {
+  --frame-unit: 36px;
+
+  max-width: 480px;
+
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.home-shape {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 2px 10px;
+  border: 0;
+  border-radius: var(--home-card-radius);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.home-shape:active {
+  transform: scale(0.97);
+}
+
+.home-shape:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+.home-shape-stage {
+  height: calc(var(--frame-unit) + 2px);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  color: var(--text-tertiary);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.home-shape-name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+.home-shape-ratio {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: 1.3;
+}
+
+@media (hover: hover) {
+  .home-shape:hover {
+    background: var(--bg-surface);
+  }
+
+  .home-shape:hover .home-shape-stage {
+    color: var(--fp-orange);
+  }
+}
+
+.home-shape:focus-visible .home-shape-stage {
+  color: var(--fp-orange);
+}
+
+.home-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.home-start-actions .home-action-label {
+  display: inline;
+}
+
+.home-kbd--in-button {
+  margin-left: 6px;
+  background: transparent;
+}
+
+/* First run: this is the page. */
+.home-top[data-first-run] {
+  max-width: 680px;
+  margin: 13vh auto 0;
+}
+
+.home-start[data-first-run] .home-shapes {
+  max-width: none;
+}
+
+.home-start[data-first-run] {
+  gap: 28px;
+}
+
+.home-start[data-first-run] .home-start-title {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.home-start[data-first-run] .home-shapes {
+  --frame-unit: clamp(36px, 11vw, 92px);
+}
+
+/* ── Footage over the window ─────────────────────────────────────────────── */
+
+.home-drop {
+  position: fixed;
+  inset: 12px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 2px dashed var(--fp-orange);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-app) 88%, transparent);
+  /* The drop belongs to the screen underneath. */
+  pointer-events: none;
+  animation: home-drop-in var(--dur-fast) var(--ease) both;
+}
+
+@keyframes home-drop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.home-drop-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.02em;
+}
+
+.home-drop-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-lg);
 }
 
 /* ── The bin ─────────────────────────────────────────────────────────────── */
@@ -386,7 +571,6 @@
 
 .home-group-title {
   margin: 0 0 6px;
-  padding: 0 8px;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -401,9 +585,10 @@
   font-weight: var(--font-weight-regular);
 }
 
-/* Cards carry their own padding, so the grid gap stays small and the posters still breathe. */
+/* Cards carry their own padding, so the grid gap stays small and the posters still breathe.
+   The grid reaches out by that padding, which puts the posters on the column's edges. */
 .home-grid {
-  margin: 0;
+  margin: 0 -8px;
   padding: 0;
   list-style: none;
   display: grid;
@@ -522,8 +707,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
 }
 
 .home-tile-date {
@@ -581,12 +764,12 @@
   animation: home-skeleton-pulse 1.4s ease-in-out infinite;
 }
 
-.home-skeleton-screen .home-resume {
+.home-resume--loading {
   animation: none;
 }
 
-.home-skeleton-screen .home-grid {
-  margin-top: 52px;
+.home-grid--loading {
+  margin-top: 48px;
 }
 
 .home-skeleton-line {
@@ -613,59 +796,6 @@
 }
 
 /* ── First run, no match, more ───────────────────────────────────────────── */
-
-.home-empty {
-  max-width: 600px;
-  margin: 24px auto 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 20px;
-}
-
-.home-empty-monitor {
-  max-width: 100%;
-}
-
-/* Where the first project's frame will be: the shape, waiting for a picture. */
-.home-empty-frame {
-  width: 31.64%;
-  height: 100%;
-  background: var(--home-frame-empty);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-}
-
-.home-empty-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.home-empty-title {
-  margin: 0;
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-semibold);
-}
-
-.home-empty-body {
-  margin: 0;
-  max-width: 46ch;
-  color: var(--text-secondary);
-  font-size: var(--font-size-md);
-  line-height: var(--leading);
-  text-wrap: pretty;
-}
-
-.home-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.home-empty-actions .home-action-label {
-  display: inline;
-}
 
 .home-no-match {
   display: flex;
@@ -700,6 +830,10 @@
   .home-action-label {
     display: inline;
   }
+
+  .home-shapes {
+    --frame-unit: 52px;
+  }
 }
 
 @media (min-width: 640px) {
@@ -723,17 +857,6 @@
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
     gap: 6px;
   }
-
-  .home-empty {
-    flex-direction: row;
-    align-items: center;
-    margin-top: 48px;
-    gap: 28px;
-  }
-
-  .home-empty-monitor {
-    flex: 0 0 240px;
-  }
 }
 
 /* Side by side once the poster can be big without crowding the words. */
@@ -750,11 +873,39 @@
   }
 
   .home-resume-name {
-    font-size: 26px;
+    font-size: 24px;
+  }
+}
+
+/* Continue and Start share a row once both have room. */
+@media (min-width: 1040px) {
+  .home-top:not([data-first-run]) {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 40px;
+  }
+
+  .home-top .home-resume {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+
+  .home-top .home-resume-body {
+    padding-right: 0;
+  }
+
+  .home-top:not([data-first-run]) .home-shapes {
+    --frame-unit: 44px;
+
+    max-width: none;
   }
 }
 
 @media (min-width: 1280px) {
+  .home-top:not([data-first-run]) .home-shapes {
+    --frame-unit: 52px;
+  }
+
   .home {
     --home-gutter: 40px;
   }
@@ -780,7 +931,7 @@
 @media (pointer: coarse) {
   .home-header-actions [data-variant],
   .home-resume-actions [data-variant],
-  .home-empty-actions [data-variant],
+  .home-start-actions [data-variant],
   .home-search-input {
     min-height: 44px;
   }
@@ -798,6 +949,7 @@
 @media (prefers-reduced-motion: reduce) {
   .home-tile,
   .home-resume,
+  .home-drop,
   .home-skeleton {
     animation: none;
   }
