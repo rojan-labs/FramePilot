@@ -4,11 +4,12 @@
  * drawn with, so converting it keeps its look.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Clip, Timeline } from '@framepilot/timeline-schema';
 import { PLAIN_TEXT_OVERLAY_TYPOGRAPHY } from '@framepilot/timeline-schema/text-overlay-styles';
 import type { UseEditor } from '../../../editor/useEditor.js';
 import { fontHasItalic, fontWeightsFor } from '../../../editor/textOverlayFonts.js';
+import { setTextParamsPatch } from '../../../editor/patch-builders.js';
 import { TextOverlayInspector } from './TextSection.js';
 
 function titleClip(params: Record<string, unknown>): Clip {
@@ -136,5 +137,46 @@ describe('fontWeightsFor', () => {
     expect(fontWeightsFor('Bebas Neue')).toEqual([400]);
     expect(fontHasItalic('Lora')).toBe(true);
     expect(fontHasItalic('Anton')).toBe(false);
+  });
+
+  describe('a title set in lines', () => {
+    const lines = [{}, { fontFamily: 'Raleway', fontWeight: 400, scale: 0.4, color: '#f4f1eabf' }];
+    const cinematic = {
+      fontFamily: 'Cinzel',
+      fontWeight: 500,
+      color: '#f4f1ea',
+      typography: { letterSpacing: 0.28, lines },
+    };
+    const lineTwo = (params: Record<string, unknown>) =>
+      (params.typography as { lines: unknown[] }).lines[1];
+
+    it('recolours every line, keeping the rest of each look', () => {
+      const { written } = renderTitle(cinematic);
+      fireEvent.change(screen.getByLabelText('text color'), { target: { value: '#ffffff' } });
+      expect(written().color).toBe('#ffffff');
+      expect(lineTwo(written())).toEqual({ fontFamily: 'Raleway', fontWeight: 400, scale: 0.4 });
+    });
+
+    it('sets the weight on every line, and a new font without flattening the weights', () => {
+      const weight = renderTitle(cinematic);
+      choose('font weight', /^700/);
+      expect(lineTwo(weight.written())).toEqual({
+        fontFamily: 'Raleway',
+        scale: 0.4,
+        color: '#f4f1eabf',
+      });
+      cleanup();
+      const font = renderTitle(cinematic);
+      choose('font family', /^Inter/);
+      expect(lineTwo(font.written())).toEqual({ fontWeight: 400, scale: 0.4, color: '#f4f1eabf' });
+    });
+
+    it('leaves the lines alone when only the size or place changes', () => {
+      const clip = titleClip(cinematic);
+      const timeline: Timeline = { tracks: [{ id: 'o', type: 'overlay', clips: [clip] }] };
+      const patch = setTextParamsPatch(timeline, 't1', { fontSizePercent: 9, xPercent: 40 })!;
+      expect(patch.operations[0]).toMatchObject({ params: { fontSizePercent: 9, xPercent: 40 } });
+      expect(patch.operations[0]).not.toHaveProperty('params.typography');
+    });
   });
 });

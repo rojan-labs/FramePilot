@@ -301,6 +301,24 @@ describe('a restyle to the look something already has', () => {
   });
 });
 
+describe('a title restyle a line did not follow', () => {
+  it('tells the model which line kept what, and keeps the argument name off the card', async () => {
+    const title = call('add_text_layer', {
+      trackId: 'video_1',
+      text: 'ICELAND\nThe Highlands on Foot',
+      start: 12,
+      end: 15,
+      style: 'cinematic',
+      sizePercent: 12,
+    });
+    const { events, provider } = await run([turn(title)]);
+    expect(JSON.stringify(provider.requests[1]!.messages)).toContain(
+      'line 2 keeps its own size, 4.8% high',
+    );
+    expect(cards(events).join('\n')).not.toMatch(/keeps its own|restyles one/);
+  });
+});
+
 describe('a refusal the run then made good', () => {
   const title = (over: Record<string, unknown>) =>
     call('add_text_layer', { trackId: 'text', text: 'WANDER', start: 0.3, end: 3.4, ...over });
