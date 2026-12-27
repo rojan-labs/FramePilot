@@ -26,6 +26,7 @@ from framepilot_engine.render.frame_grid import (
     rational_frame_rate,
     seconds_to_frame,
     snap_seconds_to_frame,
+    source_frame_index,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "frame_grid_parity.json"
@@ -66,6 +67,20 @@ def test_frame_to_seconds_matches_typescript() -> None:
             assert frame_to_seconds(entry["frame"], rate["fps"]) == pytest.approx(
                 entry["seconds"], abs=1e-12
             )
+
+
+def test_a_source_second_names_the_same_source_frame() -> None:
+    """The preview and the export must open a clip on the same frame of its file."""
+    fixture = _fixture()
+    for rate in fixture["rates"]:
+        fps = rate["numerator"] / rate["denominator"]
+        assert rate["sourceFrames"]
+        for sample in rate["sourceFrames"]:
+            assert source_frame_index(sample["seconds"], fps) == sample["frame"], (fps, sample)
+    uneven = fixture["unevenSource"]
+    for sample in uneven["samples"]:
+        named = source_frame_index(sample["seconds"], None, uneven["frameTimes"])
+        assert named == sample["frame"], sample
 
 
 def test_ties_go_away_from_zero_not_to_even() -> None:

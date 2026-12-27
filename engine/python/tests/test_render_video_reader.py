@@ -2,7 +2,8 @@
 
 Pinned: the probed reader IS MoviePy's reader — its attributes, its command (plus ``-threads``
 when capped), and its pixels at every instant whatever is read first, seeks and short reads
-included — while it probes once, opens once and starts no decoder until a frame is asked for.
+included (which frame a time a hair short of one means is ours: test_render_source_cut_frames)
+— while it probes once, opens once and starts no decoder until a frame is asked for.
 The cap reaches the readers of every preview and evidence composite, and none of the export's.
 """
 
@@ -27,8 +28,8 @@ from framepilot_engine.timeline.models import Project
 
 FPS = 30
 #: Instants read in order: sequential steps, a forward jump past MoviePy's 100-frame skip
-#: window (0.533 s -> 3.9 s) and backward reads; the last two each start ffmpeg at a new -ss.
-INSTANTS = (0.0, 0.5, 0.533, 3.9, 1.2, 2.0, 0.1, 3.0)
+#: window (0.54 s -> 3.9 s) and backward reads; the last two each start ffmpeg at a new -ss.
+INSTANTS = (0.0, 0.5, 0.54, 3.9, 1.2, 2.0, 0.1, 3.0)
 #: The same reads started elsewhere: a first read inside the skip window, and one past it.
 FIRST_READS = (INSTANTS, (0.5, *INSTANTS), (3.9, *INSTANTS))
 

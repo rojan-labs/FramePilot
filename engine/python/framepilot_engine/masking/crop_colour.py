@@ -47,6 +47,7 @@ import numpy.typing as npt
 
 from framepilot_engine.media.ffmpeg import find_export_ffmpeg
 from framepilot_engine.media.untrusted import bounded_decode_input_options
+from framepilot_engine.render.frame_grid import source_frame_index
 from framepilot_engine.subprocess_safety import run_argv
 
 _log = logging.getLogger(__name__)
@@ -237,11 +238,13 @@ def decode_frame(
     """The frame shown at source second ``time_seconds``, as the export decodes it.
 
     Input seeking discards every frame before the seek point, so the seek goes half a frame
-    early: the frame whose pts is ``time_seconds`` is the first one kept.
+    before the frame shown: it is the first one kept.
 
     :raises CropColourError: When ffmpeg returns no frame.
     """
-    seek = max(0.0, time_seconds - 0.5 / fps)
+    frame = source_frame_index(time_seconds, fps)
+    assert frame is not None  # both are known here
+    seek = max(0.0, (frame - 0.5) / fps)
     binary = find_export_ffmpeg()
     operands = [
         "-nostdin",

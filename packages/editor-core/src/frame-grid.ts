@@ -24,6 +24,11 @@
  * therefore remain unchanged until the media-time contract supplies source FPS and an
  * explicit retime policy. Transcript observations and inverse snapshots also stay
  * untouched because they are evidence or exact prior state, not new edit decisions.
+ *
+ * What a source second MEANS is decided where it is read instead: {@link sourceFrameIndex}
+ * is the one rule for which source frame it names, with a tolerance for seconds written at
+ * three decimals. Read-side, so it also covers saved projects and hand edits, and it needs
+ * no rate at the patch boundary.
  */
 import type { AnyOperation, Patch } from './patch.js';
 import type { AddClipOp } from './operations.js';
@@ -121,6 +126,55 @@ export function frameToSeconds(frame: number, fps: number): number {
 /** Snap a sequence time to the nearest project frame. */
 export function snapSecondsToFrame(seconds: number, fps: number): number {
   return frameToSeconds(secondsToFrame(seconds, fps), fps);
+}
+
+/**
+ * How far before a source frame a time may fall and still mean that frame. Source seconds are
+ * written at three decimals, by people and by the assistant, so a cut at 388.958333 arrives as
+ * 388.958 and used to open on the last frame of the shot before it.
+ */
+export const SOURCE_FRAME_SLACK_SECONDS = 0.001;
+
+/** How many of `sorted` are at or before `value`. */
+function countAtOrBefore(sorted: readonly number[], value: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (value < sorted[middle]!) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+/**
+ * The source frame on screen at `sourceTime`: the last one to have started.
+ *
+ * A time up to {@link SOURCE_FRAME_SLACK_SECONDS} before a frame starts already means that
+ * frame, unless it is nearer to the one before (a source so fast that a frame lasts under two
+ * milliseconds). The export's readers follow `frame_grid.source_frame_index`, its mirror.
+ *
+ * @param sourceFps - The rate of a constant-rate source.
+ * @param frameTimes - A variable-rate source's frame times, in seconds from its first frame.
+ *   They decide on their own when given.
+ * @returns `null` when the time or the rate is unknown.
+ */
+export function sourceFrameIndex(
+  sourceTime: number | null,
+  sourceFps: number | null,
+  frameTimes?: readonly number[],
+): number | null {
+  if (sourceTime === null) return null;
+  if (frameTimes !== undefined && frameTimes.length > 0) {
+    const last = frameTimes.length - 1;
+    const index = Math.min(Math.max(countAtOrBefore(frameTimes, sourceTime) - 1, 0), last);
+    if (index === last) return index;
+    const untilNext = frameTimes[index + 1]! - sourceTime;
+    const since = sourceTime - frameTimes[index]!;
+    return untilNext <= Math.min(SOURCE_FRAME_SLACK_SECONDS, since) ? index + 1 : index;
+  }
+  if (sourceFps === null) return null;
+  return Math.trunc(sourceFps * sourceTime + Math.min(sourceFps * SOURCE_FRAME_SLACK_SECONDS, 0.5));
 }
 
 function snapKeyframe(keyframe: Keyframe, fps: number): Keyframe {

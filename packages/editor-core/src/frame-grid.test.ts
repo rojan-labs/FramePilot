@@ -9,6 +9,7 @@ import {
   secondsToFrame,
   snapOptionalSeconds,
   snapSecondsToFrame,
+  sourceFrameIndex,
 } from './frame-grid.js';
 
 const fps = 30;
@@ -35,6 +36,49 @@ describe('frame-grid conversion', () => {
     expect(secondsToFrame(0.049, fps)).toBe(1);
     expect(frameToSeconds(3, fps)).toBeCloseTo(0.1);
     expect(snapSecondsToFrame(0.049, fps)).toBeCloseTo(frameTime(1));
+  });
+});
+
+describe('which source frame a source second means', () => {
+  const RATES = [24_000 / 1001, 24, 25, 30_000 / 1001, 30];
+
+  it.each(RATES)('reads a cut written at three decimals as that cut, at %f fps', (rate) => {
+    for (let frame = 9300; frame < 9400; frame += 1) {
+      const written = Math.round((frame / rate) * 1000) / 1000;
+      expect(sourceFrameIndex(written, rate), String(written)).toBe(frame);
+    }
+  });
+
+  it.each(RATES)(
+    'leaves a time further than a millisecond short on its own frame, at %f fps',
+    (rate) => {
+      expect(sourceFrameIndex(9335 / rate - 0.0011, rate)).toBe(9334);
+      expect(sourceFrameIndex(9335 / rate + 0.03, rate)).toBe(9335);
+    },
+  );
+
+  it('never skips a frame that lasts under two milliseconds', () => {
+    // 1000 fps: a millisecond is a whole frame, so the nearer start wins.
+    expect(sourceFrameIndex(0.5, 1000)).toBe(500);
+    expect(sourceFrameIndex(0.4996, 1000)).toBe(500);
+    expect(sourceFrameIndex(0.4994, 1000)).toBe(499);
+    const uneven = [0, 0.02, 0.0205, 0.06];
+    expect(sourceFrameIndex(0.02, null, uneven)).toBe(1);
+    expect(sourceFrameIndex(0.0204, null, uneven)).toBe(2);
+  });
+
+  it('reads a variable-rate source by its frame times, and holds its ends', () => {
+    const times = [0, 0.04, 0.1, 0.25];
+    expect(sourceFrameIndex(0.0995, 30, times)).toBe(2);
+    expect(sourceFrameIndex(0.098, 30, times)).toBe(1);
+    expect(sourceFrameIndex(0.2, null, times)).toBe(2);
+    expect(sourceFrameIndex(9, 30, times)).toBe(3);
+    expect(sourceFrameIndex(-1, 30, times)).toBe(0);
+  });
+
+  it('names nothing without a time or a rate', () => {
+    expect(sourceFrameIndex(null, 30)).toBeNull();
+    expect(sourceFrameIndex(1, null)).toBeNull();
   });
 });
 

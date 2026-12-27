@@ -17,9 +17,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const { rationalFrameRate, secondsToFrame, frameToSeconds, snapSecondsToFrame } = await import(
-  pathToFileURL(join(HERE, '..', 'dist', 'frame-grid.js')).href
-);
+const { rationalFrameRate, secondsToFrame, frameToSeconds, snapSecondsToFrame, sourceFrameIndex } =
+  await import(pathToFileURL(join(HERE, '..', 'dist', 'frame-grid.js')).href);
 
 /** Every rate the product plausibly meets, NTSC pull-downs included. */
 const RATES = [23.976, 24, 25, 29.97, 30, 47.952, 50, 59.94, 60, 120];
@@ -32,6 +31,14 @@ const TIMES = [
   0, 0.0001, 0.5, 1, 1.5, 12.3874, 12.5, 21.87, 59.999, 60, 61.041_666_666, 600, 3600.5,
   14_399.9999,
 ];
+
+/** Source frames whose start is asked for as people and the assistant write it, and either side. */
+const SOURCE_FRAMES = [0, 1, 1684, 9335, 17_620];
+const SOURCE_OFFSETS = [0, -0.0005, 0.0005, -0.0009, -0.0011, -0.004];
+const atThreeDecimals = (seconds) => Math.round(seconds * 1000) / 1000;
+
+/** A phone's uneven frames, with one that lasts a millisecond and a half. */
+const UNEVEN_FRAME_TIMES = [0, 0.02, 0.06, 0.0615, 0.14, 0.24];
 
 const out = {
   generatedBy: 'packages/editor-core/scripts/generate-frame-grid-parity.mjs',
@@ -51,8 +58,23 @@ const out = {
         frame,
         seconds: frameToSeconds(frame, fps),
       })),
+      sourceFrames: SOURCE_FRAMES.flatMap((asked) => {
+        const start = (asked * rate.denominator) / rate.numerator;
+        return [atThreeDecimals(start), ...SOURCE_OFFSETS.map((offset) => start + offset)];
+      })
+        .filter((seconds) => seconds >= 0)
+        .map((seconds) => ({
+          seconds,
+          frame: sourceFrameIndex(seconds, rate.numerator / rate.denominator),
+        })),
     };
   }),
+  unevenSource: {
+    frameTimes: UNEVEN_FRAME_TIMES,
+    samples: [-1, 0, 0.0195, 0.0185, 0.0596, 0.0603, 0.0609, 0.0614, 0.1391, 0.2, 9].map(
+      (seconds) => ({ seconds, frame: sourceFrameIndex(seconds, null, UNEVEN_FRAME_TIMES) }),
+    ),
+  },
 };
 
 const target = join(HERE, '..', '..', '..', 'engine', 'python', 'tests', 'fixtures');

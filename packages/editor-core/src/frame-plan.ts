@@ -40,6 +40,7 @@ import { getTransition } from '@framepilot/timeline-schema/transition-catalog';
 import { TRANSITION_EXIT_BY_MASK } from '@framepilot/timeline-schema/transition-params';
 import { resolveCaptionCue } from './captions/cue.js';
 import { COLOR_GRADE_EFFECT_TYPE, gradesInDrawOrder } from './clip-grades.js';
+import { SOURCE_FRAME_SLACK_SECONDS, sourceFrameIndex } from './frame-grid.js';
 import { assetDisplaySize } from './mask-geometry.js';
 import { applyEasing, evaluateSortedCurve } from './keyframes.js';
 import {
@@ -70,7 +71,7 @@ export interface FramePlanSource {
   readonly assetKind: 'video' | 'image';
   /** Source seconds MoviePy reads; `null` for a still, or when the mapping needs an unknown fps/duration. */
   readonly time: number | null;
-  /** `int(fps * time + 1e-5)` — the frame MoviePy's ffmpeg reader decodes; `null` without a probed fps. */
+  /** The source frame on screen (`sourceFrameIndex`); `null` without a probed fps. */
   readonly frame: number | null;
 }
 
@@ -280,10 +281,6 @@ export class FramePlanError extends Error {
 export const CUT_ADJACENCY_TOLERANCE = 1e-3;
 /** How much of a neighbour's handle an under-layer may borrow, as a multiple of the ramp. */
 export const UNDERLAY_HANDLE_SLACK = 1.05;
-/** MoviePy's frame-number nudge: `int(fps * t + 1e-5)`. */
-export const FRAME_NUMBER_EPSILON = 0.00001;
-/** Slack when matching a source time to a variable-rate frame's pts (`FRAME_PTS_EPSILON`). */
-export const FRAME_PTS_EPSILON = 1e-6;
 /** The export composites on black. */
 export const FRAME_PLAN_BACKGROUND: readonly [number, number, number] = [0, 0, 0];
 /** Per-clip picture effects the export applies, in order (`frame_plan.PICTURE_EFFECT_ORDER`). */
@@ -815,7 +812,8 @@ export function underlaySourceTime(
   const { neighbour, role, window } = underlay;
   const span = window[1] - window[0];
   const rate = underlayRate(neighbour, role);
-  const last = sourceDuration - CUT_ADJACENCY_TOLERANCE;
+  // Clear of the end by more than the slack, or the held frame would be the one after the last.
+  const last = sourceDuration - 2 * SOURCE_FRAME_SLACK_SECONDS;
   const at = (handleStart: number, available: number, edge: number): number =>
     rate !== 0 && available >= Math.abs(rate) * span
       ? (rate === 1 ? local : rate * local) + handleStart
@@ -872,32 +870,6 @@ export function videoSourceTime(
   const magnitude = Math.abs(speed);
   const mirroredAt = magnitude === 1 ? local : magnitude * local;
   return subclipDuration - mirroredAt - 1 / sourceFps + start;
-}
-
-/**
- * The frame the export's reader decodes for `sourceTime`: with `frameTimes` (a variable-rate
- * source) the last frame whose pts is at or before it, else MoviePy's `int(fps * t + 1e-5)`.
- */
-export function sourceFrameIndex(
-  sourceTime: number | null,
-  sourceFps: number | null,
-  frameTimes?: readonly number[],
-): number | null {
-  if (sourceTime === null) return null;
-  if (frameTimes !== undefined && frameTimes.length > 0) {
-    // `bisect_right(times, t + eps) - 1`, clamped.
-    const needle = sourceTime + FRAME_PTS_EPSILON;
-    let lo = 0;
-    let hi = frameTimes.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (needle < frameTimes[mid]!) hi = mid;
-      else lo = mid + 1;
-    }
-    return Math.min(Math.max(lo - 1, 0), frameTimes.length - 1);
-  }
-  if (sourceFps === null) return null;
-  return Math.trunc(sourceFps * sourceTime + FRAME_NUMBER_EPSILON);
 }
 
 // ---------------------------------------------------------------------------

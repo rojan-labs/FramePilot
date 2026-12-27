@@ -10,13 +10,7 @@ import {
   type Timeline,
   type Track,
 } from '@framepilot/timeline-schema';
-import {
-  FramePlanError,
-  framePlanAt,
-  maskSourceTime,
-  sourceFrameIndex,
-  videoSourceTime,
-} from './frame-plan.js';
+import { FramePlanError, framePlanAt, maskSourceTime, videoSourceTime } from './frame-plan.js';
 import { applyPatch, type AnyOperation } from './patch.js';
 import { validatePatch } from './validator.js';
 
@@ -368,16 +362,6 @@ describe('framePlanAt', () => {
     expect(videoSourceTime({ ...base, speed: -2 }, 0.5, 30, 20)).toBe(4 - 2 * 0.5 - 1 / 30 + 4);
     // Reverse needs the probed fps: the time mirror is one source frame short.
     expect(videoSourceTime({ ...base, speed: -1 }, 0.5, null, 20)).toBeNull();
-    expect(sourceFrameIndex(2.9999999999, 30)).toBe(90);
-  });
-
-  it('numbers a variable-rate source by the last pts at or before the source time', () => {
-    const times = [0, 0.04, 0.1, 0.25];
-    expect(sourceFrameIndex(0, 30, times)).toBe(0);
-    expect(sourceFrameIndex(0.0999995, 30, times)).toBe(2);
-    expect(sourceFrameIndex(0.2, null, times)).toBe(2);
-    expect(sourceFrameIndex(9, 30, times)).toBe(3);
-    expect(sourceFrameIndex(-1, 30, times)).toBe(0);
   });
 
   it('maps a speed ramp through the shared curve inversion', () => {
