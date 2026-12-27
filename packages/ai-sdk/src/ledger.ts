@@ -306,6 +306,13 @@ export const AssetDigestSchema = z.object({
 });
 export type AssetDigest = z.infer<typeof AssetDigestSchema>;
 
+/** Where one source's speech stops (`pauses.ts` reads it). */
+export const SourcePausesSchema = z.object({
+  assetId: z.string(),
+  /** ASSET seconds, in order. Null while they are still being measured. */
+  ranges: z.array(z.tuple([z.number(), z.number()])).nullable(),
+});
+
 /**
  * What one run reads: the shots of the assets its timeline references, plus digests.
  *
@@ -315,6 +322,8 @@ export type AssetDigest = z.infer<typeof AssetDigestSchema>;
 export const LedgerSnapshotSchema = z.object({
   shots: z.array(ShotRecordSchema).default([]),
   digests: z.array(AssetDigestSchema).default([]),
+  /** One entry for each asset with sound; a narration has pauses and no digest. */
+  pauses: z.array(SourcePausesSchema).nullish(),
   coverage: TierCoverageSchema.default({ measured: 0, labelled: 0, described: 0, total: 0 }),
   nextCursor: z.string().nullish(),
 });

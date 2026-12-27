@@ -65,6 +65,7 @@ from framepilot_engine.analysis.freeze import (
 )
 from framepilot_engine.analysis.loudness import measure_loudness, measure_shot_loudness
 from framepilot_engine.analysis.music import MusicMap, analyze_music
+from framepilot_engine.analysis.pauses import PAUSES_VERSION, Pause, measure_pauses
 from framepilot_engine.analysis.picture_area import (
     PICTURE_AREA_VERSION,
     PictureArea,
@@ -153,6 +154,7 @@ from framepilot_engine.brain.ledger_models import (
     LabelledFacts,
     LedgerSnapshot,
     ShotRecord,
+    SourcePauses,
 )
 from framepilot_engine.brain.ledger_models import AssetDigest as LedgerAssetDigest
 from framepilot_engine.brain.ledger_models import TierCoverage as LedgerCoverage
@@ -197,6 +199,7 @@ from framepilot_engine.brain.models import (
     VisualVectorRow,
 )
 from framepilot_engine.brain.pack_worker import PackWorkerError, parse_pack_handle
+from framepilot_engine.brain.pauses import record_pauses, stored_pauses
 from framepilot_engine.brain.picture_areas import record_picture_area, stored_picture_area
 from framepilot_engine.brain.sidecars import export_asset_sidecar, import_sidecars
 from framepilot_engine.brain.similar import (
@@ -1711,8 +1714,8 @@ ASSET_MEDIA_LEASE_SECONDS = 30.0
 TIER0_SLICE_WAIT_SECONDS = 30.0
 #: The ``pending`` reason while tier 0's decodes are still running.
 TIER0_MEASURING_REASON = "measuring"
-#: How long one read of the ledger waits for source facts (picture areas and subject tracks)
-#: nobody has measured yet. The read opens an agent run, so this is a moment, not a budget:
+#: How long one read of the ledger waits for source facts (picture areas, subject tracks and
+#: pauses) nobody has measured yet. The read opens an agent run, so this is a moment, not a budget:
 #: whatever is still decoding reads as not measured now and is there for the next read.
 SOURCE_FACTS_READ_WAIT_SECONDS = 4.0
 #: Source-fact decodes a ledger read may run at once: a project opened after an upgrade
@@ -4021,10 +4024,31 @@ def create_app(
             _log.warning("subject not measured: asset=%s reason=%s", asset_id, exc)
             return UNAVAILABLE
 
-    def _attach_source_facts(
-        store: BrainStore, digests: list[LedgerAssetDigest], resolved_root: Path
-    ) -> list[LedgerAssetDigest]:
-        """Fill each digest's picture area and subject track, measuring what was never measured.
+    def _try_pauses(
+        media_path: Path, info: MediaInfo, asset_id: str, timeout: float
+    ) -> list[Pause] | None:
+        """Measure one source's pauses; a failure is logged and reads as not measured."""
+        duration = info.duration_seconds
+        try:
+            return measure_pauses(
+                media_path,
+                duration=duration,
+                timeout=whole_file_timeout(duration or 0.0, timeout),
+            )
+        except (FFmpegError, OSError) as exc:
+            _log.warning("pauses not measured: asset=%s reason=%s", asset_id, exc)
+            return None
+
+    def _read_source_facts(
+        store: BrainStore,
+        asset_ids: Sequence[str],
+        digests: list[LedgerAssetDigest],
+        resolved_root: Path,
+    ) -> tuple[list[LedgerAssetDigest], list[SourcePauses]]:
+        """Each digest's picture area and subject track, and each asset's pauses.
+
+        What was never measured is measured here. The pauses are listed apart from the digests
+        because a recording with no picture has no digest, and a narration is one.
 
         The desktop indexes media at import only, so a project prepared before one of these
         measurements existed is reached HERE or never. The decodes run on :class:`SliceWork`
@@ -4034,14 +4058,27 @@ def create_app(
         """
         areas: dict[str, PictureArea | None] = {}
         tracks: dict[str, SubjectTrack | None] = {}
+        pauses: dict[str, list[Pause] | None] = {}
         missing: list[_MissingFact] = []
+        for asset_id in asset_ids:
+            content_hash = _current_bytes(store.get_asset(asset_id))
+            source = _source_to_measure(store, asset_id, resolved_root, content_hash)
+            if source is None or not source.info.has_audio:
+                continue
+            pauses[asset_id] = stored_pauses(store, asset_id, source.content_hash)
+            if pauses[asset_id] is None:
+                missing.append(
+                    _MissingFact(
+                        source, ("pauses", PAUSES_VERSION), _try_pauses, record_pauses, pauses
+                    )
+                )
         can_see = vision_helper() is not None
         for digest in digests:
             asset_id = digest.asset_id
-            content_hash = _digest_bytes(store.get_asset(asset_id), digest)
+            content_hash = _current_bytes(store.get_asset(asset_id)) or digest.content_hash
+            source = _source_to_measure(store, asset_id, resolved_root, content_hash)
             areas[asset_id] = stored_picture_area(store, asset_id, content_hash)
             tracks[asset_id] = stored_subject_track(store, asset_id, content_hash)
-            source = _source_to_measure(store, digest, resolved_root)
             if tracks[asset_id] is None and (source is None or not can_see):
                 tracks[asset_id] = UNAVAILABLE
             if source is None:
@@ -4079,7 +4116,7 @@ def create_app(
                 if answer is not None:
                     fact.record(store, fact.source.asset_id, fact.source.content_hash, answer)
             missing = still_missing
-        return [
+        attached = [
             digest.model_copy(
                 update={
                     "picture_area": areas[digest.asset_id],
@@ -4088,19 +4125,20 @@ def create_app(
             )
             for digest in digests
         ]
+        return attached, [
+            SourcePauses(asset_id=asset_id, ranges=ranges) for asset_id, ranges in pauses.items()
+        ]
 
-    def _digest_bytes(asset: AssetRow | None, digest: LedgerAssetDigest) -> str:
+    def _current_bytes(asset: AssetRow | None) -> str | None:
         """The hash of the bytes the asset holds NOW, which may be newer than its digest."""
-        if asset is not None and asset.content_sha256:
-            return asset.content_sha256
-        return digest.content_hash
+        return (asset.content_sha256 or None) if asset is not None else None
 
     def _source_to_measure(
-        store: BrainStore, digest: LedgerAssetDigest, resolved_root: Path
+        store: BrainStore, asset_id: str, resolved_root: Path, content_hash: str | None
     ) -> _SourceToMeasure | None:
-        """The file behind a digest, or ``None`` when it cannot be measured at all."""
-        asset = store.get_asset(digest.asset_id)
-        if asset is None or asset.probe is None:
+        """The file behind an asset, or ``None`` when it cannot be measured at all."""
+        asset = store.get_asset(asset_id)
+        if asset is None or asset.probe is None or content_hash is None:
             return None
         try:
             media_path = resolve_media_within(resolved_root, asset.path)
@@ -4108,7 +4146,7 @@ def create_app(
         except (PathTraversalError, PydanticValidationError) as exc:
             _log.warning("source facts not measured: asset=%s reason=%s", asset.id, exc)
             return None
-        return _SourceToMeasure(asset.id, _digest_bytes(asset, digest), media_path, info)
+        return _SourceToMeasure(asset.id, content_hash, media_path, info)
 
     def _measure_missing_fact(fact: _MissingFact, budget: float) -> Any:
         """Measure one source fact off the request, waiting at most ``budget`` seconds."""
@@ -6606,7 +6644,7 @@ def create_app(
         only one of them would silently read one asset named ``"a,b"``. Omitting it reads
         every visual asset the brain knows, which is why the cap is not optional. ``after``
         is the opaque cursor from the previous page's ``nextCursor``. ``digests`` are
-        whole-asset aggregates and therefore come back on the first page only.
+        whole-asset aggregates and, like ``pauses``, come back on the first page only.
 
         Honest-unavailable like every brain surface: no sandbox root, an unopenable brain,
         or a cursor this store did not produce reports ``available=False`` with the reason
@@ -6639,11 +6677,12 @@ def create_app(
                 probed = store.list_shots(asset_ids, limit=page + 1, after=after)
                 has_more = len(probed) > page
                 shots = probed[:page]
-                digests: list[LedgerAssetDigest] = (
-                    _attach_source_facts(store, store.get_asset_digests(asset_ids), root.resolve())
-                    if after is None
-                    else []
-                )
+                digests: list[LedgerAssetDigest] = []
+                pauses: list[SourcePauses] = []
+                if after is None:
+                    digests, pauses = _read_source_facts(
+                        store, asset_ids, store.get_asset_digests(asset_ids), root.resolve()
+                    )
                 coverage = store.tier_coverage(asset_ids)
         except (BrainError, BrainSchemaError, PathTraversalError, OSError) as exc:
             return ShotLedgerResponse(available=False, reason=str(exc))
@@ -6651,6 +6690,7 @@ def create_app(
             available=True,
             shots=shots,
             digests=digests,
+            pauses=pauses,
             coverage=coverage,
             # Only when a further row actually EXISTS. A full page used to emit a cursor
             # unconditionally, so a worklist that is an exact multiple of the page size
@@ -9250,6 +9290,17 @@ def create_app(
                         tool=f"{kind}@v{ANALYZER_VERSIONS[kind]}",
                     )
                     persisted = True
+            if (
+                brain is not None
+                and content_sha is not None
+                and info.has_audio
+                and stored_pauses(brain, resolved_id, content_sha) is None
+            ):
+                # Measured with the import, because a run reads them as it opens and will not
+                # wait out the decode of a long recording.
+                pauses = _try_pauses(media_path, info, resolved_id, timeout)
+                if pauses is not None:
+                    record_pauses(brain, resolved_id, content_sha, pauses)
             if persisted and brain is not None and root is not None:
                 # Keep the portable JSON export in lockstep with the DB (B0.3).
                 export_asset_sidecar(
