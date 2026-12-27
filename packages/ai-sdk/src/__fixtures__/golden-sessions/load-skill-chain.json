@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13301,
+      "usedTokens": 13327,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -155,7 +155,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -204,7 +204,7 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "included": true
           },
           {
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13301,
+          "estimatedInputTokensBeforeSend": 13327,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178507,
+          "estimatedRemainingCapacity": 178481,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -454,7 +454,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13538,
+      "usedTokens": 13564,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -487,7 +487,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -543,7 +543,7 @@
             "id": "s12",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 21,
+            "tokenEstimate": 22,
             "included": true
           },
           {
@@ -558,9 +558,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13538,
+          "estimatedInputTokensBeforeSend": 13564,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178270,
+          "estimatedRemainingCapacity": 178244,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -917,7 +917,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13804,
+      "usedTokens": 13831,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -950,7 +950,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "included": true
           },
           {
@@ -1021,9 +1021,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13804,
+          "estimatedInputTokensBeforeSend": 13831,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178004,
+          "estimatedRemainingCapacity": 177977,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

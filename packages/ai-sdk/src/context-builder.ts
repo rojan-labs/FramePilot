@@ -57,6 +57,7 @@ import { withMaskFacts } from './masking/mask-row-facts.js';
 import { TREATMENT_SEPARATOR, collapseTreatments, trackFlags } from './clip-treatments.js';
 import { shotWords } from './kernel/context/shot-words.js';
 import { summarizePictureDigest } from './kernel/context/picture-digest.js';
+import { sourceUse } from './source-use.js';
 
 const log = createLogger('ai-sdk:context-builder');
 
@@ -644,6 +645,12 @@ export function summarizePinned(pinned: readonly PinnedEntity[]): string {
 const MEDIA_BIN_CHARS = 4000;
 
 /**
+ * What the seconds used and left may add on top of {@link MEDIA_BIN_CHARS}. Their own room, so
+ * that on a large bin they give way before an asset's id does.
+ */
+const SOURCE_USE_CHARS = 4000;
+
+/**
  * The media bin, and which of it is already on the timeline.
  *
  * ## Why the bin is in the project view at all
@@ -736,7 +743,13 @@ function summarizeEstimatedWordTimes(project: Project): string {
   );
 }
 
-export function summarizeMediaBin(project: Project): string {
+/**
+ * The bin, each source with the seconds of it that are in the film and the seconds that are not.
+ *
+ * @param project - The project whose bin is listed.
+ * @param ledger - The run's shot ledger, which names the unused shots of a multi-shot source.
+ */
+export function summarizeMediaBin(project: Project, ledger?: LedgerSnapshot | null): string {
   const assets = project.assets;
   if (assets.length === 0) return '';
   const placed = new Set(
@@ -754,8 +767,11 @@ export function summarizeMediaBin(project: Project): string {
       ? `Media bin — ${String(assets.length)} asset(s), all placed:`
       : `Media bin — ${String(assets.length)} asset(s), ` +
         `${String(assets.length - unplaced)} placed, ${String(unplaced)} not yet used:`;
+  const use = sourceUse(project, ledger);
   const lines: string[] = [];
   let used = head.length;
+  let useChars = 0;
+  let useOmitted = 0;
   for (const [index, asset] of assets.entries()) {
     const duration =
       typeof asset.durationSeconds === 'number' ? ` ${round(asset.durationSeconds)}s` : '';
@@ -763,7 +779,10 @@ export function summarizeMediaBin(project: Project): string {
     // header has already said so for every line, and repeating it is pure per-turn weight.
     // A sticker is an image the agent must never treat as footage (plan/elements G9).
     const kind = isElementAsset(asset) ? 'sticker' : asset.kind;
-    const line = `- ${asset.id} [${kind}]${duration}${unplaced > 0 && placed.has(asset.id) ? ' · placed' : ''}`;
+    const words = use.get(asset.id) ?? '';
+    const showUse = words !== '' && useChars + words.length <= SOURCE_USE_CHARS;
+    if (words !== '' && !showUse) useOmitted += 1;
+    const line = `- ${asset.id} [${kind}]${duration}${!showUse && unplaced > 0 && placed.has(asset.id) ? ' · placed' : ''}`;
     if (used + line.length > MEDIA_BIN_CHARS) {
       // Say what was left out and how to get it, never trail off. A run told "+37 more"
       // with no route to them is a run that invents ids.
@@ -772,10 +791,18 @@ export function summarizeMediaBin(project: Project): string {
       );
       break;
     }
-    lines.push(line);
+    lines.push(showUse ? `${line} · ${words}` : line);
     used += line.length + 1;
+    if (showUse) useChars += words.length;
   }
-  return [head, ...lines].join('\n');
+  if (useOmitted > 0) {
+    lines.push(
+      `- What is left of ${String(useOmitted)} more placed source(s) did not fit here; ` +
+        'get_clips gives the source range of every clip.',
+    );
+  }
+  const clock = useChars > 0 ? ["Ranges are seconds of each source's own footage."] : [];
+  return [head, ...clock, ...lines].join('\n');
 }
 
 /** Orientation of a frame from its pixel dimensions. */
@@ -1323,7 +1350,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // prompt then overshot the budget by exactly the bin's size, and DROP_ORDER answered a
   // ~15-token overshoot by dropping the WHOLE transcript tier. Counting it costs the
   // transcript slice a few words instead of all of them.
-  const mediaBin = summarizeMediaBin(project);
+  const mediaBin = summarizeMediaBin(project, input.ledger);
   const offlineMedia = summarizeOfflineMedia(project, input.offlineMedia);
   const estimatedWordTimes = summarizeEstimatedWordTimes(project);
   const spentElsewhere = [

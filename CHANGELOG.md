@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- AI: the assistant knows which part of each clip is already in your film and which part is not. Ask for more of a place or a person and it can use the rest of a long take, instead of telling you every shot is used. It also sees when the same seconds play twice.
 - AI: choose the model where you write the message. A button in the message box lists the models of every provider you have connected, and a second one sets how hard the model thinks: Automatic, or Low up to Max, only the levels that model takes. Search the list, or paste any model id. Settings → AI now holds only what connects a provider: API keys, sign-in and server addresses.
 - Home: start a project from its shape. Pick vertical, portrait, square, horizontal or wide on the home screen, or drop your footage anywhere on it and the project takes the footage's shape and frame rate. The new project window shows the frame you are choosing with your footage in it, warns when the picture would have bars, and offers sizes from 720p to 4K, five frame rates and a custom width and height. Your last choice is remembered.
 - Timeline: a video on an audio track plays its sound there and shows nothing, in the preview and the export. Drop one on an empty audio track, or ask the assistant for the sound of a place under other pictures. Older projects that had footage on an audio track keep showing it.

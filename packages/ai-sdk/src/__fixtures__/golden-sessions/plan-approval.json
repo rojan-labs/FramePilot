@@ -241,7 +241,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13437,
+      "usedTokens": 13462,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -274,7 +274,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -345,9 +345,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13437,
+          "estimatedInputTokensBeforeSend": 13462,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178371,
+          "estimatedRemainingCapacity": 178346,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -742,7 +742,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13752,
+      "usedTokens": 13779,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -775,7 +775,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "included": true
           },
           {
@@ -853,9 +853,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13752,
+          "estimatedInputTokensBeforeSend": 13779,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178056,
+          "estimatedRemainingCapacity": 178029,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1074,7 +1074,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13724,
+      "usedTokens": 13751,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1107,7 +1107,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "included": true
           },
           {
@@ -1185,9 +1185,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13724,
+          "estimatedInputTokensBeforeSend": 13751,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178084,
+          "estimatedRemainingCapacity": 178057,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

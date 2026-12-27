@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13295,
+      "usedTokens": 13321,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -155,7 +155,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -204,7 +204,7 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "included": true
           },
           {
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13295,
+          "estimatedInputTokensBeforeSend": 13321,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178513,
+          "estimatedRemainingCapacity": 178487,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -425,7 +425,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13446,
+      "usedTokens": 13471,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -458,7 +458,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -529,9 +529,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13446,
+          "estimatedInputTokensBeforeSend": 13471,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178362,
+          "estimatedRemainingCapacity": 178337,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

@@ -275,7 +275,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -324,7 +324,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -338,8 +338,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13365,
-          "estimatedRemainingCapacity": 178443,
+          "estimatedInputTokensBeforeSend": 13391,
+          "estimatedRemainingCapacity": 178417,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -348,7 +348,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13365,
+      "usedTokens": 13391,
     },
     {
       "conversationId": "conv_1",
@@ -715,7 +715,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "type": "retrieved_evidence",
           },
           {
@@ -785,8 +785,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13640,
-          "estimatedRemainingCapacity": 178168,
+          "estimatedInputTokensBeforeSend": 13667,
+          "estimatedRemainingCapacity": 178141,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -796,7 +796,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13640,
+      "usedTokens": 13667,
     },
     {
       "chunk": "done",
@@ -1308,7 +1308,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -1357,7 +1357,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -1371,8 +1371,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -1381,7 +1381,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -1706,7 +1706,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -1755,7 +1755,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -1769,8 +1769,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -1779,7 +1779,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -2268,7 +2268,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -2317,7 +2317,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -2331,8 +2331,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -2341,7 +2341,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -2412,7 +2412,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -2482,8 +2482,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13324,
-          "estimatedRemainingCapacity": 178484,
+          "estimatedInputTokensBeforeSend": 13349,
+          "estimatedRemainingCapacity": 178459,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -2493,7 +2493,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13324,
+      "usedTokens": 13349,
     },
     {
       "conversationId": "conv_1",
@@ -2700,7 +2700,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -2749,7 +2749,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -2763,8 +2763,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -2773,7 +2773,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "chunk": "all done",
@@ -3177,7 +3177,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -3226,7 +3226,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -3240,8 +3240,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -3250,7 +3250,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -3481,7 +3481,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -3537,7 +3537,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 21,
+            "tokenEstimate": 22,
             "type": "system",
           },
           {
@@ -3551,8 +3551,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13452,
-          "estimatedRemainingCapacity": 178356,
+          "estimatedInputTokensBeforeSend": 13478,
+          "estimatedRemainingCapacity": 178330,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -3562,7 +3562,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13452,
+      "usedTokens": 13478,
     },
     {
       "chunk": "done",
@@ -4022,7 +4022,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -4071,7 +4071,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -4085,8 +4085,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -4095,7 +4095,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -4458,7 +4458,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "type": "retrieved_evidence",
           },
           {
@@ -4528,8 +4528,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13610,
-          "estimatedRemainingCapacity": 178198,
+          "estimatedInputTokensBeforeSend": 13637,
+          "estimatedRemainingCapacity": 178171,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -4539,7 +4539,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13610,
+      "usedTokens": 13637,
     },
     {
       "chunk": "done",
@@ -5034,7 +5034,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -5083,7 +5083,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -5097,8 +5097,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -5107,7 +5107,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "chunk": "Splitting the intro to tighten pacing",
@@ -5487,7 +5487,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "type": "retrieved_evidence",
           },
           {
@@ -5557,8 +5557,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13625,
-          "estimatedRemainingCapacity": 178183,
+          "estimatedInputTokensBeforeSend": 13652,
+          "estimatedRemainingCapacity": 178156,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -5568,7 +5568,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13625,
+      "usedTokens": 13652,
     },
     {
       "chunk": "done",
@@ -6063,7 +6063,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -6112,7 +6112,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -6126,8 +6126,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -6136,7 +6136,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -6788,7 +6788,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -6837,7 +6837,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -6851,8 +6851,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -6861,7 +6861,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -7146,7 +7146,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -7202,7 +7202,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 21,
+            "tokenEstimate": 22,
             "type": "system",
           },
           {
@@ -7216,8 +7216,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13491,
-          "estimatedRemainingCapacity": 178317,
+          "estimatedInputTokensBeforeSend": 13517,
+          "estimatedRemainingCapacity": 178291,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -7227,7 +7227,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13491,
+      "usedTokens": 13517,
     },
     {
       "chunk": "done",
@@ -7806,7 +7806,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -7862,7 +7862,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 5,
+            "tokenEstimate": 6,
             "type": "system",
           },
           {
@@ -7876,8 +7876,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13424,
-          "estimatedRemainingCapacity": 178384,
+          "estimatedInputTokensBeforeSend": 13450,
+          "estimatedRemainingCapacity": 178358,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -7886,7 +7886,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13424,
+      "usedTokens": 13450,
     },
     {
       "conversationId": "conv_1",
@@ -8308,7 +8308,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "type": "retrieved_evidence",
           },
           {
@@ -8385,8 +8385,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13740,
-          "estimatedRemainingCapacity": 178068,
+          "estimatedInputTokensBeforeSend": 13767,
+          "estimatedRemainingCapacity": 178041,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -8396,7 +8396,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13740,
+      "usedTokens": 13767,
     },
     {
       "chunk": "done",
@@ -8640,7 +8640,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "type": "retrieved_evidence",
           },
           {
@@ -8717,8 +8717,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13708,
-          "estimatedRemainingCapacity": 178100,
+          "estimatedInputTokensBeforeSend": 13735,
+          "estimatedRemainingCapacity": 178073,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -8728,7 +8728,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13708,
+      "usedTokens": 13735,
     },
     {
       "chunk": "done",
@@ -9585,7 +9585,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -9641,7 +9641,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 21,
+            "tokenEstimate": 22,
             "type": "system",
           },
           {
@@ -9655,8 +9655,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13342,
-          "estimatedRemainingCapacity": 178466,
+          "estimatedInputTokensBeforeSend": 13368,
+          "estimatedRemainingCapacity": 178440,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -9665,7 +9665,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13342,
+      "usedTokens": 13368,
     },
     {
       "chunk": "done",
@@ -9965,7 +9965,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -10014,7 +10014,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -10028,8 +10028,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -10038,7 +10038,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -10279,7 +10279,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -10335,7 +10335,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "type": "system",
           },
           {
@@ -10349,8 +10349,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 14609,
-          "estimatedRemainingCapacity": 177199,
+          "estimatedInputTokensBeforeSend": 14635,
+          "estimatedRemainingCapacity": 177173,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -10360,7 +10360,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 14609,
+      "usedTokens": 14635,
     },
     {
       "conversationId": "conv_1",
@@ -10723,7 +10723,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "type": "retrieved_evidence",
           },
           {
@@ -10793,8 +10793,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 14861,
-          "estimatedRemainingCapacity": 176947,
+          "estimatedInputTokensBeforeSend": 14888,
+          "estimatedRemainingCapacity": 176920,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -10804,7 +10804,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 14861,
+      "usedTokens": 14888,
     },
     {
       "chunk": "done",
@@ -11299,7 +11299,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -11348,7 +11348,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -11362,8 +11362,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -11372,7 +11372,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -11636,7 +11636,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -11692,7 +11692,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "type": "system",
           },
           {
@@ -11706,8 +11706,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13404,
-          "estimatedRemainingCapacity": 178404,
+          "estimatedInputTokensBeforeSend": 13430,
+          "estimatedRemainingCapacity": 178378,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -11717,7 +11717,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13404,
+      "usedTokens": 13430,
     },
     {
       "conversationId": "conv_1",
@@ -11981,7 +11981,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -12037,7 +12037,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "type": "system",
           },
           {
@@ -12051,8 +12051,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13513,
-          "estimatedRemainingCapacity": 178295,
+          "estimatedInputTokensBeforeSend": 13539,
+          "estimatedRemainingCapacity": 178269,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -12062,7 +12062,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13513,
+      "usedTokens": 13539,
     },
     {
       "conversationId": "conv_1",
@@ -12326,7 +12326,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -12382,7 +12382,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "type": "system",
           },
           {
@@ -12396,8 +12396,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13622,
-          "estimatedRemainingCapacity": 178186,
+          "estimatedInputTokensBeforeSend": 13648,
+          "estimatedRemainingCapacity": 178160,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -12407,7 +12407,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13622,
+      "usedTokens": 13648,
     },
     {
       "conversationId": "conv_1",
@@ -12671,7 +12671,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -12727,7 +12727,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s12",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "type": "system",
           },
           {
@@ -12741,8 +12741,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13731,
-          "estimatedRemainingCapacity": 178077,
+          "estimatedInputTokensBeforeSend": 13757,
+          "estimatedRemainingCapacity": 178051,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -12752,7 +12752,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13731,
+      "usedTokens": 13757,
     },
     {
       "conversationId": "conv_1",
@@ -13286,7 +13286,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -13335,7 +13335,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -13349,8 +13349,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -13359,7 +13359,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
@@ -13566,7 +13566,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s4",
             "included": true,
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "type": "retrieved_evidence",
           },
           {
@@ -13615,7 +13615,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
             "id": "s11",
             "included": true,
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 5,
             "type": "system",
           },
           {
@@ -13629,8 +13629,8 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
         ],
         "usage": {
           "calculationSource": "local_estimate",
-          "estimatedInputTokensBeforeSend": 13294,
-          "estimatedRemainingCapacity": 178514,
+          "estimatedInputTokensBeforeSend": 13320,
+          "estimatedRemainingCapacity": 178488,
           "limitAssumed": true,
           "modelContextLimit": 200000,
           "reservedOutputTokens": 8192,
@@ -13639,7 +13639,7 @@ exports[`streamAgent frozen golden (K1.3 cutover gate) > records the current str
       "ts": 1000,
       "turnId": "turn_1",
       "type": "context_usage",
-      "usedTokens": 13294,
+      "usedTokens": 13320,
     },
     {
       "conversationId": "conv_1",
