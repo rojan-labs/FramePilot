@@ -31,20 +31,21 @@ commands carry the source-media rate, so a 24 fps source slip is not silently in
 
 The compiler currently supports:
 
-| Command             | Preserves                               | Primitive choreography                                              |
-| ------------------- | --------------------------------------- | ------------------------------------------------------------------- |
-| `roll_edit`         | Total sequence duration                 | Shrink-first paired `trim_clip` operations                          |
-| `slip_edit`         | Clip sequence start/end                 | One `set_clip_source_range` operation                               |
-| `slide_edit`        | Selected clip duration and source range | Neighbour trim → move → neighbour trim, ordered by direction        |
-| `ripple_trim_edit`  | Gapless downstream sequence             | Direction-aware ripple delete or back-to-front moves plus trim      |
-| `lift_edit`         | Other clips' sequence positions         | Back-to-front `delete_range` operations                             |
-| `extract_edit`      | Gapless sequence after removal          | Back-to-front `ripple_delete` operations                            |
-| `insert_edit`       | Existing footage and inserted range     | Split, back-to-front moves, then `add_clip`                         |
-| `overwrite_edit`    | Downstream sequence positions           | Destination `delete_range`, then `add_clip`                         |
-| `replace_edit`      | Clip identity and attached edit state   | `set_clip_media`, plus what the old footage owned (see below)       |
-| `j_cut_edit`        | Picture cut and total sequence duration | Lead incoming audio via shrink-first paired trims                   |
-| `l_cut_edit`        | Picture cut and total sequence duration | Trail outgoing audio via shrink-first paired trims                  |
-| `switch_angle_edit` | Sequence placement, duration, and sound | Split at the playhead, then `set_clip_media` on the downstream half |
+| Command               | Preserves                               | Primitive choreography                                              |
+| --------------------- | --------------------------------------- | ------------------------------------------------------------------- |
+| `roll_edit`           | Total sequence duration                 | Shrink-first paired `trim_clip` operations                          |
+| `slip_edit`           | Clip sequence start/end                 | One `set_clip_source_range` operation                               |
+| `slide_edit`          | Selected clip duration and source range | Neighbour trim → move → neighbour trim, ordered by direction        |
+| `ripple_trim_edit`    | Gapless downstream sequence             | Direction-aware ripple delete or back-to-front moves plus trim      |
+| `lift_edit`           | Other clips' sequence positions         | Back-to-front `delete_range` operations                             |
+| `extract_edit`        | Gapless sequence after removal          | Back-to-front `ripple_delete` operations                            |
+| `insert_edit`         | Existing footage and inserted range     | Split, back-to-front moves, then `add_clip`                         |
+| `overwrite_edit`      | Downstream sequence positions           | Destination `delete_range`, then `add_clip`                         |
+| `replace_edit`        | Clip identity and attached edit state   | `set_clip_media`, plus what the old footage owned (see below)       |
+| `j_cut_edit`          | Picture cut and total sequence duration | Lead incoming audio via shrink-first paired trims                   |
+| `l_cut_edit`          | Picture cut and total sequence duration | Trail outgoing audio via shrink-first paired trims                  |
+| `separate_sound_edit` | Picture, sync, and the shot's mix       | `add_clip` on an audio track, copied mix, then mute the picture     |
+| `switch_angle_edit`   | Sequence placement, duration, and sound | Split at the playhead, then `set_clip_media` on the downstream half |
 
 Rejections cover stale authority, invalid/zero frame deltas, missing or locked clips, different or
 non-adjacent tracks, one-frame minimums, missing media duration, insufficient source handles,
@@ -63,8 +64,14 @@ before moving only the audio boundary. Their delta is always a positive magnitud
 makes incoming sound lead picture; `l_cut_edit` lets outgoing sound trail picture. This makes
 direction semantic instead of relying on the model to choose a sign.
 
+The audio side may be left out when a shot still plays its own sound: the compiler separates it first,
+in the same patch, exactly as `separate_sound_edit` does (`separate-sound.ts`, ADR 0216). That command
+reuses an unlocked, unmuted audio track of the same role that holds only footage and has room, and
+opens one below the picture otherwise. A bed ducking under the shot's track also ducks under the track
+the sound moves to. A shot that is muted, frozen, or has no sound is refused by name.
+
 The first public domain surface is `professional_edit`. It exposes roll, slip, ripple trim, slide,
-lift, extract, insert, overwrite, replace, J-cut, L-cut, and camera switch as editorial
+lift, extract, insert, overwrite, replace, J-cut, L-cut, sound separation, and camera switch as editorial
 intents—not primitive operation arrays.
 It requires a live interaction snapshot, resolves the requested clip, track, edit point, playhead,
 and source state through trusted context, and only then calls `compileEditorCommand`. Missing,

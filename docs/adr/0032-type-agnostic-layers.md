@@ -3,6 +3,7 @@
 - **Status:** Accepted — **fully implemented** (milestones M1–M7 landed; see
   `plan/PHASE2-type-agnostic-layers.md`)
 - **Date:** 2026-06-28 (implemented through 2026-06-29)
+- **Amended by:** ADR 0216 (footage on an `audio` track is sound only)
 - **Builds on:** ADR 0001 (reversible operations), ADR 0031 (track flags, schema v4).
 
 ## Context
