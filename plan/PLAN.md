@@ -12716,6 +12716,23 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   skills. Reuse: `shot_color`, the solver, the corrective pass. Deferred: a correction for one tonal zone, and
   lilac water, which is too far from grey to read. Evidence: 106 shots of five exports; on travel montage 2 the
   biggest step between greys fell from 8 to 4. Left: an agent run that uses it.
+- [~] **PE22** What is left of a used shot. Outcome: asked for more of a subject, the run offers the unused seconds
+  of a clip already in the film. Gap: the bin said only `placed`, so a travel run told its client every hiker shot
+  was used after showing 2.4 to 3.6 s of clips 14 to 16 s long. Slice: each placed source's bin row gives the seconds
+  in the film, the seconds left, repeats and sound-only use; a much-cut recording gets totals and its longest unused
+  stretches, and a source of many shots gets its unused shots from the ledger. Reuse: the media bin block (re-rendered
+  each turn, below the cache boundary), `repeatedSourcePairs`, the shot ledger. Deferred: a shot covered by an opaque
+  layer still counts as in the film; footage-map chapters are not marked. Evidence: `source-use.test.ts`, the block
+  for eleven recorded projects, +42 to +266 tokens. Left: an agent run on client notes.
+- [~] **PE23** Tracks an editor can read. Outcome: a track FramePilot opens says what it holds, and the mix finds it.
+  Gap: five of seven delivered sets had `video_cutaway_1`, `layer_overlay_4` or `fx_track_4000`, and unlabelled sound.
+  The timeline header never shows an id: it derives `V1`, `T1`, `FX1`, so this is what the assistant, a screen reader
+  and the project file see. Slice: `cutaway_1`, `music_1`, `effects_1`, `stock_1`, `shapes_1`, `stickers_1`, `sound_1`;
+  overflow continues the full track (`titles_2`) and keeps its role; `add_track` takes `role`; an effect track lists its
+  effects to the run, which had read a full-length look as an empty lane. Reuse: `id` on `add_track`, `add_layer.role`;
+  one `nextNamedLaneId` for four copies. No schema change: a stored name would be a second one beside the derived `V1`.
+  Deferred: a name an editor can type; removing a track a run left empty (nothing in the editor does, by hand or by
+  agent). Evidence: lane, tool and render-fixture tests in both languages. Left: an agent run.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 
