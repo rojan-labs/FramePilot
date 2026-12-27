@@ -177,8 +177,10 @@ def test_a_shot_named_at_three_decimals_opens_and_ends_on_itself(
     )
     assert job.state == "completed", job.error
     assert job.output_path is not None
-    around = _shots_exported(job.output_path)[first - 1 : last + 2]
-    assert around == ["blue", *["lime"] * (last - first + 1), "blue"]
+    # The whole file: an export used to end a frame early wherever the length in seconds was a
+    # float's width under a whole number of frames (25 fps here, and 29.97 footage at 30).
+    lead = ["blue"] * LEAD_FRAMES
+    assert _shots_exported(job.output_path) == [*lead, *["lime"] * SHOT_FRAMES, *lead]
 
     shot_first, shot_end = _middle_shot(rate)
     # 24 frames of a 24 fps timeline are a hair under 24 frames of 23.976 footage.
