@@ -239,7 +239,7 @@ const INLINE_REJECTION_CODES = {
   extract_edit: [],
   insert_edit: [],
   overwrite_edit: [],
-  replace_edit: [],
+  replace_edit: ['wrong_media_kind'],
   switch_angle_edit: [
     'ungrouped_angle_media',
     'ambiguous_angle_group',
