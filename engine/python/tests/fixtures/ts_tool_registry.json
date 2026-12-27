@@ -1475,14 +1475,38 @@
           "object"
         ],
         "additionalProperties": false,
-        "required": [
-          "gainDb"
-        ],
         "properties": {
           "clipId": {
             "type": [
               "string"
             ]
+          },
+          "clips": {
+            "type": [
+              "array"
+            ],
+            "items": {
+              "type": [
+                "object"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "clipId",
+                "gainDb"
+              ],
+              "properties": {
+                "clipId": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "gainDb": {
+                  "type": [
+                    "number"
+                  ]
+                }
+              }
+            }
           },
           "gainDb": {
             "type": [

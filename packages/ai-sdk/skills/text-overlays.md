@@ -19,6 +19,7 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 - **Placement.** Landscape: inside the central 90%. Vertical for TikTok, Reels and Shorts: out of the top 15%, bottom 35%, left 6% and right 13%, where the apps draw their own text and buttons. Off faces, off the captions, off whatever the shot is about.
 - **Contrast.** 4.5:1 for small text and 3:1 for large text against the worst frame behind it, so over footage the style's outline, shadow or chip stays on.
 - **Together in, together out.** Text and graphics that appear together leave together; staggered exits look like a mistake.
+- **A full-screen or story card** never covers a line the viewer needs to see said. It moves in and out briefly in the piece's own style, has sound under it, and is set as a title, not where a subtitle sits.
 
 ## Do
 
@@ -45,10 +46,7 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 
 ## Avoid
 
-- Text that repeats what the captions already say.
 - Gone before it can be read, or a name left up for the whole interview.
-- Type by habit: the same face on every piece whatever its register.
-- A third face without a reason, or a different look for each title of one role.
 - Text over a face, over the captions, or under an app's buttons.
 - Quietly replacing the editor's fonts and colours with a preset.
 - A crowded frame: when it will not clear, remove the least important text.

@@ -393,3 +393,71 @@ describe('3-up split screen: three shots, each cropped to a third of the frame a
     matchesFixture('split-3up', build().project);
   });
 });
+
+describe('the two-up of a recorded call, as the podcast skill gives it', () => {
+  const CALL = { x: 0.092, y: 0.262, width: 0.257, height: 0.436 };
+  const PLACED = (x: number) => [
+    { time: 0, property: 'scale', value: 0.778 },
+    { time: 0, property: 'x', value: x },
+    { time: 0, property: 'y', value: -56 },
+  ];
+
+  it('builds with one person a side, on a backdrop behind both', () => {
+    const start = runChain(
+      { ...portraitProject(['call']), resolution: { width: 1920, height: 1080 } },
+      [
+        () => ({
+          name: 'add_clip',
+          arguments: { trackId: 'v_main', assetId: 'call', start: 0, end: 1 },
+        }),
+      ],
+    ).project;
+    const main = (project: Project) =>
+      project.timeline.tracks.find(({ id }) => id === 'v_main')!.clips[0]!.id;
+    const { project } = runChain(start, [
+      (now) => ({
+        name: 'set_clip_crop',
+        arguments: { clipId: main(now), crop: CALL, allowLetterbox: true },
+      }),
+      (now) => ({
+        name: 'add_keyframes',
+        arguments: { clipId: main(now), keyframes: PLACED(-456) },
+      }),
+      () => ({ name: 'add_track', arguments: { type: 'video', id: 'listener' } }),
+      () => ({ name: 'set_track_flags', arguments: { trackId: 'listener', muted: true } }),
+      () => ({
+        name: 'add_clip',
+        arguments: {
+          trackId: 'listener',
+          assetId: 'call',
+          start: 0,
+          end: 1,
+          crop: { ...CALL, x: 0.665 },
+        },
+      }),
+      (now) => ({
+        name: 'add_keyframes',
+        arguments: { clipId: clipOn(now, 0, 'call').id, keyframes: PLACED(456) },
+      }),
+      (now) => ({
+        name: 'add_track',
+        arguments: { type: 'overlay', id: 'backdrop', atIndex: now.timeline.tracks.length },
+      }),
+      () => ({
+        name: 'add_shape',
+        arguments: {
+          shape: 'rounded-rect/filled',
+          start: 0,
+          end: 1,
+          trackId: 'backdrop',
+          box: { x: 50, y: 50, width: 178, height: 100 },
+          fill: '#14264a',
+          cornerRadius: 0,
+        },
+      }),
+    ]);
+    const filled = project.timeline.tracks.filter(({ clips }) => clips.length > 0);
+    expect(filled.map(({ id }) => id)).toEqual(['listener', 'v_main', 'backdrop']);
+    expect(hiddenPictureClips(project)).toEqual([]);
+  });
+});

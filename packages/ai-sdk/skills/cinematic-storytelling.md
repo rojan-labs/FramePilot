@@ -1,7 +1,7 @@
 ---
 name: cinematic-storytelling
-description: Sequencing shots into a scene with no narration to follow — a narrative scene, documentary passage, wedding, brand film or mood piece: geography before detail, anticipation, action and reaction, shot-size progression, screen direction, motif, and a pace that builds to a peak and releases.
-tools: [map_footage, describe_footage, search_visual, get_frame, get_timeline, get_clips, list_edit_boundaries, add_clip, add_clips, split_clip, trim_clip, reorder_clips, add_transitions]
+description: Sequencing shots into a scene with no narration to follow — a product ad or brand film, a narrative scene, documentary passage, wedding or mood piece: what leads the shots, geography before detail, action and reaction, shot-size progression, screen direction, a pace that builds and releases.
+tools: [map_footage, describe_footage, search_visual, get_frame, get_timeline, get_clips, list_edit_boundaries, add_clip, add_clips, split_clip, trim_clip, set_clip_crop, reorder_clips, add_transitions]
 ---
 
 # Cinematic storytelling
@@ -19,6 +19,7 @@ Ordering and timing shots so pictures alone carry a scene: what to show first, w
 - **Hold a shot while it gives something new.** Near 3.5 s is typical, within 1–10 s: a wide with a lot to read runs longer than a close-up, and an exchange between faces needs at least about 1.25 s a shot.
 - **Pace in runs.** Longer shots in the setup, the shortest at the climax, longer again in the release, with neighbouring shots close in length so the pace moves in waves. One constant length reads as a slideshow.
 - **Peak and release are two moments.** After the strongest image comes a quieter held shot. Contrast of scale, length, movement and sound is what makes a peak; restraint before it makes it land.
+- **In an ad the product leads.** It is the subject of most shots, several of them crop-ins on it (`set_clip_crop`), with people and places around it. Actions run in the order they happen: ready, start, run.
 - **A motif** (an object, gesture or framing that returns) earns its repeat only when its meaning has changed.
 - **If it feels flat, count before decorating.** A flat passage is more often under-cut or holding stale frames than short of effects. Energy picks up past about 16 cuts a minute, a shot every 3–4 s; far past that viewers lose the thread.
 
