@@ -139,6 +139,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Engine: `framepilot validate-render` and `POST /validate-render` no longer time out on files longer than about 20 minutes. The time limit grows with the file.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.
+- Settings and the license screen: the setup guide and pricing links open FramePilot's own site. They pointed at framepilot.app, which belongs to another product. Music and stock requests now name the right site too.
 - Website: a build without `NEXT_PUBLIC_SITE_URL` now defaults to framepilot.rojanacharya.com instead of framepilot.app, which belongs to another product.
 
 ## [0.0.2] - 2026-12-17

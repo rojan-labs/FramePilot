@@ -66,7 +66,7 @@ export function openverseApiBase(env: NodeJS.ProcessEnv = process.env): string {
  * Openverse asks integrators to identify themselves. A generic agent string gets
  * throttled harder, and being anonymous about it would be rude to a free service.
  */
-const USER_AGENT = 'FramePilot/1.0 (+https://framepilot.app)';
+const USER_AGENT = 'FramePilot/1.0 (+https://framepilot.rojanacharya.com)';
 
 /**
  * Licence codes that oblige **no** credit. Everything else does.

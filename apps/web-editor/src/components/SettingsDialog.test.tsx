@@ -230,7 +230,10 @@ describe('SettingsDialog', () => {
       ],
     };
     window.framepilot = {
-      aiConfigGet: vi.fn(async () => ({ ...connected, providers: connected.providers.map((p) => ({ ...p, ready: false })) })),
+      aiConfigGet: vi.fn(async () => ({
+        ...connected,
+        providers: connected.providers.map((p) => ({ ...p, ready: false })),
+      })),
       aiConfigSet: vi.fn(async () => connected),
       aiModelCatalog: vi.fn(async () => [
         { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
@@ -238,7 +241,10 @@ describe('SettingsDialog', () => {
       ]),
       chatGptLoginStart: vi.fn(async () => connected),
       chatGptLoginCancel: vi.fn(async () => undefined),
-      chatGptLogout: vi.fn(async () => ({ ...connected, providers: connected.providers.map((p) => ({ ...p, ready: false })) })),
+      chatGptLogout: vi.fn(async () => ({
+        ...connected,
+        providers: connected.providers.map((p) => ({ ...p, ready: false })),
+      })),
     } as unknown as FramePilotBridge;
 
     render(
@@ -1188,9 +1194,7 @@ describe('SettingsDialog', () => {
     releaseSetup();
 
     await waitFor(() =>
-      expect(
-        screen.getByText(/Setup cancelled. The local model was not installed\./),
-      ).toBeTruthy(),
+      expect(screen.getByText(/Setup cancelled. The local model was not installed\./)).toBeTruthy(),
     );
   });
 
@@ -1239,7 +1243,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByText(/Install whisper-cli first, then return here/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open setup guide' })).toHaveProperty(
       'href',
-      'https://framepilot.app/docs/local-transcription-setup',
+      'https://framepilot.rojanacharya.com/docs/local-transcription-setup',
     );
     expect(calls.some((u) => u.endsWith('/asr/setup'))).toBe(false);
   });
@@ -1269,7 +1273,7 @@ describe('SettingsDialog', () => {
     await waitFor(() => expect(screen.getByText(/checksum/)).toBeTruthy());
     expect(screen.getByRole('link', { name: 'Open setup guide' })).toHaveProperty(
       'href',
-      'https://framepilot.app/docs/local-transcription-setup',
+      'https://framepilot.rojanacharya.com/docs/local-transcription-setup',
     );
   });
 
@@ -1541,7 +1545,23 @@ describe('Memory — this project', () => {
       folders: [],
       timeline: {
         tracks: [
-          { id: 'v1', type: 'video', clips: [{ id: 'c1', assetId: 'a', trackId: 'v1', start: 0, end: 2, sourceStart: 0, sourceEnd: 2, effects: [], keyframes: [] }] },
+          {
+            id: 'v1',
+            type: 'video',
+            clips: [
+              {
+                id: 'c1',
+                assetId: 'a',
+                trackId: 'v1',
+                start: 0,
+                end: 2,
+                sourceStart: 0,
+                sourceEnd: 2,
+                effects: [],
+                keyframes: [],
+              },
+            ],
+          },
           { id: 'cap', type: 'caption', clips: [] },
         ],
       },
@@ -1621,7 +1641,9 @@ describe('Memory — this project', () => {
       </SettingsProvider>,
     );
     expect(screen.getByText('Open a project to see what it remembers.')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Reset timeline' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Reset timeline' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 });
 
