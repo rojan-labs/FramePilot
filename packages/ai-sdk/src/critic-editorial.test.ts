@@ -73,7 +73,7 @@ describe('jump_cut — is that the same shot cut to itself?', () => {
       'jump_cut',
     );
     expect(found.status).toBe('warn');
-    expect(found.detail).toContain('same shot to itself');
+    expect(found.detail).toContain('two moments of one recording');
     // A check the agent cannot act on trains it to ignore the critic — so it names tools.
     expect(found.detail).toContain('add_stock');
     expect(found.detail).toContain('punch_in');

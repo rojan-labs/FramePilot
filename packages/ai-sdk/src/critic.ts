@@ -54,6 +54,8 @@ import {
 } from './heard-speech.js';
 import {
   flashFrames,
+  strayShotFrames,
+  strayShotWords,
   indexSpeech,
   readScreen,
   shortBlackHoles,
@@ -71,6 +73,7 @@ import {
 } from './picture-area.js';
 import { cutSubjectFinding } from './subject-framing.js';
 import type { SubjectTracks } from './subject-position.js';
+import type { SourceCuts } from './source-shots.js';
 import type { VisionReviewReport } from './vision-review.js';
 import { createLogger } from '@framepilot/shared-types';
 
@@ -231,6 +234,11 @@ export interface CritiqueOptions {
    * measured, and the check on it then says so rather than judging a crop by its shape.
    */
   readonly subjectTracks?: SubjectTracks;
+  /**
+   * Where each measured source cuts (`source-shots.ts`), so two shots of one file are not read as
+   * one shot. Absent when nothing was measured, and the jump cut check then says so.
+   */
+  readonly sourceCuts?: SourceCuts;
 }
 
 /** One measured subject's face, over the timeline span it was measured for. */
@@ -2145,7 +2153,11 @@ const frameCount = (frames: number): string => `${String(frames)} frame${frames 
  * stopped reading summit-view at 2.287 s while the next clip resumed at 2.5 s, and the fix there
  * is a continuous source, not a cover.
  */
-function checkJumpCut(screen: Screen, spokenIn: SpokenIn): CriticCheck {
+function checkJumpCut(
+  screen: Screen,
+  spokenIn: SpokenIn,
+  sourceCuts: SourceCuts | undefined,
+): CriticCheck {
   const { fps } = screen;
   const label = 'No jump cuts';
   const cuts = new Set(screen.pictures.map(({ startFrame }) => startFrame));
@@ -2154,10 +2166,12 @@ function checkJumpCut(screen: Screen, spokenIn: SpokenIn): CriticCheck {
     return check('jump_cut', label, 'skipped', 'No cuts in the sequence to judge.');
   }
   const sameMomentSeconds = JUMP_CUT_SOURCE_FRAMES / fps;
-  const jumps = visibleJumpCuts(screen, spokenIn, {
-    continuousSeconds: CONTIGUOUS_SOURCE_FRAMES / fps,
-    sameMomentSeconds,
-  });
+  const jumps = visibleJumpCuts(
+    screen,
+    spokenIn,
+    { continuousSeconds: CONTIGUOUS_SOURCE_FRAMES / fps, sameMomentSeconds },
+    sourceCuts,
+  );
   if (jumps.length === 0) {
     return check(
       'jump_cut',
@@ -2186,41 +2200,65 @@ function checkJumpCut(screen: Screen, spokenIn: SpokenIn): CriticCheck {
         'clip resumes where the outgoing one stops (replace_clip it with its own asset and ' +
         'that sourceStart; a speed ramp sets how much source its clip reads, so take the ' +
         "ramped side's source end as given).";
+  const what = jumps.every(({ isMeasuredShot }) => isMeasuredShot)
+    ? 'the cut joins one shot to itself, framed the same (no cut was found between them in the source)'
+    : 'the cut joins two moments of one recording, framed the same (whether the recording ' +
+      'cuts between them was not measured)';
   return check(
     'jump_cut',
     label,
     'warn',
-    `The picture jumps at ${where}: the cut joins the same shot to itself, framed the same. ` +
+    `The picture jumps at ${where}: ${what}. ` +
       'Hold a punch-in on the incoming clip (punch_in with one fromScale and toScale), cover the ' +
       'cut with a cutaway (add_clip or add_stock on a layer in front), or cut to another shot. ' +
       `A casual talking head can keep it.${unmeant}`,
   );
 }
 
-/** Is any picture on screen for only a flicker? (`screen-defects.ts#flashFrames`) */
-function checkFlashFrame(screen: Screen): CriticCheck {
+/**
+ * Is any picture on screen for only a flicker, as a clip of its own (`flashFrames`) or as the
+ * edge of one that runs across a cut in its source (`strayShotFrames`)?
+ */
+function checkFlashFrame(screen: Screen, sourceCuts: SourceCuts | undefined): CriticCheck {
   const label = 'No shot flashes by';
   if (screen.pictures.length === 0) {
     return check('flash_frame', label, 'skipped', 'No picture clips to judge.');
   }
   const flashes = flashFrames(screen);
-  if (flashes.length === 0) {
+  const strays = strayShotFrames(screen, sourceCuts);
+  if (flashes.length === 0 && strays.length === 0) {
     return check('flash_frame', label, 'pass', 'Every shot is on screen long enough to register.');
   }
-  const where = namedPlaces(
-    flashes.map(
-      ({ clipId, frame, frames }) =>
-        `"${clipId}" for ${frameCount(frames)} at ${round(frameToSeconds(frame, screen.fps))}s`,
-    ),
-  );
-  return check(
-    'flash_frame',
-    label,
-    'warn',
-    `The viewer sees a flicker, not a shot: ${where}. Remove a leftover piece (delete_clip) and ` +
-      'extend the shot beside it over the hole (trim_clip). Where a layer in front uncovers it ' +
-      'for a moment, extend that layer. Hold it longer if the shot matters.',
-  );
+  const secondsAt = (frame: number): string => `${round(frameToSeconds(frame, screen.fps))}s`;
+  const flicker =
+    flashes.length === 0
+      ? []
+      : [
+          'The viewer sees a flicker, not a shot: ' +
+            namedPlaces(
+              flashes.map(
+                ({ clipId, frame, frames }) =>
+                  `"${clipId}" for ${frameCount(frames)} at ${secondsAt(frame)}`,
+              ),
+            ) +
+            '. Remove a leftover piece (delete_clip) and extend the shot beside it over the hole ' +
+            '(trim_clip). Where a layer in front uncovers it for a moment, extend that layer. ' +
+            'Hold it longer if the shot matters.',
+        ];
+  const stray =
+    strays.length === 0
+      ? []
+      : [
+          'Another shot flickers at the edge of a clip, so start or end it on that source cut: ' +
+            namedPlaces(
+              strays.map(
+                (found) =>
+                  `at ${secondsAt(found.frame)} "${found.clipId}" ${strayShotWords(found)}`,
+              ),
+            ) +
+            '.',
+        ];
+  return check('flash_frame', label, 'warn', [...stray, ...flicker].join(' '));
 }
 
 /** Does the picture blink to black? (`screen-defects.ts#shortBlackHoles`) */
@@ -3390,7 +3428,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkExportSettings(project, options),
     checkTranscriptReliable(project, loop),
     // Editorial checks (Phase 4) — "is this a good cut?", after "is it well-formed?".
-    checkJumpCut(screen, spokenIn),
+    checkJumpCut(screen, spokenIn, options.sourceCuts),
     checkWordSevered(project, fps, loop, speech),
     checkStrayWords(speech),
     checkDeadAir(project, fps, options, loop),
@@ -3404,7 +3442,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkElementSafeArea(project, options),
     checkElementBusyFrame(project),
     checkStickerSharp(project),
-    checkFlashFrame(screen),
+    checkFlashFrame(screen, options.sourceCuts),
     checkShortBlack(screen),
     checkSoundEnd(project, fps, spokenIn),
   ];

@@ -31,6 +31,8 @@ from typing import IO, Any
 
 import numpy as np
 
+from framepilot_engine.render.frame_grid import seconds_to_frame
+
 
 class FramesAhead:
     """A decoder's ``stdout``, read one whole frame ahead on a thread of its own.
@@ -104,6 +106,19 @@ class _LastFrame:
     """What the composing thread hands on after the last frame."""
 
 
+def _lasting_whole_frames(composite: Any, fps: float) -> Any:
+    """A copy of ``composite`` that MoviePy plays for the frame count nearest its length.
+
+    MoviePy counts ``int(duration * fps)``. Thirty-six frames at 25 fps come out of the compiler as
+    1.4399999999999993 s, which is 35, and the file ended a frame before the timeline did. Half a
+    frame over the count leaves float error nothing to round down. Only the picture is counted this
+    way: ``with_duration`` would lengthen the sound too.
+    """
+    counted = composite.copy()
+    counted.duration = (seconds_to_frame(composite.duration, fps) + 0.5) / fps
+    return counted
+
+
 @contextmanager
 def composed_ahead(composite: Any, fps: float, playhead: Callable[[float], None]) -> Iterator[Any]:
     """``composite``, to be played through once at ``fps``, composed one frame ahead of its reader.
@@ -111,9 +126,10 @@ def composed_ahead(composite: Any, fps: float, playhead: Callable[[float], None]
     :param composite: The clip to play. Between the first frame asked for and the end of the block
         only the composing thread may read its picture.
     :param playhead: Told each instant the composing thread has reached, on that thread.
-    :returns: A copy of ``composite`` whose frames come from that thread, in the order and at the
-        times MoviePy's ``iter_frames`` reads them.
+    :returns: A copy of ``composite``, lasting the frame count nearest its length, whose frames
+        come from that thread, in the order and at the times MoviePy's ``iter_frames`` reads them.
     """
+    counted = _lasting_whole_frames(composite, fps)
     frames: queue.SimpleQueue[tuple[float, np.ndarray] | BaseException | _LastFrame]
     frames = queue.SimpleQueue()
     room = threading.Semaphore(1)
@@ -122,7 +138,7 @@ def composed_ahead(composite: Any, fps: float, playhead: Callable[[float], None]
     def compose() -> None:
         try:
             playhead(0.0)
-            for t, frame in composite.iter_frames(fps=fps, with_times=True, dtype="uint8"):
+            for t, frame in counted.iter_frames(fps=fps, with_times=True, dtype="uint8"):
                 frames.put((t, frame))
                 playhead(t)
                 room.acquire()
@@ -148,7 +164,7 @@ def composed_ahead(composite: Any, fps: float, playhead: Callable[[float], None]
         room.release()
         return composed[1]
 
-    playing = composite.copy()
+    playing = counted.copy()
     playing.frame_function = next_frame
     try:
         yield playing

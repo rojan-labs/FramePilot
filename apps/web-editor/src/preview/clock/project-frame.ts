@@ -3,7 +3,7 @@
  *
  * The export composites the timeline at `t = k / fps` for every project frame `k` and reads, per
  * layer, the source frame its clock names at that instant (`compiler._export_source_frames`:
- * `int(sourceFps * sourceTime + 1e-5)`). Frame `k` is what the exported video shows from
+ * `sourceFrameIndex` in editor-core). Frame `k` is what the exported video shows from
  * `k / fps` until `(k + 1) / fps`. So a source faster than the project (60 fps in a 30 fps
  * project) contributes every other frame to the export, and a monitor that evaluated the plan
  * at the audio clock's continuous time would show frames the export never renders, and

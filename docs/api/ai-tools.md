@@ -266,6 +266,11 @@ says how the cuts sit on it: `picture cuts on a beat: 2 of 4; 9.18s is 0.18s lat
 within 0.045 s counts as on the beat, and cuts next to a speaking shot are left out. It is a
 measurement: nothing snaps, refuses or reports it as a problem.
 
+An edit that leaves a few frames of another source shot at the edge of a clip says so in its result:
+`source shots: clip_a opens with 2 frames of another shot (its source cuts at 383.125s)`. The cuts
+come from the shot ledger, so nothing is said about a source that was not measured. It is a fact: the
+edit stands.
+
 `transcribe` (plan H0.1/T0) accepts only an optional `assetId`; the model cannot supply
 `TranscriptWord[]`. The trusted host resolves that asset, invokes the configured ASR provider
 (local `whisper-cli`, TwelveLabs, Groq, or NVIDIA; see
@@ -757,10 +762,14 @@ after every edit with the rest of the standing findings.
   a layer that hides it, a change of framing of 10% or more at the cut, and a transition over the
   cut all pass. Up to 60 source frames removed, any footage counts. Past that both sides must
   have speech, because a montage cut from one long camera file joins the same source at every cut
-  and those are different shots.
+  and those are different shots. When the source itself has a measured cut between the two sides
+  they are different shots and the check is silent (`source-shots.ts`). When the source was not
+  measured, the finding says so instead of calling it one shot.
 - `flash_frame`: a shot on screen under 0.06 s, or a leftover under a sixth of a second (a sliver
   of the shot beside it, or a lower layer showing between two cutaways). A deliberate two-frame
-  flash of another shot passes.
+  flash of another shot passes. It also names a clip that begins or ends with a leftover of another
+  shot of its own source, how many frames, and the source second to start or end on. A split that
+  plays straight on passes.
 - `short_black`: a hole under 30 frames at the head or between shots, which `picture_coverage`
   leaves alone. A fade to or from black there, and text or a shape written for the black, pass.
 - `sound_end`: music or an effect cut off at full level at the end of the programme while its

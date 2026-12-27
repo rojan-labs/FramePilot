@@ -27,7 +27,6 @@ them, and the plan describes that. Masks and edge styles on stills are still vid
 
 from __future__ import annotations
 
-import bisect
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -42,6 +41,7 @@ from framepilot_engine.effects.transform import (
 from framepilot_engine.render import transition_catalog, transitions
 from framepilot_engine.render.captions import resolve_caption_cue
 from framepilot_engine.render.edge_styles import EdgeStyleRefusal, clip_edge_styles
+from framepilot_engine.render.frame_grid import SOURCE_FRAME_SLACK_SECONDS, source_frame_index
 from framepilot_engine.render.shape_geometry import ShapeBounds, shape_bounds, shape_clip_params
 from framepilot_engine.render.text_overlay import text_overlay_layout
 from framepilot_engine.render.text_reveal import revealed_characters
@@ -66,12 +66,6 @@ CUT_ADJACENCY_TOLERANCE = 1e-3
 
 #: How much of a neighbour's handle an under-layer may borrow, as a multiple of the ramp.
 UNDERLAY_HANDLE_SLACK = 1.05
-
-#: MoviePy's frame-number nudge (``FFMPEG_VideoReader.get_frame_number``): ``int(fps*t + 1e-5)``.
-FRAME_NUMBER_EPSILON = 0.00001
-
-#: Slack when matching a source time to a variable-rate frame's pts (``pts_reader.PTS_EPSILON``).
-FRAME_PTS_EPSILON = 1e-6
 
 #: The export composites on black (``CompositeVideoClip(bg_color=(0, 0, 0))``).
 BACKGROUND_RGB = (0, 0, 0)
@@ -323,7 +317,8 @@ def underlay_material(
     source_start = float(neighbour.source_start)
     # An absent `source_end` means the clip plays to the END of its asset: no handle.
     source_end = float(neighbour.source_end) if neighbour.source_end is not None else None
-    last = source_duration - CUT_ADJACENCY_TOLERANCE
+    # Clear of the end by more than the slack, or the held frame would be the one after the last.
+    last = source_duration - 2 * SOURCE_FRAME_SLACK_SECONDS
 
     def material(handle_start: float, available: float, edge: float) -> UnderlayMaterial:
         plays = rate != 0.0 and available >= abs(rate) * span
@@ -833,27 +828,6 @@ def video_source_time(
     magnitude = abs(speed)
     mirrored_at = local if magnitude == 1.0 else magnitude * local
     return subclip_duration - mirrored_at - 1 / source_fps + start
-
-
-def source_frame_index(
-    source_time: float | None,
-    source_fps: float | None,
-    frame_times: Sequence[float] | None = None,
-) -> int | None:
-    """The frame number the export's reader decodes for ``source_time``.
-
-    ``frame_times`` (a variable-rate source's frame pts in seconds from its first frame) switches
-    to ``pts_reader.reader_frame_index``'s rule: the last frame at or before ``source_time``.
-    Otherwise MoviePy's ``int(fps * t + 1e-5)``.
-    """
-    if source_time is None:
-        return None
-    if frame_times:
-        index = bisect.bisect_right(frame_times, float(source_time) + FRAME_PTS_EPSILON) - 1
-        return min(max(index, 0), len(frame_times) - 1)
-    if source_fps is None:
-        return None
-    return int(source_fps * source_time + FRAME_NUMBER_EPSILON)
 
 
 # ---------------------------------------------------------------------------

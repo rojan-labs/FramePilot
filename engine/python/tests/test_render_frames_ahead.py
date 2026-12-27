@@ -383,3 +383,20 @@ def _stop_at_frame(monkeypatch: pytest.MonkeyPatch, number: int, error: BaseExce
         write_frame(writer, frame)
 
     monkeypatch.setattr(FFMPEG_VideoWriter, "write_frame", stopping)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "fps", "frames"),
+    [
+        (1.4399999999999993, 25, 36),  # three clips end to end, as the compiler adds them up
+        (1.16, 25, 29),  # exactly 29 / 25, which times 25 is 28.999999999999996
+        (1.5, 24, 36),
+        (1.001, 29.97, 30),
+    ],
+)
+def test_an_export_plays_every_frame_of_its_length(seconds: float, fps: float, frames: int) -> None:
+    black = np.zeros((2, 2, 3), np.uint8)
+    composite = VideoClip(lambda _t: black).with_duration(seconds)
+    with composed_ahead(composite, fps, lambda _t: None) as playing:
+        assert sum(1 for _ in playing.iter_frames(fps=fps)) == frames
+    assert composite.duration == seconds

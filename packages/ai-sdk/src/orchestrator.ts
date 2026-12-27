@@ -170,6 +170,7 @@ import { beatNote } from './kernel/beat-note.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
 import { gradeNote } from './kernel/grade-note.js';
 import { replaceNote } from './kernel/replace-note.js';
+import { sourceShotNote } from './kernel/source-shot-note.js';
 import { soundNote } from './kernel/sound-note.js';
 import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
@@ -282,6 +283,7 @@ import type {
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
 import { bakedPictureAreas } from './picture-area.js';
+import { knownSourceCuts } from './source-shots.js';
 import { autoCropNote } from './subject-framing.js';
 import { subjectTracks } from './subject-position.js';
 import { aspectLabel } from './state-block.js';
@@ -4233,6 +4235,7 @@ export class Orchestrator {
     const medianShotSource = directives.applied.find((c) => c.line.startsWith('Pacing:'));
     const pictureAreas = bakedPictureAreas(input.ledger);
     const subjects = subjectTracks(input.ledger);
+    const sourceCuts = knownSourceCuts(input.ledger);
     return {
       userPrompt: input.userPrompt,
       ...(producedChanges !== undefined ? { producedChanges } : {}),
@@ -4249,6 +4252,7 @@ export class Orchestrator {
       ...(evidence ? measuredSubjects(evidence) : {}),
       ...(pictureAreas === undefined ? {} : { pictureAreas }),
       ...(subjects === undefined ? {} : { subjectTracks: subjects }),
+      ...(sourceCuts === undefined ? {} : { sourceCuts }),
     };
   }
 
@@ -6202,6 +6206,8 @@ export class Orchestrator {
         outcomeLine +
         (changed
           ? placementNote(normalized, ctx.project, applied) +
+            // A clip that now begins or ends a few frames into another shot of its source.
+            sourceShotNote(ctx.project, applied, knownSourceCuts(toolCtx.ledger)) +
             // What the shot kept from the footage it replaced (`kernel/replace-note.ts`).
             replaceNote(normalized, ctx.project, applied) +
             // What the fill crops this call added were aimed at (`subject-framing.ts`).

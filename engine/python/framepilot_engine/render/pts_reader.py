@@ -17,14 +17,14 @@ This module fixes that for VFR sources only:
 * A variable-rate source gets :class:`PtsVideoReader`: ffmpeg decodes with
   ``-fps_mode passthrough`` (every decoded frame once, none invented), and the frame at source
   second ``t`` is the last frame whose pts is at or before ``t`` (measured from the first frame,
-  MoviePy's clock zero). Seeks land on an exact frame by seeking halfway between it and the
-  previous one. Scaling and pixel format are MoviePy's own (``scale`` + ``bicubic``, rgb24),
+  MoviePy's clock zero), by :func:`~framepilot_engine.render.frame_grid.source_frame_index`.
+  Seeks land on an exact frame by seeking halfway between it and the previous one. Scaling and
+  pixel format are MoviePy's own (``scale`` + ``bicubic``, rgb24),
   and so is the ffmpeg binary (:func:`~framepilot_engine.media.ffmpeg.find_export_ffmpeg`, BR2.8).
 """
 
 from __future__ import annotations
 
-import bisect
 import logging
 import subprocess
 from dataclasses import dataclass
@@ -37,6 +37,7 @@ import numpy.typing as npt
 
 from framepilot_engine.media.ffmpeg import find_export_ffmpeg, find_ffprobe
 from framepilot_engine.media.untrusted import untrusted_input_options
+from framepilot_engine.render.frame_grid import source_frame_index
 from framepilot_engine.render.frames_ahead import FramesAhead
 from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.subprocess_safety import popen_argv, run_argv, safe_operand
@@ -45,8 +46,6 @@ _log = logging.getLogger(__name__)
 
 #: A forward jump up to this many frames reads through instead of reseeking (MoviePy uses 100).
 FORWARD_READ_THROUGH = 100
-#: Slack when comparing a requested time with a frame's pts, seconds (well under any tick).
-PTS_EPSILON = 1e-6
 
 
 class VideoTimingError(RuntimeError):
@@ -204,10 +203,11 @@ class PtsVideoReader:
         self._opened_for: int | None = None
         self._reads_since_open = 0
 
-    def frame_index(self, t: float) -> int:
-        """The decode-order frame shown at source second ``t``: last pts at or before it."""
-        index = bisect.bisect_right(self._seconds, float(t) + PTS_EPSILON) - 1
-        return min(max(index, 0), self.timing.count - 1)
+    def get_frame_number(self, t: float) -> int:
+        """The decode-order frame shown at source second ``t`` (:func:`source_frame_index`)."""
+        index = source_frame_index(float(t), None, self._seconds)
+        assert index is not None  # a timing always lists at least one frame
+        return index
 
     def _seek_seconds(self, index: int) -> float | None:
         if index == 0:
@@ -290,7 +290,7 @@ class PtsVideoReader:
         """
         if self.proc is not None or self.last_read is not None:
             return
-        index = self.frame_index(t)
+        index = self.get_frame_number(t)
         self._open(index)
         if self.proc is not None:
             self._read_ahead(self.proc)
@@ -300,7 +300,7 @@ class PtsVideoReader:
         """The frame at source second ``t`` (the last frame past the end, as MoviePy does)."""
         if self._idle_decoders is not None:
             self._idle_decoders.used(self)
-        index = self.frame_index(t)
+        index = self.get_frame_number(t)
         opened_for, self._opened_for = self._opened_for, None
         if opened_for is not None and opened_for != index:
             self.release()
@@ -362,12 +362,13 @@ def use_pts_reader(clip: Any, path: str, *, decoder_threads: int | None = None) 
 def reader_frame_index(clip: Any, source_time: float | None, fps: float) -> int | None:
     """The decode-order frame a compiled source clip shows at ``source_time``.
 
-    The one rule the picture and a matte share: pts for a :class:`PtsVideoReader`, MoviePy's
-    ``int(fps * t + 1e-5)`` otherwise.
+    The one rule the picture and a matte share: the open reader's own, so a matte is read for
+    the frame that reader decodes.
     """
     if source_time is None:
         return None
     reader = getattr(clip, "reader", None)
-    if isinstance(reader, PtsVideoReader):
-        return reader.frame_index(source_time)
-    return int(fps * source_time + 0.00001)
+    if reader is not None:
+        frame: int = reader.get_frame_number(source_time)
+        return frame
+    return source_frame_index(source_time, fps)

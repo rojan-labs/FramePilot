@@ -28,6 +28,7 @@ import {
 import type { Asset, Clip, Project, TranscriptWord } from '@framepilot/timeline-schema';
 import { secondsToFrame } from './frame-time.js';
 import { clipKindOf } from './project-index.js';
+import { joinsSameSourceShot, sourceShotAt, type SourceCuts } from './source-shots.js';
 import { authoredBlackFrames } from './temporal-review.js';
 
 /** Slack when comparing times and frame-pixel edges that should be equal. */
@@ -281,6 +282,8 @@ export interface JumpCut {
   /** Asset seconds where the outgoing picture stops and the incoming one resumes. */
   readonly stopsAt: number;
   readonly resumesAt: number;
+  /** Whether the source was measured and no cut was found between the two sides. */
+  readonly isMeasuredShot: boolean;
 }
 
 export interface JumpCutLimits {
@@ -300,11 +303,16 @@ export interface JumpCutLimits {
  * those are different places. Speech on both sides is the evidence available without looking
  * that one person is still sitting in front of one camera, so past `sameMomentSeconds` both
  * sides must have some.
+ *
+ * A source that cuts between the two sides settles it: they are different shots, whoever speaks.
+ *
+ * @param cuts - Where each measured source cuts (`source-shots.ts`).
  */
 export function visibleJumpCuts(
   screen: Screen,
   spokenIn: SpokenIn,
   limits: JumpCutLimits,
+  cuts?: SourceCuts,
 ): readonly JumpCut[] {
   const { project, fps } = screen;
   const uses = new Map<string, number>();
@@ -336,12 +344,21 @@ export function visibleJumpCuts(
     if (skipped > limits.sameMomentSeconds && !(speaks(from.picture) && speaks(to.picture))) {
       continue;
     }
+    const isSameShot = joinsSameSourceShot(
+      cuts,
+      from.picture.clip,
+      to.picture.clip,
+      frame / fps,
+      fps,
+    );
+    if (isSameShot === false) continue;
     if (!sameFraming(from, to, project.resolution)) continue;
     jumps.push({
       frame,
       fromClipId: from.picture.clip.id,
       toClipId: to.picture.clip.id,
       ...sources,
+      isMeasuredShot: isSameShot === true,
     });
   }
   return jumps;
@@ -419,13 +436,16 @@ export interface FlashFrame {
   readonly clipId: string;
 }
 
+const lastsUnder = (frames: number, seconds: number, fps: number): boolean =>
+  frames / fps < seconds - TIME_SLACK_SECONDS;
+
 /** Every picture that is on screen for only a flash, by the limits above. */
 export function flashFrames(screen: Screen): readonly FlashFrame[] {
   const edges = [
     ...new Set(screen.pictures.flatMap(({ startFrame, endFrame }) => [startFrame, endFrame])),
   ].sort((a, b) => a - b);
   const isUnder = (frames: number, seconds: number): boolean =>
-    frames / screen.fps < seconds - TIME_SLACK_SECONDS;
+    lastsUnder(frames, seconds, screen.fps);
   /** What is on screen just before edge `i`, and from it on. Nothing plays outside the edges. */
   const upTo = (i: number): readonly SeenLayer[] => (i <= 0 ? [] : screen.at(edges[i]! - 1));
   const from = (i: number): readonly SeenLayer[] =>
@@ -475,6 +495,88 @@ export function flashFrames(screen: Screen): readonly FlashFrame[] {
     }
   }
   return [...found.values()];
+}
+
+/** A few frames of another shot of its own source, at one end of a clip. */
+export interface StrayShot {
+  readonly clipId: string;
+  readonly edge: 'start' | 'end';
+  /** Sequence frame of the first stray frame, and how many there are. */
+  readonly frame: number;
+  readonly frames: number;
+  /** Source second of the cut they lie across. */
+  readonly sourceCut: number;
+}
+
+/**
+ * Every clip that begins or ends on a leftover of another shot of its source.
+ *
+ * {@link flashFrames} reads clips, and here the flash is inside one: the range runs a frame or
+ * two across a cut the source already has. A split that plays straight on is left out, because
+ * the stray frames belong to the shot beside them and the viewer sees only the source's own cut.
+ *
+ * @param cuts - Where each measured source cuts (`source-shots.ts`).
+ */
+export function strayShotFrames(
+  screen: Screen,
+  cuts: SourceCuts | undefined,
+): readonly StrayShot[] {
+  return screen.pictures.flatMap((picture) =>
+    (['start', 'end'] as const).flatMap((edge) => strayShotAt(screen, cuts, picture, edge) ?? []),
+  );
+}
+
+function strayShotAt(
+  screen: Screen,
+  cuts: SourceCuts | undefined,
+  { clip, kind, startFrame, endFrame }: PictureClip,
+  edge: StrayShot['edge'],
+): StrayShot | undefined {
+  const own = cuts?.[clip.assetId] ?? [];
+  if (kind !== 'video') return undefined;
+  if (!own.some((cut) => cut > clip.sourceStart && cut < clip.sourceEnd)) return undefined;
+  const { fps } = screen;
+  const inward = edge === 'start' ? 1 : -1;
+  const edgeFrame = edge === 'start' ? startFrame : endFrame - 1;
+  const shotOf = (shown: Clip, frame: number) => sourceShotAt(cuts, shown, frame / fps, fps);
+  const stray = shotOf(clip, edgeFrame);
+  let frames = 1;
+  while (shotOf(clip, edgeFrame + inward * frames) === stray) {
+    frames += 1;
+    if (!lastsUnder(frames, LEFTOVER_SECONDS, fps)) return undefined;
+  }
+  const main = shotOf(clip, edgeFrame + inward * frames);
+  // Half the clip or more is the shot, not a leftover on it.
+  if (stray === undefined || main === undefined || frames * 2 >= endFrame - startFrame) {
+    return undefined;
+  }
+  if (!screen.at(edgeFrame).some((seen) => seen.picture.clip.id === clip.id)) return undefined;
+  const beside = edgeFrame - inward;
+  const isCarriedOn =
+    beside >= 0 &&
+    screen
+      .at(beside)
+      .some(
+        ({ picture }) =>
+          picture.clip.assetId === clip.assetId && shotOf(picture.clip, beside) === stray,
+      );
+  if (isCarriedOn) return undefined;
+  return {
+    clipId: clip.id,
+    edge,
+    frame: Math.min(edgeFrame, edgeFrame + inward * (frames - 1)),
+    frames,
+    sourceCut: own[stray < main ? main - 1 : main]!,
+  };
+}
+
+/** A stray in words, after the clip's name: shared by the edit's result and the check. */
+export function strayShotWords({ edge, frames, sourceCut }: StrayShot): string {
+  return (
+    `${edge === 'start' ? 'opens' : 'ends'} with ${String(frames)} ` +
+    `frame${frames === 1 ? '' : 's'} of another shot ` +
+    `(its source cuts at ${String(Math.round(sourceCut * 1000) / 1000)}s)`
+  );
 }
 
 // ---------------------------------------------------------------------------

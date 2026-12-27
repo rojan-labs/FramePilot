@@ -14,7 +14,8 @@ WHY the export still reads frame 0 first. An eager MoviePy reader held frame 0 a
 its next seek either skipped forward to a frame within 100 of it or restarted ffmpeg at the new
 time, and a read that came up short fell back to that frame. The export's reader (no thread cap)
 reproduces that exactly — it starts at frame 0 whenever MoviePy would have skipped forward from
-there — so the frames it produces are the ones the eager reader produced. A capped preview reader
+there — so the frames it produces are the ones the eager reader produced. (Which frame a time
+means is not MoviePy's: see ``ProbedVideoReader.get_frame_number``.) A capped preview reader
 starts at the first instant asked for, which is what the capped reader already did after it
 stopped MoviePy's decoder.
 
@@ -53,6 +54,7 @@ from moviepy.video.VideoClip import VideoClip
 # reader below is built (see the module).
 import framepilot_engine.render.moviepy_compat  # noqa: F401
 from framepilot_engine.render.audio_reader import LazyAudioFileClip
+from framepilot_engine.render.frame_grid import source_frame_index
 from framepilot_engine.render.frames_ahead import FramesAhead
 from framepilot_engine.render.idle_decoders import current_idle_decoders
 from framepilot_engine.render.lazy_frames import LazySize
@@ -162,6 +164,17 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
         #: The frame number the running decoder was started for but not yet asked for.
         self._opened_for: int | None = None
         self._reads_since_start = 0
+
+    def get_frame_number(self, t: float) -> int:
+        """The frame shown at ``t``, by the rule every reader of a source shares.
+
+        MoviePy forgives float noise only (a hundred-thousandth of a frame), so an in-point
+        written at three decimals opened on the frame before the cut it was copied from.
+        """
+        frame = source_frame_index(t, self.fps)
+        assert frame is not None  # both are known here
+        # In the last millisecond of the file there is no next frame to read a time as.
+        return frame if frame < self.n_frames else int(self.fps * t + 0.00001)
 
     def initialize(self, start_time: float = 0) -> None:
         """MoviePy 2.1's ``FFMPEG_VideoReader.initialize``, with ``-threads`` when capped."""
