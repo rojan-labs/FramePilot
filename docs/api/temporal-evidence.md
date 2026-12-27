@@ -97,7 +97,8 @@ passes judgement on none. It renders the first, middle and last frame of its win
 through the same `signalstats` graph that enrols a source file, so a graded shot can be compared
 with the ledger facts its grade was solved from. `scope` cannot stand in for it: it reads float RGB,
 and its saturation is a different quantity from the ledger's. Its window may be as long as the shot,
-because the length does not change what is rendered.
+because the length does not change what is rendered. When the frames hold skin-coloured
+pixels, `skin` carries their mean colour and coverage, which the solved tools' skin cap uses.
 
 Acquisition is bounded to 64 requests, 300 frames per window, and 600 distinct rendered frames per
 batch. Out-of-range frames, duplicate ids, mixed/stale revisions, missing targets, and absent audio
