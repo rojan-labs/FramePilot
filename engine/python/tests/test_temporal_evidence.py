@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -9,9 +10,11 @@ import numpy as np
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from framepilot_engine.audio.asr import AsrModelMissingError
+from framepilot_engine.audio.listening import EdgeHearing, SpokenEdge
 from framepilot_engine.media.assets import AssetIndex
 from framepilot_engine.render.compiler import PictureWindowMiss
-from framepilot_engine.timeline.models import Project
+from framepilot_engine.timeline.models import Project, TranscriptWord
 from framepilot_engine.validation import temporal_evidence as evidence_module
 from framepilot_engine.validation.temporal_evidence import (
     MAX_LOUDNESS_WINDOW_FRAMES,
@@ -25,6 +28,8 @@ from framepilot_engine.validation.temporal_evidence import (
     RangeEvidenceRequest,
     ScopeEvidenceRequest,
     ScopeSample,
+    SpeechEdgesEvidenceRequest,
+    SpeechEvidenceRequest,
     TemporalEvidenceBatch,
     TemporalEvidenceError,
     TemporalEvidenceRequest,
@@ -1243,3 +1248,89 @@ def test_only_a_loudness_window_may_span_more_than_300_frames() -> None:
         AudioEvidenceRequest.model_validate({**wide, "kind": "audio"})
     with pytest.raises(ValidationError, match=f"at most {MAX_LOUDNESS_WINDOW_FRAMES} frames"):
         LoudnessEvidenceRequest.model_validate({**wide, "endFrame": MAX_LOUDNESS_WINDOW_FRAMES + 1})
+
+
+def _speech(end_frame: int, start_frame: int = 0) -> SpeechEvidenceRequest:
+    return SpeechEvidenceRequest.model_validate(
+        {**_base("speech", "speech"), "startFrame": start_frame, "endFrame": end_frame}
+    )
+
+
+def _speech_edges(asset_id: str = "asset") -> SpeechEdgesEvidenceRequest:
+    edge = {"assetId": asset_id, "side": "end", "sourceSeconds": 1.5, "words": ["human"]}
+    return SpeechEdgesEvidenceRequest.model_validate(
+        {**_base("speech_edges", "edges"), "edges": [edge]}
+    )
+
+
+def test_the_mix_is_heard_in_timeline_seconds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    composition = _FakeComposition()
+    monkeypatch.setattr(evidence_module, "compile_timeline", lambda *_args, **_kwargs: composition)
+    monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
+    lengths: list[float] = []
+
+    def transcribe(path: Path) -> list[TranscriptWord]:
+        with wave.open(str(path), "rb") as handle:
+            lengths.append(handle.getnframes() / handle.getframerate())
+        return [TranscriptWord(word="hello", start=0.25, end=0.5)]
+
+    monkeypatch.setattr(evidence_module, "transcribe", transcribe)
+
+    [result] = acquire_temporal_evidence(
+        _long_project(20), tmp_path, [_speech(450, start_frame=150)]
+    ).results
+
+    assert result.kind == "speech"
+    assert lengths == [pytest.approx(10.0, abs=0.01)]
+    assert [(w.word, w.start, w.end) for w in result.words] == [("hello", 5.25, 5.5)]
+
+
+def test_edges_are_heard_in_the_recording_without_composing_the_timeline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "a.mp4").write_bytes(b"media")
+    asked: list[SpokenEdge] = []
+
+    def listen(edges: list[SpokenEdge], **_kwargs: object) -> list[EdgeHearing]:
+        asked.extend(edges)
+        return [EdgeHearing(heard=["you're"], missing=["human"], whole_at=1.9)]
+
+    def never(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("listening at edges must not compile the timeline")
+
+    monkeypatch.setattr(evidence_module, "compile_timeline", never)
+    monkeypatch.setattr(evidence_module, "listen_at_edges", listen)
+
+    [result] = acquire_temporal_evidence(_project(), tmp_path, [_speech_edges()]).results
+
+    assert result.kind == "speech_edges"
+    assert result.model_dump(by_alias=True)["samples"] == [
+        {"heard": ["you're"], "missing": ["human"], "wholeAt": 1.9}
+    ]
+    assert [(e.media.name, e.side, e.at, e.words) for e in asked] == [
+        ("a.mp4", "end", 1.5, ["human"])
+    ]
+
+
+def test_listening_without_the_speech_model_says_where_to_set_it_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "a.mp4").write_bytes(b"media")
+
+    def listen(*_args: object, **_kwargs: object) -> list[EdgeHearing]:
+        raise AsrModelMissingError("large", tmp_path / "model.bin")
+
+    monkeypatch.setattr(evidence_module, "listen_at_edges", listen)
+
+    with pytest.raises(TemporalEvidenceError, match="not set up on this computer"):
+        acquire_temporal_evidence(_project(), tmp_path, [_speech_edges()])
+
+
+def test_an_edge_in_media_outside_the_project_is_not_read(tmp_path: Path) -> None:
+    project = _project()
+    project.assets[0].path = "../../elsewhere.mp4"
+
+    with pytest.raises(TemporalEvidenceError, match="missing"):
+        acquire_temporal_evidence(project, tmp_path, [_speech_edges()])

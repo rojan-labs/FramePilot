@@ -50,6 +50,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import statistics
@@ -1244,17 +1245,25 @@ def _wav_duration_seconds(wav_path: Path) -> float:
 
 
 def _prepare_mono16k_wav(
-    media_path: Path, out_path: Path, *, run: SubprocessRunner, timeout: float | None
+    media_path: Path,
+    out_path: Path,
+    *,
+    run: SubprocessRunner,
+    timeout: float | None,
+    stretch: tuple[float, float] | None = None,
 ) -> None:
     """Extract mono 16kHz PCM WAV via ffmpeg — the input format whisper.cpp expects.
 
+    :param stretch: Only this part of the media, ``(start, end)`` in its own seconds.
     :raises AsrNoAudioError: If the decode failed because there is no audio stream.
     """
     argv = [
         find_ffmpeg(),
         "-y",
+        *([] if stretch is None else ["-ss", f"{stretch[0]:.3f}"]),
         "-i",
         str(media_path),
+        *([] if stretch is None else ["-t", f"{stretch[1] - stretch[0]:.3f}"]),
         "-ar",
         "16000",
         "-ac",
@@ -1305,6 +1314,7 @@ def extract_mono16k_wav(
     *,
     run: SubprocessRunner | None = None,
     timeout: float | None = 300.0,
+    stretch: tuple[float, float] | None = None,
 ) -> bytes:
     """Decode ``media_path``'s audio to a mono 16 kHz PCM WAV and return its bytes.
 
@@ -1315,13 +1325,14 @@ def extract_mono16k_wav(
     (linear samples, sliceable on a frame boundary without re-encoding) and the host
     chunks + uploads it itself. Same ffmpeg prep the local whisper path uses.
 
+    :param stretch: Only this part of the media, ``(start, end)`` in its own seconds.
     :raises AsrTranscriptionError: if ffmpeg is unavailable or the decode fails.
     """
     runner = run or _default_runner
     with tempfile.TemporaryDirectory(prefix="framepilot-asr-prep-") as tmp:
         wav_path = Path(tmp) / "audio.wav"
         try:
-            _prepare_mono16k_wav(media_path, wav_path, run=runner, timeout=timeout)
+            _prepare_mono16k_wav(media_path, wav_path, run=runner, timeout=timeout, stretch=stretch)
         except FFmpegNotFoundError as exc:
             raise AsrTranscriptionError(f"ffmpeg unavailable for ASR audio prep: {exc}") from exc
         return wav_path.read_bytes()
@@ -1332,17 +1343,22 @@ def _whisper_argv(
     *,
     model: str,
     model_file: Path,
-    wav_path: Path,
-    out_prefix: Path,
+    wav_paths: Sequence[Path],
     read_help: HelpReader | None,
 ) -> list[str]:
-    """The whisper-cli command line for one word-timed transcription (pure but for the probe)."""
+    """The whisper-cli command line for word-timed transcription (pure but for the probe).
+
+    Each file's words land beside it as ``<name>.json`` (:func:`_whisper_words`).
+    """
     argv = [
         whisper_cli,
         "-m",
         str(model_file),
-        "-f",
-        str(wav_path),
+        *(
+            argument
+            for wav_path in wav_paths
+            for argument in ("-f", str(wav_path), "-of", str(wav_path.with_suffix("")))
+        ),
         "-ml",
         "1",
         "-sow",
@@ -1366,11 +1382,35 @@ def _whisper_argv(
         "auto",
         "-sns",
         "-ojf",
-        "-of",
-        str(out_prefix),
         "-np",
     ]
     return argv
+
+
+def _whisper_words(wav_path: Path) -> list[TranscriptWord]:
+    """The words whisper-cli wrote for one file of :func:`_whisper_argv`."""
+    json_path = wav_path.with_suffix(".json")
+    if not json_path.is_file():
+        raise AsrTranscriptionError(
+            f"whisper-cli did not produce the expected JSON output at {json_path}."
+        )
+    try:
+        # whisper.cpp writes token text as raw bytes, and a token can end inside a
+        # multi-byte character (Devanagari, CJK, emoji). A strict decode failed the
+        # whole transcript on one such token; the bytes are kept here and rejoined
+        # into characters when tokens are merged into words (`_complete_utf8`).
+        data = json.loads(json_path.read_text(encoding="utf-8", errors="surrogateescape"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AsrTranscriptionError(f"Failed to read whisper-cli output: {exc}") from exc
+    return parse_whisper_json(data)
+
+
+def _installed_model(model: str) -> Path:
+    """The model's file, or :class:`AsrModelMissingError` when it was never set up."""
+    model_file = model_path(model)
+    if not model_file.exists():
+        raise AsrModelMissingError(model, model_file)
+    return model_file
 
 
 def transcribe_local(
@@ -1401,9 +1441,7 @@ def transcribe_local(
     :raises AsrTranscriptionError: If ffmpeg/whisper-cli fail or produce no output.
     """
     whisper_cli = find_whisper_cli()
-    model_file = model_path(model)
-    if not model_file.exists():
-        raise AsrModelMissingError(model, model_file)
+    model_file = _installed_model(model)
     runner = run or _default_runner
 
     with tempfile.TemporaryDirectory(prefix="framepilot-asr-") as tmp:
@@ -1414,32 +1452,15 @@ def transcribe_local(
         except FFmpegNotFoundError as exc:
             raise AsrTranscriptionError(f"ffmpeg unavailable for ASR audio prep: {exc}") from exc
 
-        out_prefix = tmp_dir / "transcript"
         argv = _whisper_argv(
             whisper_cli,
             model=model,
             model_file=model_file,
-            wav_path=wav_path,
-            out_prefix=out_prefix,
+            wav_paths=[wav_path],
             read_help=read_help,
         )
         runner(argv, whisper_timeout_seconds(_wav_duration_seconds(wav_path), floor=timeout))
-
-        json_path = out_prefix.with_suffix(".json")
-        if not json_path.is_file():
-            raise AsrTranscriptionError(
-                f"whisper-cli did not produce the expected JSON output at {json_path}."
-            )
-        try:
-            # whisper.cpp writes token text as raw bytes, and a token can end inside a
-            # multi-byte character (Devanagari, CJK, emoji). A strict decode failed the
-            # whole transcript on one such token; the bytes are kept here and rejoined
-            # into characters when tokens are merged into words (`_complete_utf8`).
-            data = json.loads(json_path.read_text(encoding="utf-8", errors="surrogateescape"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise AsrTranscriptionError(f"Failed to read whisper-cli output: {exc}") from exc
-
-    return parse_whisper_json(data)
+        return _whisper_words(wav_path)
 
 
 # ---------------------------------------------------------------------------
@@ -1475,12 +1496,13 @@ def _content_hash(
     model: str,
     *,
     timing_version: int = TRANSCRIPT_TIMING_VERSION,
+    decoding: str = "",
     chunk_size: int = 1024 * 1024,
 ) -> str:
     digest = hashlib.sha256()
     digest.update(model.encode("utf-8"))
     # Separated from the model name by NUL so no model name can collide with a salt.
-    digest.update(f"\0timing-v{timing_version}\0".encode())
+    digest.update(f"\0timing-v{timing_version}{decoding}\0".encode())
     with media_path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(chunk_size), b""):
             digest.update(chunk)
@@ -1508,19 +1530,86 @@ def transcribe(
             media_path, model=model, run=run, timeout=timeout, read_help=read_help
         )
 
-    key = _content_hash(media_path, model)
-    cache_file = cache_dir() / f"{key}.json"
-    if cache_file.is_file():
-        try:
-            cached = json.loads(cache_file.read_text(encoding="utf-8"))
-            return [TranscriptWord.model_validate(w) for w in cached]
-        except (OSError, json.JSONDecodeError, ValidationError):
-            _log.warning("Discarding unreadable ASR cache entry %s", cache_file)
-
+    cache_file = cache_dir() / f"{_content_hash(media_path, model)}.json"
+    cached = _read_cached_words(cache_file)
+    if cached is not None:
+        return cached
     words = transcribe_local(media_path, model=model, run=run, timeout=timeout, read_help=read_help)
+    _write_cached_words(cache_file, words)
+    return words
+
+
+def _read_cached_words(cache_file: Path) -> list[TranscriptWord] | None:
+    if not cache_file.is_file():
+        return None
+    try:
+        cached = json.loads(cache_file.read_text(encoding="utf-8"))
+        return [TranscriptWord.model_validate(word) for word in cached]
+    except (OSError, json.JSONDecodeError, ValidationError):
+        _log.warning("Discarding unreadable ASR cache entry %s", cache_file)
+        return None
+
+
+def _write_cached_words(cache_file: Path, words: Sequence[TranscriptWord]) -> None:
     try:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps([w.model_dump() for w in words]), encoding="utf-8")
     except OSError as exc:  # pragma: no cover - cache write is best-effort
         _log.warning("Failed to write ASR cache entry %s: %s", cache_file, exc)
-    return words
+
+
+#: whisper's encoder works on 1500 steps for its 30 s window, whatever the file's length.
+_ENCODER_STEPS = 1500
+#: The steps a short file is given for each of its seconds. It fills 50; given only a few more,
+#: the recogniser repeats itself or stops early ("It does have a limit. It does have a limit."
+#: for "a limit. And I have seen"). At this many it heard what the full window hears.
+_SNIPPET_STEPS_PER_SECOND = 120
+#: Part of a snippet's cache key: a change to how snippets are decoded listens again.
+_SNIPPET_DECODING = f"-snippet-greedy-{_SNIPPET_STEPS_PER_SECOND}"
+
+
+def transcribe_snippets(
+    wav_paths: Sequence[Path],
+    *,
+    model: str = DEFAULT_ASR_MODEL,
+    run: SubprocessRunner | None = None,
+    read_help: HelpReader | None = None,
+) -> list[list[TranscriptWord]]:
+    """The words in each of several mono 16 kHz WAVs a few seconds long.
+
+    :func:`transcribe` costs a 5 s file what it costs a 30 s one, plus the model's load. Here
+    the files share one load, the encoder reads the length of the file rather than 30 s, and
+    decoding is greedy. Hearing 5 s of speech costs about 1 s instead of 3.
+
+    Every file is cached by its samples, so a sound listened to twice costs nothing.
+
+    :returns: One word list per file, in order, in that file's own seconds.
+    :raises WhisperCliNotFoundError: If the binary cannot be located.
+    :raises AsrModelMissingError: If the model is not installed locally.
+    :raises AsrTranscriptionError: If whisper-cli fails or produces no output.
+    """
+    cache_files = [
+        cache_dir() / f"{_content_hash(path, model, decoding=_SNIPPET_DECODING)}.json"
+        for path in wav_paths
+    ]
+    words = [_read_cached_words(cache_file) for cache_file in cache_files]
+    unheard = [path for path, known in zip(wav_paths, words, strict=True) if known is None]
+    if unheard:
+        durations = [_wav_duration_seconds(path) for path in unheard]
+        steps = min(_ENCODER_STEPS, math.ceil(max(durations) * _SNIPPET_STEPS_PER_SECOND))
+        argv = _whisper_argv(
+            find_whisper_cli(),
+            model=model,
+            model_file=_installed_model(model),
+            wav_paths=unheard,
+            read_help=read_help,
+        )
+        argv += ["-bs", "1", "-bo", "1", "-nf", "-ac", str(steps)]
+        (run or _default_runner)(argv, whisper_timeout_seconds(sum(durations)))
+    heard: list[list[TranscriptWord]] = []
+    for path, cache_file, known in zip(wav_paths, cache_files, words, strict=True):
+        if known is None:
+            known = _whisper_words(path)
+            _write_cached_words(cache_file, known)
+        heard.append(known)
+    return heard

@@ -35,6 +35,8 @@ import type { HostExecutionContext, HostToolExecutor, HostToolOutcome } from './
 import { outcomeCharge, preflightCharge } from './kernel/cost/analysis-caps.js';
 import { createTemporalEvidenceAcquirer } from './temporal-evidence-client.js';
 import { TemporalEvidenceBatchSchema, TEMPORAL_EVIDENCE_VERSION } from './temporal-review.js';
+import { planListening } from './edit-listening.js';
+import { knownPauses } from './pauses.js';
 import {
   MeasureLoudnessArgsSchema,
   interpretLoudness,
@@ -191,6 +193,8 @@ const TOOL_TIMEOUT_MS: Record<string, number> = {
   // The whole programme's sound composed and metered: a whole-timeline compile, then the
   // mix streamed through ebur128. Seconds on a short; minutes on a long edit, cold.
   measure_loudness: 300_000,
+  // The same compile, then speech recognition over up to ten minutes of mix.
+  listen_to_edit: 600_000,
 };
 
 /**
@@ -2011,6 +2015,15 @@ export function planSidecarCall(
     };
   }
   if (name === 'measure_loudness') return loudnessPlan(args, project);
+  if (name === 'listen_to_edit') {
+    const listening = planListening(project, args, knownPauses(ctx.ledger));
+    if ('refusal' in listening) return null;
+    return {
+      route: TEMPORAL_EVIDENCE_ROUTE,
+      body: { project, requests: listening.requests },
+      interpret: listening.interpret,
+    };
+  }
   const searchRoute = SEARCH_ROUTES[name];
   if (searchRoute !== undefined) {
     return {
@@ -2398,6 +2411,10 @@ export function createSidecarExecutor(options: SidecarExecutorOptions): HostTool
       if (call.name === 'measure_loudness') {
         const refusal = loudnessRefusal(ctx.project, call.arguments);
         if (refusal !== undefined) return { status: 'failed', summary: refusal };
+      }
+      if (call.name === 'listen_to_edit') {
+        const listening = planListening(ctx.project, call.arguments);
+        if ('refusal' in listening) return { status: 'failed', summary: listening.refusal };
       }
       // Forward the host-held embedding keys (the same ones index_media uses) to the
       // visual query routes; without them a TwelveLabs-indexed project answers from the

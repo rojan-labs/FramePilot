@@ -139,6 +139,7 @@ aimed and which are only centred. A `crop` you pass is never moved.
 | `export_video`                      | Final export (after approval)                                  | action           | yes        |
 | `analyze_silence`                   | Detect silent gaps (ffmpeg silencedetect)                      | analysis         | yes        |
 | `measure_loudness`                  | Meter the timeline mix or a role stem (LUFS, LRA, peaks)       | analysis         | yes        |
+| `listen_to_edit`                    | Hear what the mix says, and words lost at its cuts             | analysis         | yes        |
 | `detect_scenes`                     | Detect scene cuts (ffmpeg scene score)                         | analysis         | yes        |
 | `detect_subjects`                   | Detect people/objects in frames (Subject Intelligence pack)    | analysis         | yes        |
 | `find_mask_targets` … `delete_mask` | The masking domain — see [ai-masking.md](./ai-masking.md)      | analysis / write | yes        |
@@ -318,6 +319,24 @@ A loudness window may span thirty minutes at 60 fps (picture evidence windows st
 frames): integrated loudness is gated against the programme's own level, so it cannot be
 assembled from short windows. An empty timeline or a range past its end is refused before
 anything is sent; a role no track is labelled with is refused by the engine.
+
+### Listening to the edit: `listen_to_edit`
+
+`listen_to_edit` hears a stretch of the timeline as it plays and says whether its cuts lose words
+([ADR 0218](../adr/0218-a-run-can-hear-its-own-edit.md)). It is a host-run read in the audio domain, on
+the same route as `measure_loudness`, charged to the same `ffmpegSeconds` budget. It takes
+`startSeconds` and `endSeconds` (default the whole timeline, at most ten minutes at 60 fps).
+
+The `reading` holds three things:
+
+- cuts that lose a word: the word, and how much later or earlier the clip has to stop or start;
+- cuts with no pause that keep their words whole, which can still sound abrupt;
+- the words heard in the mix, with their times.
+
+A run also listens to its own cuts without being asked, after each edit, and the self-check reports what
+it heard as `words_heard`. Cuts that were in the project before the run are left alone. Both need the
+local whisper model. Without it nothing is claimed about the words, and the answer says how to install
+one.
 
 ### Caption design tools
 

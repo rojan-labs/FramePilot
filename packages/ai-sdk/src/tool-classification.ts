@@ -131,6 +131,7 @@ export const TOOL_CLASSIFICATION: Readonly<Record<string, ToolClassification>> =
   // The run's own mix, metered: like `check_caption_legibility`, a look at the edit that is
   // only useful after the mix exists, so it must stay reachable in the execution stages.
   measure_loudness: { role: 'inspection', scope: 'timeline_dependent' },
+  listen_to_edit: { role: 'inspection', scope: 'timeline_dependent' },
   // --- analysisTool: sidecar/ffmpeg-backed reads of the SOURCE MEDIA -------------------
   // These analyze assets, not the arrangement, so a cut cannot invalidate them. This is
   // the group whose absence caused the re-analysis loop.

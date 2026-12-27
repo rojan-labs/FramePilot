@@ -22,7 +22,8 @@
  * ## What decides an edge
  *
  * The sound, where the engine measured its pauses (`pauses.ts`): an edge in a pause goes through
- * no word, whatever the transcript's times say. Without a measurement the transcript decides.
+ * no word, whatever the transcript's times say. An edge somebody listened to (`cut-listening.ts`)
+ * is what was heard there, over both. Without either the transcript decides.
  */
 import {
   assetsWithEstimatedWordTimes,
@@ -40,6 +41,11 @@ import type { Project, TranscriptWord } from '@framepilot/timeline-schema';
 import { spanIsHeard } from './audible-sound.js';
 import { frameToSeconds, secondsToFrame } from './frame-time.js';
 import { HEARABLE_SECONDS, pauseAt, type SourcePauses } from './pauses.js';
+import {
+  MAX_SPEECH_EDGE_WORDS,
+  type SpeechEdgeAnswer,
+  type SpeechEdgeQuestion,
+} from './temporal-review.js';
 import { detectTranscriptLoop } from './transcript-loop.js';
 
 const log = createLogger('ai-sdk:heard-speech');
@@ -84,12 +90,38 @@ export interface StrayWords {
   readonly cleanWord: string;
 }
 
+/** Words the transcript puts in the clip that are not heard in it. */
+export interface LostWords {
+  readonly words: readonly string[];
+  /** Timeline seconds the edge has to move outwards for them to be whole. */
+  readonly toKeep: number;
+}
+
+/** What was heard at each edge listened to, by {@link edgeQuestionKey}. */
+export type HeardEdges = Readonly<Record<string, SpeechEdgeAnswer>>;
+
+/** Names one question, so an edge nobody moved is not asked about twice. */
+export function edgeQuestionKey({
+  assetId,
+  side,
+  sourceSeconds,
+  beside,
+}: SpeechEdgeQuestion): string {
+  const neighbour = beside === undefined ? '' : beside.map((time) => time.toFixed(2)).join('-');
+  return [assetId, side, sourceSeconds.toFixed(3), neighbour].join('|');
+}
+
 /** What one edge of a speech clip does to the words around it. */
 export interface SpeechEdge {
   /** Timeline second of the edge. */
   readonly at: number;
   readonly insideWord?: CutWord;
   readonly stray?: StrayWords;
+  readonly lost?: LostWords;
+  /** What to listen for here. Absent when the edge is in a pause or the sound plays on. */
+  readonly question?: SpeechEdgeQuestion;
+  /** What was heard here, when somebody listened. */
+  readonly answer?: SpeechEdgeAnswer;
   /** The edge falls between two words of one sentence, and nothing carries it on. */
   readonly midSentence: boolean;
 }
@@ -230,6 +262,7 @@ interface EdgeInput {
   readonly fps: number;
   readonly mediaEnd: number | undefined;
   readonly pauses: SourcePauses | undefined;
+  readonly answers: HeardEdges | undefined;
 }
 
 /** Whether another heard clip plays on from this edge, so the sound never stops here. */
@@ -249,6 +282,51 @@ function soundCarriesOn({ side, span, heard, fps }: EdgeInput): boolean {
         (CONTIGUOUS_SOURCE_FRAMES / fps) * other.speed
     );
   });
+}
+
+/** A word this far inside the edge is not the word at the edge. */
+const EDGE_WORD_REACH_SECONDS = 1.5;
+
+/**
+ * What to listen for at this edge, or `undefined` when no word can be lost at it: it is in a
+ * measured pause, at the end of the recording, away from any word, or the sound plays on.
+ */
+function questionAt(input: EdgeInput): SpeechEdgeQuestion | undefined {
+  const { side, span, range, heard, fps, mediaEnd, pauses } = input;
+  const source = side === 'end' ? span.sourceEnd : span.sourceStart;
+  const recordingStops =
+    side === 'end' ? mediaEnd !== undefined && source >= mediaEnd - 1 / fps : source < 1 / fps;
+  if (recordingStops) return undefined;
+  if (pauseAt(pauses, span.assetId, source, span.speed) !== undefined) return undefined;
+  const word = range.words[side === 'end' ? range.last : range.first]!;
+  const words =
+    side === 'end'
+      ? range.words.slice(
+          Math.max(range.first, range.last + 1 - MAX_SPEECH_EDGE_WORDS),
+          range.last + 1,
+        )
+      : range.words.slice(
+          range.first,
+          Math.min(range.last + 1, range.first + MAX_SPEECH_EDGE_WORDS),
+        );
+  const inside = word.start < source && word.end > source;
+  const inwards = side === 'end' ? source - word.start : word.end - source;
+  if (!inside && inwards > EDGE_WORD_REACH_SECONDS) return undefined;
+  if (soundCarriesOn(input)) return undefined;
+  const at = side === 'end' ? span.end : span.start;
+  const against = heard.find(
+    (other) =>
+      other !== span &&
+      other.assetId === span.assetId &&
+      Math.abs((side === 'end' ? other.start : other.end) - at) <= 0.5 / fps,
+  );
+  return {
+    assetId: span.assetId,
+    side,
+    sourceSeconds: source,
+    words: words.map((heardWord) => heardWord.word),
+    ...(against === undefined ? {} : { beside: [against.sourceStart, against.sourceEnd] }),
+  };
 }
 
 /**
@@ -311,6 +389,22 @@ function strayAt({ side, span, range, fps }: EdgeInput): StrayWords | undefined 
   };
 }
 
+/** What listening says about an edge: words it loses, or the stray words that are really there. */
+function heardAtEdge(
+  question: SpeechEdgeQuestion,
+  answer: SpeechEdgeAnswer,
+  stray: StrayWords | undefined,
+  span: ClipSpan,
+): Pick<SpeechEdge, 'lost' | 'stray'> {
+  if (answer.missing.length === 0 || answer.wholeAt === undefined) {
+    return stray === undefined ? {} : { stray };
+  }
+  // A leftover of the next sentence that nobody hears is neither a leftover nor a loss.
+  if (stray !== undefined && answer.missing.length <= stray.count) return {};
+  const outwards = Math.abs(answer.wholeAt - question.sourceSeconds);
+  return { lost: { words: answer.missing, toKeep: outwards / span.speed } };
+}
+
 function readEdge(input: EdgeInput): SpeechEdge {
   const { side, span, range } = input;
   const at = side === 'end' ? span.end : span.start;
@@ -318,10 +412,16 @@ function readEdge(input: EdgeInput): SpeechEdge {
   const beyond = range.words[side === 'end' ? range.last + 1 : range.first - 1];
   const midSentence = beyond?.sentence === here.sentence && !sentenceCarriesOn(input);
   const stray = midSentence ? strayAt(input) : undefined;
+  const question = questionAt(input);
+  const answer = question && input.answers?.[edgeQuestionKey(question)];
+  if (question !== undefined && answer !== undefined) {
+    return { at, midSentence, question, answer, ...heardAtEdge(question, answer, stray, span) };
+  }
   const insideWord = wordCutAt(input);
   return {
     at,
     midSentence,
+    ...(question === undefined ? {} : { question }),
     ...(stray === undefined ? {} : { stray }),
     ...(insideWord === undefined ? {} : { insideWord }),
   };
@@ -334,11 +434,13 @@ function readEdge(input: EdgeInput): SpeechEdge {
  * @param project - The project to read. Not mutated.
  * @param pauses - Where each recording's speech stops, when it was measured.
  * @param wanted - Limits which clips are described; the rest still count as neighbours.
+ * @param answers - What was heard at the edges listened to so far.
  */
 export function heardClips(
   project: Project,
   pauses?: SourcePauses,
   wanted: (clipId: string) => boolean = () => true,
+  answers?: HeardEdges,
 ): readonly HeardClip[] {
   if (project.transcript.length === 0) return [];
   if (detectTranscriptLoop(project.transcript) !== undefined) return [];
@@ -373,7 +475,7 @@ export function heardClips(
     let after = index + 1;
     while (after < speaking.length && speaking[after]!.span.start < span.end - slack) after += 1;
     const mediaEnd = assets.get(span.assetId)?.durationSeconds;
-    const shared = { span, range, heard, fps, mediaEnd, pauses };
+    const shared = { span, range, heard, fps, mediaEnd, pauses, answers };
     return [
       {
         clipId: span.clipId,

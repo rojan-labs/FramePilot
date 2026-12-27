@@ -63,35 +63,51 @@ function timelineEndSeconds(project: Project): number {
 }
 
 /**
- * Resolve the call to a frame window, or say why there is nothing to measure.
+ * The frames of a stretch of the timeline, or why there is nothing there to `act` on.
  *
  * Frames are rounded outwards, and the end is held to the engine's own last frame
  * (`ceil(duration × fps)`), which is the bound its request validation enforces.
+ *
+ * @param act - What the caller does with the stretch, as in "Cannot measure loudness".
  */
+export function timelineFrames(
+  project: Project,
+  range: {
+    readonly startSeconds?: number | undefined;
+    readonly endSeconds?: number | undefined;
+  },
+  act: string,
+): { readonly startFrame: number; readonly endFrame: number } | { readonly refusal: string } {
+  const fps = project.fps;
+  const endSeconds = timelineEndSeconds(project);
+  const lastFrame = Math.ceil(endSeconds * fps);
+  if (lastFrame <= 0) {
+    return { refusal: `Cannot ${act}: the timeline is empty. Place clips first.` };
+  }
+  const startFrame = Math.max(0, Math.floor((range.startSeconds ?? 0) * fps));
+  const endFrame = Math.min(lastFrame, Math.ceil((range.endSeconds ?? endSeconds) * fps));
+  if (endFrame > startFrame) return { startFrame, endFrame };
+  const asked =
+    range.endSeconds === undefined
+      ? `from ${String(range.startSeconds ?? 0)}s`
+      : `over ${String(range.startSeconds ?? 0)}–${String(range.endSeconds)}s`;
+  return {
+    refusal:
+      `Cannot ${act} ${asked}: that range is empty or past the end of the ` +
+      `timeline, which ends at ${String(round1(endSeconds))}s. Leave startSeconds and ` +
+      'endSeconds out to take the whole timeline.',
+  };
+}
+
+/** Resolve the call to a frame window, or say why there is nothing to measure. */
 export function loudnessWindow(
   project: Project,
   args: MeasureLoudnessArgs,
 ): LoudnessWindow | { readonly refusal: string } {
   const fps = project.fps;
-  const endSeconds = timelineEndSeconds(project);
-  const lastFrame = Math.ceil(endSeconds * fps);
-  if (lastFrame <= 0) {
-    return { refusal: 'Cannot measure loudness: the timeline is empty. Place clips first.' };
-  }
-  const startFrame = Math.max(0, Math.floor((args.startSeconds ?? 0) * fps));
-  const endFrame = Math.min(lastFrame, Math.ceil((args.endSeconds ?? endSeconds) * fps));
-  if (endFrame <= startFrame) {
-    const asked =
-      args.endSeconds === undefined
-        ? `from ${String(args.startSeconds ?? 0)}s`
-        : `over ${String(args.startSeconds ?? 0)}–${String(args.endSeconds)}s`;
-    return {
-      refusal:
-        `Cannot measure loudness ${asked}: that range is empty or past the end of the ` +
-        `timeline, which ends at ${String(round1(endSeconds))}s. Leave startSeconds and ` +
-        'endSeconds out to measure the whole timeline.',
-    };
-  }
+  const frames = timelineFrames(project, args, 'measure loudness');
+  if ('refusal' in frames) return frames;
+  const { startFrame, endFrame } = frames;
   if (endFrame - startFrame > MAX_LOUDNESS_WINDOW_FRAMES) {
     const limitSeconds = round1(MAX_LOUDNESS_WINDOW_FRAMES / fps);
     return {

@@ -283,6 +283,7 @@ import type {
 } from './run-controls.js';
 import type { LedgerSnapshot } from './ledger.js';
 import { bakedPictureAreas } from './picture-area.js';
+import { CutListener, type CutsHeard } from './cut-listening.js';
 import { knownPauses } from './pauses.js';
 import { knownSourceCuts } from './source-shots.js';
 import { autoCropNote } from './subject-framing.js';
@@ -735,13 +736,6 @@ const CONTENT_EVIDENCE_TOOLS: ReadonlySet<string> = new Set([
  * the point where "I trimmed this" becomes "I chose these moments".
  */
 const UNEVIDENCED_SHOT_CAVEAT_THRESHOLD = 3;
-
-/** Did this call produce real evidence about what is in the footage? */
-function isContentEvidenceFact(fact: { readonly key: string; readonly status: string }): boolean {
-  if (fact.status !== 'completed') return false;
-  const name = fact.key.split(':')[0] ?? '';
-  return CONTENT_EVIDENCE_TOOLS.has(name);
-}
 
 /**
  * How many times one agent step re-issues its model call after an UNUSABLE response.
@@ -3598,6 +3592,7 @@ export function summarizeReadResult(
     }
     case 'check_caption_legibility':
     case 'measure_loudness':
+    case 'listen_to_edit':
     case 'measure_subject': {
       // Geometry the model places text by: the host already wrote it as lines (head, face
       // band, width per band, the title answer). A JSON slice would cut the band list and
@@ -4219,6 +4214,8 @@ export class Orchestrator {
      * different from "nothing was found" and is reported as such by the checks.
      */
     evidence?: EvidenceStore,
+    /** What the run has heard at its cuts, on the routes that listen. */
+    cutsHeard?: CutsHeard,
   ): CritiqueOptions {
     // A request that stated a RANGE ("20–35 seconds") also stated its own tolerance; using
     // the 2s default over the range's midpoint would fail a 34-second cut the brief allowed.
@@ -4255,6 +4252,7 @@ export class Orchestrator {
       ...(subjects === undefined ? {} : { subjectTracks: subjects }),
       ...(sourceCuts === undefined ? {} : { sourceCuts }),
       ...(pauses === undefined ? {} : { pauses }),
+      ...(cutsHeard === undefined ? {} : { cutsHeard }),
     };
   }
 
@@ -4670,6 +4668,8 @@ export class Orchestrator {
      * the whole list on every call. Absent before the model writes one.
      */
     modelPlan?: readonly ModelPlanItem[],
+    /** What the run has heard at its cuts so far. */
+    cutsHeard?: CutsHeard,
   ): {
     readonly messages: AiMessage[];
     /**
@@ -4761,7 +4761,11 @@ export class Orchestrator {
     const briefing = taskMemory
       ? buildStateBriefing(
           taskMemory,
-          standingFindings(working, this.critiqueOptions(input, agentOptions, true), input.project),
+          standingFindings(
+            working,
+            this.critiqueOptions(input, agentOptions, true, undefined, cutsHeard),
+            input.project,
+          ),
           modelPlan,
           this.canLookAtCut(working) ? cutCoverage(working, taskMemory.cutLooks.seen) : undefined,
         )
@@ -9548,6 +9552,11 @@ export class Orchestrator {
     const ledgerAskedAssetIds = placedBinAssetIds(input.project);
     /** How many mid-run ledger re-reads this run has spent. */
     let ledgerRefreshes = 0;
+    /** The run hearing its own cuts (ADR 0218). A host with no evidence route cannot. */
+    const cuts =
+      review.temporalEvidence === undefined
+        ? undefined
+        : new CutListener(review.temporalEvidence, input.project, knownPauses(ledger), runSignal);
     /** Whether this run has spent its one wait for late reviews (see `LATE_REVIEW_WAIT_MS`). */
     let lateReviewsAwaited = false;
     // Mirror of the reducer's cumulative applied ops; feeds the completion report and
@@ -9793,19 +9802,25 @@ export class Orchestrator {
      * a finding arrived during the wait — the editor ended it. Status `verifying` is what the
      * panel shows while the reply is written and the run checks it (`AiSidebar`).
      *
-     * @returns True when findings are now queued for the model's next turn.
+     * The cuts still being listened to are waited for on the same clock: what is heard there is
+     * in WHERE YOU STAND, so words the model has not been told it lost are worth a turn too.
+     *
+     * @returns True when the model's next turn has something to read that this one did not.
      */
     const awaitLateReviews = async function* (emit: TurnEmitter): AsyncGenerator<AiEvent, boolean> {
       const reviews = controls?.lateReviews;
-      if (reviews === undefined || lateReviewsAwaited) return false;
+      if (lateReviewsAwaited || (reviews === undefined && cuts === undefined)) return false;
       lateReviewsAwaited = true;
-      if (reviews.hasPending()) yield emit.status('verifying');
+      if (reviews?.hasPending() || cuts?.busy) yield emit.status('verifying');
       // A second deadline, armed on the wait alone: the same timer-plus-cancel pairing the
       // run's own clock uses, combined with `runSignal` so either end stops it.
       const budget = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
       try {
-        const steered = await reviews.settle(budget.signal);
-        return steered && !runSignal.aborted;
+        const [steered, wordsLost] = await Promise.all([
+          reviews?.settle(budget.signal) ?? false,
+          cuts?.settle(budget.signal) ?? false,
+        ]);
+        return (steered || wordsLost) && !runSignal.aborted;
       } finally {
         budget.dispose();
       }
@@ -10047,7 +10062,9 @@ export class Orchestrator {
             taskMemory,
             agentOptions,
             effect.modelPlan,
+            cuts?.heard(),
           );
+        cuts?.markShown();
         const streamOnce = (attempt: number, prompt = built()) =>
           self.streamAssistant(
             emit,
@@ -10390,7 +10407,13 @@ export class Orchestrator {
             'nothing; call it again on its own.';
           notes.push(note);
         }
-        if (callFacts.some(isContentEvidenceFact)) sawContentEvidence = true;
+        if (
+          turnToolAttempts.some(
+            (attempt) => attempt.status === 'completed' && CONTENT_EVIDENCE_TOOLS.has(attempt.tool),
+          )
+        ) {
+          sawContentEvidence = true;
+        }
         toolAttempts.push(...turnToolAttempts);
         const anyToolFailed = turnStatuses.includes('failed');
         const common = {
@@ -10593,6 +10616,8 @@ export class Orchestrator {
               signal: runSignal,
             })
           : undefined;
+        // After the picture check, which the engine would otherwise make wait its turn.
+        if (applied.applied) cuts?.follow(working, knownPauses(ledger));
         history.record({
           step: index,
           notes,
@@ -10650,6 +10675,13 @@ export class Orchestrator {
         // Critiquing a timeline the authoritative project never received would grade the
         // run's private copy and report the verdict as if it were the user's.
         await reconcileHostVerdicts();
+        // The last edits may have made cuts nobody has heard yet, and the report says what was.
+        const listening = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
+        try {
+          await cuts?.settle(listening.signal);
+        } finally {
+          listening.dispose();
+        }
         // P4.3: the run's evidence, so the critic reviews with what the run learned rather
         // than with a thinner view than its own planner had.
         const verifyOptions = self.critiqueOptions(
@@ -10657,6 +10689,7 @@ export class Orchestrator {
           agentOptions,
           cumulativeOps.length > 0,
           evidence,
+          cuts?.heard(),
         );
         // The self-check grades what the run CHANGED. A defect the footage already had —
         // measured on the project the run started from, with the same reading — is said as

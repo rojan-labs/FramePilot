@@ -121,6 +121,42 @@ describe('get_frame through an agent run', () => {
     expect(promptText).toContain('the timeline at 2.00s');
   });
 
+  it('is reading the footage, so the closing report never says the shots were picked blind', async () => {
+    const place = (at: number) => ({
+      id: `add_${String(at)}`,
+      name: 'add_clip',
+      arguments: { trackId: 'video_1', assetId: 'asset_1', start: at, end: at + 1, sourceStart: 1 },
+    });
+    const closingReport = async (first: AiResponse): Promise<string> => {
+      const provider = new ScriptedProvider([
+        first,
+        { text: 'Cutting.', toolCalls: [place(20), place(30), place(40)] },
+        { text: 'Done.' },
+      ]);
+      const said: string[] = [];
+      const orchestrator = new Orchestrator(provider, { executor: frameExecutor });
+      for await (const event of orchestrator.streamAgent(versioned, {
+        conversationId: 'c',
+        turnId: 't',
+      })) {
+        if (event.type === 'assistant_message') said.push(event.text);
+      }
+      return said.join('\n');
+    };
+    const looked = await closingReport({
+      text: 'Looking.',
+      toolCalls: [{ id: 'c1', name: 'get_frame', arguments: { timeSeconds: 2 } }],
+    });
+    expect(looked).toMatch(/Applied 3 edits/);
+    expect(looked).not.toContain('chosen from timings alone');
+
+    const blind = await closingReport({
+      text: 'Reading.',
+      toolCalls: [{ id: 'c1', name: 'get_timeline', arguments: {} }],
+    });
+    expect(blind).toContain('chosen from timings alone');
+  });
+
   it('keeps a source look from turn 2 in the request of turn 5, beside its step', async () => {
     const read = (id: string, text: string) => ({
       text,

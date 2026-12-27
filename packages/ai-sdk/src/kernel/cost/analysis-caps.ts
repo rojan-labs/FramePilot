@@ -159,6 +159,8 @@ const FFMPEG_BACKED_TOOLS: ReadonlySet<string> = new Set([
   'check_caption_legibility',
   // The programme's sound composed and streamed through ebur128.
   'measure_loudness',
+  // The same composed sound, recognised as speech on this computer.
+  'listen_to_edit',
 ]);
 
 /** Which capped resource this call spends, or `null` when it spends neither. */
