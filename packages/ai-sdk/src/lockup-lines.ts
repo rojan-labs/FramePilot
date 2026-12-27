@@ -6,7 +6,9 @@
  * a white, heavier, opaque title, heard "Restyled" each time, and exported the second line thin and
  * grey: the change had gone to the overlay while that line kept its own look. A change to the
  * whole overlay now reaches every line (`lookOnEveryLine`); this is the other half, one line at a
- * time, and the sentence that names what a line still keeps.
+ * time, and the sentences that name what a line still keeps and how the lines sit together. The
+ * same title was asked to close up, and the run broke it into two overlays because nothing it could
+ * set moved one line toward the other.
  */
 import type { Project } from '@framepilot/timeline-schema';
 import { getCaptionFont } from '@framepilot/timeline-schema/caption-fonts';
@@ -19,11 +21,13 @@ import {
   type TextOverlayTypography,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import { placedOverlays } from './font-coverage.js';
-import { largestFittingOverlaySizePercent, lockupFitInputs } from './overlay-fit.js';
+import { drawnLockup, largestFittingOverlaySizePercent, lockupFitInputs } from './overlay-fit.js';
 import { ToolRefusalError } from './tool-refusal.js';
 
 /** `TextOverlayLineSchema`'s largest `scale`. */
 const MAX_LINE_SCALE = 8;
+/** `TextOverlayLineSchema`'s `spaceBefore` range, either way. */
+const MAX_SPACE_BEFORE_EM = 3;
 /** The renderers' size, weight and padding when a text overlay names none. */
 const DEFAULT_SIZE_PERCENT = 8;
 const DEFAULT_WEIGHT = 700;
@@ -38,6 +42,8 @@ export interface LineChange {
   readonly text?: string | undefined;
   /** Glyph height in percent of the FRAME height, as for a whole overlay. */
   readonly sizePercent?: number | undefined;
+  /** The space seen above the line, in percent of the FRAME height ({@link drawnLockup}). */
+  readonly gapPercent?: number | undefined;
   /** Line look fields; `shadow: null` and `background: null` mean none. */
   readonly look: TextOverlayLine;
 }
@@ -48,7 +54,7 @@ export interface LineChange {
  *
  * @param params - The overlay's params, its style and placement already applied.
  * @param maxBoxPercent - The widest the overlay's box may become.
- * @throws ToolRefusalError when the text has no such line.
+ * @throws ToolRefusalError when the text has no such line, or no line above one given a gap.
  */
 export function withLineChange(
   params: Readonly<Record<string, unknown>>,
@@ -100,7 +106,57 @@ export function withLineChange(
     const fits = drawn && largestFittingOverlaySizePercent(drawn, resolution);
     if (fits !== undefined && fits < size * (own.scale ?? 1)) own.scale = scaleOf(fits, size);
   }
+  if (change.gapPercent !== undefined) {
+    own.spaceBefore = spaceForGap(next(), line, change.gapPercent, resolution);
+  }
   return next();
+}
+
+/**
+ * `params` with the gap above every line but the first set to `gapPercent`.
+ *
+ * @throws ToolRefusalError when the text has fewer than two lines.
+ */
+export function withEveryGap(
+  params: Readonly<Record<string, unknown>>,
+  gapPercent: number,
+  resolution: Project['resolution'],
+  maxBoxPercent: number,
+): Record<string, unknown> {
+  const drawn = String(params.text ?? '')
+    .split('\n')
+    .flatMap((paragraph, index) => (paragraph.trim() === '' ? [] : [index + 1]));
+  if (drawn.length < 2) throw new ToolRefusalError(NO_LINE_ABOVE);
+  return drawn
+    .slice(1)
+    .reduce<Record<string, unknown>>(
+      (changed, line) =>
+        withLineChange(changed, line, { gapPercent, look: {} }, resolution, maxBoxPercent),
+      { ...params },
+    );
+}
+
+const NO_LINE_ABOVE =
+  '`gapPercent` is the space between a line and the one above it, and there is no line above. ' +
+  'Lines are joined by \\n in `text`; to move the whole overlay use yPercent.';
+
+/** The `spaceBefore` that shows `gapPercent` of the frame above line `line` of `params`. */
+function spaceForGap(
+  params: Readonly<Record<string, unknown>>,
+  line: number,
+  gapPercent: number,
+  resolution: Project['resolution'],
+): number {
+  const lines = parseTextOverlayTypography(params.typography)?.lines;
+  const gapPx = drawnLockup(params, resolution)?.lines.find((l) => l.index === line - 1)?.gapPx;
+  if (gapPx === undefined) throw new ToolRefusalError(NO_LINE_ABOVE);
+  const size =
+    typeof params.fontSizePercent === 'number' ? params.fontSizePercent : DEFAULT_SIZE_PERCENT;
+  const emPx = Math.max(1, Math.floor((resolution.height * size) / 100));
+  const wanted = (resolution.height * gapPercent) / 100;
+  const space = (lines?.[line - 1]?.spaceBefore ?? 0) + (wanted - gapPx) / emPx;
+  const held = Math.min(MAX_SPACE_BEFORE_EM, Math.max(-MAX_SPACE_BEFORE_EM, space));
+  return Math.round(held * 1000) / 1000;
 }
 
 const scaleOf = (sizePercent: number, overlayPercent: number): number =>
@@ -130,13 +186,8 @@ function evenLines(
  * named. The model otherwise hears only "Restyled" and reports a look the export does not have.
  */
 export function lockupLineNote(toolName: string, applied: Project, rawArgs: unknown): string {
-  if (toolName !== 'set_text_style' && toolName !== 'add_text_layer') return '';
   const args = (rawArgs ?? {}) as Record<string, unknown>;
-  const clips =
-    toolName === 'add_text_layer'
-      ? placedOverlays(applied, args)
-      : applied.timeline.tracks.flatMap((t) => t.clips).filter((c) => c.id === args.clipId);
-  const params = clips[0]?.effects.find((effect) => effect.type === 'text')?.params;
+  const params = styledOverlayParams(toolName, applied, args);
   const lines = parseTextOverlayTypography(params?.typography)?.lines;
   if (params === undefined || lines === undefined) return '';
   const kept = String(params.text ?? '')
@@ -150,6 +201,40 @@ export function lockupLineNote(toolName: string, applied: Project, rawArgs: unkn
   if (kept.length === 0) return '';
   const remedy = args.line === undefined ? ' (`line` restyles one alone)' : '';
   return ` — ${kept.join('; ')}${remedy}.`;
+}
+
+/** The `text` params of the overlay a text tool call styled, read from the applied project. */
+function styledOverlayParams(
+  toolName: string,
+  applied: Project,
+  args: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> | undefined {
+  if (toolName !== 'set_text_style' && toolName !== 'add_text_layer') return undefined;
+  const clips =
+    toolName === 'add_text_layer'
+      ? placedOverlays(applied, args)
+      : applied.timeline.tracks.flatMap((t) => t.clips).filter((c) => c.id === args.clipId);
+  return clips[0]?.effects.find((effect) => effect.type === 'text')?.params;
+}
+
+/**
+ * How wide each line of a lockup is drawn and how far below the line above it sits, after
+ * `add_text_layer` or `set_text_style`; `''` for text that is not two or more styled lines. In the
+ * units `sizePercent` and `gapPercent` take, so the next call can be written from it.
+ */
+export function lockupShapeNote(toolName: string, applied: Project, rawArgs: unknown): string {
+  const params = styledOverlayParams(toolName, applied, (rawArgs ?? {}) as Record<string, unknown>);
+  const { resolution } = applied;
+  const lines = params === undefined ? [] : (drawnLockup(params, resolution)?.lines ?? []);
+  if (lines.length < 2) return '';
+  const drawn = lines.map(({ index, widthPx, fontPx, gapPx }) => {
+    const width = Math.round((widthPx / resolution.width) * 100);
+    const tenths = (px: number): string =>
+      String(Number(((px / resolution.height) * 100).toFixed(1)));
+    const gap = gapPx === undefined ? '' : `, gap above ${tenths(gapPx)}% of its height`;
+    return `line ${String(index + 1)} is ${tenths(fontPx)}% high and ${String(width)}% of the frame wide${gap}`;
+  });
+  return ` Drawn: ${drawn.join('; ')}.`;
 }
 
 /** What one line draws that is not what `args` asked for, a few words each. */

@@ -390,6 +390,33 @@ def text_overlay_line_layouts(
     return laid
 
 
+def lockup_gaps_px(
+    text: str, params: Mapping[str, Any], frame_width: int, frame_height: int
+) -> dict[int, int]:
+    """The space seen above each drawn line of a lockup but its first, by paragraph index.
+
+    From the baseline of the line before it to the top of this one's capitals, or to the edge of a
+    filled chip: what a viewer calls the gap, which ``spaceBefore`` (counted from the lines' padded
+    boxes) is not. The TypeScript twin is ``overlay-fit.ts`` ``drawnLockup``.
+    """
+    gaps: dict[int, int] = {}
+    above: int | None = None
+    for line in text_overlay_line_layouts(text, params, frame_height) or []:
+        top, bottom = _letter_room_px(line, frame_width, frame_height)
+        if above is not None:
+            gaps[line.index] = above + line.space_before_px + top
+        above = bottom
+    return gaps
+
+
+def _letter_room_px(line: LockupLine, frame_width: int, frame_height: int) -> tuple[int, int]:
+    """Empty room inside a line's box above its capitals and below its last baseline."""
+    if line.style.background is not None:
+        return 0, 0
+    layout = measure_caption_layout(line.text, frame_width, frame_height, style=line.style)
+    return layout.room_above, layout.room_below
+
+
 def _lockup_line_fields(
     base: Mapping[str, Any],
     typography: Mapping[str, Any],

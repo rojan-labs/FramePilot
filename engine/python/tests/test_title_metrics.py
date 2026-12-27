@@ -276,11 +276,11 @@ def test_the_typed_formula_predicts_the_caption_rasterizer(
 
 
 def _committed_lines(text: str, name: str) -> dict[str, list[int]]:
-    """``family -> [ascent, descent, xHeight]`` parsed from one committed line-metrics block."""
+    """``family -> [ascent, descent, xHeight, capHeight]`` from one committed block."""
     block = text.split(f"export const {name}:")[1].split("\n};")[0]
     return {
-        json.loads(family): [int(a), int(d), int(x)]
-        for family, a, d, x in re.findall(r'^\s*("[^"]*"): \[(\d+), (\d+), (\d+)\]', block, re.M)
+        json.loads(family): [int(value) for value in values.split(", ")]
+        for family, values in re.findall(r'^\s*("[^"]*"): \[([\d, ]+)\]', block, re.M)
     }
 
 
@@ -308,8 +308,8 @@ def test_one_line_entry_per_file_holds_at_every_weight() -> None:
     # heavier cut's ink rises a little higher, and the x-height is used as a floor.
     for family in ["Playfair Display", "Manrope", "Inter", "Montserrat", "Fraunces"]:
         measured = [tm._line_metrics(tm._face(family, w)) for w in tm.WEIGHT_BUCKETS]
-        assert len({(a, d) for a, d, _x in measured}) == 1, (family, measured)
-        assert measured[0][2] == min(x for _a, _d, x in measured), (family, measured)
+        assert len({(a, d) for a, d, _x, _cap in measured}) == 1, (family, measured)
+        assert measured[0][2] == min(x for _a, _d, x, _cap in measured), (family, measured)
 
 
 #: Typed titles whose drawn height the line metrics must predict: ``(params, text)``. The first
@@ -381,7 +381,7 @@ def test_the_line_metrics_predict_the_typed_title_height(
     lines_key = "italicLines" if italic else "lines"
     table = metrics[lines_key]
     assert isinstance(table, dict)
-    ascent_em, descent_em, x_em = table[str(params["fontFamily"])]
+    ascent_em, descent_em, x_em, _cap_em = table[str(params["fontFamily"])]
     size = layout.font_size
     ascent = math.ceil(ascent_em * size / 1000 - 1e-9)
     descent = math.ceil(descent_em * size / 1000 - 1e-9)

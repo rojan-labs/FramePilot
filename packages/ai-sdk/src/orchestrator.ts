@@ -61,7 +61,7 @@ import { magnificationNote } from './domain-tools/magnification-note.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { spokenFillerNote } from './filler-words.js';
 import { fontCoverageNote } from './font-coverage.js';
-import { lockupLineNote } from './lockup-lines.js';
+import { lockupLineNote, lockupShapeNote } from './lockup-lines.js';
 import { keepTogetherNote } from './domain-tools/captions.js';
 import { transitionsNote } from './domain-tools/transition-planning.js';
 import { tracksCoveredByPictureInFront } from './domain-tools/picture-layers.js';
@@ -6224,6 +6224,8 @@ export class Orchestrator {
             spokenFillerNote(call.name, applied, call.arguments) +
             // What a line of a title still keeps after the whole of it was restyled.
             lockupLineNote(call.name, applied, call.arguments) +
+            // How wide its lines are and how far apart.
+            lockupShapeNote(call.name, applied, call.arguments) +
             // How far the cuts sit from the beat of music this run has mapped (`beat-note.ts`).
             beatNote(ctx.project, applied, host.evidence?.entries() ?? [])
           : unchangedNote(normalized, ctx.project)) +

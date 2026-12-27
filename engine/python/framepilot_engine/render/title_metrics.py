@@ -138,19 +138,23 @@ def _glyph_row(font: Any) -> list[list[int]]:
 
 
 def _line_metrics(font: Any) -> list[int]:
-    """``[ascent, descent, xHeight]`` of a face, in 1/1000 em.
+    """``[ascent, descent, xHeight, capHeight]`` of a face, in 1/1000 em.
 
     Ascent and descent are the font's own line metrics (``getmetrics``), which the caption
     rasterizer stacks a typed title's lines with (``captions._layout_styled_caption``). The
     x-height is how far the ink of "x" rises above the baseline: the least a line of letters
-    draws, which is what a check that must not cry wolf can say every line covers.
+    draws, which is what a check that must not cry wolf can say every line covers. The cap
+    height, read the same way from "H", is where the eye takes a line to begin: the gap between
+    two lines of a lockup is measured to it.
     """
     ascent, descent = font.getmetrics()
     _left, x_top, _right, _bottom = font.getbbox("x")
+    _left, cap_top, _right, _bottom = font.getbbox("H")
     return [
         round(ascent * 1000 / REFERENCE_SIZE),
         round(descent * 1000 / REFERENCE_SIZE),
         round((ascent - x_top) * 1000 / REFERENCE_SIZE),
+        round((ascent - cap_top) * 1000 / REFERENCE_SIZE),
     ]
 
 
@@ -348,16 +352,17 @@ def render_title_metrics_ts(
         f"{italic_faces}\n"
         "};\n"
         "\n"
-        "/** Family → `[ascent, descent, xHeight]` in 1/1000 em: the line metrics a typed title's "
-        'lines are stacked with, and how far the ink of "x" rises above the baseline. */\n'
+        "/** Family → `[ascent, descent, xHeight, capHeight]` in 1/1000 em: the line metrics a "
+        'typed title\'s lines are stacked with, and how far the ink of "x" and "H" rises above the '
+        "baseline. */\n"
         "export const TITLE_FACE_LINES: Readonly<Record<string, readonly [number, number, "
-        "number]>> = {\n"
+        "number, number]>> = {\n"
         f"{line_metrics}\n"
         "};\n"
         "\n"
         "/** {@link TITLE_FACE_LINES} for each family's ITALIC file. */\n"
         "export const TITLE_ITALIC_FACE_LINES: Readonly<Record<string, readonly [number, number, "
-        "number]>> = {\n"
+        "number, number]>> = {\n"
         f"{italic_line_metrics}\n"
         "};\n"
         "\n"

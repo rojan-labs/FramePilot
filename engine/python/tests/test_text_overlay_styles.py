@@ -57,9 +57,9 @@ def test_a_look_set_on_the_whole_overlay_reaches_every_line() -> None:
     lines = look_on_every_line(cinematic["typography"], font, {"color", "fontWeight"})["lines"]
     assert lines[1] == {
         "fontFamily": "Raleway",
-        "scale": 0.4,
-        "letterSpacing": 0.5,
-        "spaceBefore": 0.35,
+        "scale": 0.37,
+        "letterSpacing": 0.22,
+        "spaceBefore": -0.36,
     }
     assert (
         look_on_every_line(cinematic["typography"], font, {"xPercent"}) is (cinematic["typography"])

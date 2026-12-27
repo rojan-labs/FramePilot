@@ -28,8 +28,9 @@ import {
   textOverlayLineLayouts,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import { bundledFontFamily } from './tool-args.js';
-import { lockupLineNote } from '../lockup-lines.js';
+import { lockupLineNote, lockupShapeNote } from '../lockup-lines.js';
 import {
+  drawnLockup,
   overflowingWords,
   typedTitleDrawnWidthPx,
   typedTitleFont,
@@ -573,7 +574,7 @@ describe('restyling a title set in lines (ADR 0197)', () => {
   it('makes the second line white, heavy and opaque when the whole title is', () => {
     const args = { color: '#ffffff', fontWeight: 700, textOpacity: 1 };
     const before = travel();
-    expect(drawn(before)[1]).toMatchObject({ textColor: '#f4f1eabf', fontWeight: 400 });
+    expect(drawn(before)[1]).toMatchObject({ textColor: '#f4f1eabf', fontWeight: 500 });
     const after = restyle(before, args);
     for (const line of drawn(after)) {
       expect(line).toMatchObject({ textColor: '#ffffff', fontWeight: 700, textOpacity: 1 });
@@ -581,9 +582,9 @@ describe('restyling a title set in lines (ADR 0197)', () => {
     // What was not named stays each line's own, and so do the proportions.
     expect(linesOf(after)[1]).toEqual({
       fontFamily: 'Raleway',
-      scale: 0.4,
-      letterSpacing: 0.5,
-      spaceBefore: 0.35,
+      scale: 0.37,
+      letterSpacing: 0.22,
+      spaceBefore: -0.36,
     });
     expect(note(after, args)).toBe('');
   });
@@ -612,7 +613,7 @@ describe('restyling a title set in lines (ADR 0197)', () => {
       color: '#FFFFFF',
       letterSpacing: 0.1,
       scale: 0.6,
-      spaceBefore: 0.35,
+      spaceBefore: -0.36,
       shadow: null,
     });
     const { typography: _before, ...base } = textParams(before);
@@ -649,7 +650,7 @@ describe('restyling a title set in lines (ADR 0197)', () => {
   it('says in one sentence what a line keeps', () => {
     const bigger = restyle(travel(), { sizePercent: 12 });
     expect(note(bigger, { sizePercent: 12 })).toBe(
-      ' — line 2 keeps its own size, 4.8% high (`line` restyles one alone).',
+      ' — line 2 keeps its own size, 4.4% high (`line` restyles one alone).',
     );
     const opaque = restyle(travel(), { textOpacity: 0.9 });
     expect(note(opaque, { textOpacity: 0.9 })).toContain(
@@ -685,9 +686,58 @@ describe('restyling a title set in lines (ADR 0197)', () => {
     expect(() => restyle(before, { line: 3, color: '#ffffff' })).toThrow(
       /There is no line 3: the text has 2/,
     );
-    expect(() => restyle(before, { line: 2, fontWeight: 400 })).toThrow(
+    expect(() => restyle(before, { line: 2, fontWeight: 500 })).toThrow(
       /already has the fontWeight you gave on line 2, so nothing changed/,
     );
+  });
+
+  const gapOf = (project: Project, index = 1): number =>
+    (drawnLockup(textParams(project), project.resolution)!.lines[index]!.gapPx! / 1080) * 100;
+
+  it('sets the space seen above one line, in percent of the frame', () => {
+    const before = travel();
+    const after = restyle(before, { line: 2, gapPercent: 2 });
+    expect(gapOf(after)).toBeCloseTo(2, 0);
+    const { spaceBefore: _was, ...look } = linesOf(before)[1]!;
+    expect(linesOf(after)[1]).toMatchObject(look);
+    expect(linesOf(after)[0]).toEqual(linesOf(before)[0]);
+    // Both together: the gap is measured round the line at its new size.
+    const both = restyle(before, { line: 2, gapPercent: 2, sizePercent: 5 });
+    expect(gapOf(both)).toBeCloseTo(2, 0);
+  });
+
+  it('sets the space between all the lines when no line is named', () => {
+    const before = travel({ style: 'wedding', text: 'THE WEDDING OF\nAnna & Luca\nMAY 2026' });
+    const after = restyle(before, { gapPercent: 3 });
+    expect(gapOf(after, 1)).toBeCloseTo(3, 0);
+    expect(gapOf(after, 2)).toBeCloseTo(3, 0);
+  });
+
+  it('refuses a gap where no line is above', () => {
+    const before = travel();
+    expect(() => restyle(before, { line: 1, gapPercent: 2 })).toThrow(/no line above/);
+    expect(() => restyle(travel({ text: 'ICELAND' }), { gapPercent: 2 })).toThrow(/no line above/);
+  });
+
+  it('sets single lines from add_text_layer, leaving the others the style', () => {
+    const plain = travel();
+    const placed = travel({
+      lines: [{ line: 2, sizePercent: 3, gapPercent: 2.5, letterSpacing: 0.1, color: '#ffd60a' }],
+    });
+    expect(linesOf(placed)[0]).toEqual(linesOf(plain)[0]);
+    expect(drawn(placed)[1]).toMatchObject({ textColor: '#ffd60a', letterSpacing: 0.1 });
+    expect(gapOf(placed)).toBeCloseTo(2.5, 0);
+    const { typography: _t, ...base } = textParams(plain);
+    expect(textParams(placed)).toMatchObject(base);
+  });
+
+  it('says how wide and how far apart the lines are drawn', () => {
+    const after = restyle(travel(), { line: 2, gapPercent: 2 });
+    expect(lockupShapeNote('set_text_style', after, { clipId: titleClipId(after) })).toMatch(
+      /^ Drawn: line 1 is 6\.5% high and \d+% of the frame wide; line 2 is 2\.3% high and \d+% of the frame wide, gap above (1\.9|2|2\.1)% of its height\.$/,
+    );
+    const single = travel({ text: 'ICELAND' });
+    expect(lockupShapeNote('set_text_style', single, { clipId: titleClipId(single) })).toBe('');
   });
 
   it('undoes to the exact title it was', () => {

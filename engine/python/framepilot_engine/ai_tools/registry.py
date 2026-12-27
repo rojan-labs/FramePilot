@@ -355,6 +355,35 @@ class _TextTypographyArgs(BaseModel):
         return fields
 
 
+class TextLineArg(BaseModel):
+    """One line of ``add_text_layer``'s ``lines`` (TS ``LINE_ARGS``)."""
+
+    model_config = _STRICT
+    line: int = Field(ge=1, le=6)
+    size_percent: float | None = Field(default=None, alias="sizePercent", gt=0.0, le=100.0)
+    gap_percent: float | None = Field(default=None, alias="gapPercent", ge=-30.0, le=50.0)
+    letter_spacing: float | None = Field(
+        default=None,
+        alias="letterSpacing",
+        ge=_MIN_CAPTION_LETTER_SPACING,
+        le=_MAX_CAPTION_LETTER_SPACING,
+    )
+    font_family: BundledFontFamily | None = Field(default=None, alias="fontFamily")
+    font_weight: int | None = Field(default=None, alias="fontWeight", ge=100, le=900)
+    font_style: Literal["normal", "italic"] | None = Field(default=None, alias="fontStyle")
+    text_transform: Literal["none", "uppercase", "lowercase"] | None = Field(
+        default=None, alias="textTransform"
+    )
+    color: str | None = None
+    background: str | None = None
+
+    def look_fields(self) -> dict[str, Any]:
+        """The look args that were passed, in the project's camelCase."""
+        return self.model_dump(
+            by_alias=True, exclude_none=True, exclude={"line", "size_percent", "gap_percent"}
+        )
+
+
 class AddTextLayerArgs(_TextTypographyArgs):
     """Text overlay plus its styling.
 
@@ -380,6 +409,7 @@ class AddTextLayerArgs(_TextTypographyArgs):
     style: TextOverlayStyleId | None = None
     font_family: BundledFontFamily | None = Field(default=None, alias="fontFamily")
     font_weight: int | None = Field(default=None, alias="fontWeight", ge=100, le=900)
+    lines: list[TextLineArg] | None = Field(default=None, min_length=1, max_length=6)
 
 
 class SetTextStyleArgs(_TextTypographyArgs):
@@ -388,6 +418,7 @@ class SetTextStyleArgs(_TextTypographyArgs):
     model_config = _STRICT
     clip_id: str = Field(alias="clipId", min_length=1)
     line: int | None = Field(default=None, ge=1, le=6)
+    gap_percent: float | None = Field(default=None, alias="gapPercent", ge=-30.0, le=50.0)
     text: str | None = Field(default=None, min_length=1)
     style: TextOverlayStyleId | None = None
     size_percent: float | None = Field(default=None, alias="sizePercent", gt=0.0, le=100.0)
