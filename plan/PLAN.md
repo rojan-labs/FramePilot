@@ -12587,6 +12587,12 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the frame in the 512x288 frames the agent checks, so names wrapped and collided only there (scoreboard
   D7). Slice: the minimum is gone from the engine and the preview rasterizer. Reuse: `font_px`. Deferred:
   legacy `fontSize` in pixels. Evidence: the music film's title at 512 px before and after, against its export.
+- [~] **PE9** A cropped shot reaches every edge of the export. Outcome: no black hairline on a reframe.
+  Gap (scoreboard D14): a crop keeps whole source pixels, so 57% of 1920x1080 is 1094x616 and came out
+  1918 wide; the product-ad run zoomed six shots by hand to hide it. Slice: `shape_to_fill` lays such a
+  side out as reaching the frame, in the one place the export and the mask placement take their size
+  from. Reuse: `fit_scale`, `layer_axis_scales_at`. Deferred: nothing. Evidence:
+  `test_crop_fills_the_frame.py`; a re-run of the set is still owed.
 - [~] **PE7** The assistant gets a true map of the music and sees how its cuts sit on it (ADR 0212,
   scoreboard D5 and H1). Outcome: a montage asked to follow its music is cut on the music. Gap: the tempo
   was wrong (103.4 for 100.0 BPM), off-beats were called beats, there were no bars or sections, and every
@@ -12596,6 +12602,46 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   analysis cache, the edit result notes; no new tool, operation or schema. Deferred: tempo changes inside
   one track, a beat ruler on the timeline. Evidence: synthetic tracks of known tempo, five real tracks
   against the validated prototype, token counts before and after. Left: the travel brief run again.
+- [~] **PE8** The assistant remembers what it said and saw during an edit (ADR 0213). Outcome: it works from
+  its own plan and the pictures it was shown, not from a fresh look each turn. Gap: its words were never sent
+  back and a picture was shown once, so 268 of 400 looks at source footage in the product-ad run were
+  repeats. Slice: `RunHistory` replaces the string log and the one-turn picture buffer, only grows between
+  compactions, and ends in a cache mark. Reuse: the evidence store, `recall_evidence`, the resume checkpoint,
+  the capacity manifest; no new tool, operation or schema. Deferred: pictures across a resume, the question
+  route. Evidence: replay of the recorded run (266 of the 268 would still have been in the request), a live
+  cache check, behaviour tests. Left: the product-ad brief run again.
+
+## Model and effort in the message box — `[~]` in progress (2026-12-27)
+
+Asked for by the maintainer: "Can we make it inside the text box on the agent only? … Configuring API
+keys and things like that will be in the settings only."
+
+- [~] **MP1** Model and effort buttons in the composer; Settings → AI keeps keys, sign-in and URLs.
+  - Outcome: an editor changes model or effort for the next message without leaving the conversation.
+  - Gap: both lived in Settings → AI, a dialog away, behind an "active provider" choice of their own.
+  - Slice: one searchable list across connected providers (choosing a model also makes its provider
+    active), an effort list limited to the levels the model reports, both saved through the existing
+    `ai:config` channel. The Settings fields are removed, not duplicated.
+  - Reused: `useAiConfig`, `ai:list-models`, `Select`, the model capability catalogue.
+  - Deferred: effort for API-key providers, whose adapters do not send a level yet, so the button is
+    not shown for them; favourites; a different model per conversation.
+  - Evidence: component and config tests, screenshots in both themes at 1440 and 1280, CI visual
+    baselines for the sidebar.
+
+## Home, new project and import — `[~]` in progress (2026-12-27)
+
+Asked for by the maintainer: "Can you redesign the homepage, new project selection dialog, and things
+like that … Let the user choose the presets, the vertical, the horizontal … and import".
+
+- [~] **HM1** Start a project from a shape or from footage.
+  - Outcome: an editor picks the shape by looking at it, or drops footage and gets a project that fits it.
+  - Gap: the dialog was a name field and a list of ratios; size and frame rate were not offered, and
+    footage could only be added after the project existed.
+  - Slice: five shapes and "Start from footage" on the home screen, a new project window with a frame
+    preview, size, frame rate and custom dimensions, and dropped files imported into the new project.
+  - Reused: the media bin's own import, `Select`, the orientation presets, the media probe.
+  - Deferred: dropping a folder; fractional frame rates such as 23.976 and 29.97.
+  - Evidence: component and format tests, screenshots in both themes from 320 to 1440 wide.
 
 **Last updated:** 2026-12-27
 
