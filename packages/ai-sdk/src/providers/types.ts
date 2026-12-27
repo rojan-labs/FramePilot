@@ -115,14 +115,21 @@ export interface AiMessage {
    *
    * Set by `orchestrator.ts#agentMessages` on the message carrying the agent contract,
    * the committed plan and the pinned skill playbooks — content that is byte-identical
-   * on every turn of a run. Everything after it (the project snapshot, the state
-   * briefing, the action log) changes turn to turn and must stay outside the cached
-   * prefix.
+   * on every turn of a run. After it come the run history, which has its own mark
+   * ({@link historyBoundary}), and content that changes turn to turn (the project
+   * snapshot, the state briefing), which must stay outside the cached prefix.
    *
    * Advisory: providers without prompt caching ignore it, and a wrong value costs cache
    * efficiency, never correctness.
    */
   readonly cacheBoundary?: boolean;
+  /**
+   * Marks the last message of the run history (ADR 0213), which only grows between turns, so a
+   * provider that caches prompts can keep it. Separate from {@link cacheBoundary} because the
+   * Agent SDK renders everything up to that one into its system prompt, which cannot hold a
+   * picture. Advisory in the same way.
+   */
+  readonly historyBoundary?: boolean;
 }
 
 /** Provider configuration resolved from environment variables. */

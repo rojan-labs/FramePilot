@@ -63,8 +63,8 @@
  *   it serves default to a far larger ceiling than the 2,048 clamp that once truncated
  *   structured proposals — but it is not a promise this provider can keep.
  * - **`cacheBoundary` decides what is system prompt.** The SDK places its own cache
- *   breakpoints — on the system prompt and the tool block, never inside the one user
- *   message this adapter sends — so a run-stable block rendered into the transcript was
+ *   breakpoints on the system prompt and the tool block, and nothing before the end of the
+ *   one user message this adapter sends, so a run-stable block rendered into the transcript was
  *   re-billed on every call. Measured on `s9-live-reorder-fix2` (claude-sonnet-5): 5.4–5.7k
  *   uncached input tokens per call against ~22k cached, and ~4k of the uncached were the
  *   skills manifest, the request and the agent contract — byte-identical from the first
@@ -247,7 +247,7 @@ export function stripToolPrefix(name: string): string {
 }
 
 /** A Messages-API user content block: the text or image parts of the one prompt message. */
-export type AgentSdkContentBlock =
+export type AgentSdkContentBlock = (
   | { readonly type: 'text'; readonly text: string }
   | {
       readonly type: 'image';
@@ -256,7 +256,14 @@ export type AgentSdkContentBlock =
         readonly media_type: string;
         readonly data: string;
       };
-    };
+    }
+) & { readonly cache_control?: typeof HISTORY_CACHE_CONTROL };
+
+/**
+ * The one breakpoint this adapter may send. The CLI already uses three of the four a request
+ * is allowed, and places its own at one hour: a five-minute one ahead of those is refused.
+ */
+export const HISTORY_CACHE_CONTROL = { type: 'ephemeral', ttl: '1h' } as const;
 
 /** What the one user message carries: plain text, or text and images in transcript order. */
 export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
@@ -266,7 +273,7 @@ export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
  *
  * The Agent SDK is session-shaped: it owns conversation state and its `prompt` carries
  * only `user`-role content. FramePilot is the opposite — the orchestrator rebuilds the
- * whole context every turn (project snapshot, state briefing, action log) and resends it,
+ * whole context every turn (project snapshot, run history, state briefing) and resends it,
  * which is why `AiMessage[]` arrives complete on every call.
  *
  * Those two models cannot both own the history, so this adapter keeps FramePilot's:
@@ -279,6 +286,11 @@ export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
  * `get_frame` look, a vision review — `content` interleaves them right after that turn's
  * text, so each picture sits where the model asked for it. Without images `content` is the
  * same string as `prompt`, which keeps every text-only call byte-identical to before.
+ *
+ * HISTORY. The CLI's own breakpoints sit on the system prompt, the tools and the end of the one
+ * user message, and the end changes every turn, so nothing in the message was ever read back.
+ * The last message of the run history (`historyBoundary`) carries a breakpoint of ours.
+ *
  * Images on a message rendered into the SYSTEM prompt (at or before the cache boundary)
  * cannot travel: a system prompt is text. The orchestrator never puts them there.
  *
@@ -295,7 +307,14 @@ export function renderMessages(messages: readonly AiMessage[]): {
   const blocks: AgentSdkContentBlock[] = [];
   /** Turns rendered since the last image, not yet flushed into a text block. */
   let pending: string[] = [];
-  let sawImage = false;
+  const historyEnd = messages.map((message) => message.historyBoundary === true).lastIndexOf(true);
+  /** Text after text needs its own gap: the API joins neighbouring blocks with none. */
+  const flush = (): void => {
+    if (pending.length === 0) return;
+    const gap = blocks.at(-1)?.type === 'text' ? '\n\n' : '';
+    blocks.push({ type: 'text', text: gap + pending.join('\n\n') });
+    pending = [];
+  };
   // The LAST boundary wins, as it does for the LangChain adapters: everything at or
   // before it is the run-stable prefix the orchestrator promises will not change between
   // calls, which is exactly what a system prompt is to the SDK's cache. A request with no
@@ -318,20 +337,22 @@ export function renderMessages(messages: readonly AiMessage[]): {
     turns.push(turn);
     pending.push(turn);
     const images = message.images ?? [];
-    if (images.length === 0) continue;
-    sawImage = true;
-    blocks.push({ type: 'text', text: pending.join('\n\n') });
-    pending = [];
+    // A history message is a block of its own even without a picture: the cache matches whole
+    // blocks, so joining it to the next one would change it when the history grows.
+    if (images.length > 0 || index <= historyEnd) flush();
     for (const image of images) {
       blocks.push({
         type: 'image',
         source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
       });
     }
+    if (index === historyEnd) {
+      blocks.push({ ...blocks.pop()!, cache_control: HISTORY_CACHE_CONTROL });
+    }
   }
   const prompt = turns.join('\n\n');
-  if (!sawImage) return { systemPrompt: system.join('\n\n'), prompt, content: prompt };
-  if (pending.length > 0) blocks.push({ type: 'text', text: pending.join('\n\n') });
+  if (blocks.length === 0) return { systemPrompt: system.join('\n\n'), prompt, content: prompt };
+  flush();
   return { systemPrompt: system.join('\n\n'), prompt, content: blocks };
 }
 

@@ -228,6 +228,46 @@ describe('renderMessages', () => {
     ]);
   });
 
+  it('gives each history message its own block and marks the end of the last, once', () => {
+    const frame = { mediaType: 'image/jpeg', base64: 'AAECAw==' } as const;
+    const head = { role: 'user', content: 'contract', cacheBoundary: true } as const;
+    const one = { role: 'user', content: 'step 1' } as const;
+    const two = { role: 'user', content: 'step 2', images: [frame] } as const;
+    const image = {
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/jpeg', data: 'AAECAw==' },
+    };
+    const mark = { cache_control: { type: 'ephemeral', ttl: '1h' } };
+    const early = renderMessages([
+      head,
+      { ...one, historyBoundary: true },
+      { role: 'user', content: 'now' },
+    ]).content;
+    expect(early).toEqual([
+      { type: 'text', text: '[user]\nstep 1', ...mark },
+      { type: 'text', text: '\n\n[user]\nnow' },
+    ]);
+    const later = renderMessages([
+      head,
+      one,
+      two,
+      { role: 'user', content: 'step 3', historyBoundary: true },
+      { role: 'user', content: 'later' },
+    ]).content;
+    expect(later).toEqual([
+      { type: 'text', text: '[user]\nstep 1' },
+      { type: 'text', text: '\n\n[user]\nstep 2' },
+      image,
+      { type: 'text', text: '[user]\nstep 3', ...mark },
+      { type: 'text', text: '\n\n[user]\nlater' },
+    ]);
+    expect(renderMessages([head, { ...two, historyBoundary: true }, one]).content).toEqual([
+      { type: 'text', text: '[user]\nstep 2' },
+      { ...image, ...mark },
+      { type: 'text', text: '[user]\nstep 1' },
+    ]);
+  });
+
   it('never puts an image into the system prompt, which is text', () => {
     const frame = { mediaType: 'image/png', base64: 'AA==' };
     const { systemPrompt, content } = renderMessages([
