@@ -27,8 +27,8 @@ EXPORT_MAX_AUDIO_DBFS = 1.0
 #: review, kept here so the pair is visible in one place).
 REVIEW_MAX_AUDIO_DBFS = -0.1
 
-#: Fraction of the WHOLE render that may be black before the export fails. The deliverable
-#: gate refuses an essentially-black programme; it must not reject a dark scene or a fade.
+#: Fraction of the WHOLE render that may be black before the export carries a warning
+#: (ADR 0211). It flags an essentially-black programme, not a dark scene or a fade.
 EXPORT_MAX_BLACK_RATIO = 0.95
 
 #: Black ratio of a SINGLE sampled frame that the temporal review reports as a flash.

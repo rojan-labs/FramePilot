@@ -70,16 +70,19 @@ Render jobs are **resumable/retryable**, run under a hard timeout
 
 ## 4. Render validation (PRD §9.4)
 
-**Every** render is validated before being presented to the user — a render that
-"succeeded" but produced a black or silent file is a failure:
+**Every** render is validated before being presented to the user. A broken file fails the
+render and is discarded:
 
-- file exists and is **non-zero bytes**,
+- file exists, is **non-zero bytes**, and holds all the data its boxes declare,
 - **duration** is present and matches the expected timeline duration (within tolerance),
 - **video stream** present,
 - **audio stream** present if expected,
-- **black-frame** detection,
-- **audio-clipping** detection,
-- expected-vs-actual duration comparison.
+- **resolution** and **frame rate** match the target.
+
+Content checks only warn, and the file is kept
+([ADR 0211](../adr/0211-an-export-is-refused-only-when-the-file-is-broken.md)): black
+throughout, a black or silent tail beyond what the edit authored
+(`render/authored_tail.py`), audio clipping, shapes entirely off the frame.
 
 Validation output feeds the AI Critic ([ai-engine.md](ai-engine.md) §7) and is also
 runnable standalone via `framepilot validate-render`. Validation modules are held to 100%

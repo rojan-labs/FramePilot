@@ -1,7 +1,8 @@
 # Runbook: Render Debugging
 
 Operational checklist for when a render fails or produces bad output. A render that
-"succeeded" but is black, silent, truncated, or the wrong length is a **failure** — render
+"succeeded" but is truncated or the wrong length is a **failure**, and one that is black or
+silent completes with a **warning** (ADR 0211) — render
 validation (PRD §9.4) should catch these, but use this runbook to diagnose root cause.
 
 Companion: the `render-debugging` skill (`.agents/skills/render-debugging/`). Engine

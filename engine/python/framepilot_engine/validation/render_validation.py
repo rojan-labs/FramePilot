@@ -1,10 +1,13 @@
 """Automatic render validation (PRD §9.4, plan 2.3).
 
 WHY: "reliability over fake magic" (PRD §3.6) — every render is checked before
-it is shown to the user, so a black/silent/truncated export never silently
-ships. This module runs the PRD §9.4 checks via ffprobe (duration/streams) and
-ffmpeg analysis filters (``blackdetect`` for black frames, ``volumedetect`` for
-audio clipping) and assembles a :class:`ValidationReport`.
+it is shown to the user. A broken file (missing, truncated, or the wrong streams,
+length, size or rate) fails and is discarded. A file that only looks or sounds
+unusual (black, silent, clipping, a shape off the frame) is kept with a warning,
+because the editor can look at it and decide (ADR 0211). This module runs the
+PRD §9.4 checks via ffprobe (duration/streams) and ffmpeg analysis filters
+(``blackdetect`` for black frames, ``volumedetect`` for audio clipping) and
+assembles a :class:`ValidationReport`.
 
 The probe function and the ffmpeg log runner are both injectable, and the log
 **parsers** are pure, so the whole check matrix is unit-testable without the
@@ -13,6 +16,7 @@ binaries (dependency inversion).
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from enum import StrEnum
@@ -49,6 +53,8 @@ from framepilot_engine.validation.perceptual_thresholds import (
     EXPORT_MAX_BLACK_RATIO,
 )
 
+_log = logging.getLogger(__name__)
+
 # volumedetect findings are emitted on stderr in this form:
 #   [Parsed_volumedetect_0 @ 0x..] max_volume: -3.1 dB
 _MAX_VOLUME_RE = re.compile(r"max_volume:\s*(-?\d+(?:\.\d+)?) dB")
@@ -61,6 +67,9 @@ class CheckStatus(StrEnum):
     """Outcome of a single validation check."""
 
     PASS = "pass"
+    #: The file is sound but may not look or sound as intended; ``detail`` is the sentence the
+    #: editor reads. Never fails the render (ADR 0211).
+    WARN = "warn"
     FAIL = "fail"
     SKIP = "skip"
 
@@ -77,7 +86,7 @@ class ValidationReport(BaseModel):
     """Aggregate result of validating a rendered output (PRD §9.4)."""
 
     output_path: str
-    ok: bool = Field(description="True only if every non-skipped check passed.")
+    ok: bool = Field(description="False only if a check found the file broken.")
     checks: list[ValidationCheck] = Field(default_factory=list)
 
     @classmethod
@@ -102,7 +111,7 @@ class ExpectedRender(BaseModel):
     max_black_ratio: float = Field(
         default=EXPORT_MAX_BLACK_RATIO,
         description=(
-            "Fail if at least this fraction of the video duration is black — i.e. the "
+            "Warn if at least this fraction of the video duration is black — i.e. the "
             "render is (near-)entirely black, the real failure mode. Not 1.0 because "
             "ffmpeg blackdetect undercounts the final frame, so a fully-black N-second "
             "clip reports ~ (N - 1 frame); 0.95 catches that while leaving ample room "
@@ -127,40 +136,36 @@ class ExpectedRender(BaseModel):
     max_black_tail_seconds: float = Field(
         default=0.2,
         description=(
-            "Fail if the picture ends on at least this much black. A render that runs a "
-            "few frames past its last clip is the common shape of a duration mismatch "
-            "that the duration tolerance alone lets through; 0.2 s is six frames at 30 fps, "
-            "well above blackdetect's final-frame undercount and below anything an editor "
-            "would call a fade-to-black."
+            "Warn if the picture ends on this much more black than the edit authored. A "
+            "render that runs a few frames past its last clip is the common shape of a "
+            "duration mismatch that the duration tolerance alone lets through; 0.2 s is six "
+            "frames at 30 fps, well above blackdetect's final-frame undercount and below "
+            "anything an editor would call a fade-to-black."
         ),
     )
     authored_dark_tail_seconds: float = Field(
         default=0.0,
         ge=0.0,
         description=(
-            "Seconds at the end of the timeline with no footage or image under them: an end "
-            "card set on black, a fade to black. The export draws them dark on purpose, so a "
-            "black tail this long is the edit, and only what runs past it (plus "
-            "max_black_tail_seconds) fails. A white title on black covers about 1% of the "
-            "frame, under blackdetect's 2% floor, so without this the Nike spot's \"JUST DO "
-            'IT." card failed its own export as "ends on black".'
+            "Seconds at the end that the edit draws dark on purpose: a fade or transition out to "
+            "black, an end card on black (render/authored_tail.py). A white title on black covers "
+            "about 1% of the frame, under blackdetect's 2% floor, so the card itself does not "
+            "stop the black."
         ),
     )
     max_silent_tail_seconds: float = Field(
         default=1.0,
         description=(
-            "Fail if the audio ends on at least this much silence while the timeline's own "
-            "audio was expected to run to the end (see expect_audio_to_end). A music fade "
-            "ends quiet, not silent; a full second of digital silence at the end means the "
-            "sound stopped before the picture did."
+            "Warn if the audio ends on this much more silence than the edit authored. A full "
+            "second of digital silence means the sound stopped before the picture did."
         ),
     )
-    expect_audio_to_end: bool = Field(
-        default=True,
+    authored_silent_tail_seconds: float = Field(
+        default=0.0,
+        ge=0.0,
         description=(
-            "Whether the timeline's audio content reaches the programme end. False when the "
-            "edit itself ends the sound early (a picture-only outro), in which case a silent "
-            "tail is the edit, not a defect, and the check is skipped."
+            "Seconds at the end that the edit leaves silent on purpose: after its last sound, "
+            "and the fade out into that."
         ),
     )
     element_count: int = Field(
@@ -178,7 +183,7 @@ class ExpectedRender(BaseModel):
     max_audio_dbfs: float = Field(
         default=EXPORT_MAX_AUDIO_DBFS,
         description=(
-            "Fail if peak audio reaches/exceeds this dBFS. NOT 0.0: 0 dBFS is digital "
+            "Warn if peak audio reaches/exceeds this dBFS. NOT 0.0: 0 dBFS is digital "
             "full scale — the normal ceiling, not clipping. Real audio routinely peaks "
             "at exactly 0.0 dBFS, and lossy (AAC) exports decode with sub-dB "
             "inter-sample overshoot that ``volumedetect`` reports as ~0.0 to +1 dB, so a "
@@ -227,7 +232,7 @@ def detect_max_volume_dbfs(path: Path, *, runner: Runner) -> float | None:
 _QC_BLACKDETECT_PARAMS = "d=0.05:pic_th=0.98:pix_th=0.10"
 #: silencedetect tuned for a silent TAIL: digital silence, not a quiet passage. -50 dB
 #: is far below a music fade's last audible seconds and far above encoder noise.
-_QC_SILENCE_NOISE_DB = -50
+SILENCE_DBFS: Final = -50
 _QC_SILENCE_MIN_SECONDS = 0.1
 #: How close to the end a black/silent span must reach to count as a tail. blackdetect
 #: undercounts the final frame and silencedetect closes at the last decoded sample, so a
@@ -256,7 +261,7 @@ def detect_silence_qc(
         str(path),
         "-vn",
         "-af",
-        f"silencedetect=noise={_QC_SILENCE_NOISE_DB}dB:d={_QC_SILENCE_MIN_SECONDS}",
+        f"silencedetect=noise={SILENCE_DBFS}dB:d={_QC_SILENCE_MIN_SECONDS}",
         "-f",
         "null",
         "-",
@@ -297,8 +302,9 @@ def validate_render(
     """Validate a rendered file against expectations (PRD §9.4).
 
     Checks: file exists, non-zero bytes, video stream present, audio stream
-    present if expected, duration within tolerance, no (near-)fully-black video,
-    no audio clipping. Stream/black/clipping checks ``SKIP`` when not applicable.
+    present if expected, duration, resolution and frame rate; any of these fails the
+    report. Black, silence, clipping and off-frame shapes only ever ``WARN``. Checks
+    ``SKIP`` when not applicable.
 
     :param path: Path to the rendered output (assumed already sandbox-resolved).
     :param expected: Expected duration/streams/thresholds from the timeline.
@@ -344,17 +350,46 @@ def validate_render(
     )
     log_runner = log_runner or (lambda argv: run_logs(argv, timeout=pass_timeout))
 
+    checks.append(_complete_check(path, size))
     checks.append(_video_stream_check(info, expected))
     checks.append(_audio_stream_check(info, expected))
     checks.append(_duration_check(info, expected))
     checks.append(_resolution_check(info, expected))
     checks.append(_frame_rate_check(info, expected))
-    checks.extend(_black_checks(path, info, expected, log_runner))
-    checks.append(_audio_clipping_check(path, info, expected, log_runner))
-    checks.append(_silent_tail_check(path, info, expected, log_runner))
+    checks.extend(
+        _measured(
+            ("black_frames", "black_tail"),
+            "The picture could not be checked. Play the file before you share it.",
+            lambda: _black_checks(path, info, expected, log_runner),
+        )
+    )
+    checks.extend(
+        _measured(
+            ("audio_clipping", "silent_tail"),
+            "The sound could not be checked. Play the file before you share it.",
+            lambda: [
+                _audio_clipping_check(path, info, expected, log_runner),
+                _silent_tail_check(path, info, expected, log_runner),
+            ],
+        )
+    )
     checks.append(_elements_on_screen_check(expected))
 
     return ValidationReport.from_checks(str(path), checks)
+
+
+def _measured(
+    names: tuple[str, ...], unmeasured: str, measure: Callable[[], list[ValidationCheck]]
+) -> list[ValidationCheck]:
+    """Run a content measurement; when ffmpeg cannot finish it, warn once and keep the render."""
+    try:
+        return measure()
+    except FFmpegError as exc:
+        _log.warning("render content check could not run (%s): %s", ", ".join(names), exc)
+        return [
+            ValidationCheck(name=names[0], status=CheckStatus.WARN, detail=unmeasured),
+            *(ValidationCheck(name=name, status=CheckStatus.SKIP) for name in names[1:]),
+        ]
 
 
 #: Plain-language sentences for the checks an editor can act on. Anything not listed
@@ -377,20 +412,12 @@ def plain_failures(report: ValidationReport) -> list[str]:
                 lines.append(f"The export is not the requested size ({detail}).")
             case "frame_rate":
                 lines.append(f"The export is not the requested frame rate ({detail}).")
-            case "black_tail":
-                lines.append(f"The export ends on black ({detail}).")
-            case "silent_tail":
-                lines.append(f"The export ends on silence ({detail}).")
-            case "black_frames":
-                lines.append("The export is black — nothing was drawn.")
+            case "complete":
+                lines.append("The export was cut off before it finished.")
             case "video_stream":
                 lines.append("The export has no picture.")
             case "audio_stream":
                 lines.append("The export has no sound.")
-            case "audio_clipping":
-                lines.append(f"The export's audio clips ({detail}).")
-            case "elements_on_screen":
-                lines.append(detail)
             case _:
                 lines.append(f"{check.name}: {detail}" if detail else check.name)
     return lines
@@ -403,10 +430,34 @@ def _elements_on_screen_check(expected: ExpectedRender) -> ValidationCheck:
     if expected.offscreen_elements:
         return ValidationCheck(
             name="elements_on_screen",
-            status=CheckStatus.FAIL,
+            status=CheckStatus.WARN,
             detail=" ".join(expected.offscreen_elements),
         )
     return ValidationCheck(name="elements_on_screen", status=CheckStatus.PASS)
+
+
+def _complete_check(path: Path, size: int) -> ValidationCheck:
+    """Whether an MP4/MOV holds all the data its top-level boxes declare.
+
+    Exports carry their index first (``+faststart``), so a file cut in half still probes at its
+    full length and decodes without an ffmpeg error exit.
+    """
+    offset = 0
+    with path.open("rb") as file:
+        while offset < size:
+            file.seek(offset)
+            header = file.read(16)
+            if offset == 0 and header[4:8] != b"ftyp":
+                return ValidationCheck(name="complete", status=CheckStatus.SKIP, detail="not MP4")
+            length = int.from_bytes(header[:4])
+            if length == 1:  # a 64-bit length follows the type
+                length = int.from_bytes(header[8:16])
+            elif length == 0:  # the box runs to the end of the file
+                length = size - offset
+            if length < 8 or offset + length > size:
+                return ValidationCheck(name="complete", status=CheckStatus.FAIL)
+            offset += length
+    return ValidationCheck(name="complete", status=CheckStatus.PASS)
 
 
 def _video_stream_check(info: MediaInfo, expected: ExpectedRender) -> ValidationCheck:
@@ -485,27 +536,44 @@ def _black_checks(
             ),
             ValidationCheck(name="black_tail", status=CheckStatus.SKIP, detail="unknown duration"),
         ]
-    ratio = black_seconds / info.duration_seconds
-    ratio_status = CheckStatus.FAIL if ratio >= expected.max_black_ratio else CheckStatus.PASS
-    tail = tail_seconds(spans, info.duration_seconds)
     allowed_tail = expected.authored_dark_tail_seconds + expected.max_black_tail_seconds
-    tail_status = CheckStatus.FAIL if tail >= allowed_tail else CheckStatus.PASS
-    # A render that is black throughout already failed the ratio; naming its tail as
-    # well would report one defect twice.
-    if ratio_status == CheckStatus.FAIL:
-        tail_status = CheckStatus.SKIP
+    ratio = black_seconds / info.duration_seconds
+    if ratio >= expected.max_black_ratio and allowed_tail < info.duration_seconds:
+        # Naming the tail as well would report one defect twice.
+        return [
+            ValidationCheck(
+                name="black_frames",
+                status=CheckStatus.WARN,
+                detail="The whole video is black. Check that your clips are visible.",
+            ),
+            ValidationCheck(name="black_tail", status=CheckStatus.SKIP, detail="black throughout"),
+        ]
+    # Sound that outlasts the picture exports as a video stream that ends early: there are no
+    # black frames to detect, but the viewer has nothing to look at either.
+    picture_end = info.video_streams[0].duration_seconds or info.duration_seconds
+    missing = max(0.0, info.duration_seconds - picture_end)
+    if missing < _TAIL_REACH_SECONDS:
+        picture_end, missing = info.duration_seconds, 0.0
+    tail = missing + tail_seconds(spans, picture_end)
     return [
         ValidationCheck(
-            name="black_frames", status=ratio_status, detail=f"black_ratio={ratio:.3f}"
+            name="black_frames", status=CheckStatus.PASS, detail=f"black_ratio={ratio:.3f}"
         ),
         ValidationCheck(
             name="black_tail",
-            status=tail_status,
-            detail=f"black_tail={tail:.3f}s"
-            if tail_status != CheckStatus.SKIP
-            else "black throughout",
+            status=CheckStatus.WARN,
+            detail=f"The last {_spoken_seconds(tail)} s is black. "
+            "If that is your fade out, ignore this.",
+        )
+        if tail >= allowed_tail
+        else ValidationCheck(
+            name="black_tail", status=CheckStatus.PASS, detail=f"black_tail={tail:.3f}s"
         ),
     ]
+
+
+def _spoken_seconds(seconds: float) -> str:
+    return f"{round(seconds, 1):g}"
 
 
 def _silent_tail_check(
@@ -516,18 +584,22 @@ def _silent_tail_check(
 ) -> ValidationCheck:
     if not expected.expect_audio or not info.has_audio:
         return ValidationCheck(name="silent_tail", status=CheckStatus.SKIP, detail="no audio")
-    if not expected.expect_audio_to_end:
-        return ValidationCheck(
-            name="silent_tail", status=CheckStatus.SKIP, detail="audio ends early by design"
-        )
     if not info.duration_seconds:
         return ValidationCheck(
             name="silent_tail", status=CheckStatus.SKIP, detail="unknown duration"
         )
     spans = detect_silence_qc(path, runner=log_runner, total_duration=info.duration_seconds)
     tail = tail_seconds(spans, info.duration_seconds)
-    status = CheckStatus.FAIL if tail >= expected.max_silent_tail_seconds else CheckStatus.PASS
-    return ValidationCheck(name="silent_tail", status=status, detail=f"silent_tail={tail:.3f}s")
+    if tail >= expected.authored_silent_tail_seconds + expected.max_silent_tail_seconds:
+        return ValidationCheck(
+            name="silent_tail",
+            status=CheckStatus.WARN,
+            detail=f"The last {_spoken_seconds(tail)} s is silent. "
+            "If you meant the sound to stop there, ignore this.",
+        )
+    return ValidationCheck(
+        name="silent_tail", status=CheckStatus.PASS, detail=f"silent_tail={tail:.3f}s"
+    )
 
 
 def _audio_clipping_check(
@@ -543,5 +615,12 @@ def _audio_clipping_check(
         return ValidationCheck(
             name="audio_clipping", status=CheckStatus.SKIP, detail="no measurement"
         )
-    status = CheckStatus.FAIL if peak >= expected.max_audio_dbfs else CheckStatus.PASS
-    return ValidationCheck(name="audio_clipping", status=status, detail=f"max_volume={peak} dBFS")
+    if peak >= expected.max_audio_dbfs:
+        return ValidationCheck(
+            name="audio_clipping",
+            status=CheckStatus.WARN,
+            detail="The sound is loud enough to distort. Turn it down if you hear crackling.",
+        )
+    return ValidationCheck(
+        name="audio_clipping", status=CheckStatus.PASS, detail=f"max_volume={peak} dBFS"
+    )

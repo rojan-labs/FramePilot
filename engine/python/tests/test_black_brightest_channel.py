@@ -125,9 +125,9 @@ def test_pure_blue_fixture_really_is_dark_in_luma(ffmpeg_bin: str, tmp_project_d
 @pytest.mark.usefixtures("require_ffprobe")
 @pytest.mark.parametrize(
     ("colour", "expected_tail"),
-    [("0x0000FF", CheckStatus.PASS), ("black", CheckStatus.FAIL)],
+    [("0x0000FF", CheckStatus.PASS), ("black", CheckStatus.WARN)],
 )
-def test_render_qc_passes_a_blue_end_card_and_fails_a_black_tail(
+def test_render_qc_passes_a_blue_end_card_and_flags_a_black_tail(
     ffmpeg_bin: str, tmp_project_dir: Path, colour: str, expected_tail: CheckStatus
 ) -> None:
     clip = _export(ffmpeg_bin, tmp_project_dir / f"end_{colour}.mp4", _solid(colour))

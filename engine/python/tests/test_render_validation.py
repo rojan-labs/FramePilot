@@ -43,6 +43,10 @@ def _status(report: ValidationReport, name: str) -> CheckStatus:
     return next(c.status for c in report.checks if c.name == name)
 
 
+def _detail(report: ValidationReport, name: str) -> str | None:
+    return next(c.detail for c in report.checks if c.name == name)
+
+
 # --- pure parsers ------------------------------------------------------------
 
 
@@ -213,7 +217,7 @@ def test_validate_duration_unknown_actual_fails(tmp_path: Path) -> None:
     assert _status(report, "duration") == CheckStatus.FAIL
 
 
-def test_validate_all_black_fails(tmp_path: Path) -> None:
+def test_validate_all_black_warns(tmp_path: Path) -> None:
     out = tmp_path / "out.mp4"
     out.write_bytes(b"\x00" * 16)
     report = validate_render(
@@ -222,8 +226,8 @@ def test_validate_all_black_fails(tmp_path: Path) -> None:
         probe=lambda _p: _media(5.0),
         log_runner=lambda _a: "black_duration:5.0\nmax_volume: -6.0 dB",
     )
-    assert _status(report, "black_frames") == CheckStatus.FAIL
-    assert not report.ok
+    assert _status(report, "black_frames") == CheckStatus.WARN
+    assert report.ok
 
 
 def test_validate_black_ratio_unknown_duration_passes(tmp_path: Path) -> None:
@@ -253,8 +257,8 @@ def test_validate_full_scale_audio_is_not_clipping(tmp_path: Path) -> None:
     assert report.ok
 
 
-def test_validate_clipping_fails(tmp_path: Path) -> None:
-    # Gross overflow well past full scale still fails.
+def test_validate_clipping_warns(tmp_path: Path) -> None:
+    # Gross overflow well past full scale is still reported.
     out = tmp_path / "out.mp4"
     out.write_bytes(b"\x00" * 16)
     report = validate_render(
@@ -263,8 +267,8 @@ def test_validate_clipping_fails(tmp_path: Path) -> None:
         probe=lambda _p: _media(5.0),
         log_runner=lambda _a: "max_volume: 3.0 dB",
     )
-    assert _status(report, "audio_clipping") == CheckStatus.FAIL
-    assert not report.ok
+    assert _status(report, "audio_clipping") == CheckStatus.WARN
+    assert report.ok
 
 
 def test_validate_clipping_unmeasurable_skips(tmp_path: Path) -> None:
@@ -302,8 +306,8 @@ def test_validate_real_black_render_flagged(media_factory: Callable[..., Path]) 
         path,
         ExpectedRender(expect_audio=False, duration_seconds=1.0, duration_tolerance_seconds=0.3),
     )
-    assert _status(report, "black_frames") == CheckStatus.FAIL
-    assert not report.ok
+    assert _status(report, "black_frames") == CheckStatus.WARN
+    assert report.ok
 
 
 @pytest.mark.usefixtures("require_ffprobe")
@@ -413,7 +417,7 @@ def test_validate_spec_checks_skip_without_an_expectation(tmp_path: Path) -> Non
     assert report.ok
 
 
-def test_validate_black_tail_fails_while_the_black_ratio_passes(tmp_path: Path) -> None:
+def test_validate_black_tail_warns_while_the_black_ratio_passes(tmp_path: Path) -> None:
     # 1.5 s of black at the end of 10 s: 15% black overall (fine), but the picture ended
     # early — the duration tolerance alone would never see it.
     logs = "black_start:8.5 black_end:9.97 black_duration:1.47"
@@ -424,8 +428,8 @@ def test_validate_black_tail_fails_while_the_black_ratio_passes(tmp_path: Path) 
         log_runner=lambda argv: _logs_for(argv, black=logs),
     )
     assert _status(report, "black_frames") == CheckStatus.PASS
-    assert _status(report, "black_tail") == CheckStatus.FAIL
-    assert not report.ok
+    assert _status(report, "black_tail") == CheckStatus.WARN
+    assert report.ok
 
 
 def test_validate_an_end_card_on_black_is_not_a_black_tail(tmp_path: Path) -> None:
@@ -441,7 +445,7 @@ def test_validate_an_end_card_on_black_is_not_a_black_tail(tmp_path: Path) -> No
     assert _status(report, "black_tail") == CheckStatus.PASS
 
 
-def test_validate_black_running_past_the_authored_dark_still_fails(tmp_path: Path) -> None:
+def test_validate_black_running_past_the_authored_dark_still_warns(tmp_path: Path) -> None:
     # The card was authored for 1 s; a render that goes dark 2.5 s before the end lost picture.
     logs = "black_start:27.5 black_end:29.97 black_duration:2.47"
     report = validate_render(
@@ -450,7 +454,7 @@ def test_validate_black_running_past_the_authored_dark_still_fails(tmp_path: Pat
         probe=lambda _p: _media(30.0),
         log_runner=lambda argv: _logs_for(argv, black=logs),
     )
-    assert _status(report, "black_tail") == CheckStatus.FAIL
+    assert _status(report, "black_tail") == CheckStatus.WARN
 
 
 def test_validate_black_tail_skips_when_the_whole_render_is_black(tmp_path: Path) -> None:
@@ -461,8 +465,34 @@ def test_validate_black_tail_skips_when_the_whole_render_is_black(tmp_path: Path
         probe=lambda _p: _media(10.0),
         log_runner=lambda argv: _logs_for(argv, black=logs),
     )
-    assert _status(report, "black_frames") == CheckStatus.FAIL
+    assert _status(report, "black_frames") == CheckStatus.WARN
     # One defect, reported once.
+    assert _status(report, "black_tail") == CheckStatus.SKIP
+
+
+def test_validate_a_white_title_on_black_throughout_is_the_edit(tmp_path: Path) -> None:
+    logs = "black_start:0 black_end:9.97 black_duration:9.97"
+    report = validate_render(
+        _out(tmp_path),
+        _spec(authored_dark_tail_seconds=10.0),
+        probe=lambda _p: _media(10.0),
+        log_runner=lambda argv: _logs_for(argv, black=logs),
+    )
+    assert _status(report, "black_frames") == CheckStatus.PASS
+    assert _status(report, "black_tail") == CheckStatus.PASS
+
+
+def test_validate_a_content_pass_that_cannot_run_keeps_the_render(tmp_path: Path) -> None:
+    def timed_out(_argv: Sequence[str]) -> str:
+        raise FFmpegError("Timed out after 60.0s: 'ffmpeg'")
+
+    report = validate_render(
+        _out(tmp_path), _spec(), probe=lambda _p: _media(10.0), log_runner=timed_out
+    )
+    assert report.ok
+    assert _detail(report, "black_frames") == (
+        "The picture could not be checked. Play the file before you share it."
+    )
     assert _status(report, "black_tail") == CheckStatus.SKIP
 
 
@@ -477,7 +507,7 @@ def test_validate_interior_black_is_not_a_tail(tmp_path: Path) -> None:
     assert _status(report, "black_tail") == CheckStatus.PASS
 
 
-def test_validate_silent_tail_fails_when_sound_should_reach_the_end(tmp_path: Path) -> None:
+def test_validate_silent_tail_warns_when_sound_should_reach_the_end(tmp_path: Path) -> None:
     # silencedetect leaves a trailing silence open; the parser closes it at the duration.
     logs = "[silencedetect @ 0x1] silence_start: 8.2"
     report = validate_render(
@@ -486,21 +516,22 @@ def test_validate_silent_tail_fails_when_sound_should_reach_the_end(tmp_path: Pa
         probe=lambda _p: _media(10.0),
         log_runner=lambda argv: _logs_for(argv, silence=logs),
     )
-    assert _status(report, "silent_tail") == CheckStatus.FAIL
-    assert "silent_tail=1.800s" in (
-        next(c.detail for c in report.checks if c.name == "silent_tail") or ""
+    assert _status(report, "silent_tail") == CheckStatus.WARN
+    assert _detail(report, "silent_tail") == (
+        "The last 1.8 s is silent. If you meant the sound to stop there, ignore this."
     )
+    assert report.ok
 
 
 def test_validate_silent_tail_is_the_edit_when_audio_ends_early_by_design(tmp_path: Path) -> None:
     logs = "[silencedetect @ 0x1] silence_start: 8.2"
     report = validate_render(
         _out(tmp_path),
-        _spec(expect_audio_to_end=False),
+        _spec(authored_silent_tail_seconds=1.8),
         probe=lambda _p: _media(10.0),
         log_runner=lambda argv: _logs_for(argv, silence=logs),
     )
-    assert _status(report, "silent_tail") == CheckStatus.SKIP
+    assert _status(report, "silent_tail") == CheckStatus.PASS
     assert report.ok
 
 
@@ -537,8 +568,11 @@ def test_plain_failures_speak_to_the_editor(tmp_path: Path) -> None:
     assert lines == [
         "The export is not the requested size (actual=1080x1920 expected=1920x1080).",
         "The export is not the requested frame rate (actual=30.000 expected=60.000).",
-        "The export ends on black (black_tail=1.500s).",
     ]
+    # Black at the end is the editor's call, not a failure (ADR 0211).
+    assert _detail(report, "black_tail") == (
+        "The last 1.5 s is black. If that is your fade out, ignore this."
+    )
     assert plain_failures(ValidationReport.from_checks("/x", [])) == []
 
 
@@ -585,8 +619,8 @@ def test_validate_real_black_tail_flagged(
     assert _status(report, "resolution") == CheckStatus.PASS
     assert _status(report, "frame_rate") == CheckStatus.PASS
     assert _status(report, "black_frames") == CheckStatus.PASS
-    assert _status(report, "black_tail") == CheckStatus.FAIL
-    assert not report.ok
+    assert _status(report, "black_tail") == CheckStatus.WARN
+    assert report.ok
 
 
 @pytest.mark.parametrize(
