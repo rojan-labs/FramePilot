@@ -37,9 +37,11 @@ import {
   colorMissDistance,
   correctColorMatch,
   correctExposure,
+  greyLean,
   lookAxes,
   lookReference,
   measurementMovedByStops,
+  pairedGreys,
 } from '@framepilot/editor-core';
 import type { TemporalEvidenceAcquirer } from '../temporal-evidence-client.js';
 import {
@@ -84,6 +86,8 @@ export interface LandedGrade {
   readonly miss: ColorMiss;
   /** What the grade was aimed at; `miss` reads zero on every other axis. */
   readonly axes: readonly ColorAxis[];
+  /** The shot as it measured with the grade on. */
+  readonly rendered: ColorMeasurement;
 }
 
 /**
@@ -160,6 +164,7 @@ function readingOf(sample: ShotColorSample): ScreenReading {
       chroma: { uMean: sample.uMean, vMean: sample.vMean, satMean: sample.satMean },
       warmth: sample.warmth,
       contrastIdx: sample.contrastIdx,
+      neutrals: sample.neutrals,
     },
     ...(sample.skin === undefined ? {} : { skin: sample.skin }),
   };
@@ -319,13 +324,40 @@ const isBrightnessOnly = (axes: readonly ColorAxis[]): boolean =>
 
 function correctionFor(
   job: ColorCheckJob,
-  got: ColorMeasurement,
+  rendered: ColorMeasurement,
   wanted: ColorMeasurement,
 ): ColorSolution {
-  const axes = axesOf(job.aim);
+  const { got, axes } = readLikeItsSolve(job, rendered);
   return isBrightnessOnly(axes)
     ? correctExposure(job.attempt.solution.params.exposure ?? 0, job.basis, got, wanted)
     : correctColorMatch(job.attempt, got, wanted, job.options, axes);
+}
+
+/**
+ * A render read the way its solve was made: on greys or on frame averages, never one against the
+ * other. A shot solved on greys that shows none any more says nothing about its cast.
+ */
+function readLikeItsSolve(
+  { attempt, aim }: ColorCheckJob,
+  got: ColorMeasurement,
+): { readonly got: ColorMeasurement; readonly axes: readonly ColorAxis[] } {
+  const axes = axesOf(aim);
+  if (pairedGreys(attempt.baseline, attempt.reference) === undefined) {
+    const { neutrals: _greys, ...averages } = got;
+    return { got: averages, axes };
+  }
+  return { got, axes: greyLean(got) === undefined ? axes.filter((axis) => axis !== 'cast') : axes };
+}
+
+/** One render of a graded shot, against what the grade was meant to make it measure. */
+function landedAs(
+  job: ColorCheckJob,
+  solution: ColorSolution,
+  rendered: ColorMeasurement,
+  wanted: ColorMeasurement,
+): LandedGrade {
+  const { got, axes } = readLikeItsSolve(job, rendered);
+  return { solution, miss: colorMiss(got, wanted, axes), axes, rendered };
 }
 
 /** The shot with `solution` written to it, as the scratch timeline shows it. */
@@ -367,12 +399,7 @@ export async function landGrades(
     const got = first.get(job.clipId)?.measurement;
     if (got === undefined) continue;
     const wanted = wantedFor(job.aim, job.basis);
-    const axes = axesOf(job.aim);
-    const attempt: LandedGrade = {
-      solution: job.attempt.solution,
-      miss: colorMiss(got, wanted, axes),
-      axes,
-    };
+    const attempt = landedAs(job, job.attempt.solution, got, wanted);
     landed.set(job.clipId, attempt);
     if (colorMissDistance(attempt.miss) <= COLOR_LANDED_DISTANCE) continue;
     const corrected = correctionFor(job, got, wanted);
@@ -392,11 +419,7 @@ export async function landGrades(
     const got = second.get(job.clipId)?.measurement;
     const previous = landed.get(job.clipId);
     if (got === undefined || previous === undefined) continue;
-    const attempt: LandedGrade = {
-      ...previous,
-      solution: corrected,
-      miss: colorMiss(got, wanted, previous.axes),
-    };
+    const attempt = landedAs(job, corrected, got, wanted);
     if (colorMissDistance(attempt.miss) >= colorMissDistance(previous.miss)) continue;
     landed.set(job.clipId, attempt);
     improved += 1;

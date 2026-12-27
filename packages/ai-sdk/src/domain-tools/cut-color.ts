@@ -1,11 +1,18 @@
 /**
- * The colour of the whole cut in one reading (ADR 0214).
+ * The colour of the whole cut in one reading (ADR 0214, ADR 0220).
  *
- * Every shot the viewer sees, in order, against the middle of the cut, and where two
- * neighbours sit apart. A measurement and nothing more: no shot passes or fails here, and
+ * Every shot the viewer sees, in order: its brightness against the middle of the cut, how far its
+ * greys lean, and where two neighbours sit apart. A measurement and nothing more: no shot passes or fails here, and
  * which difference is a fault is the editor's to say.
  */
-import { colorMiss, type ColorMeasurement, type ColorMiss } from '@framepilot/editor-core';
+import {
+  colorMiss,
+  lightFromLedgerLuma,
+  pairedGreys,
+  type ColorLean,
+  type ColorMeasurement,
+  type ColorMiss,
+} from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import type { ColorEvidenceReader } from '../color-evidence.js';
 import type { TemporalEvidenceAcquirer } from '../temporal-evidence-client.js';
@@ -119,11 +126,13 @@ export function cutReadingsInHand(
   );
 }
 
-/** Warmth and tint are read out in hundredths, where the subtle step of "warmer" is 5. */
+/** Casts are read out in hundredths, where the subtle step of "warmer" is 5. */
 const CAST_POINTS = 100;
 /** A step between neighbours worth printing: a third of a stop, or the subtle step of "warmer". */
 const STEP_STOPS = 1 / 3;
 const STEP_CAST = 0.05;
+/** Two greys side by side show a smaller step: nothing but the light can explain it. */
+const STEP_GREYS = 0.03;
 /** The steps printed, biggest first; the table holds the rest. */
 const MAX_STEPS = 8;
 
@@ -133,54 +142,65 @@ function medianOf(values: readonly number[]): number {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
-/** The middle of the cut, axis by axis: no one shot need measure all of it. */
-function middleOf(measurements: readonly ColorMeasurement[]): ColorMeasurement {
-  const of = (read: (measurement: ColorMeasurement) => number): number =>
-    medianOf(measurements.map(read));
-  return {
-    luma: {
-      mean: of((m) => m.luma.mean),
-      p10: of((m) => m.luma.p10),
-      p90: of((m) => m.luma.p90),
-    },
-    chroma: {
-      uMean: of((m) => m.chroma.uMean),
-      vMean: of((m) => m.chroma.vMean),
-      satMean: of((m) => m.chroma.satMean),
-    },
-    warmth: of((m) => m.warmth),
-    contrastIdx: of((m) => m.contrastIdx),
-  };
+/** `value` past `least`, in points: `4 warmer`. Nothing below it. */
+function castWords(value: number, least: number, more: string, less: string): string[] {
+  const points = Math.round(Math.abs(value) * CAST_POINTS);
+  return Math.abs(value) < least || points === 0
+    ? []
+    : [`${String(points)} ${value > 0 ? more : less}`];
 }
 
-const signed = (value: number, digits: number): string => {
-  const text = value.toFixed(digits);
-  const zero = Number(text) === 0;
-  return zero ? '0' : value > 0 ? `+${text}` : text;
-};
-const stops = (miss: ColorMiss): string => signed(miss.stops, 1);
-const points = (cast: number): string => signed(cast * CAST_POINTS, 0);
+/** `4 cool, 2 magenta`: a lean from grey, or `even` where there is none to speak of. */
+export function leanWords({ warmth, greenMagenta }: ColorLean): string {
+  const words = [
+    ...castWords(warmth, 0, 'warm', 'cool'),
+    ...castWords(greenMagenta, 0, 'magenta', 'green'),
+  ];
+  return words.length === 0 ? 'even' : words.join(', ');
+}
+
+/** What a shot's greys do, zone by zone; the whole frame's average when it shows none. */
+function castOf(measurement: ColorMeasurement): string {
+  const { neutrals = [], warmth, chroma } = measurement;
+  if (neutrals.length === 0) {
+    const greenMagenta = (chroma.uMean + chroma.vMean - 2 * NEUTRAL_CHROMA) / NEUTRAL_CHROMA;
+    return `no greys (frame ${leanWords({ warmth, greenMagenta })})`;
+  }
+  return neutrals.map((reading) => `${reading.zone} ${leanWords(reading)}`).join('; ');
+}
+
+/** Neutral 8-bit chroma, and half its range: what `uMean` and `vMean` are read against. */
+const NEUTRAL_CHROMA = 128;
+
+interface Step {
+  readonly from: string;
+  readonly to: string;
+  readonly miss: ColorMiss;
+  readonly onGreys: boolean;
+}
+
+const leastCast = ({ onGreys }: Step): number => (onGreys ? STEP_GREYS : STEP_CAST);
 
 /** How big a step looks, in units of the least one printed. */
-const stepSize = (miss: ColorMiss): number =>
+const stepSize = (step: Step): number =>
   Math.max(
-    Math.abs(miss.stops) / STEP_STOPS,
-    Math.abs(miss.warmth) / STEP_CAST,
-    Math.abs(miss.greenMagenta) / STEP_CAST,
+    Math.abs(step.miss.stops) / STEP_STOPS,
+    Math.abs(step.miss.warmth) / leastCast(step),
+    Math.abs(step.miss.greenMagenta) / leastCast(step),
   );
 
-/** `1.2 stops darker, 9 cooler`: the axes a neighbour is off on. */
-function stepWords(miss: ColorMiss): string {
-  const cast = (value: number, more: string, less: string): string[] =>
-    Math.abs(value) < STEP_CAST
-      ? []
-      : [`${String(Math.round(Math.abs(value) * CAST_POINTS))} ${value > 0 ? more : less}`];
+/** `1.2 stops darker, greys 9 cooler`: the axes a neighbour is off on. */
+function stepWords(step: Step): string {
+  const { miss, onGreys } = step;
+  const cast = [
+    ...castWords(miss.warmth, leastCast(step), 'warmer', 'cooler'),
+    ...castWords(miss.greenMagenta, leastCast(step), 'more magenta', 'greener'),
+  ];
   return [
     ...(Math.abs(miss.stops) < STEP_STOPS
       ? []
       : [`${Math.abs(miss.stops).toFixed(1)} stops ${miss.stops > 0 ? 'brighter' : 'darker'}`]),
-    ...cast(miss.warmth, 'warmer', 'cooler'),
-    ...cast(miss.greenMagenta, 'more magenta', 'greener'),
+    ...(cast.length === 0 ? [] : [`${onGreys ? 'greys' : 'frame'} ${cast.join(', ')}`]),
   ].join(', ');
 }
 
@@ -191,35 +211,50 @@ function stepWords(miss: ColorMiss): string {
  */
 export function cutColorTable(cut: CutColorReading): string {
   const measurementOf = new Map(cut.shots.map((shot) => [shot.clipId, shot.reading.measurement]));
-  const middle = middleOf([...measurementOf.values()]);
-  const rows = cut.shots.map(({ clipId, start, end, reading }) => {
-    const miss = colorMiss(reading.measurement, middle);
-    return `${clipId} ${start.toFixed(1)}–${end.toFixed(1)}s: ${stops(miss)}, ${points(miss.warmth)}, ${points(miss.greenMagenta)}`;
+  const middle = medianOf(
+    [...measurementOf.values()].map(({ luma }) => lightFromLedgerLuma(luma.mean)),
+  );
+  const rows = cut.shots.map(({ clipId, start, end, reading: { measurement } }) => {
+    const stops = stopsFrom(middle, lightFromLedgerLuma(measurement.luma.mean));
+    return `${clipId} ${start.toFixed(1)}–${end.toFixed(1)}s: ${stops}; ${castOf(measurement)}`;
   });
   const steps = cut.neighbours
-    .flatMap(({ from, to }) => {
+    .flatMap(({ from, to }): Step[] => {
       const before = measurementOf.get(from);
       const after = measurementOf.get(to);
       if (before === undefined || after === undefined) return [];
-      return [{ from, to, miss: colorMiss(after, before) }];
+      const onGreys = pairedGreys(after, before) !== undefined;
+      return [{ from, to, miss: colorMiss(after, before), onGreys }];
     })
-    .filter(({ miss }) => stepSize(miss) >= 1)
-    .sort((a, b) => stepSize(b.miss) - stepSize(a.miss));
+    .filter((step) => stepSize(step) >= 1)
+    .sort((a, b) => stepSize(b) - stepSize(a));
   const count = cut.shots.length;
   return [
-    `${String(count)} shot${count === 1 ? '' : 's'} as graded, each against the middle of the cut: ` +
-      'brightness in stops (+ brighter), warmth (+ warmer), tint (+ magenta, − green). ' +
-      'A subtle "warmer" is 5.',
+    `${String(count)} shot${count === 1 ? '' : 's'} as graded: brightness in stops against the ` +
+      'middle of the cut, then how far what should be grey (cloud, gravel, white cloth) leans in ' +
+      'the shadows, mids and highlights. 3 shows beside an even grey; a subtle "warmer" is 5. A ' +
+      'shot with no greys gives the average of its whole frame, subject included.',
     ...rows,
     steps.length === 0
-      ? 'No neighbours sit a third of a stop, or 5 in warmth or tint, apart.'
+      ? 'No neighbours sit a third of a stop, 3 in their greys, or 5 in the whole frame, apart.'
       : `Biggest steps between neighbours${steps.length > MAX_STEPS ? ` (${String(MAX_STEPS)} of ${String(steps.length)})` : ''}: ` +
         `${steps
           .slice(0, MAX_STEPS)
-          .map(({ from, to, miss }) => `${from} → ${to} ${stepWords(miss)}`)
+          .map((step) => `${step.from} → ${step.to} ${stepWords(step)}`)
           .join('; ')}.`,
     ...(cut.unread.length === 0
       ? []
       : [`Could not be rendered, so not measured: ${cut.unread.join(', ')}.`]),
   ].join('\n');
 }
+
+/** `+0.4`: how far `light` is from `middle`, in stops. */
+function stopsFrom(middle: number, light: number): string {
+  const stops = Math.log2(Math.max(light, LEAST_LIGHT) / Math.max(middle, LEAST_LIGHT));
+  const text = stops.toFixed(1);
+  if (Number(text) === 0) return '0';
+  return stops > 0 ? `+${text}` : text;
+}
+
+/** One 8-bit code of light: a black shot still has a ratio. */
+const LEAST_LIGHT = 1 / 255;

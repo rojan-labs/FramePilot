@@ -34,7 +34,7 @@ Footage of places and moments cut to music with no narration leading: travel fil
 - With a list: every row is on the timeline, in order, near its duration, with its treatments, or is named as changed with the reason. If the build drifted from the list, rebuild that section against it, not the whole reel.
 - Look through the reel with `get_frame { shots: {} }`: the first frame is a strong image and not black, every shot is sharp with its subject whole, neighbours differ in size or subject, no moment appears twice, and the last shot closes it. Replace or re-crop what fails, then look at that stretch again.
 - `get_timeline`: lengths vary, the shortest shots sit at the peak, the opening and the ending have room to breathe.
-- `measure_color {}`: one reading of the whole cut's brightness and colour. Fix the outliers or re-order them (`color-grading`), then read it again.
+- `measure_color {}`: one reading of the whole cut's brightness and greys. Balance the greys before any look, then fix the outliers or re-order them (`color-grading`), and read it again. Moss beside black sand is the place; lilac gravel is a cast.
 - `get_frame` at the last frame of any camera move you trimmed: the move has landed. Each new place opens on a shot that shows where it is.
 - Whether cuts feel on the music and whether a move plays smoothly cannot be judged from stills. Say so, and name the passage to play.
 

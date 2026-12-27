@@ -10,7 +10,7 @@ The color pass on a cut that is already settled: correcting exposure and balance
 
 ## Decide
 
-- Correct, then grade: exposure and contrast, white balance, saturation, match the scene to one hero shot, then the look. A look sits on balanced footage, because on a dark or tinted shot it exaggerates the fault and no two shots take it alike.
+- Correct, then grade: balance the greys, match neighbours, then one look over all. Gravel, cloud, water and white cloth show the light; moss, brick and skin show themselves, so a cast is judged on the greys. A look on tinted footage deepens the tint with the colour.
 - One hero shot per scene (one place, one light): the best exposed, with a face where there is one. The rest is matched to it, because a viewer notices a jump between shots before one shot looking its best. A new place or light is a new group.
 - **Choose the look from the picture and the brief.** Ask what the viewer should feel, then read it from the brief (a brand, a mood, an era) and from the footage (its light, the colours already in it, the subject). Warm and soft for nostalgia, food and family; cool and contrasty for tech, night or tension; punchy and saturated for sport and social; flatter and muted for documentary or a film look; clean for product and interviews. When `apply_look`'s directions do not reach the register, browse the catalog looks (`discover_effects` for film, faded, teal and orange, vintage). `cinematic` is one of these choices, not the default, and an open brief is room to commit to a look and say why.
 - A look reads best short of full strength and identical across a scene: `subtle` for a scene carried by faces, `medium` otherwise, `strong` only for a look the request calls bold.
@@ -22,13 +22,19 @@ The color pass on a cut that is already settled: correcting exposure and balance
 
 ## Do
 
-**Even out a cut.** `measure_color {}` reads every shot on screen in one call: each shot's brightness, warmth and tint against the middle of the cut, and the biggest steps between neighbours. Read it once, `match_color` the shots that stand out from their scene toward a neighbour that sits right, and read it again. A step can be the story (night after day, a new place): the numbers say where to look, the picture whether it is a fault.
+**Even out a cut.** `measure_color {}` reads every shot on screen in one call: each shot's brightness, how far its greys lean in shadows, mids and highlights, and the biggest steps between neighbours. Then, in order:
+
+1. Shots whose greys lean 3 or more for no reason in the story: `apply_look { look: "clean", amount: "strong" }` on those shots together. Warm evening or stage light is not a fault. Highlights that lean cool alone may be hazy sky, so look before cleaning.
+2. Shots that still stand out from their scene: `match_color` toward a neighbour that sits right.
+3. The look, then read it again.
+
+A shot with "no greys" gives its frame's average, which is mostly its subject: judge it by eye. A step can be the story (night after day, a new place): the numbers say where to look, the picture whether it is a fault.
 
 **Solve the numbers** (prefer these to typed values). Each of these measures the shots as they look on screen, grades included, renders its result and says how near it landed, so nothing needs measuring first:
 
 - `match_color { targetClipIds, referenceClipId }` grades up to 40 targets toward the reference.
 - `normalize_exposure { trackId, anchor }` evens brightness along one track: only shots more than a third of a stop from the anchor are graded. `anchor` is `median` (default) or a clip id.
-- `apply_look { clipIds or trackId, look, amount }`. `look`: `warmer`, `cooler`, `punchier`, `flatter`, `brighter`, `darker`, `cinematic` (slightly cool, blacks lifted, less saturation, a little more contrast), `clean` (removes most of a cast). `amount`: `subtle`, `medium` (default), `strong`, about 0.5, 1 and 1.75 steps. A step is fixed in measured units (a third of a stop for `brighter`), so dark and bright shots move by the same amount, counted from how the shot looks now.
+- `apply_look { clipIds or trackId, look, amount }`. `look`: `warmer`, `cooler`, `punchier`, `flatter`, `brighter`, `darker`, `cinematic` (slightly cool, blacks lifted, less saturation, a little more contrast), `clean` (takes the cast out of the greys: most of it at `medium`, all at `strong`; a shot with none is left alone). `amount`: `subtle`, `medium` (default), `strong`, about 0.5, 1 and 1.75 steps. A step is fixed in measured units (a third of a stop for `brighter`), so dark and bright shots move by the same amount, counted from how the shot looks now.
 - On a shot with skin in it, a match or look scales back its white-balance move to hold skin hue. The result says so, and says when an axis ran out of range (a partial match).
 
 **One base grade, then masked corrections.** A clip draws its base grade over the whole picture, then up to four corrections, each limited to its own mask and drawn on top (a darkened sky, a brightened face), then one LUT, then one blur. Balance the base first, because it often fixes what a correction was meant for; then correct only what still pulls the eye. The solved tools write the base alone and leave the corrections on top. Making and changing corrections is `masking-and-compositing`.

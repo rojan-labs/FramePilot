@@ -228,6 +228,7 @@ function fakeEngine(
               satMean: facts.chroma.satMean,
               warmth: facts.warmth,
               contrastIdx: facts.contrastIdx,
+              neutrals: [],
             },
           },
         ];
