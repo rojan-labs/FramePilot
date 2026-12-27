@@ -439,10 +439,10 @@ describe('parseAgentOptions', () => {
 
   it('bounds a resumed run log and refuses a malformed checkpoint', () => {
     const long = parseAgentOptions({
-      resume: { log: Array.from({ length: 900 }, () => 'x'.repeat(5000)), stepsCompleted: 3 },
+      resume: { log: Array.from({ length: 5_100 }, () => 'x'.repeat(21_000)), stepsCompleted: 3 },
     });
-    expect(long?.resume?.log).toHaveLength(500);
-    expect(long?.resume?.log[0]).toHaveLength(2000);
+    expect(long?.resume?.log).toHaveLength(5_000);
+    expect(long?.resume?.log[0]).toHaveLength(20_000);
     for (const resume of [
       'x',
       { log: [], stepsCompleted: -1 },

@@ -203,6 +203,29 @@ describe('the Anthropic wire body — frozen prompt-cache contract', () => {
     ]);
   });
 
+  it('adds a third breakpoint at the end of the run history, on its last picture', async () => {
+    const body = await langchainBody({
+      ...REQUEST,
+      messages: [
+        { role: 'system', content: 'S' },
+        { role: 'user', content: 'head', cacheBoundary: true },
+        { role: 'user', content: 'step 1' },
+        {
+          role: 'user',
+          content: 'step 2',
+          images: [{ mediaType: 'image/jpeg', base64: 'AAECAw==' }],
+          historyBoundary: true,
+        },
+        { role: 'user', content: 'tail' },
+      ],
+    });
+    expect(cacheBreakpointPaths(body)).toHaveLength(3);
+    const sent = JSON.stringify(body.messages);
+    expect(sent.match(/cache_control/g)).toHaveLength(2);
+    expect(sent.lastIndexOf('cache_control')).toBeGreaterThan(sent.indexOf('AAECAw=='));
+    expect(sent.lastIndexOf('cache_control')).toBeLessThan(sent.indexOf('tail'));
+  });
+
   it('emits no breakpoints when there is nothing stable to cache', async () => {
     const request: AiCompletionRequest = { messages: [{ role: 'user', content: 'hi' }] };
     expect(cacheBreakpointPaths(await langchainBody(request))).toEqual([]);

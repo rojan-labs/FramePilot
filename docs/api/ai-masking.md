@@ -281,8 +281,8 @@ refused as `pack_outdated`, and described objects ask as before.
 ### Candidate ids
 
 An id is a pure function of the measurement — asset, frame, label, and the box quantised to a
-thousandth of the picture (`masking/candidate-id.ts`) — e.g. `f48_1a2b3c4d`. The agent log keeps
-only the two freshest payloads, so an id used ten turns later must resolve with no payload: the
+thousandth of the picture (`masking/candidate-id.ts`) — e.g. `f48_1a2b3c4d`. The run history
+may clear an old payload, so an id used many turns later must resolve with no payload: the
 host re-detects the one frame the id names and reproduces it. Ids survive an app restart for the
 same reason.
 

@@ -1,0 +1,77 @@
+# ADR 0213 — One run history owns the words, the results and the pictures
+
+- **Status:** Accepted
+- **Date:** 2026-12-27
+- **Amends:** ADR 0075 decision 3 ("the action log survives only as a short prose tail"), ADR 0096
+  ("frames are shown once") for agent runs, and ADR 0151 (the findings budget).
+
+## Context
+
+Every turn of an edit run is a fresh request, so the assistant remembers only what is put back into
+it. Two things were not. Its own words were never sent back, so a plan it stated on one turn was gone
+on the next. A picture was sent once and dropped. In a recorded run of a product ad (34 turns, Opus
+5.6) it looked at source moments 400 times, and 268 of those looks were at a moment it had already
+seen. The text log was also rewritten in place as it aged, so no provider could cache it: cache reads
+stayed at 59,693 tokens on every call while 11,000 to 68,000 were written again.
+
+## Decision
+
+1. **One history, `RunHistory`, owns what the run said, did and saw.** It replaces the string log and
+   the one-turn picture buffer in both agent loops and the repair pass.
+2. **The assistant's words stay**, marked as its own. They are the last thing dropped.
+3. **A picture stays beside the step that asked for it.** A look at source footage stays true. A
+   picture of the cut says which state of the cut it shows, and a superseded one is dropped before a
+   source one. The newest step's pictures always go. A dropped picture leaves a line saying it was seen
+   and is no longer shown. A model that cannot see gets none.
+4. **It only grows between compactions.** It is sent as messages of its own, after the stable head and
+   before anything that varies by turn. When it breaks its budget it is cut once to about half: old
+   results first, then old steps, then words only if words alone are over.
+5. **The end of the history carries a cache mark.** The Claude Agent SDK provider puts one 1-hour
+   breakpoint there, and the LangChain Anthropic provider adds it as its third. Others ignore it.
+6. **A resumed run keeps the words and the results.** Pictures are not saved, and their lines say so.
+   The desktop's limits on a resumed log went from 500 lines of 2,000 characters to 5,000 of 20,000,
+   because the old ones cut the oldest words first.
+7. **It states facts only** (ADR 0199). Nothing counts looks, refuses one or advises against one.
+
+## Budgets
+
+Text gets 35% of the room the rest of the request leaves, up to 48,000 estimated tokens. Pictures get
+25%, up to 100,000. Both ceilings come from replaying the recorded run through `RunHistory`.
+"Still held" counts, of the 268 repeat looks, those whose moment was already in the request. Cost is
+0.1 × read + 2 × written, for the history alone, in estimated billed tokens.
+
+| Picture ceiling (text 48k) | Still held | Compactions |    Cost |
+| -------------------------- | ---------: | ----------: | ------: |
+| 0 (newest step only)       |         40 |          30 | 685,000 |
+| 20,000                     |        175 |          11 | 858,000 |
+| 40,000                     |        242 |           5 | 939,000 |
+| 80,000                     |        262 |           2 | 987,000 |
+| **100,000**                |    **266** |       **1** | 919,000 |
+| 120,000                    |        267 |           1 | 963,000 |
+
+| Text ceiling (pictures 100k) | Compactions |      Cost |
+| ---------------------------- | ----------: | --------: |
+| 1,000 (the old floor)        |          31 | 3,874,000 |
+| 12,000                       |          16 | 1,349,000 |
+| 24,000                       |           2 | 1,181,000 |
+| **48,000**                   |       **0** |   919,000 |
+
+By the last turn the history held 2,034 tokens of words, 39,254 of results and 95,410 of pictures (88
+of them). The one compaction, at turn 22, took pictures from about 99,600 to 49,700. Above 100,000 one more look
+is held, and the request grows towards the API's 32 MB limit: frames average 161 KB, so 100,000 tokens
+of them is 17 to 26 MB once encoded.
+
+Two small live calls through the Claude Agent SDK provider with `claude-haiku-5-5`, the second with
+one more step of history: the first read 0 cached tokens and wrote 14,848, the second read 14,437 and
+wrote 5,138.
+
+## Limits
+
+- The replay shows what would have been in the request. It does not show that the assistant looks
+  less, or edits better. That needs the product-ad brief run again.
+- A longer history is read on every turn. The replay reads about 3.0 million cached tokens over the
+  run, and writes 309,000.
+- Claude looks back 20 blocks for a cached prefix. A step that adds 20 or more, which takes about 18
+  pictures, misses once and the history is written again. It costs money, not correctness.
+- The text estimate runs about 1.6 times under what Claude bills, which is why the shares add up to
+  well under the whole room.

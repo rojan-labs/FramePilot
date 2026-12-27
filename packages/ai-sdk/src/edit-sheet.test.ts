@@ -302,7 +302,7 @@ describe('get_frame { shots } — what comes back', () => {
     expect(outcome.status).toBe('completed');
     expect(outcome.images).toHaveLength(1);
     expect((outcome.data as { reading: string }).reading).toBe(
-      '5 moments of the edit on one sheet, 0s to 9.96s of 10s, attached to this turn as an image. ' +
+      '5 moments of the edit on one sheet, 0s to 9.96s of 10s, shown as an image. ' +
         'Every shot in that range is on it.\n' +
         'Tile, time, clip: 1 0s talk; 2 2s talk; 3 5s cut; 4 8s talk; 5 9.96s talk',
     );
@@ -316,7 +316,7 @@ describe('get_frame { shots } — what comes back', () => {
       ['AAECAw2=', 'sheet 2 of 2: 4 moments of the edit, 11.50s to 13.96s, tiles 13 to 16'],
     ]);
     expect((outcome.data as { reading: string }).reading).toBe(
-      '16 moments of the edit on 2 sheets, 0s to 13.96s of 14s, attached to this turn as images. ' +
+      '16 moments of the edit on 2 sheets, 0s to 13.96s of 14s, shown as images. ' +
         'Every shot in that range is on them.\n' +
         'Tile, time, clip. Sheet 1: 1 0s s1; 2 0.5s s1; 3 1.5s s2; 4 2.5s s3; 5 3.5s s4; ' +
         '6 4.5s s5; 7 5.5s s6; 8 6.5s s7; 9 7.5s s8; 10 8.5s s9; 11 9.5s s10; 12 10.5s s11\n' +
@@ -332,7 +332,7 @@ describe('get_frame { shots } — what comes back', () => {
       'sheet 3 of 3: 8 moments of the edit, 23.50s to 29.96s, tiles 25 to 32',
     );
     expect((outcome.data as { reading: string }).reading).toContain(
-      '32 moments of the edit on 3 sheets, 0s to 29.96s of 30s, attached to this turn as images. ' +
+      '32 moments of the edit on 3 sheets, 0s to 29.96s of 30s, shown as images. ' +
         'Every shot in that range is on them.',
     );
   });
@@ -376,7 +376,7 @@ describe('get_frame { shots } — what comes back', () => {
       project,
     );
     expect((outcome.data as { reading: string }).reading).toBe(
-      '3 moments of the edit on one sheet, attached to this turn as an image. The edit is 4s long.\n' +
+      '3 moments of the edit on one sheet, shown as an image. The edit is 4s long.\n' +
         'Tile, time, clip: 1 1s pip over a; 2 3s no picture (could not be rendered); ' +
         '3 3.96s (asked for 99s, past the end) no picture',
     );

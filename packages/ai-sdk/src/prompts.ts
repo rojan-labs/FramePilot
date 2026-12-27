@@ -294,7 +294,7 @@ const HOW_YOU_WORK = [
   'Make every independent call you already know you need in one step — the reads, the',
   "searches, the downloads — because they run together. Only a call that needs another's",
   'result has to wait.',
-  'Each read is filed under a handle shown beside it in your action log ([ev_3]). To see',
+  'Each read is filed under a handle shown beside it in the run so far ([ev_3]). To see',
   'more of a result you already have, call recall_evidence with that handle; reading again',
   'returns nothing new. On a long project read a window or a summary, never the whole',
   'timeline or transcript.',
@@ -554,9 +554,8 @@ export function agentSteeringBlock(message: string | undefined): string {
 /**
  * The playbooks the agent loaded this run (ADR 0057), pinned verbatim.
  *
- * Pinned here rather than left in the action log because the log is a rolling
- * last-N-steps window: a body left there would age out mid-run, and the model would
- * have to spend another turn re-loading craft instructions it had already been given.
+ * Pinned here rather than left in the run history because results are cleared from the
+ * history when it outgrows its room, and craft instructions hold for the whole run.
  * Pinning makes `load_skill` a once-per-run cost whose effect lasts the whole run.
  * Returns '' when nothing has been loaded.
  */
@@ -568,7 +567,8 @@ export function agentSkillsBlock(bodies: readonly string[]): string {
 }
 
 /**
- * Introduce the frames attached to this request, in the order they are attached.
+ * Introduce the frames a question turn rendered, in the order they are attached. An edit run
+ * labels its own (`kernel/run-history.ts`).
  *
  * WHY the images need words at all: several frames can arrive at once, and image content
  * carries no caption on any wire format this SDK speaks. Without this the model sees
@@ -589,15 +589,6 @@ export function framesBlock(frames?: readonly { readonly label?: string }[]): st
     `actually looks like right now:\n${lines.join('\n')}\n` +
     `Judge what you SEE. If it looks wrong, fix it; if it looks right, say so and move on.`
   );
-}
-
-/**
- * The bounded action log fed back each turn (callers compact it first, R2 B4).
- */
-export function agentActionsBlock(compactLog: readonly string[]): string {
-  return compactLog.length > 0
-    ? `Actions so far:\n${compactLog.join('\n')}`
-    : 'No actions taken yet.';
 }
 
 /**

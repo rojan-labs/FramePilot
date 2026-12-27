@@ -7,9 +7,8 @@
  *
  *  1. A frame the model asked for is attached as REAL image content on the NEXT request —
  *     not pasted into the text log, where it would be an unreadable, enormous blob.
- *  2. It is attached ONCE. Re-sending every frame a run has ever looked at would re-bill
- *     each of them every turn, and would put stale pictures of a timeline the run has
- *     since edited next to the current one with nothing telling them apart.
+ *  2. An edit run keeps it in later requests, beside the step that asked for it (ADR 0213),
+ *     so the run does not have to look at the same footage twice.
  */
 import { describe, expect, it } from 'vitest';
 import { Orchestrator } from './orchestrator.js';
@@ -56,7 +55,7 @@ const frameExecutor: HostToolExecutor = {
 };
 
 /** The claim `unwrapFrame` puts in its payload — true only while an image really rides along. */
-const ATTACHED_NOTE = 'The frame itself is attached to this turn as an image.';
+const ATTACHED_NOTE = 'The frame itself was shown as an image with this result.';
 
 /** As {@link frameExecutor}, but carrying the real payload note the sidecar sends. */
 const notedFrameExecutor: HostToolExecutor = {
@@ -114,7 +113,7 @@ describe('get_frame through an agent run', () => {
     // Turn 2 is where the model actually sees it.
     expect(imagesIn(provider.requests[1]!)).toEqual([FRAME_BASE64]);
 
-    // And the blob is nowhere in the prompt TEXT — that is the action log, where a
+    // And the blob is nowhere in the prompt TEXT — that is the run history's words, where a
     // base64 image is unreadable to the model and ruinous to the budget.
     const promptText = provider.requests[1]!.messages.map((m) => m.content).join('\n');
     expect(promptText).not.toContain(FRAME_BASE64);
@@ -122,25 +121,54 @@ describe('get_frame through an agent run', () => {
     expect(promptText).toContain('the timeline at 2.00s');
   });
 
-  it('shows a frame once, then drops it instead of re-sending it every turn', async () => {
+  it('keeps a source look from turn 2 in the request of turn 5, beside its step', async () => {
+    const read = (id: string, text: string) => ({
+      text,
+      toolCalls: [{ id, name: 'get_timeline', arguments: {} }],
+    });
     const provider = new ScriptedProvider([
+      read('c1', 'Reading.'),
       {
-        text: 'Looking.',
-        toolCalls: [{ id: 'c1', name: 'get_frame', arguments: { timeSeconds: 2 } }],
+        text: 'Looking at the shoes.',
+        toolCalls: [{ id: 'c2', name: 'get_frame', arguments: { assetId: 'asset_1' } }],
       },
       {
-        text: 'Thinking about it.',
-        toolCalls: [{ id: 'c2', name: 'get_timeline', arguments: {} }],
+        text: 'The spikes show another brand.',
+        toolCalls: [
+          { id: 'c3', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 5 } },
+        ],
       },
-      { text: 'All good. Done.' },
+      {
+        text: 'Trimming on.',
+        toolCalls: [
+          { id: 'c4', name: 'trim_clip', arguments: { clipId: 'clip_a', start: 0, end: 4 } },
+        ],
+      },
+      { text: 'Done.' },
     ]);
     const orchestrator = new Orchestrator(provider, { executor: frameExecutor });
-    await orchestrator.agent(input, { maxSteps: 4 });
+    for await (const _event of orchestrator.streamAgent(
+      input,
+      { conversationId: 'c', turnId: 't' },
+      { maxSteps: 6 },
+    )) {
+      // This test reads what the provider received.
+    }
+    const messages = provider.requests[4]!.messages;
+    const look = messages.find((message) => (message.images ?? []).length > 0)!;
+    expect(look.images!.map((image) => image.base64)).toEqual([FRAME_BASE64]);
+    expect(look.content).toContain('Step 2:');
+    const said = messages.map((message) => message.content).join('\n');
+    expect(said).toContain('Step 3, in your words: The spikes show another brand.');
 
-    expect(imagesIn(provider.requests[1]!)).toEqual([FRAME_BASE64]);
-    // The turn AFTER the model has seen it carries nothing: the picture described a
-    // timeline that may already have changed.
-    expect(imagesIn(provider.requests[2]!)).toEqual([]);
+    // Nothing of the third request's history moved in the fifth, through two applied edits.
+    const upTo = (request: AiCompletionRequest) =>
+      request.messages.slice(0, request.messages.findIndex((m) => m.historyBoundary) + 1);
+    const bytes = (list: AiCompletionRequest['messages']) =>
+      list.map(({ content, images }) => ({ content, images }));
+    const third = upTo(provider.requests[2]!);
+    expect(third.length).toBeGreaterThan(0);
+    expect(bytes(messages.slice(0, third.length))).toEqual(bytes(third));
   });
 
   it('never offers the tool to a model that cannot see', () => {
@@ -218,7 +246,7 @@ describe('get_frame through a question run', () => {
     // P1.1 gave get_frame a digest, so the facts read as prose rather than as a JSON
     // preview — the claim that matters is still that the note describes the attached frame.
     expect(replayNote).toContain('frame at 2s');
-    expect(replayNote).toContain('attached to this turn as an image');
+    expect(replayNote).toContain('shown as an image');
     expect(replayNote).not.toContain('already rendered earlier in this run');
   });
 

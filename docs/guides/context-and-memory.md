@@ -69,7 +69,7 @@ removed, grew or shrank, and what that adds up to.
 
 ## What the model actually sees
 
-Two things drive whether the next turn continues or starts over.
+Three things drive whether the next turn continues or starts over.
 
 **The state briefing** (`kernel/briefing.ts`) is the run's memory of itself, rendered for
 the model: what done looks like, the current stage, what is established (_do not gather
@@ -77,6 +77,13 @@ again_), what was decided (_keep unless the stated trigger fires_), what was app
 (_do not repeat_), what failed (_do not retry unchanged_), and the one next action. It is
 built from distilled conclusions, not payloads — a read produces a one-line fact plus an
 evidence handle, so the briefing stays flat in project duration.
+
+**The run history** (`kernel/run-history.ts`, ADR 0213) is what the run said, did and saw, in
+order: the assistant's own words, each step's results, and the pictures it was shown, beside the
+step that asked. It only grows between turns, so a provider that caches prompts reads it back.
+Over budget, it is cut once to about half: old results first, then old steps, and words last. A
+cleared result names the handle `recall_evidence` opens it with, and a picture that was dropped
+leaves a line saying it was seen.
 
 **The assembled context** (`context-builder.ts`) is the project material for this request:
 timeline slice, media bin, source media, transcript slice, footage map, selection, pinned

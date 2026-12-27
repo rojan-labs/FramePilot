@@ -6,6 +6,8 @@
   (action recovery after cached reads), ADR 0073 (durable orchestration runtime),
   ADR 0074 (research budget and empty-run honesty)
 - **Plan:** `plan/AGENT-TASK-MEMORY.md`
+- **Amended by:** [ADR 0213](0213-one-run-history-owns-the-words-the-results-and-the-pictures.md): the action log of decision 3 is now the run history, which keeps
+  the assistant's words, its results and its pictures.
 
 ## Context
 

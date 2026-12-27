@@ -228,7 +228,7 @@ export interface AgentRunControls {
    * The one thing that MUST outlive a run is an answer the editor gave it: the model asked
    * about the framing, the editor chose "full-bleed vertical crop", and the very next run
    * re-cut the whole montage with no crop at all — because the answer lived only in the
-   * action log of the run that asked. A durable note reaches every later run through the
+   * history of the run that asked. A durable note reaches every later run through the
    * session-context digest.
    *
    * Fire-and-forget by contract: recording is a side-benefit of what the editor just did, so

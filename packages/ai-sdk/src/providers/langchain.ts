@@ -10,9 +10,9 @@
  *
  * ## The one thing this module must not get wrong
  *
- * Anthropic prompt caching. `buildBody` in the native adapter places **two**
- * `cache_control` breakpoints: one on the system/tools prefix, one on the message
- * the caller flagged {@link AiMessage.cacheBoundary} (the agent contract, the
+ * Anthropic prompt caching. This adapter places up to three `cache_control`
+ * breakpoints: one on the system/tools prefix, one on the last message of the run
+ * history (ADR 0213), and one on the message the caller flagged {@link AiMessage.cacheBoundary} (the agent contract, the
  * committed plan and the pinned skill playbooks — byte-identical every turn).
  * Before that second breakpoint existed, up to eight pinned playbooks were
  * re-billed on every turn of every run.
@@ -120,6 +120,8 @@ export interface AnthropicMessageSplit {
    * breakpoint, or `-1` when the caller flagged none.
    */
   readonly boundaryIndex: number;
+  /** Index into {@link nonSystem} of the run history's last message, or `-1`. */
+  readonly historyIndex: number;
 }
 
 /**
@@ -146,7 +148,10 @@ export function splitAnthropicMessages(messages: readonly AiMessage[]): Anthropi
     (last, message, index) => (message.cacheBoundary ? index : last),
     -1,
   );
-  return { system, nonSystem, boundaryIndex };
+  const historyIndex = nonSystem
+    .map((message) => message.historyBoundary === true)
+    .lastIndexOf(true);
+  return { system, nonSystem, boundaryIndex, historyIndex };
 }
 
 // The response-handling half of this adapter now lives in `langchain-chat.ts`, shared
@@ -170,9 +175,12 @@ export {
  * string unless the message carries images.
  */
 function toLangChainMessage(message: AiMessage, isBoundary: boolean): BaseMessage {
+  const shaped = anthropicContent(message);
+  const blocks =
+    typeof shaped === 'string' ? [{ type: 'text' as const, text: shaped }] : [...shaped];
   const content = isBoundary
-    ? [{ type: 'text' as const, text: message.content, cache_control: ANTHROPIC_CACHE_CONTROL }]
-    : anthropicContent(message);
+    ? [...blocks.slice(0, -1), { ...blocks.at(-1)!, cache_control: ANTHROPIC_CACHE_CONTROL }]
+    : shaped;
   // `anthropicContent` returns our own block type; LangChain accepts the same
   // Anthropic block shape, so this is a structural pass-through, not a re-encode.
   const payload = content as unknown as string;
@@ -180,12 +188,14 @@ function toLangChainMessage(message: AiMessage, isBoundary: boolean): BaseMessag
 }
 
 /**
- * Build the LangChain message list for a request, including both cache
+ * Build the LangChain message list for a request, including its cache
  * breakpoints. Exported for the parity test, which needs the same inputs the
  * provider will actually send.
  */
 export function toLangChainMessages(request: AiCompletionRequest): BaseMessage[] {
-  const { system, nonSystem, boundaryIndex } = splitAnthropicMessages(request.messages);
+  const { system, nonSystem, boundaryIndex, historyIndex } = splitAnthropicMessages(
+    request.messages,
+  );
   const messages: BaseMessage[] = [];
   if (system) {
     const hasTools = !!(request.tools && request.tools.length > 0);
@@ -204,8 +214,9 @@ export function toLangChainMessages(request: AiCompletionRequest): BaseMessage[]
     );
   }
   for (const [index, message] of nonSystem.entries()) {
-    // Breakpoint #2 — the run-stable agent prefix.
-    messages.push(toLangChainMessage(message, index === boundaryIndex));
+    // Breakpoint #2 is the run-stable agent prefix, #3 the end of the run history. Anthropic
+    // allows four.
+    messages.push(toLangChainMessage(message, index === boundaryIndex || index === historyIndex));
   }
   return messages;
 }

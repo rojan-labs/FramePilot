@@ -91,14 +91,13 @@ export interface HostToolOutcome {
    *  back to the model as a bounded preview). */
   readonly data?: unknown;
   /**
-   * Images this call produced, to be shown to the model on its NEXT turn.
+   * Images this call produced, to be shown to the model from its NEXT turn on.
    *
    * WHY a separate channel from `data`: everything in `data` reaches the model as text
-   * in the run's action log, and an image is not text. `get_frame` renders a picture of
+   * in the run history, and an image is not text. `get_frame` renders a picture of
    * the timeline, and a base64 blob pasted into a log line is both unreadable to the
-   * model and ruinous to the prompt budget. These are attached as real image content on
-   * the next request instead (see `Orchestrator.agentMessages`), and never enter the
-   * action log.
+   * model and ruinous to the prompt budget. The history carries these as real image
+   * content instead (`kernel/run-history.ts`), beside the step that asked for them.
    *
    * Ignored end to end when the driving model has no vision — the tool is not even
    * offered in that case (`agentTools`), so this stays empty rather than being sent and

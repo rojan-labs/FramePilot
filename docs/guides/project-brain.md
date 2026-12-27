@@ -137,7 +137,7 @@ with a dialogue segment the proposers reason about. The desktop shell fires
   times are timeline seconds. Asset-name matches are tokenized substring
   matches (no FTS needed) ranked below any FTS hit; the TS executor enriches
   them with the clip placements of that asset (`clipsOfAsset`).
-- The orchestrator's action log keeps an **id-preserving hit digest**
+- The run history keeps an **id-preserving hit digest**
   (`summarizeReadResult`), and the agent/planner prompts steer phrase-finding
   to `search_media` instead of full-transcript reads.
 

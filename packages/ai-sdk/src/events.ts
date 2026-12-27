@@ -438,7 +438,7 @@ export interface CheckpointEvent extends AiEventBase {
   readonly goal: string;
   /** The operations applied so far (flattened, validated). Replayed to rebuild state. */
   readonly ops: readonly unknown[];
-  /** The human-readable action log at the interruption point. */
+  /** The run history's lines at the interruption point (`RunHistory.lines`). */
   readonly log: readonly string[];
   /** How many agent turns had completed when the run was interrupted. */
   readonly stepsCompleted: number;

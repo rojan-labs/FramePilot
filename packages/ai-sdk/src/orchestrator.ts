@@ -186,6 +186,7 @@ import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
+import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
 import { editTargets } from './kernel/edit-targets.js';
@@ -226,7 +227,6 @@ import {
   AGENT_PLAN_DRAFT_INSTRUCTION,
   PLAN_MODE_INSTRUCTION,
   questionModeInstruction,
-  agentActionsBlock,
   framesBlock,
   agentModeInstruction,
   agentPlanBlock,
@@ -633,9 +633,9 @@ const TITLE_DIGEST_CHARS = 400;
 
 /** The default when no executor declares anything unroutable: nothing is withheld. */
 const EMPTY_TOOL_NAMES: ReadonlySet<string> = new Set();
-/** How many recent step notes the agent context keeps verbatim before digesting (B4). */
-const AGENT_LOG_RECENT = 6;
 
+/** What a turn is told when its patch is the one already standing on the timeline. */
+const ALREADY_IN_PLACE = 'already in place — this exact change is already on the timeline';
 /**
  * The `update_plan` echo's account of what a blocked item has not yet tried: the tool
  * domains this run never loaded, each with its summary (`kernel/model-plan.ts`). Empty when
@@ -980,191 +980,6 @@ const orchestratorLog = createLogger('ai-sdk:orchestrator');
 const DEFAULT_CHITCHAT_REPLY =
   "Hi! I'm your editing copilot. Tell me what you'd like to do with your timeline — " +
   'trim silences, add captions, punch in, build an intro, or anything else.';
-
-/**
- * Marker replacing an old, re-derivable read/analysis payload in the action log
- * (E2, plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md). The wording tells the model the
- * data is one cheap call away — and the run's read memo makes that repeat call free.
- */
-export const CLEARED_RESULT_MARKER = '[old result cleared — re-read if needed]';
-
-/**
- * The same clearing, for an entry whose payload IS still held in the evidence store.
- *
- * "Re-read if needed" is only actionable when re-reading is free. For a metered provider
- * search (`search_stock`, `search_music`) it means another billable request against a
- * catalogue whose ordering is not stable — and a captured run, having lost every candidate
- * `remoteId` to this marker, invented an asset path rather than re-query. Naming the handle
- * inline turns the marker from an apology into an instruction the model can follow in one
- * call, without correlating the log against the briefing's citations.
- */
-export const clearedWithHandle = (handle: string): string =>
-  `[old result cleared — call recall_evidence("${handle}") to see it again]`;
-
-/** A trailing evidence citation on a log note (`… → payload [ev_3]`). */
-const NOTE_EVIDENCE_HANDLE = /\s\[(ev_\d+)\]$/;
-
-/**
- * Estimated log size (tokens) above which the payload-clearing tier engages (E2.2).
- *
- * The FLOOR, not the budget. Kept as the value a caller gets when it can measure nothing —
- * a small-window model, the repair pass, the legacy loop — so those paths behave exactly as
- * they did. When remaining capacity IS known, {@link findingsBudgetTokens} spends a share
- * of it instead.
- *
- * The number was set in isolation and is indefensible next to what shares the message with
- * it. In captured run `e36235cc` the tool definitions were 16,962 tokens of a 21,942-token
- * request, against 128,000 of window at 33% peak use — so the model was handed ~17x more
- * context about tools it COULD call than about what it had already found. A stock
- * `remoteId` exists nowhere but a search payload, payloads survive
- * {@link AGENT_LOG_PAYLOAD_FRESH} turns, and placing a clip needs one — so the run recalled
- * 62 times, each recall its own model call. The recall loop was mandated by this constant,
- * not chosen by the model.
- */
-export const AGENT_LOG_CLEAR_THRESHOLD_TOKENS = 1000;
-
-/**
- * Share of measured remaining capacity the agent log may occupy before payloads are cleared.
- *
- * Deliberately a fraction of what is left AFTER the trimmer has reserved the tool set, the
- * stable head and the grounding slice — not a fraction of the window — so growing any of
- * those shrinks the log rather than overflowing the request.
- */
-const FINDINGS_CAPACITY_SHARE = 0.35;
-
-/**
- * Ceiling on the findings budget regardless of capacity.
- *
- * A 1M-token window should not put a megabyte of stale search payloads in front of the
- * model; past a point more candidates stop being more useful and start burying the request.
- */
-const FINDINGS_BUDGET_CEILING_TOKENS = 24_000;
-
-/**
- * How many tokens of tool-result payload this turn may carry.
- *
- * @param remainingCapacityTokens - Room left after the assembler's reservations, or
- *   `undefined` when the caller cannot measure it (then the floor applies unchanged).
- * @returns A budget at least {@link AGENT_LOG_CLEAR_THRESHOLD_TOKENS} and at most
- *   {@link FINDINGS_BUDGET_CEILING_TOKENS}.
- */
-export function findingsBudgetTokens(remainingCapacityTokens: number | undefined): number {
-  if (remainingCapacityTokens === undefined || !Number.isFinite(remainingCapacityTokens)) {
-    return AGENT_LOG_CLEAR_THRESHOLD_TOKENS;
-  }
-  const share = Math.floor(Math.max(0, remainingCapacityTokens) * FINDINGS_CAPACITY_SHARE);
-  return Math.min(
-    FINDINGS_BUDGET_CEILING_TOKENS,
-    Math.max(AGENT_LOG_CLEAR_THRESHOLD_TOKENS, share),
-  );
-}
-
-/** The most recent log entries whose payloads are never cleared (E2.2's "last N turns"). */
-export const AGENT_LOG_PAYLOAD_FRESH = 2;
-
-/** Payloads shorter than this are kept — clearing them saves nothing worth a re-read. */
-const MIN_CLEARABLE_PAYLOAD_CHARS = 160;
-
-/** The ` → payload` marker and the `'; '` note joiner that bounds a payload's end. */
-const NOTE_PAYLOAD_MARKER = ' → ';
-const NOTE_JOINER = '; ';
-
-/**
- * Clear the re-derivable payloads of ONE old log entry in place (E2.1/E2.2), keeping
- * the "what was called and whether it succeeded" prefix before each ` → `.
- *
- * The whitelist is structural: only read/analysis results carry the ` → payload` shape
- * (see `runAgentCall` — `${desc} → ${preview}` / `${summary} → ${preview}`), so
- * mutation notes (`Trimmed Intro · 0s–3.2s`), validator rejections (`Rejected "…" —`),
- * and plan/steering lines are untouched by construction. Explicitly spared on top:
- * steering entries (the editor's own words) and `ask_user` answers (`→ they
- * answered: …` — human guidance, not re-derivable data), plus any payload under
- * {@link MIN_CLEARABLE_PAYLOAD_CHARS} (clearing a one-liner buys nothing). Pure.
- */
-export function clearNotePayloads(entry: string): string {
-  if (entry.startsWith('Steering:')) return entry;
-  // Indexed scanning, not a `(.*?)(?=; |$)` regex: that shape is polynomial on
-  // adversarial-length payloads (untrusted tool output), and a fixed marker/joiner
-  // pair is all this ever needed to find the same boundaries.
-  let result = '';
-  let cursor = 0;
-  for (;;) {
-    const markerAt = entry.indexOf(NOTE_PAYLOAD_MARKER, cursor);
-    if (markerAt === -1) {
-      result += entry.slice(cursor);
-      return result;
-    }
-    const payloadStart = markerAt + NOTE_PAYLOAD_MARKER.length;
-    const joinerAt = entry.indexOf(NOTE_JOINER, payloadStart);
-    const payloadEnd = joinerAt === -1 ? entry.length : joinerAt;
-    const payload = entry.slice(payloadStart, payloadEnd);
-    result += entry.slice(cursor, markerAt);
-    if (payload.startsWith('they answered:') || payload.length < MIN_CLEARABLE_PAYLOAD_CHARS) {
-      result += NOTE_PAYLOAD_MARKER + payload;
-    } else {
-      // The payload goes; its HANDLE stays. Clearing the citation along with the content is
-      // what left the model holding an offer to "re-read" with no address to read from.
-      const cited = NOTE_EVIDENCE_HANDLE.exec(payload);
-      result += ` → ${cited?.[1] ? clearedWithHandle(cited[1]) : CLEARED_RESULT_MARKER}`;
-    }
-    cursor = payloadEnd;
-  }
-}
-
-/**
- * Bound the agent action log fed back each turn (R2 B4 + E2). Two tiers, cheapest
- * first, and BOTH now decide against the same budget:
- *
- * 1. **Micro-compaction (E2.2)** — when the estimated log size exceeds `budgetTokens`,
- *    the re-derivable read/analysis payloads of every entry except the freshest
- *    {@link AGENT_LOG_PAYLOAD_FRESH} are cleared in place (see {@link clearNotePayloads})
- *    — the model keeps the full call history but stops paying for stale data it can
- *    re-read for free via the run memo. Token estimation is the shared chars/4 heuristic
- *    ({@link estimateTokens}, E2.3).
- * 2. **Rolling window (R2 B4)** — oldest entries collapse into one deterministic digest
- *    line, but ONLY while the log still does not fit. `recent` is the floor this will not
- *    trim below, not a ceiling it always trims to.
- *
- * That second sentence is the change. The window used to be a hard count of six entries
- * applied regardless of budget, which is a bound in the wrong unit: it controls tokens by
- * counting turns. Measured on a realistic ten-turn log — two tool notes a turn, modest
- * payloads — it discarded the first four turns while occupying 11% of the 24,000-token
- * budget computed for it one line above. What it discarded, in captured run `35746d4c`,
- * was the transcript read from turn 3; the run re-read the same transcript at turn 9, and
- * re-browsed the same caption styles it had already browsed. Every one of those was a
- * whole model call at ~20k tokens of input, spent to recover something the run had
- * already paid for and thrown away with room to spare.
- *
- * Growth stays bounded, and by the thing that actually costs: `budgetTokens` is at most
- * {@link FINDINGS_BUDGET_CEILING_TOKENS}, so a hundred-turn run's log is capped in tokens
- * rather than in turns.
- *
- * Pure.
- */
-export function compactAgentLog(
-  log: readonly string[],
-  recent: number = AGENT_LOG_RECENT,
-  budgetTokens: number = AGENT_LOG_CLEAR_THRESHOLD_TOKENS,
-): string[] {
-  const overBudget = (entries: readonly string[]): boolean =>
-    estimateTokens(entries.join('\n')) > budgetTokens;
-  const cleared = overBudget(log)
-    ? log.map((entry, i) =>
-        i < log.length - AGENT_LOG_PAYLOAD_FRESH ? clearNotePayloads(entry) : entry,
-      )
-    : [...log];
-  // Drop from the oldest end only for as long as the log does not fit. `recent` is the
-  // floor: below it the run has too little of its own history to act on, and dropping
-  // further would trade a prompt it can afford for a turn spent re-deriving.
-  let keep = cleared.length;
-  while (keep > recent && overBudget(cleared.slice(cleared.length - keep))) keep -= 1;
-  if (keep >= cleared.length) return cleared;
-  const omitted = cleared.length - keep;
-  return [
-    `(… ${omitted} earlier step${omitted === 1 ? '' : 's'} summarized for brevity)`,
-    ...cleared.slice(-keep),
-  ];
-}
 
 /**
  * Critic checks an agent CAN plausibly fix by editing the timeline, so a repair pass
@@ -1599,8 +1414,8 @@ export function captionStyleNote(project: Project, trackId: unknown): string {
  * How many operation lines a tool-result note spells out before the rest are counted.
  *
  * Unbounded, `caption_the_edit` on a nine-minute talk wrote a 1,399-operation note — every
- * deleted cue and every added one, 44,570 characters — and the action log carried it into
- * the next turns: `s9-live-all`'s `captions-plain` billed 23.6k then 41.4k uncached input
+ * deleted cue and every added one, 44,570 characters — and the run history carries it into
+ * every later turn: `s9-live-all`'s `captions-plain` billed 23.6k then 41.4k uncached input
  * tokens per call on the two calls after a re-caption, against 6.7k before it. The model
  * needs what landed and how much; it cannot use seven hundred timestamps.
  */
@@ -2188,7 +2003,7 @@ interface AgentCallOutcome {
    * is why a real montage run re-derived the project's shape on six consecutive turns,
    * re-read the media bin it had already read, and spent 391 seconds in one thinking
    * block. The digest that belongs there was already being computed one line away, for
-   * the action log. Absent ⇒ `summary` is the conclusion too.
+   * the run history. Absent ⇒ `summary` is the conclusion too.
    */
   finding?: string;
   status: ToolStatus;
@@ -2300,8 +2115,8 @@ interface AgentCallOutcome {
    */
   fromCache?: boolean;
   /**
-   * Images this call produced (`get_frame`), to be attached to the NEXT turn's request
-   * as real image content. Never enters `note` — see `HostToolOutcome.images`.
+   * Images this call produced (`get_frame`), which the run history then
+   * carries as real image content. Never enters `note` — see `HostToolOutcome.images`.
    */
   images?: readonly AiImage[];
   /**
@@ -2800,7 +2615,7 @@ function timelineDigest(tracks: readonly Track[]): string {
   // this read (`distil`). Without it the fact was one arbitrary track's clip list.
   const clips = tracks.reduce((sum, t) => sum + t.clips.length, 0);
   // The committed caption style belongs in the HEAD, not on the per-track line below it.
-  // ADR 0128 added it to this digest so the answer would survive the rolling log window —
+  // ADR 0128 added it to this digest so the answer would survive the payload being cleared —
   // but `distil` keeps only the first line, so it never reached the fact, and the run that
   // asked "use a different caption style" still had a memory that said
   // `5 tracks, 87 clips: layer_caption_4(40), …` and went looking for what it had read.
@@ -3784,7 +3599,7 @@ export function summarizeReadResult(
     }
     case 'get_frame': {
       // The picture rides as an image part on this turn; the digest is the FACTS about it,
-      // because that is what the text-only action log keeps once the image is gone.
+      // because that is what the run history keeps once the image is gone.
       // A sheet of the cut wrote its own: which clip is on which tile, and what is not on it.
       if (typeof obj.reading === 'string') return obj.reading;
       if (typeof obj.timeSeconds !== 'number') return previewJson(value, ANALYSIS_PREVIEW_MAX);
@@ -3809,7 +3624,7 @@ export function summarizeReadResult(
         source === undefined
           ? 'frame'
           : `${source} as shot (whole uncropped source frame, not the edit)`;
-      return `${what} at ${round2(obj.timeSeconds)}s${duration},${size} attached to this turn as an image${clamped}`;
+      return `${what} at ${round2(obj.timeSeconds)}s${duration},${size} shown as an image${clamped}`;
     }
     case 'index_media': {
       // A progress record, not a record list — but previewJson still cut it, and "how far
@@ -4715,8 +4530,8 @@ export class Orchestrator {
    * agent contract + the committed plan + the pinned skill playbooks. Assembled once
    * per run (memoized on the run's skill ledger) and reused byte-identically by every
    * turn AND the repair pass, so the provider's prompt-cache prefix survives across
-   * turns; it re-derives only when a skill is pinned or the plan is drafted. The
-   * turn-varying suffix (steering + action log) is appended by {@link agentMessages},
+   * turns; it re-derives only when a skill is pinned or the plan is drafted. The run
+   * history and the turn-varying suffix are appended by {@link agentMessages},
    * strictly AFTER this head — never interleaved into it.
    */
   private agentStableInstruction(
@@ -4805,11 +4620,12 @@ export class Orchestrator {
     return this.stableInstructionMemo.get(loadedSkills)?.sections ?? [];
   }
 
-  /** Build the per-turn context: working-state context + agent instruction + action log. */
+  /** Build the per-turn context: agent instruction, run history, then the state of the project. */
   private agentMessages(
     input: ContextInput,
     working: Project,
-    log: readonly string[],
+    /** What the run said, did and saw. Compacted here, against this request's own room. */
+    history: RunHistory,
     /**
      * The run's loaded playbooks (ADR 0057), pinned into this turn. Required — and
      * ordered before the optional args for that reason: every agent path (both loops
@@ -4819,22 +4635,14 @@ export class Orchestrator {
     plan?: readonly string[],
     steeringMessage?: string,
     /**
-     * The run's task memory (ADR 0075). When present, its briefing becomes the model's
-     * memory of the run and the action log drops to a short prose tail; when absent
-     * (the repair pass, the legacy loop) behavior is exactly as before.
+     * The run's task memory (ADR 0075). When present, its briefing gives the model the
+     * run's present state beside the history of how it got there; the legacy loop has none.
      *
      * Named `taskMemory` rather than `working` because `working` already means the
      * PROJECT working copy throughout this file — two different things one turn holds
      * at once, and confusing them would be a silent, expensive bug.
      */
     taskMemory?: RunWorkingState,
-    /**
-     * Frames the PREVIOUS turn rendered with `get_frame`, attached to this request as
-     * real image content. Only the last turn's frames — a run that inspects its work
-     * several times must not re-send every picture it has ever looked at, which is how a
-     * vision-capable run would silently eat its own context window.
-     */
-    frames?: readonly AiImage[],
     /**
      * The run's options, so the turn's WHERE YOU STAND block is measured against the same
      * acceptance reading the final self-check will use (GAP-014). Defaulted rather than
@@ -4893,7 +4701,7 @@ export class Orchestrator {
     // The head therefore now sits in its own message directly after the system + history
     // prefix, flagged `cacheBoundary` so the Anthropic provider can put a breakpoint at
     // its end. Everything genuinely turn-varying — the project snapshot, the request, the
-    // briefing, steering, the action log — follows it in the final message.
+    // briefing, steering — follows the run history, in the final message.
     // `assembleContext` returns [system, ...history, project+request] — always at least
     // two messages, and the last is always the project block, so the split is total.
     const stablePrefix = base.slice(0, -1);
@@ -4908,18 +4716,8 @@ export class Orchestrator {
     // the stable head rather than below it. `AssembledContext.split` draws that line;
     // `messages` is unchanged, so every non-agent route keeps the prompt it had.
     const { stable: stableContext, volatile: volatileContext } = assembled.split;
-    // Bound the fed-back log so a long run's prompt stays bounded (R2 B4); fold in mid-run
-    // steering (P11.4) — a queued message the editor typed while this run was already in
-    // flight, applied at THIS turn boundary (never mid-step — the message was popped from
-    // the queue right before this call, in `runTurn`'s handler).
-    // The findings budget scales with what this request actually left free (05). A fixed
-    // 1,000 tokens next to a 16,962-token tool block, in a request using 17% of its window,
-    // is what forced the captured run to re-fetch its own search results 62 times.
-    //
-    // Measured the same way the manifest measures it — window − output − headroom − what is
-    // already assembled — so the log can only grow into room that genuinely exists. A model
-    // with a small window therefore keeps today's behaviour by arithmetic rather than by a
-    // special case.
+    // The history may take only room that exists: measured the way the manifest measures it,
+    // window − output − headroom − what is already assembled.
     const budget = resolveContextBudget(
       input,
       this.provider,
@@ -4934,14 +4732,13 @@ export class Orchestrator {
       budget.headroom -
       (budget.reservedPromptTokens ?? 0) -
       assembledTokens;
-    const history = agentActionsBlock(
-      compactAgentLog(log, AGENT_LOG_RECENT, findingsBudgetTokens(remainingCapacity)),
-    );
+    history.fit(historyBudget(remainingCapacity));
+    const historyMessages = history.messages();
+    const currentCut = history.currentCutLine();
     const steeringBlock = agentSteeringBlock(steeringMessage);
-    // The structured briefing (ADR 0075 §3.3) is the run's MEMORY; the action log that
-    // follows it is only continuity of prose. That ordering matters: the log is a rolling
-    // window whose payloads age out, so anything the run must not forget has to live in
-    // the briefing, which is bounded by construction rather than by truncation.
+    // The briefing (ADR 0075 §3.3) is the run's present state; the history above it is how the
+    // run got there. A result may be cleared from the history for room, so a fact the run must
+    // hold belongs in the briefing, which is bounded by construction.
     // WHERE YOU STAND: everything the self-check would say about the working copy as it is
     // now, for the findings this run is answerable for (`critic.ts#standingFindings`). Pure
     // and render-free — the same checks the end of the run reports — and in front of the
@@ -4957,10 +4754,9 @@ export class Orchestrator {
       : '';
     const turnMessage: AiMessage = {
       role: 'user',
-      content: `${volatileContext}${briefing}${steeringBlock}\n\n${history}${framesBlock(frames)}`,
-      // Deliberately on the LAST message: it is the only one that varies per turn, so an
-      // image attached here can never invalidate the cached prefix above it.
-      ...(frames && frames.length > 0 ? { images: frames } : {}),
+      content: `${volatileContext}${briefing}${steeringBlock}${
+        historyMessages.length === 0 ? '\n\nNo actions taken yet.' : ''
+      }${currentCut === '' ? '' : `\n\n${currentCut}`}`,
     };
     // The editor's reference pictures (EQ18) ride BELOW the cache boundary, in a message of
     // their own. Below, because the Agent SDK provider renders everything at or above the
@@ -4985,6 +4781,7 @@ export class Orchestrator {
         { role: 'user', content: stableContext },
         { role: 'user', content: stableHead, cacheBoundary: true },
         ...referenceMessages,
+        ...historyMessages,
         turnMessage,
       ],
       assembled: {
@@ -5008,6 +4805,22 @@ export class Orchestrator {
                   included: true,
                 },
               ]),
+          ...(historyMessages.length === 0
+            ? []
+            : [
+                {
+                  tier: 'history' as const,
+                  label: 'run history',
+                  tokenEstimate: history.textTokens(),
+                  included: true,
+                },
+                {
+                  tier: 'history' as const,
+                  label: 'run history pictures',
+                  tokenEstimate: history.shownPictureTokens(),
+                  included: true,
+                },
+              ].filter((section) => section.tokenEstimate > 0)),
           ...(steeringBlock === ''
             ? []
             : [
@@ -5214,7 +5027,7 @@ export class Orchestrator {
       });
       return {
         ops: [],
-        // The answer IS the result: it lands in the action log, so the next turn plans
+        // The answer IS the result: it lands in the run history, so the next turn plans
         // from what the editor actually said.
         note:
           `Asked the editor: "${parsed.question}" → they answered: ` +
@@ -5308,10 +5121,10 @@ export class Orchestrator {
       // EVERY host-tool payload is stored, not just `measure_color`'s.
       //
       // The read path (below) has always stored its results and handed the model a handle,
-      // which is what makes `compactAgentLog`'s "[old result cleared — recall …]" marker an
+      // which is what makes the run history's "[old result cleared — recall …]" marker an
       // honest offer. The HOST path stored nothing but a colour measurement, so the same
       // marker was a lie for every sidecar and provider result the run had seen: cleared
-      // from the prompt after two turns, absent from the store, and citable by no fact
+      // from the prompt, absent from the store, and citable by no fact
       // (`distil` below attaches an `evidenceId` only when `evidence.lookup` finds one —
       // which is why every fact in the captured run carried `evidenceIds: []`).
       //
@@ -5792,8 +5605,8 @@ export class Orchestrator {
       //
       // What survives here are the reads whose contract genuinely permits a replay. For
       // those the re-attach is still right, and dropping it was the more expensive mistake.
-      // Frames ride ONE request and are then
-      // stripped from the transcript, so from the turn after a look the model has no image
+      // A question turn shows a frame once, and a run
+      // history drops pictures for room, so the model may have no image
       // and no way to get one: the replay told it "you were shown this, answer from what you
       // saw" about a picture that had already left its context, and said asking again was
       // futile. In the captured run that produced a confident, wrong diagnosis of the
@@ -5949,8 +5762,8 @@ export class Orchestrator {
         }
         // ADR 0057: a loaded playbook is PINNED into the run's context by
         // `agentMessages`, so it must NOT also ride in this turn's log note — the note
-        // lives in a rolling last-N-steps window (compactAgentLog), which would both
-        // duplicate several KB per turn AND silently age the body out mid-run. Record
+        // lives in the run history, which would both duplicate several KB AND clear the
+        // body for room mid-run. Record
         // it once here; answer a repeat load by pointing at the pinned copy.
         const skill = value as { name?: unknown; body?: unknown; tools?: unknown };
         if (
@@ -6468,7 +6281,7 @@ export class Orchestrator {
   private async attemptRepair(args: {
     input: ContextInput;
     working: Project;
-    log: readonly string[];
+    history: RunHistory;
     report: CritiqueReport;
     /**
      * The same options the report was produced with, so a deterministic repair settles the
@@ -6585,7 +6398,7 @@ export class Orchestrator {
       ...this.agentMessages(
         args.input,
         args.working,
-        args.log,
+        args.history,
         args.loadedSkills,
         undefined,
         undefined,
@@ -6783,7 +6596,7 @@ export class Orchestrator {
     const maxOpsPerTurn = options.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
     const maxOpsPerRun = options.maxOpsPerRun ?? DEFAULT_MAX_OPS_PER_RUN;
     const steps: AgentStep[] = [];
-    const log: string[] = [];
+    const history = new RunHistory(this.canSeeFrames());
     const cumulativeOps: AnyOperation[] = [];
     const appliedPatchIds = new Set<string>();
     const noProgressSignatures = new Set<string>();
@@ -6824,24 +6637,17 @@ export class Orchestrator {
       ? Math.max(maxSteps, plan.length + PLAN_STEP_HEADROOM)
       : maxSteps;
 
-    /**
-     * Frames the previous turn rendered, for THIS request. Same one-shot contract as the
-     * streaming loop's `pendingFrames` (see its note); both control paths must show the
-     * model the same thing or the parity harness diverges.
-     */
-    let pendingFrames: readonly AiImage[] = [];
     for (let index = 1; index <= stepBudget; index += 1) {
       const response = await this.completeModel(
         {
           messages: this.agentMessages(
             input,
             working,
-            log,
+            history,
             loadedSkills,
             plan,
             undefined,
             undefined,
-            pendingFrames,
             options,
           ).messages,
           // Re-read every turn: `load_tools` pins a domain mid-run and the next request
@@ -6856,7 +6662,8 @@ export class Orchestrator {
 
       if (calls.length === 0) {
         // No tool calls — the model considers the goal met.
-        log.push(`Step ${index}: ${rationale || 'finished — no further edits.'}`);
+        if (rationale.trim() === '') history.note(`Step ${index}: finished — no further edits.`);
+        else history.say(index, rationale);
         steps.push({
           index,
           rationale,
@@ -6867,6 +6674,8 @@ export class Orchestrator {
         break;
       }
 
+      history.say(index, rationale);
+
       // Thread the turn's speculative working copy call-to-call (see executeToolCalls).
       let ctx = this.toolContext({ ...input, project: working });
       let names = projectNames(working);
@@ -6875,7 +6684,7 @@ export class Orchestrator {
       let turnSatisfied = false;
       let turnAskedQuestion = false;
       const callFacts: TurnCallFact[] = [];
-      const turnFrames: AiImage[] = [];
+      const pictures: TurnPicture[] = [];
       /** Ops a tool derived from the project — excluded from the bound (see below). */
       let derivedOpCount = 0;
       for (const call of calls) {
@@ -6902,7 +6711,7 @@ export class Orchestrator {
         if (callSatisfied === true) turnSatisfied = true;
         if (callAskedQuestion === true) turnAskedQuestion = true;
         if (callDerivedOps) derivedOpCount += callDerivedOps;
-        if (images) turnFrames.push(...images);
+        for (const image of images ?? []) pictures.push({ image, editsBefore: turnOps.length });
         // Parity with the streaming loop's `executeToolCalls` (K1.2): both control paths
         // must judge progress identically, or the parity harness diverges.
         callFacts.push({
@@ -6917,8 +6726,6 @@ export class Orchestrator {
         }
       }
 
-      pendingFrames = turnFrames;
-
       // Blast-radius bound (R3 C1): a single runaway turn that tries to make an
       // implausible number of edits is rejected wholesale with a diagnostic, not
       // applied — the human can still re-prompt with a narrower goal. It counts what the
@@ -6927,7 +6734,13 @@ export class Orchestrator {
       if (turnOps.length - derivedOpCount > maxOpsPerTurn) {
         const note = `Turn rejected: ${turnOps.length - derivedOpCount} operations exceeds the per-turn cap of ${maxOpsPerTurn}.`;
         steps.push({ index, rationale, toolCalls: calls.map((c) => c.name), applied: false, note });
-        log.push(`Step ${index}: ${note}`);
+        history.record({
+          step: index,
+          notes,
+          outcome: note,
+          pictures,
+          edits: { count: turnOps.length, landed: false },
+        });
         break;
       }
 
@@ -6943,7 +6756,13 @@ export class Orchestrator {
         ...(turnAskedQuestion ? { askedQuestion: true } : {}),
       });
       steps.push(step.record);
-      log.push(`Step ${index}: ${rationale ? `${rationale} — ` : ''}${step.record.note}`);
+      history.record({
+        step: index,
+        notes,
+        ...(step.outcome === undefined ? {} : { outcome: step.outcome }),
+        pictures,
+        edits: { count: turnOps.length, landed: step.applied },
+      });
 
       if (step.applied) {
         working = step.working;
@@ -6955,7 +6774,7 @@ export class Orchestrator {
         // Blast-radius bound (R3 C1): stop once the run has accumulated its op budget,
         // even if the model would keep going — the combined patch is still reviewable.
         if (cumulativeOps.length >= maxOpsPerRun) {
-          log.push(
+          history.note(
             `Step ${index}: reached the per-run cap of ${maxOpsPerRun} operations — stopping.`,
           );
           break;
@@ -6993,7 +6812,7 @@ export class Orchestrator {
         recentOutputDeltas.length >= diminishingTurns &&
         recentOutputDeltas.every((d) => d < diminishingMinOutputTokens)
       ) {
-        log.push(
+        history.note(
           `Step ${index}: converged — the last ${diminishingTurns} turns each produced under ${diminishingMinOutputTokens} output tokens with no applied edits; stopping.`,
         );
         break;
@@ -7013,7 +6832,7 @@ export class Orchestrator {
       const repair = await this.attemptRepair({
         input,
         working,
-        log,
+        history,
         report,
         critiqueOptions: this.critiqueOptions(input, options, cumulativeOps.length > 0, evidence),
         stepIndex: steps.length + 1,
@@ -7027,7 +6846,7 @@ export class Orchestrator {
       });
       if (repair) {
         steps.push(repair.step);
-        log.push(`Repair: ${repair.step.note}`);
+        history.note(`Repair: ${repair.step.note}`);
         if (repair.ops.length > 0) {
           working = repair.working;
           cumulativeOps.push(...repair.ops);
@@ -7053,7 +6872,7 @@ export class Orchestrator {
       steps,
       result,
       critique: report,
-      log,
+      log: history.lines(),
     };
   }
 
@@ -7119,6 +6938,8 @@ export class Orchestrator {
      * has fallen to a new low is credited as progress instead of stall.
      */
     rejectionScale?: number;
+    /** What the record's note adds to the calls' own notes: what became of the whole turn. */
+    outcome?: string;
     working: Project;
     edit?: EditResult;
   } {
@@ -7159,13 +6980,14 @@ export class Orchestrator {
     // (it has no ops), and a run whose next turn re-issues them loses one step — which is
     // what asking a question costs, and is the point of asking one.
     if (args.askedQuestion === true) {
-      const note =
-        `${baseNote}; asked the editor a question, so this turn's ` +
+      const outcome =
+        `asked the editor a question, so this turn's ` +
         `${String(args.turnOps.length)} edit(s) were not applied — they were composed ` +
         'before the answer. Make them on the next turn, in light of what they said.';
       return {
-        record: { index, rationale, toolCalls, applied: false, note },
+        record: { index, rationale, toolCalls, applied: false, note: `${baseNote}; ${outcome}` },
         applied: false,
+        outcome,
         working,
       };
     }
@@ -7199,6 +7021,7 @@ export class Orchestrator {
           note: `${baseNote}; rejected by validator: ${problems}`,
         },
         applied: false,
+        outcome: `rejected by validator: ${problems}`,
         rejection: `rejected by the validator: ${problems}`,
         // The editor's copy: the first problem, without the validator's name on it.
         rejectionLabel: skippedChange(
@@ -7238,9 +7061,10 @@ export class Orchestrator {
           toolCalls,
           patch: edit.patch,
           applied: false,
-          note: `${baseNote}; already in place — this exact change is already on the timeline`,
+          note: `${baseNote}; ${ALREADY_IN_PLACE}`,
         },
         applied: false,
+        outcome: ALREADY_IN_PLACE,
         satisfied: true,
         working,
       };
@@ -7705,10 +7529,10 @@ export class Orchestrator {
        */
       toolAttempts: ToolAttempt[];
       /**
-       * Images this turn's tool calls produced (`get_frame`), for the next request to
-       * attach as real image content. Empty on every turn that did not look at a frame.
+       * Pictures this turn's tool calls rendered (`get_frame`), for the run history. Empty on
+       * every turn that did not look at a frame.
        */
-      frames: AiImage[];
+      frames: TurnPicture[];
       /** See `AgentTurnResult.cutLooks`. */
       cutLooks?: CutLooks;
       /**
@@ -7738,8 +7562,7 @@ export class Orchestrator {
     /** Did any call put a question to the editor? See `AgentCallOutcome.askedQuestion`. */
     let askedQuestion = false;
     let withheldCallCount = 0;
-    /** Frames this turn's `get_frame` calls rendered, for the NEXT request's images. */
-    const frames: AiImage[] = [];
+    const frames: TurnPicture[] = [];
     /** Looks at the cut this turn, and the shots they showed. */
     let cutLookCount = 0;
     const shotsSeen: string[] = [];
@@ -8031,9 +7854,11 @@ export class Orchestrator {
               : {}),
           });
         }
-        // Frames ride their own channel to the next request as real image content; the
-        // action log gets only the FACTS about them (see `AgentCallOutcome.images`).
-        if (outcome.images) frames.push(...outcome.images);
+        // A picture is of the working copy as it stood when it was rendered, which a later
+        // call of this same turn may change.
+        for (const image of outcome.images ?? []) {
+          frames.push({ image, editsBefore: turnOps.length });
+        }
         // Only a look that came back with a picture of the edit: the model saw nothing
         // otherwise. Measured on the copy the pictures were rendered from, which a later
         // call of this same turn may change.
@@ -8586,26 +8411,24 @@ export class Orchestrator {
             yield emit.status('cancelled');
             return;
           }
-          frames = executed.frames;
+          frames = executed.frames.map((picture) => picture.image);
         }
         messages.push(
           { role: 'assistant', content: result.text.trim() || '(requested tool calls)' },
           { role: 'tool', content: notes.join('\n') },
         );
         // The frames this turn rendered ride their own message to the NEXT request as
-        // real image content — the same channel agent mode uses (`agentMessages`), for
-        // the same reason. `get_frame`'s tool note says the frame "is attached as an
+        // real image content. `get_frame`'s tool note says the frame "is attached as an
         // image"; without this push that claim was false on every Q&A turn, so the model
         // either refused to answer a question about footage it was told it could see, or
         // described a picture it never received. Images ride a `user` message because
         // that is the only role every wire format in `message-content.ts` accepts them
         // on, and the text carries `framesBlock` so several frames stay distinguishable.
         //
-        // Attached ONCE, exactly as in agent mode: this route's `messages` is a growing
-        // transcript, so an image left on it is re-sent — and re-billed — on every later
-        // turn, and a stale picture of a moment the run has since asked about again sits
-        // next to the current one with nothing telling them apart. The previous turn's
-        // frame message is therefore stripped back to its words before the new one lands.
+        // Attached ONCE. This route answers in a few turns and carries no run history to
+        // budget or cache its pictures (ADR 0213), so an image left on `messages` is re-billed
+        // on every later turn. The previous turn's frame message is therefore stripped back to
+        // its words before the new one lands.
         //
         // The strip is unconditional, not paired with a new attachment: a turn that adds
         // no frame (it asked something else, or the run memo answered a repeat) must
@@ -9667,7 +9490,7 @@ export class Orchestrator {
     // The same key the conductor files the run's plan under (`runObjectiveText` is shared).
     const planObjectiveKey = modelPlanObjectiveKey(runObjectiveText(agentOptions, input));
     const appliedPatchIds = new Set<string>();
-    const log: string[] = [];
+    const history = new RunHistory(this.canSeeFrames());
     let plan: readonly string[] | undefined;
     let working: Project = input.project;
     /**
@@ -9768,7 +9591,7 @@ export class Orchestrator {
           opCount: patch.opCount,
           derivedOpCount: patch.derivedOpCount,
         });
-        log.push(`The editor could not write "${patch.intent}" — ${cause}`);
+        history.note(`The editor could not write "${patch.intent}" — ${cause}`);
         // FORGET the id as well as the ops. `patchIdFor` is a pure content hash of the
         // normalized operations, so the corrected retry of a refused edit — which is very
         // often the byte-identical call, because the refusal was the host's ("wrong project
@@ -9786,6 +9609,7 @@ export class Orchestrator {
         .slice(firstRefused)
         .reduce((total, v) => total + v.patch.opCount, 0);
       working = verdicts[firstRefused]!.patch.workingBefore;
+      history.cutChanged('after the edits the editor could not write were taken back');
       cumulativeOps.splice(Math.max(0, cumulativeOps.length - removedOps));
     };
     /**
@@ -9824,6 +9648,7 @@ export class Orchestrator {
       working = { ...working, resolution: next.resolution, fps: next.fps };
       baselineProject = { ...baselineProject, resolution: next.resolution, fps: next.fps };
       frameChanges += 1;
+      history.cutChanged(`after the switch to ${after}`);
       evidence.invalidateProjectFrame(`the switch to ${after}`);
       orchestratorLog.action('project frame changed mid-run', { before, after });
       yield emit.notification(`Now editing in ${after}.`);
@@ -9871,16 +9696,6 @@ export class Orchestrator {
      * neither the tool's name nor a host failure's text.
      */
     const toolAttempts: ToolAttempt[] = [];
-    /**
-     * Frames the LAST turn rendered, waiting to be shown to the model on the next one.
-     *
-     * WHY only the last turn's, and why they are cleared once sent: a frame is only
-     * evidence about the timeline AS IT WAS when it was taken. Keeping every frame a run
-     * has ever grabbed would (a) re-bill each of them on every subsequent turn and (b)
-     * put stale pictures of a timeline the run has since edited next to the current one,
-     * with nothing distinguishing them.
-     */
-    let pendingFrames: readonly AiImage[] = [];
     // How many model calls this run actually made — incremented at every call site
     // REGARDLESS of whether the provider reported usage for it. This is what lets the
     // sidebar tell a deterministic recipe (0 calls, honestly free) apart from a run
@@ -9935,7 +9750,7 @@ export class Orchestrator {
       planSteps: [],
       planStepIndex: 0,
       intent: '',
-      log: [...log],
+      log: history.lines(),
       endSeq,
       // The run's meter and clock, so the reducer can hold the run to its budget.
       runUsd: usageUsd,
@@ -10005,7 +9820,7 @@ export class Orchestrator {
         activeEmit = emit;
         // onCommand only emits `resume` when a checkpoint is present.
         const checkpoint = agentOptions.resume!;
-        log.push(...checkpoint.log);
+        history.restore(checkpoint.log);
         // A settled, informational reasoning block keyed to its own node so it doesn't
         // collide with the per-step thinking blocks (no per-run reasoning node anymore).
         yield emit.reasoning(
@@ -10015,7 +9830,7 @@ export class Orchestrator {
         );
         return {
           kind: 'resume',
-          log: [...log],
+          log: history.lines(),
           stepsCompleted: checkpoint.stepsCompleted,
           endSeq: emit.seq(),
         };
@@ -10102,7 +9917,7 @@ export class Orchestrator {
         // interjection (not an instant mid-step redirect; see `run-controls.ts`).
         const steeringMessage = controls.steering?.take();
         if (steeringMessage) {
-          log.push(`Steering: "${steeringMessage}"`);
+          history.steer(steeringMessage);
           // An editor's own words are echoed back verbatim — that IS the receipt, and the
           // steering input clears its "queued" note off this exact text. The review's
           // instruction is not the editor's words: it is an internal prompt carrying request
@@ -10125,7 +9940,7 @@ export class Orchestrator {
         // because the run asked them to. Read AFTER the verdicts: a refusal rewinds `working`
         // to a copy that predates the change, and this puts the change back on top of it.
         const frameNotice = yield* adoptLiveProjectFrame(emit);
-        if (frameNotice) log.push(frameNotice);
+        if (frameNotice) history.note(frameNotice);
         // A router alias is not a model. `openrouter/auto` normalises to the id `auto`,
         // which matches no capability entry: the run assumes a 128k window and withholds
         // `get_frame`, because it cannot know the routed model can see an image. Run
@@ -10200,12 +10015,11 @@ export class Orchestrator {
             // read nothing about its footage until it placed some.
             { ...input, project: baselineProject, ...(ledger === undefined ? {} : { ledger }) },
             working,
-            log,
+            history,
             loadedSkills,
             plan,
             steeringMessage,
             taskMemory,
-            pendingFrames,
             agentOptions,
             effect.modelPlan,
           );
@@ -10265,7 +10079,9 @@ export class Orchestrator {
           unusable !== undefined && !turn.aborted && attempt <= MAX_UNUSABLE_TURN_RETRIES;
           attempt += 1
         ) {
-          log.push(`Step ${index}: ${unusable} model response — retrying (attempt ${attempt}).`);
+          history.note(
+            `Step ${index}: ${unusable} model response — retrying (attempt ${attempt}).`,
+          );
           // A cut-off reply retried verbatim is cut off again at the same place (both
           // montage baseline failures, plan/system-mission P1.1e). The retry says why the
           // last attempt was unusable and asks for the same work in smaller pieces.
@@ -10298,11 +10114,6 @@ export class Orchestrator {
           modelCalls += 1;
           unusable = unusableTurnReason(turn, state.cumulativeOps.length, effect.stage);
         }
-        // The frames went out with that request; they must not ride the next turn's too
-        // (see `pendingFrames`). Cleared after the retry loop rather than before it, so a
-        // retried attempt still carries evidence the failed attempt never got to use, and
-        // an aborted request does not silently discard it either.
-        pendingFrames = [];
         // C1: fold this turn's real model-call usage into the run's cost accumulator.
         if (pricing === undefined) unpricedSpend = true;
         if (turn.usage) {
@@ -10373,16 +10184,16 @@ export class Orchestrator {
             if (cumulativeOps.length > 0 || hostRefusals.length > 0) {
               const kept =
                 cumulativeOps.length > 0 ? ' The edits from earlier steps are kept.' : '';
-              log.push(`Step ${index}: empty model response.${kept}`);
+              history.note(`Step ${index}: empty model response.${kept}`);
               yield emit.warning(`${detail}${kept}`);
               return turnBase(index, emit.seq(), { done: true, unanswered: true, note: detail });
             }
-            log.push(`Step ${index}: empty model response — nothing to apply.`);
+            history.note(`Step ${index}: empty model response — nothing to apply.`);
             // `detail` is already the editor's sentence (it names the cause and the next
             // step), so the failure card keeps it instead of the generic server copy.
             throw new ProviderError(detail, 'server', { editorMessage: detail });
           }
-          log.push(`Step ${index}: ${turn.text}`);
+          history.say(index, turn.text);
           yield emit.assistant(segmentId, turn.text);
           // The model has declared itself finished. If nothing in its plan is open, the run is
           // about to verify, so this is the last moment a review of its edits can still change
@@ -10400,6 +10211,7 @@ export class Orchestrator {
 
         const intent = turn.calls.map((c) => describeToolCall(c, names)).join(', ');
         if (turn.text.trim()) yield emit.assistant(segmentId, turn.text.trim());
+        history.say(index, turn.text);
 
         const ctx = self.toolContext({
           ...input,
@@ -10476,7 +10288,7 @@ export class Orchestrator {
             'Not run: these exact calls already landed earlier in this run and no edit has ' +
             'landed since, so the timeline already holds their result — running them again ' +
             'would only repeat that edit.';
-          log.push(`Step ${index}: repeated an already-applied turn — skipped. ${repeatNote}`);
+          history.note(`Step ${index}: repeated an already-applied turn — skipped. ${repeatNote}`);
           yield emit.notification(
             'Not run again: the same edits already landed earlier in this run, and nothing ' +
               'has changed since.',
@@ -10552,12 +10364,9 @@ export class Orchestrator {
             'Nothing from that call happened. Do not use the timeline as proof it did ' +
             'nothing; call it again on its own.';
           notes.push(note);
-          log.push(`Step ${index}: ${note}`);
         }
         if (callFacts.some(isContentEvidenceFact)) sawContentEvidence = true;
         toolAttempts.push(...turnToolAttempts);
-        // Hand this turn's frames to the NEXT request (see `pendingFrames`).
-        pendingFrames = frames;
         const anyToolFailed = turnStatuses.includes('failed');
         const common = {
           planSteps,
@@ -10584,7 +10393,13 @@ export class Orchestrator {
 
         // Stop mid-turn: the interrupted turn is not applied; its step says why.
         if (turnStatuses.includes('cancelled')) {
-          log.push(`Step ${index}: stopped by user mid-turn.`);
+          history.record({
+            step: index,
+            notes,
+            outcome: 'stopped by the editor mid-turn; none of its edits were applied.',
+            pictures: frames,
+            edits: { count: turnOps.length, landed: false },
+          });
           return turnBase(index, emit.seq(), {
             ...common,
             anyToolCancelled: true,
@@ -10608,6 +10423,13 @@ export class Orchestrator {
           const overCap =
             `Turn rejected: ${turnOps.length - derivedOpCount} model-composed operations ` +
             `exceeds the per-turn cap of ${maxOpsPerTurn}. Make the change in smaller steps.`;
+          history.record({
+            step: index,
+            notes,
+            outcome: overCap,
+            pictures: frames,
+            edits: { count: turnOps.length, landed: false },
+          });
           return turnBase(index, emit.seq(), {
             ...common,
             anyToolFailed,
@@ -10746,7 +10568,13 @@ export class Orchestrator {
               signal: runSignal,
             })
           : undefined;
-        log.push(`Step ${index}: ${applied.record.note}`);
+        history.record({
+          step: index,
+          notes,
+          ...(applied.outcome === undefined ? {} : { outcome: applied.outcome }),
+          pictures: frames,
+          edits: { count: turnOps.length, landed: applied.applied },
+        });
         return turnBase(index, emit.seq(), {
           ...common,
           anyToolFailed,

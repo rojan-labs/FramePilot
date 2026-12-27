@@ -49,11 +49,8 @@ export const EVIDENCE_PREVIEW_CHARS = 900;
  * not the same as affordable.
  *
  * 16,000 characters (~4,000 tokens) returns essentially every real read whole in one
- * call, and the offset remains for the genuinely large ones. The cost is bounded and
- * transient: a recall's result rides in the action-log note, whose payload
- * `compactAgentLog` clears after two turns (`orchestrator.ts#AGENT_LOG_PAYLOAD_FRESH`), so it occupies
- * the prompt for two turns rather than the run. Against a million-token window that is a
- * rounding error; against six wasted turns it is the whole difference.
+ * call, and the offset remains for the genuinely large ones. The cost is bounded: a recall's
+ * result sits in the cached run history until that is compacted (`run-history.ts`).
  */
 export const EVIDENCE_RECALL_CHARS = 16_000;
 
@@ -480,7 +477,7 @@ export class EvidenceStore {
 
   /**
    * The model-facing preview of an entry — what a read (fresh or memoized) puts in the
-   * action log. Always carries real content plus the handle, which is the property the
+   * run history. Always carries real content plus the handle, which is the property the
    * old memo violated.
    */
   public preview(entry: EvidenceEntry): string {

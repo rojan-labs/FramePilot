@@ -4,9 +4,8 @@
  * These tests reproduce, without a live model, the deadlock that made a real run
  * re-orient itself for 3,430 events and apply nothing:
  *
- *  1. Log compaction replaces read payloads older than `AGENT_LOG_PAYLOAD_FRESH` turns
- *     with `[old result cleared — re-read if needed]`.
- *  2. The read memo answers the re-read that instruction invites with "this is already
+ *  1. Log compaction replaced read payloads older than two turns with `[old result cleared — re-read if needed]`.
+ *  2. The read memo answered the re-read that instruction invites with "this is already
  *     in your context" — and routes the payload to the UI, not to the model.
  *
  * Composed, the agent is told to re-read and then refused the data, with no path back to

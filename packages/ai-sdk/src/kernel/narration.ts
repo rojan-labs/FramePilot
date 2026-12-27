@@ -49,7 +49,7 @@ const MAX_STRIPPED_SENTENCES = 2;
  * the "run state briefing" or an `[ev_3]` handle that an editor benefits from reading.
  */
 const RUN_MACHINERY =
-  /\b(?:run state|state briefing|the briefing|action log|evidence handle|ev_\d+|harness|reducer|orchestrat\w*)\b/i;
+  /\b(?:run state|state briefing|the briefing|action log|run history|evidence handle|ev_\d+|harness|reducer|orchestrat\w*)\b/i;
 
 /** Opening a reply by announcing that the run is being carried on. */
 const CONTINUATION =

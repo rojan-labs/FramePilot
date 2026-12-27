@@ -1754,10 +1754,10 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     "recall_evidence": _spec(
         "recall_evidence",
         "Re-open something you already read. Every read you make this run is filed "
-        "under a short handle like [ev_3] shown next to it in your action log; pass "
+        "under a short handle like [ev_3] shown beside it in the run so far; pass "
         "that handle to get the full result back, optionally narrowed by a word or "
         "phrase. Use this instead of re-running the read — it is free, it cannot "
-        "change under you, and it returns more of the payload than the log preview "
+        "change under you, and it returns more of the payload than the preview there "
         "shows. A query matches on any of its words, so several keywords are fine. "
         "When a result says it was truncated at N characters, call again with offset "
         "N to read on from there.",

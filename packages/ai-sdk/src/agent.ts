@@ -47,7 +47,7 @@ export interface AgentRun {
    * step independently. Absent when planning was not requested.
    */
   readonly plan?: readonly string[];
-  /** Every turn the agent took, in order (the action log). */
+  /** Every turn the agent took, in order (the run's record). */
   readonly steps: readonly AgentStep[];
   /**
    * The combined, validated edit: all applied operations bundled into one patch,
@@ -164,7 +164,7 @@ export interface AgentOptions {
   readonly render?: RenderValidationInput;
   /**
    * Resume an interrupted run (R3 C2) from the persisted {@link CheckpointEvent} of a
-   * cancelled one: its action log, how many turns had completed, its task memory and plan.
+   * cancelled one: its run history, how many turns had completed, its task memory and plan.
    *
    * The edits are NOT here. Every turn commits as it lands (ADR 0122), so the project the
    * run is given already holds them, minus any the editor undid since. Replaying them

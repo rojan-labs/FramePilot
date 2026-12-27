@@ -394,8 +394,8 @@ const readTools: ToolSpec[] = [
       name: 'recall_evidence',
       description:
         'Re-open something you already read this run. Every read is filed under a ' +
-        'handle like [ev_3], shown beside it in your action log; pass the handle to ' +
-        'get the full result back — more than the log preview shows, at no cost, ' +
+        'handle like [ev_3], shown beside it in the run so far; pass the handle to ' +
+        'get the full result back — more than the preview there shows, at no cost, ' +
         'and unchanged since you read it. query narrows it to the parts matching ' +
         'any of its words. When a result says it was truncated at N characters, ' +
         'call again with offset N to read on.',
@@ -425,7 +425,7 @@ const readTools: ToolSpec[] = [
     {
       name: 'load_skill',
       description:
-        'Load a skill named in the skills manifest: an experienced editor\'s notes ' +
+        "Load a skill named in the skills manifest: an experienced editor's notes " +
         'on a kind of work. Load it before that work. Returns { name, description, ' +
         'tools, body }, or the valid names when the name is unknown.',
       capabilities: ['skills'],
@@ -495,7 +495,7 @@ const readTools: ToolSpec[] = [
         'Write your plan for this request and keep it current. Send the full list ' +
         'every call (an earlier item you leave out is kept as it was — an item ' +
         'leaves the plan only as done or blocked): one item per deliverable the ' +
-        'request asks for, in the request\'s own terms and order. A section that ' +
+        "request asks for, in the request's own terms and order. A section that " +
         'names several treatments is one item per treatment, so blocking one never ' +
         'hides the rest. Status is pending, in_progress, done or blocked. done ' +
         'needs a note naming the edit that delivered it (a part you skipped is not ' +

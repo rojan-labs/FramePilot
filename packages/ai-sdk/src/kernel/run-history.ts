@@ -1,0 +1,347 @@
+/**
+ * @framepilot/ai-sdk/kernel/run-history — what an edit run said, did and saw (ADR 0213).
+ *
+ * Every turn is a fresh request, so the run remembers only what is put back into it. The
+ * history is one append-only list of entries rendered as messages of their own: adding a turn
+ * changes no byte of what came before, which is what lets a provider cache it. When it outgrows
+ * its budget it is compacted once, to about half, so the prefix then holds still for many turns.
+ */
+import { estimateTokens } from '../context-builder.js';
+import { estimateImageTokens } from '../references/images.js';
+import type { AiImage, AiMessage } from '../providers/types.js';
+
+/** A result that left the request and is not held in the evidence store. */
+export const CLEARED_RESULT_MARKER = '[old result cleared — re-read if needed]';
+
+/** A result that left the request and can be opened again by its handle. */
+export const clearedWithHandle = (handle: string): string =>
+  `[old result cleared — call recall_evidence("${handle}") to see it again]`;
+
+/** Results shorter than this stay: clearing them saves nothing worth a re-read. */
+const MIN_CLEARABLE_RESULT_CHARS = 160;
+/** What separates the call from its result in a tool note. */
+const RESULT_MARKER = ' → ';
+const TRAILING_HANDLE = /\s\[(ev_\d+)\]$/;
+const CLEARED_WITH_HANDLE =
+  /\[old result cleared — call recall_evidence\("ev_\d+"\) to see it again\]$/;
+/** An `ask_user` answer is the editor's, not data the run can read again. */
+const EDITOR_ANSWER = 'they answered:';
+
+/** Text room when the window leaves none to speak of. */
+export const HISTORY_TEXT_FLOOR_TOKENS = 1_000;
+/** Most text a history holds, in this SDK's estimated tokens. Set by the replay in ADR 0213. */
+export const HISTORY_TEXT_CEILING_TOKENS = 48_000;
+/** Most picture a history holds, in image tokens. Set by the replay in ADR 0213. */
+export const HISTORY_PICTURE_CEILING_TOKENS = 100_000;
+/**
+ * Shares of the room the rest of the request leaves. The text estimate runs about 1.6 times
+ * under what Claude bills, so together these stay inside the room rather than merely near it.
+ */
+const TEXT_SHARE = 0.35;
+const PICTURE_SHARE = 0.25;
+/** How far a compaction goes, as a share of the budget it broke. */
+const COMPACT_TO = 0.5;
+/** Steps whose entries are never dropped whole, however small the window. */
+const KEPT_STEPS = 6;
+
+const WORDS_LINE = /^Step \d+, in your words: /;
+const EDITOR_LINE = /^Steering: /;
+
+export interface HistoryBudget {
+  readonly textTokens: number;
+  readonly pictureTokens: number;
+}
+
+/**
+ * The room the history may take in one request.
+ *
+ * @param remainingCapacityTokens - What the window has left after the rest of the request.
+ */
+export function historyBudget(remainingCapacityTokens: number): HistoryBudget {
+  const room = Math.max(0, remainingCapacityTokens);
+  return {
+    textTokens: Math.min(
+      HISTORY_TEXT_CEILING_TOKENS,
+      Math.max(HISTORY_TEXT_FLOOR_TOKENS, Math.floor(room * TEXT_SHARE)),
+    ),
+    pictureTokens: Math.min(HISTORY_PICTURE_CEILING_TOKENS, Math.floor(room * PICTURE_SHARE)),
+  };
+}
+
+/** A picture a step's tools returned. */
+export interface TurnPicture {
+  readonly image: AiImage;
+  /** Operations the step had already proposed when the picture was rendered. */
+  readonly editsBefore: number;
+}
+
+export interface HistoryStep {
+  readonly step: number;
+  /** One line per tool call: what was called, and its result. */
+  readonly notes: readonly string[];
+  /** What became of the step as a whole, when the notes alone do not say it. */
+  readonly outcome?: string;
+  readonly pictures?: readonly TurnPicture[];
+  /** The operations the step proposed, and whether they landed. */
+  readonly edits: { readonly count: number; readonly landed: boolean };
+}
+
+interface HistoryPicture {
+  readonly image: AiImage;
+  readonly caption: string;
+  /** The revision of the cut it shows; absent for source footage, which stays true. */
+  readonly cutRevision?: number;
+  shown: boolean;
+}
+
+interface HistoryEntry {
+  /** Words are the model's or the editor's own and are the last thing to go. */
+  readonly kind: 'words' | 'result';
+  readonly step: number;
+  lines: string[];
+  readonly pictures: HistoryPicture[];
+}
+
+/** A picture of a cut that never stood on the timeline is never the current one. */
+const NEVER_THE_CUT = -1;
+
+/** Replace a tool note's result with a marker, keeping the call and the result's handle. */
+export function clearResult(note: string): string {
+  const markerAt = note.indexOf(RESULT_MARKER);
+  if (markerAt === -1) return note;
+  const result = note.slice(markerAt + RESULT_MARKER.length);
+  if (result.length < MIN_CLEARABLE_RESULT_CHARS || result.startsWith(EDITOR_ANSWER)) return note;
+  const handle = TRAILING_HANDLE.exec(result)?.[1];
+  return `${note.slice(0, markerAt)}${RESULT_MARKER}${handle ? clearedWithHandle(handle) : CLEARED_RESULT_MARKER}`;
+}
+
+/** A resumed run keeps a new evidence store, where an old handle would open another result. */
+function withoutHandles(line: string): string {
+  return line
+    .replace(TRAILING_HANDLE, '')
+    .replace(CLEARED_WITH_HANDLE, () => CLEARED_RESULT_MARKER);
+}
+
+/** The history of one run. Both agent loops and the repair pass share the run's instance. */
+export class RunHistory {
+  private entries: HistoryEntry[] = [];
+  private omitted = 0;
+  private latestStep = 0;
+  private cutRevision = 0;
+  private cutState = 'as this run found it';
+
+  /** @param sighted - Whether the run's model can read a picture; one that cannot gets none. */
+  public constructor(private readonly sighted: boolean) {}
+
+  /** Take up a checkpoint's {@link lines}. Its pictures were not kept, and its lines say so. */
+  public restore(lines: readonly string[]): void {
+    for (const line of lines) {
+      const isWords = WORDS_LINE.test(line) || EDITOR_LINE.test(line);
+      this.append(isWords ? 'words' : 'result', [isWords ? line : withoutHandles(line)]);
+    }
+  }
+
+  /** What the model said in a step, as its own words. */
+  public say(step: number, text: string): void {
+    this.latestStep = step;
+    if (text.trim() !== '') this.append('words', [`Step ${step}, in your words: ${text.trim()}`]);
+  }
+
+  /** What the editor said while the run was working. */
+  public steer(message: string): void {
+    this.append('words', [`Steering: "${message}"`]);
+  }
+
+  /** Something that happened to the run outside a step's tool results. */
+  public note(text: string): void {
+    this.append('result', [text]);
+  }
+
+  /** The cut changed without a step of this run landing an edit. */
+  public cutChanged(state: string): void {
+    this.cutRevision += 1;
+    this.cutState = state;
+  }
+
+  /** What a step's tools returned, with the pictures they rendered. */
+  public record({ step, notes, outcome, pictures = [], edits }: HistoryStep): void {
+    this.latestStep = step;
+    const before = { revision: this.cutRevision, state: this.cutState };
+    if (edits.landed) this.cutChanged(`after the edits of step ${step}`);
+    const after = { revision: this.cutRevision, state: this.cutState };
+    const stateSeen = (editsBefore: number): { revision: number; state: string } => {
+      if (editsBefore === 0) return before;
+      if (!edits.landed) {
+        return {
+          revision: NEVER_THE_CUT,
+          state: `with the edits step ${step} proposed, which were not applied`,
+        };
+      }
+      return editsBefore === edits.count
+        ? after
+        : { revision: NEVER_THE_CUT, state: `partway through the edits of step ${step}` };
+    };
+    this.append(
+      'result',
+      [...notes, ...(outcome === undefined ? [] : [outcome])].map(
+        (line) => `Step ${step}: ${line}`,
+      ),
+      this.sighted
+        ? pictures.map(({ image, editsBefore }) => {
+            const label = image.label ?? 'a frame of the timeline';
+            if ((image.timelineSeconds ?? []).length === 0) {
+              return { image, caption: label, shown: true };
+            }
+            const { revision, state } = stateSeen(editsBefore);
+            return {
+              image,
+              caption: `${label} (the cut ${state})`,
+              cutRevision: revision,
+              shown: true,
+            };
+          })
+        : [],
+    );
+  }
+
+  /** Compact, in one large step, whichever of text and pictures is over its budget. */
+  public fit({ textTokens, pictureTokens }: HistoryBudget): void {
+    if (this.shownPictureTokens() > pictureTokens) this.dropPictures(pictureTokens * COMPACT_TO);
+    if (this.textTokens() > textTokens) this.dropText(textTokens * COMPACT_TO);
+  }
+
+  /** The history as messages, the last one marked as the end of it. Empty before any step. */
+  public messages(): AiMessage[] {
+    return this.entries.map((entry, index): AiMessage => {
+      const images = entry.pictures.filter((p) => p.shown).map((p) => p.image);
+      return {
+        role: 'user',
+        content: index === 0 ? `${this.heading()}\n\n${entryText(entry)}` : entryText(entry),
+        ...(images.length > 0 ? { images } : {}),
+        ...(index === this.entries.length - 1 ? { historyBoundary: true } : {}),
+      };
+    });
+  }
+
+  /**
+   * Which cut is the current one, when the history still shows an older one. It belongs with the
+   * part of the request that changes every turn: the captions themselves never change.
+   */
+  public currentCutLine(): string {
+    const stale = this.entries.some((entry) =>
+      entry.pictures.some((picture) => picture.shown && this.isSuperseded(picture)),
+    );
+    return stale
+      ? `The cut now is the cut ${this.cutState}. Any picture above captioned with another ` +
+          'state of the cut shows it as it was then.'
+      : '';
+  }
+
+  /** The history as plain lines, for a checkpoint. */
+  public lines(): string[] {
+    return this.entries.flatMap((entry) => [
+      ...entry.lines,
+      ...entry.pictures.map(
+        (picture) => `Step ${entry.step}: seen then, no longer shown: ${picture.caption}`,
+      ),
+    ]);
+  }
+
+  /** Estimated tokens of the history's text, or of one kind of entry. */
+  public textTokens(kind?: HistoryEntry['kind']): number {
+    return this.entries
+      .filter((entry) => kind === undefined || entry.kind === kind)
+      .reduce((sum, entry) => sum + estimateTokens(entryText(entry)), 0);
+  }
+
+  /** Image tokens of the pictures still shown. */
+  public shownPictureTokens(): number {
+    return this.entries
+      .flatMap((entry) => entry.pictures)
+      .reduce((sum, p) => sum + (p.shown ? estimateImageTokens(p.image) : 0), 0);
+  }
+
+  private append(
+    kind: HistoryEntry['kind'],
+    lines: string[],
+    pictures: HistoryPicture[] = [],
+  ): void {
+    this.entries.push({ kind, step: this.latestStep, lines, pictures });
+  }
+
+  private heading(): string {
+    const omitted =
+      this.omitted === 0
+        ? ''
+        : ` ${this.omitted} earlier ${this.omitted === 1 ? 'entry is' : 'entries are'} left out for room.`;
+    return `This run so far, oldest first: what you said, what each step returned, what you saw.${omitted}`;
+  }
+
+  private isSuperseded(picture: HistoryPicture): boolean {
+    return picture.cutRevision !== undefined && picture.cutRevision !== this.cutRevision;
+  }
+
+  /** Superseded pictures of the cut go first, then the oldest; the newest step's never go. */
+  private dropPictures(target: number): void {
+    const older = this.entries
+      .filter((entry) => entry.step < this.latestStep)
+      .flatMap((entry) => entry.pictures);
+    const inOrder = [
+      ...older.filter((picture) => this.isSuperseded(picture)),
+      ...older.filter((picture) => !this.isSuperseded(picture)),
+    ];
+    let total = this.shownPictureTokens();
+    for (const picture of inOrder) {
+      if (total <= target) return;
+      if (!picture.shown) continue;
+      picture.shown = false;
+      total -= estimateImageTokens(picture.image);
+    }
+  }
+
+  /** Results are cleared first, then whole result entries, then words; oldest first each time. */
+  private dropText(target: number): void {
+    let total = this.textTokens();
+    for (const entry of this.entries) {
+      if (total <= target) return;
+      if (entry.kind === 'words' || entry.step === this.latestStep) continue;
+      const before = estimateTokens(entryText(entry));
+      entry.lines = entry.lines.map(clearResult);
+      total -= before - estimateTokens(entryText(entry));
+    }
+    this.dropOldest('result', total - target);
+    // Measured on their own, so one long new result never costs the run what it said.
+    this.dropOldest('words', this.textTokens('words') - target);
+  }
+
+  /** Drop whole entries of one kind, oldest first, until `excess` tokens are gone. */
+  private dropOldest(kind: HistoryEntry['kind'], excess: number): void {
+    let left = excess;
+    this.entries = this.entries.filter((entry) => {
+      const stays =
+        left <= 0 ||
+        entry.kind !== kind ||
+        entry.step > this.latestStep - KEPT_STEPS ||
+        entry.pictures.some((picture) => picture.shown);
+      if (stays) return true;
+      left -= estimateTokens(entryText(entry));
+      this.omitted += 1;
+      return false;
+    });
+  }
+}
+
+function entryText({ lines, pictures }: HistoryEntry): string {
+  const shown = pictures.filter((picture) => picture.shown);
+  const gone = pictures.filter((picture) => !picture.shown);
+  return [
+    ...lines,
+    ...(shown.length === 0
+      ? []
+      : [
+          'Attached here, in this order:',
+          ...shown.map((picture, index) => `${index + 1}. ${picture.caption}`),
+        ]),
+    ...gone.map((picture) => `Seen then, no longer shown: ${picture.caption}`),
+  ].join('\n');
+}
