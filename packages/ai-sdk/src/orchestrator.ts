@@ -736,13 +736,6 @@ const CONTENT_EVIDENCE_TOOLS: ReadonlySet<string> = new Set([
  */
 const UNEVIDENCED_SHOT_CAVEAT_THRESHOLD = 3;
 
-/** Did this call produce real evidence about what is in the footage? */
-function isContentEvidenceFact(fact: { readonly key: string; readonly status: string }): boolean {
-  if (fact.status !== 'completed') return false;
-  const name = fact.key.split(':')[0] ?? '';
-  return CONTENT_EVIDENCE_TOOLS.has(name);
-}
-
 /**
  * How many times one agent step re-issues its model call after an UNUSABLE response.
  *
@@ -10390,7 +10383,13 @@ export class Orchestrator {
             'nothing; call it again on its own.';
           notes.push(note);
         }
-        if (callFacts.some(isContentEvidenceFact)) sawContentEvidence = true;
+        if (
+          turnToolAttempts.some(
+            (attempt) => attempt.status === 'completed' && CONTENT_EVIDENCE_TOOLS.has(attempt.tool),
+          )
+        ) {
+          sawContentEvidence = true;
+        }
         toolAttempts.push(...turnToolAttempts);
         const anyToolFailed = turnStatuses.includes('failed');
         const common = {
