@@ -947,7 +947,7 @@ def test_add_text_layer_maps_to_overlay_op(ctx: ToolContext, project: Project) -
 
 
 def test_add_text_layer_without_times_says_who_can_place_it(ctx: ToolContext) -> None:
-    with pytest.raises(ValueError, match="needs start and end here"):
+    with pytest.raises(ToolSemanticError, match="needs start and end here"):
         run_tool("add_text_layer", {"trackId": "ov", "text": "Hi"}, ctx)
 
 
