@@ -42,9 +42,11 @@ class _Clip:
         self.asset_id = asset_id
 
 
-@pytest.mark.parametrize("row", CASES, ids=lambda row: f"{row['assetId']}-{row['assetKind']}")
+@pytest.mark.parametrize(
+    "row", CASES, ids=lambda row: f"{row['assetId']}-{row['assetKind']}-{row.get('track', 'video')}"
+)
 def test_every_row_agrees_with_the_typescript_twin(row: dict[str, Any]) -> None:
-    kind = clip_render_kind(row["assetId"], row["assetKind"])
+    kind = clip_render_kind(row["assetId"], row["assetKind"], row.get("track", "video"))
     assert kind == row["kind"]
     assert is_synthetic_asset_id(row["assetId"]) is row["synthetic"]
     assert has_time_based_source(_Clip(row["assetId"])) is row["hasTimeBasedSource"]

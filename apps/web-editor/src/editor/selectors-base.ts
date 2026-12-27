@@ -172,7 +172,7 @@ export function upcomingVideoClips(
     if (track.hidden) continue;
     for (const clip of track.clips) {
       if (clip.start <= fromTime) continue;
-      if (clipKind(clip, assetById) !== 'video') continue;
+      if (clipKind(clip, track, assetById) !== 'video') continue;
       upcoming.push({ track, clip });
     }
   }
@@ -233,7 +233,7 @@ export function createPlaybackIndex(
   for (const run of runs) {
     if (run.track.hidden) continue;
     for (const clip of run.sorted) {
-      if (clipKind(clip, assetById) === 'video') video.push({ track: run.track, clip });
+      if (clipKind(clip, run.track, assetById) === 'video') video.push({ track: run.track, clip });
     }
   }
   // Stable sort: ties on start resolve to the topmost track, matching
@@ -286,7 +286,7 @@ export function audibleAudioAt(
   const audible: AudibleClip[] = [];
   for (const { track, clip } of activeClipsAt(index, t)) {
     if (muted.has(track.id)) continue;
-    if (clipKind(clip, assetById) !== 'audio') continue;
+    if (clipKind(clip, track, assetById) !== 'audio') continue;
     audible.push({
       track,
       clip,
@@ -298,23 +298,27 @@ export function audibleAudioAt(
 }
 
 // ---------------------------------------------------------------------------
-// Clip kind (Phase 2 — type-agnostic layers, ADR 0032)
+// Clip kind (ADR 0032, ADR 0216)
 //
-// A clip's renderable kind is *derived* from its content, never from its layer's
-// (advisory) `type`. This is the single source of truth the preview, the timeline
-// UI, and auto-layering all read, so a clip behaves the same on any layer.
+// A clip's renderable kind is *derived* from its content, and footage on an audio
+// track is sound. This is the single source of truth the preview, the timeline UI,
+// and auto-layering all read.
 // ---------------------------------------------------------------------------
 
 /** The renderable kind of a clip: editor-core's one definition, which the engine mirrors. */
 export type ClipKind = ClipRenderKind;
 
 /**
- * Derive a clip's renderable {@link ClipKind} from its asset (or synthetic id).
+ * Derive a clip's renderable {@link ClipKind} from its asset (or synthetic id) and its track.
  * Text overlays and captions are recognised by their synthetic asset id; media
  * clips take their asset's `kind`, defaulting to `video` when the asset is unknown.
  */
-export function clipKind(clip: Clip, assetById: ReadonlyMap<string, Asset>): ClipKind {
-  return clipRenderKind(clip.assetId, assetById.get(clip.assetId)?.kind);
+export function clipKind(
+  clip: Clip,
+  track: Pick<Track, 'type'>,
+  assetById: ReadonlyMap<string, Asset>,
+): ClipKind {
+  return clipRenderKind(clip.assetId, assetById.get(clip.assetId)?.kind, track.type);
 }
 
 /**
@@ -417,7 +421,7 @@ export function webCodecsPreviewEligible(
   for (const track of timeline.tracks) {
     if (track.hidden) continue;
     for (const clip of track.clips) {
-      if (clipKind(clip, assetById) !== 'video') continue;
+      if (clipKind(clip, track, assetById) !== 'video') continue;
       const proxyPath = assetById.get(clip.assetId)?.media?.proxyPath;
       if (typeof proxyPath !== 'string' || proxyPath.length === 0) return false;
     }
@@ -447,7 +451,7 @@ function stackedPictureClips(
   timeline.tracks.forEach((track, depth) => {
     if (track.hidden) return;
     for (const clip of track.clips) {
-      const kind = clipKind(clip, assetById);
+      const kind = clipKind(clip, track, assetById);
       if (kind !== 'video' && kind !== 'image') continue; // overlays/audio: no constraint
       stacked.push({ clip, depth });
     }
@@ -693,7 +697,7 @@ export function layerKind(track: Track, assetById: ReadonlyMap<string, Asset>): 
   if (track.clips.length === 0) return null;
   const counts = new Map<ClipKind, number>();
   for (const clip of track.clips) {
-    const kind = clipKind(clip, assetById);
+    const kind = clipKind(clip, track, assetById);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   let best: ClipKind | null = null;
@@ -1739,7 +1743,7 @@ export function audibleAudioClipsAt(
     if (muted.has(track.id)) continue;
     for (const clip of track.clips) {
       if (t < clip.start || t >= clip.end) continue;
-      if (clipKind(clip, assetById) !== 'audio') continue;
+      if (clipKind(clip, track, assetById) !== 'audio') continue;
       audible.push({
         track,
         clip,
@@ -1768,7 +1772,7 @@ export function audioBearingTracks(
 ): readonly Track[] {
   return tracks.filter((track) =>
     track.clips.some((clip) => {
-      const kind = clipKind(clip, assetById);
+      const kind = clipKind(clip, track, assetById);
       return kind === 'audio' || kind === 'video';
     }),
   );

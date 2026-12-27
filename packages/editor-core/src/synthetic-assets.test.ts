@@ -28,6 +28,7 @@ interface ClipKindCase {
   readonly synthetic: boolean;
   readonly hasTimeBasedSource: boolean;
   readonly drawn: boolean;
+  readonly track?: 'video' | 'audio';
   readonly laneType: string;
 }
 
@@ -38,8 +39,8 @@ const FIXTURE = path.resolve(
 const { cases } = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { cases: ClipKindCase[] };
 
 describe('synthetic assets and clip kind', () => {
-  it.each(cases)('$assetId ($assetKind) → $kind', (row) => {
-    const kind = clipRenderKind(row.assetId, row.assetKind);
+  it.each(cases)('$assetId ($assetKind) on $track → $kind', (row) => {
+    const kind = clipRenderKind(row.assetId, row.assetKind, row.track ?? 'video');
     expect(kind).toBe(row.kind);
     expect(isSyntheticAssetId(row.assetId)).toBe(row.synthetic);
     expect(hasTimeBasedSource({ assetId: row.assetId })).toBe(row.hasTimeBasedSource);

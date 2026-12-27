@@ -65,7 +65,7 @@ def authored_dark_tail(project: Project, duration: float) -> float:
     mattes = layer_matte_sources(project, kinds)
     clips = {clip.id: clip for track in project.timeline.tracks for clip in track.clips}
     shown = [
-        (clip_kind(clip, kinds), clip)
+        (clip_kind(clip, track, kinds), clip)
         for track in project.timeline.tracks
         if not track.hidden
         for clip in track.clips

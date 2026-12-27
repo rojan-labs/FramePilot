@@ -259,11 +259,12 @@ function positionLabel(z: number, count: number): SemanticLayer['position'] {
 }
 
 /** Dominant clip kind of a layer (by count), or 'empty'. Mirrors the layer summarizer. */
-function dominantKind(clips: readonly Clip[], assetById: ProjectIndex['assetById']): string {
+function dominantKind(track: Track, assetById: ProjectIndex['assetById']): string {
+  const clips = track.clips ?? [];
   if (clips.length === 0) return 'empty';
   const counts = new Map<string, number>();
   for (const clip of clips) {
-    const kind = clipKindOf(clip, assetById);
+    const kind = clipKindOf(clip, track, assetById);
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   // Highest count wins; ties resolve to the first kind encountered (stable).
@@ -298,7 +299,7 @@ function deriveLayers(tracks: readonly Track[], index: ProjectIndex): SemanticLa
       trackId: track.id,
       z,
       position: positionLabel(z, tracks.length),
-      kind: dominantKind(clips, index.assetById),
+      kind: dominantKind(track, index.assetById),
       clipCount: clips.length,
       span: spanOf(clips),
     };
@@ -357,7 +358,7 @@ function deriveClipDerived(index: ProjectIndex): {
   const transitions: TransitionEntry[] = [];
   const effects: SemanticEffectEntry[] = [];
   for (const { clip, track } of index.clipById.values()) {
-    if (clipKindOf(clip, index.assetById) === 'caption') {
+    if (clipKindOf(clip, track, index.assetById) === 'caption') {
       captions.push({
         clipId: clip.id,
         trackId: track.id,
@@ -416,7 +417,7 @@ function deriveMusic(tracks: readonly Track[], index: ProjectIndex): MusicEntry[
   for (const track of tracks) {
     const ranges: TimeRange[] = [];
     for (const clip of track.clips ?? []) {
-      if (clipKindOf(clip, index.assetById) === 'audio') {
+      if (clipKindOf(clip, track, index.assetById) === 'audio') {
         ranges.push({ start: clip.start, end: clip.end });
       }
     }

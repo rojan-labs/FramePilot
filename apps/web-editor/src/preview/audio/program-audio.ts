@@ -16,7 +16,7 @@
  */
 import { createLogger } from '@framepilot/shared-types';
 import { hasSpeedRamp } from '@framepilot/editor-core';
-import type { Clip, Timeline } from '@framepilot/timeline-schema';
+import type { Clip, Timeline, Track } from '@framepilot/timeline-schema';
 import type { AudioSegment } from '../clock/audio-clock.js';
 import { clipMix, sampleClipMix, AUTOMATION_GRID_SECONDS, type ClipMix } from './mix-envelope.js';
 import {
@@ -70,7 +70,7 @@ export interface ProgramSource {
 /** What the planner needs from the engine at play time. */
 export interface ProgramAudioInput {
   readonly timeline: Timeline;
-  readonly kindOf: (clip: Clip) => SoundKind;
+  readonly kindOf: (clip: Clip, track: Track) => SoundKind;
   /** Tracks that are silent: persisted mutes folded through the monitor's solo. */
   readonly mutedTrackIds: ReadonlySet<string>;
   /** Where an asset's sound comes from; none when the monitor cannot read it (yet). */
@@ -144,8 +144,11 @@ export class ProgramAudio {
   async retain(input: ProgramAudioInput, atSec: number): Promise<void> {
     const { timeline } = input;
     const sources = new Map<string, SoundSource>();
-    for (const clip of timeline.tracks.flatMap((track) => track.clips)) {
-      const kind = input.kindOf(clip);
+    const placements = timeline.tracks.flatMap((track) =>
+      track.clips.map((clip) => ({ clip, track })),
+    );
+    for (const { clip, track } of placements) {
+      const kind = input.kindOf(clip, track);
       const source = kind === 'other' ? undefined : input.source(clip.assetId);
       if (!source || kind === 'other') continue;
       const seconds =

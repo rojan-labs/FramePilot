@@ -492,8 +492,12 @@ function liveCatalogTransitions(
 // Shared decisions (mirrors frame_plan.py)
 // ---------------------------------------------------------------------------
 
-function clipKindOf(clip: Clip, assetKinds: ReadonlyMap<string, string>): ClipRenderKind {
-  return clipRenderKind(clip.assetId, assetKinds.get(clip.assetId));
+function clipKindOf(
+  clip: Clip,
+  track: Track,
+  assetKinds: ReadonlyMap<string, string>,
+): ClipRenderKind {
+  return clipRenderKind(clip.assetId, assetKinds.get(clip.assetId), track.type);
 }
 
 /** MoviePy's `is_playing` for a layer placed at `start` for `end - start` seconds. */
@@ -736,6 +740,7 @@ function underlayWindow(
  */
 export function transitionUnderlays(
   clip: Clip,
+  track: Track,
   position: number,
   ordered: readonly Clip[],
   byId: ReadonlyMap<string, Clip>,
@@ -754,7 +759,7 @@ export function transitionUnderlays(
     if (effect === undefined) continue;
     const named = effect.params[role === 'in' ? 'fromClipId' : 'toClipId'];
     const neighbour = typeof named === 'string' && byId.has(named) ? byId.get(named) : beside;
-    if (neighbour === undefined || clipKindOf(neighbour, assetKinds) !== 'video') continue;
+    if (neighbour === undefined || clipKindOf(neighbour, track, assetKinds) !== 'video') continue;
     const window = underlayWindow(clip, neighbour, role);
     if (window === null) continue;
     found.push({ role, neighbour, window });
@@ -910,7 +915,7 @@ export function layerMatteSources(
   for (const track of timeline.tracks) {
     if (track.type !== 'video' || track.hidden === true) continue;
     for (const clip of track.clips) {
-      if (clipKindOf(clip, assetKinds) !== 'video') continue;
+      if (clipKindOf(clip, track, assetKinds) !== 'video') continue;
       for (const mask of masksOf(clip)) {
         if (!mask.enabled || mask.kind !== 'layer') continue;
         if (mask.source.kind === 'clip') clipIds.add(mask.source.clipId);
@@ -1391,7 +1396,7 @@ function hasPictureAnywhere(timeline: Timeline, assetKinds: ReadonlyMap<string, 
     (track) =>
       track.hidden !== true &&
       track.clips.some((clip) => {
-        const kind = clipKindOf(clip, assetKinds);
+        const kind = clipKindOf(clip, track, assetKinds);
         return (
           kind === 'video' ||
           kind === 'image' ||
@@ -1405,7 +1410,8 @@ function hasPictureAnywhere(timeline: Timeline, assetKinds: ReadonlyMap<string, 
 function hasAudioAnywhere(timeline: Timeline, assetKinds: ReadonlyMap<string, string>): boolean {
   return timeline.tracks.some(
     (track) =>
-      track.muted !== true && track.clips.some((clip) => clipKindOf(clip, assetKinds) === 'audio'),
+      track.muted !== true &&
+      track.clips.some((clip) => clipKindOf(clip, track, assetKinds) === 'audio'),
   );
 }
 
@@ -1542,10 +1548,10 @@ function indexTrack(track: Track, assetKinds: ReadonlyMap<string, string>): Trac
   const ordered = [...track.clips].sort((a, b) => a.start - b.start);
   const byId = new Map(ordered.map((entry) => [entry.id, entry]));
   const placed = ordered.map((clip, position): PlacedClip => {
-    const kind = clipKindOf(clip, assetKinds);
+    const kind = clipKindOf(clip, track, assetKinds);
     const underlays =
       kind === 'video'
-        ? transitionUnderlays(clip, position, ordered, byId, assetKinds)
+        ? transitionUnderlays(clip, track, position, ordered, byId, assetKinds)
         : NO_UNDERLAYS;
     return { clip, kind, underlays };
   });

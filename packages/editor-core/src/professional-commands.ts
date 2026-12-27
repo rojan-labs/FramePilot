@@ -13,7 +13,7 @@ import { applyPatch, invertPatch, type Patch } from './patch.js';
 import { validatePatch } from './validator.js';
 import { isElementAsset } from './element-assets.js';
 import type { DisplaySize } from './mask-geometry.js';
-import { replaceShotOperations } from './replace-shot.js';
+import { assetHasSound, replaceShotOperations } from './replace-shot.js';
 import { clipRenderKind } from './synthetic-assets.js';
 
 const TIME_EPSILON = 1e-6;
@@ -1011,18 +1011,21 @@ function compileOverwrite(
 /** Why `asset` cannot stand where `clip` is, or `undefined` when it can. */
 function replacementKindIssue(
   input: CompileEditorCommandInput,
-  clip: Clip,
+  { clip, track }: ClipLocation,
   asset: Asset,
 ): string | undefined {
   const shown = input.assets.find((candidate) => candidate.id === clip.assetId);
-  const kind = clipRenderKind(clip.assetId, shown?.kind);
+  const kind = clipRenderKind(clip.assetId, shown?.kind, track.type);
   if (kind === 'text' || kind === 'caption' || kind === 'shape') {
     return `Clip "${clip.id}" is a ${kind} clip: it shows no footage, so there is nothing to replace.`;
   }
-  if ((kind === 'audio') !== (asset.kind === 'audio')) {
-    return kind === 'audio'
-      ? `Clip "${clip.id}" is sound and "${asset.id}" is picture. Replace sound with sound.`
-      : `Clip "${clip.id}" is picture and "${asset.id}" is sound only. Replace picture with picture.`;
+  if (kind === 'audio') {
+    return assetHasSound(asset) === false
+      ? `Clip "${clip.id}" is sound and "${asset.id}" has none. Replace sound with sound.`
+      : undefined;
+  }
+  if (asset.kind === 'audio') {
+    return `Clip "${clip.id}" is picture and "${asset.id}" is sound only. Replace picture with picture.`;
   }
   if (isElementAsset(shown) !== isElementAsset(asset)) {
     return `One of "${clip.assetId}" and "${asset.id}" is a sticker and the other is footage.`;
@@ -1043,7 +1046,7 @@ function compileReplace(
   // A still has no length and one frame, so there is no second of it to start from.
   const asset = still ?? assetForCommand(input.assets, command, command.assetId);
   if ('status' in asset) return asset;
-  const kindIssue = replacementKindIssue(input, clip, asset);
+  const kindIssue = replacementKindIssue(input, found[0]!, asset);
   if (kindIssue !== undefined) return rejected(command, 'wrong_media_kind', kindIssue);
   const sourceStart = still === undefined ? pointSeconds(command.sourceIn) : 0;
   const needed = clip.sourceEnd - clip.sourceStart;

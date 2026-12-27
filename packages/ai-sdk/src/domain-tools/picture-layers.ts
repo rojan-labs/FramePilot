@@ -46,6 +46,7 @@ import type { Asset, Clip, CropRect, Project, Track } from '@framepilot/timeline
 import type { Operation } from '@framepilot/editor-core';
 import {
   buildTimelineMap,
+  clipRenderKind,
   coverageVerdict,
   isElementAsset,
   LANE_OVERLAP_EPSILON,
@@ -169,9 +170,13 @@ export function pictureOverlapAcross(
   const assetById = new Map<string, Asset>(
     (project.assets ?? []).map((asset) => [asset.id, asset]),
   );
-  // The candidate's own kind, derived exactly as a placed clip's would be — a
-  // clip's kind comes from its content, never from the layer it lands on.
-  const candidateKind = clipKindOf({ assetId: candidate.assetId } as Clip, assetById);
+  // The candidate's own kind, derived exactly as a placed clip's would be.
+  const lane = project.timeline.tracks.find((track) => track.id === candidate.trackId);
+  const candidateKind = clipRenderKind(
+    candidate.assetId,
+    assetById.get(candidate.assetId)?.kind,
+    lane?.type,
+  );
   if (!PICTURE_KINDS.has(candidateKind)) return [];
 
   const conflicts: PictureConflict[] = [];
@@ -181,7 +186,7 @@ export function pictureOverlapAcross(
     const overlaps = track.id === candidate.trackId ? ownLane : overlapsInTime(candidate);
     for (const clip of track.clips) {
       if (clip.id === candidate.ignoreClipId) continue;
-      if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
       if (!overlaps(clip)) continue;
       conflicts.push({
         clipId: clip.id,
@@ -632,7 +637,7 @@ export function tracksCoveredByPictureInFront(project: Project): ReadonlySet<str
     spansByDepth.push({
       depth,
       spans: track.clips
-        .filter((clip) => PICTURE_KINDS.has(clipKindOf(clip, assetById)))
+        .filter((clip) => PICTURE_KINDS.has(clipKindOf(clip, track, assetById)))
         .filter((clip) => occludes(project, shapedOf(project, clip), wholeFrame(project)))
         .map((clip) => ({ start: clip.start, end: clip.end })),
     });
@@ -681,7 +686,7 @@ function pictureSpansInFrontOf(
     if (index >= depth) return;
     if (!carriesPicture(track)) return;
     for (const clip of track.clips) {
-      if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
       if (!occludes(project, shapedOf(project, clip), covered)) continue;
       spans.push({ start: clip.start, end: clip.end });
     }
@@ -724,7 +729,8 @@ function uncoveredSeconds(
  */
 export function visiblePictureSeconds(project: Project, trackIndex: number, clip: Clip): number {
   const assetById = assetsById(project);
-  if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) return 0;
+  const track = project.timeline.tracks[trackIndex];
+  if (track === undefined || !PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) return 0;
   return uncoveredSeconds(
     { start: clip.start, end: clip.end },
     pictureSpansInFrontOf(project, trackIndex, assetById, shapedOf(project, clip)),
@@ -755,11 +761,12 @@ export function pictureChanges(project: Project): readonly PictureOnScreen[] {
   const assetById = assetsById(project);
   const layers = project.timeline.tracks
     .filter((track) => carriesPicture(track) && track.hidden !== true)
-    .flatMap((track) => track.clips)
-    .filter(
-      (clip) =>
-        PICTURE_KINDS.has(clipKindOf(clip, assetById)) &&
-        !isElementAsset(assetById.get(clip.assetId)),
+    .flatMap((track) =>
+      track.clips.filter(
+        (clip) =>
+          PICTURE_KINDS.has(clipKindOf(clip, track, assetById)) &&
+          !isElementAsset(assetById.get(clip.assetId)),
+      ),
     );
   const end = timelineDurationSeconds(project.timeline);
   const edges = [...new Set([0, end, ...layers.flatMap((clip) => [clip.start, clip.end])])]
@@ -816,7 +823,7 @@ export function backedByFullFramePicture(project: Project, clip: Clip): boolean 
     if (index <= depth) return;
     if (!carriesPicture(track) || track.hidden === true) return;
     for (const back of track.clips) {
-      if (!PICTURE_KINDS.has(clipKindOf(back, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(back, track, assetById))) continue;
       if (!occludes(project, shapedOf(project, back), wholeFrame(project))) continue;
       behind.push({ start: back.start, end: back.end });
     }
@@ -861,7 +868,7 @@ export function hiddenPictureClips(project: Project): readonly HiddenPictureClip
   project.timeline.tracks.forEach((track, depth) => {
     if (!carriesPicture(track)) return;
     for (const clip of track.clips) {
-      if (!PICTURE_KINDS.has(clipKindOf(clip, assetById))) continue;
+      if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
       const inFront = pictureSpansInFrontOf(project, depth, assetById, shapedOf(project, clip));
       if (inFront.length === 0) continue;
       if (uncoveredSeconds({ start: clip.start, end: clip.end }, inFront) > COVERAGE_EPSILON) {
@@ -940,7 +947,7 @@ function isCutaway(
     if (!carriesPicture(track)) return false;
     return track.clips.some(
       (behind) =>
-        PICTURE_KINDS.has(clipKindOf(behind, assetById)) &&
+        PICTURE_KINDS.has(clipKindOf(behind, track, assetById)) &&
         behind.start < span.end - COVERAGE_EPSILON &&
         behind.end > span.start + COVERAGE_EPSILON,
     );

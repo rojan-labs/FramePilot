@@ -29,20 +29,20 @@ export interface SoundingClip {
  * The clips the export mixes, in timeline order.
  *
  * @param timeline - The timeline being played.
- * @param kindOf - The clip's kind, as `clip_kind` derives it from its asset.
+ * @param kindOf - The clip's kind, as `clip_kind` derives it from its asset and track.
  * @param mutedTrackIds - Tracks that are silent: the persisted `muted` flag, folded through the
  *   monitor's solo (which the export ignores; see `effectiveMutedTrackIds`).
  */
 export function soundingClips(
   timeline: Timeline,
-  kindOf: (clip: Clip) => SoundKind,
+  kindOf: (clip: Clip, track: Track) => SoundKind,
   mutedTrackIds: ReadonlySet<string>,
 ): readonly SoundingClip[] {
   const sounding: SoundingClip[] = [];
   for (const track of timeline.tracks) {
     if (mutedTrackIds.has(track.id)) continue;
     for (const clip of track.clips) {
-      const kind = kindOf(clip);
+      const kind = kindOf(clip, track);
       if (kind === 'video' && track.hidden !== true) sounding.push({ track, clip, kind });
       else if (kind === 'audio') sounding.push({ track, clip, kind });
     }

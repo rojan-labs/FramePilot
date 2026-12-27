@@ -398,7 +398,11 @@ function layerSourceDrawsNoPicture(
   if (source.kind !== 'clip') return null;
   const clip = clipsById.get(source.clipId);
   if (clip === undefined) return null;
-  const kind = clipRenderKind(clip.assetId, context.assets?.get(clip.assetId)?.kind);
+  const kind = clipRenderKind(
+    clip.assetId,
+    context.assets?.get(clip.assetId)?.kind,
+    trackOfClip.get(clip.id)?.type,
+  );
   return isDrawnClipKind(kind) ? null : `clip '${clip.id}', which draws no picture of its own`;
 }
 

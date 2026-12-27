@@ -61,8 +61,10 @@ from pydantic import BaseModel, Field, field_validator
 # v27 added optional ``Asset.originalName`` (the file name the editor imported, #171), which
 # the engine only round-trips; v28 added the optional ``reveal`` of a text clip's ``text`` effect
 # (a :class:`TextReveal`: the typewriter entrance, #152);
+# v29 changed no shape: footage on an audio track is its sound (ADR 0216), and the TS migration
+# turns an audio track that held footage into a video track;
 # the engine rejects any file whose envelope version exceeds this.
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 
 class ProjectFileError(Exception):

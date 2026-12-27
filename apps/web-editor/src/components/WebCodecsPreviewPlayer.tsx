@@ -746,7 +746,7 @@ export function WebCodecsPreviewPlayer({
     for (const track of editor.state.timeline.tracks) {
       if (track.hidden) continue;
       for (const clip of track.clips) {
-        if (clipKind(clip, assetById) !== 'caption') continue;
+        if (clipKind(clip, track, assetById) !== 'caption') continue;
         if (layered && clip.captionStyle === undefined && track.captionStyle === undefined)
           continue;
         const cue = resolveCaptionCue(clip, words);

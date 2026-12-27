@@ -123,9 +123,9 @@ function pictureClipsOf(project: Project, fps: number): readonly PictureClip[] {
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
   return project.timeline.tracks
     .filter((track) => track.hidden !== true)
-    .flatMap((track) => track.clips)
-    .flatMap((clip): PictureClip[] => {
-      const kind = clipKindOf(clip, assets);
+    .flatMap((track) => track.clips.map((clip) => ({ clip, track })))
+    .flatMap(({ clip, track }): PictureClip[] => {
+      const kind = clipKindOf(clip, track, assets);
       if (kind !== 'video' && kind !== 'image') return [];
       if (isElementAsset(assets.get(clip.assetId))) return [];
       const startFrame = secondsToFrame(clip.start, fps);
@@ -623,9 +623,10 @@ function cardsOverPicture(project: Project): readonly Clip[] {
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
   return project.timeline.tracks
     .filter((track) => track.hidden !== true)
-    .flatMap((track) => track.clips)
-    .filter((clip) => {
-      const kind = clipKindOf(clip, assets);
-      return kind === 'text' || kind === 'shape' || isElementAsset(assets.get(clip.assetId));
-    });
+    .flatMap((track) =>
+      track.clips.filter((clip) => {
+        const kind = clipKindOf(clip, track, assets);
+        return kind === 'text' || kind === 'shape' || isElementAsset(assets.get(clip.assetId));
+      }),
+    );
 }

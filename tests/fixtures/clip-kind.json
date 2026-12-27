@@ -1,5 +1,5 @@
 {
-  "spec": "A clip's renderable kind, whether its asset id is synthetic, whether it has a time-based source, whether it is drawn as a picture layer in its lane (a track matte can read it), and the lane type that hosts it. Read by packages/editor-core/src/synthetic-assets.test.ts and engine/python/tests/test_synthetic_assets.py; both runtimes must agree on every row.",
+  "spec": "A clip's renderable kind, whether its asset id is synthetic, whether it has a time-based source, whether it is drawn as a picture layer in its lane (a track matte can read it), and the lane type that hosts it. `track` is the type of the track the clip is on (`video` when a row names none): footage on an audio track is sound. Read by packages/editor-core/src/synthetic-assets.test.ts and engine/python/tests/test_synthetic_assets.py; both runtimes must agree on every row.",
   "cases": [
     {
       "assetId": "__text__",
@@ -90,6 +90,46 @@
       "hasTimeBasedSource": true,
       "drawn": true,
       "laneType": "video"
+    },
+    {
+      "assetId": "cam-a",
+      "assetKind": "video",
+      "track": "audio",
+      "kind": "audio",
+      "synthetic": false,
+      "hasTimeBasedSource": true,
+      "drawn": false,
+      "laneType": "audio"
+    },
+    {
+      "assetId": "song",
+      "assetKind": "audio",
+      "track": "audio",
+      "kind": "audio",
+      "synthetic": false,
+      "hasTimeBasedSource": true,
+      "drawn": false,
+      "laneType": "audio"
+    },
+    {
+      "assetId": "photo",
+      "assetKind": "image",
+      "track": "audio",
+      "kind": "image",
+      "synthetic": false,
+      "hasTimeBasedSource": true,
+      "drawn": true,
+      "laneType": "video"
+    },
+    {
+      "assetId": "__shape__",
+      "assetKind": "video",
+      "track": "audio",
+      "kind": "shape",
+      "synthetic": true,
+      "hasTimeBasedSource": false,
+      "drawn": true,
+      "laneType": "overlay"
     }
   ]
 }

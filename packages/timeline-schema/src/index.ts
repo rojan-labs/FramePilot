@@ -23,7 +23,7 @@ import { TextRevealSchema } from './text-reveal.js';
  * Bump on any breaking change to the schema. A migration is required before the
  * schema can change in a way that invalidates existing `project.fp.json` files.
  */
-export const SCHEMA_VERSION = 28 as const;
+export const SCHEMA_VERSION = 29 as const;
 
 // ---------------------------------------------------------------------------
 // Primitives

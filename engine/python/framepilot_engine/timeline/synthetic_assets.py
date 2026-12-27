@@ -60,11 +60,12 @@ def has_time_based_source(clip: _HasAssetId) -> bool:
     return not is_synthetic_asset_id(clip.asset_id)
 
 
-def clip_render_kind(asset_id: str, asset_kind: str | None) -> ClipRenderKind:
-    """A clip's renderable kind, from its asset id and its asset's ``kind``.
+def clip_render_kind(asset_id: str, asset_kind: str | None, lane_type: str) -> ClipRenderKind:
+    """A clip's renderable kind, from its asset id, its asset's ``kind`` and its lane.
 
-    Never from its lane's advisory ``type``, so a clip behaves the same on any lane. An id absent
-    from the bin (or an unknown asset kind) reads as ``video``, as the renderer draws it.
+    The lane decides one thing: footage on an ``audio`` lane is sound (ADR 0216). It plays the
+    file's sound and draws nothing. Every other kind is the same on any lane. An id absent from
+    the bin (or an unknown asset kind) reads as ``video``, as the renderer draws it.
     """
     synthetic = synthetic_clip_kind(asset_id)
     if synthetic is not None:
@@ -73,11 +74,13 @@ def clip_render_kind(asset_id: str, asset_kind: str | None) -> ClipRenderKind:
         return "audio"
     if asset_kind == "image":
         return "image"
+    if lane_type == "audio":
+        return "audio"
     return "video"
 
 
 def lane_type_for_kind(kind: ClipRenderKind) -> LaneType:
-    """The advisory ``track.type`` of a lane that hosts clips of ``kind``."""
+    """The ``track.type`` of a lane that hosts clips of ``kind``."""
     if kind == "audio":
         return "audio"
     if kind == "caption":
@@ -93,7 +96,7 @@ def lane_type_for_kind(kind: ClipRenderKind) -> LaneType:
 #: caption cue is burned by its own pass over the whole frame, not composited in its lane.
 DRAWN_CLIP_KINDS: Final[frozenset[ClipRenderKind]] = frozenset({"video", "image", "text", "shape"})
 
-#: The advisory lane types that host drawn clips (``lane_type_for_kind`` of each drawn kind):
+#: The lane types that host drawn clips (``lane_type_for_kind`` of each drawn kind):
 #: ``video`` and ``overlay``. A track matte may read a whole track of one of these types.
 PICTURE_LANE_TYPES: Final[frozenset[LaneType]] = frozenset(
     lane_type_for_kind(kind) for kind in DRAWN_CLIP_KINDS

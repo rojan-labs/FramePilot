@@ -96,17 +96,20 @@ describe('buildProjectIndex', () => {
     expect(index.search('   ')).toEqual({ clips: [], assets: [] });
   });
 
-  it('derives clip kinds from content, never the layer', () => {
+  it('derives clip kinds from content and track', () => {
     const p = project();
     const index = buildProjectIndex(p);
     const byId = index.clipById;
-    expect(clipKindOf(byId.get('c4')!.clip, index.assetById)).toBe('text');
-    expect(clipKindOf(byId.get('c3')!.clip, index.assetById)).toBe('audio');
-    expect(clipKindOf(byId.get('c1')!.clip, index.assetById)).toBe('video');
-    expect(clipKindOf(clip('cc', 'x', '__caption__'), index.assetById)).toBe('caption');
+    expect(clipKindOf(byId.get('c4')!.clip, { type: 'overlay' }, index.assetById)).toBe('text');
+    expect(clipKindOf(byId.get('c3')!.clip, { type: 'audio' }, index.assetById)).toBe('audio');
+    expect(clipKindOf(byId.get('c1')!.clip, { type: 'video' }, index.assetById)).toBe('video');
+    expect(clipKindOf(byId.get('c1')!.clip, { type: 'audio' }, index.assetById)).toBe('audio');
+    expect(clipKindOf(clip('cc', 'x', '__caption__'), { type: 'caption' }, index.assetById)).toBe(
+      'caption',
+    );
     const withImage = new Map(index.assetById);
     withImage.set('img1', { id: 'img1', path: '/media/p.png', kind: 'image' } as never);
-    expect(clipKindOf(clip('ci', 'x', 'img1'), withImage)).toBe('image');
+    expect(clipKindOf(clip('ci', 'x', 'img1'), { type: 'video' }, withImage)).toBe('image');
   });
 });
 
@@ -188,8 +191,8 @@ describe('indexFor (memoized, incremental)', () => {
     const p2: Project = {
       ...p1,
       timeline: {
-        tracks: p1.timeline.tracks.map(
-          (t): Track => (t.id === 'au1' ? { ...t, clips: [clip('c3b', 'au1', 'a2', 1, 8)] } : t),
+        tracks: p1.timeline.tracks.map((t): Track =>
+          t.id === 'au1' ? { ...t, clips: [clip('c3b', 'au1', 'a2', 1, 8)] } : t,
         ),
       },
     };

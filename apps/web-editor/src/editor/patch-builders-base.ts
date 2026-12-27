@@ -2207,7 +2207,7 @@ export function overlayClips(
   for (const track of timeline.tracks) {
     if (track.hidden) continue;
     for (const clip of track.clips) {
-      const kind = clipKind(clip, assetById);
+      const kind = clipKind(clip, track, assetById);
       if (!isOverlayKind(kind)) continue;
       // Caption clips render via the DOM `CaptionOverlay` (template-based
       // captions, schema v10), never the canvas text-overlay compositor.

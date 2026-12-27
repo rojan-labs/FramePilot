@@ -282,7 +282,11 @@ def _source_draws_no_picture(
     clip = clips.get(str(source.clip_id))
     if clip is None:
         return None
-    kind = clip_render_kind(str(clip.asset_id), asset_kinds.get(str(clip.asset_id)))
+    kind = clip_render_kind(
+        str(clip.asset_id),
+        asset_kinds.get(str(clip.asset_id)),
+        str(track_of[str(clip.id)].type.value),
+    )
     if is_drawn_clip_kind(kind):
         return None
     return f"clip {str(clip.id)!r}, which draws no picture of its own"

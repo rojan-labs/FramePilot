@@ -981,7 +981,7 @@ const TimelineClip = memo(function TimelineClip({
   const keyframeMarkers = clipKeyframeMarkers(clip);
   // Colour/label each clip by its OWN kind (Phase 2), so a clip reads correctly on
   // any layer it is placed on.
-  const kind = clipKind(clip, assetById);
+  const kind = clipKind(clip, track, assetById);
   const effectBadges = clipWidthPx >= EFFECT_BADGE_MIN_CLIP_PX ? clipEffectBadges(clip) : [];
   // Same narrow-clip cutoff as the effect badges: on a sliver it would cover the clip.
   const speedBadge = clipWidthPx >= EFFECT_BADGE_MIN_CLIP_PX ? clipSpeedBadge(clip) : null;
