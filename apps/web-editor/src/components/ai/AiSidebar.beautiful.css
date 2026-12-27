@@ -1468,35 +1468,6 @@
     0 10px 28px rgba(0, 0, 0, 0.12);
 }
 
-/* PILL WHILE IT IS ONE LINE, RECTANGLE ONCE IT IS NOT.
-   A single-line field reads as a pill; the same radius on a 200px-tall box bows
-   its sides and wastes the top and bottom corners, so the shape follows the
-   content. `data-multiline` is set from measured layout (`Composer.tsx`), not
-   from whether the value contains a newline — a long paragraph wraps to three
-   lines without ever holding one.
-
-   Only the radius transitions. The shell's height is driven by the textarea's
-   inline height and animating that would lag the caret behind the text. */
-.ai-composer-shell {
-  border-radius: 999px;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease,
-    border-radius 140ms ease;
-}
-
-.ai-composer-shell[data-multiline],
-/* Anything stacked above the writing row — chips, reference tiles, the activity
-   line, a drop target — makes this a panel rather than a field, and a pill around
-   a panel is wrong however short the message is. */
-.ai-composer-shell:has(.ai-context-chips),
-.ai-composer-shell:has(.ai-attachments),
-.ai-composer-shell:has(.ai-composer-activity),
-.ai-composer-shell:has(.ai-queued),
-.ai-composer-shell[data-dragging] {
-  border-radius: var(--ai-card-radius);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ai-composer-shell {
     transition: none;
@@ -1571,30 +1542,29 @@
    "Message FramePilot…" with the "+" and paperclip crammed against it. A fix in
    the losing stylesheet is not a fix.
    --------------------------------------------------------------------------- */
+/* The message over one row of controls. The message has the whole width, so the narrowest
+   rail still fits a sentence, and it grows upward from a row of controls that stays put. */
 .ai-composer {
   min-width: 0;
-  display: grid;
-  /* lead controls | message | send. The middle track is `minmax(0, 1fr)`: `1fr`
-     alone still floors at the content's min-content width, which for a textarea
-     with a long placeholder is wide enough to push the send button off the row. */
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  /* Every control sits on the BOTTOM edge. Centred, they drift downward as the
-     message grows and the row's controls appear to slide; pinned, the message
-     grows upward past a stationary toolbar, which is what makes a growing
-     composer feel like it is standing still. */
-  align-items: end;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
 }
 
-/* The lead cluster is tight — the two controls read as one group, distinct from
-   the send button across the row. It carries no `flex: 1`: the message column
-   takes the slack, and giving the cluster the slack too is what previously
-   indented the text away from its own controls. */
+.ai-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Takes the slack so a long model name truncates instead of pushing Send off the row. */
 .ai-composer-lead {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: none;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -1603,7 +1573,7 @@
 .ai-composer-stop {
   /* 28px of PAINT. The touch target is grown to 40px below without moving a
      pixel of it — a composer row that reserved 40px of visual box for a 14px
-     glyph would be a toolbar, not a text field. */
+     glyph would outweigh the message above it. */
   width: 28px;
   height: 28px;
   display: inline-flex;
@@ -1678,19 +1648,14 @@
   max-height: 200px;
   resize: none;
   overflow-y: auto;
-  /* Vertical padding is read back by the multiline measurement, so it is one
-     value per axis rather than a shorthand a future edit can quietly reshape. */
   padding-block: 5px;
-  padding-inline: 3px;
+  padding-inline: 6px;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--ai-ink);
   font-size: 13px;
   line-height: 18px;
-  /* The row aligns its items to the bottom, and a textarea that has grown must
-     still align on its own box rather than a baseline the glyphs move. */
-  align-self: end;
 }
 
 /* Quieter than the text it stands in for, and it must not move when the field
@@ -1737,6 +1702,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  flex: none;
 }
 
 /* A refused queue explains itself instead of leaving Enter dead. */

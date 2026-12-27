@@ -21,17 +21,13 @@ import { Button, SegmentedControl, Switch } from '@framepilot/ui';
 import type { Patch } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import type {
-  AiLoginProviderName,
-  AiModelOption,
   AiProviderInfo,
   AiProviderName,
-  AiReasoningEffort,
   CapabilityPackInstallProposalWire,
   CapabilityPackProgressWire,
   TelemetryPreferenceWire,
 } from '@framepilot/shared-types';
 import {
-  capabilitiesFor,
   LocalWhisperCliClient,
   readMemory,
   type ProjectMemory,
@@ -77,7 +73,6 @@ import {
   URL_REQUIRED_PROVIDERS,
   REAL_PROVIDERS,
 } from '../editor/aiConfigStorage.js';
-import { Select } from './Select.js';
 import { ShortcutList } from './ShortcutList.js';
 import {
   BookOpen,
@@ -320,190 +315,6 @@ function providerStatus(
   return { text: ready ? (keyOptional ? 'Ready' : 'Key saved') : 'No key', ready };
 }
 
-/** `128000` → `128K`, matching the context meter's own compaction of the same figure. */
-function compactTokens(value: number): string {
-  if (value < 1_000) return String(Math.round(value));
-  const scaled = value / 1_000;
-  if (scaled >= 1_000) return `${Math.round(scaled / 100) / 10}M`;
-  return `${scaled >= 100 ? Math.round(scaled) : Math.round(scaled * 10) / 10}K`;
-}
-
-/**
- * Mirrors `normalizeModelId` in `@framepilot/ai-sdk`'s `model-capabilities.ts` (not
- * exported): lower-case, drop a `:tag` suffix, drop the `vendor/` prefix. Kept in step
- * with that helper so `openrouter/auto`, `auto` and `auto:free` are one id here too.
- */
-function normalizedModelId(model: string): string {
-  const withoutTag = model.trim().toLowerCase().split(':')[0] ?? '';
-  return (withoutTag.split('/').at(-1) ?? '').trim();
-}
-
-/** Providers that will pick the underlying model for you, and so lose the prompt cache. */
-const AUTO_ROUTING_PROVIDERS: readonly AiProviderName[] = ['openrouter', 'vercel-gateway'];
-
-/** Sentinel option that reveals the free-text field; never stored as a model id. */
-const CUSTOM_MODEL_OPTION = '__custom__';
-const AUTO_REASONING_OPTION = 'auto';
-type ReasoningChoice = AiReasoningEffort | typeof AUTO_REASONING_OPTION;
-
-const REASONING_OPTIONS: readonly { readonly value: ReasoningChoice; readonly label: string }[] = [
-  { value: AUTO_REASONING_OPTION, label: 'Automatic' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-];
-
-/**
- * Account-backed login model picker. Discovery stays explicit for Claude because starting
- * its CLI can trigger the OS keychain's first-use prompt.
- */
-function LoginModelField({
-  name,
-  model,
-  ready,
-  onChange,
-}: {
-  readonly name: AiLoginProviderName;
-  readonly model: string;
-  readonly ready: boolean;
-  readonly onChange: (model: string) => void;
-}): JSX.Element {
-  const { aiModelCatalog } = useAiConfig();
-  const [models, setModels] = useState<readonly AiModelOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [customOpen, setCustomOpen] = useState(false);
-  const requestGeneration = useRef(0);
-  const codexAutoLoadStarted = useRef(false);
-
-  const refreshModels = useCallback(async (): Promise<void> => {
-    const generation = ++requestGeneration.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const catalog = await aiModelCatalog(name);
-      if (generation === requestGeneration.current) setModels(catalog);
-    } catch (cause) {
-      if (generation === requestGeneration.current) {
-        setError(cause instanceof Error ? cause.message : 'Could not load models. Try again.');
-      }
-    } finally {
-      if (generation === requestGeneration.current) setLoading(false);
-    }
-  }, [aiModelCatalog, name]);
-
-  useEffect(() => {
-    if (name !== 'openai-codex') {
-      requestGeneration.current += 1;
-      codexAutoLoadStarted.current = false;
-      setModels([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    if (!ready) {
-      requestGeneration.current += 1;
-      codexAutoLoadStarted.current = false;
-      setModels([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    if (!codexAutoLoadStarted.current) {
-      codexAutoLoadStarted.current = true;
-      void refreshModels();
-    }
-  }, [name, ready, refreshModels]);
-
-  const currentModelIsListed = models.some(({ id }) => id === model);
-  const showCustom = customOpen || (models.length > 0 && model !== '' && !currentModelIsListed);
-  const options = [
-    ...models.map(({ id, label }) => ({ value: id, label })),
-    ...(model !== '' && !currentModelIsListed
-      ? [{ value: model, label: models.length > 0 ? `${model} (saved model)` : model }]
-      : []),
-    { value: CUSTOM_MODEL_OPTION, label: 'Custom model id…' },
-  ];
-
-  return (
-    <>
-      <Select
-        id={`ai-model-${name}`}
-        label="Model"
-        placeholder={models.length === 0 ? 'Load models to choose' : 'Select a model'}
-        value={showCustom ? CUSTOM_MODEL_OPTION : model}
-        options={options}
-        disabled={!ready || loading}
-        onChange={(value) => {
-          if (value === CUSTOM_MODEL_OPTION) {
-            setCustomOpen(true);
-            return;
-          }
-          setCustomOpen(false);
-          onChange(value);
-        }}
-      />
-      {showCustom ? (
-        <input
-          id={`ai-model-custom-${name}`}
-          type="text"
-          className="setting-text-input"
-          aria-label="Custom model id"
-          spellCheck={false}
-          placeholder="claude-…"
-          value={model}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : null}
-      <div className="setting-key-row">
-        <Button
-          variant="secondary"
-          type="button"
-          disabled={!ready || loading}
-          onClick={() => void refreshModels()}
-        >
-          {loading ? 'Loading models…' : models.length > 0 ? 'Refresh models' : 'Load models'}
-        </Button>
-        {models.length > 0 && model && !currentModelIsListed ? (
-          <span className="setting-hint">
-            The saved model is not in this account’s latest list.
-          </span>
-        ) : null}
-      </div>
-      <span className="setting-hint" role={error ? 'alert' : undefined}>
-        {error ??
-          'Models come from your signed-in account. Use a full model id if you enter one manually.'}
-      </span>
-    </>
-  );
-}
-
-function LoginReasoningField({
-  name,
-  value,
-  onChange,
-}: {
-  readonly name: AiLoginProviderName;
-  readonly value: AiReasoningEffort | undefined;
-  readonly onChange: (effort: AiReasoningEffort | null) => void;
-}): JSX.Element {
-  return (
-    <div className="setting-row setting-row--stack">
-      <Select
-        id={`ai-reasoning-${name}`}
-        label="Reasoning"
-        value={value ?? AUTO_REASONING_OPTION}
-        options={REASONING_OPTIONS}
-        onChange={(effort) => onChange(effort === AUTO_REASONING_OPTION ? null : effort)}
-      />
-      <span className="setting-hint">
-        Automatic follows FramePilot’s current defaults. Choose a level to use it for every request
-        from this provider.
-      </span>
-    </div>
-  );
-}
-
 function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element {
   const { chatGptLoginStart, chatGptLoginCancel, chatGptLogout } = useAiConfig();
   const [pending, setPending] = useState(false);
@@ -579,7 +390,8 @@ function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element 
       <span className="setting-hint" role="note">
         Sign in opens in your browser. Codex requests use your ChatGPT plan access and its limits;
         FramePilot stores the login in encrypted desktop storage. Available models depend on your
-        account.
+        account. Codex works from text here; an edit that depends on seeing a shot needs a model with
+        vision.
       </span>
       {error ? (
         <span className="setting-hint" role="alert">
@@ -595,7 +407,7 @@ function ProviderKeyField({
 }: {
   readonly name: Exclude<AiProviderName, 'mock'>;
 }): JSX.Element {
-  const { config, setKey, setModel, setReasoningEffort, setBaseUrl } = useAiConfig();
+  const { config, setKey, setBaseUrl } = useAiConfig();
   const info = config.providers.find((provider) => provider.name === name);
   const [keyDraft, setKeyDraft] = useState('');
   const showBaseUrl = BASE_URL_PROVIDERS.includes(name);
@@ -608,22 +420,6 @@ function ProviderKeyField({
     setKey(name, value);
     setKeyDraft('');
   };
-
-  // An unknown id is not a validation error — it still saves as typed, because the
-  // capability table is a cache and a genuinely new model must remain usable. It is a
-  // cost the user should meet here rather than discover mid-run in the context meter.
-  const modelDraft = info?.model ?? '';
-  const capabilities = capabilitiesFor(name, modelDraft);
-  const unknownModelHint =
-    modelDraft.trim() && capabilities.source === 'provider_default'
-      ? `Not a model this app knows. Context capacity will be assumed at ${compactTokens(
-          capabilities.contextWindow,
-        )} tokens and the run budget cannot be sized to it. Pick an id from the provider's model list to fix that.`
-      : undefined;
-  const autoRoutingHint =
-    normalizedModelId(modelDraft) === 'auto' && AUTO_ROUTING_PROVIDERS.includes(name)
-      ? 'Auto-routing picks a different model for every request, and each model keeps its own prompt cache, so most of the prompt is re-sent and re-billed on every switch. Pin one model to keep the cache.'
-      : undefined;
 
   return (
     <>
@@ -702,47 +498,6 @@ function ProviderKeyField({
           </div>
         </div>
       )}
-      <div className="setting-row setting-row--stack">
-        <label className="setting-field-label" htmlFor={`ai-model-${name}`}>
-          Model
-        </label>
-        {name === 'claude-agent-sdk' || name === 'openai-codex' ? (
-          <LoginModelField
-            name={name}
-            model={info?.model ?? ''}
-            ready={info?.ready === true}
-            onChange={(model) => setModel(name, model)}
-          />
-        ) : (
-          <input
-            id={`ai-model-${name}`}
-            type="text"
-            className="setting-text-input"
-            spellCheck={false}
-            value={info?.model ?? ''}
-            onChange={(event) => setModel(name, event.target.value)}
-          />
-        )}
-        {name === 'openai-codex' ? (
-          <span className="setting-hint" role="note">
-            Choose a Codex model available to your ChatGPT account. Codex uses text context in this
-            provider; frame-based visual edits need a vision-enabled provider.
-          </span>
-        ) : null}
-        {unknownModelHint ? <span className="setting-hint">{unknownModelHint}</span> : null}
-        {autoRoutingHint ? (
-          <span className="setting-hint" role="note">
-            {autoRoutingHint}
-          </span>
-        ) : null}
-      </div>
-      {name === 'claude-agent-sdk' || name === 'openai-codex' ? (
-        <LoginReasoningField
-          name={name}
-          value={info?.reasoningEffort}
-          onChange={(effort) => setReasoningEffort(name, effort)}
-        />
-      ) : null}
     </>
   );
 }
@@ -1913,7 +1668,7 @@ function RunBudgetSettings(): JSX.Element {
 }
 
 function AiSettings({ projectId }: { readonly projectId?: string }): JSX.Element {
-  const { config, setActiveProvider } = useAiConfig();
+  const { config } = useAiConfig();
   const { settings, update } = useSettings();
   // Which row opens first must be judged against the HOST's roster, not the browser
   // constant. Judged against the constant, selecting `claude-agent-sdk` on desktop fell
@@ -1940,32 +1695,13 @@ function AiSettings({ projectId }: { readonly projectId?: string }): JSX.Element
 
   return (
     <>
-      <SettingGroup title="AI provider" description="The reasoning model used by the AI sidebar.">
-        <div className="setting-row">
-          <div className="setting-text">
-            <span className="setting-label">Active provider</span>
-            <span className="setting-hint">
-              Keys remain local and are sent only to the provider you select.
-            </span>
-          </div>
-          <Select<AiProviderName>
-            label="Active provider"
-            value={config.activeProvider}
-            options={[...config.providers]
-              .sort((a, b) =>
-                a.name === config.activeProvider ? -1 : b.name === config.activeProvider ? 1 : 0,
-              )
-              .map((provider) => ({ value: provider.name, label: provider.label }))}
-            onChange={setActiveProvider}
-          />
-        </div>
-        {/* Driven by the host's roster — the SAME list the picker above uses — not by the
-            hardcoded browser constant. They diverged once: the desktop app offers
-            `claude-agent-sdk` (it can spawn a subprocess) while the browser roster
-            deliberately omits it, so selecting it on desktop left the user with a picker
-            entry whose settings panel did not exist and another provider's key field open
-            underneath it. One source of truth is what keeps the two halves of this screen
-            describing the same set of providers on both platforms. */}
+      <SettingGroup
+        title="AI providers"
+        description="Connect the services you use, then pick the model under the message box in the AI sidebar. Keys stay on this device and go only to their own provider."
+      >
+        {/* Driven by the host's roster, the same list the composer's model picker uses, not by
+            the browser constant: the desktop app offers logins the browser roster omits, and a
+            model that can be picked must have a row here. */}
         {[...config.providers]
           .filter((provider) => provider.name !== 'mock')
           .sort((a, b) =>

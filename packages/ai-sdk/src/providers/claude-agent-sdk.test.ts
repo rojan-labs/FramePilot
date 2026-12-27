@@ -1102,4 +1102,42 @@ describe('Claude Agent SDK model catalog', () => {
     );
     expect(query.close).toHaveBeenCalledOnce();
   });
+
+  it('names the default model by its own name and lists the effort each model takes', async () => {
+    // The rows the signed-in CLI returned on 2026-12-27, cut to the fields that matter.
+    const query = {
+      supportedModels: async () => [
+        {
+          value: 'default',
+          resolvedModel: 'claude-opus-5-5',
+          displayName: 'Default (recommended)',
+          supportsEffort: true,
+          supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        },
+        {
+          value: 'opus',
+          resolvedModel: 'claude-opus-5-5',
+          displayName: 'Opus 5.5',
+          supportsEffort: true,
+          supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        },
+        {
+          value: 'claude-haiku-4-5-20251001',
+          resolvedModel: 'claude-haiku-4-5-20251001',
+          displayName: 'Haiku 4.5',
+        },
+      ],
+      async *[Symbol.asyncIterator]() {},
+    };
+    const sdk = { query: () => query } as unknown as AgentSdkModule;
+
+    await expect(listClaudeAgentSdkModels(async () => sdk)).resolves.toEqual([
+      {
+        id: 'claude-opus-5-5',
+        label: 'Opus 5.5',
+        reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', reasoningEfforts: [] },
+    ]);
+  });
 });

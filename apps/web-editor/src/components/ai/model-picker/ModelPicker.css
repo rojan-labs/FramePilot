@@ -1,0 +1,277 @@
+/* The model and effort buttons in the composer's control row, and the model list.
+   The list is portaled to `document.body`, so it uses the app tokens and not the rail's
+   `--ai-*` ones, which do not reach it. */
+
+.ai-model-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* ── The two buttons ───────────────────────────────────────────────────── */
+
+.ai-picker-trigger,
+.ai-effort .select-trigger {
+  height: 28px;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: var(--ai-control-radius);
+  background: transparent;
+  color: var(--ai-ink-2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.ai-picker-trigger:hover,
+.ai-picker-trigger[aria-expanded='true'],
+.ai-effort .select-trigger:hover:not(:disabled),
+.ai-effort .select-trigger[aria-expanded='true'] {
+  background: var(--ai-hover);
+  color: var(--ai-ink);
+}
+
+.ai-picker-trigger:active,
+.ai-effort .select-trigger:active {
+  transform: scale(0.98);
+}
+
+.ai-picker-trigger:focus-visible,
+.ai-effort .select-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.ai-picker-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Clears the descenders that `overflow: hidden` would shave at a line-height of 1. */
+  line-height: 16px;
+}
+
+.ai-picker-caret,
+.ai-effort .select-caret {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--ai-ink-3);
+}
+
+/* The model name gives way first: it is the longer of the two and the list spells it out. */
+.ai-effort {
+  flex: none;
+}
+
+.ai-effort .select-value {
+  gap: 6px;
+}
+
+.ai-effort-glyph {
+  display: block;
+  flex: none;
+}
+
+.ai-effort-glyph rect {
+  fill: currentColor;
+  opacity: 0.28;
+}
+
+.ai-effort-glyph rect[data-filled] {
+  opacity: 1;
+}
+
+/* ── The model list ────────────────────────────────────────────────────── */
+
+.ai-picker {
+  position: fixed;
+  /* The same layer as every other select list: over dialogs, under tooltips. */
+  z-index: 350;
+  width: min(300px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  transform-origin: top left;
+  animation: ai-picker-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ai-picker[data-side='top'],
+.select-popover[data-side='top']:has(.ai-effort-glyph) {
+  transform-origin: bottom left;
+}
+
+@keyframes ai-picker-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* The effort list is the shared Select, sized like the model list it sits beside. */
+.select-popover:has(.ai-effort-glyph) {
+  gap: 0;
+  padding: 4px;
+  border-radius: 12px;
+  transform-origin: top left;
+  animation: ai-picker-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.select-popover:has(.ai-effort-glyph) .select-option {
+  min-width: 200px;
+  min-height: 32px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-picker,
+  .select-popover:has(.ai-effort-glyph) {
+    animation: none;
+  }
+}
+
+.ai-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  flex: none;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
+}
+
+.ai-picker-search input[type='text'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.ai-picker-search input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.ai-picker-list {
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: 4px;
+}
+
+.ai-picker-group + .ai-picker-group {
+  margin-top: 8px;
+}
+
+.ai-picker-group-label {
+  padding: 4px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.ai-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  scroll-margin: 4px;
+}
+
+.ai-picker-option[data-active] {
+  background: var(--bg-hover);
+}
+
+.ai-picker-option[data-kind='load'] {
+  color: var(--text-secondary);
+}
+
+.ai-picker-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-picker-option-label,
+.ai-picker-option-note {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.ai-picker-option-note {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.ai-picker-option-check {
+  flex: none;
+  color: var(--accent);
+}
+
+.ai-picker-status {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.ai-picker-connect {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  flex: none;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ai-picker-connect:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ai-picker-connect:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}

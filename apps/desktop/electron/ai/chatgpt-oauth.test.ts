@@ -162,7 +162,17 @@ describe('ChatGptOAuthService', () => {
       accessTokenExpiresInSeconds: 3_600,
       modelCatalogPayload: {
         models: [
-          { slug: 'gpt-6-luna', display_name: 'GPT-6 Luna', visibility: 'list' },
+          {
+            slug: 'gpt-6-luna',
+            display_name: 'GPT-6 Luna',
+            visibility: 'list',
+            supported_reasoning_levels: [
+              { effort: 'low' },
+              { effort: 'max' },
+              // Listed on some accounts, and not a level this app can store.
+              { effort: 'ultra' },
+            ],
+          },
           { slug: 'gpt-6-codex', display_name: 'GPT-6 Codex', visibility: 'list' },
           { slug: 'gpt-internal', display_name: 'Internal', visibility: 'hide' },
           { slug: 'gpt-6-luna', display_name: 'Duplicate', visibility: 'list' },
@@ -175,7 +185,7 @@ describe('ChatGptOAuthService', () => {
     const models = await harness.service.listModels();
 
     expect(models).toEqual([
-      { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna', reasoningEfforts: ['low', 'max'] },
       { id: 'gpt-6-codex', label: 'GPT-6 Codex' },
     ]);
     const catalogCall = harness.fetchFn.mock.calls.find(([url]) => String(url) === MODELS_URL);

@@ -1688,6 +1688,12 @@ g.mask-canvas-draft circle {
   cursor: pointer;
 }
 
+.select-heading {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-tertiary);
+  font-size: 0.72rem;
+}
+
 .select-option.is-active {
   background: var(--bg-hover);
 }
@@ -11193,33 +11199,32 @@ a.export-credits-license {
    fix it. Change the layout THERE; what remains here is the fallback shape for any
    host that loads this file alone, kept deliberately in step with it. */
 .ai-composer {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: end;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-2);
+}
+.ai-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
 }
 .ai-composer-lead {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: none;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .ai-composer-input {
   width: 100%;
-  /* A grid item's default `min-width: auto` is its CONTENT width, and this one's
-     content is a placeholder. Without this the track cannot shrink below it and the
-     send button is pushed off the row. */
   min-width: 0;
-  align-self: end;
   resize: none;
   border: 0;
   background: transparent;
   color: var(--text-primary);
-  /* Vertical padding only: the flex `gap` already spaces the input from the
-     "+" button, so horizontal padding here just pushed the caret/placeholder
-     needlessly inward (text now starts flush after the leading control). */
   padding: var(--space-1) var(--space-1);
   font: inherit;
   font-size: var(--font-size-md);

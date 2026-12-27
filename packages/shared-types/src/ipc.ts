@@ -582,13 +582,34 @@ export type AiProviderName =
   | 'deepseek'
   | 'openai-compatible';
 
-/** Per-call reasoning levels accepted by both desktop login providers. */
-export type AiReasoningEffort = 'low' | 'medium' | 'high';
+/**
+ * Every effort level a desktop login provider can offer, lightest first. Which of them a
+ * given model takes is on {@link AiModelOption.reasoningEfforts}.
+ */
+export const AI_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+/** One of {@link AI_REASONING_EFFORTS}. */
+export type AiReasoningEffort = (typeof AI_REASONING_EFFORTS)[number];
+
+/**
+ * Keep the levels this build knows, in {@link AI_REASONING_EFFORTS} order.
+ *
+ * Provider catalogs name levels of their own (Codex lists `ultra` on some models), and one
+ * this build cannot store or send must not be offered.
+ */
+export function knownReasoningEfforts(levels: readonly unknown[]): readonly AiReasoningEffort[] {
+  return AI_REASONING_EFFORTS.filter((effort) => levels.includes(effort));
+}
 
 /** A model returned by a signed-in provider's account-specific catalog. */
 export interface AiModelOption {
   readonly id: string;
   readonly label: string;
+  /**
+   * The effort levels this model takes, lightest first. Empty means it takes none; absent
+   * means the provider did not say.
+   */
+  readonly reasoningEfforts?: readonly AiReasoningEffort[];
 }
 
 /** Login providers whose model catalogs are loaded by the desktop main process. */

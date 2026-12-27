@@ -99,7 +99,7 @@
  *
  * @see docs/adr/0171-the-login-you-already-have.md
  */
-import { createLogger } from '@framepilot/shared-types';
+import { createLogger, knownReasoningEfforts } from '@framepilot/shared-types';
 import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
 import type { Usage } from '../reliability/types.js';
@@ -419,8 +419,7 @@ export function classifyAgentSdkError(error: unknown): ProviderError {
   if (code === 'ENOENT' || /not found|no such file|spawn .* enoent/i.test(message)) {
     return new ProviderError(`Claude Agent SDK could not start: ${message}`, 'auth', {
       editorMessage:
-        'FramePilot could not start Claude Code. Install the Claude CLI, then pick this ' +
-        'provider again in Settings → AI.',
+        'FramePilot could not start Claude Code. Install the Claude CLI, then start the run again.',
     });
   }
   if (
@@ -435,8 +434,8 @@ export function classifyAgentSdkError(error: unknown): ProviderError {
   if (/usage limit|rate limit|too many requests|quota/i.test(message)) {
     return new ProviderError(`Claude Agent SDK hit a usage limit: ${message}`, 'rate_limit', {
       editorMessage:
-        'Your Claude plan has hit its usage limit. Wait for it to reset, or switch to a ' +
-        'provider with an API key in Settings → AI.',
+        'Your Claude plan has hit its usage limit. Wait for it to reset, or choose a model ' +
+        'from another provider under the message box.',
     });
   }
   if (/overloaded|capacity/i.test(message)) {
@@ -884,12 +883,20 @@ export interface AgentSdkQuery extends AsyncIterable<AgentSdkMessage> {
   close?(): void;
 }
 
-/** Stable subset of the Agent SDK model record used by Settings. */
+/** Stable subset of the Agent SDK model record used by the model picker. */
 export interface AgentSdkModelInfo {
   readonly value: string;
   readonly resolvedModel?: string;
   readonly displayName: string;
+  readonly supportsEffort?: boolean;
+  readonly supportedEffortLevels?: readonly string[];
 }
+
+/**
+ * The SDK's row for "whatever the account defaults to". It resolves to a model that has a
+ * row of its own, and its display name is "Default (recommended)" rather than the model's.
+ */
+const DEFAULT_MODEL_ALIAS = 'default';
 
 const MODEL_CATALOG_TIMEOUT_MS = 15_000;
 
@@ -950,11 +957,22 @@ export async function listClaudeAgentSdkModels(
     const catalog = await Promise.race([query.supportedModels(), timeoutResult]);
     const seen = new Set<string>();
     const options: AiModelOption[] = [];
-    for (const model of catalog) {
+    // The default alias goes last so the model keeps its own name when both rows are there.
+    const named = catalog.filter((model) => model.value !== DEFAULT_MODEL_ALIAS);
+    const aliased = catalog.filter((model) => model.value === DEFAULT_MODEL_ALIAS);
+    // A CLI that reports effort at all leaves it off the models that take none (Haiku 4.5).
+    const reportsEffort = catalog.some((model) => model.supportsEffort === true);
+    for (const model of [...named, ...aliased]) {
       const id = model.resolvedModel?.trim() || model.value.trim();
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      options.push({ id, label: model.displayName.trim() || id });
+      options.push({
+        id,
+        label: model.displayName.trim() || id,
+        ...(reportsEffort
+          ? { reasoningEfforts: knownReasoningEfforts(model.supportedEffortLevels ?? []) }
+          : {}),
+      });
     }
     if (options.length === 0) {
       throw new ProviderError('Claude Code did not return any available models.', 'bad_request');

@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { createLogger } from '@framepilot/shared-types';
+import { createLogger, knownReasoningEfforts } from '@framepilot/shared-types';
 import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '@framepilot/ai-sdk';
 
@@ -254,7 +254,18 @@ export class ChatGptOAuthService {
       if (!id || seen.has(id)) continue;
       seen.add(id);
       const label = typeof row['display_name'] === 'string' ? row['display_name'].trim() : '';
-      options.push({ id, label: label || id });
+      const levels = row['supported_reasoning_levels'];
+      options.push({
+        id,
+        label: label || id,
+        ...(Array.isArray(levels)
+          ? {
+              reasoningEfforts: knownReasoningEfforts(
+                levels.map((level: unknown) => (isObject(level) ? level['effort'] : undefined)),
+              ),
+            }
+          : {}),
+      });
     }
     if (options.length === 0) {
       throw new ProviderError(

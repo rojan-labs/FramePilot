@@ -37,7 +37,7 @@ import {
   type ProviderConfig,
   type FetchLike,
 } from '@framepilot/ai-sdk';
-import { createLogger } from '@framepilot/shared-types';
+import { AI_REASONING_EFFORTS, createLogger } from '@framepilot/shared-types';
 import type { AiLoginProviderName, AiReasoningEffort } from '@framepilot/shared-types';
 import type {
   AiConfig,
@@ -71,11 +71,9 @@ export const LOGIN_REASONING_PROVIDERS: readonly AiLoginProviderName[] = [
   'openai-codex',
 ];
 
-/** Every reasoning effort the config accepts. */
-export const REASONING_EFFORTS: readonly AiReasoningEffort[] = ['low', 'medium', 'high'];
 
 export function isReasoningEffort(value: unknown): value is AiReasoningEffort {
-  return REASONING_EFFORTS.some((effort) => effort === value);
+  return AI_REASONING_EFFORTS.some((effort) => effort === value);
 }
 
 /** Runtime-only ChatGPT auth seam. Credentials remain owned by the encrypted host service. */

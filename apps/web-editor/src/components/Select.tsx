@@ -16,7 +16,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,50 +23,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { CSSProperties, ReactNode } from 'react';
 import { Check, ChevronDown, ICON_SIZE } from './icons.js';
-
-/** Fixed-position coordinates for the portaled popover. */
-interface PopoverCoords {
-  readonly top: number;
-  readonly left: number;
-  readonly minWidth: number;
-}
-
-/** Gap between trigger and popover, and the viewport safe margin (px). */
-const POPOVER_GAP = 4;
-const VIEWPORT_MARGIN = 8;
-
-/**
- * Position the popover in viewport coordinates from the trigger rect and the
- * measured popover size. Opens on the preferred side, **auto-flips** when that
- * side lacks room, and **clamps** to the viewport so it is never off-screen — the
- * fix for the orientation menu rendering behind the preview / off the edge.
- */
-function positionPopover(
-  trigger: DOMRect,
-  popover: { width: number; height: number },
-  prefer: 'down' | 'up',
-): PopoverCoords {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const spaceBelow = vh - trigger.bottom;
-  const spaceAbove = trigger.top;
-  const needed = popover.height + POPOVER_GAP + VIEWPORT_MARGIN;
-
-  let up = prefer === 'up';
-  // Flip only when the preferred side can't fit but the opposite side is roomier.
-  if (up && spaceAbove < needed && spaceBelow > spaceAbove) up = false;
-  else if (!up && spaceBelow < needed && spaceAbove > spaceBelow) up = true;
-
-  const rawTop = up ? trigger.top - POPOVER_GAP - popover.height : trigger.bottom + POPOVER_GAP;
-  const maxTop = Math.max(VIEWPORT_MARGIN, vh - popover.height - VIEWPORT_MARGIN);
-  const top = Math.min(Math.max(rawTop, VIEWPORT_MARGIN), maxTop);
-
-  const width = Math.max(popover.width, trigger.width);
-  const maxLeft = Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN);
-  const left = Math.min(Math.max(trigger.left, VIEWPORT_MARGIN), maxLeft);
-
-  return { top, left, minWidth: trigger.width };
-}
+import { useAnchoredPopover } from './useAnchoredPopover.js';
 
 export interface SelectOption<T extends string = string> {
   readonly value: T;
@@ -101,6 +57,10 @@ export interface SelectProps<T extends string = string> {
    * the menu is not clipped/covered by lower-stacked chrome (e.g. the timeline).
    */
   readonly popoverPlacement?: 'down' | 'up';
+  /** What the options are, shown above them when the trigger alone does not say. */
+  readonly heading?: string;
+  /** Called as the list opens, for options that are worth fetching only once asked for. */
+  readonly onOpen?: () => void;
 }
 
 export function Select<T extends string = string>({
@@ -113,11 +73,11 @@ export function Select<T extends string = string>({
   className,
   disabled,
   popoverPlacement = 'down',
+  heading,
+  onOpen,
 }: SelectProps<T>): JSX.Element {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [coords, setCoords] = useState<PopoverCoords | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -128,50 +88,17 @@ export function Select<T extends string = string>({
     const current = options.findIndex((o) => o.value === value);
     setActive(current >= 0 ? current : 0);
     setOpen(true);
-  }, [options, value]);
+    onOpen?.();
+  }, [onOpen, options, value]);
 
-  // Dismiss on outside press while open (same contract as Menu). The popover is
-  // PORTALED to document.body (so no ancestor's overflow/stacking can clip or cover
-  // it — the "menu renders behind the preview" bug), so an outside press must also
-  // exclude the popover itself, not just the trigger's root.
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target as Node;
-      if (rootRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open]);
-
-  // Position (and keep positioning) the portaled popover from the trigger rect
-  // while open. Measured after mount so the height feeds the flip/clamp decision;
-  // re-runs on scroll/resize so it stays pinned to the trigger.
-  useLayoutEffect(() => {
-    if (!open) {
-      setCoords(null);
-      return;
-    }
-    const reposition = (): void => {
-      const trigger = triggerRef.current;
-      const popover = popoverRef.current;
-      if (!trigger) return;
-      const rect = trigger.getBoundingClientRect();
-      const size = {
-        width: popover?.offsetWidth ?? rect.width,
-        height: popover?.offsetHeight ?? 0,
-      };
-      setCoords(positionPopover(rect, size, popoverPlacement));
-    };
-    reposition();
-    window.addEventListener('scroll', reposition, true);
-    window.addEventListener('resize', reposition);
-    return () => {
-      window.removeEventListener('scroll', reposition, true);
-      window.removeEventListener('resize', reposition);
-    };
-  }, [open, popoverPlacement, options.length]);
+  const coords = useAnchoredPopover({
+    open,
+    triggerRef,
+    popoverRef,
+    prefer: popoverPlacement,
+    onDismiss: close,
+    contentKey: options.length,
+  });
 
   const commit = useCallback(
     (index: number) => {
@@ -257,7 +184,7 @@ export function Select<T extends string = string>({
   }, [open, activeId, coords]);
 
   return (
-    <div className={`select ${className ?? ''}`} ref={rootRef}>
+    <div className={`select ${className ?? ''}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -292,6 +219,7 @@ export function Select<T extends string = string>({
             id={listId}
             role="listbox"
             className="select-popover select-popover--portal"
+            data-side={coords?.side}
             aria-label={label}
             style={{
               top: coords?.top ?? 0,
@@ -301,6 +229,11 @@ export function Select<T extends string = string>({
               visibility: coords ? 'visible' : 'hidden',
             }}
           >
+            {heading !== undefined && (
+              <li role="presentation" className="select-heading">
+                {heading}
+              </li>
+            )}
             {options.map((option, index) => (
               <li
                 key={option.value}

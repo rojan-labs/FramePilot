@@ -1,8 +1,9 @@
 # AI Providers
 
 FramePilot uses one provider interface across hosted, gateway, and local models. The
-active provider is selected in **Settings > AI > Providers** or through
-`FRAMEPILOT_AI_PROVIDER`.
+model is chosen under the message box in the AI sidebar, which also selects its provider;
+`FRAMEPILOT_AI_PROVIDER` sets the starting one. Keys, sign-in and server addresses are in
+**Settings → AI**.
 
 Every hosted provider is served by a LangChain chat model (ADR 0105). FramePilot's own HTTP
 clients were removed on 2026-08-07 after measurement showed the LangChain path faster on
@@ -147,13 +148,15 @@ meter sizes the window by matching the id against the model catalog, and an alia
 nothing. It is deliberately absent from the browser's provider list, so it cannot be
 mistaken for an `anthropic` variant with a different credential.
 
-In desktop **Settings → AI**, choose **Load models** to read the models supported by your
-current Claude Code login. The list comes from the installed Claude Agent SDK; it does not
-run an inference request. Choose **Refresh models** after changing your Claude login. A saved
-model stays usable if it is absent from the returned list, and **Custom model id…** accepts a
-new full id. The **Reasoning** menu offers **Automatic**, **Low**, **Medium**, and **High**.
-Automatic preserves FramePilot's per-stage choice; a fixed level applies to every request sent
-through this provider.
+The model button under the message box lists the models your Claude Code login supports. The
+list comes from the installed Claude Agent SDK and runs no inference request. It is read the
+first time you open the button with a Claude model in use, or when you choose **Show all
+models**, and not before: reading it starts the Claude CLI, which can raise the keychain
+prompt. A model the list does not name yet stays usable, and pasting its full id selects it.
+
+The **Effort** button beside it offers the levels that model takes, up to **Extra high** and
+**Max**. **Automatic** keeps FramePilot's own choice per step; a fixed level applies to every
+request sent through this provider.
 
 ### The warm process
 
@@ -189,17 +192,14 @@ file access and private CLI credential store are not used. This follows OpenAI's
 ChatGPT authorization flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 and [models and inference contract](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
 
-After sign-in, Settings loads the models returned for that ChatGPT account from OpenAI's
+The model button lists the models returned for that ChatGPT account by OpenAI's
 `GET /v1/models` endpoint. Only entries marked as visible are offered, with their display
-names shown in the selector; the request stays in desktop main and the access token never
-crosses renderer IPC. **Refresh models** reloads the account list. The default model is
-`gpt-6-luna`; if it is not in an account's list, the saved id remains available and a full
-model id can also be entered manually.
+names; the request stays in desktop main and the access token never crosses renderer IPC. The
+default model is `gpt-6-luna`; if it is not in an account's list, the saved id remains
+available and a full model id can be pasted instead.
 
-The **Reasoning** menu offers **Automatic**, **Low**, **Medium**, and **High**. Automatic lets
-FramePilot's per-stage choice reach the model. A fixed level overrides that choice for every
-request made through this provider. The same Settings controls are available for the Claude
-Code login provider.
+The button beside it is named **Reasoning effort**, as OpenAI names it, and works as Claude's
+**Effort** does: **Automatic**, or one of the levels the chosen model takes.
 
 The account must have ChatGPT plan access to the direct Responses API flow and the selected model.
 Availability and limits come from the account. FramePilot shows token usage but does not estimate

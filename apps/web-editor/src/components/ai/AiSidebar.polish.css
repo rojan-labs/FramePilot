@@ -724,20 +724,13 @@
   padding: 6px;
 }
 
-.ai-composer {
-  /* leading controls | input | send. Both outer columns are `auto`, not a fixed 28px:
-     `.ai-composer-lead` holds however many leading buttons this build has, and during a
-     run the trailing cluster holds Queue beside Stop — a fixed width clipped the second
-     control on either side. */
-  grid-template-columns: auto minmax(0, 1fr) auto !important;
-  gap: 4px !important;
-  align-items: end;
-}
-
-.ai-composer-lead {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.ai-composer,
+.ai-composer:focus-within {
+  min-height: 0;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ai-composer-input,
@@ -745,7 +738,7 @@
   min-height: 28px !important;
   width: 100%;
   margin: 0 !important;
-  padding: 5px 3px !important;
+  padding: 5px 6px !important;
   border: 0 !important;
   border-radius: 0 !important;
   outline: 0 !important;

@@ -550,9 +550,8 @@ describe('AiSidebar', () => {
   });
 
   it('shows the active provider from config and threads it to the session', async () => {
-    // The active provider is owned by Settings → AI (no in-header picker). On desktop
-    // AiConfigProvider hydrates it from bridge.aiConfigGet; the sidebar shows a badge
-    // and threads the provider into each run.
+    // On desktop AiConfigProvider hydrates the choice from bridge.aiConfigGet; the composer
+    // shows the model and the sidebar threads its provider into each run.
     const win = globalThis as unknown as { window: { framepilot?: unknown } };
     win.window.framepilot = {
       aiConfigGet: async () => ({
@@ -583,11 +582,7 @@ describe('AiSidebar', () => {
           />
         </AiConfigProvider>,
       );
-      // The active model now lives in the overflow menu; open it to see the
-      // configured provider once the async hydrate resolves, then close it.
-      fireEvent.click(await screen.findByRole('button', { name: 'More options' }));
-      await screen.findByText('Claude (Anthropic)');
-      fireEvent.keyDown(document, { key: 'Escape' });
+      await screen.findByRole('button', { name: 'Model: Opus 4.8' });
       fireEvent.change(screen.getByLabelText('Message FramePilot'), { target: { value: 'go' } });
       await act(async () => {
         fireEvent.click(screen.getByLabelText('Send'));

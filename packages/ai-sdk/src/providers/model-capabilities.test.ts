@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { capabilitiesFor } from './model-capabilities.js';
+import { capabilitiesFor, knownModelIds } from './model-capabilities.js';
 import { MODEL_CATALOG } from './model-catalog.generated.js';
 import { PROVIDER_NAMES } from './types.js';
 
@@ -177,5 +177,20 @@ describe('isRouterAlias', () => {
     expect(isRouterAlias('claude-sonnet-5')).toBe(false);
     expect(isRouterAlias('anthropic/claude-opus-5')).toBe(false);
     expect(isRouterAlias(undefined)).toBe(false);
+  });
+});
+
+describe('knownModelIds', () => {
+  it('lists a first-party provider newest first, without dated builds or non-chat models', () => {
+    const claude = knownModelIds('anthropic');
+    expect(claude[0]).toBe('claude-opus-5-6');
+    expect(claude.indexOf('claude-opus-5')).toBeLessThan(claude.indexOf('claude-opus-4-8'));
+    expect(claude.some((id) => /-\d{8}$/.test(id))).toBe(false);
+    expect(knownModelIds('google').some((id) => /image|tts|embedding|live/.test(id))).toBe(false);
+  });
+
+  it('lists nothing where the ids are the provider’s own to name', () => {
+    expect(knownModelIds('openrouter')).toEqual([]);
+    expect(knownModelIds('ollama')).toEqual([]);
   });
 });

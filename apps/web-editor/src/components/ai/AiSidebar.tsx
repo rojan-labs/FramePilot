@@ -140,6 +140,7 @@ import {
 } from '../../ai/runSummary.js';
 import { PlayheadContextChip } from './PlayheadContextChip.js';
 import { Composer } from './Composer.js';
+import { ComposerModelControls } from './model-picker/ComposerModelControls.js';
 import {
   MEMORY_CHIP_PREFIX,
   type RememberedDecision,
@@ -437,10 +438,9 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
     void hydrate();
   }, [hydrate]);
 
-  // Which provider/model AI runs use is now owned by Settings → AI (one source of
-  // truth), not a picker in this header. The desktop key stays in the main process;
-  // the browser session reads its key from the saved config. Rebuild the session when
-  // the active provider (or a saved key/model, reflected in `config`) changes.
+  // The model a run uses is chosen in the composer; the providers behind it are connected in
+  // Settings → AI. The desktop key stays in the main process; the browser session reads its
+  // key from the saved config. Rebuild the session when either changes.
   const { config } = useAiConfig();
   const activeProviderName = config.activeProvider;
   const activeProvider =
@@ -2192,7 +2192,9 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
       // rather than when the call's settling event comes back, and a dismissal STOPS the
       // run, so its call is usually never settled at all.
       setAskReplies((replies) => ({ ...replies, [answer.toolCallId]: answer }));
-      session.answer(answer);
+      // The session that asked, not the current one: choosing another model mid-run rebuilds
+      // the session, and a new one has no run to answer.
+      (runningSession.current ?? session).answer(answer);
     },
     [session],
   );
@@ -2589,9 +2591,7 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
                     close();
                   }}
                 >
-                  {modelNotReady
-                    ? `${activeProvider?.label ?? 'Model'} · add API key`
-                    : (activeProvider?.label ?? 'Offline mock')}
+                  AI settings
                 </MenuItem>
               </>
             )}
@@ -2876,6 +2876,9 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
             onAttachFiles={(files) => void attachReferenceFiles(files)}
             onRemoveAttachment={(id) => setAttachments((list) => list.filter((a) => a.id !== id))}
             queueFull={queuedTurn !== null}
+            modelControls={
+              <ComposerModelControls {...(onOpenSettings ? { onOpenSettings } : {})} />
+            }
             {...(queuedTurn
               ? {
                   queued: (

@@ -39,10 +39,10 @@ openai-compatible | claude-agent-sdk | openai-codex | mock
 `mock` is deterministic, offline, and intended for automated tests and UI development. Read
 [`ai-providers.md`](ai-providers.md) for capability and provider-specific behavior.
 
-The `claude-agent-sdk` and `openai-codex` providers are desktop-only login options. Settings
-loads the available models for the signed-in account; the Codex default is `gpt-6-luna` and
-can be overridden with `FRAMEPILOT_OPENAI_CODEX_MODEL`. Both login providers also have a
-Reasoning setting (Automatic, Low, Medium, or High). Sign in through Settings → AI because
+The `claude-agent-sdk` and `openai-codex` providers are desktop-only login options. The model
+list in the message box shows what the signed-in account offers; the Codex default is `gpt-6-luna` and
+can be overridden with `FRAMEPILOT_OPENAI_CODEX_MODEL`. Both login providers also have an
+effort setting beside the model. Sign in through Settings → AI because
 OAuth and Claude Code credentials are held by the Electron main process.
 
 ### Anthropic
