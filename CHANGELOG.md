@@ -55,6 +55,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
+- AI: when you edit footage that is already cut, such as a finished film or a news reel, the assistant's check no longer reports cuts between two of its shots as jump cuts. It now also notices when a clip begins or ends with a few frames of a neighbouring shot, and says where to trim. An interview that jumps is still reported.
 - Export and preview: a clip that starts on a cut in the footage no longer opens with one frame of the shot before it. A start time written to the millisecond, such as 388.958 s for a shot that begins at 388.958333 s, now means that shot's first frame. Projects you already have are corrected too.
 - AI: matching the colour of two shots now goes by how they look on screen. Before, two shots from the same recording could be called a match when one had been graded and the other had not, so one stayed cold. The assistant can also read the colour of the whole cut in one go and see which shots stand out.
 - AI: the assistant now hears music properly. It gets the right tempo, where each bar starts, which parts are quiet or loud and where the song ends, in the timeline's own seconds, and it is told when a track has no steady beat. After it cuts, it sees how far each cut sits from the beat. Before, it was often given the wrong tempo and cut beside the music.
