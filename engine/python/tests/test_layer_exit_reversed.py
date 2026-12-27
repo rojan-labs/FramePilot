@@ -18,6 +18,7 @@ from moviepy import VideoClip
 from framepilot_engine.render.compiler import _apply_catalog_transition
 from framepilot_engine.render.frame_plan import exit_plays_reversed
 from framepilot_engine.render.resources import close_clip_tree
+from framepilot_engine.render.transition_catalog import exits_by_mask, load_catalog
 from framepilot_engine.timeline.models import Clip
 
 SIZE = (64, 48)
@@ -120,3 +121,28 @@ def test_a_mask_exit_and_a_cuts_outgoing_half_are_not_reversed() -> None:
     # A dissolve exit fades the layer by its mask, as before: half gone at half way.
     _, alpha = _frame(_exit("cross-dissolve"), SECONDS - RAMP + 0.5 * RAMP)
     assert alpha.mean() == pytest.approx(0.5, abs=0.02)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    sorted(
+        kind
+        for kind, entry in load_catalog().transitions.items()
+        if exits_by_mask(entry.render_kind) and not entry.is_cut
+    ),
+)
+def test_every_kind_listed_as_a_closing_mask_closes_over_time(kind: str) -> None:
+    # A kind whose mask is open from the first instant hides the layer at once, as `blur` did.
+    _, early = _frame(_exit(kind), SECONDS - RAMP + 0.02 * RAMP)
+    _, late = _frame(_exit(kind), SECONDS - RAMP + 0.98 * RAMP)
+    assert early.mean() > 0.8
+    assert late.mean() < 0.6 * early.mean()
+
+
+def test_a_blur_exit_softens_the_layer_and_keeps_it_on_screen() -> None:
+    sharpness = []
+    for progress in (0.1, 0.5, 0.9):
+        rgb, alpha = _frame(_exit("blur", radius=0.2), SECONDS - RAMP + progress * RAMP)
+        assert alpha.min() == pytest.approx(1.0, abs=1e-3)
+        sharpness.append(np.abs(np.diff(rgb[..., 0], axis=1)).max())
+    assert sharpness[0] > sharpness[1] > sharpness[2]
