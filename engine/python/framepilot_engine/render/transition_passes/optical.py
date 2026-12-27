@@ -10,12 +10,14 @@ import numpy as np
 from framepilot_engine.render.transition_passes import TransitionContext, register
 from framepilot_engine.render.transition_passes._common import (
     gaussian_blur,
+    inside,
     noise_stable,
     opaque,
     reveal,
     rotate2,
     sample,
     screen_blend,
+    split_channels,
     square_uv,
     unsquare_uv,
     uv_grid,
@@ -24,7 +26,7 @@ from framepilot_engine.render.transition_passes._common import (
 __all__: list[str] = []
 
 
-@register("blur-dissolve")
+@register("blur-dissolve", resamples=True)
 def blur_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """The next shot resolving out of a soft blur.
 
@@ -35,41 +37,43 @@ def blur_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray
     return opaque(gaussian_blur(frame, radius))
 
 
-@register("blur-directional")
+@register("blur-directional", resamples=True)
 def blur_directional(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A smear along the travel direction, optionally moving along it as well.
 
     Nine taps, matching the shader's fixed tap count exactly — a different count
     would produce a visibly different smear length for the same radius.
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     dx, dy = ctx.direction
     if abs(dx) < 1e-6 and abs(dy) < 1e-6:
         dx, dy = -1.0, 0.0
     travel = ctx.param("travel") * ctx.intensity * (1.0 - ctx.progress)
-    qu = u + np.float32(dx) * np.float32(travel)
-    qv = v + np.float32(dy) * np.float32(travel)
-    alpha = ((qu >= 0.0) & (qu <= 1.0) & (qv >= 0.0) & (qv <= 1.0)).astype(np.float32)
+    qu = u + np.float32(dx * ctx.room.frame_across) * np.float32(travel)
+    qv = v + np.float32(dy * ctx.room.frame_down) * np.float32(travel)
+    alpha = inside(qu, qv, ctx)
 
     radius_px = ctx.param("radius") * min(ctx.width, ctx.height) * ctx.rem
     if radius_px <= 0.5:
-        return sample(frame, qu, qv), alpha
+        return sample(frame, qu, qv, ctx), alpha
     step_u = np.float32(dx * radius_px / max(1.0, ctx.width))
     step_v = np.float32(dy * radius_px / max(1.0, ctx.height))
     total = np.zeros_like(frame)
     for i in range(9):
         offset = (i / 8.0 - 0.5) * 2.0
-        total += sample(frame, qu + step_u * np.float32(offset), qv + step_v * np.float32(offset))
+        total += sample(
+            frame, qu + step_u * np.float32(offset), qv + step_v * np.float32(offset), ctx
+        )
     return np.asarray((total / np.float32(9.0)).astype(np.float32)), alpha
 
 
-@register("blur-radial")
+@register("blur-radial", resamples=True)
 def blur_radial(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Zoom blur and spin blur: the same nine taps along a different path."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     strength = ctx.param("strength") * ctx.rem
     if strength <= 0.001:
-        return opaque(sample(frame, u, v))
+        return opaque(sample(frame, u, v, ctx))
     cu = ctx.param("centreX", 0.5)
     cv = 1.0 - ctx.param("centreY", 0.5)
     spin_mode = ctx.param("mode") >= 0.5
@@ -88,15 +92,14 @@ def blur_radial(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, 
             du, dv = unsquare_uv(du, dv, ctx.aspect)
             qu = du + np.float32(cu)
             qv = dv + np.float32(cv)
-        total += sample(frame, qu, qv)
+        total += sample(frame, qu, qv, ctx)
     return opaque(np.asarray((total / np.float32(9.0)).astype(np.float32)))
 
 
-@register("glitch")
+@register("glitch", resamples=True)
 def glitch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Rows tear sideways and some are missing, so the shot assembles out of the damage."""
-    height, width = frame.shape[0], frame.shape[1]
-    u, v = uv_grid(height, width)
+    u, v = uv_grid(frame, ctx)
     seed = int(ctx.param("seed"))
     blocks = max(2.0, ctx.param("blocks"))
     row = np.floor(v * np.float32(blocks)).astype(np.int64)
@@ -105,34 +108,28 @@ def glitch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nd
     shift = (noise * 2.0 - 1.0) * ctx.param("displace") * ctx.intensity * ctx.rem * 0.4
     qu = u + shift.astype(np.float32)
     split = np.float32(ctx.param("rgbSplit") * ctx.rem * 0.04)
-    rgb = np.stack(
-        [
-            sample(frame, qu + split, v)[..., 0],
-            sample(frame, qu, v)[..., 1],
-            sample(frame, qu - split, v)[..., 2],
-        ],
-        axis=-1,
+    rgb = split_channels(
+        sample(frame, qu + split, v, ctx),
+        sample(frame, qu, v, ctx),
+        sample(frame, qu - split, v, ctx),
     )
     order = noise_stable(row, np.full_like(row, 91), seed)
     alpha = (order <= ctx.progress * 1.25).astype(np.float32)
     return np.asarray(rgb.astype(np.float32)), np.asarray(alpha)
 
 
-@register("rgb-split")
+@register("rgb-split", resamples=True)
 def rgb_split(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Colour channels fly apart and converge while the frame dissolves in behind."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     amount = np.float32(ctx.param("split") * ctx.intensity * ctx.rem * 0.12)
     angle = np.radians(ctx.param("angle"))
     dx = np.float32(np.cos(angle))
     dy = np.float32(np.sin(angle))
-    rgb = np.stack(
-        [
-            sample(frame, u + dx * amount, v + dy * amount)[..., 0],
-            sample(frame, u, v)[..., 1],
-            sample(frame, u - dx * amount, v - dy * amount)[..., 2],
-        ],
-        axis=-1,
+    rgb = split_channels(
+        sample(frame, u + dx * amount, v + dy * amount, ctx),
+        sample(frame, u, v, ctx),
+        sample(frame, u - dx * amount, v - dy * amount, ctx),
     )
     alpha = np.full(frame.shape[:2], float(np.clip(ctx.progress * 1.6, 0.0, 1.0)), dtype=np.float32)
     return np.asarray(rgb.astype(np.float32)), alpha
@@ -146,7 +143,7 @@ def light_leak(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, n
     ``burn`` mode the band is where the old frame has been eaten away, so the light
     and the reveal are the same edge.
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     dx, dy = ctx.direction
     angle = np.radians(ctx.param("angle"))
     rx = dx * np.cos(angle) - dy * np.sin(angle)

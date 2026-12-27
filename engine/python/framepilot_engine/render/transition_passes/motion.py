@@ -24,7 +24,7 @@ from framepilot_engine.render.transition_passes._common import (
 __all__: list[str] = []
 
 
-@register("slide")
+@register("slide", resamples=True)
 def slide(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """The picture arrives from off-frame.
 
@@ -33,7 +33,7 @@ def slide(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nda
     ``offset_at`` has always used. ``slices`` splits the frame into bands that
     arrive from alternating sides; ``stagger`` delays each behind the last.
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     dx, dy = ctx.direction
     if abs(dx) < 1e-6 and abs(dy) < 1e-6:
         dx, dy = -1.0, 0.0
@@ -46,17 +46,22 @@ def slide(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nda
     pp = np.clip((ctx.progress - delay) / np.maximum(1e-3, 1.0 - delay), 0.0, 1.0)
     sign = np.where(np.mod(idx, 2.0) >= 1.0, -1.0, 1.0) if slices > 1.0 else np.ones_like(u)
     travel = ctx.param("distance") * ctx.intensity * (1.0 - pp)
-    return picture(frame, u + np.float32(dx) * sign * travel, v + np.float32(dy) * sign * travel)
+    return picture(
+        frame,
+        u + np.float32(dx * ctx.room.frame_across) * sign * travel,
+        v + np.float32(dy * ctx.room.frame_down) * sign * travel,
+        ctx,
+    )
 
 
-@register("zoom")
+@register("zoom", resamples=True)
 def zoom(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Scale in or out, optionally about an off-centre point and with a roll.
 
     ``out`` is the RECIPROCAL of ``in``, not its negation, so neither can reach a
     zero scale and an intensity of 0 is a no-op either way (mirrors ``zoom_from``).
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     magnitude = 1.0 + (ctx.param("scaleFrom") - 1.0) * ctx.intensity
     start = 1.0 / max(0.05, magnitude) if ctx.dir_sign < 0.0 else magnitude
     scale = start + (1.0 - start) * ctx.progress
@@ -67,13 +72,13 @@ def zoom(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndar
     du, dv = unsquare_uv(
         du / np.float32(max(0.05, scale)), dv / np.float32(max(0.05, scale)), ctx.aspect
     )
-    return picture(frame, du + np.float32(cu), dv + np.float32(cv))
+    return picture(frame, du + np.float32(cu), dv + np.float32(cv), ctx)
 
 
-@register("spin")
+@register("spin", resamples=True)
 def spin(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Rotates down out of nowhere and lands square."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     scale = 1.0 + (ctx.param("scaleFrom") - 1.0) * ctx.intensity
     scale = scale + (1.0 - scale) * ctx.progress
     du, dv = square_uv(u - 0.5, v - 0.5, ctx.aspect)
@@ -81,13 +86,13 @@ def spin(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndar
     du, dv = unsquare_uv(
         du / np.float32(max(0.05, scale)), dv / np.float32(max(0.05, scale)), ctx.aspect
     )
-    return picture(frame, du + 0.5, dv + 0.5)
+    return picture(frame, du + 0.5, dv + 0.5, ctx)
 
 
-@register("stretch")
+@register("stretch", resamples=True)
 def stretch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Arrives as a smear along one axis and snaps to size."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     k = 1.0 + (ctx.param("stretchAmount") - 1.0) * ctx.intensity
     k = max(0.05, k + (1.0 - k) * ctx.progress)
     du = u - 0.5
@@ -96,10 +101,10 @@ def stretch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.n
         du = du / np.float32(k)
     else:
         dv = dv / np.float32(k)
-    return picture(frame, du + 0.5, dv + 0.5)
+    return picture(frame, du + 0.5, dv + 0.5, ctx)
 
 
-@register("shake")
+@register("shake", resamples=True)
 def shake(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """An impact shake that settles.
 
@@ -107,7 +112,7 @@ def shake(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nda
     same transition must shake the same way in the preview and in the export, and a
     clock-driven jitter cannot promise that.
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     seed = int(ctx.param("seed"))
     step = np.array([[np.floor(ctx.progress * max(1.0, ctx.param("frequency")))]], dtype=np.int64)
     amt = ctx.param("shakeAmount") * ctx.intensity * ctx.rem
@@ -120,5 +125,5 @@ def shake(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nda
     du, dv = rotate2(du, dv, -roll * 0.25 * amt)
     du, dv = unsquare_uv(du, dv, ctx.aspect)
     return picture(
-        frame, du + 0.5 - np.float32(dx * amt * 0.12), dv + 0.5 - np.float32(dy * amt * 0.12)
+        frame, du + 0.5 - np.float32(dx * amt * 0.12), dv + 0.5 - np.float32(dy * amt * 0.12), ctx
     )

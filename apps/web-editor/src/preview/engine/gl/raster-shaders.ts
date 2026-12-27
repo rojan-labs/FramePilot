@@ -169,8 +169,10 @@ uniform ivec2 u_origin;
 uniform int u_alpha8;
 out vec4 o_color;
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy);
-  vec4 c = texelFetch(u_source, u_origin + p, 0);
+  ivec2 p = u_origin + ivec2(gl_FragCoord.xy);
+  bool held = all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, textureSize(u_source, 0)));
+  // Room around a layer is copied from beyond its edges: transparent, which WebGL does not promise.
+  vec4 c = held ? texelFetch(u_source, p, 0) : vec4(0.0);
   if (u_alpha8 >= 0) c.a = float(u_alpha8) / 255.0;
   o_color = c;
 }
@@ -604,7 +606,8 @@ void main() {
 /**
  * One Pillow `ImagingHorizontalBoxBlur` pass (u_axis 0) or its transposed vertical twin
  * (u_axis 1): edge-clamped window sum times `ww`, the two far taps times `fw`, `>> 24` with
- * rounding. RGB only (the export blurs the RGB frame; the mask is separate).
+ * rounding. Alpha passes through unless `u_blurAlpha`: a clip's authored blur is applied to its RGB
+ * frame alone, a transition's to the finished layer ({@link PREMULTIPLY_FRAGMENT}).
  */
 export const PIL_BOX_BLUR_FRAGMENT = `${HEADER}
 uniform sampler2D u_source;
@@ -612,22 +615,45 @@ uniform int u_axis;
 uniform int u_radius;
 uniform uint u_ww;
 uniform uint u_fw;
+uniform bool u_blurAlpha;
 out vec4 o_color;
-uvec3 px(ivec2 p, int k, ivec2 size) {
+uvec4 px(ivec2 p, int k, ivec2 size) {
   ivec2 q = u_axis == 0 ? ivec2(clamp(p.x + k, 0, size.x - 1), p.y) : ivec2(p.x, clamp(p.y + k, 0, size.y - 1));
-  return uvec3(texelFetch(u_source, q, 0).rgb * 255.0 + 0.5);
+  return uvec4(texelFetch(u_source, q, 0) * 255.0 + 0.5);
 }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   ivec2 size = textureSize(u_source, 0);
-  uvec3 acc = uvec3(0u);
+  uvec4 acc = uvec4(0u);
   for (int k = -512; k <= 512; k++) {
     if (k < -u_radius || k > u_radius) continue;
     acc += px(p, k, size);
   }
-  uvec3 bulk = acc * u_ww + (px(p, -u_radius - 1, size) + px(p, u_radius + 1, size)) * u_fw;
-  uvec3 v = (bulk + uvec3(1u << 23u)) >> 24u;
-  o_color = vec4(vec3(v & uvec3(255u)) / 255.0, texelFetch(u_source, p, 0).a);
+  uvec4 bulk = acc * u_ww + (px(p, -u_radius - 1, size) + px(p, u_radius + 1, size)) * u_fw;
+  o_color = vec4(((bulk + uvec4(1u << 23u)) >> 24u) & uvec4(255u)) / 255.0;
+  if (!u_blurAlpha) o_color.a = texelFetch(u_source, p, 0).a;
+}
+`;
+
+/** Pillow `convert("RGBa")`: colour times alpha, `MULDIV255` rounding. */
+export const PREMULTIPLY_FRAGMENT = `${HEADER}
+uniform sampler2D u_source;
+out vec4 o_color;
+void main() {
+  uvec4 c = uvec4(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0) * 255.0 + 0.5);
+  uvec3 t = c.rgb * c.a + 128u;
+  o_color = vec4(vec3(((t >> 8u) + t) >> 8u), float(c.a)) / 255.0;
+}
+`;
+
+/** Pillow `convert("RGBA")` of an `RGBa` image: the colour back from its product, truncated. */
+export const UNPREMULTIPLY_FRAGMENT = `${HEADER}
+uniform sampler2D u_source;
+out vec4 o_color;
+void main() {
+  uvec4 c = uvec4(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0) * 255.0 + 0.5);
+  uvec3 rgb = c.a == 0u ? c.rgb : min(c.rgb * 255u / c.a, uvec3(255u));
+  o_color = vec4(vec3(rgb), float(c.a)) / 255.0;
 }
 `;
 

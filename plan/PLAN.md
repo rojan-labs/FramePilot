@@ -12669,6 +12669,46 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   warnings over the recorded final edits 13 before, 6 after, each one left checked against the level of
   the sound; 62 of 65 cuts planted in loud speech caught before and after. Left: the documentary brief
   run again.
+- [~] **PE16** A transcript an editor can cut from (ADR 0219). Outcome: cuts, captions and silence removal
+  work from sentences and from times that match the sound. Gap: local whisper wrote a 24-minute podcast
+  without a full stop and invented 470 words over credits once prompted; whisper ran 0.2 s late and
+  TwelveLabs 0.8 s early throughout, so `remove_silences` refused 101 of 255 real pauses. Slice: English
+  prompted after language detection, unheard repeats dropped, every transcript settled against the measured
+  pauses as it enters the project. Reuse: whisper-cli, PE15's pauses, the loop collapse. Deferred: a voice
+  activity model, prompts in other languages, moving saved transcripts, music with under ten pauses.
+  Evidence: the four recordings in the ADR; 255 of 255 podcast pauses cut; two transcribers' times for the
+  same word 0.94 s apart before, 0.08 s after. Left: a brief run again on a new transcript.
+- [~] **PE17** A run can hear its own edit (ADR 0218). Outcome: no sentence in a finished edit loses its
+  first or last word. Gap: a podcast run cut on the transcript's word times and lost the end of sentence
+  after sentence; every check read the same transcript, so every check passed. Slice: the engine listens
+  to a cut where speech starts or stops and says which words are gone and where they end; a run asks
+  beside its own work after each edit; the self-check names them; `listen_to_edit` reads any stretch.
+  Reuse: the `measure_loudness` mix and route, the local whisper model, PE15's pauses, `heard-speech.ts`.
+  Deferred: on-screen quotes against the speech, choosing another transcript, music, who is speaking.
+  Evidence: over four recorded edits, all six bad cuts the judge found, 18 more it had not listed, one
+  known miss and no false claim found; the word came back at each of the 24 places suggested. Left: the
+  podcast brief run again, and a look in the desktop app.
+- [~] **PE18** A layer's own shape moves with its transition. Outcome: an animated title, logo, sticker or
+  cut-out enters and leaves as one piece. Gap: product ad 2's "Just go." grew inside a full-size black copy
+  of itself for five frames, the only line scored 1: the pass moved the colour and left the layer's alpha
+  still. Slice: a pass that reads the picture from elsewhere gets the layer weighed by its coverage, in
+  engine and monitor, with the legacy blur and the frosted chip. Reuse: the existing passes, their GLSL twins,
+  the compositor. Deferred: opaque picture-in-picture still cut at its own box, `star-wipe` closing,
+  tiny-radius `blur` parity. Evidence: every catalogue transition on a shaped layer, 231 opaque outputs
+  unchanged, monitor against export within 2/255 on 312 frames. Re-run of the brief: not yet.
+- [~] **PE19** An entrance runs to the frame's edge. Outcome: a title that starts larger than its resting size, or
+  slides in, is cut by the frame only; a `blur` exit softens instead of vanishing. Gap: passes stopped at the
+  layer's own box, and the exit list said `blur` closes by mask. Slice: transparent room at the placement
+  step, only while a transition plays, in both renderers; the list. Reuse and deferred: as PE18. A slide on a
+  small layer now starts off the frame, not off its box. Evidence: `test_transition_layer_room.py`, the
+  compositor room tests, 441 of 444 frames within 2/255. Re-run: not yet.
+- [~] **PE20** A title's second line can be set by itself. Outcome: a two-line title reads as one and stays one
+  overlay. Gap: travel montage 2's supporting line sat twice the headline's height below it; no tool argument
+  reached the space between lines, so the revision split the title in two. Slice: `gapPercent` on
+  `set_text_style` (one line or all), `lines` on `add_text_layer`, each line's drawn width and gap in the
+  result, six style defaults. Reuse: `typography.lines`, the title metrics, the existing line restyle.
+  Deferred: a line picker in the Inspector. Evidence: before and after sheets of 23 styles, a gap test shared
+  by both engines, stored titles render identically. Left: a run that restyles a lockup.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 

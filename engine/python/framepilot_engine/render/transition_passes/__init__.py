@@ -20,6 +20,13 @@ THE DISPATCH CONTRACT: passes are registered against the catalog's ``renderKind`
 makes the catalog pure data: 77 entries share these 29 passes, and adding entry
 #78 costs nothing here.
 
+A LAYER'S OWN SHAPE (letters, a logo, a cut-out) is the dispatcher's business too. A pass that
+only recolours or reveals leaves every pixel where it was, so the layer's coverage stays with it.
+A pass registered with ``resamples=True`` puts a pixel's colour together from other places; it is
+handed the layer as four channels, colour weighed by coverage (``_common.weigh``), and reads,
+averages and returns them alike, so the shape moves, turns and blurs exactly as the colour does.
+An opaque frame has no shape to carry and reaches every pass as three channels.
+
 WHAT EACH PASS IMPLEMENTS: its look at a given progress, given a float32 RGB frame
 in ``[0, 1]``. It does not handle param clamping (the dispatcher clamps against
 the catalog first, so a pass can divide by a param without guarding it) or unknown
@@ -38,6 +45,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -47,7 +55,9 @@ from framepilot_engine.render.transitions import Transition
 _log = logging.getLogger(__name__)
 
 __all__ = [
+    "NO_ROOM",
     "PASSES",
+    "Room",
     "TransitionContext",
     "TransitionPass",
     "apply_transition_to_frame",
@@ -57,6 +67,39 @@ __all__ = [
 
 #: Noise clock quantum. MUST equal the preview's — see ``deterministic.py``.
 TIME_QUANTUM = 1.0 / 60.0
+
+
+@dataclass(frozen=True)
+class Room:
+    """Transparent pixels around a layer, for a pass that reaches past the layer's own box.
+
+    Letters that start larger than they end, or arrive from off frame, are drawn outside the box
+    they rest in. The array a pass is handed is then the box plus this room, and the pass still
+    measures everything from the box (``uv_grid``), except how far a picture travels to be off
+    frame: that is the frame's size, not the layer's.
+    """
+
+    left: int = 0
+    top: int = 0
+    right: int = 0
+    bottom: int = 0
+    #: The frame's width and height in layer widths and heights: 1 for a layer that fills it.
+    frame_across: float = 1.0
+    frame_down: float = 1.0
+
+    @property
+    def across(self) -> bool:
+        """Whether there is room at the left and right."""
+        return self.left > 0
+
+    @property
+    def down(self) -> bool:
+        """Whether there is room above and below."""
+        return self.top > 0
+
+
+#: A layer drawn within its own box.
+NO_ROOM = Room()
 
 
 class TransitionContext:
@@ -76,6 +119,7 @@ class TransitionContext:
         "noise_frame",
         "params",
         "progress",
+        "room",
         "softness",
         "width",
     )
@@ -92,6 +136,7 @@ class TransitionContext:
         width: int,
         height: int,
         noise_frame: int,
+        room: Room = NO_ROOM,
     ) -> None:
         self.params = params
         self.progress = progress
@@ -102,6 +147,7 @@ class TransitionContext:
         self.width = width
         self.height = height
         self.noise_frame = noise_frame
+        self.room = room
         self.aspect = width / max(1.0, height)
 
     def param(self, name: str, fallback: float = 0.0) -> float:
@@ -121,20 +167,30 @@ class TransitionContext:
         return max(1e-3, self.softness * SOFTNESS_MAX)
 
 
-#: A pass: ``(frame_float32_rgb01, ctx) -> (rgb, alpha)``.
+#: A pass: ``(frame_float32_rgb01, ctx) -> (rgb, alpha)``. See the module note for the fourth
+#: channel a resampling pass is handed and gives back.
 TransitionPass = Callable[[np.ndarray, TransitionContext], tuple[np.ndarray, np.ndarray]]
 
 #: Registered passes by render kind, populated by the family modules on import.
 PASSES: dict[str, TransitionPass] = {}
 
+#: The render kinds whose pass reads the picture anywhere but at the pixel it is drawing.
+RESAMPLING_KINDS: set[str] = set()
 
-def register(kind: str) -> Callable[[TransitionPass], TransitionPass]:
-    """Register a pass for a render kind. Duplicate registration is a bug."""
+
+def register(kind: str, *, resamples: bool = False) -> Callable[[TransitionPass], TransitionPass]:
+    """Register a pass for a render kind. Duplicate registration is a bug.
+
+    :param resamples: The pass moves, scales, bends or blurs the picture (it calls ``sample`` or
+        ``gaussian_blur``), so a layer's own shape has to go through it with the colour.
+    """
 
     def decorate(fn: TransitionPass) -> TransitionPass:
         if kind in PASSES:  # pragma: no cover - import-time programming error
             raise RuntimeError(f"Duplicate transition pass for kind {kind!r}")
         PASSES[kind] = fn
+        if resamples:
+            RESAMPLING_KINDS.add(kind)
         return fn
 
     return decorate
@@ -168,14 +224,20 @@ def apply_transition_to_frame(
     frame: np.ndarray,
     transition: Transition,
     progress: float,
+    coverage: np.ndarray | None = None,
+    room: Room = NO_ROOM,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one transition pass over one frame.
 
     :param frame: float32 RGB frame in ``[0, 1]``, shape ``(H, W, 3)``.
     :param transition: A catalog-resolved transition (``resolve_transition``).
     :param progress: EASED progress through the ramp, 0 → 1.
-    :returns: ``(rgb, alpha)``; alpha is ``(H, W)`` float32 in ``[0, 1]``.
+    :param coverage: The layer's own alpha, ``(H, W)`` in ``[0, 1]``; ``None`` for an opaque frame.
+    :param room: What ``frame`` and ``coverage`` hold around the layer.
+    :returns: ``(rgb, alpha)``; alpha is ``(H, W)`` in ``[0, 1]``: the pass's reveal, times the
+        coverage where the pass put it.
     """
+    untouched = frame, np.ones(frame.shape[:2], dtype=np.float32) if coverage is None else coverage
     pass_fn = PASSES.get(transition.render_kind)
     if pass_fn is None:
         # Degrade, do not raise: an unknown kind means the project was written by a
@@ -185,9 +247,10 @@ def apply_transition_to_frame(
             "apply_transition_to_frame ← unknown transition kind, transition skipped",
             extra={"kind": transition.kind, "renderKind": transition.render_kind},
         )
-        return frame, np.ones(frame.shape[:2], dtype=np.float32)
+        return untouched
 
-    height, width = frame.shape[0], frame.shape[1]
+    height = frame.shape[0] - room.top - room.bottom
+    width = frame.shape[1] - room.left - room.right
     ctx = TransitionContext(
         params=clamp_params(transition.render_kind, transition.params),
         progress=float(np.clip(progress, 0.0, 1.0)),
@@ -201,18 +264,26 @@ def apply_transition_to_frame(
         # must look the same scrubbed to as played through, and an export has no
         # wall clock at all.
         noise_frame=int(max(0.0, progress * transition.duration) / TIME_QUANTUM),
+        room=room,
     )
 
+    moved = coverage is not None and transition.render_kind in RESAMPLING_KINDS
     try:
-        rgb, alpha = pass_fn(frame.astype(np.float32), ctx)
+        layer = frame.astype(np.float32)
+        if coverage is not None and moved:
+            layer = weigh(layer, coverage)
+        rgb, alpha = pass_fn(layer, ctx)
+        if moved:
+            rgb, coverage = weighed_out(rgb)
     except Exception:  # pragma: no cover - defensive; a pass bug must not kill a render
         _log.exception(
             "apply_transition_to_frame ← pass raised, transition skipped",
             extra={"kind": transition.kind, "renderKind": transition.render_kind},
         )
-        return frame, np.ones(frame.shape[:2], dtype=np.float32)
+        return untouched
 
-    return np.clip(rgb, 0.0, 1.0), np.clip(alpha, 0.0, 1.0)
+    alpha = np.clip(alpha, 0.0, 1.0)
+    return np.clip(rgb, 0.0, 1.0), alpha if coverage is None else alpha * coverage
 
 
 # Family modules register their passes on import. Imported at the BOTTOM so the
@@ -223,3 +294,4 @@ from framepilot_engine.render.transition_passes import motion as _motion  # noqa
 from framepilot_engine.render.transition_passes import optical as _optical  # noqa: E402,F401
 from framepilot_engine.render.transition_passes import spatial as _spatial  # noqa: E402,F401
 from framepilot_engine.render.transition_passes import wipes as _wipes  # noqa: E402,F401
+from framepilot_engine.render.transition_passes._common import weigh, weighed_out  # noqa: E402

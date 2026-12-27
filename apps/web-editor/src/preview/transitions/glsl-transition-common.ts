@@ -57,6 +57,12 @@ export const MAX_PARAMS = 8;
  */
 export const SOFTNESS_MAX = 0.25;
 
+/**
+ * The preamble's line from a pass's y-up UV to its texture, which the chain uploads flipped. The
+ * layer compositor keeps its textures top row first and swaps this line for its own.
+ */
+export const TRANSITION_SOURCE_UV = 'vec2 sourceUv(vec2 uv) { return uv; }';
+
 export const TRANSITION_FRAGMENT_PREAMBLE = `#version 300 es
 precision highp float;
 precision highp int;
@@ -82,6 +88,14 @@ uniform float uDirSign;
 uniform int uNoiseFrame;
 /** Clamped params in the kind's declared order. */
 uniform float uParams[8];
+/** The picture has transparency of its own (letters, a logo, a cut-out). */
+uniform bool uHasAlpha;
+/** 1 on each axis with transparent room beyond the layer's box — \`Room.across\`, \`Room.down\`. */
+uniform vec2 uRoom;
+/** How many layer sizes the frame is beyond one — \`Room.frame_across - 1\`, \`frame_down - 1\`. */
+uniform vec2 uFrameBeyond;
+/** The texel of \`uTex\` the layer's box starts at. */
+uniform ivec2 uSourceOrigin;
 
 const float PI = 3.141592653589793;
 const float TAU = 6.283185307179586;
@@ -164,11 +178,69 @@ float valueNoise01(vec2 p, float cell, int salt) {
 
 vec2 texel() { return 1.0 / uResolution; }
 
-/** Clamped RGB sample — matches sample_bilinear's CLAMP_TO_EDGE. */
-vec3 tex(vec2 uv) { return texture(uTex, clamp(uv, texel() * 0.5, 1.0 - texel() * 0.5)).rgb; }
+/** Where this picture's texture holds \`uv\`. */
+${TRANSITION_SOURCE_UV}
 
-/** Offset sample, in pixels. */
-vec3 texPx(vec2 uv, vec2 offsetPx) { return tex(uv + offsetPx * texel()); }
+/** The least a pixel counts for when blended with its neighbours — \`_common.HIDDEN_WEIGHT\`. */
+const float HIDDEN_WEIGHT = 1e-4;
+
+/** The texel at \`p\` in the layer's box; transparent where the texture holds nothing. */
+vec4 texelAt(ivec2 p) {
+  ivec2 at = p + uSourceOrigin;
+  bool held = all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, textureSize(uTex, 0)));
+  return held ? texelFetch(uTex, at, 0) : vec4(0.0);
+}
+
+/** One texel, its colour weighed by how much of it is there — \`_common.weigh\`. */
+vec4 weighed(ivec2 p) {
+  ivec2 edge = clamp(p, ivec2(0), ivec2(uResolution) - 1);
+  vec4 c = texelAt(ivec2(uRoom.x > 0.5 ? p.x : edge.x, uRoom.y > 0.5 ? p.y : edge.y));
+  float w = max(c.a, HIDDEN_WEIGHT);
+  return vec4(c.rgb * w, w);
+}
+
+/**
+ * The layer at \`uv\`, clamped to its edges on an axis without room: weighed colour, then coverage. Samples of it may be
+ * added up and averaged; {@link resolve} turns the result back into a colour.
+ *
+ * The texture unit would blend the colour behind transparent pixels into every edge, so a layer
+ * with alpha is filtered here, at the unit's own 1/256-texel steps.
+ */
+vec4 layer(vec2 uv) {
+  vec2 at = sourceUv(mix(clamp(uv, texel() * 0.5, 1.0 - texel() * 0.5), uv, uRoom));
+  if (!uHasAlpha) return vec4(texture(uTex, at).rgb, 1.0);
+  vec2 px = floor((at * uResolution - 0.5) * 256.0 + 0.5) / 256.0;
+  ivec2 p = ivec2(floor(px));
+  vec2 f = px - floor(px);
+  return mix(mix(weighed(p), weighed(p + ivec2(1, 0)), f.x),
+             mix(weighed(p + ivec2(0, 1)), weighed(p + ivec2(1, 1)), f.x), f.y);
+}
+
+/** {@link layer}, offset in pixels. */
+vec4 layerPx(vec2 uv, vec2 offsetPx) { return layer(uv + offsetPx * texel()); }
+
+/** The layer's own alpha behind the colour the pass returns; the caller multiplies it in. */
+float coverage = 1.0;
+
+/** The colour of a weighed sample. Its coverage goes to {@link coverage}, so call it last. */
+vec3 resolve(vec4 total) {
+  coverage = total.a;
+  return total.rgb / total.a;
+}
+
+/** Clamped RGB sample — matches sample_bilinear's CLAMP_TO_EDGE. */
+vec3 tex(vec2 uv) { return resolve(layer(uv)); }
+
+/** One picture from the channels of three samples of it — \`_common.split_channels\`. */
+vec3 splitChannels(vec4 r, vec4 g, vec4 b) {
+  return resolve(vec4(r.r, g.g, b.b, max(max(r.a, g.a), b.a)));
+}
+
+/** 1 where \`uv\` is on the picture. An axis with room has no outside, only transparent pixels. */
+float inside(vec2 uv) {
+  vec2 within = max(uRoom, step(0.0, uv) * step(uv, vec2(1.0)));
+  return within.x * within.y;
+}
 
 /**
  * The picture at \`uv\`, TRANSPARENT outside the frame.
@@ -179,8 +251,7 @@ vec3 texPx(vec2 uv, vec2 offsetPx) { return tex(uv + offsetPx * texel()); }
  * across the empty half of the screen.
  */
 vec4 picture(vec2 uv) {
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-  return vec4(tex(uv), inside);
+  return vec4(tex(uv), inside(uv));
 }
 
 /** Screen blend — adds light without ever darkening a pixel. */
@@ -191,13 +262,13 @@ vec3 screenBlend(vec3 base, vec3 add) {
 /** Three-box-pass blur approximating a Gaussian, matching \`gaussian_blur\`. */
 vec3 blurBox(vec2 uv, float radiusPx) {
   if (radiusPx <= 0.5) return tex(uv);
-  vec3 total = vec3(0.0);
+  vec4 total = vec4(0.0);
   for (int y = -2; y <= 2; y++) {
     for (int x = -2; x <= 2; x++) {
-      total += texPx(uv, vec2(float(x), float(y)) * radiusPx * 0.5);
+      total += layerPx(uv, vec2(float(x), float(y)) * radiusPx * 0.5);
     }
   }
-  return total / 25.0;
+  return resolve(total / 25.0);
 }
 
 // --- the reveal primitive --------------------------------------------------
@@ -225,7 +296,9 @@ float reveal(float f) { return reveal(f, uProgress); }
 `;
 
 /**
- * Closing boilerplate: runs the pass and writes straight-alpha RGBA.
+ * Closing boilerplate: runs the pass and writes straight-alpha RGBA. The chain draws opaque
+ * pictures only (`uHasAlpha` stays false), so there is no coverage to multiply in; the layer
+ * compositor, which draws titles and cut-outs, has its own epilogue that does.
  *
  * No intensity mix here — see the module note. The clamp is not optional: a pass
  * that screens light in (a flash, a leak) can legitimately compute above 1, and an

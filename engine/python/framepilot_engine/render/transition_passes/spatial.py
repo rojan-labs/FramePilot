@@ -8,12 +8,12 @@ from __future__ import annotations
 import numpy as np
 
 from framepilot_engine.render.transition_passes import TransitionContext, register
-from framepilot_engine.render.transition_passes._common import picture, sample, uv_grid
+from framepilot_engine.render.transition_passes._common import picture, sample, shaded, uv_grid
 
 __all__: list[str] = []
 
 
-@register("perspective-3d")
+@register("perspective-3d", resamples=True)
 def perspective_3d(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """One projection, seven looks.
 
@@ -27,7 +27,7 @@ def perspective_3d(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarra
     INCOMING picture, so a "back face" here would be the same shot reversed, which
     is worse than letting the outgoing shot show through underneath.
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     vertical = ctx.param("axis") < 0.5
     panels = max(1.0, ctx.param("panels"))
     pivot = float(np.clip(ctx.param("pivot"), 0.0, 1.0))
@@ -59,7 +59,7 @@ def perspective_3d(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarra
 
     qu = ap if vertical else op
     qv = op if vertical else ap
-    rgb, alpha = picture(frame, qu.astype(np.float32), qv.astype(np.float32))
+    rgb, alpha = picture(frame, qu.astype(np.float32), qv.astype(np.float32), ctx)
 
     # Keep each panel inside its own slot, or a wide panel bleeds over its neighbour.
     lo = idx / panels
@@ -67,11 +67,10 @@ def perspective_3d(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarra
     alpha = alpha * ((ap >= lo - 1e-4) & (ap <= hi + 1e-4)).astype(np.float32)
     alpha = alpha * (ca >= 0.0).astype(np.float32)
     facing = np.clip(ca, 0.0, 1.0)
-    shading = (1.0 + (facing - 1.0) * shade).astype(np.float32)[..., None]
-    return np.asarray((rgb * shading).astype(np.float32)), np.asarray(alpha.astype(np.float32))
+    return shaded(rgb, 1.0 + (facing - 1.0) * shade), np.asarray(alpha.astype(np.float32))
 
 
-@register("page-turn")
+@register("page-turn", resamples=True)
 def page_turn(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A curl sweeping across, with the shadow the lifted page casts.
 
@@ -79,7 +78,7 @@ def page_turn(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np
     and this pass only has the incoming picture. What it draws is the reveal edge
     and its shading, which is the part that reads as a page at speed.
     """
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     dx, dy = ctx.direction
     angle = np.radians(ctx.param("angle"))
     rx = dx * np.cos(angle) - dy * np.sin(angle)
@@ -100,7 +99,8 @@ def page_turn(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np
         frame,
         u - np.float32(rx) * bend.astype(np.float32),
         v - np.float32(ry) * bend.astype(np.float32),
+        ctx,
     )
-    shadow = (1.0 - ctx.param("shade") * 0.65 * np.exp(-np.square(behind) * 3.0)).astype(np.float32)
+    shadow = 1.0 - ctx.param("shade") * 0.65 * np.exp(-np.square(behind) * 3.0)
     alpha = (behind >= 0.0).astype(np.float32)
-    return np.asarray((rgb * shadow[..., None]).astype(np.float32)), alpha
+    return shaded(rgb, shadow), alpha

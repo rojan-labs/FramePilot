@@ -947,7 +947,6 @@
   },
   "exitByMask": [
     "dissolve",
-    "blur-dissolve",
     "noise-dissolve",
     "luma-fade",
     "wipe-linear",

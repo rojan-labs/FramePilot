@@ -98,7 +98,7 @@ export interface PictureRasterStep {
   readonly effectIds: readonly (string | null)[];
   /**
    * A legacy `blur` transition's Pillow GaussianBlur radius at this frame (0 = none), applied to
-   * the cropped, graded picture before its mask (`_apply_transition_blur`).
+   * the finished layer, its alpha included (`_apply_transition_blur`).
    */
   readonly blurRadius: number;
   /** A legacy wipe's band across the layer's own width or height, `null` when not wiping. */

@@ -84,6 +84,7 @@ def test_a_layer_exit_is_a_mask_only_for_the_kinds_the_catalogue_lists() -> None
     assert catalog.exits_by_mask("wipe-linear")
     assert not catalog.exits_by_mask("slide")
     assert not catalog.exits_by_mask("zoom")
+    assert not catalog.exits_by_mask("blur-dissolve")
     for kind in load_catalog_exit_kinds():
         assert kind in catalog.known_kinds()
 

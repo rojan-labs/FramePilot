@@ -6,9 +6,15 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LayerCompositor, frostCoverageStep, type CompositeLayer } from './layer-compositor';
+import {
+  LayerCompositor,
+  frostCoverageStep,
+  openAxes,
+  type CompositeLayer,
+} from './layer-compositor';
 import type { PictureRasterStep } from './layer-raster';
 import { PreviewTelemetry } from './preview-telemetry';
+import { resolveTransitionParamsFor } from '../transitions/transition-engine';
 
 class FakeImageData {
   constructor(
@@ -208,7 +214,8 @@ describe('frostCoverageStep', () => {
       x: 3,
       y: 4,
       resize: step.resize,
-      blurRadius: 0,
+      // The glass softens with the letters it sits behind, as the export's does.
+      blurRadius: 2,
       effects: [],
       effectIds: [],
       edgeStyles: [],
@@ -245,5 +252,72 @@ describe('a blend mode needs a picture beneath it (#160)', () => {
     const blend = vi.spyOn(instance as unknown as { blend: () => unknown }, 'blend');
     instance.render(FRAME, layers, 'pixels');
     expect(blend).toHaveBeenCalledTimes(blended);
+  });
+});
+
+describe('room for a layer whose transition reaches past its box', () => {
+  const half = (kind: string, role: 'in' | 'out' = 'in', reversed = false) => ({
+    role,
+    transition: resolveTransitionParamsFor({ kind })!,
+    eased: 0.5,
+    ...(reversed ? { reversed: true as const } : {}),
+  });
+  const rasterOf = (step: Partial<PictureRasterStep>) => {
+    const { instance } = compositor();
+    const place = vi.spyOn(
+      instance as unknown as { place: (...args: unknown[]) => unknown },
+      'place',
+    );
+    const source = new FakeImageBitmap(16, 9) as unknown as ImageBitmap;
+    instance.render(
+      FRAME,
+      [
+        {
+          kind: 'picture',
+          step: { ...stillStep(), resize: null, x: 8, y: 4, ...step },
+          source: { kind: 'image', key: 'image:still', image: source, width: 16, height: 9 },
+        },
+      ],
+      'pixels',
+    );
+    const placed = place.mock.calls[0]![2] as {
+      target: { width: number; height: number };
+      x: number;
+      y: number;
+    };
+    return { x: placed.x, y: placed.y, width: placed.target.width, height: placed.target.height };
+  };
+  const BOX = { x: 8, y: 4, width: 16, height: 9 };
+  const WHOLE_FRAME = { x: 0, y: 0, ...FRAME };
+
+  it.each([
+    ['a zoom in', { transitions: [half('punch-zoom')] }],
+    ['a slide that leaves as it came', { transitions: [half('slide-left', 'out', true)] }],
+  ])('%s is drawn over the frame', (_name, step) => {
+    expect(rasterOf(step)).toEqual(WHOLE_FRAME);
+  });
+
+  it.each([
+    ['at rest', {}],
+    ['a wipe, which moves nothing', { transitions: [half('wipe-left')] }],
+    ['the outgoing half of a cut', { transitions: [half('slide-left', 'out')] }],
+  ])('%s keeps to its box', (_name, step) => {
+    expect(rasterOf(step)).toEqual(BOX);
+  });
+
+  it('a legacy blur spreads three radii out', () => {
+    expect(rasterOf({ blurRadius: 1 })).toEqual({ x: 5, y: 1, width: 22, height: 15 });
+  });
+
+  it('a picture that fills the frame is left to the frame edges', () => {
+    const full = { x: 0, y: 0, resize: FRAME, transitions: [half('punch-zoom')] };
+    expect(rasterOf(full)).toEqual({ x: 0, y: 0, ...FRAME });
+    expect(openAxes({ x: 0, y: 0 }, FRAME, FRAME)).toEqual({ across: false, down: false });
+    // A pixel lost to rounding is not frame showing beside the picture.
+    expect(openAxes({ x: 0, y: 0 }, { width: 31, height: 18 }, FRAME).across).toBe(false);
+    expect(openAxes({ x: 8, y: 0 }, { width: 16, height: 18 }, FRAME)).toEqual({
+      across: true,
+      down: false,
+    });
   });
 });

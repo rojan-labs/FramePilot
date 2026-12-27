@@ -119,7 +119,13 @@ from framepilot_engine.render.clip_blur import (
     apply_clip_blur,
     clip_blur_amount,
 )
-from framepilot_engine.render.clip_transitions import transitioned_frame
+from framepilot_engine.render.clip_transitions import (
+    moves_layer,
+    open_axes,
+    room_for,
+    transitioned_frame,
+    with_room,
+)
 from framepilot_engine.render.color import (
     CubeLut,
     apply_color_grade,
@@ -218,6 +224,7 @@ from framepilot_engine.render.text_overlay import (
 )
 from framepilot_engine.render.text_reveal import revealed_characters
 from framepilot_engine.render.tracks import TrackArtifact, TrackRefusal, prepare_track
+from framepilot_engine.render.transition_passes import NO_ROOM, Room
 from framepilot_engine.safety import PathTraversalError, resolve_within
 from framepilot_engine.timeline.models import (
     Clip,
@@ -584,9 +591,9 @@ def _compile_image_clip(
     """A still through the picture pipeline, in the video path's order (plan/elements EL2a, EL2b).
 
     Crop, the mask stack, a background removal's edge decontamination, grade (an effect-target
-    mask limits it), the legacy transition's blur, the alpha (stack * opacity * a fade * a wipe,
-    multiplied into the image's own transparency), a key's despill, the edge styles, the catalog
-    transitions, then placement with any geometry transition. A still's masks are in its own
+    mask limits it), the alpha (stack * opacity * a fade * a wipe, multiplied into the image's own
+    transparency), a key's despill, the edge styles, the transitions (the legacy blur, the catalog
+    passes), then placement with any geometry transition. A still's masks are in its own
     pixels, as a video's are in its frame's; its edge styles trace the stack times its own alpha,
     so a sticker with no mask is outlined around its art. A still borrows no under-layer.
 
@@ -617,14 +624,12 @@ def _compile_image_clip(
         stacks = replace(stacks, still_mattes=True)
     source = _apply_matte_decontamination(source, stacks)
     source = _apply_color_grade(source, clip, lut_base_dir, stacks)
-    source = _apply_transition_blur(source, transition)
     own_alpha = source.mask
     source = _attach_mask(source, clip, transition, media_size, stacks)
     source = _apply_key_despill(source, stacks)
     source = _apply_edge_styles(source, clip, stacks, media_size, transition, own_alpha, still=True)
-    source = _apply_catalog_transition(source, clip, use_legacy)
-    placed = _place_video_clip(
-        source, clip, target, transition, still=True, project_size=project_size
+    placed = _place_with_transitions(
+        source, clip, target, transition, use_legacy, still=True, project_size=project_size
     )
     return placed.with_start(clip.start)
 
@@ -651,7 +656,7 @@ def _compile_text_clip(
     its ``x``/``y`` keyframes are project pixels too, converted the same way.
 
     A frosted chip (``typography.background.blur``) comes back as the layer's :class:`_Frost`:
-    its coverage placed through the same transform, opacity, fade, wipe and catalog transition
+    its coverage placed through the same transform, opacity, fade, wipe, transitions
     and mask stack as the letters, so the blur beneath follows the text overlay wherever it
     moves and stops where a mask cuts it. Edge styles draw outside the cut and add no glass.
     """
@@ -687,7 +692,6 @@ def _compile_text_clip(
         _frame_placement_binding(clip, target, transition, centre, project_size=project_size),
         project_size=project_size,
     )
-    layer = _apply_transition_blur(layer, transition)
     own_alpha = layer.mask
     layer = _attach_mask(layer, clip, transition, None, stacks, own_alpha_moves=typing)
     layer = _apply_key_despill(layer, stacks)
@@ -701,12 +705,12 @@ def _compile_text_clip(
         still=True,
         own_alpha_moves=typing,
     )
-    layer = _apply_catalog_transition(layer, clip, use_legacy)
-    placed = _place_video_clip(
+    placed = _place_with_transitions(
         layer,
         clip,
         target,
         transition,
+        use_legacy,
         fit_to_frame=False,
         centre=(layout.centre_x, layout.centre_y),
         still=True,
@@ -792,9 +796,9 @@ def _place_text_backdrop(
     """A frosted chip's coverage, placed exactly as its text overlay's letters are.
 
     White picture, the coverage as its mask, then the letters' own geometric steps: opacity,
-    fade, wipe and mask stack (``_attach_mask``), the catalog transition and
-    :func:`_place_video_clip`. A stack holding a key is left out: it qualifies the letters'
-    colours, and this picture is only white. The desktop compositor runs the same steps on the
+    fade, wipe and mask stack (``_attach_mask``), the transitions and :func:`_place_video_clip`.
+    A stack holding a key is left out: it qualifies the letters' colours, and this picture is only
+    white. The desktop compositor runs the same steps on the
     same coverage (``layer-compositor.ts`` ``frostCoverageStep``).
     """
     duration = clip.end - clip.start
@@ -804,12 +808,12 @@ def _place_text_backdrop(
     backdrop = image_clip_cls(white).with_duration(duration).with_mask(mask)
     shaping = None if stacks is None or stacks.alpha_needs_picture else stacks
     backdrop = _attach_mask(backdrop, clip, transition, None, shaping, with_stack=False)
-    backdrop = _apply_catalog_transition(backdrop, clip, use_legacy)
-    placed = _place_video_clip(
+    placed = _place_with_transitions(
         backdrop,
         clip,
         target,
         transition,
+        use_legacy,
         fit_to_frame=False,
         centre=centre,
         still=True,
@@ -859,14 +863,13 @@ def _compile_shape_clip(
     layer = image_clip_cls(np.asarray(image), transparent=True).with_duration(clip.end - clip.start)
     use_legacy = _uses_legacy_transition_path(clip)
     transition = legacy_transition(clip)
-    layer = _apply_transition_blur(layer, transition)
     layer = _attach_mask(layer, clip, transition, with_stack=False)
-    layer = _apply_catalog_transition(layer, clip, use_legacy)
-    placed = _place_video_clip(
+    placed = _place_with_transitions(
         layer,
         clip,
         target,
         transition,
+        use_legacy,
         fit_to_frame=False,
         centre=bounds.centre,
         still=True,
@@ -1164,29 +1167,6 @@ def _underlay_layer(
         clock_offset=clock,
     )
     return placed.with_start(start).with_duration(span)
-
-
-def _apply_transition_blur(
-    source: VideoClip, transition: transitions.Transition | None
-) -> VideoClip:
-    from framepilot_engine.render.lazy_frames import same_size_transform
-
-    if transition is None or not transitions.affects_blur(transition):
-        return source
-    width, height = source.size
-    min_dim = float(min(width, height))
-
-    def blurred(get_frame: Any, t: float) -> Any:
-        frame = get_frame(t)
-        radius = transitions.blur_radius_at(transition, t, min_dim)
-        if radius <= 0.5:
-            return frame
-        from PIL import Image, ImageFilter
-
-        image = Image.fromarray(frame.astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius))
-        return np.asarray(image)
-
-    return same_size_transform(source, blurred)
 
 
 def _pixel_aspect_ratio(project: Project, clip: Clip) -> float:
@@ -1981,47 +1961,271 @@ def _attach_mask(
 _uses_legacy_transition_path = uses_legacy_transition_path
 
 
-def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -> VideoClip:
+def _apply_transitions(
+    source: VideoClip,
+    clip: Clip,
+    transition: transitions.Transition | None,
+    use_legacy: bool,
+) -> VideoClip:
+    """The clip's transitions that redraw its picture: the legacy blur, then the catalog passes.
+
+    After everything that shapes the layer (its own alpha, masks, edge styles), because a
+    transition moves the finished layer: what is cut out has to travel and soften with the colour.
+    """
+    return _apply_catalog_transition(_apply_transition_blur(source, transition), clip, use_legacy)
+
+
+def _place_with_transitions(
+    source: VideoClip,
+    clip: Clip,
+    target: tuple[int, int],
+    transition: transitions.Transition | None,
+    use_legacy: bool,
+    *,
+    fit_to_frame: bool = True,
+    centre: tuple[float, float] | None = None,
+    still: bool = False,
+    project_size: tuple[int, int] | None,
+) -> VideoClip:
+    """The finished layer with its transitions, placed on the frame (:func:`_place_video_clip`).
+
+    A picture that fills the frame takes its transitions first, in its own pixels, and the frame's
+    edges cut it. A layer with frame showing around it (a title, a logo, a cut-out) is placed first
+    instead, and for as long as a transition is moving it is drawn with room around it: letters
+    that start larger than they end run on past the box they rest in, to the frame's edge. Only
+    those instants differ. An opaque video always takes the first way.
+
+    The desktop compositor makes the same choice from the same numbers (``layer-compositor.ts``).
+    """
+
+    def placed(layer: VideoClip) -> VideoClip:
+        return _place_video_clip(
+            layer,
+            clip,
+            target,
+            transition,
+            fit_to_frame=fit_to_frame,
+            centre=centre,
+            still=still,
+            project_size=project_size,
+        )
+
+    boxed = placed(_apply_transitions(source, clip, transition, use_legacy))
+    live = live_catalog_transitions(clip, use_legacy)
+    softens = transition is not None and transitions.affects_blur(transition)
+    has_shape = still or source.mask is not None
+    if not has_shape or not (softens or any(moves_layer(clip, role, tr) for role, tr in live)):
+        return boxed
+    source_size = (int(source.size[0]), int(source.size[1]))
+
+    def box_at(t: float) -> tuple[tuple[int, int], tuple[int, int]]:
+        spot = picture_placement_at(
+            clip,
+            t,
+            source_size,
+            target,
+            transition,
+            fit_to_frame=fit_to_frame,
+            centre=centre,
+            project_size=project_size,
+        )
+        return (spot.x, spot.y), (spot.width, spot.height)
+
+    def needs_room(t: float) -> bool:
+        at, size = box_at(t)
+        moving = any(
+            moves_layer(clip, role, tr)
+            and transitions.progress_at(role, t, tr, clip.end - clip.start) is not None
+            for role, tr in live
+        )
+        return (moving or _legacy_blur_radius(transition, t, size) > 0.0) and any(
+            open_axes(at, size, target)
+        )
+
+    resting = placed(source)
+
+    def with_room_at(t: float) -> _DrawnLayer:
+        (x, y), size = box_at(t)
+        radius = _legacy_blur_radius(transition, t, size)
+        blur_reach = math.ceil(_BLUR_REACH_RADII * radius)
+        room = room_for(clip, live, t, (x, y), size, target, blur_reach)
+        alpha = None if resting.mask is None else resting.mask.get_frame(t)
+        frame, alpha = with_room(resting.get_frame(t), alpha, room)
+        if radius > 0.0:
+            frame, alpha = _blurred_layer(frame, alpha, radius)
+        frame, alpha = _transitioned_pixels(frame, alpha, clip, live, t, room)
+        return _DrawnLayer(frame, alpha, (x - room.left, y - room.top))
+
+    return _drawn_with_room(boxed, resting, needs_room, with_room_at)
+
+
+class _DrawnLayer(NamedTuple):
+    """One instant of a layer: its pixels, its alpha, and its top-left corner on the frame."""
+
+    frame: np.ndarray
+    alpha: np.ndarray
+    at: tuple[int, int]
+
+
+def _drawn_with_room(
+    boxed: VideoClip,
+    resting: VideoClip,
+    needs_room: Callable[[float], bool],
+    with_room_at: Callable[[float], _DrawnLayer],
+) -> VideoClip:
+    """``boxed``, except at the instants that need room, which ``with_room_at`` draws."""
     from framepilot_engine.render.lazy_frames import FrameClip, same_size_transform, size_of
 
+    last: tuple[float, _DrawnLayer | None] | None = None
+
+    def roomy(t: float) -> _DrawnLayer | None:
+        nonlocal last
+        # The picture, the alpha and the position are asked for one after another at one instant.
+        if last is None or last[0] != t:
+            last = (t, with_room_at(t) if needs_room(t) else None)
+        return last[1]
+
+    def frame_at(t: float) -> np.ndarray:
+        drawn = roomy(t)
+        return np.asarray(boxed.get_frame(t) if drawn is None else drawn.frame)
+
+    def alpha_at(t: float) -> np.ndarray:
+        drawn = roomy(t)
+        if drawn is not None:
+            return drawn.alpha
+        if boxed.mask is None:
+            return np.ones(boxed.get_frame(t).shape[:2], dtype=np.float32)
+        return np.asarray(boxed.mask.get_frame(t))
+
+    def position_at(t: float) -> Any:
+        drawn = roomy(t)
+        return boxed.pos(t) if drawn is None else drawn.at
+
+    mask = FrameClip(alpha_at, size=size_of(boxed), is_mask=True).with_duration(boxed.duration)
+    layer = same_size_transform(boxed, lambda _get_frame, t: frame_at(t)).with_mask(mask)
+    # Reached only from the closures above; `close_clip_tree` walks this list.
+    layer._framepilot_children = [boxed, resting]
+    return layer.with_position(position_at)
+
+
+def _apply_transition_blur(
+    source: VideoClip, transition: transitions.Transition | None
+) -> VideoClip:
+    from framepilot_engine.render.lazy_frames import same_size_transform
+
+    if transition is None or not transitions.affects_blur(transition):
+        return source
+    size = (int(source.size[0]), int(source.size[1]))
+
+    if source.mask is None:
+        return same_size_transform(
+            source,
+            lambda get_frame, t: _gaussian_blurred(
+                get_frame(t), _legacy_blur_radius(transition, t, size)
+            ),
+        )
+
+    def blurred(t: float, frame: np.ndarray, alpha: Any) -> tuple[np.ndarray, Any]:
+        radius = _legacy_blur_radius(transition, t, size)
+        return (frame, alpha) if radius <= 0.0 else _blurred_layer(frame, alpha, radius)
+
+    return _redrawn_with_alpha(source, blurred)
+
+
+def _legacy_blur_radius(
+    transition: transitions.Transition | None, t: float, size: tuple[int, int]
+) -> float:
+    """The legacy blur's radius on a layer of ``size`` at ``t``; 0 when there is none to draw."""
+    if transition is None:
+        return 0.0
+    radius = transitions.blur_radius_at(transition, t, float(min(size)))
+    return radius if radius > _MIN_BLUR_RADIUS_PX else 0.0
+
+
+def _blurred_layer(
+    frame: np.ndarray, alpha: np.ndarray, radius: float
+) -> tuple[np.ndarray, np.ndarray]:
+    layer = _gaussian_blurred(
+        np.dstack((frame.astype(np.uint8), (alpha * 255).astype(np.uint8))), radius
+    )
+    return layer[..., :3], layer[..., 3] / 255.0
+
+
+#: How many radii out Pillow's Gaussian (three box passes) still leaves something to see.
+_BLUR_REACH_RADII = 3.0
+
+#: A blur narrower than this is not drawn: Pillow's kernel would leave the picture as it is.
+_MIN_BLUR_RADIUS_PX = 0.5
+
+
+def _gaussian_blurred(pixels: np.ndarray, radius: float) -> np.ndarray:
+    """RGB or RGBA pixels through Pillow's Gaussian, RGBA with its colour premultiplied."""
+    if radius <= _MIN_BLUR_RADIUS_PX:
+        return pixels
+    from PIL import Image, ImageFilter
+
+    image = Image.fromarray(pixels.astype(np.uint8))
+    blur = ImageFilter.GaussianBlur(radius)
+    if image.mode == "RGBA":
+        return np.asarray(image.convert("RGBa").filter(blur).convert("RGBA"))
+    return np.asarray(image.filter(blur))
+
+
+def _redrawn_with_alpha(
+    source: VideoClip,
+    redraw: Callable[[float, np.ndarray, Any], tuple[np.ndarray, Any]],
+) -> VideoClip:
+    """``source`` with its frame and its alpha redrawn together, once an instant.
+
+    :param redraw: ``(t, frame, alpha) -> (frame, alpha)``; ``alpha`` is ``None`` for a source
+        without a mask, and both results are the size of the frame.
+    """
+    from framepilot_engine.render.lazy_frames import FrameClip, same_size_transform, size_of
+
+    own = source.mask
+    memo: dict[int, tuple[np.ndarray, Any]] = {}
+
+    def drawn_at(t: float) -> tuple[np.ndarray, Any]:
+        key = round(t * 1_000_000)
+        hit = memo.get(key)
+        if hit is None:
+            hit = redraw(t, source.get_frame(t), None if own is None else own.get_frame(t))
+            if len(memo) > 2:
+                memo.clear()
+            memo[key] = hit
+        return hit
+
+    picture = same_size_transform(source, lambda _get_frame, t: drawn_at(t)[0])
+    mask = FrameClip(lambda t: drawn_at(t)[1], size=size_of(source), is_mask=True)
+    return picture.with_mask(mask.with_duration(source.duration))
+
+
+def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -> VideoClip:
     live = live_catalog_transitions(clip, use_legacy)
     if not live:
         return source
 
-    existing_mask = source.mask
-    memo: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+    return _redrawn_with_alpha(
+        source, lambda t, frame, alpha: _transitioned_pixels(frame, alpha, clip, live, t)
+    )
 
-    def evaluate(t: float, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        key = round(t * 1_000_000)
-        hit = memo.get(key)
-        if hit is not None:
-            return hit
-        rgb = frame.astype(np.float32) / np.float32(255.0) if frame.dtype == np.uint8 else frame
-        result = transitioned_frame(rgb, clip, live, t)
-        if len(memo) > 2:
-            memo.clear()
-        memo[key] = result
-        return result
 
-    def picture_at(get_frame: Callable[[float], np.ndarray], t: float) -> np.ndarray:
-        frame = get_frame(t)
-        rgb, _ = evaluate(t, frame)
-        if frame.dtype == np.uint8:
-            scaled = np.clip(rgb, 0.0, 1.0) * np.float32(255.0) + np.float32(0.5)
-            return np.asarray(scaled.astype(np.uint8))
-        return np.asarray(np.clip(rgb, 0.0, 1.0))
-
-    transformed = same_size_transform(source, picture_at)
-
-    def alpha_at(t: float) -> Any:
-        _, alpha = evaluate(t, source.get_frame(t))
-        if existing_mask is not None:
-            alpha = alpha * existing_mask.get_frame(t)
-        return alpha
-
-    # The alpha is the shape of the source's frame, which is the source's size.
-    mask = FrameClip(alpha_at, size=size_of(source), is_mask=True).with_duration(source.duration)
-    return transformed.with_mask(mask)
+def _transitioned_pixels(
+    frame: np.ndarray,
+    alpha: Any,
+    clip: Clip,
+    live: list[tuple[str, transitions.Transition]],
+    t: float,
+    room: Room = NO_ROOM,
+) -> tuple[np.ndarray, Any]:
+    """:func:`transitioned_frame` on a layer's pixels, given back in the type they came in."""
+    bytes_in = frame.dtype == np.uint8
+    rgb = frame.astype(np.float32) / np.float32(255.0) if bytes_in else frame
+    rgb, alpha = transitioned_frame(rgb, clip, live, t, alpha, room)
+    rgb = np.clip(rgb, 0.0, 1.0)
+    if bytes_in:
+        rgb = (rgb * np.float32(255.0) + np.float32(0.5)).astype(np.uint8)
+    return np.asarray(rgb), alpha
 
 
 def _resolve_lut_path(params: Mapping[str, Any], base_dir: Path, clip_id: str) -> Path:
@@ -2518,7 +2722,6 @@ def compile_timeline(
                         source = _apply_color_grade(source, clip, lut_base_dir, stacks)
                         use_legacy = uses_legacy_transition_path(clip)
                         transition = legacy_transition(clip)
-                        source = _apply_transition_blur(source, transition)
                         source = _attach_mask(
                             source, clip, transition, _asset_media_size(project, clip), stacks
                         )
@@ -2526,9 +2729,8 @@ def compile_timeline(
                         source = _apply_edge_styles(
                             source, clip, stacks, _asset_media_size(project, clip), transition
                         )
-                        source = _apply_catalog_transition(source, clip, use_legacy)
-                        placed = _place_video_clip(
-                            source, clip, target, transition, project_size=project_size
+                        placed = _place_with_transitions(
+                            source, clip, target, transition, use_legacy, project_size=project_size
                         )
                         if stacks is None:
                             # Every stage above reads the source at its own `t` and nothing else;

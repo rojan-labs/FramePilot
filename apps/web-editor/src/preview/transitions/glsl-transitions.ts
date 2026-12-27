@@ -222,7 +222,7 @@ vec4 transition(vec2 uv, float p) {
   float pp = clamp((p - delay) / max(1e-3, 1.0 - delay), 0.0, 1.0);
   float sgn = (n > 1.0 && mod(idx, 2.0) >= 1.0) ? -1.0 : 1.0;
   float travel = uParams[0] * uIntensity * (1.0 - pp);
-  return picture(uv + d * sgn * travel);
+  return picture(uv + d * (1.0 + uFrameBeyond) * sgn * travel);
 }`,
 
   /**
@@ -289,15 +289,15 @@ vec4 transition(vec2 uv, float p) {
   vec2 d = dirUv();
   if (dot(d, d) < 1e-6) d = vec2(-1.0, 0.0);
   float radius = uParams[0] * min(uResolution.x, uResolution.y) * rem();
-  vec2 q = uv + d * uParams[1] * uIntensity * (1.0 - p);
-  float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
-  if (radius <= 0.5) return vec4(tex(q), inside);
-  vec3 total = vec3(0.0);
+  vec2 q = uv + d * (1.0 + uFrameBeyond) * uParams[1] * uIntensity * (1.0 - p);
+  float shown = inside(q);
+  if (radius <= 0.5) return vec4(tex(q), shown);
+  vec4 total = vec4(0.0);
   for (int i = 0; i < 9; i++) {
     float o = (float(i) / 8.0 - 0.5) * 2.0 * radius;
-    total += texPx(q, d * o);
+    total += layerPx(q, d * o);
   }
-  return vec4(total / 9.0, inside);
+  return vec4(resolve(total / 9.0), shown);
 }`,
 
   /** Zoom blur and spin blur: the same nine taps along a different path. */
@@ -306,7 +306,7 @@ vec4 transition(vec2 uv, float p) {
   float strength = uParams[0] * rem();
   vec2 c = vec2(uParams[1], 1.0 - uParams[2]);
   if (strength <= 0.001) return vec4(tex(uv), 1.0);
-  vec3 total = vec3(0.0);
+  vec4 total = vec4(0.0);
   for (int i = 0; i < 9; i++) {
     float k = float(i) / 8.0;
     vec2 q;
@@ -317,9 +317,9 @@ vec4 transition(vec2 uv, float p) {
     } else {
       q = c + unsquareUv(rotate2(squareUv(uv - c), k * strength * 0.5));
     }
-    total += tex(q);
+    total += layer(q);
   }
-  return vec4(total / 9.0, 1.0);
+  return vec4(resolve(total / 9.0), 1.0);
 }`,
 
   /**
@@ -336,7 +336,7 @@ vec4 transition(vec2 uv, float p) {
   float shift = (n * 2.0 - 1.0) * uParams[1] * uIntensity * rem() * 0.4;
   vec2 q = uv + vec2(shift, 0.0);
   float split = uParams[2] * rem() * 0.04;
-  vec3 c = vec3(tex(q + vec2(split, 0.0)).r, tex(q).g, tex(q - vec2(split, 0.0)).b);
+  vec3 c = splitChannels(layer(q + vec2(split, 0.0)), layer(q), layer(q - vec2(split, 0.0)));
   float order = noiseStable(ivec2(int(row), 91), seed);
   return vec4(c, step(order, p * 1.25));
 }`,
@@ -346,7 +346,7 @@ vec4 transition(vec2 uv, float p) {
 vec4 transition(vec2 uv, float p) {
   float amt = uParams[0] * uIntensity * rem() * 0.12;
   vec2 d = vec2(cos(radians(uParams[1])), sin(radians(uParams[1])));
-  vec3 c = vec3(tex(uv + d * amt).r, tex(uv).g, tex(uv - d * amt).b);
+  vec3 c = splitChannels(layer(uv + d * amt), layer(uv), layer(uv - d * amt));
   return vec4(c, clamp(p * 1.6, 0.0, 1.0));
 }`,
 
