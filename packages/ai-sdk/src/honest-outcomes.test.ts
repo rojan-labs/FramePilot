@@ -313,7 +313,7 @@ describe('a title restyle a line did not follow', () => {
     });
     const { events, provider } = await run([turn(title)]);
     expect(JSON.stringify(provider.requests[1]!.messages)).toContain(
-      'line 2 keeps its own size, 4.8% high',
+      'line 2 keeps its own size, 4.4% high',
     );
     expect(cards(events).join('\n')).not.toMatch(/keeps its own|restyles one/);
   });

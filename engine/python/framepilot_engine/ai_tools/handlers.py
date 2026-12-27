@@ -82,6 +82,7 @@ from framepilot_engine.ai_tools.text_overlay_styles import (
     look_on_every_line,
     text_overlay_style_params,
     weight_the_family_has,
+    with_line_args,
     with_typography_args,
 )
 from framepilot_engine.effects.keyframes import evaluate_keyframes, punch_in_keyframes
@@ -763,6 +764,18 @@ def add_text_layer(args: AddTextLayerArgs, ctx: ToolContext) -> Operations:
     if "typography" in params:
         params["typography"] = look_on_every_line(
             params["typography"], params, {*authored, *typography}
+        )
+    resolution = ctx.project.resolution
+    # Top line first: a gap is measured from the line above as it will be drawn.
+    for line in sorted(args.lines or [], key=lambda item: item.line):
+        params = with_line_args(
+            params,
+            args.text,
+            line.line,
+            line.look_fields(),
+            size_percent=line.size_percent,
+            gap_percent=line.gap_percent,
+            frame=(resolution.width, resolution.height),
         )
     if params:
         ops.append(

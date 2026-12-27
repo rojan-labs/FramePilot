@@ -356,12 +356,21 @@ function fontOf(input: OverlayFitInput): TitleFont | undefined {
   };
 }
 
+/** One line of a lockup as a fit input of its own. */
+export interface LockupLineInput extends OverlayFitInput {
+  readonly text: string;
+  /** The paragraph's index in the overlay's text. */
+  readonly index: number;
+  /** Extra space above the line, in ems of the OVERLAY's size. */
+  readonly spaceBefore: number;
+}
+
 /**
  * Each line of a lockup as its own fit input, in the size, face, case and box it is drawn in, or
  * `undefined` for a text overlay whose lines have no looks of their own. Both renderers wrap each
  * line on its own in the overlay's box, so each is measured on its own.
  */
-export function lockupFitInputs(input: OverlayFitInput): OverlayFitInput[] | undefined {
+export function lockupFitInputs(input: OverlayFitInput): LockupLineInput[] | undefined {
   const typography = parseTextOverlayTypography(input.typography);
   const fontSizePercent = positive(input.fontSizePercent);
   const boxWidthPercent = positive(input.boxWidthPercent);
@@ -377,8 +386,10 @@ export function lockupFitInputs(input: OverlayFitInput): OverlayFitInput[] | und
     color: '#ffffff',
     align: 'center',
     background: typeof input.background === 'string' ? input.background : null,
-  })?.map(({ text, style }) => ({
+  })?.map(({ index, text, style, spaceBefore }) => ({
+    index,
     text,
+    spaceBefore,
     fontSizePercent: (style.fontScale ?? 1) * CAPTION_FONT_HEIGHT_PERCENT,
     boxWidthPercent,
     fontFamily: style.fontFamily,
@@ -388,8 +399,12 @@ export function lockupFitInputs(input: OverlayFitInput): OverlayFitInput[] | und
       fontStyle: style.fontStyle,
       textTransform: style.textTransform,
       letterSpacing: style.letterSpacing,
+      lineHeight: style.lineHeight,
       outlineWidth: style.outlineWidth,
-      background: { paddingX: style.background?.paddingX },
+      background: {
+        paddingX: style.background?.paddingX,
+        paddingY: style.background?.paddingY,
+      },
     },
   }));
 }
@@ -662,8 +677,8 @@ const PLAIN_STROKE_DIVISOR = 12;
 /** The gap between lines when no `lineHeight` says otherwise: a sixth of the size, both paths. */
 const DEFAULT_LINE_GAP_DIVISOR = 6;
 
-/** `[ascent, descent, xHeight]` in 1/1000 em of the face `font` is drawn from. */
-function faceLines(font: TitleFont | undefined): readonly [number, number, number] {
+/** `[ascent, descent, xHeight, capHeight]` in 1/1000 em of the face `font` is drawn from. */
+function faceLines(font: TitleFont | undefined): readonly [number, number, number, number] {
   const family = font?.fontFamily ?? '';
   const known = font?.fontStyle === 'italic' ? TITLE_ITALIC_FACE_LINES[family] : undefined;
   return known ?? TITLE_FACE_LINES[family] ?? TITLE_FACE_LINES['']!;
@@ -741,6 +756,7 @@ const percentOr = (value: unknown, fallback: number): number =>
  *   band (baseline up to the top of an "x", stroke included): every line of letters inks at
  *   least that, and neither the ascender room nor the descender room of a line is drawn unless
  *   a letter reaches into it. A filled chip is drawn edge to edge, so it is a rectangle too.
+ * - A lockup is that, line by line, each in its own look, stacked box on box ({@link drawnLockup}).
  * - A plain title is drawn tight to its ink (`render_text_overlay_image`), and its line height is
  *   the ink's, which the table does not carry: its block is the widest line's inked width by
  *   `lines × (x-height + stroke)` plus the gaps, centred — inside the raster whatever the letters
@@ -766,6 +782,15 @@ export function drawnTextRects(
     y: (height * percentOr(input.yPercent, 50)) / 100,
   };
   const boxPercent = percentOr(input.boxWidthPercent, DEFAULT_TEXT_BOX_WIDTH_PERCENT);
+  const lockup = drawnLockup(input, resolution);
+  if (lockup !== undefined) {
+    return {
+      rects: lockup.lines.flatMap((line) => line.rects),
+      box: lockup.box,
+      // The smallest line's, so a tolerance never hides a collision with it.
+      fontPx: Math.min(...lockup.lines.map((line) => line.fontPx)),
+    };
+  }
   const typed = typedTitleOf(input.typography, input.background);
   return typed === undefined
     ? plainTextRects(text, input, { width, height }, centre, boxPercent)
@@ -775,6 +800,90 @@ export function drawnTextRects(
 const chipFilled = (background: unknown): boolean =>
   typeof background === 'string' && background.trim() !== '';
 
+/** A block of typed text, with what its letters leave empty inside its box. */
+interface TypedBlock extends DrawnText {
+  /** Width of what is seen: the chip where one is filled, else the widest row of letters. */
+  readonly widthPx: number;
+  /** Empty room from the box's top to the first row's capitals; 0 where the chip is seen. */
+  readonly roomAbove: number;
+  /** Empty room from the last row's baseline to the box's bottom; 0 where the chip is seen. */
+  readonly roomBelow: number;
+}
+
+/** One drawn line of a lockup, in frame pixels. */
+export interface DrawnLockupLine extends TypedBlock {
+  /** The paragraph's index in the overlay's text. */
+  readonly index: number;
+  /**
+   * The space seen above the line: from the baseline of the line before it to the top of this
+   * one's capitals, or to the edge of a filled chip. Negative where they overlap; `undefined` for
+   * the first line.
+   */
+  readonly gapPx: number | undefined;
+}
+
+/**
+ * A lockup's lines where the export draws them (`text_overlay._stack_lockup`: box on box,
+ * `spaceBefore` apart, the stack centred on `xPercent`/`yPercent`); `undefined` for a text overlay
+ * whose lines have no looks of their own.
+ */
+export function drawnLockup(
+  input: TextBoxInput,
+  resolution: { readonly width: number; readonly height: number },
+): { readonly lines: readonly DrawnLockupLine[]; readonly box: PixelRect } | undefined {
+  const sizePercent = positive(input.fontSizePercent) ?? TYPED_DEFAULT_SIZE_PERCENT;
+  const boxPercent = positive(input.boxWidthPercent) ?? DEFAULT_TEXT_BOX_WIDTH_PERCENT;
+  const inputs = lockupFitInputs({
+    ...input,
+    fontSizePercent: sizePercent,
+    boxWidthPercent: boxPercent,
+  });
+  if (inputs === undefined || inputs.length === 0) return undefined;
+  const align = input.align === 'left' || input.align === 'right' ? input.align : 'center';
+  const emPx = titleFontPx(sizePercent, resolution.height);
+  let cursor = 0;
+  let above: TypedBlock | undefined;
+  const stacked = inputs.map((line) => {
+    const typed = typedTitleOf(line.typography, line.background)!;
+    const origin = { x: 0, y: 0 };
+    const block = typedTextRects(
+      line.text,
+      { ...line, align },
+      typed,
+      resolution,
+      origin,
+      boxPercent,
+    );
+    const space = above === undefined ? 0 : Math.round(line.spaceBefore * emPx);
+    const gapPx = above === undefined ? undefined : above.roomBelow + space + block.roomAbove;
+    const top = cursor + space;
+    cursor = top + block.box.height;
+    above = block;
+    return { index: line.index, block, gapPx, top };
+  });
+  const top = Math.min(...stacked.map((line) => line.top));
+  const height = Math.max(...stacked.map((line) => line.top + line.block.box.height)) - top;
+  const width = Math.max(...stacked.map((line) => line.block.box.width));
+  const box = {
+    x: (resolution.width * percentOr(input.xPercent, 50)) / 100 - width / 2,
+    y: (resolution.height * percentOr(input.yPercent, 50)) / 100 - height / 2,
+    width,
+    height,
+  };
+  const lines = stacked.map(({ index, block, gapPx, top: lineTop }) => {
+    const slack = width - block.box.width;
+    const x = box.x + (align === 'left' ? 0 : align === 'right' ? slack : slack / 2);
+    const y = box.y + lineTop - top;
+    const moved = (rect: PixelRect): PixelRect => ({
+      ...rect,
+      x: rect.x - block.box.x + x,
+      y: rect.y - block.box.y + y,
+    });
+    return { ...block, index, gapPx, rects: block.rects.map(moved), box: moved(block.box) };
+  });
+  return { lines, box };
+}
+
 function typedTextRects(
   text: string,
   input: TextBoxInput,
@@ -782,7 +891,7 @@ function typedTextRects(
   frame: { readonly width: number; readonly height: number },
   centre: { readonly x: number; readonly y: number },
   boxPercent: number,
-): DrawnText {
+): TypedBlock {
   const typography = parseTextOverlayTypography(input.typography);
   const fontPx = drawnFontPx(input, frame.height, true);
   const font = typedTitleFont(fontOf(input), typed);
@@ -808,7 +917,7 @@ function typedTextRects(
     (word) => advancePx(word, fontPx, font, spacingPx),
     advancePx(' ', fontPx, font, spacingPx),
   );
-  const [ascentEm, descentEm, xHeightEm] = faceLines(font);
+  const [ascentEm, descentEm, xHeightEm, capHeightEm] = faceLines(font);
   const ascent = Math.ceil((ascentEm * fontPx) / 1000);
   const descent = Math.ceil((descentEm * fontPx) / 1000);
   const xHeight = Math.floor((xHeightEm * fontPx) / 1000);
@@ -833,7 +942,16 @@ function typedTextRects(
       height: xHeight + 2 * stroke,
     };
   });
-  return { rects: filled ? [chip, ...rects] : rects, box: chip, fontPx };
+  const capHeight = Math.round((capHeightEm * fontPx) / 1000);
+  return {
+    rects: filled ? [chip, ...rects] : rects,
+    box: chip,
+    fontPx,
+    // The last letter's tracking is room, not letters.
+    widthPx: filled ? chip.width : blockW - Math.max(0, spacingPx),
+    roomAbove: filled ? 0 : padY + ascent - capHeight,
+    roomBelow: filled ? 0 : padY + descent,
+  };
 }
 
 function plainTextRects(

@@ -105,10 +105,10 @@
               "fontWeight": 500,
               "scale": 0.24,
               "textTransform": "uppercase",
-              "letterSpacing": 0.32,
+              "letterSpacing": 0.24,
               "lineHeight": 1.2,
               "color": "#f4f1eabf",
-              "spaceBefore": 0.12
+              "spaceBefore": -0.28
             }
           ]
         },
@@ -237,9 +237,9 @@
               "fontWeight": 500,
               "scale": 0.21,
               "textTransform": "uppercase",
-              "letterSpacing": 0.35,
+              "letterSpacing": 0.2,
               "lineHeight": 1.2,
-              "spaceBefore": 0.1
+              "spaceBefore": -0.31
             }
           ]
         },
@@ -289,7 +289,7 @@
               "letterSpacing": 0.3,
               "lineHeight": 1.2,
               "color": "#ffffffbf",
-              "spaceBefore": 0.1
+              "spaceBefore": -0.16
             }
           ]
         },
@@ -644,11 +644,11 @@
             {},
             {
               "fontFamily": "Raleway",
-              "fontWeight": 400,
-              "scale": 0.4,
-              "letterSpacing": 0.5,
+              "fontWeight": 500,
+              "scale": 0.37,
+              "letterSpacing": 0.22,
               "color": "#f4f1eabf",
-              "spaceBefore": 0.35
+              "spaceBefore": -0.36
             }
           ]
         },
@@ -855,9 +855,9 @@
               "fontStyle": "normal",
               "scale": 0.26,
               "textTransform": "uppercase",
-              "letterSpacing": 0.35,
+              "letterSpacing": 0.25,
               "lineHeight": 1.2,
-              "spaceBefore": -0.1
+              "spaceBefore": -0.28
             }
           ]
         },
@@ -1983,7 +1983,7 @@
               "letterSpacing": 0.15,
               "lineHeight": 1.2,
               "color": "#ffffffbf",
-              "spaceBefore": 0.1
+              "spaceBefore": -0.28
             }
           ]
         },

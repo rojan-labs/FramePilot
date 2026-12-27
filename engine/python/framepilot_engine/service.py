@@ -125,6 +125,7 @@ from framepilot_engine.audio.asr import (
     transcribe,
 )
 from framepilot_engine.audio.asr import get_status as get_status
+from framepilot_engine.audio.word_times import settle_word_times
 from framepilot_engine.brain.captioner import (
     CaptionProviderConfig,
     CaptionProviderKind,
@@ -397,7 +398,13 @@ from framepilot_engine.singleflight import (
     LeasedWork,
     SingleFlight,
 )
-from framepilot_engine.timeline.models import Asset, Project, ProjectFile, ProjectFileError
+from framepilot_engine.timeline.models import (
+    Asset,
+    Project,
+    ProjectFile,
+    ProjectFileError,
+    TranscriptWord,
+)
 from framepilot_engine.validation.render_validation import (
     ExpectedRender,
     ValidationReport,
@@ -2665,12 +2672,11 @@ class AsrSetupProgressResponse(BaseModel):
 
 
 class TranscribeRequest(AnalysisProjectSource):
-    """Request body for ``POST /transcribe`` (plan H0.1) — local whisper-cli ASR.
+    """Request body for ``POST /transcribe`` (plan H0.1).
 
-    When a TwelveLabs key is active and the asset is TwelveLabs-indexed, the route
-    instead returns TwelveLabs' native transcription (no second ASR pass — the
-    audio was already transcribed at index time). ``project_id`` is needed only for
-    that path, to read the asset's TwelveLabs video mapping from the project brain.
+    ``provider`` alone decides who transcribes. A TwelveLabs key changes nothing while it
+    says ``whisper-cli``. ``project_id`` is needed only for TwelveLabs, to read the asset's
+    video mapping from the project brain.
     """
 
     asset_id: str | None = Field(
@@ -2694,8 +2700,8 @@ class TranscribeRequest(AnalysisProjectSource):
     twelve_labs_key: str | None = Field(
         default=None,
         alias="twelveLabsKey",
-        description="TwelveLabs key; when set (and the asset is indexed) its transcription is "
-        "returned instead of running whisper. Falls back to TWELVELABS_API_KEY. Never logged.",
+        description="Key for the `twelvelabs` provider. Falls back to TWELVELABS_API_KEY. "
+        "Never logged.",
     )
 
     model_config = {"populate_by_name": True}
@@ -4038,6 +4044,26 @@ def create_app(
         except (FFmpegError, OSError) as exc:
             _log.warning("pauses not measured: asset=%s reason=%s", asset_id, exc)
             return None
+
+    def _settled_transcript(
+        words: list[TranscriptWord], media_path: Path, asset_id: str | None, timeout: float
+    ) -> list[TranscriptWord]:
+        """One asset's words as they enter the project: timed against its sound, and named.
+
+        Every transcriber's words pass here, whoever asked for them. When the pauses cannot be
+        measured the words keep the times the transcriber gave them.
+        """
+        try:
+            info = inspect_media(media_path, timeout=timeout)
+        except (FFmpegError, OSError) as exc:
+            _log.warning("word times not settled: asset=%s reason=%s", asset_id, exc)
+            pauses = None
+        else:
+            pauses = _try_pauses(media_path, info, asset_id or media_path.name, timeout)
+        return [
+            word.model_copy(update={"asset_id": asset_id})
+            for word in settle_word_times(words, pauses or [])
+        ]
 
     def _read_source_facts(
         store: BrainStore,
@@ -6764,14 +6790,11 @@ def create_app(
 
     def _tl_transcribe(
         client: TwelveLabsClient, resolved_root: Path, project_id: str, asset_id: str
-    ) -> list[dict[str, Any]] | None:
+    ) -> list[TranscriptWord] | None:
         """TwelveLabs' native transcription for one asset, or ``None`` if not indexed.
 
-        Returns the words in the project's ``TranscriptWord`` shape (``word`` rather
-        than TwelveLabs' ``value``) so the caller returns them exactly like a whisper
-        transcript. ``None`` means this asset has no TwelveLabs video yet — the caller
-        then falls back to local whisper. A TwelveLabs API failure raises so the route
-        surfaces it honestly rather than silently degrading to a different backend.
+        A TwelveLabs API failure raises so the route surfaces it honestly rather than
+        silently degrading to a different backend.
         """
         try:
             with open_brain(resolved_root, project_id) as store:
@@ -6797,7 +6820,7 @@ def create_app(
             asset_id,
             len(words),
         )
-        return [{"word": w.value, "start": w.start, "end": w.end} for w in words]
+        return [TranscriptWord(word=w.value, start=w.start, end=w.end) for w in words]
 
     @dataclass(frozen=True)
     class _PegasusFetch:
@@ -9160,15 +9183,10 @@ def create_app(
                 freezes = detect_freezes(media_path, total_duration=duration, timeout=timeout)
                 result = {"ranges": [r.model_dump(mode="json") for r in freezes]}
             else:  # AnalysisKind.TRANSCRIPTION
-                words = transcribe(media_path, timeout=timeout)
-                result = {
-                    "words": [
-                        w.model_copy(update={"asset_id": asset_id}).model_dump(
-                            mode="json", by_alias=True
-                        )
-                        for w in words
-                    ]
-                }
+                words = _settled_transcript(
+                    transcribe(media_path, timeout=timeout), media_path, asset_id, timeout
+                )
+                result = {"words": [w.model_dump(mode="json", by_alias=True) for w in words]}
         except (WhisperCliNotFoundError, AsrModelMissingError) as exc:
             return AnalysisEntry(kind=kind, status=AnalysisEntryStatus.UNAVAILABLE, reason=str(exc))
         except (FFmpegError, AsrError, FileNotFoundError) as exc:
@@ -9904,7 +9922,7 @@ def create_app(
 
     @app.post("/transcribe", response_model=TranscribeResponse)
     def transcribe_route(req: TranscribeRequest) -> TranscribeResponse:
-        """Transcribe an asset's audio with the local whisper-cli ASR (plan H0.1).
+        """Transcribe an asset's audio with the chosen provider (plan H0.1).
 
         Honest-unavailable: a missing binary/model is reported as 503 (never a
         fabricated transcript) so the caller can surface an actionable "run
@@ -9942,9 +9960,14 @@ def create_app(
                     "TwelveLabs has not finished indexing this asset yet. "
                     "Retry after indexing completes.",
                 )
+            # Without the nulls: their absence is how the editor tells a hosted transcript
+            # from a local one (editor-core `transcript-timing.ts`, #179).
             return TranscribeResponse(
                 asset_id=resolved_id,
-                words=[{**word, "assetId": resolved_id} for word in tl_words],
+                words=[
+                    w.model_dump(by_alias=True, exclude_none=True)
+                    for w in _settled_transcript(tl_words, media_path, resolved_id, timeout)
+                ],
             )
 
         try:
@@ -9974,8 +9997,8 @@ def create_app(
         return TranscribeResponse(
             asset_id=resolved_id,
             words=[
-                w.model_copy(update={"asset_id": resolved_id}).model_dump(by_alias=True)
-                for w in words
+                w.model_dump(by_alias=True)
+                for w in _settled_transcript(words, media_path, resolved_id, timeout)
             ],
         )
 

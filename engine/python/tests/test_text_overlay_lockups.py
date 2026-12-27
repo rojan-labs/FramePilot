@@ -12,8 +12,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from framepilot_engine.ai_tools.text_overlay_styles import (
+    text_overlay_style_params,
+    with_line_args,
+)
 from framepilot_engine.render.captions import render_caption_raster
 from framepilot_engine.render.text_overlay import (
+    lockup_gaps_px,
     rasterize_text_overlay,
     rasterize_text_overlay_layers,
     text_overlay_caption_style,
@@ -211,3 +216,35 @@ def test_the_drawn_size_is_the_stacked_boxes() -> None:
     boxes = [(r.image.shape[1] - 2 * r.margin, r.image.shape[0] - 2 * r.margin) for r in rasters]
     assert width == max(w for w, _ in boxes)
     assert height == sum(h for _, h in boxes)
+
+
+#: The gap `overlay-fit.test.ts` ("drawnLockup") measures for the same titles: the two sides place
+#: a line by the same number, so a `gapPercent` set in either is the gap the export draws.
+SHARED_GAPS = {"cinematic": 40, "doc-title": 61, "accent-bar": 0}
+
+
+@pytest.mark.parametrize("style", SHARED_GAPS)
+def test_the_gap_is_the_clear_space_the_export_draws(style: str) -> None:
+    params = text_overlay_style_params(style)
+    text = "ICELAND\nTHE HIGHLANDS ON FOOT"
+    gap = lockup_gaps_px(text, params, W, H)[1]
+    assert gap == pytest.approx(SHARED_GAPS[style], abs=1)
+    if style == "accent-bar":
+        return
+    # Without the shadows, the rows between the two lines of capitals are empty.
+    params["typography"].pop("shadow", None)
+    rows = _ink_rows(rasterize_text_overlay(text, params, W, H))
+    assert np.diff(rows).max() - 1 == pytest.approx(gap, abs=3)
+
+
+def test_a_line_arg_sets_that_gap_and_leaves_the_other_lines() -> None:
+    params = text_overlay_style_params("cinematic")
+    text = "ICELAND\nTHE HIGHLANDS ON FOOT"
+    changed = with_line_args(
+        params, text, 2, {"color": "#ffffff"}, size_percent=3.0, gap_percent=2.0, frame=(W, H)
+    )
+    assert changed["typography"]["lines"][0] == params["typography"]["lines"][0]
+    assert changed["typography"]["lines"][1]["color"] == "#ffffff"
+    assert lockup_gaps_px(text, changed, W, H)[1] == pytest.approx(0.02 * H, abs=1)
+    with pytest.raises(ValueError, match="no line above"):
+        with_line_args(params, text, 1, {}, size_percent=None, gap_percent=2.0, frame=(W, H))

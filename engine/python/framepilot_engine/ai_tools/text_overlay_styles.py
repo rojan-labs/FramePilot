@@ -13,9 +13,12 @@ render time, which is why the artifact lives beside the tools and not in ``rende
 from __future__ import annotations
 
 import json
+import math
 from functools import cache
 from importlib import resources
 from typing import Any
+
+from framepilot_engine.render.text_overlay import lockup_gaps_px
 
 __all__ = [
     "bundled_font_families",
@@ -25,6 +28,7 @@ __all__ = [
     "text_overlay_style_ids",
     "text_overlay_style_params",
     "weight_the_family_has",
+    "with_line_args",
 ]
 
 
@@ -227,3 +231,84 @@ def look_on_every_line(
             del line["fontStyle"]
         following.append(line)
     return {**typography, "lines": following}
+
+
+#: The size a text overlay is drawn at when none is stored, percent of the frame height.
+_DEFAULT_SIZE_PERCENT = 8.0
+#: ``TextOverlayLineSchema``'s largest ``scale``, and its ``spaceBefore`` range either way.
+_MAX_LINE_SCALE = 8.0
+_MAX_SPACE_BEFORE_EM = 3.0
+_MAX_LINES = 6
+_DEFAULT_PADDING_EM = 0.35
+_DEFAULT_LINE_GAP_EM = 1 / 6
+
+
+def _even_lines(count: int, typography: dict[str, Any], background: object) -> list[dict[str, Any]]:
+    """Line entries that stack a plain block where it stood (TS ``evenLines``)."""
+    if isinstance(background, str) and background.strip():
+        return []
+    line_height = typography.get("lineHeight")
+    gap = _DEFAULT_LINE_GAP_EM if line_height is None else float(line_height) - 1
+    space = max(0.0, gap) - 2 * _DEFAULT_PADDING_EM
+    return [{} if i == 0 else {"spaceBefore": space} for i in range(min(count, _MAX_LINES))]
+
+
+def with_line_args(
+    params: dict[str, Any],
+    text: str,
+    line: int,
+    look: dict[str, Any],
+    *,
+    size_percent: float | None,
+    gap_percent: float | None,
+    frame: tuple[int, int],
+) -> dict[str, Any]:
+    """``params`` with line ``line`` (1 is the first) of ``text`` changed (TS ``withLineChange``).
+
+    :param look: The line's look fields, in the project's camelCase.
+    :param size_percent: Glyph height in percent of the frame height.
+    :param gap_percent: The space seen above the line, in percent of the frame height.
+    :param frame: ``(width, height)`` of the project's frame.
+    :raises ValueError: When the text has no such line, or no line above one given a gap.
+    """
+    paragraphs = text.split("\n")
+    if line > len(paragraphs):
+        raise ValueError(
+            f"There is no line {line}: the text has {len(paragraphs)}. Pass `text` "
+            "with its lines joined by \\n to add one."
+        )
+    stored = params.get("typography")
+    typography = stored if isinstance(stored, dict) else PLAIN_TEXT_OVERLAY_TYPOGRAPHY
+    lines = list(
+        typography.get("lines")
+        or _even_lines(len(paragraphs), typography, params.get("background"))
+    )
+    lines += [{} for _ in range(line - len(lines))]
+    own = {**lines[line - 1], **look}
+    family = own.get("fontFamily", params.get("fontFamily"))
+    refusal = italic_refusal(look.get("fontStyle"), family)
+    if refusal is not None:
+        raise ValueError(refusal)
+    weight = own.get("fontWeight", params.get("fontWeight"))
+    shipped = weight_the_family_has(family, weight)
+    if "fontWeight" in own or shipped != weight:
+        own["fontWeight"] = shipped
+    size = float(params.get("fontSizePercent", _DEFAULT_SIZE_PERCENT))
+    if size_percent is not None:
+        scale = math.floor(size_percent / size * 10_000 + 1e-6) / 10_000
+        own["scale"] = min(_MAX_LINE_SCALE, scale)
+    lines[line - 1] = own
+    changed = {**params, "typography": {**typography, "lines": lines}}
+    if gap_percent is None:
+        return changed
+    width, height = frame
+    gap_px = lockup_gaps_px(text, changed, width, height).get(line - 1)
+    if gap_px is None:
+        raise ValueError(
+            "`gapPercent` is the space between a line and the one above it, and there is no line "
+            "above. Lines are joined by \\n in `text`; to move the whole overlay use yPercent."
+        )
+    em_px = max(1, int(height * size / 100))
+    space = own.get("spaceBefore", 0.0) + (height * gap_percent / 100 - gap_px) / em_px
+    own["spaceBefore"] = round(min(_MAX_SPACE_BEFORE_EM, max(-_MAX_SPACE_BEFORE_EM, space)), 3)
+    return changed

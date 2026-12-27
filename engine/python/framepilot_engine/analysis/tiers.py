@@ -98,8 +98,9 @@ ANALYZER_VERSIONS: dict[AnalysisKind, int] = {
     # v2 (2026-10-03): word times come from whisper.cpp DTW (flash attention off) with a
     # median-relative duration cap, and punctuation-only tokens are no longer words. A
     # cached v1 row carries spans like "." 0.02-24.96 s that cuts and captions read as
-    # speech. Kept equal to `audio/asr.py`'s TRANSCRIPT_TIMING_VERSION.
-    AnalysisKind.TRANSCRIPTION: 2,
+    # speech. v3 (2026-12-27): sentences, fewer invented repeats, and word times settled
+    # against the pauses (ADR 0219). Kept equal to `audio/asr.py`'s TRANSCRIPT_TIMING_VERSION.
+    AnalysisKind.TRANSCRIPTION: 3,
 }
 
 # An analyzer missing a version would only surface as a KeyError inside the cache

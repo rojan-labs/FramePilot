@@ -58,6 +58,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
+- Titles set in two or more lines hold together: the Cinematic, Documentary, Serif + wide, Wedding, Editorial and Testimonial styles set the supporting line closer to the headline, and the assistant can change one line's size, spacing or gap without splitting the title.
+- Transcripts: word times now match the sound, with local speech-to-text and with TwelveLabs. Silence removal no longer skips real pauses because a word seemed to be in them, and cuts and captions land closer to the words. Transcribe a clip again to get the new times.
+- Transcripts: local speech-to-text writes English in sentences even when a recording starts in the middle of one, and no longer fills music or end credits with a line it keeps repeating.
 - Titles, logos, stickers and cut-outs now move as one piece as they enter and leave. Before, a still copy of their shape could stay behind while the picture moved.
 - Titles, logos and stickers that zoom, spin, stretch or slide in are no longer cut off at an invisible box, and a blur exit now softens them instead of making them vanish. A small title that slides in now comes from outside the frame.
 - AI: the closing report no longer says shots were chosen without looking at the footage when the assistant had looked at it.

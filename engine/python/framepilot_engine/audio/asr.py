@@ -980,6 +980,10 @@ def collapse_repeated_phrases(
     past the second copy — a small, visible loss against a transcript that is otherwise
     unusable for every downstream tool that reads it.
 
+    A stuck decoder leaves the loop in pieces ("You know... You know..." after 58 rounds of
+    "You know... there's a lesson to be learned from this."), so after a loop of several
+    words everything up to the first word that was not in it goes too.
+
     Timings are untouched: entries are only dropped, never rewritten, so an already
     monotonic list stays monotonic.
 
@@ -1022,8 +1026,64 @@ def collapse_repeated_phrases(
             repeats,
             dropped,
         )
+        looped = {_bare(word) for word, _start, _end in words[index : index + cycle_length]}
         index += cycle_length * repeats
+        while cycle_length > 1 and index < total and _bare(words[index][0]) in looped:
+            index += 1
     return result
+
+
+#: This many words starting within this long is no speech: 20 a second, where the fastest
+#: talker manages 7. Alignment piles words onto one instant when it finds no sound for them.
+_STACKED_WORDS = 10
+_STACKED_SECONDS = 0.5
+#: How far back a stacked word may have been said for it to be a repeat.
+_REPEAT_REACH_WORDS = 30
+
+
+def _bare(word: str) -> str:
+    """A word without its case and punctuation, to compare it with another."""
+    return "".join(c for c in word.casefold() if unicodedata.category(c)[0] in "LNM")
+
+
+def drop_stacked_repeats(
+    words: list[tuple[str, float, float]],
+) -> list[tuple[str, float, float]]:
+    """Drop words whisper repeated without hearing them (pure).
+
+    Over music, credits or noise whisper goes on writing what it wrote last. When the phrases
+    vary, :func:`collapse_repeated_phrases` sees no loop: "Okay. We're at home. Okay. Okay.
+    We're at home." Two things give them away together. The words are stacked on one instant,
+    and all of them were just said. Either alone happens in real speech: alignment stacked
+    "dream where, uh, I'm in some kind of like a dream" on a podcast, and people do repeat
+    themselves, in their own time.
+
+    :param words: ``(text, start, end)`` in order, with the starts alignment gave.
+    :returns: The same tuples without the invented repeats.
+    """
+    stacked: set[int] = set()
+    for first in range(len(words) - _STACKED_WORDS + 1):
+        last = first + _STACKED_WORDS - 1
+        if words[last][1] - words[first][1] < _STACKED_SECONDS:
+            stacked.update(range(first, last + 1))
+    kept: list[tuple[str, float, float]] = []
+    index = 0
+    while index < len(words):
+        said = {_bare(word) for word, _start, _end in kept[-_REPEAT_REACH_WORDS:]}
+        end = index
+        while end in stacked and _bare(words[end][0]) in said:
+            end += 1
+        if end - index < _STACKED_WORDS:
+            kept.append(words[index])
+            index += 1
+            continue
+        _log.warning(
+            "Dropped %d words whisper repeated at %.1f s without hearing them",
+            end - index,
+            words[index][1],
+        )
+        index = end
+    return kept
 
 
 def _clamp_monotonic(
@@ -1085,7 +1145,8 @@ def parse_whisper_json(data: dict[str, Any]) -> list[TranscriptWord]:
     # The collapse runs after BOTH segment branches have contributed, so a loop that
     # spans a segment boundary (which the captured 396-repeat loop does) is seen as one
     # run of words.
-    return _clamp_monotonic(collapse_repeated_phrases(_cap_word_ends(timed)))
+    heard = drop_stacked_repeats(collapse_repeated_phrases(_cap_word_ends(timed)))
+    return _clamp_monotonic(heard)
 
 
 # ---------------------------------------------------------------------------
@@ -1405,6 +1466,64 @@ def _whisper_words(wav_path: Path) -> list[TranscriptWord]:
     return parse_whisper_json(data)
 
 
+#: Written before the recording as if it had been said, so whisper goes on in sentences. A
+#: recording that starts mid-sentence is otherwise written in lower case without a full stop,
+#: and whisper's own last words then keep it that way: 4185 words of a podcast had none.
+_SENTENCES_PROMPT = "Hello, and welcome back. Did you sleep well? Yes, I did."
+
+#: The language the prompt is in. Given before Spanish or Hindi that starts mid-sentence it
+#: turned the transcript into an English translation, so no other language gets it. Those
+#: came back in sentences without it.
+_PROMPT_LANGUAGE = "en"
+
+#: How sure whisper must be. It calls plain noise English at 0.65 and wrote "I'm going to
+#: sleep well" over it from the prompt; it called speech, also under music, English at 0.99.
+_PROMPT_MIN_PROBABILITY = 0.9
+
+_DETECTED_LANGUAGE = re.compile(r"auto-detected language: (\w+) \(p = ([\d.]+)\)")
+
+#: Runs a whisper-cli argv to its end and returns what it printed, or ``None`` when it could
+#: not be run. Injectable so tests never run a binary.
+LanguageReader = Callable[[Sequence[str], float], str | None]
+
+
+def _run_language_detection(argv: Sequence[str], timeout: float) -> str | None:
+    try:
+        completed = subprocess.run(
+            validate_safe_argv(argv), capture_output=True, timeout=timeout, check=False
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        _log.warning("Could not detect the spoken language: %s", exc)
+        return None
+    return (completed.stdout + completed.stderr).decode("utf-8", errors="replace")
+
+
+def _starts_in_english(
+    whisper_cli: str,
+    *,
+    model: str,
+    model_file: Path,
+    wav_path: Path,
+    read_language: LanguageReader,
+) -> bool:
+    """Whether the recording opens in what is certainly English speech.
+
+    whisper reads the first 30 s for this, as it does before every transcription, and stops.
+    """
+    if model.endswith(".en"):
+        return True
+    printed = read_language(
+        [whisper_cli, "-m", str(model_file), "-f", str(wav_path), "-l", "auto", "-dl"],
+        WHISPER_MIN_TIMEOUT_SECONDS,
+    )
+    detected = _DETECTED_LANGUAGE.search(printed or "")
+    return (
+        detected is not None
+        and detected[1] == _PROMPT_LANGUAGE
+        and float(detected[2]) >= _PROMPT_MIN_PROBABILITY
+    )
+
+
 def _installed_model(model: str) -> Path:
     """The model's file, or :class:`AsrModelMissingError` when it was never set up."""
     model_file = model_path(model)
@@ -1420,6 +1539,7 @@ def transcribe_local(
     run: SubprocessRunner | None = None,
     timeout: float | None = 300.0,
     read_help: HelpReader | None = None,
+    read_language: LanguageReader | None = None,
 ) -> list[TranscriptWord]:
     """Transcribe ``media_path`` with the local whisper-cli binary.
 
@@ -1435,6 +1555,7 @@ def transcribe_local(
         (:func:`whisper_timeout_seconds`).
     :param read_help: Injectable whisper-cli ``--help`` reader, used to detect ``-nfa``
         support (:func:`whisper_cli_supports_no_flash_attn`).
+    :param read_language: Injectable whisper-cli language detection.
     :returns: Word-level transcript entries in chronological order.
     :raises WhisperCliNotFoundError: If the binary cannot be located.
     :raises AsrModelMissingError: If the model is not installed locally.
@@ -1459,6 +1580,14 @@ def transcribe_local(
             wav_paths=[wav_path],
             read_help=read_help,
         )
+        if _starts_in_english(
+            whisper_cli,
+            model=model,
+            model_file=model_file,
+            wav_path=wav_path,
+            read_language=read_language or _run_language_detection,
+        ):
+            argv += ["--prompt", _SENTENCES_PROMPT]
         runner(argv, whisper_timeout_seconds(_wav_duration_seconds(wav_path), floor=timeout))
         return _whisper_words(wav_path)
 
@@ -1485,10 +1614,11 @@ def cache_dir() -> Path:
 #: - 2: DTW word starts and ends with ``-nfa``, a median-relative duration cap, and
 #:   punctuation-only tokens folded into words. v1 entries carry spans like ``"."``
 #:   0.02-24.96 s and must not be served again.
+#: - 3: English is prompted into sentences, and repeats whisper did not hear are dropped.
 #:
 #: The ``/analyze`` brain cache keys on ``ANALYZER_VERSIONS[TRANSCRIPTION]`` in
 #: ``analysis/tiers.py``; bump it together with this.
-TRANSCRIPT_TIMING_VERSION = 2
+TRANSCRIPT_TIMING_VERSION = 3
 
 
 def _content_hash(

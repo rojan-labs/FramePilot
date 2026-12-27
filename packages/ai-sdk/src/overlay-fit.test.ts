@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getTextOverlayStyle } from '@framepilot/timeline-schema/text-overlay-styles';
 import {
+  drawnLockup,
   drawnTextRects,
   largestFittingSizePercent,
   overflowingWords,
@@ -390,5 +391,32 @@ describe('drawnTextRects', () => {
     expect(drawnTextRects({ text: '   ' }, VERTICAL)).toBeUndefined();
     expect(drawnTextRects({ text: 42 }, VERTICAL)).toBeUndefined();
     expect(drawnTextRects({ text: 'Hi' }, { width: 0, height: 1920 })).toBeUndefined();
+  });
+});
+
+describe('drawnLockup', () => {
+  const FRAME = { width: 1920, height: 1080 };
+  const titled = (style: string) => ({
+    ...getTextOverlayStyle(style)!.look,
+    text: 'ICELAND\nTHE HIGHLANDS ON FOOT',
+  });
+
+  // The engine draws the same gaps: test_text_overlay_lockups.py SHARED_GAPS.
+  it.each([
+    ['cinematic', 40],
+    ['doc-title', 61],
+    ['accent-bar', 0],
+  ])('measures the space the export draws between the lines of %s', (style, gap) => {
+    const second = drawnLockup(titled(style), FRAME)!.lines[1]!;
+    expect(Math.abs(second.gapPx! - gap)).toBeLessThanOrEqual(1);
+  });
+
+  it('gives the collision check each line at its own size, stacked and centred', () => {
+    const params = titled('cinematic');
+    const { rects, box } = drawnTextRects(params, FRAME)!;
+    expect(rects).toHaveLength(2);
+    expect(rects[1]!.y).toBeGreaterThan(rects[0]!.y + rects[0]!.height);
+    expect(rects[1]!.height).toBeLessThan(rects[0]!.height / 2);
+    expect(box.y + box.height / 2).toBeCloseTo((1080 * params.yPercent) / 100);
   });
 });

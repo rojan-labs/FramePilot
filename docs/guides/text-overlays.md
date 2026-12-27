@@ -116,6 +116,11 @@ Sources:
 - `chip`, the chip's shape.
 - `spaceBefore`, in ems of the overlay's size. It may be negative, so lines overlap.
 
+The assistant sets one line at a time: `lines` when it adds a text overlay, `line` when it restyles
+one. It gives the gap as `gapPercent`, the clear space above the line in percent of the frame height,
+and the tool turns that into `spaceBefore`. The stored value counts from padded boxes that nobody can
+see, so it is a poor thing to ask for. The answer names each line's drawn width and gap.
+
 See [ADR 0197](../adr/0197-text-overlay-lockups.md).
 
 ## Inspector (Text tab)

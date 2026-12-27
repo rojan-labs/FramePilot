@@ -885,6 +885,185 @@
             "minimum": 0.7,
             "maximum": 3
           },
+          "lines": {
+            "type": [
+              "array"
+            ],
+            "items": {
+              "type": [
+                "object"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "line"
+              ],
+              "properties": {
+                "background": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "color": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "fontFamily": {
+                  "type": [
+                    "string"
+                  ],
+                  "enum": [
+                    "Abril Fatface",
+                    "Alfa Slab One",
+                    "Amatic SC",
+                    "Anton",
+                    "Archivo Black",
+                    "Bangers",
+                    "Barlow",
+                    "Barlow Condensed",
+                    "Bebas Neue",
+                    "Big Shoulders",
+                    "Bodoni Moda",
+                    "Bricolage Grotesque",
+                    "Bungee",
+                    "Caveat",
+                    "Caveat Brush",
+                    "Chewy",
+                    "Cinzel",
+                    "Courier Prime",
+                    "DM Sans",
+                    "DM Serif Display",
+                    "Dancing Script",
+                    "Exo 2",
+                    "Figtree",
+                    "Fraunces",
+                    "Fredoka",
+                    "Geist",
+                    "Gloock",
+                    "Gloria Hallelujah",
+                    "Great Vibes",
+                    "Homemade Apple",
+                    "IBM Plex Mono",
+                    "Instrument Serif",
+                    "Inter",
+                    "JetBrains Mono",
+                    "Josefin Sans",
+                    "Kanit",
+                    "Kaushan Script",
+                    "Knewave",
+                    "Lato",
+                    "League Gothic",
+                    "League Spartan",
+                    "Lexend",
+                    "Libre Baskerville",
+                    "Lilita One",
+                    "Lobster",
+                    "Lora",
+                    "Luckiest Guy",
+                    "Manrope",
+                    "Merriweather",
+                    "Montserrat",
+                    "Mr Dafoe",
+                    "Nunito",
+                    "Open Sans",
+                    "Orbitron",
+                    "Oswald",
+                    "Outfit",
+                    "Pacifico",
+                    "Passion One",
+                    "Patrick Hand",
+                    "Paytone One",
+                    "Permanent Marker",
+                    "Playfair Display",
+                    "Plus Jakarta Sans",
+                    "Poppins",
+                    "Prata",
+                    "Press Start 2P",
+                    "Quicksand",
+                    "Raleway",
+                    "Righteous",
+                    "Roboto",
+                    "Roboto Slab",
+                    "Rock Salt",
+                    "Rubik",
+                    "Rubik Mono One",
+                    "Russo One",
+                    "Sacramento",
+                    "Satisfy",
+                    "Shadows Into Light",
+                    "Shrikhand",
+                    "Silkscreen",
+                    "Sora",
+                    "Space Grotesk",
+                    "Space Mono",
+                    "Staatliches",
+                    "Syne",
+                    "Teko",
+                    "Titan One",
+                    "Unbounded",
+                    "Urbanist",
+                    "VT323",
+                    "Yellowtail",
+                    "Young Serif"
+                  ]
+                },
+                "fontStyle": {
+                  "type": [
+                    "string"
+                  ],
+                  "enum": [
+                    "italic",
+                    "normal"
+                  ]
+                },
+                "fontWeight": {
+                  "type": [
+                    "integer"
+                  ],
+                  "minimum": 100,
+                  "maximum": 900
+                },
+                "gapPercent": {
+                  "type": [
+                    "number"
+                  ],
+                  "minimum": -30,
+                  "maximum": 50
+                },
+                "letterSpacing": {
+                  "type": [
+                    "number"
+                  ],
+                  "minimum": -0.2,
+                  "maximum": 0.6
+                },
+                "line": {
+                  "type": [
+                    "integer"
+                  ],
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "sizePercent": {
+                  "type": [
+                    "number"
+                  ],
+                  "maximum": 100,
+                  "exclusiveMinimum": 0
+                },
+                "textTransform": {
+                  "type": [
+                    "string"
+                  ],
+                  "enum": [
+                    "lowercase",
+                    "none",
+                    "uppercase"
+                  ]
+                }
+              }
+            }
+          },
           "outlineColor": {
             "type": [
               "string"
@@ -6784,6 +6963,13 @@
             ],
             "minimum": 100,
             "maximum": 900
+          },
+          "gapPercent": {
+            "type": [
+              "number"
+            ],
+            "minimum": -30,
+            "maximum": 50
           },
           "letterSpacing": {
             "type": [

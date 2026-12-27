@@ -533,3 +533,89 @@ def test_the_analyze_cache_version_moves_with_the_timing_version() -> None:
     # `/analyze` stores transcripts in the brain under ANALYZER_VERSIONS; if it lagged,
     # it would keep serving the inflated v1 words the asr cache no longer does.
     assert ANALYZER_VERSIONS[AnalysisKind.TRANSCRIPTION] == asr.TRANSCRIPT_TIMING_VERSION
+
+
+# --- English is prompted into sentences, and nothing else is ------------------------------
+
+
+def _detected(language: str, probability: float) -> asr.LanguageReader:
+    line = f"whisper_full_with_state: auto-detected language: {language} (p = {probability:.6f})"
+    return lambda _argv, _timeout: line
+
+
+@pytest.mark.parametrize(
+    ("read_language", "prompted"),
+    [
+        (_detected("en", 0.999859), True),
+        # Plain noise is "English" too, and the prompt's own words were written over it.
+        (_detected("en", 0.649471), False),
+        # The English prompt turned Spanish and Hindi into an English translation.
+        (_detected("es", 0.999129), False),
+        (_detected("hi", 0.907904), False),
+        (lambda _argv, _timeout: None, False),
+        (lambda _argv, _timeout: "no such line", False),
+    ],
+    ids=["english", "noise", "spanish", "hindi", "could not run", "unreadable"],
+)
+def test_only_certain_english_is_prompted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    read_language: asr.LanguageReader,
+    prompted: bool,
+) -> None:
+    media = _install_model(monkeypatch, tmp_path)
+    calls: list[list[str]] = []
+
+    asr.transcribe_local(
+        media,
+        run=_recording_runner(calls),
+        read_help=lambda _binary: _HELP_WITH_NFA,
+        read_language=read_language,
+    )
+
+    (argv,) = calls
+    assert ("--prompt" in argv) is prompted
+
+
+# --- Repeats whisper wrote without hearing them are dropped --------------------------------
+
+
+def _said(text: str, start: float, step: float) -> list[tuple[str, float, float]]:
+    return [
+        (word, round(start + i * step, 3), round(start + i * step + 0.1, 3))
+        for i, word in enumerate(text.split())
+    ]
+
+
+def _text(words: list[tuple[str, float, float]]) -> str:
+    return " ".join(word for word, _start, _end in words)
+
+
+def test_repeats_stacked_on_one_instant_are_dropped() -> None:
+    real = _said("A little more. We're at home. Okay. Keep selling. Okay.", 400.0, 0.3)
+    invented = _said("We're at home. Okay. Okay. We're at home. Keep selling. Okay.", 409.9, 0.0)
+    after = _said("Nice landing.", 420.0, 0.4)
+
+    assert asr.drop_stacked_repeats([*real, *invented, *after]) == [*real, *after]
+
+
+def test_real_speech_that_alignment_stacked_is_kept() -> None:
+    before = _said("I keep having", 642.0, 0.2)
+    stacked = _said("dream where, uh, I'm in some kind of like a dream.", 643.3, 0.04)
+
+    assert asr.drop_stacked_repeats([*before, *stacked]) == [*before, *stacked]
+
+
+def test_real_repetition_in_its_own_time_is_kept() -> None:
+    chant = _said("Come down. Come down. A little more. A little more. A little more.", 5.0, 0.3)
+
+    assert asr.drop_stacked_repeats(chant) == chant
+
+
+def test_the_pieces_a_loop_leaves_behind_go_with_it() -> None:
+    loop = " ".join(["You know... there's a lesson."] * 6)
+    words = _said(f"{loop} You know... You know... You Thank you.", 540.0, 0.3)
+
+    assert _text(asr.collapse_repeated_phrases(words)) == (
+        "You know... there's a lesson. You know... there's a lesson. Thank you."
+    )

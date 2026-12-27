@@ -57,7 +57,7 @@ import { ALREADY_LOOKS_THAT_WAY, NothingToChangeError, ToolRefusalError } from '
 import { shapeColour } from './elements.js';
 import type { ToolContext } from '../tool-context.js';
 import { largestFittingOverlaySizePercent, overflowingWords } from '../overlay-fit.js';
-import { withLineChange } from '../lockup-lines.js';
+import { withEveryGap, withLineChange } from '../lockup-lines.js';
 import { describeTextOverlayLook } from '../text-overlay-style-facts.js';
 import {
   MAX_CAPTION_EM_VALUE,
@@ -350,6 +350,29 @@ const TYPOGRAPHY_ARGS = {
     .optional(),
 };
 
+/**
+ * The space seen above a line, in percent of the frame height like `sizePercent`. The stored
+ * `spaceBefore` counts from the lines' padded boxes, which nobody can see: 0.35 em read as a small
+ * nudge and drew a gap twice the headline's height.
+ */
+const gapPercent = numeric(z.number().min(-30).max(50));
+
+/** What `add_text_layer`'s `lines` says about one line; the rest is `set_text_style`'s `line`. */
+const LINE_ARGS = z
+  .object({
+    line: numeric(z.number().int().min(1).max(MAX_TEXT_OVERLAY_LINES)),
+    sizePercent: numeric(z.number().positive().max(100)).optional(),
+    gapPercent: gapPercent.optional(),
+    letterSpacing: TYPOGRAPHY_ARGS.letterSpacing,
+    fontFamily: bundledFontFamily.optional(),
+    fontWeight: cssFontWeight.optional(),
+    fontStyle: TYPOGRAPHY_ARGS.fontStyle,
+    textTransform: TYPOGRAPHY_ARGS.textTransform,
+    color: z.string().optional(),
+    background: z.string().optional(),
+  })
+  .strict();
+
 /** The typography args as a handler receives them. */
 interface TypographyArgs {
   readonly letterSpacing?: number | undefined;
@@ -425,7 +448,10 @@ function assertItalicIsDrawn(a: TypographyArgs, family: unknown): void {
 
 /** The styling args both text tools take, their colours already read. */
 type TextStyleArgs = Parameters<typeof authoredTextParams>[0] &
-  TypographyArgs & { readonly text?: string | undefined };
+  TypographyArgs & {
+    readonly text?: string | undefined;
+    readonly gapPercent?: number | undefined;
+  };
 
 /** Make what `a` set on the whole overlay reach the lines that had their own value for it. */
 function reachEveryLine(params: Record<string, unknown>, a: TextStyleArgs): void {
@@ -444,6 +470,7 @@ function reachEveryLine(params: Record<string, unknown>, a: TextStyleArgs): void
 function withWholeOverlayChange(
   params: Readonly<Record<string, unknown>>,
   a: TextStyleArgs,
+  resolution: { readonly width: number; readonly height: number },
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = {
     ...params,
@@ -457,7 +484,9 @@ function withWholeOverlayChange(
     merged.typography = withTypographyArgs(typographyOf(merged.typography), a);
   }
   reachEveryLine(merged, a);
-  return merged;
+  return a.gapPercent === undefined
+    ? merged
+    : withEveryGap(merged, a.gapPercent, resolution, MAX_BOX_WIDTH_PERCENT);
 }
 
 /** `params` with the words and look `a` names set on line `line`; placement stays the overlay's. */
@@ -495,7 +524,12 @@ function withOneLineChange(
   return withLineChange(
     overlay,
     line,
-    { look, sizePercent: a.sizePercent, text: 'text' in wholeText ? undefined : a.text },
+    {
+      look,
+      sizePercent: a.sizePercent,
+      gapPercent: a.gapPercent,
+      text: 'text' in wholeText ? undefined : a.text,
+    },
     resolution,
     MAX_BOX_WIDTH_PERCENT,
   );
@@ -1068,7 +1102,11 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'what each looks like); any other styling argument overrides just that ' +
         'field, on every line. A lockup style sets each line of `text` in its own face (a small ' +
         'kicker over a headline, a name over a role): write one line per part, ' +
-        'joined by \\n, in the order its look lists. sizePercent is the glyph height ' +
+        'joined by \\n, in the order its look lists. `lines` sets single lines apart from ' +
+        'the rest, e.g. a longer second line smaller, tighter tracked or closer to the ' +
+        'headline: line (1 is the first), sizePercent, and gapPercent, the clear space ' +
+        'above it in percent of the frame height (less than the height of the ' +
+        'capitals beside it reads as one title). sizePercent is the glyph height ' +
         'as a percentage of the frame height (8 is caption-sized, 18 and up is a ' +
         'headline that dominates the frame); xPercent/yPercent place the box centre ' +
         '(50/50 is the middle, y 15 is near the top); fontFamily and fontWeight set ' +
@@ -1102,6 +1140,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         fontFamily: bundledFontFamily.optional(),
         fontWeight: cssFontWeight.optional(),
         ...TYPOGRAPHY_ARGS,
+        lines: z.array(LINE_ARGS).min(1).max(MAX_TEXT_OVERLAY_LINES).optional(),
       })
       .strict(),
     (args, ctx) => {
@@ -1187,7 +1226,15 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         requested.typography = withTypographyArgs(typographyOf(requested.typography), a);
       }
       reachEveryLine(requested, a);
-      const params = fitTextOverlayParams(a.text, requested, ctx.project.resolution);
+      // Top line first: a gap is measured from the line above as it will be drawn.
+      const { text: _text, ...lined } = [...(a.lines ?? [])]
+        .sort((one, other) => one.line - other.line)
+        .reduce<Record<string, unknown>>(
+          (changed, { line, ...own }) =>
+            withOneLineChange(changed, textColourArgs(own), line, ctx.project.resolution),
+          { ...requested, text: a.text },
+        );
+      const params = fitTextOverlayParams(a.text, lined, ctx.project.resolution);
       const placed = createLaneAllocator(ctx.project.timeline).allocate(a.trackId, a.start, a.end);
       const trackId = placed.trackId;
       const clipId = textOverlayClipId(ctx.project.timeline, trackId, a.start);
@@ -1232,6 +1279,9 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         "add_text_layer created and only what changes, in add_text_layer's units; a " +
         'styling argument overrides that field of the style, on every line. With ' +
         "`line` (1 is the first) the words, size and look are that line's alone. " +
+        'gapPercent is the clear space above that line, or between all the lines without ' +
+        '`line`, in percent of the frame height: lower it to bring lines together ' +
+        '(lineHeight only spaces the rows one line wraps into). ' +
         'The words are re-fitted to the box. Timing and track stay as they are (move_clip and ' +
         'trim_clip change those).',
     },
@@ -1239,6 +1289,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       .object({
         clipId: z.string().min(1),
         line: numeric(z.number().int().min(1).max(MAX_TEXT_OVERLAY_LINES)).optional(),
+        gapPercent: gapPercent.optional(),
         text: z.string().min(1).optional(),
         style: z.enum(TEXT_OVERLAY_STYLE_IDS).optional(),
         sizePercent: numeric(z.number().positive().max(100)).optional(),
@@ -1280,7 +1331,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       };
       const merged =
         a.line === undefined
-          ? withWholeOverlayChange(styled, a)
+          ? withWholeOverlayChange(styled, a, ctx.project.resolution)
           : withOneLineChange(styled, a, a.line, ctx.project.resolution);
       const fitted = fitTextOverlayParams(
         typeof merged.text === 'string' ? merged.text : '',
@@ -1306,6 +1357,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
             key === 'fontSizePercent' ? 'sizePercent' : key,
           ),
           ...TYPOGRAPHY_ARG_NAMES.filter((name) => a[name as keyof TypographyArgs] !== undefined),
+          ...(a.gapPercent === undefined ? [] : ['gapPercent']),
         ];
         if (named.length > 0) {
           throw new NothingToChangeError(
@@ -1318,7 +1370,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         throw new ToolRefusalError(
           `Nothing to change on ${a.clipId}: name at least one of text, style, sizePercent, ` +
             'color, background, align, boxWidthPercent, xPercent, yPercent, fontFamily, ' +
-            `fontWeight or ${TYPOGRAPHY_ARG_NAMES.join(', ')}.`,
+            `fontWeight, gapPercent or ${TYPOGRAPHY_ARG_NAMES.join(', ')}.`,
           { editorReason: 'no new look was given' },
         );
       }

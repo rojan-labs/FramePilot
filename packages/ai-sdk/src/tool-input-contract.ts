@@ -452,6 +452,10 @@ const NAMES_LISTED_ELSEWHERE: Readonly<Record<string, readonly NamesListedElsewh
     { path: ['style'], what: 'designed text overlay style id', listedBy: 'add_text_layer' },
     { path: ['fontFamily'], what: 'bundled font family', listedBy: 'add_text_layer' },
   ],
+  // The top-level `fontFamily` beside it carries the list.
+  add_text_layer: [
+    { path: ['lines', 'fontFamily'], what: 'bundled font family', listedBy: '`fontFamily`' },
+  ],
   measure_subject: [
     {
       path: ['style', 'fontFamily'],
@@ -461,7 +465,7 @@ const NAMES_LISTED_ELSEWHERE: Readonly<Record<string, readonly NamesListedElsewh
   ],
 };
 
-/** `node` with the property at `path` replaced by `replacement`; untouched when absent. */
+/** `node` with the property at `path` (a list steps into its items) replaced; untouched when absent. */
 function withProperty(
   node: ToolParameterSchema,
   path: readonly string[],
@@ -469,6 +473,10 @@ function withProperty(
 ): ToolParameterSchema {
   const [head, ...rest] = path;
   if (head === undefined) return node;
+  const items = record((node as Record<string, unknown>).items);
+  if (items) {
+    return { ...node, items: withProperty(items as ToolParameterSchema, path, replacement) };
+  }
   const properties = objectProperties(node);
   const child = record(properties[head]);
   if (!child) return node;

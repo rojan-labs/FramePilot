@@ -303,6 +303,10 @@ class CaptionLayout:
     box_width: int
     #: Width of the frame it is laid out on, in pixels.
     frame_width: int
+    #: Empty pixels from the box's top to the first row's capitals, and from the last row's
+    #: baseline to the box's bottom. Zero for the unstyled baseline, whose box is always drawn.
+    room_above: int = 0
+    room_below: int = 0
 
     @property
     def overflows(self) -> bool:
@@ -340,11 +344,27 @@ def measure_caption_layout(
         image = _render_baseline_caption_image(text, frame_width, frame_height)
         return CaptionLayout(rows=len(lines), box_width=image.shape[1], frame_width=frame_width)
     layout = _layout_styled_caption(text, frame_width, frame_height, style, words or [], 0.0)
+    _, first_ascent, _ = layout.line_dims[0]
+    _, _, last_descent = layout.line_dims[-1]
     return CaptionLayout(
         rows=len(layout.lines),
         box_width=layout.block_w + 2 * layout.pad_x,
         frame_width=frame_width,
+        room_above=layout.pad_y + first_ascent - layout.stroke - _cap_height(layout),
+        room_below=layout.pad_y + last_descent - layout.stroke,
     )
+
+
+def _cap_height(layout: _StyledLayout) -> int:
+    """How far the ink of "H" rises above the baseline in the face ``layout`` is set in."""
+    resolved = layout.resolved
+    font = _load_font(
+        resolved.font_family,
+        layout.font_size,
+        resolved.font_weight,
+        resolved.font_style == "italic",
+    )
+    return _font_ascent_descent(font)[0] - int(font.getbbox("H")[1])
 
 
 def _render_baseline_caption_image(text: str, frame_width: int, frame_height: int) -> np.ndarray:
