@@ -1,7 +1,7 @@
 ---
 name: motion-design
 description: Motion across a whole piece — animated or kinetic titles, graphics and zooms that should feel like one design: choosing a motion language for the brief, presets or keyframes, what earns a move, durations and easing, loops, restraint, a brief's motion rules. A single move is keyframe-animation.
-tools: [get_timeline, get_frame, set_element_animation, add_keyframes, remove_keyframes, punch_in, detect_beats, map_time]
+tools: [get_timeline, get_frame, set_element_animation, add_keyframes, remove_keyframes, punch_in, detect_beats]
 ---
 
 # Motion design
@@ -19,7 +19,7 @@ The motion language of a piece (which elements move, how they enter, hold and le
 - **Hierarchy.** The hero element may travel further and take longer; supporting elements travel less and settle sooner. Related elements enter in sequence with small offsets, not all at once.
 - **Together in, together out.** Elements that enter as a group leave as a group; staggered exits look like a mistake.
 - **Restraint.** Motion that runs while the viewer is reading competes with the reading, so one thing moves at a time and at most one loop is on screen. Prefer opacity, position and scale to rotation, and keep graphics still across a busy transition.
-- **On the beat.** A beat-landed entrance starts on the onset, not near it.
+- **On the beat.** A beat-landed entrance starts on the beat, not near it.
 
 ## Do
 
@@ -29,7 +29,7 @@ The motion language of a piece (which elements move, how they enter, hold and le
 - A loop is keyframes on one property (pulse: scale; float and bounce: y; wiggle and spin: rotation; blink: opacity). It is refused when that property is already keyframed, and it covers the clip as it is now: set it again after lengthening the clip.
 - Captions take none of this; their motion is the caption style's animation (`caption-design`).
 - There is no path or stroke drawing, no word-by-word or per-letter movement on text overlays (letter by letter there is only the `typewriter` in, covered by `text-overlays`), and no motion blur on moving graphics. Build the nearest honest version and name the simplification.
-- Beat-landed entrances: `detect_beats`, then `map_time`, then start the element on that onset.
+- Beat-landed entrances: `detect_beats` on the placed music, then start the element on a time it gives.
 - Order of work: list the element roles, give each its in, out and emphasis, animate one representative, look at it, then give the rest the same values.
 
 ## Check

@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13096,
+      "usedTokens": 13090,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -176,7 +176,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1883,
+            "tokenEstimate": 1885,
             "included": true
           },
           {
@@ -211,7 +211,7 @@
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8095,
+            "tokenEstimate": 8087,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13096,
+          "estimatedInputTokensBeforeSend": 13090,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178712,
+          "estimatedRemainingCapacity": 178718,
           "calculationSource": "local_estimate"
         },
         "compaction": {
