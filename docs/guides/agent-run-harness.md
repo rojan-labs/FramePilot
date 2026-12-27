@@ -50,6 +50,8 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--max-usd` / `--max-minutes` | SDK defaults ($5 / 20 min) | Settings → AI → Run budget. |
 | `--plan-first` | off | The composer's plan-first toggle. |
 | `--provider` | `activeProvider` from `ai-config.json` | For example `mock` for a free plumbing check. |
+| `--model` | the provider's model in Settings → AI | Model under test for this run, for example `claude-opus-5-6`. See [Model under test](#model-under-test). |
+| `--reasoning-effort` | the provider's effort in Settings → AI | `low`, `medium` or `high`, the values Settings offers. Only `claude-agent-sdk` and `openai-codex` use it, so it is refused for any other provider. |
 | `--ask-policy` | `first-option` | How `ask_user` gets answered: `first-option`, `text:<answer>`, or anything else to send a fixed "decide yourself" sentence. |
 | `--port` | `8812` | The harness starts its own sidecar on this port. |
 | `--max-rss-gb` / `--max-swap-growth-gb` | `10` / `1.5` | Watchdog limits. Crossing either kills the whole process tree. |
@@ -57,6 +59,28 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--skip-memory-check` | off | Skips the refusal to start when less than 40% of memory is free. |
 | `--asr-provider` | the provider in Settings → AI | `whisper-cli` forces the engine's local whisper. Any other value is refused. See [Speech-to-text](#speech-to-text). |
 | `--packs-from` | none (empty store) | Run over a copy of an installed Capability Pack store, so masking, background removal, subject detection and the local visual packs work as in the app. See [Installed Capability Packs](#installed-capability-packs). |
+
+## Model under test
+
+`--model` and `--reasoning-effort` replace the values the harness reads for the run's provider.
+The change is in memory: `ai-config.json` is never written.
+
+```sh
+--provider claude-agent-sdk --model claude-opus-5-6 --reasoning-effort high
+```
+
+- Every agent call uses the override, including the request classifier. A fixed effort also
+  replaces the lower effort the classifier asks for, as it does in the app.
+- A tier set through `FRAMEPILOT_TIER_<TIER>_PROVIDER` alone follows the override when it names the
+  run's provider. A tier with its own `FRAMEPILOT_TIER_<TIER>_MODEL`, or on another provider, keeps
+  its model. Leave those variables empty to run everything on the model under test.
+  `harness.log` has a `tier provider selected` line for each tier in use.
+- Media captioning in the sidecar keeps the provider and model from Settings → AI. It describes
+  footage and is not the agent.
+- `harness.log` starts with an `agent under test` line, and `summary.json` records the same
+  `provider`, `model` and `reasoningEffort`. `reasoningEffort: null` means no fixed value, so each
+  call chose its own. `model` is the id that was requested: the provider adapters do not report
+  which model served the call.
 
 ## Speech-to-text
 

@@ -65,13 +65,17 @@ interface ProviderEntry {
   reasoningEffort?: AiReasoningEffort;
 }
 
-const LOGIN_REASONING_PROVIDERS: readonly AiLoginProviderName[] = [
+/** Providers that honour a fixed reasoning effort; every other adapter ignores the setting. */
+export const LOGIN_REASONING_PROVIDERS: readonly AiLoginProviderName[] = [
   'claude-agent-sdk',
   'openai-codex',
 ];
 
-function isReasoningEffort(value: unknown): value is AiReasoningEffort {
-  return value === 'low' || value === 'medium' || value === 'high';
+/** Every reasoning effort the config accepts. */
+export const REASONING_EFFORTS: readonly AiReasoningEffort[] = ['low', 'medium', 'high'];
+
+export function isReasoningEffort(value: unknown): value is AiReasoningEffort {
+  return REASONING_EFFORTS.some((effort) => effort === value);
 }
 
 /** Runtime-only ChatGPT auth seam. Credentials remain owned by the encrypted host service. */
