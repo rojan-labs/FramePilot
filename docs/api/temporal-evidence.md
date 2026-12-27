@@ -99,6 +99,9 @@ with the ledger facts its grade was solved from. `scope` cannot stand in for it:
 and its saturation is a different quantity from the ledger's. Its window may be as long as the shot,
 because the length does not change what is rendered. When the frames hold skin-coloured
 pixels, `skin` carries their mean colour and coverage, which the solved tools' skin cap uses.
+`neutrals` lists the tonal zones (`shadows`, `mids`, `highlights`) that show something grey: how far
+those greys lean in `warmth` and `greenMagenta`, as a mid grey would show it, and their `coverage`. An
+empty list means nothing in the shot is near grey, not that it has no cast (ADR 0220).
 
 Acquisition is bounded to 64 requests, 300 frames per window, and 600 distinct rendered frames per
 batch. Out-of-range frames, duplicate ids, mixed/stale revisions, missing targets, and absent audio

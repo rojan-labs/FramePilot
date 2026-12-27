@@ -34,6 +34,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI: the assistant now judges a colour cast by what should be grey in a shot, such as gravel, cloud or snow, instead of the average of the whole picture. Green hills no longer hide a magenta tint, matching two shots no longer tints one with the other's subject when both have something grey in them, and removing a cast leaves the subject its colour.
 - Media: long footage is ready much sooner on a Mac. The preview copy of an H.264 file up to 1080p is made on the processor instead of the video decoder, which was the slow part. 4K clips get their thumbnails sooner too. Preview copies you already have are kept.
 - Media: the waveform and thumbnails of a long clip appear within seconds instead of after its preview copy, and the bin shows how far the preview copies have got. Removing a clip stops the work on it.
 - Media: imported files keep the name you gave them. The bin, the timeline and the assistant all use it, even when the project stores the file under another name, such as `ro_2.mp4` for a second import of `ro.mp4`. Hover the name in the bin to see the stored one. Files imported before this version keep showing their stored name. (#171)
