@@ -137,6 +137,10 @@ export interface EditorProps {
   readonly onProjectCommit?: (project: Project, revision: number) => void;
   /** Persist the latest project and return its desktop path before transcription. */
   readonly ensureSavedForTranscription?: () => Promise<string | null>;
+  /** Footage chosen in the New project dialog, for the bin to import once. */
+  readonly startingFootage?: readonly File[];
+  /** The bin has taken {@link startingFootage}; the shell can let go of the files. */
+  readonly onStartingFootageTaken?: () => void;
   /** Whether the keyboard-help overlay is open (owned by {@link App}). */
   readonly helpOpen?: boolean;
   /** Toggle the keyboard-help overlay (`?`). */
@@ -357,6 +361,8 @@ export function Editor({
   onProjectChange,
   onProjectCommit,
   ensureSavedForTranscription,
+  startingFootage,
+  onStartingFootageTaken,
   helpOpen,
   onToggleHelp,
   onOpenSettings,
@@ -934,6 +940,8 @@ export function Editor({
         {...(onProjectCommit ? { onProjectCommit } : {})}
         {...(ensureSavedForTranscription ? { ensureSavedForTranscription } : {})}
         {...(revealRequest ? { revealRequest } : {})}
+        {...(startingFootage ? { startingFootage } : {})}
+        {...(onStartingFootageTaken ? { onStartingFootageTaken } : {})}
         onAnnounce={announceAdded}
       />
     ),
@@ -945,8 +953,14 @@ export function Editor({
       openInSource,
       ensureSavedForTranscription,
       revealRequest,
+      startingFootage,
+      onStartingFootageTaken,
     ],
   );
+  // The bin does the importing, so it has to be on screen when the footage arrives.
+  useEffect(() => {
+    if (startingFootage) setLeftTab('media');
+  }, [startingFootage, setLeftTab]);
   const effectsEl = useMemo(() => <EffectsPanel editor={editor} />, [nonPlayheadKey]);
   const overlaysEl = useMemo(
     () => (

@@ -8,7 +8,15 @@
  */
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import type { Asset, AssetMedia, Clip, Folder, Project } from '@framepilot/timeline-schema';
 import { parseProject } from '@framepilot/timeline-schema';
 import { MediaBin } from './MediaBin.js';
@@ -722,7 +730,7 @@ describe('MediaBin redesign: header, filter, sort, used-indicator, density', () 
     // With nothing in the bin at all, the state names the gap and carries the action.
     const empty = renderBinWith([]);
     const firstRun = empty.getByRole('note');
-    expect(firstRun.textContent).toContain('No media yet');
+    expect(firstRun.textContent).toContain('Add your footage');
     expect(firstRun.querySelector('button')?.textContent).toBe('Import media');
   });
 
@@ -801,6 +809,34 @@ describe('MediaBin import skeleton', () => {
     deriveEngineMedia.mockReset();
   });
 
+  it('imports the footage chosen with a new project, once', async () => {
+    deriveEngineMedia.mockResolvedValue(undefined);
+    const emptyProject = newProject('From Footage');
+    const files = [new File([new Uint8Array([1])], 'clip.mp4', { type: 'video/mp4' })];
+    const onTaken = vi.fn();
+    function Host({ footage }: { footage?: readonly File[] }): JSX.Element {
+      const editor = useEditor(emptyProject.timeline, { assets: [], folders: [] });
+      return (
+        <MediaBin
+          editor={editor}
+          project={emptyProject}
+          onStartingFootageTaken={onTaken}
+          {...(footage ? { startingFootage: footage } : {})}
+        />
+      );
+    }
+    const view = render(<Host footage={files} />);
+    // Adding the asset re-renders the bin with the same footage still in its props.
+    await waitFor(() => expect(view.container.querySelectorAll('.bin-card')).toHaveLength(1));
+    view.rerender(<Host footage={files} />);
+    view.rerender(<Host />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(view.container.querySelectorAll('.bin-card')).toHaveLength(1);
+    expect(onTaken).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a placeholder card per in-flight file and clears it when the file is placed', async () => {
     // Hold the placement (link or copy) open so the import is observably mid-flight.
     let release: () => void = () => {};
@@ -830,7 +866,7 @@ describe('MediaBin import skeleton', () => {
     // Mid-import: a shimmering placeholder card, and NOT the "no media yet" copy.
     expect(view.getByLabelText('importing clip.mp4')).toBeTruthy();
     expect(view.container.querySelector('.skeleton')).not.toBeNull();
-    expect(view.queryByText(/No media yet/)).toBeNull();
+    expect(view.queryByText(/Add your footage/)).toBeNull();
 
     await act(async () => {
       release();

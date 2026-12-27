@@ -1,0 +1,489 @@
+/*
+ * New project: the project's monitor on the left, its settings on the right. The monitor stays
+ * dark in both themes, as every program monitor in the app does. Mobile-first: one column with
+ * a short monitor on top, side by side from 760px.
+ */
+.new-project-dialog {
+  --np-monitor: #0b0b0d;
+  --np-monitor-ink: rgb(255 255 255 / 0.62);
+  --np-frame: #1b1b1f;
+
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+}
+
+/* ── The monitor ─────────────────────────────────────────────────────────── */
+
+.new-project-stage {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 176px;
+  padding: 16px;
+  background: var(--np-monitor);
+  color: var(--np-monitor-ink);
+}
+
+.new-project-monitor {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  /* The frame sizes itself against this box in both directions. */
+  container-type: size;
+}
+
+.new-project-frame {
+  /* Fits a frame of any shape inside the monitor: as wide as fits, unless that is too tall. */
+  position: relative;
+  max-width: 100cqw;
+  max-height: 100cqh;
+  height: 100cqh;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--np-frame);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.16),
+    0 14px 36px rgb(0 0 0 / 0.5);
+}
+
+.new-project-frame[data-wide] {
+  width: 100cqw;
+  height: auto;
+}
+
+.new-project-frame-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px;
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+/* The short monitor on a narrow screen has no room for where the shape is used. */
+.new-project-frame-label > :last-child {
+  display: none;
+}
+
+.new-project-frame-ratio {
+  color: rgb(255 255 255 / 0.9);
+  font-size: 20px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.02em;
+}
+
+/* Whole, with bars: how the editor places footage of another shape. */
+.new-project-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  animation: new-project-picture-in var(--dur-med) var(--ease) both;
+}
+
+@keyframes new-project-picture-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.new-project-readout {
+  flex: none;
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  font-size: var(--font-size-sm);
+}
+
+/* ── The form ────────────────────────────────────────────────────────────── */
+
+.new-project-form {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.new-project-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 4px 24px;
+}
+
+.new-project-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.015em;
+}
+
+.new-project-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 12px 24px 20px;
+}
+
+.new-project-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.new-project-field > label,
+.new-project-label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.new-project-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.new-project-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  /* 16px on narrow screens: anything smaller makes iOS zoom the page on focus. */
+  font-size: 16px;
+}
+
+.new-project-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.new-project-input:hover {
+  border-color: var(--border-strong);
+}
+
+.new-project-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+/* ── Shapes ──────────────────────────────────────────────────────────────── */
+
+/* One sunken track; the chosen shape is a lifted chip on it, as in every segmented control. */
+.new-project-shapes {
+  --frame-unit: 38px;
+
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.new-project-shape {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 10px 2px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.new-project-shape:active {
+  transform: scale(0.97);
+}
+
+.new-project-shape:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* The shapes stand on one baseline, so their heights compare. */
+.new-project-shape-stage {
+  height: 42px;
+  margin-bottom: 7px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  color: var(--text-tertiary);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.new-project-shape-name {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+.new-project-shape-ratio {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+}
+
+.new-project-shape[aria-checked='true'] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow:
+    var(--edge-highlight),
+    0 1px 2px rgb(0 0 0 / 0.22),
+    0 0 0 1px var(--border-default);
+}
+
+.new-project-shape[aria-checked='true'] .new-project-shape-stage {
+  color: var(--fp-orange);
+}
+
+@media (hover: hover) {
+  .new-project-shape:not([aria-checked='true']):hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .new-project-shape:not([aria-checked='true']):hover .new-project-shape-stage {
+    color: var(--text-secondary);
+  }
+}
+
+/* A frame whose sides are still open. */
+.new-project-custom-glyph {
+  width: 30px;
+  height: 30px;
+  border: 1.5px dashed currentColor;
+  border-radius: 4px;
+}
+
+/* ── Size and rate ───────────────────────────────────────────────────────── */
+
+.new-project-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.new-project-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.new-project-select .select-trigger {
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 8px;
+  font-size: var(--font-size-md);
+}
+
+/* ── Footage ─────────────────────────────────────────────────────────────── */
+
+.new-project-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 14px 12px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.new-project-drop-hint {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+}
+
+.new-project-drop:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .new-project-drop:hover {
+    background: var(--bg-hover);
+  }
+}
+
+.new-project-dialog[data-dropping] .new-project-drop,
+.new-project-dialog[data-dropping] .new-project-files {
+  border-color: var(--fp-orange);
+  background: var(--fp-orange-soft);
+}
+
+.new-project-files {
+  max-height: 116px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.new-project-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding-left: 8px;
+  color: var(--text-tertiary);
+}
+
+.new-project-files svg {
+  flex: none;
+}
+
+.new-project-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-project-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  /* Its box reaches past the text for the pointer, without moving the text off the row. */
+  margin: -4px -7px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fp-orange-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.new-project-add:hover {
+  background: var(--fp-orange-soft);
+}
+
+.new-project-add:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.new-project-match {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.new-project-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.new-project-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 24px 20px;
+}
+
+/* ── Wider screens ───────────────────────────────────────────────────────── */
+
+@media (min-width: 560px) {
+  .new-project-shapes {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .new-project-input {
+    font-size: var(--font-size-md);
+  }
+}
+
+@media (min-width: 760px) {
+  .new-project-dialog {
+    flex-direction: row;
+    /* Tall enough for footage, a custom size and their notes, so choosing never moves it. */
+    min-height: min(560px, 100%);
+  }
+
+  .new-project-frame-label > :last-child {
+    display: block;
+  }
+
+  .new-project-stage {
+    width: 316px;
+    height: auto;
+    padding: 28px 28px 20px;
+  }
+}
+
+@media (pointer: coarse) {
+  .new-project-input,
+  .new-project-select .select-trigger,
+  .new-project-foot [data-variant],
+  .new-project-add {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-project-picture {
+    animation: none;
+  }
+}

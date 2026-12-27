@@ -18,8 +18,10 @@ export interface OrientationPreset {
   readonly id: string;
   /** e.g. "16:9". */
   readonly label: string;
-  /** Human hint, e.g. "Landscape · YouTube". */
-  readonly hint: string;
+  /** What an editor calls the shape, e.g. "Horizontal". */
+  readonly name: string;
+  /** Where the shape is watched, e.g. "YouTube, TV". */
+  readonly uses: string;
   readonly resolution: Resolution;
 }
 
@@ -28,27 +30,48 @@ export const ORIENTATION_PRESETS: readonly OrientationPreset[] = [
   {
     id: '16:9',
     label: '16:9',
-    hint: 'Landscape · YouTube',
+    name: 'Horizontal',
+    uses: 'YouTube, TV, web',
     resolution: { width: 1920, height: 1080 },
   },
   {
     id: '9:16',
     label: '9:16',
-    hint: 'Portrait · Reels / TikTok / Shorts',
+    name: 'Vertical',
+    uses: 'TikTok, Reels, Shorts',
     resolution: { width: 1080, height: 1920 },
   },
-  { id: '1:1', label: '1:1', hint: 'Square · Feed', resolution: { width: 1080, height: 1080 } },
+  {
+    id: '1:1',
+    label: '1:1',
+    name: 'Square',
+    uses: 'Feed posts',
+    resolution: { width: 1080, height: 1080 },
+  },
   {
     id: '4:5',
     label: '4:5',
-    hint: 'Portrait · Instagram feed',
+    name: 'Portrait',
+    uses: 'Instagram feed',
     resolution: { width: 1080, height: 1350 },
   },
-  { id: '21:9', label: '21:9', hint: 'Cinematic wide', resolution: { width: 2560, height: 1080 } },
+  {
+    id: '21:9',
+    label: '21:9',
+    name: 'Wide',
+    uses: 'Cinematic, trailers',
+    resolution: { width: 2560, height: 1080 },
+  },
 ];
 
 /** The preset id for custom (non-preset) dimensions. */
 export const CUSTOM_ORIENTATION_ID = 'custom';
+
+/**
+ * How far a frame's aspect may sit from a preset's and still be it: the rounding of a scaled
+ * side to an even pixel (21:9 at 720p is 1706 × 720, not 1706.67), and nothing coarser.
+ */
+const ASPECT_TOLERANCE = 1e-3;
 
 /**
  * Match a resolution to a preset by ASPECT (not exact pixels), so a 4K 16:9
@@ -58,7 +81,8 @@ export function orientationIdFor(resolution: Resolution): string {
   if (resolution.width <= 0 || resolution.height <= 0) return CUSTOM_ORIENTATION_ID;
   const aspect = resolution.width / resolution.height;
   const match = ORIENTATION_PRESETS.find(
-    (preset) => Math.abs(preset.resolution.width / preset.resolution.height - aspect) < 1e-6,
+    (preset) =>
+      Math.abs(preset.resolution.width / preset.resolution.height / aspect - 1) < ASPECT_TOLERANCE,
   );
   return match?.id ?? CUSTOM_ORIENTATION_ID;
 }

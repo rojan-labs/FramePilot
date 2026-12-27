@@ -129,7 +129,7 @@ describe('MediaBin', () => {
       return <MediaBin editor={editor} project={project} />;
     }
     render(<Host />);
-    expect(screen.getByText(/No media yet/)).toBeDefined();
+    expect(screen.getByText(/Add your footage/)).toBeDefined();
   });
 
   it('carries the asset id on drag start', () => {
