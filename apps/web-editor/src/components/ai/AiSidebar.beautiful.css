@@ -1964,6 +1964,15 @@
   text-align: center;
 }
 
+/* The thread opens at its end, so in a short window the start of this block, the mark, would
+   sit under the header. Give the height back before that happens. */
+@media (max-height: 780px) {
+  .ai-empty,
+  .ai-empty-state {
+    padding-block: 8px;
+  }
+}
+
 .ai-empty h2,
 .ai-empty-state h2 {
   margin: 0;

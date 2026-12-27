@@ -374,9 +374,10 @@ describe('the monitor tier (PX5.3)', () => {
   it('opens the artifact and its tier when prepared, before any frame is asked for', async () => {
     const { mask, source, decoded } = tiered();
     source.prepare([mask]);
-    await settle();
-    await settle();
-    expect(source.debugState(mask)).toMatchObject({ loaded: true, tier: '4x2' });
+    // Opening takes several async steps, so wait for the result, not for a number of ticks.
+    await vi.waitFor(() =>
+      expect(source.debugState(mask)).toMatchObject({ loaded: true, tier: '4x2' }),
+    );
     expect(decoded).toEqual([]);
   });
 
