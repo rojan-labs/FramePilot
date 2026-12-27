@@ -177,7 +177,10 @@ function repeatedRanges(project: Project): ReadonlyMap<string, Range[]> {
       Math.max(a.sourceStart, b.sourceStart),
       Math.min(a.sourceEnd, b.sourceEnd),
     ];
-    repeats.set(a.assetId, [...(repeats.get(a.assetId) ?? []), shared]);
+    // Pushed, not copied: 900 clips of one take are 400,000 pairs, and this runs every turn.
+    const own = repeats.get(a.assetId);
+    if (own === undefined) repeats.set(a.assetId, [shared]);
+    else own.push(shared);
   }
   return repeats;
 }
