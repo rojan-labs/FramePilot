@@ -57,6 +57,7 @@ describe('tool-parity fixture', () => {
         'measure_color',
         'measure_subject',
         'measure_loudness',
+        'listen_to_edit',
         'check_caption_legibility',
         'professional_color',
         'professional_audio',

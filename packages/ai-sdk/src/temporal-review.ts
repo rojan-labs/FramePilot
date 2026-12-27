@@ -199,6 +199,42 @@ const LoudnessEvidenceRequestSchema = RequestBaseSchema.extend({
     message: 'Loudness evidence requires endFrame > startFrame.',
   });
 
+/** The words the mix is heard to say in a window (`audio/asr.py`). */
+const SpeechEvidenceRequestSchema = RequestBaseSchema.extend({
+  kind: z.literal('speech'),
+  ...frameRangeFields,
+})
+  .strict()
+  .refine((value) => value.endFrame > value.startFrame, {
+    path: ['endFrame'],
+    message: 'Speech evidence requires endFrame > startFrame.',
+  });
+
+/** Edges in one request (`MAX_SPEECH_EDGES` in `validation/temporal_evidence.py`). */
+export const MAX_SPEECH_EDGES = 16;
+/** Words in one question about an edge (`MAX_SPEECH_EDGE_WORDS`, same file). */
+export const MAX_SPEECH_EDGE_WORDS = 4;
+
+/** One clip edge, in the recording it plays, and the words the transcript puts there. */
+const SpeechEdgeQuestionSchema = z
+  .object({
+    assetId: id,
+    side: z.enum(['start', 'end']),
+    sourceSeconds: finite.nonnegative(),
+    /** The last few words the clip plays (the first few at a start), in the order spoken. */
+    words: z.array(z.string().min(1).max(128)).min(1).max(MAX_SPEECH_EDGE_WORDS),
+    /** The part of the same recording the clip against this edge plays. */
+    beside: z.tuple([finite, finite]).optional(),
+  })
+  .strict();
+export type SpeechEdgeQuestion = z.infer<typeof SpeechEdgeQuestionSchema>;
+
+/** Whether the words at clip edges are heard whole. Read off the source, never rendered. */
+const SpeechEdgesEvidenceRequestSchema = RequestBaseSchema.extend({
+  kind: z.literal('speech_edges'),
+  edges: z.array(SpeechEdgeQuestionSchema).min(1).max(MAX_SPEECH_EDGES),
+}).strict();
+
 export const TemporalEvidenceRequestSchema = z.discriminatedUnion('kind', [
   FrameEvidenceRequestSchema,
   RangeEvidenceRequestSchema,
@@ -208,6 +244,8 @@ export const TemporalEvidenceRequestSchema = z.discriminatedUnion('kind', [
   MotionEvidenceRequestSchema,
   AudioEvidenceRequestSchema,
   LoudnessEvidenceRequestSchema,
+  SpeechEvidenceRequestSchema,
+  SpeechEdgesEvidenceRequestSchema,
 ]);
 export type TemporalEvidenceRequest = z.infer<typeof TemporalEvidenceRequestSchema>;
 
@@ -243,6 +281,19 @@ const ResultBaseSchema = z.object({
 const RenderedResultBaseSchema = ResultBaseSchema.extend({
   renderSettings: TemporalRenderSettingsSchema,
 });
+
+/** What an edge sounds like in its recording: no composition, so no rendered lineage. */
+const SpeechEdgeAnswerSchema = z
+  .object({
+    /** The words nearest the edge on the side the clip keeps. */
+    heard: z.array(z.string()),
+    /** The words the transcript puts in the clip and the cut leaves out. */
+    missing: z.array(z.string()),
+    /** Where in the recording an edge would keep them. */
+    wholeAt: fromEngine(finite),
+  })
+  .strict();
+export type SpeechEdgeAnswer = z.infer<typeof SpeechEdgeAnswerSchema>;
 
 /** Motion is derived from authored keyframes/tracking state and has no rendered lineage. */
 const MotionResultBaseSchema = ResultBaseSchema.extend({
@@ -350,6 +401,16 @@ export const TemporalEvidenceResultSchema = z.discriminatedUnion('kind', [
           .strict(),
       )
       .min(2),
+  }).strict(),
+  RenderedResultBaseSchema.extend({
+    kind: z.literal('speech'),
+    /** Timeline seconds. */
+    words: z.array(z.object({ word: z.string(), start: finite, end: finite }).strict()),
+  }).strict(),
+  ResultBaseSchema.extend({
+    kind: z.literal('speech_edges'),
+    renderSettings: z.null(),
+    samples: z.array(SpeechEdgeAnswerSchema),
   }).strict(),
   RenderedResultBaseSchema.extend({
     kind: z.literal('loudness'),
@@ -847,6 +908,8 @@ export function describeTemporalMoment(request: TemporalEvidenceRequest): string
       return `frame ${String(request.atFrame)}`;
     case 'comparison':
       return `frames ${String(request.leftFrame)} and ${String(request.rightFrame)}`;
+    case 'speech_edges':
+      return `the speech at ${String(request.edges.length)} cut(s)`;
     default:
       return `frames ${String(request.startFrame)}–${String(request.endFrame)}`;
   }

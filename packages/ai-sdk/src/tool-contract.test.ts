@@ -159,6 +159,7 @@ describe('analysis-kind tools are exhaustively classified by project-state effec
     'measure_color',
     'measure_subject',
     'measure_loudness',
+    'listen_to_edit',
     'check_caption_legibility',
     'search_media',
     'search_music',

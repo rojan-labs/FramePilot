@@ -118,6 +118,8 @@ def test_host_ui_only_tools_are_detected_and_excluded() -> None:
         # The working project's mix metered through the temporal-evidence route, routed like
         # `measure_color`; the standalone MCP surface has no route for it.
         "measure_loudness",
+        # The same route, hearing the mix instead of metering it.
+        "listen_to_edit",
         # Where a caption cue breaks is a linguistic decision and `segmentCaptions`
         # is deliberately its single authority (ADR 0071). Mirroring it here would
         # mean a second segmenter disagreeing with the first word by word — so this

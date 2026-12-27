@@ -18,6 +18,7 @@ import type { Clip } from '@framepilot/timeline-schema';
 import { analysisTool, mutateTool } from './tool-factories.js';
 import { filterString, numeric, seconds } from './tool-args.js';
 import { describeNoFiller, fillerCutOps } from '../filler-words.js';
+import { ListenToEditArgsSchema } from '../edit-listening.js';
 import { MeasureLoudnessArgsSchema } from '../loudness-measurement.js';
 
 const transcribeSchema = z
@@ -248,6 +249,22 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
       hostUiOnly: true,
     },
     MeasureLoudnessArgsSchema,
+  ),
+  analysisTool(
+    {
+      name: 'listen_to_edit',
+      description:
+        'Play the edit back and hear what it says: the words of the finished mix with their ' +
+        'timeline times, for the whole timeline or startSeconds–endSeconds. At each place ' +
+        'speech starts or stops it says whether the words there are whole, and when a cut ' +
+        'loses one, how far to move that edge to keep it. It hears the recording itself, so ' +
+        'it catches what the word times of a transcript miss. Runs on this computer, about ' +
+        'ten seconds a minute; sound that has not changed is not heard again. Never edits.',
+      capabilities: ['audio'],
+      // Composes and hears the working project through the engine, like `measure_loudness`.
+      hostUiOnly: true,
+    },
+    ListenToEditArgsSchema,
   ),
   analysisTool(
     {

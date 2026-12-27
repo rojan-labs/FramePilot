@@ -422,6 +422,7 @@ describe('critique — shape', () => {
       'jump_cut',
       'word_severed',
       'stray_words',
+      'words_heard',
       'dead_air',
       'transition_fit',
       'audio_slam',

@@ -52,6 +52,7 @@ import {
   type HeardClip,
   type SpeechEdge,
 } from './heard-speech.js';
+import type { CutsHeard } from './cut-listening.js';
 import {
   flashFrames,
   strayShotFrames,
@@ -114,6 +115,8 @@ export type CheckId =
   | 'word_severed'
   /** No clip's speech starts or stops on a word or two of the neighbouring sentence. */
   | 'stray_words'
+  /** Listening to the cuts, every word the transcript puts in a clip is heard in it. */
+  | 'words_heard'
   | 'dead_air'
   | 'transition_fit'
   | 'audio_slam'
@@ -245,6 +248,8 @@ export interface CritiqueOptions {
    * checks on where speech is cut then go by the transcript's word times.
    */
   readonly pauses?: SourcePauses;
+  /** What was heard at the cuts listened to (`cut-listening.ts`). Absent when nobody listened. */
+  readonly cutsHeard?: CutsHeard;
 }
 
 /** One measured subject's face, over the timeline span it was measured for. */
@@ -2486,8 +2491,8 @@ function checkWordSevered(
   );
 
   /** The word a source instant falls strictly inside, for this clip's asset. */
-  const severedWordAt = (clip: Clip | undefined, sourceSeconds: number): string | undefined => {
-    if (!clip || !audible.has(clip.id)) return undefined;
+  const severedWordAt = (clip: Clip, sourceSeconds: number): string | undefined => {
+    if (!audible.has(clip.id)) return undefined;
     const speed = Math.abs(clip.speed ?? 1);
     if (pauseAt(pauses, clip.assetId, sourceSeconds, speed) !== undefined) return undefined;
     const frame = secondsToFrame(sourceSeconds, fps);
@@ -2517,6 +2522,18 @@ function checkWordSevered(
     return undefined;
   };
 
+  // Where somebody listened, what they heard is `words_heard`'s to report, and the word times
+  // have nothing to add: told both, a run gets two different places to move one edge to.
+  const listened = new Set(
+    speechEdges(speech)
+      .filter(({ edge }) => edge.answer !== undefined)
+      .map(({ clipId, side }) => edgeKey(clipId, side)),
+  );
+  const severedAt = (clip: Clip | undefined, side: 'start' | 'end'): string | undefined =>
+    clip === undefined || listened.has(edgeKey(clip.id, side))
+      ? undefined
+      : severedWordAt(clip, side === 'end' ? clip.sourceEnd : clip.sourceStart);
+
   /** Both halves are heard and the footage runs on, so the seam cuts no word. */
   const runsOn = (from: Clip | undefined, to: Clip | undefined): boolean =>
     from !== undefined &&
@@ -2540,8 +2557,8 @@ function checkWordSevered(
     if (runsOn(from, to)) continue;
     // Both edges of the cut are real edit points: the outgoing clip may end mid-word, and
     // the incoming clip may begin mid-word, independently.
-    const outgoing = severedWordAt(from, from?.sourceEnd ?? 0);
-    const word = outgoing ?? severedWordAt(to, to?.sourceStart ?? 0);
+    const outgoing = severedAt(from, 'end');
+    const word = outgoing ?? severedAt(to, 'start');
     if (word !== undefined) {
       const frame = secondsToFrame(boundary.at, fps);
       const cutClip = outgoing === undefined ? to : from;
@@ -2728,6 +2745,58 @@ function checkStrayWords(speech: readonly HeardClip[]): CriticCheck {
     label,
     'pass',
     `No leftover words at the edges of ${String(speech.length)} speech clip(s).${guess}`,
+  );
+}
+
+/** Lost words named in one finding: what fits the line a turn is shown. */
+const LOST_WORDS_SHOWN = 4;
+
+/**
+ * Is every word the transcript puts in a clip heard in it?
+ *
+ * The two checks above judge an edge by the transcript's word times, which are up to half a
+ * second off. The podcast baseline lost the end of six sentences while both passed (ADR 0218).
+ * This one reports what was heard when the cuts were listened to, and where each word really
+ * ends, so the fix is one trim.
+ */
+function checkWordsHeard(
+  speech: readonly HeardClip[],
+  cutsHeard: CutsHeard | undefined,
+): CriticCheck {
+  const label = 'Words heard whole at the cuts';
+  const edges = speechEdges(speech);
+  const sounding = edges.filter(({ edge }) => edge.question !== undefined);
+  const listened = sounding.filter(({ edge }) => edge.answer !== undefined);
+  if (sounding.length > 0 && listened.length === 0) {
+    const why = cutsHeard?.unavailable ?? 'Nobody has listened to the cuts.';
+    return check('words_heard', label, 'skipped', why);
+  }
+  const lost = listened.filter(({ edge }) => edge.lost !== undefined);
+  if (lost.length === 0) {
+    const waiting = sounding.length - listened.length;
+    return check(
+      'words_heard',
+      label,
+      edges.length === 0 ? 'skipped' : 'pass',
+      edges.length === 0
+        ? 'No transcribed speech is heard in the edit.'
+        : `No words are lost where speech starts or stops: ${String(listened.length)} edge(s) ` +
+            `listened to, ${String(edges.length - sounding.length)} with no word to lose` +
+            `${waiting === 0 ? '' : `, ${String(waiting)} not listened to`}.`,
+    );
+  }
+  const named = lost.slice(0, LOST_WORDS_SHOWN).map(({ side, edge }) => {
+    const words = `at ${round(edge.at)}s "${edge.lost!.words.join(' ')}"`;
+    const move = `${round(edge.lost!.toKeep)}s ${side === 'end' ? 'later' : 'earlier'}`;
+    return `${words} (${side === 'end' ? 'stop' : 'start'} ${move} to keep it)`;
+  });
+  const rest = lost.length - named.length;
+  return check(
+    'words_heard',
+    label,
+    'fail',
+    `Listened to, ${String(lost.length)} edge(s) cut off words: ${named.join(', ')}` +
+      `${rest === 0 ? '' : `, and ${String(rest)} more`}.`,
   );
 }
 
@@ -3420,7 +3489,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     (word) => loop === undefined || word.end <= loop.startSeconds || word.start >= loop.endSeconds,
   );
   // Which words each audible clip plays, read once for the two checks on where speech breaks.
-  const speech = heardClips(project, options.pauses);
+  const speech = heardClips(project, options.pauses, undefined, options.cutsHeard?.answers);
   const checks: CriticCheck[] = [
     checkRequestMatch(options),
     checkPicturePresent(project, options),
@@ -3440,6 +3509,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkJumpCut(screen, spokenIn, options.sourceCuts),
     checkWordSevered(project, fps, loop, speech, options.pauses),
     checkStrayWords(speech),
+    checkWordsHeard(speech, options.cutsHeard),
     checkDeadAir(project, fps, options, loop),
     checkTransitionFit(project, fps),
     checkAudioSlam(project, fps),

@@ -240,13 +240,13 @@ describe('agent mode', () => {
       run.steps.some((s) => /already in place|already done, and doing it again/.test(s.note)),
     ).toBe(true);
     expect(run.log.length).toBeGreaterThan(0);
-    // 34: the five element checks joined the battery, issue #136 retired the four checks only
+    // 35: the five element checks joined the battery, issue #136 retired the four checks only
     // request-word readers could trigger (shot_count, treatment_coverage, cutaway_count,
     // elements_placed), AL41 added text_collision, the speech-edge checks added stray_words,
-    // the viewer checks added flash_frame, short_black and sound_end, and subject-aware crops
-    // added subject_framing. `critic.test.ts` is what pins the set itself, by id and in order;
+    // the viewer checks added flash_frame, short_black and sound_end, subject-aware crops added
+    // subject_framing, and listening to the cuts added words_heard. `critic.test.ts` is what pins the set itself, by id and in order;
     // this line only asserts the run carries a full report.
-    expect(run.critique.checks.length).toBe(34);
+    expect(run.critique.checks.length).toBe(35);
   });
 
   it('interleaves asset management and timeline editing in one project-scoped run', async () => {
@@ -1381,6 +1381,7 @@ describe('callNoveltyKey (reconnaissance vs the analysis spin)', () => {
       ['get_timeline', {}],
       ['verify_captions', {}],
       ['measure_loudness', {}],
+      ['listen_to_edit', {}],
       ['get_frame', { timeSeconds: 12 }],
     ];
     for (const [name, args] of looks) {
@@ -2818,7 +2819,7 @@ describe('review mode', () => {
   it('returns a deterministic critic report + readable text', async () => {
     const review = await new Orchestrator(new MockProvider()).review(input);
     // The full battery; see the agent-mode count above for why it is 28.
-    expect(review.report.checks.length).toBe(34);
+    expect(review.report.checks.length).toBe(35);
     expect(review.text).toContain(review.report.summary);
     expect(review.text).toMatch(/\[(PASS|WARN|FAIL|SKIPPED)\]/);
   });

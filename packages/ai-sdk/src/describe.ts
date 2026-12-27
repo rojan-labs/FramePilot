@@ -282,6 +282,7 @@ const TOOL_VERBS: Record<string, string> = {
   measure_color: 'Measuring the colour of',
   measure_subject: 'Measuring the subject on',
   measure_loudness: 'Measuring loudness',
+  listen_to_edit: 'Listening to the edit',
   find_mask_targets: 'Finding what to mask on',
   create_mask: 'Masking',
   create_shape_mask: 'Adding a shape mask to',

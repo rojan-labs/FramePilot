@@ -101,7 +101,7 @@ function renderedFrames(request: TemporalEvidenceRequest): number {
 }
 
 function measuresMix(request: TemporalEvidenceRequest): boolean {
-  return request.kind === 'audio' || request.kind === 'loudness';
+  return request.kind === 'audio' || request.kind === 'loudness' || request.kind === 'speech';
 }
 
 /**
