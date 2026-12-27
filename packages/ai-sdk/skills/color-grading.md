@@ -29,7 +29,7 @@ The color pass on a cut that is already settled: correcting exposure and balance
 
 A shot with "no greys" gives its frame's average, mostly its subject: judge it by eye. A step can be the story (night after day, a new place).
 
-**Solve the numbers** (prefer these to typed values). Each of these measures the shots as they look on screen, grades included, renders its result and says how near it landed, so nothing needs measuring first:
+**Solve the numbers** (prefer these to typed values). Each measures the shots as they look on screen, renders its result and says how near it landed, so nothing needs measuring first:
 
 - `match_color { targetClipIds, referenceClipId }` grades up to 40 targets toward the reference.
 - `normalize_exposure { trackId, anchor }` evens brightness along one track: only shots more than a third of a stop from the anchor are graded. `anchor` is `median` (default) or a clip id.
