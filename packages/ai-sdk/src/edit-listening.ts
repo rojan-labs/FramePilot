@@ -150,10 +150,8 @@ function cutLines(edges: readonly HeardEdge[]): string[] {
   // The words are whole, but the recording is still sounding: a cut heard as abrupt.
   const tight = edges.filter(({ edge }) => edge.question !== undefined && edge.lost === undefined);
   if (tight.length > 0) {
-    lines.push(
-      'No pause at the cut, words whole: ' +
-        `${tight.map(({ edge }) => `${hundredths(edge.at)}s`).join(', ')}.`,
-    );
+    const places = new Set(tight.map(({ edge }) => `${hundredths(edge.at)}s`));
+    lines.push(`No pause at the cut, words whole: ${[...places].join(', ')}.`);
   }
   if (lines.length === 0) {
     lines.push(

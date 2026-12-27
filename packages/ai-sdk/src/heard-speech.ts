@@ -309,8 +309,10 @@ function questionAt(input: EdgeInput): SpeechEdgeQuestion | undefined {
           range.first,
           Math.min(range.last + 1, range.first + MAX_SPEECH_EDGE_WORDS),
         );
+  const inside = word.start < source && word.end > source;
   const inwards = side === 'end' ? source - word.start : word.end - source;
-  if (inwards > EDGE_WORD_REACH_SECONDS || soundCarriesOn(input)) return undefined;
+  if (!inside && inwards > EDGE_WORD_REACH_SECONDS) return undefined;
+  if (soundCarriesOn(input)) return undefined;
   const at = side === 'end' ? span.end : span.start;
   const against = heard.find(
     (other) =>

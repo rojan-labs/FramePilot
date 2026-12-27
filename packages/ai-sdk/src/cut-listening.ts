@@ -4,7 +4,7 @@
  * WHY: a run cut a podcast on the transcript's word times, which are up to half a second off, and
  * lost the last word of sentence after sentence. Every check it had read the same transcript, so
  * every check passed (ADR 0218). The recording knows better, and listening to one edge costs the
- * engine about a second (`audio/listening.py`).
+ * engine two or three seconds (`audio/listening.py`).
  *
  * The listening happens beside the run, not in its way. After each edit the cuts nobody has heard
  * are sent off a few at a time, and what comes back is on the critic's next reading of the cut.
@@ -28,7 +28,7 @@ const log = createLogger('ai-sdk:cut-listening');
 
 /**
  * Cuts sent off together. The engine measures one batch at a time, so a review of the same edit
- * waits behind this many, about ten seconds.
+ * waits behind this many, up to about 25 seconds.
  */
 const EDGES_AT_ONCE = 8;
 

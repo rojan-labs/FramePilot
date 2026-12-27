@@ -135,6 +135,14 @@ describe('which cuts there is something to listen for at', () => {
     ]);
   });
 
+  it('asks about a cut through a word the transcript drew out over seconds', () => {
+    const drawn = parseProject({
+      ...EARLY_STOP,
+      transcript: [{ word: 'human.', start: 8.2, end: 14, assetId: 'talk' }],
+    });
+    expect([...cutQuestions(drawn, PAUSES).values()]).toMatchObject([{ words: ['human.'] }]);
+  });
+
   it('asks nothing where the recording plays straight on across two clips', () => {
     const split = edit(clip('a', 0, 8, 10), clip('b', 2, 10, 12.5));
     expect(
