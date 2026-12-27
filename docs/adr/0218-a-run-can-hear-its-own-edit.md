@@ -52,5 +52,4 @@ word came with it.
 - A visual review of the same edit can wait up to about 25 s behind a batch.
 - The tool list grows by 10 tokens a request. The tool's own description loads with the audio domain.
 - Without the whisper model the check is skipped and says so.
-- Text on screen that quotes the speech is not compared with it. That needs to know which text is a
-  quote, which nothing records.
+- Text on screen that quotes the speech was not compared with it here. ADR 0221 does that.

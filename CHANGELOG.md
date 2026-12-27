@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- AI: a quote on screen can appear exactly while its words are spoken; the assistant no longer has to type the time. It is also told when a quote shows too early or too late, or differs from what was transcribed, and again when a later cut moves the speech.
 - AI: the assistant knows which part of each clip is already in your film and which part is not. Ask for more of a place or a person and it can use the rest of a long take, instead of telling you every shot is used. It also sees when the same seconds play twice.
 - AI: tracks the assistant opens are named for what they hold, such as cutaway, music, titles or effects, and an extra track opened because the first was full keeps its dialogue, music or effects label, so ducking and level checks still find it. The assistant also sees the effects on an effects track, which it used to read as empty.
 - AI: choose the model where you write the message. A button in the message box lists the models of every provider you have connected, and a second one sets how hard the model thinks: Automatic, or Low up to Max, only the levels that model takes. Search the list, or paste any model id. Settings → AI now holds only what connects a provider: API keys, sign-in and server addresses.

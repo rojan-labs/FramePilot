@@ -360,6 +360,14 @@ rejected at the tool boundary so DOM preview and deterministic export cannot sil
 
 ### Text overlay tools
 
+`add_text_layer` without `start` and `end` shows the text while its own words are heard in the edit, long
+enough to read (ADR 0221). One time alone picks the nearest place when the words are heard more than once.
+Words that are not heard are refused with that fact. The Python tool needs both times.
+
+After any edit, a text whose words are the words heard near it is compared with them. The result and the
+`quoted_speech` check give both times when they are apart, and the words that differ. Titles, names and
+paraphrases are not reported.
+
 `add_text_layer` takes an optional `style`: an id from the text overlay style catalog
 (`@framepilot/timeline-schema/text-overlay-styles`), validated as an enum of catalog ids. The
 style's whole look is written into the overlay's `text` effect params with the same

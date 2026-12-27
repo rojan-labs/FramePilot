@@ -176,6 +176,10 @@ an overlay it already placed with `set_text_style` (new words, a new style that 
 where it sits, or any single field) instead of deleting and re-adding it. It can also
 stretch or squash a text overlay (`add_keyframes` with `scaleX`/`scaleY`).
 
+Ask for a quote and the assistant can show it exactly while the words are spoken. It is also told when a
+quote on screen comes up away from its words, or differs from the transcript, including after a later cut
+moves the speech.
+
 A text overlay made before this change has no typography and keeps its original look (a fixed black
 stroke). Its first typography edit starts from that stroke, so nothing jumps.
 
