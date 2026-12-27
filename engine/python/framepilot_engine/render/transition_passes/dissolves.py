@@ -100,7 +100,7 @@ def pixel_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarra
     return frame, np.asarray((order <= ctx.progress).astype(np.float32))
 
 
-@register("mosaic")
+@register("mosaic", resamples=True)
 def mosaic(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Coarse blocks resolving into detail; alpha eases in over the first quarter."""
     height, width = frame.shape[0], frame.shape[1]

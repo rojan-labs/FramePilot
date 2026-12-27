@@ -30,7 +30,7 @@ def _ramped_alpha(frame: np.ndarray, progress: float, rate: float) -> np.ndarray
     return np.full(frame.shape[:2], float(np.clip(progress * rate, 0.0, 1.0)), dtype=np.float32)
 
 
-@register("ripple")
+@register("ripple", resamples=True)
 def ripple(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Rings spreading out from a point and settling."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])
@@ -51,7 +51,7 @@ def ripple(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nd
     )
 
 
-@register("warp")
+@register("warp", resamples=True)
 def warp(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Heat haze that straightens out."""
     height, width = frame.shape[0], frame.shape[1]
@@ -69,7 +69,7 @@ def warp(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndar
     )
 
 
-@register("liquid")
+@register("liquid", resamples=True)
 def liquid(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A vortex that unwinds, strongest at the centre so the edges stay readable."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])
@@ -85,7 +85,7 @@ def liquid(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nd
     )
 
 
-@register("kaleidoscope")
+@register("kaleidoscope", resamples=True)
 def kaleidoscope(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Mirrored wedges folding back into one frame."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])

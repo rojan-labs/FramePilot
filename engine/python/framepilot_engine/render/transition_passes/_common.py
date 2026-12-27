@@ -41,14 +41,23 @@ __all__ = [
     "rotate2",
     "sample",
     "screen_blend",
+    "shaded",
+    "split_channels",
     "square_uv",
     "unsquare_uv",
     "uv_grid",
     "value_noise01",
+    "weigh",
+    "weighed_out",
 ]
 
 #: The widest feather a softness of 1.0 buys. Mirrors ``_WIPE_SOFTNESS_MAX``.
 SOFTNESS_MAX = 0.25
+
+#: The least a pixel counts for when its neighbours are blended. Not 0, so a fully transparent pixel
+#: keeps its own colour for the resize that follows, and far below the 1/255 a frame can show, so
+#: it never tints a visible one. Mirrors the shader's ``HIDDEN_WEIGHT``.
+HIDDEN_WEIGHT = np.float32(1e-4)
 
 _M1 = np.uint32(0x7FEB352D)
 _M2 = np.uint32(0x846CA68B)
@@ -96,6 +105,41 @@ def picture(frame: np.ndarray, u: np.ndarray, v: np.ndarray) -> tuple[np.ndarray
     empty half of the screen.
     """
     return sample(frame, u, v), inside(u, v)
+
+
+def weigh(rgb: np.ndarray, coverage: np.ndarray) -> np.ndarray:
+    """A layer as ``(H, W, 4)``: colour times coverage, then coverage.
+
+    What a resampling pass is given for a layer with transparency. Blending weighed pixels blends
+    each colour by how much of it is there, so the colour behind a transparent pixel never bleeds
+    into an edge, and the shape goes wherever the colour goes.
+    """
+    weight = np.maximum(coverage.astype(np.float32), HIDDEN_WEIGHT)[..., None]
+    return np.concatenate((rgb * weight, weight), axis=-1)
+
+
+def weighed_out(layer: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(rgb, coverage)`` of a :func:`weigh`-ed layer: the colour itself, and where it is."""
+    weight = np.maximum(layer[..., 3:], HIDDEN_WEIGHT)
+    return np.asarray(layer[..., :3] / weight), np.asarray(weight[..., 0])
+
+
+def shaded(layer: np.ndarray, factor: np.ndarray) -> np.ndarray:
+    """``layer`` darkened by ``factor`` per pixel: its colour, never its coverage."""
+    out = layer.astype(np.float32)
+    out[..., :3] *= factor.astype(np.float32)[..., None]
+    return out
+
+
+def split_channels(red: np.ndarray, green: np.ndarray, blue: np.ndarray) -> np.ndarray:
+    """One picture from the red, green and blue of three samples of it.
+
+    Its coverage is the widest of the three, so a channel thrown clear of the shape still shows.
+    """
+    channels = [red[..., 0], green[..., 1], blue[..., 2]]
+    if red.shape[2] == 4:
+        channels.append(np.maximum(np.maximum(red[..., 3], green[..., 3]), blue[..., 3]))
+    return np.stack(channels, axis=-1)
 
 
 def opaque(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

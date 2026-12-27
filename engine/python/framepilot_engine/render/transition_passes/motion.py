@@ -24,7 +24,7 @@ from framepilot_engine.render.transition_passes._common import (
 __all__: list[str] = []
 
 
-@register("slide")
+@register("slide", resamples=True)
 def slide(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """The picture arrives from off-frame.
 
@@ -49,7 +49,7 @@ def slide(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nda
     return picture(frame, u + np.float32(dx) * sign * travel, v + np.float32(dy) * sign * travel)
 
 
-@register("zoom")
+@register("zoom", resamples=True)
 def zoom(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Scale in or out, optionally about an off-centre point and with a roll.
 
@@ -70,7 +70,7 @@ def zoom(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndar
     return picture(frame, du + np.float32(cu), dv + np.float32(cv))
 
 
-@register("spin")
+@register("spin", resamples=True)
 def spin(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Rotates down out of nowhere and lands square."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])
@@ -84,7 +84,7 @@ def spin(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndar
     return picture(frame, du + 0.5, dv + 0.5)
 
 
-@register("stretch")
+@register("stretch", resamples=True)
 def stretch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Arrives as a smear along one axis and snaps to size."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])
@@ -99,7 +99,7 @@ def stretch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.n
     return picture(frame, du + 0.5, dv + 0.5)
 
 
-@register("shake")
+@register("shake", resamples=True)
 def shake(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """An impact shake that settles.
 

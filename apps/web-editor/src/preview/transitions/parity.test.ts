@@ -63,7 +63,7 @@ const enginePassKinds = (): Set<string> => {
   for (const file of readdirSync(dir)) {
     if (!file.endsWith('.py')) continue;
     const source = readFileSync(join(dir, file), 'utf8');
-    for (const match of source.matchAll(/@register\("([a-z0-9-]+)"\)/g)) kinds.add(match[1]!);
+    for (const match of source.matchAll(/@register\("([a-z0-9-]+)"/g)) kinds.add(match[1]!);
   }
   return kinds;
 };

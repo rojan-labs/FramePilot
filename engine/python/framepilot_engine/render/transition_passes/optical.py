@@ -16,6 +16,7 @@ from framepilot_engine.render.transition_passes._common import (
     rotate2,
     sample,
     screen_blend,
+    split_channels,
     square_uv,
     unsquare_uv,
     uv_grid,
@@ -24,7 +25,7 @@ from framepilot_engine.render.transition_passes._common import (
 __all__: list[str] = []
 
 
-@register("blur-dissolve")
+@register("blur-dissolve", resamples=True)
 def blur_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """The next shot resolving out of a soft blur.
 
@@ -35,7 +36,7 @@ def blur_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray
     return opaque(gaussian_blur(frame, radius))
 
 
-@register("blur-directional")
+@register("blur-directional", resamples=True)
 def blur_directional(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A smear along the travel direction, optionally moving along it as well.
 
@@ -63,7 +64,7 @@ def blur_directional(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndar
     return np.asarray((total / np.float32(9.0)).astype(np.float32)), alpha
 
 
-@register("blur-radial")
+@register("blur-radial", resamples=True)
 def blur_radial(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Zoom blur and spin blur: the same nine taps along a different path."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])
@@ -92,7 +93,7 @@ def blur_radial(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, 
     return opaque(np.asarray((total / np.float32(9.0)).astype(np.float32)))
 
 
-@register("glitch")
+@register("glitch", resamples=True)
 def glitch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Rows tear sideways and some are missing, so the shot assembles out of the damage."""
     height, width = frame.shape[0], frame.shape[1]
@@ -105,20 +106,15 @@ def glitch(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.nd
     shift = (noise * 2.0 - 1.0) * ctx.param("displace") * ctx.intensity * ctx.rem * 0.4
     qu = u + shift.astype(np.float32)
     split = np.float32(ctx.param("rgbSplit") * ctx.rem * 0.04)
-    rgb = np.stack(
-        [
-            sample(frame, qu + split, v)[..., 0],
-            sample(frame, qu, v)[..., 1],
-            sample(frame, qu - split, v)[..., 2],
-        ],
-        axis=-1,
+    rgb = split_channels(
+        sample(frame, qu + split, v), sample(frame, qu, v), sample(frame, qu - split, v)
     )
     order = noise_stable(row, np.full_like(row, 91), seed)
     alpha = (order <= ctx.progress * 1.25).astype(np.float32)
     return np.asarray(rgb.astype(np.float32)), np.asarray(alpha)
 
 
-@register("rgb-split")
+@register("rgb-split", resamples=True)
 def rgb_split(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Colour channels fly apart and converge while the frame dissolves in behind."""
     u, v = uv_grid(frame.shape[0], frame.shape[1])
@@ -126,13 +122,10 @@ def rgb_split(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np
     angle = np.radians(ctx.param("angle"))
     dx = np.float32(np.cos(angle))
     dy = np.float32(np.sin(angle))
-    rgb = np.stack(
-        [
-            sample(frame, u + dx * amount, v + dy * amount)[..., 0],
-            sample(frame, u, v)[..., 1],
-            sample(frame, u - dx * amount, v - dy * amount)[..., 2],
-        ],
-        axis=-1,
+    rgb = split_channels(
+        sample(frame, u + dx * amount, v + dy * amount),
+        sample(frame, u, v),
+        sample(frame, u - dx * amount, v - dy * amount),
     )
     alpha = np.full(frame.shape[:2], float(np.clip(ctx.progress * 1.6, 0.0, 1.0)), dtype=np.float32)
     return np.asarray(rgb.astype(np.float32)), alpha
