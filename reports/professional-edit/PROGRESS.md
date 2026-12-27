@@ -4,20 +4,21 @@ Paused on 2026-12-27 at the maintainer's request, after round three. Goal: the a
 edits a professional editor would sign. Scores and every defect: [scoreboard.md](scoreboard.md).
 
 **Where we are:** no set passes yet. A set passes at 2 or more on every line and 2.5 on average, on two
-runs in a row. The best so far is 2.36. No judge would send a cut to a client yet; the latest say "close".
+runs in a row. The latest three runs average 2.00, 2.23 and 2.32, all above their first runs. No judge
+would send a cut to a client yet, but at least one judge called each of the three close.
 
 ## Scores (out of 3)
 
-| Set                 | Round 1 | Round 2                 | Round 3                    |
-| ------------------- | ------- | ----------------------- | -------------------------- |
-| Podcast             | 1.75    |                         | 2.08 and 1.92 (two judges) |
-| Trailer             | 2.00    | 2.09                    | 2.18, second judge pending |
-| Music performance   | 2.18    |                         | run in progress            |
-| Travel montage      | 2.09    | 2.36, 2.18 after notes  | not run                    |
-| Product ad          | 1.82    | 1.91                    | not run                    |
-| Event news          | 2.08    |                         | not run                    |
-| Documentary segment | 1.92    |                         | not run                    |
-| Product demo, vertical short, interview |  |     | never run                  |
+| Set | Round 1 | Round 2 | Round 3, mean of two judges |
+| --- | --- | --- | --- |
+| Podcast | 1.75 | | 2.00 |
+| Trailer | 2.00 | 2.09 | 2.23 |
+| Music performance | 2.18 | | 2.32 |
+| Travel montage | 2.09 | 2.36, 2.18 after notes | not run |
+| Product ad | 1.82 | 1.91 | not run |
+| Event news | 2.08 | | not run |
+| Documentary segment | 1.92 | | not run |
+| Product demo, vertical short, interview | | | never run |
 
 One judge is good to about 0.2, so rounds one and two (one judge each) are rough.
 
@@ -29,16 +30,10 @@ One judge is good to about 0.2, so rounds one and two (one judge each) are rough
 - No stray frames of another shot at a cut (confirmed on the trailer).
 - An export that ends on black or silence is no longer thrown away.
 - Built, not yet seen in a real run: quotes placed on their words, what is left of a used shot, one line
-  of a title set by itself, animated titles that move as one piece, side-by-side pictures without a black
-  line. Matching colour on the greys has run once, in trailer 3.
-
-## Finishing now
-
-- [ ] Music performance run 2 and its two judges
-- [ ] Trailer run 3, second judge
-- [ ] The level of each voice, and craft guidance for remote calls, cards and montage (PE26, PE27)
-- [ ] Pull requests, in this order: #332 transcripts, #333 title line, #334 colour, #335 leftover
-      footage, #336 quotes, #337 side-by-side pictures, then PE26 and PE27
+  of a title set by itself, side-by-side pictures without a black line, the level of each voice, a framed
+  two-person shot, and guidance on cards, montages and ads.
+- Matching colour on the greys has run in the trailer and the music performance. The music run still graded
+  only some of its shots.
 
 ## When it continues
 
@@ -48,7 +43,8 @@ One judge is good to about 0.2, so rounds one and two (one judge each) are rough
 3. Try one idea before building it: a reviewer who sees only the brief and the finished film writes notes,
    the assistant revises, and new judges score it. What is left in the trailer (slow opening, a text card
    in the wrong place, a soft ending) is judgement that one more look would catch.
-4. Known gaps with no fix yet: which player leads in a music performance (D8), a cast in the shadows alone,
+4. Known gaps with no fix yet: which player leads in a music performance (D8), which part of a shot is
+   usable when the camera drifts (D47), music against the voice over it (D45), a cast in the shadows alone,
    water that stays lilac, one long recording's colour per person.
 
 The runs waiting, the build scripts, the judges' instructions and the full log of decisions are in the local
