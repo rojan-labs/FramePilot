@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from framepilot_engine.analysis.shot_stats import (
@@ -24,6 +25,7 @@ from framepilot_engine.validation.temporal_evidence import (
     ShotColorEvidenceRequest,
     ShotColorEvidenceResult,
     ShotColorSample,
+    _skin_sample,
     acquire_temporal_evidence,
 )
 
@@ -195,3 +197,15 @@ def test_a_long_take_is_one_request() -> None:
         end_frame=60 * 60,
     )
     assert request.end_frame == 3600
+
+
+def test_skin_is_read_from_the_same_frames_and_absent_where_there_is_none() -> None:
+    """A solve holds a face's hue, so the reading it solves from has to carry the face."""
+    grey = np.full((10, 10, 3), 128, dtype=np.uint8)
+    face = grey.copy()
+    face[:5] = (204, 150, 120)
+    skin = _skin_sample([grey, face])
+    assert skin is not None
+    assert (skin.red, skin.green, skin.blue) == pytest.approx((204 / 255, 150 / 255, 120 / 255))
+    assert skin.coverage == pytest.approx(0.25)
+    assert _skin_sample([grey]) is None

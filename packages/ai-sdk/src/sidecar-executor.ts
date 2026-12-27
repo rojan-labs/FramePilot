@@ -23,6 +23,7 @@ import {
   readEditSheetTiles,
   type RenderedEditTile,
 } from './edit-sheet.js';
+import { type CutColorReading, readCutColor } from './domain-tools/cut-color.js';
 import { toEngineProject } from './engine-view.js';
 import { unshapedTextSentence } from './font-coverage.js';
 import { compactFootageChapters, footageMapSchema, pendingFootageMapNote } from './footage-map.js';
@@ -32,6 +33,7 @@ import { type PacketFactsFilter, applyPacketFacts, filterIsEmpty } from './packe
 import type { AiImage, ToolCall } from './providers/types.js';
 import type { HostExecutionContext, HostToolExecutor, HostToolOutcome } from './tool-executor.js';
 import { outcomeCharge, preflightCharge } from './kernel/cost/analysis-caps.js';
+import { createTemporalEvidenceAcquirer } from './temporal-evidence-client.js';
 import { TemporalEvidenceBatchSchema, TEMPORAL_EVIDENCE_VERSION } from './temporal-review.js';
 import {
   MeasureLoudnessArgsSchema,
@@ -2373,6 +2375,9 @@ export function createSidecarExecutor(options: SidecarExecutorOptions): HostTool
         log.action('run → host sticker', { tool: call.name, elementId });
         return await options.hostAddSticker(ctx.project, { elementId }, signal);
       }
+      if (call.name === 'measure_color' && call.arguments.clipId === undefined) {
+        return await measureCutColor(ctx.project, signal);
+      }
       if (call.name === 'measure_color') {
         const clipId = typeof call.arguments.clipId === 'string' ? call.arguments.clipId : '';
         const target = ctx.project.timeline.tracks
@@ -2434,6 +2439,46 @@ export function createSidecarExecutor(options: SidecarExecutorOptions): HostTool
       }
     },
   };
+  /** `measure_color` without a clip: the whole cut, over as many engine calls as it takes. */
+  async function measureCutColor(
+    project: Project,
+    signal: AbortSignal | undefined,
+  ): Promise<HostToolOutcome> {
+    const stopped: HostToolOutcome = {
+      status: 'cancelled',
+      summary: 'Stopped "measure_color" — run cancelled',
+    };
+    const releaseTurn = await takeRouteTurn(routeTurns, TEMPORAL_EVIDENCE_ROUTE, signal);
+    if (releaseTurn === null) return stopped;
+    let cut: CutColorReading;
+    try {
+      cut = await readCutColor(
+        project,
+        createTemporalEvidenceAcquirer({ baseUrl: options.baseUrl, fetchFn }),
+        signal,
+      );
+    } finally {
+      releaseTurn();
+    }
+    if (signal?.aborted === true) return stopped;
+    const count = cut.shots.length;
+    if (count === 0) {
+      return {
+        status: 'failed',
+        summary:
+          cut.unread.length === 0
+            ? 'There is no picture on the timeline to measure. Place the footage with add_clip first.'
+            : 'No shot of the cut could be rendered, so nothing could be measured. Try again ' +
+              'once; if it fails again, carry on and tell the editor the colour was not checked.',
+      };
+    }
+    return {
+      status: 'completed',
+      summary: `Measured the colour of ${String(count)} shot${count === 1 ? '' : 's'}`,
+      data: cut,
+    };
+  }
+
   /** POST one planned call under the run's Stop signal and its own timeout. */
   async function sendPlanned(
     call: ToolCall,

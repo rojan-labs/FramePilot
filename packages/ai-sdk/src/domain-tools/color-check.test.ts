@@ -327,7 +327,7 @@ describe('a solved grade the host can render', () => {
     const measured =
       /measured on a render of 2 graded shots: brightness within \d+% of the target, contrast within \d+%, saturation within \d+%, (colour cast matched|some colour cast left)/;
     expect(told).toMatch(measured);
-    expect(told).not.toContain('nothing here is verified');
+    expect(told).not.toContain('nothing has verified');
     expect(card).toMatch(measured);
   });
 
@@ -367,7 +367,7 @@ describe('a solved grade the host can render', () => {
   it('keeps the first grade when the correction measures further off', async () => {
     const alone = await run('match_color', MATCH);
     const dark = (facts: ColorMeasurement, acquisition: number): ColorMeasurement =>
-      acquisition === 1 ? facts : { ...facts, luma: { ...facts.luma, mean: 0.07 } };
+      acquisition <= 2 ? facts : { ...facts, luma: { ...facts.luma, mean: 0.07 } };
     const checked = await run('match_color', MATCH, fakeEngine(dark).acquire);
     for (const clipId of MATCH.targetClipIds) {
       expect(checked.grade(clipId)).toEqual(alone.grade(clipId));
@@ -375,12 +375,11 @@ describe('a solved grade the host can render', () => {
     expect(checked.told).toContain('measured on a render of 2 graded shots');
   });
 
-  it('renders at most twice, however many shots are graded', async () => {
+  it('renders at most three times, however many shots are graded', async () => {
     const engine = fakeEngine();
     await run('match_color', MATCH, engine.acquire);
-    expect(engine.acquired).toHaveLength(2);
-    // The reference once and each first grade, then each correction.
-    expect(engine.acquired.map(({ requests }) => requests.length)).toEqual([3, 2]);
+    // Every shot as it is, then each first grade, then each correction.
+    expect(engine.acquired.map(({ requests }) => requests.length)).toEqual([3, 2, 2]);
   });
 });
 
@@ -407,7 +406,7 @@ describe('what the check renders', () => {
     }
   });
 
-  it('reads the shot without its old grade when the solve did', async () => {
+  it('is the shot with the grade it already carries', async () => {
     const engine = fakeEngine();
     const graded = project((clip) => ({
       ...clip,
@@ -415,9 +414,11 @@ describe('what the check renders', () => {
     }));
     const args = { clipIds: ['shot_day'], look: 'warmer', amount: 'medium' };
     await run('apply_look', args, engine.acquire, graded);
-    const [before, after] = engine.acquired[0]!.project.timeline.tracks[0]!.clips;
-    expect(before!.effects).toEqual([]);
-    expect(after!.effects.map((effect) => effect.id)).toContain('old');
+    const [before, after] = engine.acquired.map(
+      ({ project: sent }) => sent.timeline.tracks[0]!.clips[0]!,
+    );
+    expect(before!.effects.map((effect) => effect.id)).toEqual(['old']);
+    expect(after!.effects.map((effect) => effect.id)).toEqual(['old', expect.any(String)]);
   });
 
   it('leaves masked corrections out of every shot it measures, and says so (#159)', async () => {
@@ -462,6 +463,49 @@ describe('what the check renders', () => {
   });
 });
 
+describe('shots cut from one file, one of them graded (product-ad run)', () => {
+  /** What the reference carried in the recorded run; its neighbour carried nothing. */
+  const LOOK = { exposure: -0.08, saturation: -0.15, temperature: 0.2 };
+  const oneFile = (): Project =>
+    project((clip) => ({
+      ...clip,
+      assetId: 'day',
+      effects:
+        clip.id === 'shot_sunset'
+          ? [{ id: 'look', type: 'color_grade', params: LOOK, keyframes: [] }]
+          : [],
+    }));
+  const args = { targetClipIds: ['shot_haze'], referenceClipId: 'shot_sunset' };
+
+  it("gives the ungraded shot the graded one's look, measured on a render", async () => {
+    // The footage measures the same on both, and the tool once answered "nothing to change".
+    const reference = factsOf(graded(FOOTAGE.day!, LOOK));
+    const outcome = await run('match_color', args, fakeEngine().acquire, oneFile());
+    expect(distance(factsOf(FOOTAGE.day!), reference)).toBeGreaterThan(0.5);
+    expect(distance(outcome.landed('shot_haze'), reference)).toBeLessThan(0.05);
+    expect(outcome.told).toContain('measured on a render of the graded shot');
+    expect(outcome.told).not.toContain('already measures the same');
+  });
+
+  it('then answers that the two measure the same on screen', async () => {
+    const both = project((clip) => ({
+      ...clip,
+      assetId: 'day',
+      effects: [{ id: 'look', type: 'color_grade', params: LOOK, keyframes: [] }],
+    }));
+    const { told, grade } = await run('match_color', args, fakeEngine().acquire, both);
+    expect(told).toContain('already measures the same as the reference on screen');
+    expect(grade('shot_haze')).toEqual(LOOK);
+  });
+
+  it('says nothing could be measured when no render is there to see the grade', async () => {
+    const { told, grade } = await run('match_color', args, undefined, oneFile());
+    expect(told).toContain('could not be rendered, so nothing could be measured');
+    expect(told).not.toContain('measures the same');
+    expect(grade('shot_haze')).toBeUndefined();
+  });
+});
+
 describe('a solved grade nothing could render', () => {
   it('is written as solved, and says it is not verified', async () => {
     const alone = await run('match_color', MATCH);
@@ -469,7 +513,7 @@ describe('a solved grade nothing could render', () => {
       throw new Error('sidecar is not running');
     });
     for (const outcome of [alone, failing]) {
-      expect(outcome.told).toContain('nothing here is verified until it is re-measured');
+      expect(outcome.told).toContain('nothing has verified where it landed');
       expect(outcome.told).not.toContain('measured on a render of');
     }
     expect(alone.grade('shot_day')).toBeDefined();

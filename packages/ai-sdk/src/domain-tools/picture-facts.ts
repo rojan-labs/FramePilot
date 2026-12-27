@@ -11,8 +11,8 @@
  *
  * This module is the adapter between that slice and the tool surfaces. It does not derive
  * anything: every number here comes out of `picture.ts`, every word out of
- * `kernel/context/shot-words.ts`, and every measurement out of the ledger or a
- * `measure_color` evidence entry. Nothing is invented, and an absent tier is `null` rather
+ * `kernel/context/shot-words.ts`, and every measurement out of the ledger or a render of the
+ * clip. Nothing is invented, and an absent tier is `null` rather
  * than a neutral value — the third rule the ledger enforces.
  *
  * ## Time bases, stated once and repeated in every payload
@@ -22,8 +22,7 @@
  * which is which is worse than one that prints neither, so the field names carry the base
  * (`assetStart`/`assetEnd` vs `start`/`end`) and every block states `timeBase`.
  */
-import type { Project } from '@framepilot/timeline-schema';
-import { ledgerMeasurementFromLight } from '@framepilot/editor-core';
+import type { Clip } from '@framepilot/timeline-schema';
 import type { ColorMeasurement as SolverMeasurement } from '@framepilot/editor-core';
 import type { ToolContext } from '../tool-context.js';
 import { indexFor } from '../project-index.js';
@@ -34,11 +33,7 @@ import {
   pictureFor,
 } from '../kernel/semantic-index/picture.js';
 import { shotWords } from '../kernel/context/shot-words.js';
-import {
-  ColorMeasurementSchema,
-  type ColorMeasurement as EvidenceMeasurement,
-  type ExpiredColorEvidence,
-} from '../color-evidence.js';
+import { isGraded, type ScreenReading } from './color-check.js';
 
 // ---------------------------------------------------------------------------
 // The slice
@@ -300,78 +295,14 @@ export function pictureBlockFor(
 
 /** Where a colour measurement came from, and therefore how far it can be trusted. */
 export type MeasurementProvenance =
-  /** A `measure_color` scope render at this revision: the composite as it will export. */
+  /** The shot as it is drawn now, grades included. */
   | 'rendered'
-  /** The ledger's tier-0 pass: the UNGRADED source, so any grade already on the clip is not in it. */
+  /** The shot ledger's reading of the imported footage. */
   | 'ledger';
 
 /** A measurement plus the provenance a tool must state when it reports what it did. */
-export interface ResolvedMeasurement {
-  readonly clipId: string;
-  readonly measurement: SolverMeasurement;
+export interface ResolvedMeasurement extends ScreenReading {
   readonly provenance: MeasurementProvenance;
-  /** True only for a rendered measurement the host found uncontaminated by another layer. */
-  readonly occlusionFree: boolean;
-}
-
-function medianOf(values: readonly number[]): number | undefined {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-function channelStat(
-  measurement: EvidenceMeasurement,
-  channel: EvidenceMeasurement['samples'][number]['channel'],
-  field: 'mean' | 'p10' | 'p90',
-): number | undefined {
-  return medianOf(
-    measurement.samples
-      .filter((sample) => sample.channel === channel)
-      .map((sample) => sample[field])
-      .filter((value): value is number => value !== undefined),
-  );
-}
-
-/**
- * Convert a `measure_color` evidence payload into the solver's measurement shape.
- *
- * The evidence route measures RGB, luma and saturation on the float frame; the solver
- * reads the ledger's units — limited-range BT.709 signalstats codes. The conversion is
- * `ledgerMeasurementFromLight` in `color-solver.ts`, applied to the channel medians, so
- * both sides of a match that mixes an evidence reading with a ledger reading are on one
- * scale. Until #107 this wrote FULL-range units, which the ledger is not: a mixed match
- * compared warmth on scales 255/224 apart and luma with and without the 16-code floor.
- *
- * `undefined` when a whole-frame channel is missing: an incomplete reading must not be
- * completed with a zero, which reads as a black, desaturated shot.
- */
-export function measurementFromEvidence(
-  measurement: EvidenceMeasurement,
-): SolverMeasurement | undefined {
-  const lumaMean = channelStat(measurement, 'luma', 'mean');
-  const lumaP10 = channelStat(measurement, 'luma', 'p10');
-  const lumaP90 = channelStat(measurement, 'luma', 'p90');
-  const red = channelStat(measurement, 'red', 'mean');
-  const green = channelStat(measurement, 'green', 'mean');
-  const blue = channelStat(measurement, 'blue', 'mean');
-  const satMean = channelStat(measurement, 'saturation', 'mean');
-  if (
-    lumaMean === undefined ||
-    lumaP10 === undefined ||
-    lumaP90 === undefined ||
-    red === undefined ||
-    green === undefined ||
-    blue === undefined ||
-    satMean === undefined
-  ) {
-    return undefined;
-  }
-  // `green` participates through the luma the divisors are taken against, which is what
-  // the measured `luma` channel already is — so it is read for completeness of the guard
-  // above rather than used twice here.
-  void green;
-  return ledgerMeasurementFromLight({ lumaMean, lumaP10, lumaP90, red, blue, satMean });
 }
 
 /** The ledger's tier-0 facts already ARE the solver's shape; this is the projection. */
@@ -392,119 +323,23 @@ function measurementFromLedger(clip: PictureClip | undefined): SolverMeasurement
 }
 
 /**
- * The revision a rendered measurement must carry to still describe this timeline.
+ * What one clip measures, for a solve: the picture on screen, or the imported footage when
+ * nothing could render the clip and nothing has graded it.
  *
- * `project.timeline.revision` and nothing else, because that is the clock `measure_color`
- * stamps: the sidecar executor sends the working project's `timeline.revision` and the
- * engine echoes it back (`sidecar-executor.ts#planSidecarCall`). The colour controller checks
- * the same field (`color-controller.ts#readMeasurement`).
+ * The ledger never stands in for a graded clip. It read the source file, so two clips of one
+ * file measure the same there whatever is on them, and `match_color` once answered that an
+ * ungraded shot already matched its graded neighbour (ADR 0214).
  *
- * This used to prefer `ctx.projectRevision`, which is a different counter: the HOST
- * AUTHORITY revision the desktop passes to reject stale interaction snapshots, fixed at turn
- * start. On the desktop the two never agree (harness run 11: readings at timeline revision
- * 40, host revision in the teens), so every rendered reading was skipped and all three
- * solved colour tools said "nothing has measured" clips measured one step earlier. The unit
- * tests passed only because their fixtures set both counters to the same number.
- *
- * A grade does not bump `timeline.revision` (only a mapping change does), so this check
- * alone cannot retire a reading a grade made untrue; the run's evidence store does that
- * (`EvidenceStore.invalidate`), and {@link staleMeasurementFor} says so when it has.
- */
-function currentRevision(project: Project): number {
-  return project.timeline.revision ?? 0;
-}
-
-/**
- * The best colour measurement the run holds for one clip, and where it came from.
- *
- * Order, and why:
- *
- * 1. A `measure_color` result **from this run at this revision** — the composite measured
- *    through the deterministic render path, which is the only reading that includes the
- *    grades already on the clip.
- * 2. The ledger's tier-0 pass. Always available with no key and no network, and measured
- *    on the UNGRADED source: a clip that is already graded measures as if it were not, so
- *    the caller must say so rather than report the match as exact.
- *
- * `undefined` means nothing is known, which is a refusal with a remedy (`measure_color`),
- * never a grade solved against a default.
+ * @returns `undefined` when nothing could be measured.
  */
 export function measurementFor(
   ctx: ToolContext,
   slice: PictureSlice,
-  clipId: string,
+  clip: Clip,
 ): ResolvedMeasurement | undefined {
-  const revision = currentRevision(ctx.project);
-  for (const entry of ctx.evidence?.entries?.() ?? []) {
-    if (entry.source !== 'measure_color') continue;
-    const parsed = ColorMeasurementSchema.safeParse(entry.data);
-    if (!parsed.success) continue;
-    if (parsed.data.clipId !== clipId) continue;
-    if (parsed.data.projectRevision !== revision) continue;
-    const measurement = measurementFromEvidence(parsed.data);
-    if (measurement === undefined) continue;
-    return {
-      clipId,
-      measurement,
-      provenance: 'rendered',
-      occlusionFree: parsed.data.occlusionFree,
-    };
-  }
-  const fromLedger = measurementFromLedger(pictureClipOf(slice, clipId));
-  if (fromLedger === undefined) return undefined;
-  return { clipId, measurement: fromLedger, provenance: 'ledger', occlusionFree: false };
-}
-
-/**
- * The `measure_color` reading of `clipId` the run took and has since RETIRED, when that is
- * why {@link measurementFor} found no rendered reading. The latest one wins.
- *
- * A solved colour tool that finds no reading used to say "nothing has measured" it — true
- * of a clip nobody measured, false of one measured a step ago whose reading an applied grade
- * then retired. Harness run 11 got the false sentence for ten clips measured seconds
- * earlier. The remedy is the same call; the reason is not, and a model told "never measured"
- * about a clip it measured concludes the tool is broken rather than that its edit moved it.
- *
- * Ask only once {@link measurementFor} has found nothing: a clip measured again since keeps
- * its old tombstone, and its live reading is the answer. `undefined` when no reading of the
- * clip was ever retired.
- */
-export function staleMeasurementFor(
-  ctx: ToolContext,
-  clipId: string,
-): ExpiredColorEvidence | undefined {
-  const expired = ctx.evidence?.expiredEntries?.() ?? [];
-  for (let index = expired.length - 1; index >= 0; index -= 1) {
-    const entry = expired[index]!;
-    if (entry.source === 'measure_color' && entry.clipId === clipId) return entry;
-  }
-  return undefined;
-}
-
-/** The skin reading of a clip's rendered measurement, when the run has one. */
-export function skinFor(
-  ctx: ToolContext,
-  clipId: string,
-): { red: number; green: number; blue: number; coverage: number } | undefined {
-  const revision = currentRevision(ctx.project);
-  for (const entry of ctx.evidence?.entries?.() ?? []) {
-    if (entry.source !== 'measure_color') continue;
-    const parsed = ColorMeasurementSchema.safeParse(entry.data);
-    if (!parsed.success || parsed.data.clipId !== clipId) continue;
-    if (parsed.data.projectRevision !== revision) continue;
-    const coverage = medianOf(
-      parsed.data.samples
-        .filter((sample) => sample.channel === 'skin_red')
-        .map((sample) => sample.coverageRatio)
-        .filter((value): value is number => value !== undefined),
-    );
-    const red = channelStat(parsed.data, 'skin_red', 'mean');
-    const green = channelStat(parsed.data, 'skin_green', 'mean');
-    const blue = channelStat(parsed.data, 'skin_blue', 'mean');
-    if (coverage === undefined || red === undefined || green === undefined || blue === undefined) {
-      return undefined;
-    }
-    return { red, green, blue, coverage };
-  }
-  return undefined;
+  const onScreen = ctx.colorOnScreen?.get(clip.id);
+  if (onScreen !== undefined) return { ...onScreen, provenance: 'rendered' };
+  if (isGraded(clip)) return undefined;
+  const measurement = measurementFromLedger(pictureClipOf(slice, clip.id));
+  return measurement === undefined ? undefined : { measurement, provenance: 'ledger' };
 }

@@ -1,7 +1,7 @@
 ---
 name: finishing-and-delivery
 description: Final check before export. Is it done, a QC pass, getting a cut ready to post or deliver. The watch-through checklist (first frame, gaps, flash frames, captions, transitions, loudness), what only playback can confirm, Export dialog settings per platform, clean or alternate versions.
-tools: [get_timeline_summary, get_clips, list_edit_boundaries, get_project_state, get_frame, verify_captions, check_caption_legibility, verify_transitions, measure_loudness, trim_clip, replace_clip, set_track_flags]
+tools: [get_timeline_summary, get_clips, list_edit_boundaries, get_project_state, get_frame, verify_captions, check_caption_legibility, verify_transitions, measure_color, measure_loudness, trim_clip, replace_clip, set_track_flags]
 ---
 
 # Finishing and delivery
@@ -30,6 +30,7 @@ The last pass on a settled edit: is it done, a QC or delivery check, getting a c
 
 - Structure. `get_timeline_summary` gives the length and each track's first and last clip, plus its hidden, muted and role flags. A picture track that starts after 0 opens on black, and sound that outlasts the picture ends on black. `get_clips` per picture track shows gaps (one clip ends before the next starts) and flash frames.
 - Cuts. `list_edit_boundaries` lists every cut with its time and, where the footage was measured, flags such as `black_in`, `jump_cut`, `exposure_jump` and `soft_in`.
+- Colour across the cut. `measure_color {}` reads every shot in one call and names the biggest steps between neighbours. Fixes are in `color-grading`.
 - Picture. Look through the whole cut with `get_frame { shots: {} }`: the first frame, every shot in order and the last frame, numbered and rendered by the export's engine, so what it shows is what will be delivered. One call shows up to 34 shots; past that the result names the shots left out and the range to ask for next. Read each tile for a head cut off, a soft or smeared shot, a black or empty one, the same shot twice, stray overlays, text that is hard to read. Then take a single look (`timeSeconds`) wherever a tile is too small to decide: each title and caption style, and just after a flagged cut.
 - Captions. Run `verify_captions` (timing, cues over deleted speech, speech with no caption, cues too short to read), then `check_caption_legibility` (contrast against the footage, rows per cue, cues wider than the frame), before looking at frames and again after any edit that moved speech.
 - Transitions. `verify_transitions` confirms each sits on a real cut with a duration the cut can carry.

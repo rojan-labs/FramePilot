@@ -13,6 +13,7 @@ import type { LedgerSnapshot } from './ledger.js';
 import type { Skill } from './skills.js';
 import type { EditorInteractionContext } from './editor-context/interaction-context.js';
 import type { ColorEvidenceReader } from './color-evidence.js';
+import type { ScreenReading } from './domain-tools/color-check.js';
 
 export interface ToolContext {
   readonly project: Project;
@@ -32,6 +33,11 @@ export interface ToolContext {
   readonly interaction?: EditorInteractionContext;
   /** Run-scoped host evidence; exposed only to host-only domain tools, never serialized. */
   readonly evidence?: ColorEvidenceReader;
+  /**
+   * What the clips a solved colour tool works on measure as they are drawn now, by clip id
+   * (`domain-tools/solved-color.ts#readColorOnScreen`). A clip nothing could render is absent.
+   */
+  readonly colorOnScreen?: ReadonlyMap<string, ScreenReading>;
   /**
    * The run's shot ledger (ADR 0175) — the same snapshot the context builder renders clip
    * rows from, handed to the tools so a result can carry the facts the row summarised.

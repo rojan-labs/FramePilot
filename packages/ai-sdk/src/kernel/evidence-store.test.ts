@@ -320,9 +320,8 @@ describe('invalidation is scoped to what actually changed', () => {
   });
 
   /**
-   * AL29. A colour reading is looked up by CLIP, not by handle, and the tool that finds none
-   * has to say whether it was never taken or taken and retired — and by which edit. Harness
-   * run 11 said "nothing has measured" ten clips measured one step earlier.
+   * AL29. A handle the run handed out and then retired has to be answered as retired, and by
+   * which edit. Harness run 11 answered `ev_12` with "No color evidence exists".
    */
   it('remembers which clip a retired reading was about, and which tool retired it', () => {
     const store = new EvidenceStore();
@@ -333,15 +332,13 @@ describe('invalidation is scoped to what actually changed', () => {
       data: { clipId: 'shot_a', projectRevision: 40 },
     });
     store.invalidate(['apply_color_grade', 'apply_color_grade'], 'normalize_exposure');
-    expect(store.expiredEntries()).toEqual([
-      {
-        id: reading.id,
-        descriptor: 'Measure color driver.mp4',
-        source: 'measure_color',
-        clipId: 'shot_a',
-        staledBy: 'normalize_exposure',
-      },
-    ]);
+    expect(store.expiredHandle(reading.id)).toEqual({
+      id: reading.id,
+      descriptor: 'Measure color driver.mp4',
+      source: 'measure_color',
+      clipId: 'shot_a',
+      staledBy: 'normalize_exposure',
+    });
     // Without a tool name, the distinct operation types stand in for it.
     const again = store.put({
       key: 'measure_color:{"clipId":"shot_a"}',

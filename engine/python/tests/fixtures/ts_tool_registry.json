@@ -3251,9 +3251,6 @@
           "object"
         ],
         "additionalProperties": false,
-        "required": [
-          "clipId"
-        ],
         "properties": {
           "clipId": {
             "type": [

@@ -545,6 +545,9 @@ export function describeToolCall(
     if (args.shots !== undefined) return 'Looking through the cut';
     if (args.times !== undefined) return 'Comparing moments of the cut';
   }
+  if (call.name === 'measure_color' && args.clipId === undefined) {
+    return 'Measuring the colour of the cut';
+  }
   const verb = TOOL_VERBS[call.name] ?? humanize(call.name);
   const subject = toolCallSubject(call.name, args, names);
   if (subject === undefined) return stripTrailingDangle(verb);

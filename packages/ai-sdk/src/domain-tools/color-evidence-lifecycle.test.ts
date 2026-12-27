@@ -4,20 +4,17 @@
  * Harness run 11 (a real Opus 5.5 edit on the desktop host path) measured ten clips with
  * `measure_color` at timeline revision 40, and one step later:
  *
- * - `normalize_exposure` and `apply_look` said "nothing has measured" all ten;
  * - `professional_color` answered `evidence_missing: No color evidence exists for handle
  *   "ev_12"` for handles the run itself had handed out;
  * - the `normalize_exposure` receipt read "Applied color grade passenger.mp4" three times
  *   for three different clips.
  *
- * Two host facts the older tests did not reproduce, and both are set here on purpose:
+ * A grade does not bump `timeline.revision` (only mapping changes do), so what retires a colour
+ * reading after a grade is the run's evidence store, and a reading it retired has to be named as
+ * retired, not as never having existed. The desktop's `projectRevision` (7 below) is a different
+ * clock from `project.timeline.revision` (40), which is what `measure_color` stamps.
  *
- * 1. The desktop passes its HOST AUTHORITY revision as `projectRevision` (7 below), a
- *    different clock from `project.timeline.revision` (40), which is what `measure_color`
- *    stamps on its reading. The solved colour tools compared the reading against the first.
- * 2. A grade does not bump `timeline.revision` (only mapping changes do), so what retires a
- *    colour reading after a grade is the run's evidence store — and a reading it retired has
- *    to be named as retired, not as never having existed.
+ * The solved colour tools no longer read this evidence: they measure for themselves (ADR 0214).
  */
 import { describe, expect, it } from 'vitest';
 import { parseProject, type Project } from '@framepilot/timeline-schema';
@@ -169,74 +166,7 @@ async function runOnDesktopClocks(turns: readonly AiResponse[]) {
   );
 }
 
-const gradedClipIds = (operations: readonly unknown[]): string[] =>
-  operations
-    .filter((op) => (op as { type: string }).type === 'apply_color_grade')
-    .map((op) => (op as { clipId: string }).clipId);
-
-describe('a measure_color reading on the desktop clocks', () => {
-  it('is what apply_look solves from one step later', async () => {
-    const run = await runOnDesktopClocks([
-      measureAll(['shot_a', 'shot_b', 'shot_c']),
-      {
-        text: 'Warming them.',
-        toolCalls: [
-          call('apply_look', {
-            clipIds: ['shot_a', 'shot_b', 'shot_c'],
-            look: 'warmer',
-            amount: 'subtle',
-          }),
-        ],
-      },
-    ]);
-    const lookStep = run.steps[1]!;
-    expect(lookStep.note).not.toContain('nothing has measured');
-    expect(gradedClipIds(run.result.patch.operations).sort()).toEqual([
-      'shot_a',
-      'shot_b',
-      'shot_c',
-    ]);
-  });
-
-  it('is what normalize_exposure anchors on, and match_color solves from', async () => {
-    const run = await runOnDesktopClocks([
-      measureAll(['shot_a', 'shot_b', 'shot_c']),
-      {
-        text: 'Evening out exposure.',
-        toolCalls: [call('normalize_exposure', { trackId: 'v1' })],
-      },
-    ]);
-    const note = run.steps[1]!.note;
-    // shot_c2 was never measured and is the only clip that may be called unmeasured.
-    expect(note).toContain('nothing has measured "shot_c2"');
-    expect(note).not.toMatch(/nothing has measured "shot_[abc]"/);
-    // shot_c sits a stop and a bit under the median of the three it measured.
-    expect(gradedClipIds(run.result.patch.operations)).toEqual(['shot_c']);
-  });
-});
-
 describe('a reading an edit has since retired', () => {
-  it('is named as out of date by the solved colour tools, with the edit that retired it', async () => {
-    const run = await runOnDesktopClocks([
-      measureAll(['shot_a', 'shot_b', 'shot_c']),
-      {
-        text: 'Evening out exposure, then a warmer look on the shot it lifted.',
-        toolCalls: [
-          call('normalize_exposure', { trackId: 'v1' }),
-          call('apply_look', { clipIds: ['shot_c'], look: 'warmer', amount: 'subtle' }),
-          call('match_color', { referenceClipId: 'shot_c', targetClipIds: ['shot_b'] }),
-        ],
-      },
-    ]);
-    const note = run.steps[1]!.note;
-    // The grade normalize_exposure landed retires the reading of the shot it graded.
-    expect(gradedClipIds(run.result.patch.operations)).toEqual(['shot_c']);
-    // …and the tools that ran after it in the same step say THAT, not "never measured".
-    expect(note).toMatch(/"shot_c" was measured before normalize_exposure changed the picture/);
-    expect(note).toContain('match_color: "shot_c" was measured before normalize_exposure');
-    expect(note).not.toContain('nothing has measured "shot_c"');
-  });
-
   it('is refused by professional_color as stale, naming the edit and the remedy', async () => {
     const run = await runOnDesktopClocks([
       measureAll(['shot_a', 'shot_b']),
@@ -260,25 +190,6 @@ describe('a reading an edit has since retired', () => {
     expect(note).toContain('evidence_stale');
     expect(note).toContain('apply_color_grade changed the timeline after it was measured');
     expect(note).toContain('call measure_color on "shot_a" again');
-  });
-
-  it('resolves once it is measured again', async () => {
-    const run = await runOnDesktopClocks([
-      measureAll(['shot_a', 'shot_b']),
-      {
-        text: 'A hand grade on the driver shot.',
-        toolCalls: [call('apply_color_grade', { clipId: 'shot_a', params: { exposure: 0.3 } })],
-      },
-      measureAll(['shot_a', 'shot_b']),
-      {
-        text: 'Match the driver shot to the window shot.',
-        toolCalls: [call('match_color', { referenceClipId: 'shot_b', targetClipIds: ['shot_a'] })],
-      },
-    ]);
-    const note = run.steps[3]!.note;
-    expect(note).not.toMatch(/measured before|nothing has measured/);
-    // Both shots read the same, so the fresh readings answer "already matches".
-    expect(note).toContain('shot_a: it already measures the same as the reference');
   });
 });
 
@@ -375,33 +286,32 @@ describe('the receipt of a grade across clips cut from one file', () => {
 });
 
 describe('which readings a grade retires (#158)', () => {
-  const gradeOne = {
-    text: 'Grading one shot.',
-    toolCalls: [call('apply_look', { clipIds: ['shot_a'], look: 'warmer', amount: 'subtle' })],
-  };
-  const lookOnTheRest = {
-    text: 'Now the others.',
-    toolCalls: [
-      call('apply_look', { clipIds: ['shot_b', 'shot_c'], look: 'warmer', amount: 'subtle' }),
-    ],
+  const noteAfterGrading = async (clipId: string): Promise<string> => {
+    const run = await runOnDesktopClocks([
+      measureAll(['shot_a', 'shot_b', 'shot_c']),
+      {
+        text: 'Grading one shot.',
+        toolCalls: [call('apply_color_grade', { clipId, params: { exposure: 0.3 } })],
+      },
+      {
+        text: 'Matching the driver shot to the window shot.',
+        toolCalls: [
+          call('professional_color', {
+            intent: 'match_reference',
+            targetEvidenceId: 'ev_1',
+            referenceEvidenceId: 'ev_2',
+          }),
+        ],
+      },
+    ]);
+    return run.steps[2]!.note;
   };
 
   it('keeps the readings of the shots it did not touch', async () => {
-    const run = await runOnDesktopClocks([
-      measureAll(['shot_a', 'shot_b', 'shot_c']),
-      gradeOne,
-      lookOnTheRest,
-    ]);
-    expect(run.steps[2]!.note).not.toContain('measured before');
-    expect(gradedClipIds(run.result.patch.operations).sort()).toEqual([
-      'shot_a',
-      'shot_b',
-      'shot_c',
-    ]);
+    expect(await noteAfterGrading('shot_c')).not.toContain('evidence_stale');
   });
 
   it('still retires the reading of the shot it graded', async () => {
-    const run = await runOnDesktopClocks([measureAll(['shot_a', 'shot_b']), gradeOne, gradeOne]);
-    expect(run.steps[2]!.note).toContain('measured before');
+    expect(await noteAfterGrading('shot_b')).toContain('evidence_stale');
   });
 });

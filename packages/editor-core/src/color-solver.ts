@@ -4,7 +4,7 @@
  *
  * ## The problem
  *
- * `measure_color` returns real luma and chroma distributions and nothing has ever
+ * `measure_color` returned real luma and chroma distributions and nothing had ever
  * consumed them (ADR 0175, "Nothing consumes measurements"). Across ten recorded
  * golden runs (`reports/golden/BASELINE.md`) every `apply_color_grade` the agent
  * issued carried numbers the model invented: guess rate 1.00. This module is the
@@ -260,8 +260,8 @@ const BT709_CR_DIVISOR = 1.5748;
  * Tier-0 reads the raw planes of the source file, and camera footage is tagged
  * `tv`/`bt709`: luma codes run 16..235 and chroma codes 128 ± 112. So `luma.mean` is
  * `(16 + 219 * light) / 255`, not `light`, and one unit of chroma difference is 224
- * codes, not 255. `picture-facts.ts` writes a rendered (float RGB) reading into these
- * same units through {@link ledgerMeasurementFromLight}, so the two provenances agree.
+ * codes, not 255. A shot read off a render (`shot_color` evidence) comes through the same
+ * chain, so the two sit on one scale.
  *
  * The derivation this module shipped with assumed FULL range, and that — not the
  * renderer — is most of the "~15% under-shoot" #107 tracked; see the module docstring.
@@ -403,43 +403,6 @@ function whiteBalanceResponse(
     [warmthPerTemperature, warmthPerTint],
     [gmPerTemperature, gmPerTint],
   ];
-}
-
-/** A rendered (float RGB) reading, as `measure_color`'s evidence route reports it. */
-export interface LightReading {
-  /** Rec.709 luma of the float frame, 0..1: mean and 10th/90th percentiles. */
-  readonly lumaMean: number;
-  readonly lumaP10: number;
-  readonly lumaP90: number;
-  /** Channel means, 0..1. */
-  readonly red: number;
-  readonly blue: number;
-  readonly satMean: number;
-}
-
-/**
- * Write a float-RGB reading into the ledger's units, so a rendered measurement and a
- * tier-0 one can sit on the two sides of one match.
- *
- * Before #107 the rendered side was written in FULL-range units and the ledger side is
- * limited-range, so a mixed match compared warmth on scales 255/224 apart and luma with
- * and without the 16-code floor. `satMean` is carried unchanged: it is only ever read as
- * a ratio against the same provenance.
- */
-export function ledgerMeasurementFromLight(reading: LightReading): ColorMeasurement {
-  const light = finite(reading.lumaMean);
-  const uMean =
-    CHROMA_NEUTRAL + (LEDGER_CHROMA_SPAN * (finite(reading.blue) - light)) / BT709_CB_DIVISOR;
-  const vMean =
-    CHROMA_NEUTRAL + (LEDGER_CHROMA_SPAN * (finite(reading.red) - light)) / BT709_CR_DIVISOR;
-  const p10 = ledgerLumaFromLight(finite(reading.lumaP10));
-  const p90 = ledgerLumaFromLight(finite(reading.lumaP90));
-  return {
-    luma: { mean: ledgerLumaFromLight(light), p10, p90 },
-    chroma: { uMean, vMean, satMean: finite(reading.satMean) },
-    warmth: Math.max(-1, Math.min(1, (vMean - uMean) / CHROMA_HALF_RANGE)),
-    contrastIdx: p90 - p10,
-  };
 }
 
 // ---------------------------------------------------------------------------
