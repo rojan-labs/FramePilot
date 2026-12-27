@@ -13,6 +13,7 @@ from framepilot_engine.render.transition_passes._common import (
     luminance,
     noise_stable,
     opaque,
+    pixel_grid,
     reveal,
     sample,
     screen_blend,
@@ -72,11 +73,8 @@ def luma_fade(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np
 @register("noise-dissolve")
 def noise_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Organic patches arrive first — ink through paper rather than a grid."""
-    height, width = frame.shape[0], frame.shape[1]
-    ys, xs = np.meshgrid(
-        np.arange(height, dtype=np.float32), np.arange(width, dtype=np.float32), indexing="ij"
-    )
-    cell = max(2.0, ctx.param("cell") * min(width, height))
+    xs, ys = pixel_grid(frame, ctx)
+    cell = max(2.0, ctx.param("cell") * min(ctx.width, ctx.height))
     field = value_noise01(xs, ys, cell, int(ctx.param("seed")))
     return frame, reveal(field, ctx.progress, ctx.feather)
 
@@ -89,11 +87,8 @@ def pixel_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarra
     own edges and turn the effect back into the dissolve it exists as an
     alternative to.
     """
-    height, width = frame.shape[0], frame.shape[1]
     block = max(2.0, ctx.param("blockPx"))
-    ys, xs = np.meshgrid(
-        np.arange(height, dtype=np.float32), np.arange(width, dtype=np.float32), indexing="ij"
-    )
+    xs, ys = pixel_grid(frame, ctx)
     cx = np.floor(xs / np.float32(block)).astype(np.int64)
     cy = np.floor(ys / np.float32(block)).astype(np.int64)
     order = noise_stable(cx, cy, int(ctx.param("seed")))
@@ -103,19 +98,18 @@ def pixel_dissolve(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarra
 @register("mosaic", resamples=True)
 def mosaic(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Coarse blocks resolving into detail; alpha eases in over the first quarter."""
-    height, width = frame.shape[0], frame.shape[1]
     block = max(1.0, ctx.param("blockPx") * ctx.rem)
-    u, v = uv_grid(height, width)
+    u, v = uv_grid(frame, ctx)
     qu = (
-        (np.floor(u * np.float32(width) / np.float32(block)) + 0.5)
+        (np.floor(u * np.float32(ctx.width) / np.float32(block)) + 0.5)
         * np.float32(block)
-        / np.float32(width)
+        / np.float32(ctx.width)
     )
     qv = (
-        (np.floor((1.0 - v) * np.float32(height) / np.float32(block)) + 0.5)
+        (np.floor((1.0 - v) * np.float32(ctx.height) / np.float32(block)) + 0.5)
         * np.float32(block)
-        / np.float32(height)
+        / np.float32(ctx.height)
     )
-    rgb = sample(frame, qu, 1.0 - qv)
+    rgb = sample(frame, qu, 1.0 - qv, ctx)
     alpha = np.full(frame.shape[:2], float(np.clip(ctx.progress * 4.0, 0.0, 1.0)), dtype=np.float32)
     return rgb, alpha

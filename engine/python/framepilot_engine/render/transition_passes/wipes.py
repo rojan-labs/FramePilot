@@ -37,7 +37,7 @@ def _linear_fraction(
 @register("wipe-linear")
 def wipe_linear(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A straight edge sweeping across. ``angle`` tilts it off its direction."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     return frame, reveal(_linear_fraction(ctx, u, v, ctx.param("angle")), ctx.progress, ctx.feather)
 
 
@@ -51,7 +51,7 @@ def _centre(
 @register("wipe-radial")
 def wipe_radial(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A circle opening out of a point, or closing in on one."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     cu, cv = _centre(ctx)
     du, dv = square_uv(u - np.float32(cu), v - np.float32(cv), ctx.aspect)
     # Normalise by the distance to the furthest corner, so the reveal always
@@ -72,7 +72,7 @@ def wipe_radial(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, 
 @register("wipe-clock")
 def wipe_clock(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A hand sweeping around the frame, measured from 12 o'clock."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     cu, cv = _centre(ctx)
     du, dv = square_uv(u - np.float32(cu), v - np.float32(cv), ctx.aspect)
     angle = np.arctan2(du, dv) - np.radians(ctx.param("start"))
@@ -85,7 +85,7 @@ def wipe_clock(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, n
 @register("wipe-split")
 def wipe_split(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Opens from the centre line, or closes in from both edges."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     axis = u if ctx.param("axis") < 0.5 else v
     f = np.abs(axis - 0.5) * 2.0
     # 0 opens from the centre outward; 1 closes in from both edges.
@@ -97,7 +97,7 @@ def wipe_split(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, n
 @register("wipe-shape")
 def wipe_shape(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Five shapes on one projection, each normalised so its furthest point is f = 1."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     cu, cv = _centre(ctx, "centreX", "centreY")
     du, dv = square_uv(u - np.float32(cu), v - np.float32(cv), ctx.aspect)
     du = du * 2.0
@@ -127,7 +127,7 @@ def wipe_shape(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, n
 @register("wipe-bars")
 def wipe_bars(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """Slats, each revealing along its own short axis, optionally staggered."""
-    u, v = uv_grid(frame.shape[0], frame.shape[1])
+    u, v = uv_grid(frame, ctx)
     bars = max(1.0, ctx.param("bars"))
     vertical = ctx.param("axis") < 0.5
     across = u if vertical else v

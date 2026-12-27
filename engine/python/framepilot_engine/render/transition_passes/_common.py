@@ -22,6 +22,8 @@ the same reason and at the same single seam.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from framepilot_engine.render.frame_effects._common import (
@@ -30,13 +32,18 @@ from framepilot_engine.render.frame_effects._common import (
     sample_bilinear,
 )
 
+if TYPE_CHECKING:
+    from framepilot_engine.render.transition_passes import TransitionContext
+
 __all__ = [
     "SOFTNESS_MAX",
     "gaussian_blur",
+    "inside",
     "luminance",
     "noise_stable",
     "opaque",
     "picture",
+    "pixel_grid",
     "reveal",
     "rotate2",
     "sample",
@@ -63,40 +70,59 @@ _M1 = np.uint32(0x7FEB352D)
 _M2 = np.uint32(0x846CA68B)
 
 
-def uv_grid(height: int, width: int) -> tuple[np.ndarray, np.ndarray]:
+def pixel_grid(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
+    """``(xs, ys)`` of every pixel of ``frame``, counted from the layer's own top-left corner."""
+    height, width = frame.shape[:2]
+    ys, xs = np.meshgrid(
+        np.arange(height, dtype=np.float32), np.arange(width, dtype=np.float32), indexing="ij"
+    )
+    return xs - np.float32(ctx.room.left), ys - np.float32(ctx.room.top)
+
+
+def uv_grid(frame: np.ndarray, ctx: TransitionContext) -> tuple[np.ndarray, np.ndarray]:
     """A y-UP UV grid at pixel centres, shape ``(H, W)`` each. See the module note.
+
+    0 to 1 spans the layer's own box, so a zoom keeps its centre and a tilt its angle whatever room
+    is around it; the room lies outside that range.
 
     Half-pixel offset matters: sampling at cell corners shifts every geometric
     transition by half a pixel relative to the GPU, which uses centres.
     """
-    ys, xs = np.meshgrid(
-        np.arange(height, dtype=np.float32), np.arange(width, dtype=np.float32), indexing="ij"
-    )
-    u = (xs + np.float32(0.5)) / np.float32(width)
-    v = np.float32(1.0) - (ys + np.float32(0.5)) / np.float32(height)
+    xs, ys = pixel_grid(frame, ctx)
+    u = (xs + np.float32(0.5)) / np.float32(ctx.width)
+    v = np.float32(1.0) - (ys + np.float32(0.5)) / np.float32(ctx.height)
     return u, v
 
 
-def sample(frame: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+def sample(frame: np.ndarray, u: np.ndarray, v: np.ndarray, ctx: TransitionContext) -> np.ndarray:
     """Bilinearly sample ``frame`` at y-up UV, clamping at the edges.
 
     Clamp rather than wrap, matching the GPU's ``CLAMP_TO_EDGE``: every geometric
     transition can reach outside the frame, and wrapping would fold unrelated
-    content in from the opposite side.
+    content in from the opposite side. Room ends in transparent pixels, so there the clamp finds
+    nothing.
     """
-    height, width = frame.shape[0], frame.shape[1]
-    sx = u * np.float32(width) - np.float32(0.5)
-    sy = (np.float32(1.0) - v) * np.float32(height) - np.float32(0.5)
+    sx = u * np.float32(ctx.width) - np.float32(0.5) + np.float32(ctx.room.left)
+    sy = (np.float32(1.0) - v) * np.float32(ctx.height) - np.float32(0.5) + np.float32(ctx.room.top)
     return sample_bilinear(frame, sy, sx)
 
 
-def inside(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """1.0 where the UV lands inside the frame, 0.0 outside."""
-    within = (u >= 0.0) & (u <= 1.0) & (v >= 0.0) & (v <= 1.0)
+def inside(u: np.ndarray, v: np.ndarray, ctx: TransitionContext) -> np.ndarray:
+    """1.0 where the UV lands inside the picture, 0.0 outside.
+
+    An axis with room has no outside: what lies beyond the layer there is transparent pixels.
+    """
+    within = np.ones(u.shape, dtype=bool)
+    if not ctx.room.across:
+        within &= (u >= 0.0) & (u <= 1.0)
+    if not ctx.room.down:
+        within &= (v >= 0.0) & (v <= 1.0)
     return np.asarray(within.astype(np.float32))
 
 
-def picture(frame: np.ndarray, u: np.ndarray, v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def picture(
+    frame: np.ndarray, u: np.ndarray, v: np.ndarray, ctx: TransitionContext
+) -> tuple[np.ndarray, np.ndarray]:
     """The picture at ``(u, v)``, TRANSPARENT outside the frame.
 
     The numpy twin of the shader's ``picture()``, and the reason no geometric pass
@@ -104,7 +130,7 @@ def picture(frame: np.ndarray, u: np.ndarray, v: np.ndarray) -> tuple[np.ndarray
     partly off-frame, and clamping instead would smear the border pixels across the
     empty half of the screen.
     """
-    return sample(frame, u, v), inside(u, v)
+    return sample(frame, u, v, ctx), inside(u, v, ctx)
 
 
 def weigh(rgb: np.ndarray, coverage: np.ndarray) -> np.ndarray:

@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -54,7 +55,9 @@ from framepilot_engine.render.transitions import Transition
 _log = logging.getLogger(__name__)
 
 __all__ = [
+    "NO_ROOM",
     "PASSES",
+    "Room",
     "TransitionContext",
     "TransitionPass",
     "apply_transition_to_frame",
@@ -64,6 +67,39 @@ __all__ = [
 
 #: Noise clock quantum. MUST equal the preview's — see ``deterministic.py``.
 TIME_QUANTUM = 1.0 / 60.0
+
+
+@dataclass(frozen=True)
+class Room:
+    """Transparent pixels around a layer, for a pass that reaches past the layer's own box.
+
+    Letters that start larger than they end, or arrive from off frame, are drawn outside the box
+    they rest in. The array a pass is handed is then the box plus this room, and the pass still
+    measures everything from the box (``uv_grid``), except how far a picture travels to be off
+    frame: that is the frame's size, not the layer's.
+    """
+
+    left: int = 0
+    top: int = 0
+    right: int = 0
+    bottom: int = 0
+    #: The frame's width and height in layer widths and heights: 1 for a layer that fills it.
+    frame_across: float = 1.0
+    frame_down: float = 1.0
+
+    @property
+    def across(self) -> bool:
+        """Whether there is room at the left and right."""
+        return self.left > 0
+
+    @property
+    def down(self) -> bool:
+        """Whether there is room above and below."""
+        return self.top > 0
+
+
+#: A layer drawn within its own box.
+NO_ROOM = Room()
 
 
 class TransitionContext:
@@ -83,6 +119,7 @@ class TransitionContext:
         "noise_frame",
         "params",
         "progress",
+        "room",
         "softness",
         "width",
     )
@@ -99,6 +136,7 @@ class TransitionContext:
         width: int,
         height: int,
         noise_frame: int,
+        room: Room = NO_ROOM,
     ) -> None:
         self.params = params
         self.progress = progress
@@ -109,6 +147,7 @@ class TransitionContext:
         self.width = width
         self.height = height
         self.noise_frame = noise_frame
+        self.room = room
         self.aspect = width / max(1.0, height)
 
     def param(self, name: str, fallback: float = 0.0) -> float:
@@ -186,6 +225,7 @@ def apply_transition_to_frame(
     transition: Transition,
     progress: float,
     coverage: np.ndarray | None = None,
+    room: Room = NO_ROOM,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one transition pass over one frame.
 
@@ -193,6 +233,7 @@ def apply_transition_to_frame(
     :param transition: A catalog-resolved transition (``resolve_transition``).
     :param progress: EASED progress through the ramp, 0 → 1.
     :param coverage: The layer's own alpha, ``(H, W)`` in ``[0, 1]``; ``None`` for an opaque frame.
+    :param room: What ``frame`` and ``coverage`` hold around the layer.
     :returns: ``(rgb, alpha)``; alpha is ``(H, W)`` in ``[0, 1]``: the pass's reveal, times the
         coverage where the pass put it.
     """
@@ -208,7 +249,8 @@ def apply_transition_to_frame(
         )
         return untouched
 
-    height, width = frame.shape[0], frame.shape[1]
+    height = frame.shape[0] - room.top - room.bottom
+    width = frame.shape[1] - room.left - room.right
     ctx = TransitionContext(
         params=clamp_params(transition.render_kind, transition.params),
         progress=float(np.clip(progress, 0.0, 1.0)),
@@ -222,6 +264,7 @@ def apply_transition_to_frame(
         # must look the same scrubbed to as played through, and an export has no
         # wall clock at all.
         noise_frame=int(max(0.0, progress * transition.duration) / TIME_QUANTUM),
+        room=room,
     )
 
     moved = coverage is not None and transition.render_kind in RESAMPLING_KINDS
