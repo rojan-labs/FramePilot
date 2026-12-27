@@ -121,8 +121,8 @@ export const DEAD_AIR_PEAK_FLOOR_DBFS = -30;
  *
  * `review` is per FRAME: one near-black frame inside an edit boundary is a visible flash, and
  * a flash is exactly what a per-frame reader exists to catch. `export` is a FRACTION OF THE
- * WHOLE RENDER: the deliverable gate's job is to refuse a programme that is essentially black
- * end to end, not to reject a legitimate dark scene or a fade to black.
+ * WHOLE RENDER: the deliverable check's job is to flag a programme that is essentially black
+ * end to end, not a legitimate dark scene or a fade to black.
  */
 export const BLACK_FRAME = {
   /** A single sampled frame at or above this black ratio is reported by the review. */
@@ -133,12 +133,12 @@ export const BLACK_FRAME = {
       'A frame this black inside an edit boundary is a visible flash. Sampled per frame, so ' +
       'it must not tolerate one.',
   },
-  /** This fraction of the whole render being black fails the export. */
+  /** This fraction of the whole render being black puts a warning on the finished export (ADR 0211). */
   exportDurationRatio: {
     value: 0.95,
     stage: 'encoded deliverable',
     because:
-      'The deliverable gate refuses an essentially-black programme. Not 1.0 because ' +
-      'blackdetect undercounts the final frame; well under 1.0 would reject dark scenes.',
+      'The deliverable check flags an essentially-black programme. Not 1.0 because ' +
+      'blackdetect undercounts the final frame; well under 1.0 would flag dark scenes.',
   },
 } as const satisfies Record<string, PerceptualThreshold>;

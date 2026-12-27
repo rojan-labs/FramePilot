@@ -1,10 +1,16 @@
 /** Typed temporal evidence protocol and deterministic professional edit reviewer. */
 import { z } from 'zod/v4';
 import { fromEngine } from './engine-optional.js';
-import { framePlanAt, type EditorCommand, type EditorCommandFact } from '@framepilot/editor-core';
+import {
+  framePlanAt,
+  TRANSITION_OUT_EFFECT_TYPE,
+  type EditorCommand,
+  type EditorCommandFact,
+} from '@framepilot/editor-core';
 import {
   effectLayersOf,
   masksOf,
+  type Clip,
   type Keyframe,
   type Project,
   type Timeline,
@@ -915,13 +921,13 @@ const BLACK_LUMA = 0.1;
  * briefed "fade to black with the music"; the model keyframed beach-sunset's opacity 1 → 0
  * over the last 1.5 s, the review reported "Program ending is black (frame 1799)" with the
  * instruction "Fix only these", and the model "fixed" it by ending the fade at opacity 0.35
- * — undoing what the editor asked for. `perceptual-thresholds.ts` already says the export
- * gate must not reject "a fade to black"; the per-frame review had no such reading.
+ * — undoing what the editor asked for.
  *
  * Read off the same per-frame plan the export composites from (`editor-core` `framePlanAt`,
  * parity-pinned to the engine's `frame_plan.py`): a frame is authored black when there IS
  * picture on the timeline at that instant and either every picture layer is faded to nothing
- * by its own opacity keyframes, or the top one is inside a dip-to-black transition. A frame
+ * by its own opacity keyframes or its own transition out, or the top one is inside a
+ * dip-to-black transition. A frame
  * with no picture at all is never excused — that is a gap, the defect this check exists for.
  *
  * @param project - The reviewed project, at the revision the evidence was rendered from.
@@ -951,7 +957,10 @@ export function authoredBlackFrames(project: Project): AuthoredBlack {
       // top picture dipping through black hides everything under it, the outgoing shot's
       // under-layer included.
       (top.transitions.some((transition) => dipsToBlack(transition.kind)) ||
-        pictures.every((layer) => fadedToBlack(layer, clips.get(layer.clipId ?? ''))));
+        pictures.every((layer) => {
+          const clip = clips.get(layer.clipId ?? '');
+          return fadedToBlack(layer, clip) || leavesTheScreen(layer, clip);
+        }));
     cache.set(frame, authored);
     return authored;
   };
@@ -982,6 +991,19 @@ function fadedToBlack(
   const fadingOut = next.value <= BLACK_LUMA && previous.value > next.value;
   const fadingIn = previous.value <= BLACK_LUMA && next.value > previous.value;
   return fadingOut || fadingIn;
+}
+
+/** Whether a picture layer is inside its own transition out, with no next shot to reveal. */
+function leavesTheScreen(
+  layer: { readonly transitions: readonly { readonly role: 'in' | 'out' }[] },
+  clip: Clip | undefined,
+): boolean {
+  const exit = clip?.effects.find((effect) => effect.type === TRANSITION_OUT_EFFECT_TYPE);
+  return (
+    exit !== undefined &&
+    exit.params.toClipId === undefined &&
+    layer.transitions.some((transition) => transition.role === 'out')
+  );
 }
 
 /** A catalogue transition that passes through solid black (Fade to Black, Dip to Black). */
