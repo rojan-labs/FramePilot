@@ -90,6 +90,12 @@ uniform int uNoiseFrame;
 uniform float uParams[8];
 /** The picture has transparency of its own (letters, a logo, a cut-out). */
 uniform bool uHasAlpha;
+/** 1 on each axis with transparent room beyond the layer's box — \`Room.across\`, \`Room.down\`. */
+uniform vec2 uRoom;
+/** How many layer sizes the frame is beyond one — \`Room.frame_across - 1\`, \`frame_down - 1\`. */
+uniform vec2 uFrameBeyond;
+/** The texel of \`uTex\` the layer's box starts at. */
+uniform ivec2 uSourceOrigin;
 
 const float PI = 3.141592653589793;
 const float TAU = 6.283185307179586;
@@ -178,22 +184,30 @@ ${TRANSITION_SOURCE_UV}
 /** The least a pixel counts for when blended with its neighbours — \`_common.HIDDEN_WEIGHT\`. */
 const float HIDDEN_WEIGHT = 1e-4;
 
+/** The texel at \`p\` in the layer's box; transparent where the texture holds nothing. */
+vec4 texelAt(ivec2 p) {
+  ivec2 at = p + uSourceOrigin;
+  bool held = all(greaterThanEqual(at, ivec2(0))) && all(lessThan(at, textureSize(uTex, 0)));
+  return held ? texelFetch(uTex, at, 0) : vec4(0.0);
+}
+
 /** One texel, its colour weighed by how much of it is there — \`_common.weigh\`. */
 vec4 weighed(ivec2 p) {
-  vec4 c = texelFetch(uTex, clamp(p, ivec2(0), ivec2(uResolution) - 1), 0);
+  ivec2 edge = clamp(p, ivec2(0), ivec2(uResolution) - 1);
+  vec4 c = texelAt(ivec2(uRoom.x > 0.5 ? p.x : edge.x, uRoom.y > 0.5 ? p.y : edge.y));
   float w = max(c.a, HIDDEN_WEIGHT);
   return vec4(c.rgb * w, w);
 }
 
 /**
- * The layer at \`uv\`, clamped to its edges: weighed colour, then coverage. Samples of it may be
+ * The layer at \`uv\`, clamped to its edges on an axis without room: weighed colour, then coverage. Samples of it may be
  * added up and averaged; {@link resolve} turns the result back into a colour.
  *
  * The texture unit would blend the colour behind transparent pixels into every edge, so a layer
  * with alpha is filtered here, at the unit's own 1/256-texel steps.
  */
 vec4 layer(vec2 uv) {
-  vec2 at = sourceUv(clamp(uv, texel() * 0.5, 1.0 - texel() * 0.5));
+  vec2 at = sourceUv(mix(clamp(uv, texel() * 0.5, 1.0 - texel() * 0.5), uv, uRoom));
   if (!uHasAlpha) return vec4(texture(uTex, at).rgb, 1.0);
   vec2 px = floor((at * uResolution - 0.5) * 256.0 + 0.5) / 256.0;
   ivec2 p = ivec2(floor(px));
@@ -222,6 +236,12 @@ vec3 splitChannels(vec4 r, vec4 g, vec4 b) {
   return resolve(vec4(r.r, g.g, b.b, max(max(r.a, g.a), b.a)));
 }
 
+/** 1 where \`uv\` is on the picture. An axis with room has no outside, only transparent pixels. */
+float inside(vec2 uv) {
+  vec2 within = max(uRoom, step(0.0, uv) * step(uv, vec2(1.0)));
+  return within.x * within.y;
+}
+
 /**
  * The picture at \`uv\`, TRANSPARENT outside the frame.
  *
@@ -231,8 +251,7 @@ vec3 splitChannels(vec4 r, vec4 g, vec4 b) {
  * across the empty half of the screen.
  */
 vec4 picture(vec2 uv) {
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-  return vec4(tex(uv), inside);
+  return vec4(tex(uv), inside(uv));
 }
 
 /** Screen blend — adds light without ever darkening a pixel. */

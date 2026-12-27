@@ -21,13 +21,16 @@ import type { TransitionRenderKind } from '@framepilot/timeline-schema/transitio
 /** The layer compositor's texel convention: row 0 is the top of the picture. */
 const FLIPPED_SOURCE_UV = 'vec2 sourceUv(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }';
 
+/** The output pixel the layer's box starts at. Pass bodies read it, so it comes before them. */
+const ORIGIN_UNIFORM = 'uniform ivec2 uOrigin;';
+
 const EPILOGUE = `
 uniform int uRole;
 void main() {
-  vec2 frag = gl_FragCoord.xy / uResolution;
+  vec2 frag = (gl_FragCoord.xy - vec2(uOrigin)) / uResolution;
   vec2 uv = vec2(frag.x, 1.0 - frag.y);
   vec4 result = transition(uv, uProgress);
-  vec4 current = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0);
+  vec4 current = texelAt(ivec2(gl_FragCoord.xy) - uOrigin);
   float revealed = clamp(result.a, 0.0, 1.0);
   if (uRole == 0) {
     fragColor = vec4(floor(clamp(result.rgb, 0.0, 1.0) * 255.0 + 0.5) / 255.0,
@@ -49,16 +52,40 @@ const ARRAY_INDEX_NOISE_KINDS: ReadonlySet<string> = new Set([
   'warp',
 ]);
 
+/**
+ * The kinds whose pass reads the picture anywhere but at the pixel it draws (the engine's
+ * `RESAMPLING_KINDS`), so it can draw outside the box the layer rests in.
+ */
+export const RESAMPLING_KINDS: ReadonlySet<TransitionRenderKind> = new Set([
+  'mosaic',
+  'slide',
+  'zoom',
+  'spin',
+  'stretch',
+  'shake',
+  'blur-dissolve',
+  'blur-directional',
+  'blur-radial',
+  'glitch',
+  'rgb-split',
+  'ripple',
+  'warp',
+  'liquid',
+  'kaleidoscope',
+  'perspective-3d',
+  'page-turn',
+]);
+
 /** The fragment source of one catalog pass for the compositor, or `null` for an unknown kind. */
 export function transitionPassSource(kind: TransitionRenderKind): string | null {
   const shared = GLSL_TRANSITIONS[kind];
   if (shared === undefined) return null;
   const body = ARRAY_INDEX_NOISE_KINDS.has(kind)
-    ? shared.replaceAll('uv * uResolution', 'floor(gl_FragCoord.xy)')
+    ? shared.replaceAll('uv * uResolution', 'floor(gl_FragCoord.xy - vec2(uOrigin))')
     : shared;
   const preamble = TRANSITION_FRAGMENT_PREAMBLE.replace(
     TRANSITION_SOURCE_UV,
     FLIPPED_SOURCE_UV,
   ).replace('in vec2 vUv;\n', '');
-  return `${preamble}\n${body}\n${EPILOGUE}`;
+  return `${preamble}\n${ORIGIN_UNIFORM}\n${body}\n${EPILOGUE}`;
 }

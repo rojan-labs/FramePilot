@@ -27,6 +27,7 @@ import {
   type TransitionRenderKind,
 } from '@framepilot/timeline-schema/transition-params';
 import { TRANSITION_CATALOG } from '@framepilot/timeline-schema/transition-catalog';
+import { RESAMPLING_KINDS } from '../engine/gl/transition-pass.js';
 import { GLSL_TRANSITIONS } from './glsl-transitions.js';
 import {
   MAX_PARAMS,
@@ -68,6 +69,20 @@ const enginePassKinds = (): Set<string> => {
   return kinds;
 };
 
+/** The kinds the engine registers with `resamples=True`. */
+const engineResamplingKinds = (): string[] => {
+  const dir = join(ENGINE, 'transition_passes');
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.py'))
+    .flatMap((file) => [
+      ...readFileSync(join(dir, file), 'utf8').matchAll(
+        /@register\("([a-z0-9-]+)", resamples=True\)/g,
+      ),
+    ])
+    .map((match) => match[1]!)
+    .sort();
+};
+
 /** Drop comments so a structural scan sees only code. */
 const stripGlslComments = (source: string): string =>
   source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
@@ -76,6 +91,10 @@ describe('shader coverage', () => {
   it('has a shader for every render kind', () => {
     const missing = TRANSITION_RENDER_KINDS.filter((k) => GLSL_TRANSITIONS[k] === undefined);
     expect(missing, 'render kinds with no GLSL pass').toEqual([]);
+  });
+
+  it('gives room to the kinds the engine gives room to', () => {
+    expect([...RESAMPLING_KINDS].sort()).toEqual(engineResamplingKinds());
   });
 
   it('has no shader for a kind outside the enum', () => {

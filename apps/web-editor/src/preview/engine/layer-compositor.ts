@@ -18,8 +18,8 @@
  */
 import { createLogger } from '@framepilot/shared-types';
 import type { DecodedPicture, I420Picture } from '../decode/decoded-picture.js';
-import type { LayerTransition, PictureRasterStep, PixelSize } from './layer-raster.js';
-import { transitionPassSource } from './gl/transition-pass.js';
+import type { LayerTransition, PictureRasterStep, PixelRect, PixelSize } from './layer-raster.js';
+import { RESAMPLING_KINDS, transitionPassSource } from './gl/transition-pass.js';
 import { FrameEffectRenderer, type FrameEffectInstance } from './gl/frame-effects.js';
 import {
   directionSign,
@@ -311,6 +311,48 @@ function carriesAlpha(step: PictureRasterStep): boolean {
 /** Whether the export attaches the clip's alpha-target stack (`_attach_mask`). */
 function hasAlphaMask(step: PictureRasterStep): boolean {
   return step.mask !== null && step.mask.stack.alpha.length > 0;
+}
+
+/** The engine's `_MIN_BLUR_RADIUS_PX`: a narrower legacy blur is not drawn. */
+const MIN_BLUR_RADIUS_PX = 0.5;
+/** The engine's `_BLUR_REACH_RADII`: how many radii out a blur leaves something to see. */
+const BLUR_REACH_RADII = 3;
+/** The engine's `_EDGE_SLACK_PX`: rounding leaves a fitted picture this near the frame's edge. */
+const EDGE_SLACK_PX = 2;
+
+/** The axes on which a placed layer leaves some of the frame uncovered. */
+interface OpenAxes {
+  readonly across: boolean;
+  readonly down: boolean;
+}
+
+interface TransitionRoom {
+  /** The layer's box on the frame, which the pass measures itself by. */
+  readonly box: PixelRect;
+  readonly open: OpenAxes;
+  readonly sourceOrigin: { readonly x: number; readonly y: number };
+}
+
+/** `open_axes`: on the others the frame's own edges cut the picture. */
+export function openAxes(
+  at: { readonly x: number; readonly y: number },
+  size: PixelSize,
+  frame: PixelSize,
+): OpenAxes {
+  const isOpen = (start: number, length: number, extent: number): boolean =>
+    start > EDGE_SLACK_PX || start + length < extent - EDGE_SLACK_PX;
+  return {
+    across: isOpen(at.x, size.width, frame.width),
+    down: isOpen(at.y, size.height, frame.height),
+  };
+}
+
+/** `moves_layer`: a closing mask and the outgoing half of a cut leave every pixel in place. */
+function movesLayer(half: LayerTransition): boolean {
+  return (
+    (half.role === 'in' || half.reversed === true) &&
+    RESAMPLING_KINDS.has(half.transition.renderKind)
+  );
 }
 
 export class LayerCompositorUnavailableError extends Error {
@@ -666,17 +708,34 @@ export class LayerCompositor {
       current = this.edgeStyles(current, step, mattes, keyed);
     }
     // What moves or softens the finished layer comes last, so its shape goes with its colour
-    // (`_apply_transitions`).
-    let hasAlpha = carriesAlpha(step);
-    if (step.blurRadius > 0.5) {
+    // (`_place_with_transitions`): in its own pixels when it fills the frame, else once placed.
+    const hasAlpha = carriesAlpha(step);
+    const size = step.resize ?? { width: current.width, height: current.height };
+    const open = openAxes(step, size, this.frameSize);
+    // `blur_radius_at` follows the layer's smaller side, which the resize changes.
+    const radius =
+      (step.blurRadius * Math.min(size.width, size.height)) /
+      Math.min(current.width, current.height);
+    const reachesOut = radius > MIN_BLUR_RADIUS_PX || step.transitions.some(movesLayer);
+    if (hasAlpha && reachesOut && (open.across || open.down)) {
+      return this.transitionedInRoom(this.sized(current, step, hasAlpha), step, open, radius);
+    }
+    if (step.blurRadius > MIN_BLUR_RADIUS_PX) {
       current = hasAlpha
         ? this.premultipliedBlur(current, step.blurRadius)
         : this.pilGaussianBlur(current, step.blurRadius);
     }
+    let shaped = hasAlpha;
     for (const half of step.transitions) {
-      current = this.transition(current, half, hasAlpha);
-      hasAlpha = true;
+      current = this.transition(current, half, shaped);
+      shaped = true;
     }
+    return { target: this.sized(current, step, shaped), x: step.x, y: step.y };
+  }
+
+  /** The layer at its size and angle on the frame. */
+  private sized(source: RenderTarget, step: PictureRasterStep, hasAlpha: boolean): RenderTarget {
+    let current = source;
     if (step.resize !== null) {
       current = this.pilResize(current, step.resize.width, step.resize.height);
     }
@@ -685,7 +744,41 @@ export class LayerCompositor {
       // A clip without a mask rotates as RGB only: the corners it uncovers are opaque black.
       if (!hasAlpha) current = this.copy(current, 0, 0, current.width, current.height, 255);
     }
-    return { target: current, x: step.x, y: step.y };
+    return current;
+  }
+
+  /**
+   * A placed layer's blur and transitions, drawn past its own box: letters that start larger than
+   * they end run on until the frame's edge cuts them (`_place_with_transitions`). The export draws
+   * only the part of the frame the pass reaches, because there the pixels are what costs.
+   */
+  private transitionedInRoom(
+    layer: RenderTarget,
+    step: PictureRasterStep,
+    open: OpenAxes,
+    blurRadius: number,
+  ): { target: RenderTarget; x: number; y: number } {
+    const { width, height } = layer;
+    let placed = { target: layer, x: step.x, y: step.y };
+    if (blurRadius > MIN_BLUR_RADIUS_PX) {
+      const reach = Math.ceil(BLUR_REACH_RADII * blurRadius);
+      const [across, down] = [open.across ? reach : 0, open.down ? reach : 0];
+      const roomy = this.copy(layer, -across, -down, width + 2 * across, height + 2 * down, null);
+      placed = {
+        target: this.premultipliedBlur(roomy, blurRadius),
+        x: step.x - across,
+        y: step.y - down,
+      };
+    }
+    for (const half of step.transitions) {
+      const target = this.transition(placed.target, half, true, {
+        box: { x: step.x, y: step.y, width, height },
+        open,
+        sourceOrigin: { x: step.x - placed.x, y: step.y - placed.y },
+      });
+      placed = { target, x: 0, y: 0 };
+    }
+    return placed;
   }
 
   private decode(step: PictureRasterStep, source: LayerSource): RenderTarget {
@@ -1625,7 +1718,18 @@ export class LayerCompositor {
     return out;
   }
 
-  private transition(source: RenderTarget, half: LayerTransition, hasAlpha: boolean): RenderTarget {
+  /**
+   * One catalog pass over the layer.
+   *
+   * @param room - Set for a layer drawn past its own box: the result is then the size of the
+   *   frame, and `source` holds the box at `sourceOrigin`.
+   */
+  private transition(
+    source: RenderTarget,
+    half: LayerTransition,
+    hasAlpha: boolean,
+    room: TransitionRoom | null = null,
+  ): RenderTarget {
     const r = this.resources;
     const gl = this.gl;
     const kind = half.transition.renderKind;
@@ -1644,7 +1748,10 @@ export class LayerCompositor {
       }
       return source;
     }
-    const out = r.target(source.width, source.height, 'rgba8');
+    const frame = this.frameSize;
+    const box = room?.box ?? { x: 0, y: 0, width: source.width, height: source.height };
+    const drawn = room === null ? source : frame;
+    const out = r.target(drawn.width, drawn.height, 'rgba8');
     gl.useProgram(program.handle);
     // The passes sample between texels exactly as the numpy `sample_bilinear` does.
     gl.activeTexture(gl.TEXTURE0);
@@ -1654,7 +1761,15 @@ export class LayerCompositor {
     program.int('uTex', 0);
     program.int('uHasAlpha', hasAlpha ? 1 : 0);
     const t = half.transition;
-    gl.uniform2f(program.location('uResolution'), source.width, source.height);
+    gl.uniform2f(program.location('uResolution'), box.width, box.height);
+    program.ivec2('uOrigin', box.x, box.y);
+    program.ivec2('uSourceOrigin', room?.sourceOrigin.x ?? 0, room?.sourceOrigin.y ?? 0);
+    gl.uniform2f(program.location('uRoom'), room?.open.across ? 1 : 0, room?.open.down ? 1 : 0);
+    gl.uniform2f(
+      program.location('uFrameBeyond'),
+      room === null ? 0 : Math.max(0, frame.width / box.width - 1),
+      room === null ? 0 : Math.max(0, frame.height / box.height - 1),
+    );
     gl.uniform1f(program.location('uProgress'), half.eased);
     gl.uniform1f(program.location('uIntensity'), t.intensity);
     gl.uniform1f(program.location('uSoftness'), t.softness);

@@ -169,8 +169,10 @@ uniform ivec2 u_origin;
 uniform int u_alpha8;
 out vec4 o_color;
 void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy);
-  vec4 c = texelFetch(u_source, u_origin + p, 0);
+  ivec2 p = u_origin + ivec2(gl_FragCoord.xy);
+  bool held = all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, textureSize(u_source, 0)));
+  // Room around a layer is copied from beyond its edges: transparent, which WebGL does not promise.
+  vec4 c = held ? texelFetch(u_source, p, 0) : vec4(0.0);
   if (u_alpha8 >= 0) c.a = float(u_alpha8) / 255.0;
   o_color = c;
 }
