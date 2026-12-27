@@ -58,6 +58,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
+- Titles, logos, stickers and cut-outs now move as one piece as they enter and leave. Before, a still copy of their shape could stay behind while the picture moved.
+- Titles, logos and stickers that zoom, spin, stretch or slide in are no longer cut off at an invisible box, and a blur exit now softens them instead of making them vanish. A small title that slides in now comes from outside the frame.
+- AI: the closing report no longer says shots were chosen without looking at the footage when the assistant had looked at it.
 - AI: the assistant is no longer told that a cut in a pause goes through a word. It now goes by the sound, because a transcript's word times are often off by a fifth of a second and sometimes by more than half. Speech with music under it is still judged by the transcript.
 - Export: some exports ended one frame before the timeline did, most often at 25 and 50 fps. Every frame is now in the file.
 - AI: the assistant no longer suggests removing a shot that is covered by other pictures but still heard.
