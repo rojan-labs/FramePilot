@@ -35,6 +35,7 @@
 import { createLogger } from '@framepilot/shared-types';
 import { type AssembledSection, estimateTokens } from '../../context-builder.js';
 import type { CapabilitySource } from '../../providers/model-capabilities.js';
+import { estimateImageTokens } from '../../references/images.js';
 import type {
   AiCompletionRequest,
   AiMessage,
@@ -369,7 +370,7 @@ export function buildManifest(input: ManifestInput): ContextManifest {
  * Itemise a request payload that did NOT come from `assembleContext`.
  *
  * The agent loop assembles its messages itself (`agentMessages` — contract, plan, pinned
- * skills, briefing, action log), so there is no tier account to read. Rather than leave
+ * skills, history, briefing), so there is no tier account to read. Rather than leave
  * those calls with no manifest — which is where the "unexplained number" problem lives —
  * derive sections from the payload the provider will actually receive: the system
  * contract, each prior turn, and the final message. Coarser than the assembler's account,
@@ -387,11 +388,20 @@ function cacheSideFor(index: number, boundaryIndex: number): ContextSection['cac
   return index <= boundaryIndex ? 'cached_prefix' : 'per_turn';
 }
 
-/** The last message the caller flagged as the cache breakpoint, or `-1` for none. */
+/** The last message the caller flagged as a cache breakpoint, or `-1` for none. */
 export function cacheBoundaryIndex(messages: readonly AiMessage[]): number {
   return messages.reduce(
-    (last, message, index) => (message.cacheBoundary === true ? index : last),
+    (last, message, index) =>
+      message.cacheBoundary === true || message.historyBoundary === true ? index : last,
     -1,
+  );
+}
+
+/** What one message costs: its words, and the pictures it carries. */
+function messageTokens(message: AiMessage): number {
+  return (message.images ?? []).reduce(
+    (sum, image) => sum + estimateImageTokens(image),
+    estimateTokens(message.content),
   );
 }
 
@@ -399,7 +409,7 @@ function sectionsFromMessages(messages: readonly AiMessage[]): AssembledSection[
   const lastIndex = messages.length - 1;
   return messages
     .map((message, index): AssembledSection => {
-      const tokenEstimate = estimateTokens(message.content);
+      const tokenEstimate = messageTokens(message);
       if (message.role === 'system') {
         return { tier: 'system', label: 'system contract', tokenEstimate, included: true };
       }
@@ -431,10 +441,10 @@ function sectionsFromMessages(messages: readonly AiMessage[]): AssembledSection[
  */
 function withRemainder(
   sections: readonly AssembledSection[],
-  messageTokens: number,
+  payloadTokens: number,
 ): AssembledSection[] {
   const accounted = sections.filter((s) => s.included).reduce((sum, s) => sum + s.tokenEstimate, 0);
-  const remainder = messageTokens - accounted;
+  const remainder = payloadTokens - accounted;
   if (remainder <= 0) return [...sections];
   return [
     ...sections,
@@ -495,13 +505,13 @@ export interface RequestManifestInput {
  */
 export function buildRequestManifest(input: RequestManifestInput): ContextManifest {
   const toolSchemaTokens = toolSchemaCost(input.request.tools);
-  const messageTokens = input.request.messages.reduce(
-    (sum, message) => sum + estimateTokens(message.content),
+  const payloadTokens = input.request.messages.reduce(
+    (sum, message) => sum + messageTokens(message),
     0,
   );
   const boundaryIndex = cacheBoundaryIndex(input.request.messages);
   const sections = input.assembled
-    ? withRemainder(input.assembled.sections, messageTokens)
+    ? withRemainder(input.assembled.sections, payloadTokens)
     : sectionsFromMessages(input.request.messages);
   return buildManifest({
     requestId: input.requestId,
@@ -517,7 +527,7 @@ export function buildRequestManifest(input: RequestManifestInput): ContextManife
       : { previousToolSchemaTokens: input.previousToolSchemaTokens }),
     // Estimated from the payload, never from the section sum: a section account can
     // omit or double-count, and the payload is what the provider actually charges for.
-    estimatedInputTokens: messageTokens + toolSchemaTokens,
+    estimatedInputTokens: payloadTokens + toolSchemaTokens,
     droppedTokenEstimate: input.assembled?.droppedTokenEstimate ?? 0,
     ...(input.memory ? { memory: input.memory } : {}),
     ...(boundaryIndex < 0 ? {} : { cacheBoundaryIndex: boundaryIndex }),

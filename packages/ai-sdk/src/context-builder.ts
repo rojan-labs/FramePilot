@@ -659,9 +659,8 @@ const MEDIA_BIN_CHARS = 4000;
  * It was not, and on an import-heavy project that was the single most expensive omission
  * in the prompt. `summarizeTimeline` describes the clips that have been PLACED; nothing
  * described the material waiting to be placed. So a montage run had to spend a
- * `list_assets` call to learn what it was editing — and, because the action log keeps
- * payloads for only its two freshest entries, spend more calls recalling the same list
- * later. Run `fc10301a` retrieved one unchanging list of 62 asset ids five times.
+ * `list_assets` call to learn what it was editing, and more calls recalling the same list
+ * once the result had left the request. Run `fc10301a` retrieved one unchanging list of 62 asset ids five times.
  *
  * The orchestrator's own comment states the rule this violated: "anything the run must not
  * forget has to live in the briefing" — or, for project state, in the project view. Asset
@@ -1491,7 +1490,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // VALUES move every turn; that claim has been removed from that file and it now points
   // here, because this line is the rule. Moved into `volatile` the block costs ~40-60
   // tokens re-billed per turn instead of the whole stable body, and it still reads before
-  // the briefing and the action log.
+  // the briefing.
   const volatileBlocks = keptTiers.filter((b) => b.tier === 'timeline').map((b) => b.text);
   const stableBlocks = keptTiers.filter((b) => b.tier !== 'timeline').map((b) => b.text);
   const split: ContextSplit = {

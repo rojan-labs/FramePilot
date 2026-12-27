@@ -303,8 +303,11 @@ describe('buildContext', () => {
 
   it('names offline media under the bin, and says only the editor can relink it (ADR 0201)', () => {
     const content =
-      buildContext({ project: makeProject(), userPrompt: 'export it', offlineMedia: ['asset_1'] })[1]
-        ?.content ?? '';
+      buildContext({
+        project: makeProject(),
+        userPrompt: 'export it',
+        offlineMedia: ['asset_1'],
+      })[1]?.content ?? '';
     expect(content).toContain('Media offline — 1 asset(s): a.mp4 (asset_1).');
     expect(content).toContain('with Relink… in the Media bin');
     expect(content.indexOf('Media offline')).toBeGreaterThan(content.indexOf('Media bin —'));
@@ -779,7 +782,7 @@ describe('per-section accounting (ADR 0080)', () => {
 
   // GAP-012 (run `fc10301a`). `summarizeTimeline` describes what has been PLACED; nothing
   // described the material waiting to be placed. So a montage run spent a `list_assets`
-  // call to learn what it was editing, and — because the action log keeps payloads for
+  // call to learn what it was editing, and — because the action log then kept payloads for
   // only its two freshest entries — more calls recalling the same list later. That run
   // retrieved one unchanging list of 62 asset ids five times.
   describe('media bin', () => {
@@ -982,7 +985,12 @@ describe('per-section accounting (ADR 0080)', () => {
         assets: [
           { id: 'a1', path: 'media/p/ro.mp4', kind: 'audio', originalName: 'ro.mp4' },
           { id: 'a2', path: 'media/p/ro_2.mp4', kind: 'audio', originalName: 'ro.mp4' },
-          { id: 'a3', path: 'media/p/My_Take_1.wav', kind: 'audio', originalName: 'My Take (1).wav' },
+          {
+            id: 'a3',
+            path: 'media/p/My_Take_1.wav',
+            kind: 'audio',
+            originalName: 'My Take (1).wav',
+          },
         ],
       } as never);
       expect(summarizeSourceMedia(project).split('\n').slice(1)).toEqual([
@@ -1396,9 +1404,8 @@ describe('picture facts on the timeline (VU2.3/VU2.4)', () => {
             tier2Version: TIER2_VERSION,
             model: 'smolvlm2',
             summary: 'a '.repeat(400),
-            subject: 'an extremely long description of a man sitting at a desk in an office '.repeat(
-              4,
-            ),
+            subject:
+              'an extremely long description of a man sitting at a desk in an office '.repeat(4),
             action: '',
             setting: '',
             camera: {},

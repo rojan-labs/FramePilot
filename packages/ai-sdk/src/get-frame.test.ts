@@ -7,8 +7,7 @@
  *
  *  - the frame is rendered from the run's WORKING copy, not a saved file;
  *  - a model that cannot see is never offered the tool at all;
- *  - the base64 blob never leaks into the text action log;
- *  - a frame is shown once and then dropped, never re-sent turn after turn.
+ *  - the base64 blob never leaks into the text of the run history.
  */
 import { describe, expect, it } from 'vitest';
 import { frameBody, unwrapFrame } from './sidecar-executor.js';
@@ -249,8 +248,8 @@ describe('unwrapFrame — how the picture reaches the model', () => {
         timelineSeconds: [12.4],
       },
     ]);
-    // The blob must NEVER end up in `data` — `data` is rendered into the run's text
-    // action log, where a base64 image is unreadable and enormous.
+    // The blob must NEVER end up in `data` — `data` is rendered into the text of
+    // the run history, where a base64 image is unreadable and enormous.
     expect(JSON.stringify(outcome.data)).not.toContain('AAECAw==');
     expect(outcome.data).toMatchObject({ timeSeconds: 12.4, clamped: false, width: 288 });
   });

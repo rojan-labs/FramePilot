@@ -258,10 +258,8 @@ export function turnLearnedSomethingNew(
  * handle, which puts material in front of the model that was not there a moment ago, was
  * scored as learning nothing.
  *
- * That is not a theoretical unfairness. The agent log keeps payloads for only the two
- * freshest entries (`AGENT_LOG_PAYLOAD_FRESH`), and a `remoteId` exists nowhere else — so
- * a run that searched a stock catalogue twenty-one times could see the ids of at most
- * eighty of its eight hundred candidates, and the harness's own instruction is to recall
+ * That is not a theoretical unfairness. A search result can be cleared from the run
+ * history for room, and a `remoteId` exists nowhere else, and the harness's own instruction is to recall
  * rather than re-read. Run `09529490` did exactly that, said so out loud ("I'll recall the
  * search results to get remoteIds, then gather the best clips"), and was killed by
  * `STALL_CONFIRM_TURNS` for obeying the contract.
@@ -488,8 +486,7 @@ export interface ConductorState {
   readonly runUsd: number;
   readonly runElapsedMs: number;
   /**
-   * The action log the handlers build (byte-identical to streamAgent's), mirrored
-   * here so the resume {@link CheckpointEvent} the reducer emits carries it.
+   * The run history as plain lines (`run-history.ts`), mirrored here so the resume {@link CheckpointEvent} the reducer emits carries it.
    */
   readonly log: readonly string[];
   /** The live plan ledger the reducer owns (design §1). */
@@ -1003,7 +1000,7 @@ export interface AgentTurnResult {
   readonly planStepIndex: number;
   /** The derived human intent used as the running step's detail (kept on success). */
   readonly intent: string;
-  /** The action log after this turn (mirrored into state for the checkpoint). */
+  /** The run history after this turn (mirrored into state for the checkpoint). */
   readonly log: readonly string[];
   readonly endSeq: number;
 }
@@ -2432,7 +2429,7 @@ export function onTurnResult(
   }
 
   // A real-ops turn the validator rejected is NOT a dead end: the rejection reason is
-  // already in the action log the model reads next turn, so give it a bounded chance to
+  // already in the run history the model reads next turn, so give it a bounded chance to
   // fix the cause (per-call validation in the turn handler makes a whole-turn rejection
   // rare — repeated edits and cross-call conflicts). Remember why for the empty-run notice.
   const attemptedEdit = r.turnOpCount > 0;

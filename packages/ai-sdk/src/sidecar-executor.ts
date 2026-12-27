@@ -1307,9 +1307,9 @@ const FORWARDABLE_IMAGE_TYPES: ReadonlySet<string> = new Set([
  * Turn a `/render/frame` response into an outcome carrying the picture.
  *
  * The image goes in `images` (a real image part on the next request), NOT in `data`:
- * `data` is rendered into the run's text action log, and a base64 blob there is
+ * `data` is rendered into the run history's text, and a base64 blob there is
  * unreadable to the model and enormous. `data` gets the FACTS about the frame instead —
- * when it was taken, how big it is — which is exactly what the action log should say, and
+ * when it was taken, how big it is — which is exactly what the history should say, and
  * what a text-only fallback still learns.
  */
 export function unwrapFrame(
@@ -1360,7 +1360,7 @@ export function unwrapFrame(
       height,
       durationSeconds:
         typeof record.duration_seconds === 'number' ? record.duration_seconds : undefined,
-      note: 'The frame itself is attached to this turn as an image.',
+      note: 'The frame itself was shown as an image with this result.',
     },
     images: [
       {
@@ -1443,7 +1443,7 @@ function unwrapSourceSheet(
       width,
       height,
       note:
-        'The sheet is attached to this turn as one image; tile N is the Nth entry of tiles. ' +
+        'The sheet was shown as one image with this result; tile N is the Nth entry of tiles. ' +
         'Use get_frame { assetId, sourceSeconds } for a close look at one of them.',
     },
     images: [

@@ -18,7 +18,7 @@
  *
  * ## The briefing
  *
- * Replaces the rolling note window as the model's memory of its own run. Ordered so the
+ * What the run established, beside the run history that says what it did. Ordered so the
  * run-stable head stays byte-identical across turns (E3.2 prompt-prefix caching) and only
  * the tail varies.
  */

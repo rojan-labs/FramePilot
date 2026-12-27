@@ -19,12 +19,6 @@ import {
   arrangementLine,
   callNoveltyKey,
   evidencePayload,
-  AGENT_LOG_CLEAR_THRESHOLD_TOKENS,
-  AGENT_LOG_PAYLOAD_FRESH,
-  CLEARED_RESULT_MARKER,
-  clearedWithHandle,
-  clearNotePayloads,
-  compactAgentLog,
   parseAgentPlan,
   parsePlanLines,
   summarizeReadResult,
@@ -36,6 +30,7 @@ import { type ContextInput, estimateTokens } from './context-builder.js';
 import { TOOL_REGISTRY, getTool } from './tool-registry.js';
 import { classifyTool } from './tool-classification.js';
 import { distil } from './kernel/briefing.js';
+import { clearResult, clearedWithHandle } from './kernel/run-history.js';
 import { makeProject } from './__fixtures__/project.js';
 import { describeTransportFailure } from './sidecar-executor.js';
 import { unknownToolNote } from './reliability/refusal-notes.js';
@@ -460,7 +455,7 @@ describe('agent mode', () => {
     // ...and the handle is what gets them back on a later turn, once the payload is gone.
     const handle = /\[(ev_\d+)\]$/.exec(note)?.[1];
     expect(handle).toBeDefined();
-    expect(clearNotePayloads(note)).toBe(
+    expect(clearResult(note)).toBe(
       `${note.slice(0, note.indexOf(' → '))} → ${clearedWithHandle(handle!)}`,
     );
   });
@@ -1234,170 +1229,6 @@ describe('parseAgentPlan (U2 — clean todo, prose to chat)', () => {
   it('caps the number of steps', () => {
     const text = Array.from({ length: 30 }, (_, i) => `${i + 1}. step`).join('\n');
     expect(parseAgentPlan(text, 5).steps).toHaveLength(5);
-  });
-});
-
-describe('compactAgentLog (B4)', () => {
-  it('returns the log unchanged when within the recent window', () => {
-    expect(compactAgentLog(['a', 'b'], 6)).toEqual(['a', 'b']);
-  });
-
-  it('keeps every step when the log fits the budget it was given', () => {
-    // The behaviour change (see `compactAgentLog`): the window is a floor, not a ceiling.
-    // Ten one-line steps are nowhere near any budget, and discarding the first seven of
-    // them is how a run forgets what it read at turn 3 and re-reads it at turn 9.
-    const log = Array.from({ length: 10 }, (_, i) => `step ${i}`);
-    expect(compactAgentLog(log, 3)).toEqual(log);
-  });
-
-  it('digests older steps once the log no longer fits', () => {
-    const log = Array.from({ length: 10 }, (_, i) => `step ${i} ${'x'.repeat(400)}`);
-    // A budget only three of these can fit.
-    const out = compactAgentLog(log, 3, estimateTokens(log.slice(-3).join('\n')));
-    expect(out).toHaveLength(4); // 1 digest + 3 recent
-    expect(out[0]).toMatch(/7 earlier steps summarized/);
-    expect(out.slice(1)).toEqual(log.slice(-3));
-  });
-
-  it('uses singular phrasing for a single omitted step', () => {
-    const log = Array.from({ length: 7 }, (_, i) => `s${i} ${'y'.repeat(400)}`);
-    const out = compactAgentLog(log, 6, estimateTokens(log.slice(-6).join('\n')));
-    expect(out[0]).toMatch(/1 earlier step summarized/);
-  });
-});
-
-describe('micro-compaction of old tool results (E2)', () => {
-  const bigPayload = JSON.stringify({
-    tracks: Array.from({ length: 100 }, (_, i) => `clip_${i}`),
-  });
-  const readEntry = `Step 1: Read the timeline → ${bigPayload}`;
-  const mixedEntry = `Step 2: Read the timeline → ${bigPayload}; Trimmed Intro.mp4 · 0s–3.2s`;
-
-  describe('clearNotePayloads', () => {
-    it('clears a large read payload, keeping the "what was called" prefix', () => {
-      expect(clearNotePayloads(readEntry)).toBe(
-        `Step 1: Read the timeline → ${CLEARED_RESULT_MARKER}`,
-      );
-    });
-
-    it('clears only the payload segment of a mixed entry — the mutation note survives', () => {
-      expect(clearNotePayloads(mixedEntry)).toBe(
-        `Step 2: Read the timeline → ${CLEARED_RESULT_MARKER}; Trimmed Intro.mp4 · 0s–3.2s`,
-      );
-    });
-
-    it('never touches mutation-only, rejection, or steering entries', () => {
-      const mutation = 'Step 3: Trimmed Intro.mp4 · 0s–3.2s; Added captions';
-      const rejection = `Step 4: Rejected "trim_clip" — ${'overlaps its neighbour. '.repeat(12)}`;
-      const steering = `Steering: "${'keep the intro exactly as it is. '.repeat(10)}"`;
-      expect(clearNotePayloads(mutation)).toBe(mutation);
-      expect(clearNotePayloads(rejection)).toBe(rejection);
-      expect(clearNotePayloads(steering)).toBe(steering);
-    });
-
-    it('never clears an ask_user answer — human guidance is not re-derivable', () => {
-      const answer = `Step 5: Asked the editor: "Which take?" → they answered: "${'the second one, and keep the jump cut before it. '.repeat(5)}". Follow this answer.`;
-      expect(clearNotePayloads(answer)).toBe(answer);
-    });
-
-    it('keeps small payloads — clearing a one-liner buys nothing', () => {
-      const small = 'Step 6: Read the selected range → {"start":1,"end":2}';
-      expect(clearNotePayloads(small)).toBe(small);
-    });
-
-    it('clears a multiline digest payload as one unit (no leaked tail lines)', () => {
-      const hits = Array.from({ length: 8 }, (_, i) => `- clip clip_${i} @${i}s: "words"`).join(
-        '\n',
-      );
-      const entry = `Step 7: Searched media for "intro" → 8 matches:\n${hits}`;
-      expect(clearNotePayloads(entry)).toBe(
-        `Step 7: Searched media for "intro" → ${CLEARED_RESULT_MARKER}`,
-      );
-    });
-
-    // The captured regression. A stock search's candidates (`remoteId`s the run needs to
-    // place anything) were cleared behind "re-read if needed" — but re-reading a METERED
-    // provider is not free, its ordering is not stable, and the run had no handle to recall.
-    // It invented an asset path instead. The payload still goes; the address must not.
-    it('keeps the evidence handle when it clears a payload that has one', () => {
-      const candidates = Array.from(
-        { length: 10 },
-        (_, i) => `${8474600 + i} · Video ${8474600 + i} · 0:08 · 1080×1920 · by RDNE`,
-      ).join('\n');
-      const entry = `Step 3: Search stock → 10 results:\n${candidates} [ev_4]`;
-      const cleared = clearNotePayloads(entry);
-      expect(cleared).toBe(`Step 3: Search stock → ${clearedWithHandle('ev_4')}`);
-      expect(cleared).toContain('recall_evidence("ev_4")');
-      expect(cleared).not.toContain('8474600');
-    });
-
-    it('falls back to the plain marker when no handle was cited', () => {
-      expect(clearNotePayloads(readEntry)).toContain(CLEARED_RESULT_MARKER);
-      expect(clearNotePayloads(readEntry)).not.toContain('recall_evidence');
-    });
-  });
-
-  describe('compactAgentLog clearing tier (E2.2)', () => {
-    it('does not engage below the token threshold', () => {
-      const log = [readEntry, 'Step 2: Trimmed Intro.mp4 · 0s–3.2s'];
-      expect(compactAgentLog(log)).toEqual(log);
-    });
-
-    it('clears payloads of old entries but keeps the freshest N verbatim', () => {
-      // 6 bulk-read entries ≈ well over AGENT_LOG_CLEAR_THRESHOLD_TOKENS.
-      const log = Array.from(
-        { length: 6 },
-        (_, i) => `Step ${i + 1}: Read the timeline → ${bigPayload}`,
-      );
-      const out = compactAgentLog(log);
-      expect(out).toHaveLength(6);
-      for (const entry of out.slice(0, 6 - AGENT_LOG_PAYLOAD_FRESH)) {
-        expect(entry).toContain(CLEARED_RESULT_MARKER);
-      }
-      for (const entry of out.slice(6 - AGENT_LOG_PAYLOAD_FRESH)) {
-        expect(entry).toContain(bigPayload);
-      }
-    });
-
-    it('threshold boundary: exactly at the threshold stays untouched, one char past engages', () => {
-      const oldRead = `Old: Read the timeline → ${bigPayload}`;
-      // Pad a filler entry so the joined estimate (chars/4, '\n' joiners included)
-      // lands EXACTLY on the threshold — the tier requires strictly greater.
-      const fillerLength = AGENT_LOG_CLEAR_THRESHOLD_TOKENS * 4 - oldRead.length - 'mid'.length - 2;
-      const atThreshold = [oldRead, 'mid', 'x'.repeat(fillerLength)];
-      expect(compactAgentLog(atThreshold, 6)[0]).toBe(oldRead);
-      const overThreshold = [oldRead, 'mid', 'x'.repeat(fillerLength + 4)];
-      expect(compactAgentLog(overThreshold, 6)[0]).toContain(CLEARED_RESULT_MARKER);
-    });
-
-    it('composes with the rolling window: cleared entries then digest+window', () => {
-      const log = Array.from(
-        { length: 10 },
-        (_, i) => `Step ${i + 1}: Read the timeline → ${bigPayload}`,
-      );
-      // Clearing runs first and is usually enough on its own — ten cleared entries are
-      // small. Squeeze the budget below even that so the window tier engages too, which
-      // is the composition under test.
-      const out = compactAgentLog(log, 3, 40);
-      expect(out).toHaveLength(4);
-      expect(out[0]).toMatch(/7 earlier steps summarized/);
-      expect(out[1]).toContain(CLEARED_RESULT_MARKER);
-      expect(out[3]).toContain(bigPayload); // freshest entries keep payloads
-    });
-
-    it('clearing alone saves the window from having to drop anything', () => {
-      // The order matters and this is why: the cheap tier is tried first, and when it
-      // brings the log inside the budget the run keeps its whole call history.
-      const log = Array.from(
-        { length: 10 },
-        (_, i) => `Step ${i + 1}: Read the timeline → ${bigPayload}`,
-      );
-      // Room for the two freshest entries' payloads plus eight cleared lines.
-      const out = compactAgentLog(log, 3, estimateTokens(log.slice(-2).join('\n')) + 200);
-      expect(out).toHaveLength(10);
-      expect(out[0]).toContain(CLEARED_RESULT_MARKER);
-      expect(out.at(-1)).toContain(bigPayload);
-    });
   });
 });
 
@@ -2226,7 +2057,7 @@ describe('summarizeReadResult (agent must never invent ids)', () => {
     // The failure this closes: asked to "use a different caption style", a run read the
     // timeline — whose payload holds `templateId: headline` and the accent already applied
     // — but the digest rendered only ids and clip counts. The distilled fact was "5
-    // tracks, 87 clips", the raw payload aged out of the rolling log window, and the run
+    // tracks, 87 clips", the raw payload was cleared from the run's log, and the run
     // spent the rest of its budget hunting for the answer it had already been given.
     const note = summarizeReadResult('get_timeline', {
       tracks: [
@@ -3068,7 +2899,7 @@ describe('agent() diminishing-returns stop (E4 parity mirror)', () => {
  * route sends no tools at all — this scope is the enforced ceiling, locked by tests,
  * for the day it gains tool use.)
  */
-describe('summarizeOperations — the note a fan-out tool leaves in the action log', () => {
+describe('summarizeOperations — the note a fan-out tool leaves in the run history', () => {
   it('spells out a few operations and counts the rest by action', () => {
     const ops = Array.from({ length: 40 }, (_, i) =>
       i % 2 === 0

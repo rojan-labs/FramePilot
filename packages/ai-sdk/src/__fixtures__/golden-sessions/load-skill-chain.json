@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13097,
+      "usedTokens": 13096,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -190,7 +190,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2608,
+            "tokenEstimate": 2607,
             "included": true
           },
           {
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13097,
+          "estimatedInputTokensBeforeSend": 13096,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178711,
+          "estimatedRemainingCapacity": 178712,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -454,7 +454,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13317,
+      "usedTokens": 13333,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -522,7 +522,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2608,
+            "tokenEstimate": 2607,
             "included": true
           },
           {
@@ -534,13 +534,20 @@
           },
           {
             "id": "s11",
-            "type": "system",
-            "label": "additional request content",
-            "tokenEstimate": 143,
+            "type": "conversation",
+            "label": "run history",
+            "tokenEstimate": 139,
             "included": true
           },
           {
             "id": "s12",
+            "type": "system",
+            "label": "additional request content",
+            "tokenEstimate": 21,
+            "included": true
+          },
+          {
+            "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
             "tokenEstimate": 8087,
@@ -551,9 +558,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13317,
+          "estimatedInputTokensBeforeSend": 13333,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178491,
+          "estimatedRemainingCapacity": 178475,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -910,7 +917,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13582,
+      "usedTokens": 13599,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -978,7 +985,7 @@
             "id": "s9",
             "type": "system",
             "label": "agent contract",
-            "tokenEstimate": 2608,
+            "tokenEstimate": 2607,
             "included": true
           },
           {
@@ -990,13 +997,20 @@
           },
           {
             "id": "s11",
-            "type": "system",
-            "label": "additional request content",
-            "tokenEstimate": 161,
+            "type": "conversation",
+            "label": "run history",
+            "tokenEstimate": 158,
             "included": true
           },
           {
             "id": "s12",
+            "type": "system",
+            "label": "additional request content",
+            "tokenEstimate": 21,
+            "included": true
+          },
+          {
+            "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
             "tokenEstimate": 8087,
@@ -1007,9 +1021,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13582,
+          "estimatedInputTokensBeforeSend": 13599,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178226,
+          "estimatedRemainingCapacity": 178209,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

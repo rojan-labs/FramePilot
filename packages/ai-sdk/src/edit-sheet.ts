@@ -158,7 +158,7 @@ export function editSheetReading(
   const duration = timelineDurationSeconds(project.timeline);
   const sheets = tiles.at(-1)?.sheet ?? 1;
   const many = sheets > 1;
-  const attached = `attached to this turn as ${many ? 'images' : 'an image'}.`;
+  const attached = `shown as ${many ? 'images' : 'an image'}.`;
   const them = many ? 'them' : 'it';
   const count =
     `${String(tiles.length)} moment${tiles.length === 1 ? '' : 's'} of the edit on ` +

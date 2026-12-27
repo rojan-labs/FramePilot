@@ -1,8 +1,7 @@
 /**
  * Candidate ids that mean the same thing for the whole run — and after a restart (AM2.2).
  *
- * The agent log keeps only the two freshest tool payloads (memory: agent-log-payload-window),
- * so an id the model passes to `create_mask` ten turns after `find_mask_targets` has to
+ * A tool result can leave the run history for room, so an id the model passes to `create_mask` ten turns after `find_mask_targets` has to
  * resolve WITHOUT the payload that minted it. The id is therefore a pure function of what was
  * measured: the asset, the frame, the label, and the box quantised to a thousandth of the
  * picture. Detection is deterministic, so re-detecting that one frame reproduces the id exactly

@@ -386,7 +386,7 @@ const autoEmphasizeCaptionsSchema = z
   .strict();
 
 /**
- * `recall_evidence` arguments. `evidenceId` is the handle the action log shows next to a
+ * `recall_evidence` arguments. `evidenceId` is the handle the run history shows next to a
  * read ("[ev_3]"); `query` narrows a large payload to the lines that mention it, so a
  * long transcript can be re-opened around a phrase instead of wholesale.
  */
@@ -808,7 +808,7 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
         'borderColor/borderWidth rim). background.paddingX/paddingY/radius, ' +
         'shadow.blur, shadow.offsetX/offsetY and letterSpacing are fractions of the ' +
         'font size (em), never pixels. An accent in keywords mode with no keywords ' +
-        'keeps the keywords the track already has. A cue\'s own set_caption_style ' +
+        "keeps the keywords the track already has. A cue's own set_caption_style " +
         'still wins. captionStyle: null clears the track default.',
       capabilities: ['edit', 'captions'],
     },
@@ -844,7 +844,7 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
         'and payoff, then pass 1–12 keywords exactly as spoken — few, not many. A ' +
         'keyword may be a phrase ("stop scrolling"), spoken as consecutive words, ' +
         'which emphasises the whole run. Every keyword is checked against the ' +
-        'captions and transcript, and invented text is rejected. The track\'s ' +
+        "captions and transcript, and invented text is rejected. The track's " +
         'styling is kept; change the design with set_track_caption_style.',
       capabilities: ['edit', 'captions', 'ai'],
     },
@@ -881,7 +881,7 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
         'takes the same fields as set_track_caption_style, and any field you send ' +
         'overrides the template. Prefer captionStyle: { templateId } naming a ' +
         'template from discover_caption_styles; unbundled fonts and unknown ' +
-        'templates are rejected. captionStyle: null clears the cue\'s own styling.',
+        "templates are rejected. captionStyle: null clears the cue's own styling.",
       capabilities: ['edit', 'captions'],
     },
     z.object({ clipId: z.string(), captionStyle: CaptionStyleSchema.nullable() }).strict(),

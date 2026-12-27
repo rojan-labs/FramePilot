@@ -1688,7 +1688,7 @@ describe('onEffectResult — turn stop/continue decisions', () => {
   });
 
   it('regression: a first recall of a handle is progress, a repeat of it is not', () => {
-    // Run `09529490`. The agent log keeps payloads for only the two freshest entries and a
+    // Run `09529490`. The agent log then kept payloads for only the two freshest entries and a
     // stock `remoteId` exists nowhere else, so a run holding twenty-one search handles has
     // to recall them to act — which the contract explicitly tells it to do. Every recall is
     // `fromCache` by construction, so every one of those turns scored as learning nothing

@@ -93,7 +93,7 @@ const LANE_NAME = /^(?:V|A|T|C|FX|L)\d+$/;
 /** An id minted by the SDK or the editor core: segments joined by a double underscore. */
 const MINTED_ID = /^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*__[A-Za-z0-9_]+$/;
 
-/** An evidence handle the action log files a read under. */
+/** An evidence handle the run history files a read under. */
 const EVIDENCE_HANDLE = /^ev_\d+$/;
 
 /** A lowercase identifier with underscores: a tool, an operation type, an enum code. */

@@ -1708,16 +1708,10 @@ describe('streamAgent', () => {
     expect(third).not.toContain(ninth);
   });
 
-  it('keeps a pinned playbook past the action log window (ADR 0057)', async () => {
-    // A playbook body left in the rolling action log would be re-sent every turn AND
-    // could be compacted away mid-run, so a long run would lose the craft it paid a turn
-    // for and re-load it. Pinning is what makes load_skill a once-per-run cost.
-    //
-    // This used to assert the run had outrun a six-entry log window. That window is a
-    // budget now, not a turn count (`compactAgentLog`), so a nine-turn run of short trim
-    // notes fits whole and never compacts — which is the improvement, not a regression.
-    // The ADR 0057 invariant is asserted directly instead: the body rides once, in the
-    // pinned Skills section, and never in the log.
+  it('keeps a pinned playbook out of the run history (ADR 0057)', async () => {
+    // A playbook body left in the history could be cleared for room mid-run, so a long run
+    // would lose the craft it paid a turn for and re-load it. The body rides once, in the
+    // pinned Skills section.
     const { BUNDLED_SKILLS } = await import('./skills.js');
     const skill = BUNDLED_SKILLS.find((s) => s.name === 'keyframe-animation');
     if (!skill) throw new Error('fixture skill missing');
@@ -2617,13 +2611,13 @@ describe('streamAgent', () => {
     expect(labels).toContain('timeline summary');
     expect(labels).toContain('project header');
     expect(labels).toContain('tool definitions');
-    // The briefing, steering and action log ride in the same message as the tiers, so the
+    // The briefing and steering ride in the same message as the tiers, so the
     // account names the remainder rather than silently under-reporting the prompt.
     expect(labels).toContain('additional request content');
   });
 
   /**
-   * The remainder row exists for the briefing, the steering and the action log. It was
+   * The remainder row exists for the briefing and the steering. It was
    * also swallowing the run-stable head — the agent contract, the committed plan and every
    * pinned playbook — because `assembleContext` does not build that block and nothing else
    * accounted for it. In run `137d8fd0` the row was **32,338 tokens, 57% of every
@@ -5137,14 +5131,14 @@ describe('streamAgent concurrent read batches (E1)', () => {
 
 /**
  * E3 (plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — prompt-prefix cache stability.
- * The invariant: within one run, everything before the turn-varying suffix (steering +
- * action log) is byte-identical turn to turn, and the repair pass reproduces the same
+ * The invariant: within one run, everything before the turn-varying suffix (the briefing +
+ * steering) only grows turn to turn, and the repair pass reproduces the same
  * prefix — so a provider's prompt cache keeps hitting instead of silently missing.
  */
 describe('streamAgent prompt-prefix stability (E3)', () => {
   /**
    * The run-stable head is now its OWN message — the contract + committed plan + pinned
-   * skills — sitting between the system/history prefix and the turn-varying tail, and
+   * skills — sitting between the system prefix and the run history, and
    * flagged `cacheBoundary` so the Anthropic provider can put a cache breakpoint at its
    * end. It used to be a string prefix of the trailing message, which placed it AFTER
    * `buildContext`'s project block; that block re-renders from the mutating working copy,
@@ -5155,21 +5149,22 @@ describe('streamAgent prompt-prefix stability (E3)', () => {
    * longer needs to guess where the head ends by scanning for the first varying block.
    */
   const headMessageOf = (messages: readonly AiMessage[]): AiMessage => {
-    const head = messages.at(-2)!;
-    expect(head.cacheBoundary, 'the head message must carry the cache breakpoint').toBe(true);
-    return head;
+    const head = messages.find((message) => message.cacheBoundary === true);
+    expect(head, 'a message must carry the cache breakpoint').toBeDefined();
+    return head!;
   };
 
-  it('two consecutive read-only turns produce byte-identical prefixes up to the action log', async () => {
+  it('a second turn adds its history after a byte-identical prefix', async () => {
     const provider = new ScriptedProvider([
       { text: 'read', toolCalls: [{ id: 'r1', name: 'get_timeline', arguments: {} }] },
       { text: 'done', toolCalls: [] },
     ]);
     await drain(new Orchestrator(provider).streamAgent(input, opts()));
     const [turn1, turn2] = provider.requests;
-    expect(turn2!.messages.length).toBe(turn1!.messages.length);
-    // Every message before the trailing (turn-varying) one is byte-identical — which now
-    // includes the whole cached head, not just the system/history prefix.
+    // What the run said and what its read returned, and nothing else.
+    expect(turn2!.messages.length).toBe(turn1!.messages.length + 2);
+    expect(turn2!.messages.at(-2)!.historyBoundary).toBe(true);
+    // Every message before the trailing (turn-varying) one is byte-identical.
     for (let i = 0; i < turn1!.messages.length - 1; i += 1) {
       expect(turn2!.messages[i]).toEqual(turn1!.messages[i]);
     }
@@ -5311,7 +5306,7 @@ describe('streamAgent prompt-prefix stability (E3)', () => {
 /**
  * E2 (plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md) — micro-compaction integration.
  * A long, read-heavy run crosses the log-size threshold: old analysis payloads are
- * cleared in place in the fed-back action log (the call-history prefixes survive), a
+ * cleared in place in the run history (the call-history prefixes survive), a
  * repeat call is still served from the run memo, and the run converges normally.
  */
 /**
@@ -5726,9 +5721,12 @@ describe('streamAgent micro-compaction of old tool results (E2)', () => {
     // every call in the run was read-only `analyze_silence`, then the model finished
     // (ADR 0199).
     expect(reduceEvents(events).status).toBe('completed');
-    // By turn 5 the log crossed the threshold: old entries carry the cleared marker,
-    // their "what was called" prefixes intact, while the freshest keep real payloads.
-    const turn5Log = provider.requests[4]!.messages.at(-1)!.content;
+    // By turn 5 the history outgrew its room: old results carry the cleared marker, what was
+    // called stays, and the newest step keeps its result.
+    const history = provider.requests[4]!.messages.slice(0, -1).map((m) => m.content);
+    const turn5Log = history.join('\n');
+    expect(history.at(-1)).toContain('Step 4: Found silences → ');
+    expect(history.at(-1)).not.toContain('old result cleared');
     // The cleared entries name the handle their payload is still held under, rather than the
     // bare "re-read if needed" they used to carry. Every host-tool result is stored now (it
     // used to be `measure_color` alone), so the marker is an address the model can follow in
@@ -6340,12 +6338,12 @@ describe('update_plan keeps a run going while its plan has open items (run d8d2e
     expect(briefed).toContain('[>] Tighten the intro');
     expect(briefed).toContain('DO THIS NOW\nTighten the intro');
     // The tool's answer is the counts and the next item, never the list back.
-    expect(provider.requests[1]!.messages.at(-1)!.content).toContain(
+    expect(provider.requests[1]!.messages.at(-2)!.content).toContain(
       'Plan saved (1 pending, 1 in progress). Next: “Tighten the intro”.',
     );
     // Blocking an item is answered with what the run has not tried: harness run 8 blocked
     // SFX as "no SFX assets" without ever loading `sourcing`, which names sound effects.
-    const blockedAnswer = provider.requests[3]!.messages.at(-1)!.content;
+    const blockedAnswer = provider.requests[3]!.messages.at(-2)!.content;
     expect(blockedAnswer).toContain('Before leaving an item blocked: you have not loaded');
     expect(blockedAnswer).toContain('color (grade the picture');
     // One checklist, drawn by the tool and updated in place: its last state is the plan's.
@@ -6450,7 +6448,7 @@ describe('update_plan keeps a run going while its plan has open items (run d8d2e
     const events = await drain(new Orchestrator(provider).streamAgent(input, opts()));
 
     // The second call's answer says what the plan kept, in the words that settle it.
-    expect(provider.requests[2]!.messages.at(-1)!.content).toContain(
+    expect(provider.requests[2]!.messages.at(-2)!.content).toContain(
       'Plan saved (1 pending, 2 done, 1 blocked). Kept 2 items your list left out, as they ' +
         'were: “Masking: text behind the hero word” (blocked), “Sound design” (pending). An ' +
         'item leaves the plan only as done or blocked — list every item each call. Next: ' +
