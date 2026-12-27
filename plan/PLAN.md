@@ -12709,6 +12709,13 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   result, six style defaults. Reuse: `typography.lines`, the title metrics, the existing line restyle.
   Deferred: a line picker in the Inspector. Evidence: before and after sheets of 23 styles, a gap test shared
   by both engines, stored titles render identically. Left: a run that restyles a lockup.
+- [~] **PE21** Colour is matched on what should be grey (ADR 0220). Outcome: gravel, cloud and snow stay grey
+  across a cut, and a look does not tint them. Gap: the whole-cut reading averaged each frame, so a green hill
+  hid a magenta cast, and a look then deepened it. Slice: greys read by zone from the same render, in the
+  table, in `match_color` and in `clean`; a note when a look deepens a cast; the order in the colour and travel
+  skills. Reuse: `shot_color`, the solver, the corrective pass. Deferred: a correction for one tonal zone, and
+  lilac water, which is too far from grey to read. Evidence: 106 shots of five exports; on travel montage 2 the
+  biggest step between greys fell from 8 to 4. Left: an agent run that uses it.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 
