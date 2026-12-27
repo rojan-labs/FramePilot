@@ -49,6 +49,7 @@ import {
   syntheticClipKind,
   textEffectId,
   textOverlayClipId,
+  nextNamedLaneId,
 } from '@framepilot/editor-core';
 import { verifyTransitions } from '../verify.js';
 import type { ToolSpec } from '../tool-registry.js';
@@ -1573,7 +1574,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       }
       // No effect lane yet: create one at the FRONT (index 0) so it sits above
       // the picture, then add the layer to it. Two ops, one patch, one undo.
-      const trackId = id('fx_track', ctx.project.timeline.tracks.length);
+      const trackId = nextNamedLaneId(ctx.project.timeline, 'effects');
       return [
         { type: 'add_layer', layerId: trackId, layerType: 'effect', atIndex: 0 },
         { type: 'add_effect_layer', trackId, layer },

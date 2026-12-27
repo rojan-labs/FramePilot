@@ -14,7 +14,12 @@
  * `professional-edit.ts`, which compiles it down to these same primitives.
  */
 import { z } from 'zod/v4';
-import { AudioRoleSchema, BlendModeSchema, CropRectSchema } from '@framepilot/timeline-schema';
+import {
+  AudioRoleSchema,
+  BlendModeSchema,
+  CropRectSchema,
+  effectLayersOf,
+} from '@framepilot/timeline-schema';
 import type { Clip, CropRect, Project, Timeline, Track } from '@framepilot/timeline-schema';
 import {
   CLIP_TRANSFORM_PROPERTIES,
@@ -34,6 +39,7 @@ import {
   repeatedSourceOf,
   speechAssetIdsFor,
   primaryGrades,
+  nextNamedLaneId,
 } from '@framepilot/editor-core';
 import type { Operation } from '@framepilot/editor-core';
 import {
@@ -228,22 +234,6 @@ const getClipsSchema = z
     limit: numeric(z.number().int().min(1).max(GET_CLIPS_MAX_LIMIT)).optional(),
   })
   .strict();
-
-/**
- * A non-colliding, deterministic id for a new track of the given role.
- * Mirrors the web editor's `nextLayerId` (`apps/web-editor/.../patch-builders.ts`)
- * so AI- and user-created tracks share one naming scheme (`layer_<role>_<n>`).
- * Pure over the current track list.
- */
-const nextTrackId = (timeline: Timeline, role: Track['type']): string => {
-  let n = timeline.tracks.length + 1;
-  let candidate = `layer_${role}_${n}`;
-  while (timeline.tracks.some((t) => t.id === candidate)) {
-    n += 1;
-    candidate = `layer_${role}_${n}`;
-  }
-  return candidate;
-};
 
 // `read_edit_signals` takes the signals the model already gathered — map_footage
 // chapters/highlights, analyze_silence ranges, detect_scenes cuts — and describes what is
@@ -1110,6 +1100,7 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         clipCount: track.clips.length,
         firstClipStart: track.clips.length ? Math.min(...track.clips.map((c) => c.start)) : null,
         lastClipEnd: track.clips.length ? Math.max(...track.clips.map((c) => c.end)) : null,
+        ...(track.type === 'effect' ? { effectCount: effectLayersOf(track).length } : {}),
         ...(blocked.has(track.id) ? { hiddenBehindPicture: true } : {}),
         ...(track.muted !== undefined ? { muted: track.muted } : {}),
         ...(track.locked !== undefined ? { locked: track.locked } : {}),
@@ -1764,8 +1755,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         'for sound: footage there is heard and not seen. The others (video, ' +
         'caption, overlay) set the label and icon only. atIndex is the stacking slot, 0 being the front (nearest the ' +
         'viewer); left out, the track is added in front. Pass id to name the track ' +
-        'and use it as trackId in the same step; otherwise an id is generated and ' +
-        'appears in the next timeline read.',
+        'for what it holds (titles, music, narration) and use it as trackId in the ' +
+        'same step; otherwise an id is generated and appears in the next timeline ' +
+        'read. role labels the sound of a video or audio track for the mix, as ' +
+        'set_track_flags does.',
       capabilities: ['edit', 'tracks'],
     },
     z
@@ -1773,14 +1766,19 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
         type: z.enum(['video', 'audio', 'caption', 'overlay']).default('overlay'),
         atIndex: numeric(z.number().int().nonnegative()).optional(),
         id: filterString(),
+        role: AudioRoleSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .refine((a) => a.role === undefined || a.type === 'video' || a.type === 'audio', {
+        message: 'role labels sound, so it needs type video or audio.',
+      }),
     (a, ctx) => [
       {
         type: 'add_layer',
-        layerId: a.id ?? nextTrackId(ctx.project.timeline, a.type),
+        layerId: a.id ?? nextNamedLaneId(ctx.project.timeline, a.type),
         layerType: a.type,
         atIndex: a.atIndex ?? 0,
+        ...(a.role === undefined ? {} : { role: a.role }),
       },
     ],
   ),

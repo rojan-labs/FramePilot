@@ -896,10 +896,9 @@ def test_add_clips_names_the_entry_that_is_wrong(ctx: ToolContext) -> None:
 # (the handler's contract) rather than running _assert_patch_ok, which would try to parse
 # an op the sidecar deliberately does not apply.
 def test_add_track_defaults_to_overlay_layer_in_front(ctx: ToolContext) -> None:
-    # The fixture has four tracks (v, a, ov, cap), so the deterministic id is layer_<role>_5.
     result = run_tool("add_track", {}, ctx)
     assert result.operations == [
-        {"type": "add_layer", "layerId": "layer_overlay_5", "layerType": "overlay", "atIndex": 0}
+        {"type": "add_layer", "layerId": "overlay_1", "layerType": "overlay", "atIndex": 0}
     ]
 
 
@@ -911,18 +910,24 @@ def test_add_track_honours_explicit_type_index_and_id(ctx: ToolContext) -> None:
 
 
 def test_add_track_skips_a_generated_id_that_already_exists() -> None:
-    # One track → the first candidate is layer_overlay_2; occupy it so the id
-    # generator must increment past the collision to layer_overlay_3.
     project = Project(
         id="p",
         name="Collision",
-        timeline=Timeline(tracks=[Track(id="layer_overlay_2", type=TrackType.OVERLAY, clips=[])]),
+        timeline=Timeline(tracks=[Track(id="overlay_1", type=TrackType.OVERLAY, clips=[])]),
         transcript=[],
     )
     result = run_tool("add_track", {}, ToolContext(project=project))
     assert result.operations == [
-        {"type": "add_layer", "layerId": "layer_overlay_3", "layerType": "overlay", "atIndex": 0}
+        {"type": "add_layer", "layerId": "overlay_2", "layerType": "overlay", "atIndex": 0}
     ]
+
+
+def test_add_track_labels_the_sound_it_will_carry(ctx: ToolContext) -> None:
+    result = run_tool("add_track", {"type": "audio", "id": "music", "role": "music"}, ctx)
+    assert result.operations is not None
+    assert result.operations[0]["role"] == "music"
+    with pytest.raises(ToolInputError):
+        run_tool("add_track", {"type": "overlay", "role": "music"}, ctx)
 
 
 def test_add_track_rejects_unknown_role_and_negative_index(ctx: ToolContext) -> None:

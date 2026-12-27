@@ -254,6 +254,13 @@ class AddTrackArgs(BaseModel):
     type: Literal["video", "audio", "caption", "overlay"] = "overlay"
     at_index: int | None = Field(default=None, alias="atIndex", ge=0)
     id: FilterStr = None
+    role: AudioRole | None = None
+
+    @model_validator(mode="after")
+    def _role_labels_sound(self) -> AddTrackArgs:
+        if self.role is not None and self.type not in ("video", "audio"):
+            raise ValueError("role labels sound, so it needs type video or audio.")
+        return self
 
 
 def _one_of(allowed: tuple[str, ...], what: str) -> Any:

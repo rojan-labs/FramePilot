@@ -434,20 +434,17 @@ def add_clips(args: AddClipsArgs, ctx: ToolContext) -> Operations:
     return [_add_clip_op(args.track_id, clip) for clip in args.clips]
 
 
-def _next_track_id(project: Project, role: str) -> str:
-    """A non-colliding, deterministic id for a new track of the given role.
+def _next_track_id(project: Project, name: str) -> str:
+    """The next free id for a lane that holds ``name``, or that continues the lane ``name``.
 
-    Mirrors the TS ``nextTrackId`` (packages/ai-sdk/src/tool-registry.ts) and the
-    web editor's ``nextLayerId`` so AI- and user-created tracks share one naming
-    scheme (``layer_<role>_<n>``).
+    Mirrors ``nextNamedLaneId`` in editor-core: ``titles`` gives ``titles_2`` once it is taken.
     """
     existing = {track.id for track in project.timeline.tracks}
-    n = len(project.timeline.tracks) + 1
-    candidate = f"layer_{role}_{n}"
-    while candidate in existing:
+    base = re.sub(r"_\d+$", "", name)
+    n = 2 if base in existing else 1
+    while f"{base}_{n}" in existing:
         n += 1
-        candidate = f"layer_{role}_{n}"
-    return candidate
+    return f"{base}_{n}"
 
 
 def add_track(args: AddTrackArgs, ctx: ToolContext) -> Operations:
@@ -459,6 +456,7 @@ def add_track(args: AddTrackArgs, ctx: ToolContext) -> Operations:
             "layerId": layer_id,
             "layerType": args.type,
             "atIndex": args.at_index if args.at_index is not None else 0,
+            **({"role": args.role} if args.role is not None else {}),
         }
     ]
 
@@ -561,7 +559,7 @@ def _shape_lane(
     )
     aimed = named or with_shapes or (usable[0] if usable else None)
     if aimed is None:
-        layer_id = _next_track_id(project, "overlay")
+        layer_id = _next_track_id(project, "shapes")
         return layer_id, [
             {"type": "add_layer", "layerId": layer_id, "layerType": "overlay", "atIndex": 0}
         ]
@@ -581,7 +579,7 @@ def _shape_lane(
     )
     if other is not None:
         return other.id, []
-    layer_id = _next_track_id(project, "overlay")
+    layer_id = _next_track_id(project, aimed.id)
     return layer_id, [
         {"type": "add_layer", "layerId": layer_id, "layerType": "overlay", "atIndex": 0}
     ]

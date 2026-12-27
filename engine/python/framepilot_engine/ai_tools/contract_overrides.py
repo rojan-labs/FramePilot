@@ -137,14 +137,6 @@ class _AddClipsArgs(BaseModel):
     clips: list[_AddClipEntry] = Field(min_length=1, max_length=MAX_CLIPS_PER_BATCH)
 
 
-class _AddTrackArgs(BaseModel):
-    model_config = _STRICT
-    # TS: `type: z.enum([...]).default('overlay')`. An audio track plays its clips as sound.
-    type: Literal["video", "audio", "caption", "overlay"] = "overlay"
-    at_index: int | None = Field(default=None, alias="atIndex", ge=0)
-    id: FilterStr = None
-
-
 class _WindowArgs(BaseModel):
     model_config = _STRICT
     start: float | None = Field(default=None, ge=0.0)
@@ -626,7 +618,6 @@ _MODEL_OVERRIDES: dict[str, type[BaseModel]] = {
     "add_asset": _AddAssetArgs,
     "add_clip": _AddClipArgs,
     "add_clips": _AddClipsArgs,
-    "add_track": _AddTrackArgs,
     "get_transcript": _WindowArgs,
     "get_mapped_transcript": _WindowArgs,
     "get_clips": _GetClipsArgs,

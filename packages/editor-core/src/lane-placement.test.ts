@@ -4,6 +4,7 @@ import {
   createLaneAllocator,
   laneWithRoomFor,
   nextLayerId,
+  nextNamedLaneId,
   placementBreaksTransitions,
   trackHasRoomFor,
 } from './lane-placement.js';
@@ -158,7 +159,33 @@ describe('nextLayerId', () => {
   });
 });
 
+describe('nextNamedLaneId', () => {
+  const lanes = (...ids: string[]): Timeline => ({ tracks: ids.map((id) => track(id, 'video')) });
+
+  it('numbers a lane by what it holds, not by how many lanes there are', () => {
+    expect(nextNamedLaneId(lanes('v1', 'a1', 't1'), 'cutaway')).toBe('cutaway_1');
+    expect(nextNamedLaneId(lanes('cutaway_1', 'v1'), 'cutaway')).toBe('cutaway_2');
+  });
+
+  it('continues a lane that already has a name', () => {
+    expect(nextNamedLaneId(lanes('titles'), 'titles')).toBe('titles_2');
+    expect(nextNamedLaneId(lanes('titles', 'titles_2'), 'titles_2')).toBe('titles_3');
+  });
+});
+
 describe('createLaneAllocator', () => {
+  it('opens overflow under the same name and mix role as the lane that was full', () => {
+    const music = {
+      ...track('music', 'audio', [clip('a', 0, 8, 'music')]),
+      role: 'music' as const,
+    };
+    const placed = createLaneAllocator({ tracks: [music] }).allocate('music', 4, 10);
+    expect(placed.trackId).toBe('music_2');
+    expect(placed.setupOps).toEqual([
+      { type: 'add_layer', layerId: 'music_2', layerType: 'audio', atIndex: 0, role: 'music' },
+    ]);
+  });
+
   const timeline: Timeline = {
     tracks: [track('v1', 'video', [clip('a', 0, 5, 'v1')]), track('a1', 'audio')],
   };

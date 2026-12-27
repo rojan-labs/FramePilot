@@ -23,13 +23,13 @@
   "timeline": {
     "tracks": [
       {
-        "id": "video_cutaway_1",
+        "id": "cutaway_1",
         "type": "video",
         "clips": [
           {
-            "id": "clip__video_cutaway_1_wide_0",
+            "id": "clip__cutaway_1_wide_0",
             "assetId": "wide",
-            "trackId": "video_cutaway_1",
+            "trackId": "cutaway_1",
             "start": 0,
             "end": 1,
             "sourceStart": 0,

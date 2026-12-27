@@ -15,7 +15,7 @@ import {
   type Folder,
   type Timeline,
 } from '@framepilot/timeline-schema';
-import { createLaneAllocator, nextLayerId } from './lane-placement.js';
+import { createLaneAllocator, nextNamedLaneId } from './lane-placement.js';
 import { addClipId, shapeClipId, shapeEffectId, type Operation } from './operations.js';
 import type { ProjectOperation } from './project-operations.js';
 import { isElementAsset } from './element-assets.js';
@@ -70,7 +70,7 @@ export function buildAddShapeOps(
     trackId = placed.trackId;
     setupOps = placed.setupOps;
   } else {
-    trackId = nextLayerId(timeline, 'overlay');
+    trackId = nextNamedLaneId(timeline, 'shapes');
     setupOps = [{ type: 'add_layer', layerId: trackId, layerType: 'overlay', atIndex: 0 }];
   }
   const clipId = shapeClipId(timeline, trackId, start);
@@ -205,7 +205,7 @@ export function stickerLane(
     ) ??
     timeline.tracks.find(usable);
   if (overlay !== undefined) return createLaneAllocator(timeline).allocate(overlay.id, start, end);
-  const trackId = nextLayerId(timeline, 'overlay');
+  const trackId = nextNamedLaneId(timeline, 'stickers');
   return {
     trackId,
     setupOps: [{ type: 'add_layer', layerId: trackId, layerType: 'overlay', atIndex: 0 }],

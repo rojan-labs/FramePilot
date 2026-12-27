@@ -17,6 +17,7 @@ import {
   clipBlurEffect,
   createLaneAllocator,
   nextLayerId as coreNextLayerId,
+  nextNamedLaneId,
   trackHasRoomFor,
   nextMusicLayerId,
   picturePlacementConflict as corePicturePlacementConflict,
@@ -3578,7 +3579,7 @@ export function addEffectLayerPatch(
     };
   }
 
-  const trackId = `fx_track_${timeline.tracks.length}`;
+  const trackId = nextNamedLaneId(timeline, 'effects');
   return {
     patchId: patchId(`fx_add_${layerId}`),
     createdBy: 'user',
@@ -3667,7 +3668,7 @@ export function moveEffectLayerPatch(
   // Dropped somewhere that already has a layer over this span: land on a lane
   // with room instead of stacking two chips on top of each other.
   if (lane === 'new') {
-    const trackId = `fx_track_${timeline.tracks.length}`;
+    const trackId = nextNamedLaneId(timeline, 'effects');
     return {
       patchId: id,
       createdBy: 'user',
@@ -3715,7 +3716,7 @@ export function trimEffectLayerPatch(
     return { patchId: id, createdBy: 'user', reason: 'Trim effect', operations: [trim] };
   }
   if (lane === 'new') {
-    const trackId = `fx_track_${timeline.tracks.length}`;
+    const trackId = nextNamedLaneId(timeline, 'effects');
     return {
       patchId: id,
       createdBy: 'user',

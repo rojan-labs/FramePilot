@@ -71,13 +71,13 @@
         ]
       },
       {
-        "id": "layer_audio_2",
+        "id": "sound_1",
         "type": "audio",
         "clips": [
           {
             "id": "a__sound",
             "assetId": "ana",
-            "trackId": "layer_audio_2",
+            "trackId": "sound_1",
             "start": 0,
             "end": 1.5,
             "sourceStart": 1,
@@ -88,7 +88,7 @@
           {
             "id": "b__sound",
             "assetId": "ben",
-            "trackId": "layer_audio_2",
+            "trackId": "sound_1",
             "start": 1.5,
             "end": 4,
             "sourceStart": 0.5,

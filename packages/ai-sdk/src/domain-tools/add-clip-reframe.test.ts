@@ -297,11 +297,11 @@ describe('add_clip — a reframed landscape source is legal OVER picture', () =>
     expect(ops).toHaveLength(3);
     expect(ops[0]).toEqual({
       type: 'add_layer',
-      layerId: 'video_cutaway_1',
+      layerId: 'cutaway_1',
       layerType: 'video',
       atIndex: 0,
     });
-    expect(ops[1]).toMatchObject({ type: 'add_clip', trackId: 'video_cutaway_1', assetId: 'src' });
+    expect(ops[1]).toMatchObject({ type: 'add_clip', trackId: 'cutaway_1', assetId: 'src' });
     expect(ops[2]).toMatchObject({
       type: 'set_clip_crop',
       crop: { x: 0.341797, y: 0, width: 0.316406, height: 1 },

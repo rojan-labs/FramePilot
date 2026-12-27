@@ -14,7 +14,13 @@ import {
   type ReferenceImage,
 } from './references/images.js';
 import { createLogger, type Seconds } from '@framepilot/shared-types';
-import type { Clip, Project, Timeline, Track } from '@framepilot/timeline-schema';
+import {
+  effectLayersOf,
+  type Clip,
+  type Project,
+  type Timeline,
+  type Track,
+} from '@framepilot/timeline-schema';
 import {
   assetsWithEstimatedWordTimes,
   clipRenderKind,
@@ -273,6 +279,7 @@ function layerKindLabel(
   { clips, type }: Track,
   assetKinds: ReadonlyMap<string, string | undefined>,
 ): string {
+  if (type === 'effect') return 'effects';
   if (clips.length === 0) return 'empty';
   const counts = new Map<string, number>();
   for (const clip of clips) {
@@ -492,6 +499,15 @@ export function summarizeTimeline(
       .map((flag) => `, ${flag}`)
       .join('');
     const head = `- Layer ${i + 1}/${count} (${z}, ${kind}${role}${flags}) "${track.id}"`;
+    // An effect lane holds effect layers, not clips; read by its clips it looked empty, and a
+    // full-length grade over the film was reported as a lane with nothing on it.
+    const effects = effectLayersOf(track);
+    if (effects.length > 0) {
+      const rows = effects.map(
+        (layer) => `${layer.id}[${round(layer.start)}–${round(layer.end)}s] ${layer.effectId}`,
+      );
+      return `${head}: ${rows.join(', ')}`;
+    }
     if (track.clips.length === 0) return `${head}: empty`;
     const span = clipsSpan(track.clips);
     const { rows, shared } = renderTrackClips(

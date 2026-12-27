@@ -154,7 +154,7 @@ describe('blurred fill: a 16:9 shot fitted whole over a blurred, cover-cropped c
       ['add_layer', 'add_clip'],
     ]);
     const tracks = chain.project.timeline.tracks;
-    expect(tracks.map((track) => track.id)).toEqual(['video_cutaway_1', 'v_main', 'v_back']);
+    expect(tracks.map((track) => track.id)).toEqual(['cutaway_1', 'v_main', 'v_back']);
     const foreground = clipOn(chain.project, 0, 'wide');
     const background = clipOn(chain.project, 1, 'wide');
     // The whole picture, never upscaled: 640x360 fitted to 1080 wide is 1080x607.5.
@@ -362,8 +362,8 @@ describe('3-up split screen: three shots, each cropped to a third of the frame a
       ['add_keyframes'],
     ]);
     expect(chain.project.timeline.tracks.map((track) => track.id)).toEqual([
-      'video_cutaway_2',
-      'video_cutaway_1',
+      'cutaway_2',
+      'cutaway_1',
       'v_main',
       'v_back',
     ]);

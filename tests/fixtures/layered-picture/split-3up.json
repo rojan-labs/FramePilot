@@ -43,13 +43,13 @@
   "timeline": {
     "tracks": [
       {
-        "id": "video_cutaway_2",
+        "id": "cutaway_2",
         "type": "video",
         "clips": [
           {
-            "id": "clip__video_cutaway_2_bottom_0",
+            "id": "clip__cutaway_2_bottom_0",
             "assetId": "bottom",
-            "trackId": "video_cutaway_2",
+            "trackId": "cutaway_2",
             "start": 0,
             "end": 1,
             "sourceStart": 0,
@@ -57,7 +57,7 @@
             "effects": [],
             "keyframes": [
               {
-                "id": "kf_clip__video_cutaway_2_bottom_0_y_0",
+                "id": "kf_clip__cutaway_2_bottom_0_y_0",
                 "time": 0,
                 "property": "y",
                 "value": 640,
@@ -74,13 +74,13 @@
         ]
       },
       {
-        "id": "video_cutaway_1",
+        "id": "cutaway_1",
         "type": "video",
         "clips": [
           {
-            "id": "clip__video_cutaway_1_top_0",
+            "id": "clip__cutaway_1_top_0",
             "assetId": "top",
-            "trackId": "video_cutaway_1",
+            "trackId": "cutaway_1",
             "start": 0,
             "end": 1,
             "sourceStart": 0,
@@ -88,7 +88,7 @@
             "effects": [],
             "keyframes": [
               {
-                "id": "kf_clip__video_cutaway_1_top_0_y_0",
+                "id": "kf_clip__cutaway_1_top_0_y_0",
                 "time": 0,
                 "property": "y",
                 "value": -640,
