@@ -10169,8 +10169,8 @@ export class Orchestrator {
             `"${self.provider.modelId ?? ''}" is a router alias, not a model id: FramePilot cannot ` +
               'tell which model will answer, so this run assumes a conservative context window ' +
               'and cannot offer get_frame — it has no way to know the model can see an image. ' +
-              'For work that has to be looked at (captions, reframes, colour), pin a specific ' +
-              'model id in Settings → AI.',
+              'For work that has to be looked at (captions, reframes, colour), choose a ' +
+              'specific model under the message box.',
           );
         }
         const names = projectNames(working);

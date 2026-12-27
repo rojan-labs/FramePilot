@@ -61,8 +61,7 @@ export function ModelPicker({
   const listId = useId();
 
   const provider = activeProviderOf(config);
-  const catalog =
-    provider && isLoginProvider(provider.name) ? catalogs[provider.name] : undefined;
+  const catalog = provider && isLoginProvider(provider.name) ? catalogs[provider.name] : undefined;
   const label = provider ? modelLabel(provider.model, catalog?.models) : 'Choose model';
 
   const groups = useMemo(

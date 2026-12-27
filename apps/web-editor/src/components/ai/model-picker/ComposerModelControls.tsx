@@ -28,7 +28,7 @@ export function ComposerModelControls({ onOpenSettings }: ComposerModelControlsP
   const [recentModels, setRecentModels] = useState(loadRecentModels);
   const active = activeProviderOf(config);
   const loginProvider = active && isLoginProvider(active.name) ? active.name : undefined;
-  const efforts = active ? effortsFor(active, modelCatalogs[loginProvider ?? 'openai-codex']) : [];
+  const efforts = active && loginProvider ? effortsFor(active, modelCatalogs[loginProvider]) : [];
 
   const onSelect = ({ provider, id }: ModelChoice): void => {
     const info = config.providers.find((candidate) => candidate.name === provider);

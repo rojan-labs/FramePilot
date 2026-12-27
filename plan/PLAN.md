@@ -12562,6 +12562,23 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
 - [ ] **PE2** Baseline run and score for each set.
 
+## Model and effort in the message box — `[~]` in progress (2026-12-27)
+
+Asked for by the maintainer: "Can we make it inside the text box on the agent only? … Configuring API
+keys and things like that will be in the settings only."
+
+- [~] **MP1** Model and effort buttons in the composer; Settings → AI keeps keys, sign-in and URLs.
+  - Outcome: an editor changes model or effort for the next message without leaving the conversation.
+  - Gap: both lived in Settings → AI, a dialog away, behind an "active provider" choice of their own.
+  - Slice: one searchable list across connected providers (choosing a model also makes its provider
+    active), an effort list limited to the levels the model reports, both saved through the existing
+    `ai:config` channel. The Settings fields are removed, not duplicated.
+  - Reused: `useAiConfig`, `ai:list-models`, `Select`, the model capability catalogue.
+  - Deferred: effort for API-key providers, whose adapters do not send a level yet, so the button is
+    not shown for them; favourites; a different model per conversation.
+  - Evidence: component and config tests, screenshots in both themes at 1440 and 1280, CI visual
+    baselines for the sidebar.
+
 **Last updated:** 2026-12-27
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)

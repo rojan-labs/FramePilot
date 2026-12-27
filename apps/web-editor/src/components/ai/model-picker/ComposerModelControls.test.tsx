@@ -139,7 +139,9 @@ describe('choosing a model in the composer', () => {
     });
     renderControls();
     fireEvent.click(await screen.findByRole('button', { name: 'Model: Opus 5.5' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Run `claude login` and try again.');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Run `claude login` and try again.',
+    );
     fireEvent.click(screen.getByRole('option', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: 'Haiku 4.5' })).toBeTruthy();
   });
