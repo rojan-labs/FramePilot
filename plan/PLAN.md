@@ -12733,6 +12733,13 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   one `nextNamedLaneId` for four copies. No schema change: a stored name would be a second one beside the derived `V1`.
   Deferred: a name an editor can type; removing a track a run left empty (nothing in the editor does, by hand or by
   agent). Evidence: lane, tool and render-fixture tests in both languages. Left: an agent run.
+- [~] **PE24** Text that quotes the speech matches it (ADR 0221). Outcome: a quote says what is said, when it is
+  said. Gap: a news run typed seven radio cards by hand, five of them 0.9 to 1.5 s early and one misquoted, and nothing
+  compared them. Slice: text whose words are the words heard near it is a quote; the edit's result and the self-check
+  give both times and the words that differ, again when a cut moves the speech; `add_text_layer` without times shows
+  the text while its words are heard. Reuse: `heard-speech.ts`, the result note, the self-check. No schema change.
+  Deferred: a placed card that follows its words by itself. Evidence: `quoted-speech.test.ts`; 30 texts of six recorded
+  edits, 7 of 7 quotes found and none of the 23 titles. Left: an agent run.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 
