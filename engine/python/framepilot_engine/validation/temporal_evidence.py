@@ -22,7 +22,7 @@ import math
 import tempfile
 import wave
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from itertools import chain, pairwise
 from pathlib import Path
@@ -35,6 +35,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from framepilot_engine.analysis.loudness import measure_loudness
 from framepilot_engine.analysis.shot_stats import measure_rendered_frames
+from framepilot_engine.audio.asr import (
+    AsrError,
+    AsrModelMissingError,
+    WhisperCliNotFoundError,
+    transcribe,
+)
+from framepilot_engine.audio.listening import SpokenEdge, listen_at_edges
 from framepilot_engine.effects.keyframes import evaluate_keyframes
 from framepilot_engine.media.assets import AssetIndex, index_assets
 from framepilot_engine.render.color import skin_qualifier_mask
@@ -81,6 +88,13 @@ MAX_LOUDNESS_WINDOW_FRAMES = 30 * 60 * 60
 #: A shot-colour reading renders three frames of its window whatever the length, so the window
 #: is bounded like a loudness one: a take longer than ten seconds is still one shot to read.
 MAX_SHOT_COLOR_WINDOW_FRAMES = MAX_LOUDNESS_WINDOW_FRAMES
+#: Listening to the mix is sound only too, but the words are recognised as well as decoded.
+#: Ten minutes at 60 fps.
+MAX_SPEECH_WINDOW_FRAMES = 10 * 60 * 60
+#: Edges in one request, about 1 s of recognition each (2 s where a word is missing).
+MAX_SPEECH_EDGES = 16
+#: Words the transcript puts at one edge.
+MAX_SPEECH_EDGE_WORDS = 4
 MAX_RENDERED_FRAMES = 400
 _FRAME_CHANNELS = 3
 REVIEW_MAX_DIMENSION = 960
@@ -260,6 +274,35 @@ class LoudnessEvidenceRequest(_WindowRequest):
     tolerance_lu: float = Field(default=1.0, ge=0)
 
 
+class SpeechEvidenceRequest(_WindowRequest):
+    """The words the timeline's mix is heard to say in a window."""
+
+    max_window_frames: ClassVar[int] = MAX_SPEECH_WINDOW_FRAMES
+
+    kind: Literal["speech"]
+
+
+class SpeechEdge(_ContractModel):
+    """One clip edge, in the recording it plays (``audio/listening.py``)."""
+
+    asset_id: str = Field(min_length=1, max_length=256)
+    side: Literal["start", "end"]
+    source_seconds: float = Field(ge=0)
+    #: The last few words the transcript says the clip plays there (the first few at a start).
+    words: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+        min_length=1, max_length=MAX_SPEECH_EDGE_WORDS
+    )
+    #: The part of the same recording the clip against this edge plays.
+    beside: tuple[float, float] | None = None
+
+
+class SpeechEdgesEvidenceRequest(_RequestBase):
+    """Whether the words at clip edges are heard whole. Read off the source, never rendered."""
+
+    kind: Literal["speech_edges"]
+    edges: list[SpeechEdge] = Field(min_length=1, max_length=MAX_SPEECH_EDGES)
+
+
 TemporalEvidenceRequest = Annotated[
     FrameEvidenceRequest
     | RangeEvidenceRequest
@@ -268,9 +311,15 @@ TemporalEvidenceRequest = Annotated[
     | ShotColorEvidenceRequest
     | MotionEvidenceRequest
     | AudioEvidenceRequest
-    | LoudnessEvidenceRequest,
+    | LoudnessEvidenceRequest
+    | SpeechEvidenceRequest
+    | SpeechEdgesEvidenceRequest,
     Field(discriminator="kind"),
 ]
+
+
+#: The requests that need the whole timeline's sound composed.
+_MixRequest = AudioEvidenceRequest | LoudnessEvidenceRequest | SpeechEvidenceRequest
 
 
 class FrameSample(_ContractModel):
@@ -363,6 +412,24 @@ class LoudnessSample(_ContractModel):
     sample_peak_dbfs: float | None = None
 
 
+class HeardWord(_ContractModel):
+    word: str
+    #: Timeline seconds.
+    start: float
+    end: float
+
+
+class SpeechEdgeSample(_ContractModel):
+    """What was heard at one edge, in the order the edges were asked about."""
+
+    #: The kept side's words nearest the edge.
+    heard: list[str]
+    #: The words the cut leaves out of the clip.
+    missing: list[str]
+    #: Where in the recording an edge would keep them.
+    whole_at: float | None = None
+
+
 class TemporalRenderSettings(_ContractModel):
     identity: str
     preset_id: str
@@ -433,6 +500,16 @@ class LoudnessEvidenceResult(_ResultBase):
     sample: LoudnessSample
 
 
+class SpeechEvidenceResult(_ResultBase):
+    kind: Literal["speech"] = "speech"
+    words: list[HeardWord]
+
+
+class SpeechEdgesEvidenceResult(_ResultBase):
+    kind: Literal["speech_edges"] = "speech_edges"
+    samples: list[SpeechEdgeSample]
+
+
 TemporalEvidenceResult = (
     FrameEvidenceResult
     | RangeEvidenceResult
@@ -442,6 +519,8 @@ TemporalEvidenceResult = (
     | MotionEvidenceResult
     | AudioEvidenceResult
     | LoudnessEvidenceResult
+    | SpeechEvidenceResult
+    | SpeechEdgesEvidenceResult
 )
 
 
@@ -1096,6 +1175,8 @@ def _validate_requests(project: Project, requests: Sequence[TemporalEvidenceRequ
         )
     duration_frames = math.ceil(timeline_duration(project.timeline) * project.fps)
     for request in requests:
+        if isinstance(request, SpeechEdgesEvidenceRequest):
+            continue
         requested_end = (
             request.at_frame + 1
             if isinstance(request, FrameEvidenceRequest)
@@ -1109,6 +1190,69 @@ def _validate_requests(project: Project, requests: Sequence[TemporalEvidenceRequ
                 f"but the timeline ends at frame {max(0, duration_frames - 1)}."
             )
     return project_revision
+
+
+@contextmanager
+def _speech_failures() -> Iterator[None]:
+    """Say what went wrong with listening in the words of someone who can fix it."""
+    try:
+        yield
+    except (AsrModelMissingError, WhisperCliNotFoundError) as exc:
+        _log.warning("speech evidence unavailable: %s", exc)
+        raise TemporalEvidenceError(
+            "Nothing was listened to: the speech model is not set up on this computer. It is "
+            "set up under Settings, AI, Speech-to-text, and it runs locally."
+        ) from exc
+    except AsrError as exc:
+        raise TemporalEvidenceError(f"Could not listen to the speech: {exc}") from exc
+
+
+def _mix_words(
+    composition: _CompositionLike,
+    request: SpeechEvidenceRequest,
+    fps: int,
+    cancelled: CancelCheck | None,
+) -> list[HeardWord]:
+    """The words heard in a window of the mix, in timeline seconds.
+
+    ``transcribe`` caches by the file's bytes, so a mix that did not change is heard for the
+    cost of composing it.
+    """
+    with tempfile.TemporaryDirectory(prefix="framepilot-speech-") as tmp, _speech_failures():
+        path = Path(tmp) / "mix.wav"
+        _window_wav(composition, request.start_frame, request.end_frame, fps, path, cancelled)
+        _check_cancelled(cancelled)
+        offset = request.start_frame / fps
+        return [
+            HeardWord(word=word.word, start=offset + word.start, end=offset + word.end)
+            for word in transcribe(path)
+        ]
+
+
+def _speech_edge_samples(
+    request: SpeechEdgesEvidenceRequest, assets: AssetIndex, cancelled: CancelCheck | None
+) -> list[SpeechEdgeSample]:
+    edges: list[SpokenEdge] = []
+    for edge in request.edges:
+        entry = assets.by_id(edge.asset_id)
+        if entry is None or entry.resolved_path is None or not entry.exists:
+            raise TemporalEvidenceError(
+                f"Asset {edge.asset_id!r} is missing, so its speech cannot be listened to."
+            )
+        edges.append(
+            SpokenEdge(
+                media=Path(entry.resolved_path),
+                side=edge.side,
+                at=edge.source_seconds,
+                words=edge.words,
+                beside=edge.beside,
+            )
+        )
+    with _speech_failures():
+        hearings = listen_at_edges(edges, check_cancelled=lambda: _check_cancelled(cancelled))
+    return [
+        SpeechEdgeSample(heard=h.heard, missing=h.missing, whole_at=h.whole_at) for h in hearings
+    ]
 
 
 def _hold_uncached(
@@ -1427,8 +1571,7 @@ def acquire_temporal_evidence(
     role_settings = _settings(ordinary_preset, False)
     render_settings = (
         ordinary_settings
-        if ordinary_frames
-        or any(isinstance(r, AudioEvidenceRequest | LoudnessEvidenceRequest) for r in requests)
+        if ordinary_frames or any(isinstance(r, _MixRequest) for r in requests)
         else scope_settings
     )
 
@@ -1486,11 +1629,9 @@ def acquire_temporal_evidence(
     try:
         # The programme's sound is the whole timeline's, so audio evidence compiles it all;
         # a batch that pays for that reads its frames from the same composition.
-        needs_audio = any(
-            isinstance(request, AudioEvidenceRequest | LoudnessEvidenceRequest)
-            for request in requests
-        )
-        if ordinary_frames or needs_audio or scope_frames or shot_color_frames:
+        needs_audio = any(isinstance(request, _MixRequest) for request in requests)
+        needs_edges = any(isinstance(request, SpeechEdgesEvidenceRequest) for request in requests)
+        if ordinary_frames or needs_audio or needs_edges or scope_frames or shot_color_frames:
             _check_cancelled(cancelled)
             assets = index_assets(
                 [asset.model_dump() for asset in project.assets], base_dir=base_dir
@@ -1686,6 +1827,24 @@ def acquire_temporal_evidence(
                         **common,
                         render_settings=None,
                         samples=_motion_samples(project, request, cancelled),
+                    )
+                )
+            elif isinstance(request, SpeechEdgesEvidenceRequest):
+                assert assets is not None
+                results.append(
+                    SpeechEdgesEvidenceResult(
+                        **common,
+                        render_settings=None,
+                        samples=_speech_edge_samples(request, assets, cancelled),
+                    )
+                )
+            elif isinstance(request, SpeechEvidenceRequest):
+                assert programme is not None
+                results.append(
+                    SpeechEvidenceResult(
+                        **common,
+                        render_settings=ordinary_settings,
+                        words=_mix_words(programme, request, project.fps, cancelled),
                     )
                 )
             else:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import wave
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -1060,3 +1061,54 @@ def test_transcribe_discards_corrupt_cache_entry_and_retranscribes(
 
     words = asr.transcribe(media, run=fake_run)
     assert [w.word for w in words] == ["Hello", "world.", "Bye."]
+
+
+def _snippet(path: Path, seconds: float, level: int) -> Path:
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16_000)
+        handle.writeframes(level.to_bytes(2, "little") * round(seconds * 16_000))
+    return path
+
+
+def test_transcribe_snippets_loads_the_model_once_and_never_hears_a_sound_twice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("FRAMEPILOT_WHISPER_CLI", "/opt/whisper-cli")
+    monkeypatch.setenv("FRAMEPILOT_ASR_MODEL_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("FRAMEPILOT_ASR_CACHE_DIR", str(tmp_path / "cache"))
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / "ggml-large-v3-turbo-q5_0.bin").write_bytes(b"fake-model")
+    runs: list[list[str]] = []
+
+    def fake_run(argv: Sequence[str], timeout: float | None) -> None:
+        runs.append(list(argv))
+        for i, argument in enumerate(argv):
+            if argument == "-of":
+                Path(argv[i + 1]).with_suffix(".json").write_text(json.dumps(_FIXTURE_JSON))
+
+    one, two = _snippet(tmp_path / "one.wav", 5, 1), _snippet(tmp_path / "two.wav", 7.5, 2)
+    first = asr.transcribe_snippets([one, two], run=fake_run)
+    # The same sound under another name, beside a new one: only the new one is heard.
+    again = _snippet(tmp_path / "again.wav", 5, 1)
+    three = _snippet(tmp_path / "three.wav", 5, 3)
+    second = asr.transcribe_snippets([again, three], run=fake_run)
+
+    assert [[w.word for w in words] for words in first] == [["Hello", "world.", "Bye."]] * 2
+    assert second == first
+    assert [argv.count("-f") for argv in runs] == [2, 1]
+    assert str(three) in runs[1]
+    # The encoder reads the longest file's length, not whisper's 30 s window.
+    assert runs[0][runs[0].index("-ac") + 1] == "900"
+
+
+def test_transcribe_snippets_says_when_the_model_was_never_set_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("FRAMEPILOT_WHISPER_CLI", "/opt/whisper-cli")
+    monkeypatch.setenv("FRAMEPILOT_ASR_MODEL_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("FRAMEPILOT_ASR_CACHE_DIR", str(tmp_path / "cache"))
+
+    with pytest.raises(asr.AsrModelMissingError):
+        asr.transcribe_snippets([_snippet(tmp_path / "one.wav", 5, 1)])
