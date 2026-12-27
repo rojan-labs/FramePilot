@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-25
+**Last updated:** 2026-12-27
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -42,6 +42,13 @@ FramePilot's per-stage choice), and default Codex to `gpt-6-luna`. OpenAI's `/v1
 installed Claude Agent SDK's `supportedModels()` are queried in desktop main, keeping tokens and
 CLI credentials there. Focused catalog, IPC, Settings, reasoning mapping, and default-model tests
 pass. Keep the login item in progress until an eligible ChatGPT account completes a live tool call.
+
+**Status snapshot (2026-12-27, professional-edit program):** In progress. User outcome: Agent mode
+turns raw footage into a cut a working editor would deliver without redoing it. Gap: earlier real
+runs passed their own checks on visibly flawed cuts. Measured on the rendered export of real runs on
+real footage, against a professional reference and a fixed 12-line rubric
+([scoreboard](../reports/professional-edit/scoreboard.md)); not on tool count or the agent's own
+summary. See **Professional-edit program** below.
 
 **Strategy (non-negotiable order):** Build the reliable **timeline + patch engine first**,
 then deterministic **render + validation**, then the **AI layer** on top, then
@@ -12526,7 +12533,36 @@ issue with a recommendation instead of being built unasked.
   embeddings for the job even if another account has access. The text of a 401, 403 or 429 answer
   still reaches an asset's failure reason (older than EG1).
 
-**Last updated:** 2026-12-25
+## Professional-edit program — `[~]` in progress (2026-12-27)
+
+A loop: run a client brief on real raw footage, judge the export against a professional reference,
+trace each defect to its root cause, fix it, run the same brief again.
+
+**Maintainer decisions, 2026-12-27 (do not undo):**
+- Structural change is approved. When a measured defect needs a schema change, a new operation or
+  tool, a new subsystem, a cross-layer refactor or the replacement of a module, build it without
+  asking first. It still traces to a scoreboard defect, ships in vertical slices, carries a migration
+  when the schema moves (Zod and Pydantic in step), gets an ADR and is measured again on a real run.
+- Test footage may be any openly served video, including copyrighted work, for local testing only.
+  Media, exports, frames and clips from it never enter the repo, a PR or the docs.
+- `claude-opus-5-6` is the model for implementation and for the agent under test. Baselines run at
+  reasoning effort `low`, which is what the maintainer's app uses.
+- Still the maintainer's call: widening the path sandbox, the IPC surface or agent tool permissions;
+  rewriting git history; deleting user files; a dependency without a permissive licence.
+
+**Stop condition:** every set scores at least 2 on every rubric line and averages at least 2.5 on two
+consecutive runs at one commit, or every remaining defect is model judgement or a maintainer decision.
+
+**Scope gate (program):** outcome and gap as in the snapshot. Minimum slice: one set run, judged,
+fixed and re-run. Reuse: `import-project.ts`, `agent-run.ts`, the engine export and `grab_frame`.
+Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard rows.
+
+- [~] **PE0** Harness: `--model` and `--reasoning-effort` override the resolved config for one run, and
+  `claude-opus-5-6` is in the model catalogue. Never writes `ai-config.json`.
+- [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
+- [ ] **PE2** Baseline run and score for each set.
+
+**Last updated:** 2026-12-27
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)
