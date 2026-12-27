@@ -235,6 +235,33 @@ Every subprocess is bounded by `FRAMEPILOT_ASSET_MEDIA_TIMEOUT_SECONDS`.
 { "assetId": "a1", "cuts": [ { "time": 0.0 }, { "time": 12.35 } ] }
 ```
 
+### `POST /detect-beats`
+
+Maps a piece of music (ADR 0212). Same request rules as above, with only `project_path` and
+`asset_id`. Times are the file's own seconds. `tempoBpm` is `null` and `beats` empty when there is no
+steady beat; `beatsPerBar` is `null` and `downbeats` empty when the bar is not clear. `reason` is set
+when the media has no sound to map.
+
+```json
+// 200 (arrays shortened)
+{
+  "assetId": "a1",
+  "duration": 153.0,
+  "tempoBpm": 100.0,
+  "tempoConfidence": 1.0,
+  "beats": [1.8, 2.4, 3.02],
+  "beatsPerBar": 3,
+  "downbeats": [1.8, 3.62],
+  "downbeatConfidence": 1.0,
+  "sections": [{ "start": 0.0, "end": 7.22, "levelDb": -4.7, "level": "building" }],
+  "loudestSection": 0,
+  "hits": [{ "time": 1.8, "strength": 1.0 }],
+  "finalHit": 147.609,
+  "musicEnd": 148.944,
+  "reason": null
+}
+```
+
 ---
 
 ## `framepilot` CLI

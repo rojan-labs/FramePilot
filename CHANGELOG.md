@@ -51,6 +51,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: the assistant now hears music properly. It gets the right tempo, where each bar starts, which parts are quiet or loud and where the song ends, in the timeline's own seconds, and it is told when a track has no steady beat. After it cuts, it sees how far each cut sits from the beat. Before, it was often given the wrong tempo and cut beside the music.
 - Export: a video that ends on a fade to black, a transition out or a music fade no longer fails at the last step and disappears. An export is now refused only when the file is broken. If something may not be what you meant, such as black or silence at the end, the export completes, the file is kept and a short note says what to look at. An export that was cut short while being written is now caught.
 - Media: photos and logos are now described and searchable like video clips. FramePilot looked for a frame 2.5 seconds into a still, found none, and left the picture without a description.
 - Text: changing the colour, weight or font of a title with several lines now changes every line. Before, a smaller second line kept its own look, so it could stay thin and grey. You can also ask the assistant to restyle one line on its own.

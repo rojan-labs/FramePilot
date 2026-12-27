@@ -610,7 +610,7 @@ states that **nothing in the panel is a placeholder** — every entry should do 
 - [ ] **12.2 Beat detection**
   - Setup: music track on the timeline.
   - Do: _"Find the beats in the music."_
-  - Expect: a **Detect beats** card with a plausible tempo/onset list.
+  - Expect: a **Detect beats** card with the tempo and number of sections, or "No steady beat".
   - Result: **/**/____ · PASS / FAIL · notes:
 
 - [ ] **12.3 Cut to the beat** — the one to test carefully

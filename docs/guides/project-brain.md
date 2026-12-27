@@ -56,7 +56,8 @@ an audio file), missing capabilities are honest `unavailable` (no whisper
 model), never fabricated results.
 
 The pre-existing single routes (`/analyze-silence`, `/detect-scenes`,
-`/detect-beats`) remain for custom parameters; they run fresh and uncached.
+`/detect-beats`) remain for custom parameters and calls without an asset id; they run fresh and
+uncached.
 
 ### Persist + cache (B1.3)
 

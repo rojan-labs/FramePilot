@@ -12587,6 +12587,15 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the frame in the 512x288 frames the agent checks, so names wrapped and collided only there (scoreboard
   D7). Slice: the minimum is gone from the engine and the preview rasterizer. Reuse: `font_px`. Deferred:
   legacy `fontSize` in pixels. Evidence: the music film's title at 512 px before and after, against its export.
+- [~] **PE7** The assistant gets a true map of the music and sees how its cuts sit on it (ADR 0212,
+  scoreboard D5 and H1). Outcome: a montage asked to follow its music is cut on the music. Gap: the tempo
+  was wrong (103.4 for 100.0 BPM), off-beats were called beats, there were no bars or sections, and every
+  time needed converting; a travel film was cut up to 0.4 s off. Slice: `analysis/music` replaces
+  `beats.py`, `detect_beats` answers in timeline seconds, an edit result states each cut's distance from
+  the beat, and the skills say what is true. Reuse: the `map_time` mapping, the evidence store, the
+  analysis cache, the edit result notes; no new tool, operation or schema. Deferred: tempo changes inside
+  one track, a beat ruler on the timeline. Evidence: synthetic tracks of known tempo, five real tracks
+  against the validated prototype, token counts before and after. Left: the travel brief run again.
 
 **Last updated:** 2026-12-27
 

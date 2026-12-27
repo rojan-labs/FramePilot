@@ -4,6 +4,7 @@
 - **Date:** 2026-09-06
 - **Supersedes:** ADR 0086 (beat-grid boundary rule), ADR 0132 (the beat grid
   has a caller), ADR 0157 (the grid follows the music under the picture).
+- **Amended by:** ADR 0212 (what `detect_beats` returns).
 - **Relates to:** ADR 0137 (the runtime measures, the agent decides), ADR 0126
   (one mutating AI runtime).
 
