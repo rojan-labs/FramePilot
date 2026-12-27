@@ -8,6 +8,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- AI: the assistant hears when one voice is quieter than another. A loudness check now also compares every speaking clip, by its words alone, and says which ones stand off the rest and by how much, so it can level two people in one podcast recording in a single step.
+- AI: the assistant can turn one recording of a video call into a designed two-person frame, with both people cropped out, level with each other and on your show's colour, instead of two bare crops side by side.
 - AI: a quote on screen can appear exactly while its words are spoken; the assistant no longer has to type the time. It is also told when a quote shows too early or too late, or differs from what was transcribed, and again when a later cut moves the speech.
 - AI: the assistant knows which part of each clip is already in your film and which part is not. Ask for more of a place or a person and it can use the rest of a long take, instead of telling you every shot is used. It also sees when the same seconds play twice.
 - AI: tracks the assistant opens are named for what they hold, such as cutaway, music, titles or effects, and an extra track opened because the first was full keeps its dialogue, music or effects label, so ducking and level checks still find it. The assistant also sees the effects on an effects track, which it used to read as empty.
@@ -62,6 +64,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Split screens, grids and picture in picture no longer show a thin black line between or beside the pictures, in the monitor or the export, and slow zooms hold their centre.
+- AI: matching the colour of a cropped shot measures the part you see. Two people cropped out of one call recording used to be measured as the whole call screen, so the assistant was told they already matched.
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
 - Titles set in two or more lines hold together: the Cinematic, Documentary, Serif + wide, Wedding, Editorial and Testimonial styles set the supporting line closer to the headline, and the assistant can change one line's size, spacing or gap without splitting the title.
 - Transcripts: word times now match the sound, with local speech-to-text and with TwelveLabs. Silence removal no longer skips real pauses because a word seemed to be in them, and cuts and captions land closer to the words. Transcribe a clip again to get the new times.
