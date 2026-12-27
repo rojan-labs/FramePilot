@@ -12582,6 +12582,11 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   line picker in the Inspector, `line` on `add_text_layer`, per-line geometry in the overlap check.
   Evidence: the travel title before and after through `grab_frame`, unit tests, undo. Left: the travel
   brief run again. ADR 0197 amended.
+- [x] **PE6** Text takes the same share of the frame at every render size. Outcome: the agent and the person
+  judge the title the export draws. Gap: a 16 px (captions 14 px) minimum enlarged any text under 5.6 % of
+  the frame in the 512x288 frames the agent checks, so names wrapped and collided only there (scoreboard
+  D7). Slice: the minimum is gone from the engine and the preview rasterizer. Reuse: `font_px`. Deferred:
+  legacy `fontSize` in pixels. Evidence: the music film's title at 512 px before and after, against its export.
 
 **Last updated:** 2026-12-27
 

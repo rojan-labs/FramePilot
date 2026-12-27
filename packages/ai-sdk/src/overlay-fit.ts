@@ -127,7 +127,7 @@ const MIN_TRACKING_EM = -0.2;
 const DEFAULT_CHIP_PADDING_EM = 0.35;
 /** `outlineWidth`'s unit: sixteenths of the font size (`captions._OUTLINE_UNITS_PER_EM`). */
 const OUTLINE_UNITS_PER_EM = 16;
-/** The smallest title the export draws, in pixels (`text_overlay._MIN_FONT_SIZE`). */
+/** The smallest size the fit shrinks a title to, in pixels of the project frame. */
 const MIN_TITLE_FONT_PX = 16;
 /**
  * The family a typed title is drawn in when the project stores none — the web editor's default,
@@ -257,7 +257,7 @@ export function typedTitleFont(font: TitleFont | undefined, typed: TypedTitle): 
 
 /** The pixel size a title is drawn at for `sizePercent` of a frame `height` tall. */
 function titleFontPx(sizePercent: number, height: number): number {
-  return Math.max(MIN_TITLE_FONT_PX, Math.floor((height * sizePercent) / 100));
+  return Math.max(1, Math.floor((height * sizePercent) / 100));
 }
 
 /**
@@ -503,8 +503,8 @@ function largestTypedSizePercent(
     const fontPx = titleFontPx(tenths / 10, height);
     return words.every((word) => typedTitleDrawnWidthPx(word, fontPx, drawnIn, typed) <= limitPx);
   };
-  // Linear in size apart from the floors, as above: estimate, then walk. Below the export's
-  // smallest size every size draws the same, so the walk stops there rather than at zero.
+  // Linear in size apart from the floors, as above: estimate, then walk. A title
+  // under the legible floor is no fit, so the walk stops there rather than at zero.
   const perPx = Math.max(
     ...words.map((word) => typedTitleDrawnWidthPx(word, 1000, drawnIn, typed) / 1000),
   );
@@ -677,7 +677,7 @@ function drawnFontPx(input: TextBoxInput, height: number, typed: boolean): numbe
   if (legacy !== undefined) return Math.floor(legacy);
   return typed
     ? titleFontPx(TYPED_DEFAULT_SIZE_PERCENT, height)
-    : Math.max(MIN_TITLE_FONT_PX, Math.floor(height * PLAIN_DEFAULT_SIZE_FRACTION));
+    : Math.max(1, Math.floor(height * PLAIN_DEFAULT_SIZE_FRACTION));
 }
 
 /** The sum of the advances of `text` at `fontPx`, tracked by `spacingPx` after every glyph. */

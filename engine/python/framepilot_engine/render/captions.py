@@ -69,9 +69,8 @@ _log = logging.getLogger(__name__)
 
 # Caption text occupies at most this fraction of the frame width (safe area).
 _MAX_WIDTH_FRACTION = 0.9
-# Font height as a fraction of frame height; floored so small frames stay legible.
+# Font height as a fraction of frame height.
 _FONT_HEIGHT_FRACTION = 1 / 22
-_MIN_FONT_SIZE = 14
 # Padding around the text inside its translucent box, in pixels (scaled by font).
 _BOX_PAD_FRACTION = 0.35
 # Box fill: translucent black (the "clean" caption look); text is white.
@@ -151,9 +150,18 @@ def resolve_caption_cue(clip: Clip, transcript: Sequence[TranscriptWord]) -> Res
     return ResolvedCue(text=" ".join(w.word for w in words), words=words)
 
 
+def font_px(pixels: float) -> int:
+    """The font size of text that should be ``pixels`` high in this render.
+
+    There is no legibility floor. A fixed minimum made text larger in a 288-line sheet or a small
+    monitor than in the 1080-line export, so it wrapped and collided only where it was checked.
+    """
+    return max(1, int(pixels))
+
+
 def _font_size_for(frame_height: int) -> int:
-    """Pick a legible caption font size for a frame of ``frame_height`` pixels."""
-    return max(_MIN_FONT_SIZE, int(frame_height * _FONT_HEIGHT_FRACTION))
+    """The default caption font size for a frame of ``frame_height`` pixels."""
+    return font_px(frame_height * _FONT_HEIGHT_FRACTION)
 
 
 def wrap_lines(
@@ -1474,7 +1482,7 @@ def _layout_styled_caption(
 ) -> _StyledLayout:
     """Lay ``text`` out for the styled renderer: font size, token plans, wrapped lines."""
     resolved = _resolve_style(style)
-    font_size = max(_MIN_FONT_SIZE, int(frame_height * _FONT_HEIGHT_FRACTION * resolved.font_scale))
+    font_size = font_px(frame_height * _FONT_HEIGHT_FRACTION * resolved.font_scale)
     spacing_px = resolved.letter_spacing * font_size
     stroke = _stroke_px(resolved.outline_width, font_size)
     plans = _plan_tokens(text, words, resolved, font_size)

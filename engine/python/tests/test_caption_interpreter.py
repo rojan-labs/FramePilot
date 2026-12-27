@@ -392,9 +392,7 @@ def test_shadow_blur_is_a_css_blur_radius(monkeypatch: pytest.MonkeyPatch) -> No
         ),
         0.5,
     )
-    font_size = max(
-        captions_module._MIN_FONT_SIZE, int(480 * captions_module._FONT_HEIGHT_FRACTION)
-    )
+    font_size = int(480 * captions_module._FONT_HEIGHT_FRACTION)
     assert radii == [pytest.approx(0.2 * font_size / 2)]
 
 
