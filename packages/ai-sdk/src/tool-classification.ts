@@ -307,6 +307,7 @@ export const TOOL_CLASSIFICATION: Readonly<Record<string, ToolClassification>> =
   set_track_flags: { role: 'mutation', scope: 'timeline_dependent' },
   split_clip: { role: 'mutation', scope: 'timeline_dependent' },
   track_object: { role: 'mutation', scope: 'timeline_dependent' },
+  replace_clip: { role: 'mutation', scope: 'timeline_dependent' },
   trim_clip: { role: 'mutation', scope: 'timeline_dependent' },
 
   // --- actionTool / askTool: stage-neutral side effects -------------------------------

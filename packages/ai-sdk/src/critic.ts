@@ -2183,8 +2183,8 @@ function checkJumpCut(screen: Screen, spokenIn: SpokenIn): CriticCheck {
       ? ''
       : ` Only a moment is missing at ${short.join(', ')}. If nothing was meant to be removed ` +
         'there (a ramp or trim that stopped short), make the source continuous: the incoming ' +
-        'clip resumes where the outgoing one stops (delete_clip it and add_clip the same span ' +
-        'with that sourceStart; a speed ramp sets how much source its clip reads, so take the ' +
+        'clip resumes where the outgoing one stops (replace_clip it with its own asset and ' +
+        'that sourceStart; a speed ramp sets how much source its clip reads, so take the ' +
         "ramped side's source end as given).";
   return check(
     'jump_cut',

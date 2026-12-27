@@ -1,7 +1,7 @@
 ---
 name: finishing-and-delivery
 description: Final check before export. Is it done, a QC pass, getting a cut ready to post or deliver. The watch-through checklist (first frame, gaps, flash frames, captions, transitions, loudness), what only playback can confirm, Export dialog settings per platform, clean or alternate versions.
-tools: [get_timeline_summary, get_clips, list_edit_boundaries, get_project_state, get_frame, verify_captions, check_caption_legibility, verify_transitions, measure_loudness, trim_clip, set_track_flags]
+tools: [get_timeline_summary, get_clips, list_edit_boundaries, get_project_state, get_frame, verify_captions, check_caption_legibility, verify_transitions, measure_loudness, trim_clip, replace_clip, set_track_flags]
 ---
 
 # Finishing and delivery
@@ -24,7 +24,7 @@ The last pass on a settled edit: is it done, a QC or delivery check, getting a c
   9. Aspect ratio and length suit the destination.
   10. Transitions complete with no pop or ghost frames, and elements that arrive together leave together.
   11. Music does not mask speech, nothing clips, loudness is on target.
-- **Fix the smallest responsible region** and check that region again. If a fix causes a regression, undo that fix instead of restarting the edit.
+- **Fix the smallest responsible region** and check that region again. A shot that cannot stay is swapped with `replace_clip`, which keeps its grade and framing. If a fix causes a regression, undo that fix instead of restarting the edit.
 
 ## Do
 

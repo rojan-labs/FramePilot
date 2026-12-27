@@ -40,6 +40,7 @@
  * The Python sidecar mirrors this in `ai_tools/handlers.py`; the two tool
  * surfaces must return the same shape.
  */
+import { assetHasSound } from '@framepilot/editor-core';
 import type { Asset, Project } from '@framepilot/timeline-schema';
 
 /**
@@ -128,12 +129,10 @@ function shapeOf(
 export function toModelAsset(asset: Asset): ModelAsset {
   const { media, source, ...rest } = asset;
   const shape = shapeOf(media);
-  // Same rule as the render (`compiler.py#_audio_content_end`): a video has sound exactly
-  // when the engine drew peaks for it. Only stated for a file the engine probed.
-  const probed = media !== null && media !== undefined && shape !== undefined;
+  const sound = asset.kind === 'video' && shape !== undefined ? assetHasSound(asset) : undefined;
   return {
     ...rest,
-    ...(asset.kind === 'video' && probed ? { sound: (media.peaks?.length ?? 0) > 0 } : {}),
+    ...(sound === undefined ? {} : { sound }),
     ...(source?.attributionRequired === true ? { attributionRequired: true } : {}),
     // Measured shape, or an explicit statement that nobody measured it. Never both, and
     // never neither for picture — see `ModelAsset.shape`.

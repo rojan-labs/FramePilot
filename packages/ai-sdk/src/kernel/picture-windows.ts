@@ -21,7 +21,7 @@ export interface TimeWindow {
   readonly end: number;
 }
 
-/** Edits that restyle one clip's picture and move nothing. */
+/** Edits that change one clip's picture and move nothing. */
 const CLIP_RESTYLES: ReadonlySet<AnyOperation['type']> = new Set<AnyOperation['type']>([
   'apply_color_grade',
   'set_effect_params',
@@ -29,6 +29,9 @@ const CLIP_RESTYLES: ReadonlySet<AnyOperation['type']> = new Set<AnyOperation['t
   'set_clip_blend_mode',
   'set_clip_edge_style',
   'remove_clip_effect',
+  'set_clip_media',
+  'remove_mask',
+  'paste_masks',
 ]);
 
 /** Two clips closer than this meet at a cut. */

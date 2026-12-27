@@ -104,6 +104,7 @@ aimed and which are only centred. A `crop` you pass is never moved.
 | `get_selected_range`                | The user's current selection                                   | read             | yes        |
 | `list_assets`                       | Media-bin assets + folders (kind/folder filterable)            | read             | yes        |
 | `discover_caption_styles`           | Bundled caption fonts, templates and composition fields        | read             | yes        |
+| `replace_clip`                      | Swap a clip's footage in place, keeping its treatment          | write            | yes        |
 | `trim_clip`                         | Trim a clip (non-destructive)                                  | write            | yes        |
 | `split_clip`                        | Split a clip at a time                                         | write            | yes        |
 | `delete_range`                      | Delete a time range on a track                                 | write            | yes        |

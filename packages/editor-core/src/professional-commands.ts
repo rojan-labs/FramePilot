@@ -11,6 +11,10 @@ import type { Angle, AngleGroup, Asset, Clip, Timeline, Track } from '@framepilo
 import { splitClipRightId } from './operations.js';
 import { applyPatch, invertPatch, type Patch } from './patch.js';
 import { validatePatch } from './validator.js';
+import { isElementAsset } from './element-assets.js';
+import type { DisplaySize } from './mask-geometry.js';
+import { replaceShotOperations } from './replace-shot.js';
+import { clipRenderKind } from './synthetic-assets.js';
 
 const TIME_EPSILON = 1e-6;
 
@@ -235,7 +239,7 @@ const INLINE_REJECTION_CODES = {
   extract_edit: [],
   insert_edit: [],
   overwrite_edit: [],
-  replace_edit: [],
+  replace_edit: ['wrong_media_kind'],
   switch_angle_edit: [
     'ungrouped_angle_media',
     'ambiguous_angle_group',
@@ -287,6 +291,7 @@ export type EditorCommandRejectionCode =
   | 'invalid_frame_range'
   | 'source_range_out_of_bounds'
   | 'wrong_track_kind'
+  | 'wrong_media_kind'
   | 'linked_media_mismatch'
   | 'unaligned_linked_cut'
   | 'ungrouped_angle_media'
@@ -327,6 +332,8 @@ export interface CompileEditorCommandInput {
    * switch fail closed rather than compile against invented sync.
    */
   readonly angleGroups?: readonly AngleGroup[];
+  /** The sequence's frame size. Without it a replace edit cannot tell a shot that fills it. */
+  readonly frame?: DisplaySize;
 }
 
 interface ClipLocation {
@@ -1001,6 +1008,28 @@ function compileOverwrite(
   ]);
 }
 
+/** Why `asset` cannot stand where `clip` is, or `undefined` when it can. */
+function replacementKindIssue(
+  input: CompileEditorCommandInput,
+  clip: Clip,
+  asset: Asset,
+): string | undefined {
+  const shown = input.assets.find((candidate) => candidate.id === clip.assetId);
+  const kind = clipRenderKind(clip.assetId, shown?.kind);
+  if (kind === 'text' || kind === 'caption' || kind === 'shape') {
+    return `Clip "${clip.id}" is a ${kind} clip: it shows no footage, so there is nothing to replace.`;
+  }
+  if ((kind === 'audio') !== (asset.kind === 'audio')) {
+    return kind === 'audio'
+      ? `Clip "${clip.id}" is sound and "${asset.id}" is picture. Replace sound with sound.`
+      : `Clip "${clip.id}" is picture and "${asset.id}" is sound only. Replace picture with picture.`;
+  }
+  if (isElementAsset(shown) !== isElementAsset(asset)) {
+    return `One of "${clip.assetId}" and "${asset.id}" is a sticker and the other is footage.`;
+  }
+  return undefined;
+}
+
 function compileReplace(
   input: CompileEditorCommandInput,
   command: ReplaceEditCommand,
@@ -1008,30 +1037,49 @@ function compileReplace(
   const found = assertLocations(input.timeline, command, [command.clipId]);
   if (!Array.isArray(found)) return found;
   const clip = found[0]!.clip;
-  const asset = assetForCommand(input.assets, command, command.assetId);
+  const still = input.assets.find(
+    (candidate) => candidate.id === command.assetId && candidate.kind === 'image',
+  );
+  // A still has no length and one frame, so there is no second of it to start from.
+  const asset = still ?? assetForCommand(input.assets, command, command.assetId);
   if ('status' in asset) return asset;
-  const sourceStart = pointSeconds(command.sourceIn);
-  const sourceEnd = sourceStart + (clip.sourceEnd - clip.sourceStart);
-  if (sourceEnd > asset.durationSeconds! + TIME_EPSILON) {
+  const kindIssue = replacementKindIssue(input, clip, asset);
+  if (kindIssue !== undefined) return rejected(command, 'wrong_media_kind', kindIssue);
+  const sourceStart = still === undefined ? pointSeconds(command.sourceIn) : 0;
+  const needed = clip.sourceEnd - clip.sourceStart;
+  const sourceEnd = sourceStart + needed;
+  if (still === undefined && sourceEnd > asset.durationSeconds! + TIME_EPSILON) {
+    const latest = asset.durationSeconds! - needed;
     return rejected(
       command,
       'source_range_out_of_bounds',
-      `Replacement needs source through ${sourceEnd}s but asset duration is ${asset.durationSeconds}s.`,
+      `This shot plays ${needed.toFixed(3)}s of source and "${asset.id}" is ` +
+        `${asset.durationSeconds!.toFixed(3)}s long, ` +
+        (latest < 0
+          ? 'so it is too short to take its place. Pick a longer file, or trim the shot first.'
+          : `so it can start no later than ${(Math.floor(latest * 1000) / 1000).toFixed(3)}s.`),
+    );
+  }
+  if (asset.id === clip.assetId && Math.abs(sourceStart - clip.sourceStart) <= TIME_EPSILON) {
+    return rejected(
+      command,
+      'no_op',
+      `Clip "${clip.id}" already shows "${asset.id}" from ${sourceStart}s.`,
     );
   }
   const patch: Patch = {
     patchId: `command__replace__${clip.id}__${asset.id}__${command.sourceIn.frame}` as PatchId,
     createdBy: 'agent',
     reason: `Replace footage in "${clip.id}" with "${asset.id}"`,
-    operations: [
-      {
-        type: 'set_clip_media',
-        clipId: clip.id,
-        assetId: asset.id,
-        sourceStart,
-        sourceEnd,
-      },
-    ],
+    operations: replaceShotOperations({
+      clip,
+      from: input.assets.find((candidate) => candidate.id === clip.assetId),
+      to: asset,
+      sourceStart,
+      sourceEnd,
+      showsPicture: found[0]!.track.type !== 'audio',
+      frame: input.frame,
+    }),
   };
   return compilePatch(input.timeline, input.assets, command, patch, input.sequenceRate, [
     { name: 'preservedClipId', value: clip.id },

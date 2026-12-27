@@ -39,6 +39,7 @@ function buildProfessionalEdit(rawArgs: unknown, ctx: ToolContext) {
       assets: ctx.project.assets,
       sequenceRate: rationalFrameRate(ctx.project.fps),
       angleGroups: ctx.project.angleGroups,
+      frame: ctx.project.resolution,
       command,
     });
     if (result.status === 'rejected') {

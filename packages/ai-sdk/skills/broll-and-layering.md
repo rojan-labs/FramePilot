@@ -1,7 +1,7 @@
 ---
 name: broll-and-layering
 description: B-roll, cutaways and stock footage — covering a talking head or a jump cut with shots that match the words, sourcing clips and photos the editor never filmed (search_stock/add_stock, explained only here), and layered picture: picture-in-picture, split screen, blend modes.
-tools: [list_assets, get_timeline, get_mapped_transcript, search_visual, get_frame, search_stock, add_stock, add_clip, add_clips, trim_clip, add_keyframes, set_clip_blend_mode, set_track_flags]
+tools: [list_assets, get_timeline, get_mapped_transcript, search_visual, get_frame, search_stock, add_stock, add_clip, add_clips, replace_clip, trim_clip, add_keyframes, set_clip_blend_mode, set_track_flags]
 ---
 
 # B-roll and layering
@@ -26,6 +26,8 @@ Putting a second picture over the main one: a cutaway that shows what is being s
 **Timing and source.** Read the words in timeline time with `get_mapped_transcript`. Choose the source moment before placing: `sourceStart` defaults to 0, where a camera is usually still settling, so look (`get_frame` with `assetId`) or search (`search_visual`) for the steady, in-focus part.
 
 **Placing a cutaway.** `add_clip` or `add_clips` over existing picture puts the shot on a track in front of what it covers, opening one if needed, and fills the frame. No gap is needed, so do not append past the end of the edit to find room. It lands under stickers and text overlays, so graphics stay on top. Two placements are refused and not worth retrying nearby: the same source frames over the same moment twice, and a full-frame shot that would bury another cutaway end to end. `add_clips` takes up to 50 entries, all or nothing, with no `crop`. A cutaway's own sound plays over the narration: mute its track with `set_track_flags` when that track holds only cutaways (levels are `audio-polish`).
+
+**Swapping a shot** (a better take, a logo that must go): `replace_clip { clipId, assetId, sourceStart }`, never delete and add. The new footage takes the old shot's place, length, grade, crop, movement and transitions. The result lists what was kept and what is heard now: look at the shot, because a crop was aimed at the old picture (`set_clip_crop` re-aims it).
 
 **Stock.**
 - `search_stock` takes `query` (the subject, "city skyline at dusk", not a mood), `kind` (`photo` or `video`) and an optional `orientation`, which follows the project's frame when left off. A result is a catalogue entry: a `remoteId`, title, length and size, with no path or URL to use.

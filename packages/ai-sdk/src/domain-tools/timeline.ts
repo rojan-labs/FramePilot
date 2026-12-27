@@ -21,6 +21,7 @@ import {
   addClipId,
   assetsWithEstimatedWordTimes,
   buildTimelineMap,
+  compileEditorCommand,
   coverCropFor,
   listCutawayEdges,
   listEditBoundaries,
@@ -85,7 +86,7 @@ function signedClipSpeed(a: {
 
 /** The per-call picture-layer bookkeeping; see `createPicturePlacer`. */
 type PicturePlacer = ReturnType<typeof createPicturePlacer>;
-import { frameToSeconds, secondsToFrame } from '../frame-time.js';
+import { frameToSeconds, rationalFrameRate, secondsToFrame } from '../frame-time.js';
 import { readEditSignals } from '../proposers/edit-signals.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
@@ -907,6 +908,9 @@ function addClipOperation(
   return [...ops, { type: 'set_clip_crop', clipId, crop }];
 }
 
+/** The clock a replacement's in-point is counted on: a source second, to the millisecond. */
+const SOURCE_CLOCK_HZ = 1000;
+
 export const TIMELINE_TOOLS: readonly ToolSpec[] = [
   readTool(
     {
@@ -1324,13 +1328,64 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
   ),
   mutateTool(
     {
+      name: 'replace_clip',
+      description:
+        'Swap what a clip shows for another asset, or for another part of the same ' +
+        'one, in place: a better take, a shot with something in it that must go. It ' +
+        "keeps the clip's place, length, speed, grade, crop, animation, drawn masks " +
+        'and transitions, which delete_clip and add_clip would throw away. sourceStart ' +
+        'is the source second to start from. Cut-outs and tracked masks of the old ' +
+        'footage are removed. The result says what was kept and what is heard now.',
+      // Compiled by editor-core, which exists in TypeScript only; MCP serves it by name
+      // (`UI_INDEPENDENT_HOST_TOOLS`).
+      hostUiOnly: true,
+      derivedOpTypes: [
+        'set_clip_crop',
+        'remove_mask',
+        'paste_masks',
+        'remove_clip_effect',
+        'adjust_audio',
+      ],
+    },
+    z.object({ clipId: z.string(), assetId: z.string(), sourceStart: seconds.default(0) }).strict(),
+    (a, ctx) => {
+      const result = compileEditorCommand({
+        timeline: ctx.project.timeline,
+        assets: ctx.project.assets,
+        sequenceRate: rationalFrameRate(ctx.project.fps),
+        frame: ctx.project.resolution,
+        command: {
+          type: 'replace_edit',
+          timelineRevision: ctx.project.timeline.revision ?? 0,
+          clipId: a.clipId,
+          assetId: a.assetId,
+          sourceIn: {
+            domain: 'source',
+            frame: Math.round(a.sourceStart * SOURCE_CLOCK_HZ),
+            rate: { numerator: SOURCE_CLOCK_HZ, denominator: 1 },
+          },
+        },
+      });
+      if (result.status === 'compiled') return [...result.patch.operations] as Operation[];
+      if (result.code === 'no_op') {
+        throw new NothingToChangeError(result.detail, 'it already shows that part of the footage');
+      }
+      if (result.code === 'missing_clip') {
+        throw new ToolRefusalError(
+          `Unknown clip "${a.clipId}". ${clipCandidates(ctx.project, a.clipId)}`,
+        );
+      }
+      throw new ToolRefusalError(result.detail);
+    },
+  ),
+  mutateTool(
+    {
       name: 'trim_clip',
       description:
         "Set a clip's start and/or end in timeline seconds (leave one out to keep " +
         "it); the source in/out follows, scaled by the clip's speed. Use it to " +
-        "tighten or extend one clip's edges. It cannot change where in the asset a " +
-        'clip reads from while keeping its position and length: for that, ' +
-        'delete_clip it and add_clip the same span with a different sourceStart.',
+        "tighten or extend one clip's edges. To change what a clip shows, or which " +
+        'part of its asset it reads, without moving it, use replace_clip.',
     },
     trimSchema,
     (a, ctx) => {

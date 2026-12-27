@@ -1,7 +1,7 @@
 ---
 name: beat-synced-editing
 description: Cut to the beat or sync an edit to music, for a montage, reel or trailer driven by a track. Reading the tempo, bars, sections and hits detect_beats returns, choosing which to cut on, placing cuts there, shortening shots toward the peak, and working with music that has no steady beat.
-tools: [detect_beats, map_footage, describe_footage, search_visual, read_edit_signals, get_timeline, get_clips, list_assets, add_clip, add_clips, split_clip, trim_clip, set_clip_speed, set_clip_speed_ramp, add_marker, add_transitions, get_frame, verify_transitions]
+tools: [detect_beats, map_footage, describe_footage, search_visual, read_edit_signals, get_timeline, get_clips, list_assets, add_clip, add_clips, replace_clip, split_clip, trim_clip, set_clip_speed, set_clip_speed_ramp, add_marker, add_transitions, get_frame, verify_transitions]
 ---
 
 # Beat-synced editing
@@ -40,7 +40,7 @@ Cutting picture to music: a montage, reel, trailer, or any request to cut on the
 - Every `add_transitions` result carries its own check. Run `verify_transitions` again only after later edits moved the cuts.
 - The ending resolves with the music, on or just after its final hit, instead of cutting on past it.
 - Whether the cuts feel in time needs playback, which is the editor's. Say the cuts are placed on the measured beat and not auditioned, and name the peak and one quiet passage to play.
-- Fix the smallest weak region: swap a forced pairing for the next-best shot, relax exact sync where motion reads better, restore a hold. Do not re-quantize the whole timeline to repair one seam.
+- Fix the smallest weak region: swap a forced pairing for the next-best shot (`replace_clip`), relax exact sync where motion reads better, restore a hold. Do not re-quantize the whole timeline to repair one seam.
 
 ## Avoid
 

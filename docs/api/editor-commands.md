@@ -41,7 +41,7 @@ The compiler currently supports:
 | `extract_edit`      | Gapless sequence after removal          | Back-to-front `ripple_delete` operations                            |
 | `insert_edit`       | Existing footage and inserted range     | Split, back-to-front moves, then `add_clip`                         |
 | `overwrite_edit`    | Downstream sequence positions           | Destination `delete_range`, then `add_clip`                         |
-| `replace_edit`      | Clip identity and attached edit state   | One duration-preserving `set_clip_media` operation                  |
+| `replace_edit`      | Clip identity and attached edit state   | `set_clip_media`, plus what the old footage owned (see below)       |
 | `j_cut_edit`        | Picture cut and total sequence duration | Lead incoming audio via shrink-first paired trims                   |
 | `l_cut_edit`        | Picture cut and total sequence duration | Trail outgoing audio via shrink-first paired trims                  |
 | `switch_angle_edit` | Sequence placement, duration, and sound | Split at the playhead, then `set_clip_media` on the downstream half |
@@ -83,6 +83,26 @@ sequence. Invalid clocks or out-of-duration marks are rejected while capturing o
 Insert and overwrite require source marks and exactly one selected destination track. Replace uses
 the source playhead and one selected timeline clip. Slip additionally proves the source monitor
 asset matches the selected clip asset.
+
+## Replacing a shot
+
+`replace_edit` keeps everything done to the shot (place, length, speed, grade, animation, transitions,
+crop, drawn masks) and changes only what belonged to the old footage (`replace-shot.ts`):
+
+- A cut-out (`matte`) and any tracked mask trace the old picture, so they are removed, with the blur
+  or masked correction only they limited.
+- A mask that stays keeps its spot in the picture and its moment in the shot: `paste_masks` converts
+  its pixels to the new file's size and its keyframes to the new in-point.
+- A crop keeps its fractions when both files have the same shape. Otherwise it becomes the same
+  window on screen, as tight and around the same point, so no bars appear. A shot shown whole with
+  bars stays whole.
+- A shot whose file had no sound is muted, so swapping the picture adds none. A shot that was heard
+  plays the new file's own sound at the old level and fades. Clips on audio tracks are not touched.
+- Reading the same file from another second changes the in-point alone.
+
+Two callers compile it: `professional_edit { command: "replace" }` from the source monitor, and the
+agent tool `replace_clip { clipId, assetId, sourceStart }`, which needs no selection and is served
+over MCP. The agent is told what was kept, removed and is heard now (`kernel/replace-note.ts`).
 
 ## Timeline controller
 

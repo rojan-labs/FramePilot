@@ -163,6 +163,7 @@ import { musicMapReading, parseMusicMap, type BeatWindow } from './music-map.js'
 import { beatNote } from './kernel/beat-note.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
 import { gradeNote } from './kernel/grade-note.js';
+import { replaceNote } from './kernel/replace-note.js';
 import { soundNote } from './kernel/sound-note.js';
 import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
@@ -6187,6 +6188,8 @@ export class Orchestrator {
         outcomeLine +
         (changed
           ? placementNote(normalized, ctx.project, applied) +
+            // What the shot kept from the footage it replaced (`kernel/replace-note.ts`).
+            replaceNote(normalized, ctx.project, applied) +
             // What the fill crops this call added were aimed at (`subject-framing.ts`).
             autoCropNote(call.name, normalized, applied, toolCtx.ledger) +
             // The words the touched clips now play: source seconds alone let a run describe a

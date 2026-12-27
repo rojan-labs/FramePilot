@@ -764,7 +764,7 @@ function assertTarget(clip: Clip, target: MaskTarget): MaskTarget {
 }
 
 /** The effect that goes when `mask` does (see {@link RemoveMaskCommand}), or `null`. */
-function effectToRemoveWith(clip: Clip, mask: MaskLayer, discard: boolean): string | null {
+export function effectToRemoveWith(clip: Clip, mask: MaskLayer, discard: boolean): string | null {
   if (mask.target.kind !== 'effect') return null;
   const { effectId } = mask.target;
   const stillLimited = masksOf(clip).some(
