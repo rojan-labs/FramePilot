@@ -320,9 +320,12 @@ export function parseInteraction(value: unknown): AiStreamInteractionContext | u
   };
 }
 
-/** Bounds on a resumed run's action log; the newest lines are the ones worth keeping. */
-const MAX_RESUME_LOG_LINES = 500;
-const MAX_RESUME_LOG_LINE_LENGTH = 2000;
+/**
+ * Bounds on a resumed run's history. Above what a run writes, because its first lines are what
+ * the run said first; the prompt has its own budget (ADR 0213).
+ */
+const MAX_RESUME_LOG_LINES = 5_000;
+const MAX_RESUME_LOG_LINE_LENGTH = 20_000;
 
 /**
  * Validate an interrupted run's checkpoint. The task memory and plan go through the SDK's own
