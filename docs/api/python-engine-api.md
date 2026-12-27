@@ -180,6 +180,7 @@ Run render validation on an existing file (PRD §9.4).
   "checks": [
     { "name": "file_exists", "status": "pass", "detail": null },
     { "name": "non_empty", "status": "pass", "detail": "1048576 bytes" },
+    { "name": "complete", "status": "pass", "detail": null },
     { "name": "video_stream", "status": "pass", "detail": null },
     { "name": "audio_stream", "status": "pass", "detail": null },
     { "name": "duration", "status": "pass", "detail": "actual=45.000s expected=45.000s" },
@@ -189,7 +190,9 @@ Run render validation on an existing file (PRD §9.4).
 }
 ```
 
-`status` is one of `pass` / `fail` / `skip`; `ok` is true iff no check is `fail`.
+`status` is one of `pass` / `warn` / `fail` / `skip`; `ok` is true iff no check is `fail`. A `fail`
+means the file is broken. A `warn` is about its content (black, silence, clipping, off-frame
+shapes), and its `detail` is a sentence to show the editor.
 
 ### `POST /inspect-media`
 

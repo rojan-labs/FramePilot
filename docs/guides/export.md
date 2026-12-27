@@ -72,12 +72,16 @@ controller does not replay exactly. When byte-identical output matters (a golden
 a diff between two builds), export with `FRAMEPILOT_HW_ENCODE=0` and check `job.encoder`
 starts with `libx264`/`libx265`.
 
-**Checks.** Every export is validated before it is handed over (`validation/render_validation.py`):
-file present and non-empty, streams as expected, duration within tolerance, the exact
-resolution and frame rate of the chosen target, not black throughout, no black tail, no
-silent tail when the timeline's sound reaches the end, no clipping. A failed check is
-reported as a sentence ("The export ends on black (1.500s)"); the per-check report is
-`job.validation`.
+**Checks.** Every export is validated before it is handed over (`validation/render_validation.py`).
+The per-check report is `job.validation`.
+
+- A **broken file** fails the export and is discarded: missing, empty or cut short, the wrong
+  streams or duration, or not the exact resolution and frame rate of the chosen target.
+- **Content that may not be intended** completes with a note and the file is kept: black
+  throughout, a black or silent ending, clipping, a shape off the frame. The dialog shows the
+  sentence under "Export complete" ("The last 0.4 s is black. If that is your fade out, ignore
+  this."). An ending the timeline asks for (a fade or transition out, an end card on black, a
+  music fade) is not mentioned.
 
 Sources are decoded by ffmpeg at the size the export needs (a 4K file fitted into a 1080p
 frame is decoded at 1080p; a crop is given proportionally more; animated clips are decoded

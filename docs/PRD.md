@@ -807,6 +807,10 @@ After render:
 - detect audio clipping
 - compare expected timeline duration
 
+A broken file (missing, empty, cut short, or the wrong streams, duration, size or frame rate) fails
+the render and is discarded. Black frames, silence, clipping and off-frame shapes are reported as
+warnings on a completed export: the file is kept and the editor decides (ADR 0211).
+
 ---
 
 ## 10. Desktop App Architecture

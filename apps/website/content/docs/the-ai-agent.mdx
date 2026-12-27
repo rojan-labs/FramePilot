@@ -31,7 +31,7 @@ Under every AI action is a single reliability loop:
 1. **Patch.** The AI proposes typed operations through the tool registry. It cannot reach around it to mutate raw project JSON.
 2. **Validate.** The patch validator checks the operations before anything is applied: clip references exist, durations stay consistent, layer order is legal, and every operation is reversible. An invalid patch is rejected before it can touch your timeline.
 3. **Preview.** You see a before/after diff of exactly what changes, and can scrub the result in the HTML/canvas preview. Apply commits it transactionally; undo restores the prior state via the inverse operations.
-4. **Validate-render.** When you export, the deterministic engine renders the timeline and automatically validates the output (duration, streams, black frames, audio clipping) so a broken file never reaches you.
+4. **Validate-render.** When you export, the deterministic engine renders the timeline and automatically validates the output (duration, streams, size) so a broken file never reaches you, and notes anything unexpected, such as black at the end.
 
 The result: a probabilistic AI proposes ideas, but a deterministic engine decides what is legal and produces the final file. See [render and export](/docs/render-and-export) for the render side of this loop.
 
