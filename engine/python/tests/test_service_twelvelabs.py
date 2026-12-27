@@ -54,6 +54,7 @@ from framepilot_engine.brain.visual_embed import MODEL_ID
 from framepilot_engine.config import Settings
 from framepilot_engine.media.probe import MediaInfo, StreamInfo
 from framepilot_engine.service import create_app
+from framepilot_engine.timeline.models import TranscriptWord
 
 
 def _video_probe() -> dict[str, Any]:
@@ -451,7 +452,10 @@ def test_local_transcription_does_not_implicitly_use_twelvelabs(
     """The explicit local provider never changes behavior because a TL key exists."""
     _seed_asset(tmp_path, tmp_path)
     with open_brain(tmp_path, "p1") as store:
-        store_index_id(store, "idx-1")  # project indexed, but this asset is not mapped
+        store_index_id(store, "idx-1")
+        store_video_mapping(
+            store, "vid", content_hash="sha-vid", status="ready", task_id="t", video_id="video-xyz"
+        )
 
     def unavailable_transcribe(*_args: Any, **_kwargs: Any) -> None:
         raise WhisperCliNotFoundError("whisper-cli unavailable in this test")
@@ -461,10 +465,59 @@ def test_local_transcription_does_not_implicitly_use_twelvelabs(
     client = _client(tmp_path, monkeypatch, fake)
     resp = client.post(
         "/transcribe",
-        json={"projectId": "p1", "assetId": "vid", "project": _project_doc_with_asset()},
+        json={
+            "projectId": "p1",
+            "assetId": "vid",
+            "provider": "whisper-cli",
+            "twelveLabsKey": "tl-key",
+            "project": _project_doc_with_asset(),
+        },
     )
     # Whisper is not set up in the test env → honest 503, never TwelveLabs' words.
     assert resp.status_code == 503
+
+
+@pytest.mark.parametrize("provider", ["whisper-cli", "twelvelabs"])
+def test_every_transcribers_words_are_kept_out_of_the_pauses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    _seed_asset(tmp_path, tmp_path)
+    with open_brain(tmp_path, "p1") as store:
+        store_index_id(store, "idx-1")
+        store_video_mapping(
+            store, "vid", content_hash="sha-vid", status="ready", task_id="t", video_id="video-xyz"
+        )
+    info = MediaInfo(path="clip.mp4", duration_seconds=5.0)
+    monkeypatch.setattr(service_module, "inspect_media", lambda *_a, **_k: info)
+    monkeypatch.setattr(service_module, "measure_pauses", lambda *_a, **_k: [(1.0, 2.0)])
+    monkeypatch.setattr(
+        service_module,
+        "transcribe",
+        lambda *_a, **_k: [
+            TranscriptWord(word="over", start=0.4, end=1.8),
+            TranscriptWord(word="now", start=2.2, end=2.6),
+        ],
+    )
+    # Out of time order, as TwelveLabs returned 13 words of one podcast.
+    fake = _FakeTL(words=[TLWord(2.2, 2.6, "now"), TLWord(0.4, 1.8, "over")])
+    client = _client(tmp_path, monkeypatch, fake)
+
+    words = client.post(
+        "/transcribe",
+        json={
+            "projectId": "p1",
+            "assetId": "vid",
+            "provider": provider,
+            "twelveLabsKey": "tl-key",
+            "project": _project_doc_with_asset(),
+        },
+    ).json()["words"]
+
+    assert [(w["word"], w["start"], w["end"]) for w in words] == [
+        ("over", 0.4, 1.0),
+        ("now", 2.0, 2.6),
+    ]
+    assert {w["assetId"] for w in words} == {"vid"}
 
 
 def test_twelvelabs_transcription_requires_an_indexed_asset(
