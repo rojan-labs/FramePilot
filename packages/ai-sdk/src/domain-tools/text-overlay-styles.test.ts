@@ -14,6 +14,7 @@ import {
   TEXT_OVERLAY_STYLE_CATEGORIES,
   getTextOverlayStyle,
   textOverlayLookParams,
+  type TextOverlayLine,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import type { Operation } from '@framepilot/editor-core';
 import { getTool } from '../tool-registry.js';
@@ -87,8 +88,12 @@ describe('add_text_layer style', () => {
     );
   });
 
-  it('lets each explicit arg override just the field it names', () => {
+  it('lets each explicit arg override just the field it names, on every line', () => {
     const style = getTextOverlayStyle('name-tag')!;
+    const [name, { color: _roleColour, ...role }] = style.look.typography.lines as [
+      TextOverlayLine,
+      TextOverlayLine,
+    ];
     const params = paramsOf(
       addText({ style: 'name-tag', text: 'Jane Doe', color: '#ff2d55', yPercent: 70 }),
     );
@@ -96,6 +101,7 @@ describe('add_text_layer style', () => {
       ...textOverlayLookParams(style.look, style.id),
       color: '#ff2d55',
       yPercent: 70,
+      typography: { ...style.look.typography, lines: [name, role] },
     });
   });
 

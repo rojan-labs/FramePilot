@@ -42,3 +42,29 @@ def test_the_font_groups_are_all_and_every_catalog_category_in_order() -> None:
     )
     categories = list(dict.fromkeys(font["category"] for font in catalog["fonts"]))
     assert font_listing_groups() == ("all", *categories)
+
+
+def test_a_look_set_on_the_whole_overlay_reaches_every_line() -> None:
+    # The TS twin's rule (`lookOnEveryLine`): the proportions stay, a line set on its own box
+    # keeps its letters, and a weight is held to what the line's face ships.
+    from framepilot_engine.ai_tools.text_overlay_styles import (
+        look_on_every_line,
+        text_overlay_style_params,
+    )
+
+    cinematic = text_overlay_style_params("cinematic")
+    font = {"fontFamily": "Cinzel", "fontWeight": 700}
+    lines = look_on_every_line(cinematic["typography"], font, {"color", "fontWeight"})["lines"]
+    assert lines[1] == {
+        "fontFamily": "Raleway",
+        "scale": 0.4,
+        "letterSpacing": 0.5,
+        "spaceBefore": 0.35,
+    }
+    assert (
+        look_on_every_line(cinematic["typography"], font, {"xPercent"}) is (cinematic["typography"])
+    )
+    bar = text_overlay_style_params("accent-bar")["typography"]
+    assert look_on_every_line(bar, font, {"color"})["lines"][1]["color"] == "#0b0b0f"
+    one_face = {"lines": [{"fontFamily": "Bebas Neue"}]}
+    assert look_on_every_line(one_face, font, {"fontWeight"})["lines"][0]["fontWeight"] == 400

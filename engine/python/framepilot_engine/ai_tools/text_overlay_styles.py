@@ -20,6 +20,7 @@ from typing import Any
 __all__ = [
     "bundled_font_families",
     "font_listing_groups",
+    "look_on_every_line",
     "text_overlay_style_categories",
     "text_overlay_style_ids",
     "text_overlay_style_params",
@@ -172,3 +173,57 @@ def with_typography_args(typography: object, fields: dict[str, Any]) -> dict[str
     elif shadow is not None:
         base["shadow"] = shadow
     return base
+
+
+#: The look fields a lockup line may override and a change to the whole overlay reaches (TS
+#: ``TEXT_OVERLAY_LINE_LOOK_FIELDS``).
+_LINE_LOOK_FIELDS = frozenset(
+    {
+        "fontFamily",
+        "fontWeight",
+        "color",
+        "background",
+        "fontStyle",
+        "textTransform",
+        "letterSpacing",
+        "lineHeight",
+        "textOpacity",
+        "outlineColor",
+        "outlineWidth",
+        "shadow",
+    }
+)
+
+
+def look_on_every_line(
+    typography: dict[str, Any], font: dict[str, Any], fields: set[str]
+) -> dict[str, Any]:
+    """A lockup's ``typography`` once ``fields`` were set on the whole overlay.
+
+    The TS ``lookOnEveryLine``: every line gives up its own value for them, except a line whose
+    letter colour and box are a pair (both are its own), which keeps both unless both were set.
+    A line's weight is held to what its face ships, and an italic its face lacks is dropped.
+    """
+    reached = fields & _LINE_LOOK_FIELDS
+    lines = typography.get("lines")
+    if not isinstance(lines, list) or not reached:
+        return typography
+    pair = {"color", "background"}
+    following: list[dict[str, Any]] = []
+    for own in lines:
+        keeps_pair = "color" in own and bool(own.get("background")) and not pair <= reached
+        dropped = reached - pair if keeps_pair else reached
+        line = {key: value for key, value in own.items() if key not in dropped}
+        family = line.get("fontFamily", font.get("fontFamily"))
+        weight = line.get("fontWeight", font.get("fontWeight"))
+        shipped = weight_the_family_has(family, weight)
+        if shipped != weight:
+            line["fontWeight"] = shipped
+        if (
+            line.get("fontStyle") == "italic"
+            and family in _font_manifest()
+            and family not in italic_font_families()
+        ):
+            del line["fontStyle"]
+        following.append(line)
+    return {**typography, "lines": following}

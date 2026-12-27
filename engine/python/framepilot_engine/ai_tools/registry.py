@@ -387,6 +387,7 @@ class SetTextStyleArgs(_TextTypographyArgs):
 
     model_config = _STRICT
     clip_id: str = Field(alias="clipId", min_length=1)
+    line: int | None = Field(default=None, ge=1, le=6)
     text: str | None = Field(default=None, min_length=1)
     style: TextOverlayStyleId | None = None
     size_percent: float | None = Field(default=None, alias="sizePercent", gt=0.0, le=100.0)
