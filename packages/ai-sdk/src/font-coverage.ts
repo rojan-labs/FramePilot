@@ -33,6 +33,7 @@ import {
 } from '@framepilot/timeline-schema/caption-fonts';
 import { parseTextOverlayTypography } from '@framepilot/timeline-schema/text-overlay-styles';
 import { resolveCaptionStyle } from './caption-style-resolve.js';
+import { overlayTiming } from './quoted-speech.js';
 
 /** What a script is called in a sentence the model reads. */
 const SCRIPT_LABELS: Readonly<Record<CaptionFontScript, string>> = {
@@ -280,9 +281,12 @@ function textOverlayFontNote(clips: readonly Clip[], exportShapesText: boolean):
 
 /** The text overlays `add_text_layer` just placed: its words, at its start (on whichever lane). */
 export function placedOverlays(project: Project, args: Record<string, unknown>): Clip[] {
-  if (typeof args.text !== 'string' || typeof args.start !== 'number') return [];
+  const { text } = args;
+  if (typeof text !== 'string') return [];
+  const time = (value: unknown): number | undefined =>
+    value === undefined ? undefined : Number(value);
   const frame = project.fps > 0 ? 1 / project.fps : 1 / 30;
-  const start = args.start;
+  const { start } = overlayTiming(project, { text, start: time(args.start), end: time(args.end) });
   return project.timeline.tracks.flatMap((track) =>
     track.clips.filter(
       (clip) =>

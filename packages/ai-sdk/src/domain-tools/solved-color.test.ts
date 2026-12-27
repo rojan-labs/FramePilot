@@ -406,6 +406,63 @@ describe('apply_look', () => {
 
 // --- the note ---------------------------------------------------------------
 
+describe('greys (ADR 0220)', () => {
+  const leaning = (warmth: number, greenMagenta: number): ScreenReading => {
+    const reading = onScreen(0.45, { chroma: { uMean: 110, vMean: 120, satMean: 0.2 } });
+    return {
+      measurement: {
+        ...reading.measurement,
+        neutrals: [{ zone: 'mids', warmth, greenMagenta, coverage: 0.2 }],
+      },
+    };
+  };
+  const clean = { clipIds: ['shot_a', 'shot_b'], look: 'clean', amount: 'strong' };
+
+  it('"clean" leaves a shot with nothing grey in it alone, and says why', () => {
+    const ctx = context({ onScreen: { shot_a: leaning(0, 0.04), shot_b: onScreen(0.45) } });
+    expect(ops('apply_look', clean, ctx)).toMatchObject([{ clipId: 'shot_a' }]);
+    expect(colorSolveNote('apply_look', ctx, clean)).toContain(
+      '"shot_b" left alone: nothing near grey',
+    );
+  });
+
+  it('says when a match had to read the cast from whole frames', () => {
+    const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
+    const both = context({ onScreen: { shot_a: leaning(0, 0), shot_b: leaning(0, 0.05) } });
+    const one = context({ onScreen: { shot_a: leaning(0, 0), shot_b: onScreen(0.45) } });
+    expect(colorSolveNote('match_color', both, args)).not.toContain('near grey');
+    expect(colorSolveNote('match_color', one, args)).toContain('shows nothing near grey');
+  });
+
+  it('says when a look deepened a cast that was already there', () => {
+    const args = { clipIds: ['shot_a'], look: 'punchier' };
+    const ctx = context({ onScreen: { shot_a: leaning(-0.01, 0.03) } });
+    const landedWith = (rendered: ScreenReading) =>
+      new Map([
+        [
+          'shot_a',
+          {
+            solution: {
+              params: { saturation: 0.25 },
+              clamped: false,
+              clampedParameters: [],
+              skinCapped: false,
+            },
+            miss: { stops: 0, contrast: 0, saturation: 0, warmth: 0, greenMagenta: 0 },
+            axes: ['contrast', 'saturation'] as const,
+            rendered: rendered.measurement,
+          },
+        ],
+      ]);
+    expect(colorSolveNote('apply_look', ctx, args, landedWith(leaning(-0.02, 0.05)))).toContain(
+      'shot_a (1 cool, 3 magenta, now 2 cool, 5 magenta)',
+    );
+    expect(colorSolveNote('apply_look', ctx, args, landedWith(leaning(-0.01, 0.03)))).not.toContain(
+      'deepened',
+    );
+  });
+});
+
 describe('colorSolveNote', () => {
   it('says nothing for a tool it does not speak for', () => {
     const ctx = context({ ledger: ledger({ a: measured(0.5) }) });

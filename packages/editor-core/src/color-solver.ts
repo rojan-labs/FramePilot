@@ -161,6 +161,22 @@ export interface ChromaMeasurement {
 }
 
 /**
+ * How far the greys of one tonal zone lean, as a mid grey would show it (ADR 0220).
+ *
+ * Read by `analysis/neutrals.py`: the cast of gravel, cloud or white cloth, whatever the shot's
+ * subject is. The same light leans every zone alike, so readings of two zones compare.
+ */
+export interface NeutralMeasurement {
+  readonly zone: 'shadows' | 'mids' | 'highlights';
+  /** Positive is warm, on the scale of {@link ColorMeasurement.warmth}. */
+  readonly warmth: number;
+  /** Positive is magenta, negative green. */
+  readonly greenMagenta: number;
+  /** The part of the frame these greys are. */
+  readonly coverage: number;
+}
+
+/**
  * Everything the solver reads about one shot.
  *
  * Structurally a subset of `MeasuredFacts` (`@framepilot/ai-sdk/ledger`).
@@ -176,6 +192,8 @@ export interface ColorMeasurement {
   readonly warmth: number;
   /** `p90 - p10` of luma. */
   readonly contrastIdx: number;
+  /** The zones that show greys. Absent or empty is "nothing neutral to read", never "no cast". */
+  readonly neutrals?: readonly NeutralMeasurement[];
 }
 
 /**
@@ -354,18 +372,18 @@ function ledgerLumaFromLight(light: number): number {
 }
 
 /**
- * The mean R'G'B' (normalised light) behind a measurement.
+ * The mean R'G'B' (normalised light) behind a mean light and its two chroma means.
  *
  * Exact for means: the BT.709 transform is linear, so the mean of the planes is the
  * transform of the mean channels. Each is clamped to 0..1 because out-of-gamut
  * averages cannot be multiplied back by a renderer that clamps.
  */
-function channelMeans(measurement: ColorMeasurement): readonly [number, number, number] {
-  const light = lightFromLedgerLuma(measurement.luma.mean);
-  const cb =
-    (finite(measurement.chroma.uMean, CHROMA_NEUTRAL) - CHROMA_NEUTRAL) / LEDGER_CHROMA_SPAN;
-  const cr =
-    (finite(measurement.chroma.vMean, CHROMA_NEUTRAL) - CHROMA_NEUTRAL) / LEDGER_CHROMA_SPAN;
+function channelMeans(
+  light: number,
+  { uMean, vMean }: Pick<ChromaMeasurement, 'uMean' | 'vMean'>,
+): readonly [number, number, number] {
+  const cb = (finite(uMean, CHROMA_NEUTRAL) - CHROMA_NEUTRAL) / LEDGER_CHROMA_SPAN;
+  const cr = (finite(vMean, CHROMA_NEUTRAL) - CHROMA_NEUTRAL) / LEDGER_CHROMA_SPAN;
   const red = light + BT709_CR_DIVISOR * cr;
   const blue = light + BT709_CB_DIVISOR * cb;
   const green = (light - REC709_RED * red - REC709_BLUE * blue) / REC709_GREEN;
@@ -522,6 +540,56 @@ function chromaMeansOf(warmth: number, gm: number): Pick<ChromaMeasurement, 'uMe
   };
 }
 
+/** A colour cast on the two axes white balance has. */
+export interface ColorLean {
+  readonly warmth: number;
+  readonly greenMagenta: number;
+}
+
+/** `REFERENCE_LIGHT` in `analysis/neutrals.py`: the light of the grey a lean is stated on. */
+const NEUTRAL_REFERENCE_LIGHT = 0.5;
+
+/** The mean lean of `neutrals`, each weighed by `weightOf`. */
+function meanLean(
+  neutrals: readonly NeutralMeasurement[],
+  weightOf: (reading: NeutralMeasurement) => number,
+): ColorLean {
+  const total = neutrals.reduce((sum, reading) => sum + weightOf(reading), 0);
+  const mean = (read: (reading: NeutralMeasurement) => number): number =>
+    ratio(
+      neutrals.reduce((sum, reading) => sum + read(reading) * weightOf(reading), 0),
+      total,
+      0,
+    );
+  return { warmth: mean((r) => r.warmth), greenMagenta: mean((r) => r.greenMagenta) };
+}
+
+/** How far a shot's greys lean over all its zones, or `undefined` when it shows none. */
+export function greyLean({ neutrals = [] }: ColorMeasurement): ColorLean | undefined {
+  return neutrals.length === 0 ? undefined : meanLean(neutrals, (reading) => reading.coverage);
+}
+
+/**
+ * The lean of two shots' greys, read from the zones both show where there are any: a cloud beside
+ * a cloud says more than a cloud beside gravel. `undefined` when either shows none.
+ */
+export function pairedGreys(
+  a: ColorMeasurement,
+  b: ColorMeasurement,
+): readonly [ColorLean, ColorLean] | undefined {
+  const [leanA, leanB] = [greyLean(a), greyLean(b)];
+  if (leanA === undefined || leanB === undefined) return undefined;
+  const coverageIn = (measurement: ColorMeasurement, zone: string): number =>
+    measurement.neutrals?.find((reading) => reading.zone === zone)?.coverage ?? 0;
+  const shared = (reading: NeutralMeasurement): number =>
+    Math.min(coverageIn(a, reading.zone), coverageIn(b, reading.zone));
+  const onShared = (neutrals: readonly NeutralMeasurement[] = []): ColorLean =>
+    meanLean(neutrals, shared);
+  return a.neutrals?.some((reading) => shared(reading) > 0) === true
+    ? [onShared(a.neutrals), onShared(b.neutrals)]
+    : [leanA, leanB];
+}
+
 /** Hue angle in degrees of a normalised RGB triple. Achromatic returns 0. */
 function hueDegrees(red: number, green: number, blue: number): number {
   const max = Math.max(red, green, blue);
@@ -674,7 +742,9 @@ function skinCapScale(
  *    scaling;
  * 2. **temperature/tint** as a 2x2 solve against the warmth and green/magenta
  *    residuals, evaluated at the post-exposure channel means and net of the chroma
- *    scaling that exposure, contrast and saturation apply;
+ *    scaling that exposure, contrast and saturation apply. The residuals are of the two
+ *    shots' greys where both show some, and of their frame averages where not: an average
+ *    has the subject in it, and matching moss to lava on averages puts magenta in the moss;
  * 4. **shadows/highlights** as a 2x2 solve against the p10/p90 residuals after
  *    exposure and contrast, because each parameter touches both percentiles.
  *
@@ -768,14 +838,34 @@ function solveStages(
   // temperature and tint before the contract clamp caught it. Reachable depends on
   // CONTRAST_RESPONSE, which is no longer certain to be 1.0 now that it is measurable.
   const chromaCarry = ratio(1, contrastGain * saturationGain, 0);
-  const warmthResidual =
-    finite(reference.warmth) * chromaCarry - finite(target.warmth) * exposureGain;
+  const greys = pairedGreys(target, reference);
+  // A grey of the shot's mean light stands for its greys: a lean is a share of the light, so it is
+  // scaled to the light that grey has before the grade and after it.
+  const leanAt = (lean: ColorLean, light: number): ColorLean => ({
+    warmth: (lean.warmth * light) / NEUTRAL_REFERENCE_LIGHT,
+    greenMagenta: (lean.greenMagenta * light) / NEUTRAL_REFERENCE_LIGHT,
+  });
+  const cast =
+    greys === undefined
+      ? { warmth: finite(target.warmth), greenMagenta: greenMagenta(target) }
+      : leanAt(greys[0], targetMean);
+  const wantedCast =
+    greys === undefined
+      ? { warmth: finite(reference.warmth), greenMagenta: greenMagenta(reference) }
+      : leanAt(
+          greys[1],
+          clamp01((targetMean * exposureGain - CONTRAST_PIVOT) * contrastGain + CONTRAST_PIVOT),
+        );
+  const warmthResidual = wantedCast.warmth * chromaCarry - cast.warmth * exposureGain;
   const greenMagentaResidual =
-    greenMagenta(reference) * chromaCarry - greenMagenta(target) * exposureGain;
+    wantedCast.greenMagenta * chromaCarry - cast.greenMagenta * exposureGain;
   // The white-balance response is proportional to the channels it multiplies, which
   // after stage 1 are the exposed channel means. A black frame has no response, and no
   // temperature value would produce the residual — the clamp then says so.
-  const [red, green, blue] = channelMeans(target);
+  const [red, green, blue] = channelMeans(
+    targetMean,
+    greys === undefined ? target.chroma : chromaMeansOf(cast.warmth, cast.greenMagenta),
+  );
   const response = whiteBalanceResponse([
     clamp01(red * exposureGain),
     clamp01(green * exposureGain),
@@ -997,7 +1087,7 @@ interface LookDelta {
   readonly satRatio?: number;
   /** Added to the light behind the measured p10 — a shadow lift the contrast ratio does not give. */
   readonly shadowLift?: number;
-  /** Fraction of the existing colour cast removed. 1 is fully neutral. */
+  /** Fraction of the cast removed: the greys' where the shot shows any. 1 is fully neutral. */
   readonly neutralize?: number;
 }
 
@@ -1085,7 +1175,25 @@ function lookTarget(baseline: ColorMeasurement, delta: LookDelta, scale: number)
     },
     warmth,
     contrastIdx: p90 - p10,
+    // Only a look that takes a cast out aims at the greys. The others move or carry the whole
+    // picture, and a reference without greys is solved on it.
+    ...(delta.neutralize === undefined || baseline.neutrals === undefined
+      ? {}
+      : { neutrals: leanedBy(baseline.neutrals, (lean) => lean * keep) }),
   };
+}
+
+/** `neutrals` with every lean put through `warmth` and `greenMagenta`. */
+function leanedBy(
+  neutrals: readonly NeutralMeasurement[],
+  warmth: (lean: number) => number,
+  magenta: (lean: number) => number = warmth,
+): readonly NeutralMeasurement[] {
+  return neutrals.map((reading) => ({
+    ...reading,
+    warmth: warmth(reading.warmth),
+    greenMagenta: magenta(reading.greenMagenta),
+  }));
 }
 
 /**
@@ -1169,7 +1277,7 @@ export interface ColorMiss {
   readonly contrast: number;
   /** Saturation, as a fraction of the wanted `satMean`. */
   readonly saturation: number;
-  /** Measured warmth less the wanted warmth, on the -1..1 scale. */
+  /** Measured warmth less the wanted warmth, on the -1..1 scale: of the greys where both show any. */
   readonly warmth: number;
   /** The green/magenta axis warmth discards; positive is too magenta. */
   readonly greenMagenta: number;
@@ -1214,6 +1322,14 @@ export function colorMiss(
   const on = (axis: ColorAxis, miss: number): number => (axes.includes(axis) ? miss : 0);
   const light = (reading: ColorMeasurement): number =>
     Math.max(LIGHT_RESOLUTION, unclampedLightFromLedgerLuma(reading.luma.mean));
+  const averageCast = (reading: ColorMeasurement): ColorLean => ({
+    warmth: finite(reading.warmth),
+    greenMagenta: greenMagenta(reading),
+  });
+  const [cast, wantedCast] = pairedGreys(measured, wanted) ?? [
+    averageCast(measured),
+    averageCast(wanted),
+  ];
   return {
     stops: on('brightness', Math.log2(light(measured) / light(wanted))),
     contrast: on('contrast', ratio(finite(measured.contrastIdx), finite(wanted.contrastIdx)) - 1),
@@ -1221,8 +1337,8 @@ export function colorMiss(
       'saturation',
       ratio(finite(measured.chroma.satMean), finite(wanted.chroma.satMean)) - 1,
     ),
-    warmth: on('cast', finite(measured.warmth) - finite(wanted.warmth)),
-    greenMagenta: on('cast', greenMagenta(measured) - greenMagenta(wanted)),
+    warmth: on('cast', cast.warmth - wantedCast.warmth),
+    greenMagenta: on('cast', cast.greenMagenta - wantedCast.greenMagenta),
   };
 }
 
@@ -1284,7 +1400,8 @@ export interface ColorAttempt {
  * @param measured - What a render of that grade measures.
  * @param wanted - What it was meant to measure, in the same units and over the same frames.
  * @param options - The options the first solve was given.
- * @param axes - What the solve was aimed at; the other axes keep the aim they had.
+ * @param axes - What the solve was aimed at; the other axes keep the aim they had. A solve made on
+ *   greys has to be measured on greys, so `cast` belongs here only where the render still shows them.
  */
 export function correctColorMatch(
   attempt: ColorAttempt,
@@ -1315,6 +1432,15 @@ export function correctColorMatch(
         },
         warmth,
         contrastIdx: finite(reference.contrastIdx) * boundedStep(ratio(1, 1 + miss.contrast)),
+        ...(reference.neutrals === undefined
+          ? {}
+          : {
+              neutrals: leanedBy(
+                reference.neutrals,
+                (lean) => lean - miss.warmth,
+                (lean) => lean - miss.greenMagenta,
+              ),
+            }),
       },
       options,
       solution.params,

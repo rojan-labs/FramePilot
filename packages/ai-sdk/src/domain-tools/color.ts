@@ -110,8 +110,8 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
       name: 'measure_color',
       description:
         'Read the colour of the cut as it renders. Without clipId, one call measures every ' +
-        'shot on screen in order: brightness, warmth and tint against the middle of the cut, ' +
-        'and the biggest steps between neighbours. With clipId, one shot in full (RGB, luma, ' +
+        'shot on screen in order: brightness, how far its greys lean warm, cool, magenta or ' +
+        'green, and the biggest steps between neighbours. With clipId, one shot in full (RGB, luma, ' +
         'saturation and skin), kept as a handle for professional_color match_reference. ' +
         'match_color, normalize_exposure and apply_look measure for themselves.',
       capabilities: ['color', 'vision'],

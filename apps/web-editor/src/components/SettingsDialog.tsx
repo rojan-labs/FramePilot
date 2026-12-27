@@ -390,8 +390,8 @@ function ChatGptLoginField({ ready }: { readonly ready: boolean }): JSX.Element 
       <span className="setting-hint" role="note">
         Sign in opens in your browser. Codex requests use your ChatGPT plan access and its limits;
         FramePilot stores the login in encrypted desktop storage. Available models depend on your
-        account. Codex works from text here; an edit that depends on seeing a shot needs a model with
-        vision.
+        account. Codex works from text here; an edit that depends on seeing a shot needs a model
+        with vision.
       </span>
       {error ? (
         <span className="setting-hint" role="alert">
@@ -554,7 +554,8 @@ function ProviderAccordion({
   );
 }
 
-export const ASR_SETUP_DOCS_URL = 'https://framepilot.app/docs/local-transcription-setup';
+export const ASR_SETUP_DOCS_URL =
+  'https://framepilot.rojanacharya.com/docs/local-transcription-setup';
 const ASR_SETUP_POLL_MS = 400;
 
 function formatMegabytes(bytes: number): string {
@@ -1213,8 +1214,8 @@ function MediaIntelligenceSettings({ projectId }: { readonly projectId?: string 
           <span className="setting-hint">
             FramePilot prepares media on import or first semantic need, joins duplicate requests,
             and reuses unchanged results. There is no manual indexing step. Measurement (shot
-            boundaries, exposure, warmth, motion, sharpness) runs on this machine with no key; a
-            key adds labels and written descriptions on top of it.
+            boundaries, exposure, warmth, motion, sharpness) runs on this machine with no key; a key
+            adds labels and written descriptions on top of it.
           </span>
         </div>
         <span className="ai-tone" data-tone={keyConfigured ? 'completed' : 'idle'}>

@@ -148,7 +148,7 @@ describe('add_clip refuses the same shot over the same moment', () => {
     const once = place(project());
     const twice = place(once, { sourceStart: 12 });
     const lanes = twice.timeline.tracks.filter((t) => t.clips.length > 0).map((t) => t.id);
-    expect(lanes).toEqual(['video_cutaway_1', 'video_1']);
+    expect(lanes).toEqual(['cutaway_1', 'video_1']);
     expect(twice.timeline.tracks[0]?.clips[0]).toMatchObject({ sourceStart: 12, start: 0 });
   });
 });

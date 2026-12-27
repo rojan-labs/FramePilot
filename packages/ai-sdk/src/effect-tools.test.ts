@@ -19,6 +19,7 @@ import {
   searchEffects,
 } from '@framepilot/timeline-schema/effect-catalog';
 import { effectLayersOf, type Project, type Timeline } from '@framepilot/timeline-schema';
+import { summarizeTimeline } from './context-builder.js';
 import { getTool } from './tool-registry.js';
 import type { ToolContext } from './tool-context.js';
 
@@ -200,7 +201,11 @@ describe('discover_effects', () => {
       const single = read('discover_effects', { query: 'glow' }) as Batch;
       expect(single.query).toBe('glow');
       expect(single.queries).toBeUndefined();
-      expect(ids(single)).toEqual(searchEffects('glow').slice(0, 20).map((e) => e.id));
+      expect(ids(single)).toEqual(
+        searchEffects('glow')
+          .slice(0, 20)
+          .map((e) => e.id),
+      );
       expect(read('discover_effects', { queries: ['glow'] })).toEqual(single);
     });
 
@@ -257,8 +262,9 @@ describe('discover_effects', () => {
       expect(eight.returned).toBe(Math.min(eight.matched, 80));
       expect(eight.returned).toBeGreaterThan(40);
       // An explicit limit still wins.
-      expect((read('discover_effects', { queries: ['a', 'e'], limit: 5 }) as Result).returned)
-        .toBe(5);
+      expect((read('discover_effects', { queries: ['a', 'e'], limit: 5 }) as Result).returned).toBe(
+        5,
+      );
     });
 
     it('drops blank entries and treats an all-blank list as no filter', () => {
@@ -270,11 +276,13 @@ describe('discover_effects', () => {
     it('rejects more than eight looks per list, and a non-string entry', () => {
       const tool = getTool('discover_effects')!;
       expect(() => tool.parse({ queries: Array.from({ length: 9 }, (_, i) => `q${i}`) })).toThrow();
-      expect(() => tool.parse({ categories: Array.from({ length: 9 }, (_, i) => `c${i}`) }))
-        .toThrow();
+      expect(() =>
+        tool.parse({ categories: Array.from({ length: 9 }, (_, i) => `c${i}`) }),
+      ).toThrow();
       expect(() => tool.parse({ queries: ['glow', 3] })).toThrow();
-      expect(() => tool.parse({ queries: Array.from({ length: 8 }, (_, i) => `q${i}`) })).not
-        .toThrow();
+      expect(() =>
+        tool.parse({ queries: Array.from({ length: 8 }, (_, i) => `q${i}`) }),
+      ).not.toThrow();
     });
   });
 });
@@ -282,6 +290,19 @@ describe('discover_effects', () => {
 // ---------------------------------------------------------------------------
 // apply_effect
 // ---------------------------------------------------------------------------
+
+describe('an effect lane in the timeline the run plans from', () => {
+  it('lists what is on it instead of calling it empty', () => {
+    const timeline = run('apply_effect', {
+      effectId: 'halo-bloom',
+      startTime: 0,
+      endTime: 10,
+    }).reduce((edited, operation) => applyOperation(edited, operation), baseProject().timeline);
+    const text = summarizeTimeline(timeline);
+    expect(text).toMatch(/, effects\) "effects_1": fx_halo\S+\[0–10s\] halo-bloom/);
+    expect(text).not.toMatch(/"effects_1": empty/);
+  });
+});
 
 describe('apply_effect', () => {
   it('creates an effect track when the project has none', () => {

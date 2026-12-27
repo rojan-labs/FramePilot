@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 13292,
+      "usedTokens": 13374,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -155,7 +155,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -176,7 +176,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1885,
+            "tokenEstimate": 1891,
             "included": true
           },
           {
@@ -204,14 +204,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 6,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8290,
+            "tokenEstimate": 8339,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13292,
+          "estimatedInputTokensBeforeSend": 13374,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 858708,
+          "estimatedRemainingCapacity": 858626,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -308,7 +308,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 40,
             "included": true
           },
           {
@@ -329,7 +329,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1885,
+            "tokenEstimate": 1891,
             "included": true
           },
           {
@@ -357,14 +357,14 @@
             "id": "s11",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 4,
+            "tokenEstimate": 6,
             "included": true
           },
           {
             "id": "s12",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8290,
+            "tokenEstimate": 8339,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -372,7 +372,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13292,
+          "estimatedInputTokensBeforeSend": 13374,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871850,
           "calculationSource": "provider_reported",
@@ -713,7 +713,7 @@
       "ts": 1000,
       "turnId": "turn_parity",
       "type": "context_usage",
-      "usedTokens": 13620,
+      "usedTokens": 13703,
       "contextWindow": 1000000,
       "estimated": true,
       "manifest": {
@@ -746,7 +746,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "included": true
           },
           {
@@ -767,7 +767,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1885,
+            "tokenEstimate": 1891,
             "included": true
           },
           {
@@ -802,14 +802,14 @@
             "id": "s12",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "included": true
           },
           {
             "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8290,
+            "tokenEstimate": 8339,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -817,9 +817,9 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13620,
+          "estimatedInputTokensBeforeSend": 13703,
           "reservedOutputTokens": 128000,
-          "estimatedRemainingCapacity": 858380,
+          "estimatedRemainingCapacity": 858297,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -899,7 +899,7 @@
             "id": "s4",
             "type": "retrieved_evidence",
             "label": "media bin",
-            "tokenEstimate": 15,
+            "tokenEstimate": 42,
             "included": true
           },
           {
@@ -920,7 +920,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1885,
+            "tokenEstimate": 1891,
             "included": true
           },
           {
@@ -955,14 +955,14 @@
             "id": "s12",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 20,
+            "tokenEstimate": 21,
             "included": true
           },
           {
             "id": "s13",
             "type": "tool_schemas",
             "label": "tool definitions",
-            "tokenEstimate": 8290,
+            "tokenEstimate": 8339,
             "included": true,
             "cacheSide": "cached_prefix"
           }
@@ -970,7 +970,7 @@
         "usage": {
           "modelContextLimit": 1000000,
           "limitAssumed": false,
-          "estimatedInputTokensBeforeSend": 13620,
+          "estimatedInputTokensBeforeSend": 13703,
           "reservedOutputTokens": 128000,
           "estimatedRemainingCapacity": 871850,
           "toolSchemaTokensRebilled": 0,

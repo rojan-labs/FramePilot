@@ -286,10 +286,10 @@ describe('a full-frame placement over existing picture goes in front', () => {
       baseProject(),
     );
     expect(ops).toEqual([
-      { type: 'add_layer', layerId: 'video_cutaway_1', layerType: 'video', atIndex: 0 },
+      { type: 'add_layer', layerId: 'cutaway_1', layerType: 'video', atIndex: 0 },
       {
         type: 'add_clip',
-        trackId: 'video_cutaway_1',
+        trackId: 'cutaway_1',
         assetId: 'asset_v2',
         start: 2,
         end: 6,
@@ -323,7 +323,7 @@ describe('a full-frame placement over existing picture goes in front', () => {
     );
     expect(ops[0]).toEqual({
       type: 'add_layer',
-      layerId: 'video_cutaway_1',
+      layerId: 'cutaway_1',
       layerType: 'video',
       atIndex: 1,
     });
@@ -335,7 +335,7 @@ describe('a full-frame placement over existing picture goes in front', () => {
     });
     expect(after.tracks.map((track) => track.id)).toEqual([
       'graphics_1',
-      'video_cutaway_1',
+      'cutaway_1',
       'video_1',
       'video_2',
     ]);
@@ -430,8 +430,8 @@ describe('a full-frame placement over existing picture goes in front', () => {
     // `video_main` holds the picture it covers (AL45), and the only lane in front of it is
     // hidden, so a front layer is opened rather than landing where nothing renders.
     expect(stacked.map((op) => op.type)).toEqual(['add_layer', 'add_clip']);
-    expect(stacked[0]).toMatchObject({ type: 'add_layer', layerId: 'video_cutaway_1' });
-    expect((stacked[1] as { trackId: string }).trackId).toBe('video_cutaway_1');
+    expect(stacked[0]).toMatchObject({ type: 'add_layer', layerId: 'cutaway_1' });
+    expect((stacked[1] as { trackId: string }).trackId).toBe('cutaway_1');
   });
 
   it('lays a whole batch onto ONE opened layer', () => {
@@ -450,7 +450,7 @@ describe('a full-frame placement over existing picture goes in front', () => {
     expect(ops.filter((op) => op.type === 'add_layer')).toHaveLength(1);
     expect(ops.filter((op) => op.type === 'add_clip')).toHaveLength(3);
     for (const op of ops.filter((o) => o.type === 'add_clip')) {
-      expect((op as { trackId: string }).trackId).toBe('video_cutaway_1');
+      expect((op as { trackId: string }).trackId).toBe('cutaway_1');
     }
   });
 
@@ -464,7 +464,7 @@ describe('a full-frame placement over existing picture goes in front', () => {
     const result = assembleEdit(project, ops, 'cutaway');
     expect(result.validation.valid).toBe(true);
     const after = applyPatch(project.timeline, result.patch);
-    expect(after.tracks[0]?.id).toBe('video_cutaway_1'); // the visual front
+    expect(after.tracks[0]?.id).toBe('cutaway_1'); // the visual front
     expect(after.tracks[0]?.clips).toHaveLength(1);
     const back = applyPatch(after, invertPatch(project.timeline, result.patch));
     // Byte-identical arrangement: the layer is gone with the clip on it. `revision`
@@ -510,8 +510,8 @@ describe('a full-frame placement over existing picture goes in front', () => {
       project,
     );
     expect(ops).toEqual([
-      { type: 'add_layer', layerId: 'video_cutaway_1', layerType: 'video', atIndex: 0 },
-      { type: 'move_clip', clipId: 'clip_b', toTrackId: 'video_cutaway_1', toStart: 4 },
+      { type: 'add_layer', layerId: 'cutaway_1', layerType: 'video', atIndex: 0 },
+      { type: 'move_clip', clipId: 'clip_b', toTrackId: 'cutaway_1', toStart: 4 },
     ]);
   });
 
@@ -576,8 +576,8 @@ describe('a stacked placement that is not full-frame goes in front too', () => {
     buildOps('move_clip', { clipId: 'clip_b', toTrackId: 'video_2', toStart: 4 }, project);
 
   const lifted = [
-    { type: 'add_layer', layerId: 'video_cutaway_1', layerType: 'video', atIndex: 0 },
-    { type: 'move_clip', clipId: 'clip_b', toTrackId: 'video_cutaway_1', toStart: 4 },
+    { type: 'add_layer', layerId: 'cutaway_1', layerType: 'video', atIndex: 0 },
+    { type: 'move_clip', clipId: 'clip_b', toTrackId: 'cutaway_1', toStart: 4 },
   ];
 
   it.each([
@@ -661,11 +661,11 @@ describe('a stacked placement that is not full-frame goes in front too', () => {
       portrait,
     );
     expect(ops.map((op) => op.type)).toEqual(['add_layer', 'add_clip', 'set_clip_crop']);
-    expect(ops[0]).toMatchObject({ type: 'add_layer', layerId: 'video_cutaway_1', atIndex: 0 });
+    expect(ops[0]).toMatchObject({ type: 'add_layer', layerId: 'cutaway_1', atIndex: 0 });
     const clipId = (ops[1] as { clipId: string }).clipId;
     expect(ops[1]).toMatchObject({
       type: 'add_clip',
-      trackId: 'video_cutaway_1',
+      trackId: 'cutaway_1',
       start: 2,
       end: 6,
     });
@@ -776,7 +776,7 @@ describe('add_clip with its own crop', () => {
       portrait(),
     );
     expect(ops.map((op) => op.type)).toEqual(['add_layer', 'add_clip']);
-    expect(ops[1]).toMatchObject({ trackId: 'video_cutaway_1', assetId: 'asset_v', start: 0 });
+    expect(ops[1]).toMatchObject({ trackId: 'cutaway_1', assetId: 'asset_v', start: 0 });
   });
 
   it('the same shot at the same moment WITHOUT its own crop is still the invisible duplicate', () => {
@@ -809,7 +809,7 @@ describe('add_clip with its own crop', () => {
     // (hides_a_cutaway). A third-of-the-width window shows the cutaway round it.
     const project = projectWith([
       {
-        id: 'video_cutaway_1',
+        id: 'cutaway_1',
         type: 'video',
         clips: [{ id: 'clip_cut', assetId: 'asset_v2', start: 1, end: 4 }],
       },
@@ -847,11 +847,7 @@ describe('add_clip with its own crop', () => {
     const edit = assembleEdit(project, ops, 'blurred-fill foreground');
     expect(edit.validation.valid).toBe(true);
     const applied = applyPatch(project.timeline, edit.patch);
-    expect(applied.tracks.map((track) => track.id)).toEqual([
-      'video_cutaway_1',
-      'v_main',
-      'v_back',
-    ]);
+    expect(applied.tracks.map((track) => track.id)).toEqual(['cutaway_1', 'v_main', 'v_back']);
     expect(applied.tracks[0]?.clips[0]?.crop).toBeUndefined();
     // `revision` counts applied patches by design; the arrangement is byte-identical.
     expect(applyPatch(applied, invertPatch(project.timeline, edit.patch)).tracks).toEqual(
@@ -908,7 +904,7 @@ describe('the cutawaysOnly placer (add_stock)', () => {
 
   it('the same placement without the option is layered in front', () => {
     const placed = createPicturePlacer(unmeasuredStack()).place(candidate);
-    expect(placed.trackId).toBe('video_cutaway_1');
+    expect(placed.trackId).toBe('cutaway_1');
   });
 
   it('a letterboxed stock clip names its bars, the hole and the add_clip route', () => {
@@ -1041,7 +1037,7 @@ describe('a lift that would bury a cutaway is refused', () => {
   const stacked = (): Project =>
     projectWith([
       {
-        id: 'video_cutaway_1',
+        id: 'cutaway_1',
         type: 'video',
         clips: [{ id: 'clip_cut', assetId: 'asset_v2', start: 0, end: 5 }],
       },
@@ -1060,7 +1056,7 @@ describe('a lift that would bury a cutaway is refused', () => {
       stacked(),
     );
     expect(note).toMatch(/^Refused "add_clip": /);
-    expect(note).toContain('"b-roll.mp4" on video_cutaway_1 (0–5s)');
+    expect(note).toContain('"b-roll.mp4" on cutaway_1 (0–5s)');
     // The remedy names a tool that exists: it said `remove_clip` once, and there is none.
     expect(note).toContain('delete_clip clip_cut');
     expect(note).not.toContain('remove_clip');
@@ -1120,12 +1116,12 @@ describe('a lift that would bury a cutaway is refused', () => {
   it('does not refuse for a cutaway that was ALREADY buried — an inherited defect is an advisory', () => {
     const project = projectWith([
       {
-        id: 'video_cutaway_2',
+        id: 'cutaway_2',
         type: 'video',
         clips: [{ id: 'clip_top', assetId: 'asset_img', start: 0, end: 6 }],
       },
       {
-        id: 'video_cutaway_1',
+        id: 'cutaway_1',
         type: 'video',
         clips: [{ id: 'clip_cut', assetId: 'asset_v2', start: 1, end: 5 }],
       },
@@ -1168,7 +1164,7 @@ describe('a lift that would bury a cutaway is refused', () => {
     );
     expect(note).toMatch(/^Refused "add_clips": /);
     expect(note).toContain('drop one of the two from this call');
-    expect(note).toContain('"b-roll.mp4" on video_cutaway_1 (0–5s)');
+    expect(note).toContain('"b-roll.mp4" on cutaway_1 (0–5s)');
   });
 });
 
@@ -1180,12 +1176,12 @@ describe('hiddenPictureClips', () => {
   const buriedStack = (): Project =>
     projectWith([
       {
-        id: 'video_cutaway_2',
+        id: 'cutaway_2',
         type: 'video',
         clips: [{ id: 'clip_top', assetId: 'asset_img', start: 0, end: 17.3 }],
       },
       {
-        id: 'video_cutaway_1',
+        id: 'cutaway_1',
         type: 'video',
         clips: [{ id: 'clip_mid', assetId: 'asset_v2', start: 0, end: 9.9 }],
       },
@@ -1344,7 +1340,7 @@ describe('only picture that hides counts as covering', () => {
 // placement covers, found nothing, kept V1, and the validator refused all three ("Clips
 // 'clip__V1_asset_mountain_road_18413' and 'clip__V1_asset_mountain_road_18878' overlap on
 // track 'V1'"), though add_clip promises "the shot is put on a layer in FRONT of what it
-// covers". Rebuilt from run 18's V1 and video_cutaway_1 at that point of the run, and driven
+// covers". Rebuilt from run 18's V1 and cutaway_1 at that point of the run, and driven
 // through the real dispatch, validator and patch path, one call at a time as the run made them.
 describe('add_clip named onto an occupied picture lane goes in front (run 18)', () => {
   /** Run 18's portrait sequence and 16:9 camera sources. */
@@ -1392,13 +1388,13 @@ describe('add_clip named onto an occupied picture lane goes in front (run 18)', 
           { id: 'A_music', type: 'audio', clips: [] },
           // The blurred-fill foreground the run layered earlier (the AL39 route).
           {
-            id: 'video_cutaway_1',
+            id: 'cutaway_1',
             type: 'video',
             clips: [
               {
-                id: 'clip__video_cutaway_1_asset_bay_aerial_51966',
+                id: 'clip__cutaway_1_asset_bay_aerial_51966',
                 assetId: 'asset_bay_aerial',
-                trackId: 'video_cutaway_1',
+                trackId: 'cutaway_1',
                 start: 51.96,
                 end: 55.723,
                 sourceStart: 3,
@@ -1485,7 +1481,7 @@ describe('add_clip named onto an occupied picture lane goes in front (run 18)', 
   it('the first panel reuses the free front lane the run already had', () => {
     const { ops } = applyCall(run18Project(), RUN_18_CALLS[0]!);
     expect(ops.map((op) => op.type)).toEqual(['add_clip', 'set_clip_crop']);
-    expect((ops[0] as { trackId: string }).trackId).toBe('video_cutaway_1');
+    expect((ops[0] as { trackId: string }).trackId).toBe('cutaway_1');
   });
 
   it('the whole split screen undoes back to the story cut', () => {

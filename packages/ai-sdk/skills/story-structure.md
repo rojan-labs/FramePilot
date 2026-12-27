@@ -40,7 +40,8 @@ What is said and in what order, for pieces with more than one section. The openi
 - New joins land between words, and each break in `runs` is one you meant.
 - `get_clips`: no row carries `replaysSourceOf` (its clip repeats over 0.5 s of an earlier clip's source) unless the repeat is meant. Markers (listed in `get_project_state`) sit at their sections' first words.
 - `get_timeline_summary`: the duration against any target.
-- Not checkable from here: whether the order feels earned. Delivery and momentum need a watch-through; name the joins between moved sections as the ones to watch.
+- A speech-led piece for the web is watched muted by many. Add captions (`caption-design`) once the order settles, or say in the summary that there are none and why.
+- Not checkable from here: whether the order feels earned. Name the joins between moved sections as the ones to watch.
 
 ## Avoid
 

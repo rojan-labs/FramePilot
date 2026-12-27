@@ -5,7 +5,7 @@
  * With the sound on its own clip either edge of it can move, which is what a J or L cut is.
  */
 import type { Asset, Clip, Timeline, Track } from '@framepilot/timeline-schema';
-import { laneWithRoomFor, nextLayerId } from './lane-placement.js';
+import { laneWithRoomFor, nextNamedLaneId } from './lane-placement.js';
 import { adjustAudioKeeping, copyMixTo } from './kept-mix.js';
 import type { Operation } from './operations.js';
 import { assetHasSound } from './replace-shot.js';
@@ -72,7 +72,7 @@ function soundLane(
     preferredTrackId,
   );
   if (lane !== null) return { trackId: lane.id, setup: [] };
-  const trackId = nextLayerId(timeline, 'audio');
+  const trackId = nextNamedLaneId(timeline, 'sound');
   const lastPicture = timeline.tracks.map((track) => track.type).lastIndexOf('video');
   return {
     trackId,

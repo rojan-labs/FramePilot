@@ -427,6 +427,79 @@ function readEdge(input: EdgeInput): SpeechEdge {
   };
 }
 
+/** The speech a project plays: each speaking span with its words, and every heard span. */
+interface SpeechReading {
+  readonly speaking: readonly { readonly span: ClipSpan; readonly range: HeardRange }[];
+  readonly heard: readonly ClipSpan[];
+  readonly fps: number;
+}
+
+function readSpeech(project: Project, pauses: SourcePauses | undefined): SpeechReading {
+  const fps = Number.isFinite(project.fps) && project.fps > 0 ? project.fps : 30;
+  if (project.transcript.length === 0 || detectTranscriptLoop(project.transcript) !== undefined) {
+    return { speaking: [], heard: [], fps };
+  }
+  const map = buildTimelineMap(project.timeline);
+  const tracks = new Map(project.timeline.tracks.map((track) => [track.id, track]));
+  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const heard = map.spans.filter((span) => {
+    const track = tracks.get(span.trackId);
+    return (
+      span.speed > 0 &&
+      track?.role !== 'music' &&
+      track?.role !== 'sfx' &&
+      spanIsHeard(span, track, assets.get(span.assetId))
+    );
+  });
+  const wordsOf = wordsByAsset(project);
+  const speaking = heard.flatMap((span) => {
+    const range = heardRange(map, span, wordsOf(span.assetId));
+    return range === undefined
+      ? []
+      : [{ span, range: withoutSilentSentences(range, span, pauses) }];
+  });
+  return { speaking, heard, fps };
+}
+
+/** One word as the viewer hears it, in timeline seconds. */
+export interface HeardWord {
+  readonly clipId: string;
+  readonly word: string;
+  readonly start: number;
+  readonly end: number;
+  /** Its time is an old estimate (#179), so only that it is heard can be relied on. */
+  readonly timeEstimated: boolean;
+}
+
+/** The same recorded word this close together is one sound on two tracks, not said twice. */
+const SAME_SOUND_SECONDS = 0.1;
+
+/**
+ * Every transcribed word heard in the edit, in the order it is heard. A range used twice is
+ * heard twice; a camera's sound beside its extracted copy is heard once.
+ */
+export function heardWords(project: Project, pauses?: SourcePauses): readonly HeardWord[] {
+  const estimated = new Set(assetsWithEstimatedWordTimes(project.transcript));
+  const lastHeard = new Map<string, number>();
+  return readSpeech(project, pauses)
+    .speaking.flatMap(({ span, range }) =>
+      range.words.slice(range.first, range.last + 1).map((word) => ({
+        key: `${span.assetId}|${String(word.start)}|${word.word}`,
+        clipId: span.clipId,
+        word: word.word,
+        start: spanSourceToSequence(span, Math.max(word.start, span.sourceStart)),
+        end: spanSourceToSequence(span, Math.min(word.end, span.sourceEnd)),
+        timeEstimated: estimated.has(span.assetId),
+      })),
+    )
+    .sort((a, b) => a.start - b.start)
+    .flatMap(({ key, ...word }) => {
+      const before = lastHeard.get(key);
+      lastHeard.set(key, word.start);
+      return before !== undefined && word.start - before < SAME_SOUND_SECONDS ? [] : [word];
+    });
+}
+
 /**
  * Every audible clip that plays transcribed speech, in timeline order, with what its first and
  * last frame do to the words there.
@@ -442,29 +515,10 @@ export function heardClips(
   wanted: (clipId: string) => boolean = () => true,
   answers?: HeardEdges,
 ): readonly HeardClip[] {
-  if (project.transcript.length === 0) return [];
-  if (detectTranscriptLoop(project.transcript) !== undefined) return [];
-  const fps = Number.isFinite(project.fps) && project.fps > 0 ? project.fps : 30;
-  const map = buildTimelineMap(project.timeline);
-  const tracks = new Map(project.timeline.tracks.map((track) => [track.id, track]));
+  const { speaking, heard, fps } = readSpeech(project, pauses);
+  if (speaking.length === 0) return [];
   const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
-  const heard = map.spans.filter((span) => {
-    const track = tracks.get(span.trackId);
-    return (
-      span.speed > 0 &&
-      track?.role !== 'music' &&
-      track?.role !== 'sfx' &&
-      spanIsHeard(span, track, assets.get(span.assetId))
-    );
-  });
-  const wordsOf = wordsByAsset(project);
   const estimated = new Set(assetsWithEstimatedWordTimes(project.transcript));
-  const speaking = heard.flatMap((span) => {
-    const range = heardRange(map, span, wordsOf(span.assetId));
-    return range === undefined
-      ? []
-      : [{ span, range: withoutSilentSentences(range, span, pauses) }];
-  });
   const slack = 0.5 / fps;
   return speaking.flatMap(({ span, range }, index) => {
     if (!wanted(span.clipId)) return [];

@@ -63,14 +63,15 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     });
   });
 
-  it('rounds a pillarboxed portrait to even dimensions and centres it with int()', () => {
+  it('rounds a pillarboxed portrait to even dimensions and centres it to the nearest pixel', () => {
     // 1080x1920 at 0.375 = 405x720 → round(202.5) = 202 (banker's) → 404 wide.
     expect(fittedDecodeSize({ width: 1080, height: 1920 }, TARGET)).toEqual({
       width: 404,
       height: 720,
     });
     const step = stepFor(clip('c', 'port'), video('port', 1080, 1920));
-    expect(step).toMatchObject({ resize: null, x: 438, y: 0 });
+    // It covers 437.5 to 842.5: the 405 it is, one more than ffmpeg's even width.
+    expect(step).toMatchObject({ resize: { width: 405, height: 720 }, x: 437, y: 0 });
   });
 
   it('never upscales in the decoder: a small source is converted at its own size and resized by Pillow', () => {
@@ -83,7 +84,7 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     });
   });
 
-  it('decodes an opacity-keyframed clip natively, resizes with a truncated size, and masks it', () => {
+  it('decodes an opacity-keyframed clip natively, resizes to the frame, and masks it', () => {
     const c = clip('c', 'square', {
       keyframes: [
         { property: 'opacity', time: 0, value: 0.5, easing: 'linear' },
@@ -94,20 +95,20 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     expect(step?.decode).toEqual({ kind: 'native' });
     expect(step?.opacity).toBe(0.5);
     expect(step?.resize?.height).toBe(720);
-    expect(step?.x).toBe(Math.trunc((1280 - (step?.resize?.width ?? 0)) / 2));
+    expect(step).toMatchObject({ resize: { width: 720 }, x: 280, y: 0 });
   });
 
-  it('resizes a stretched clip to a per-axis truncated size around the same centre', () => {
+  it('resizes a stretched clip to a per-axis size around the same centre', () => {
     const kf = (property: string, value: number) =>
       ({ id: property, property, time: 0, value, easing: 'linear' }) as const;
     const c = clip('c', 'square', {
       keyframes: [kf('scale', 0.5), kf('scaleX', 1.5), kf('scaleY', 0.8), kf('x', 30)],
     });
     const step = stepFor(c, video('square', 1080, 1080));
-    // 1080² fits 720² (base 2/3); × 0.5 = 360²; stretched to int(540) × int(288).
+    // 1080² fits 720² (base 2/3); × 0.5 = 360²; stretched to 540 × 288.
     expect(step?.resize).toEqual({ width: 540, height: 288 });
-    expect(step?.x).toBe(Math.trunc(640 + 30 - 540 / 2));
-    expect(step?.y).toBe(Math.trunc(360 - 288 / 2));
+    expect(step?.x).toBe(640 + 30 - 540 / 2);
+    expect(step?.y).toBe(360 - 288 / 2);
     // A stretch of exactly 1 on both axes is the unstretched placement.
     const unit = stepFor(
       clip('c', 'square', { keyframes: [kf('scale', 0.5), kf('scaleX', 1), kf('scaleY', 1)] }),
@@ -163,8 +164,8 @@ describe('layer raster steps mirror compile_timeline pixel decisions', () => {
     };
 
     const under = stepAt(2.25, 'underlay');
-    // Filled, panned to its held last keyframe: 3413 x 1920, x = int(540 − 1706.67 − 200).
-    expect(under).toMatchObject({ resize: { width: 3413, height: 1920 }, x: -1366, y: 0 });
+    // Filled, panned to its held last keyframe: 3413.3 wide, from -1366.7 to 2046.7.
+    expect(under).toMatchObject({ resize: { width: 3414, height: 1920 }, x: -1367, y: 0 });
     // Exactly where the shot itself sat just before the cut.
     const own = stepAt(1.9, 'clip');
     expect([under?.x, under?.y, under?.resize]).toEqual([own?.x, own?.y, own?.resize]);
@@ -631,11 +632,11 @@ describe('stills and titles take the picture pipeline (plan/elements EL2a)', () 
   it('pops a title in from smaller and settles at its own size', () => {
     const popping = title({ inAnimation: 'pop', animDurationSeconds: 0.4 });
     const early = titleStep(popping, 0.1);
-    // 0.7 + 0.3 × 0.25 = 0.775 of 200x100, around the layout centre; int() truncates the
-    // float 154.99999… exactly as Pillow's size does.
+    // 0.7 + 0.3 × 0.25 = 0.775 of 200x100, around the layout centre: 155 x 77.5, whose edges
+    // at 321.25 and 398.75 round to 78 rows.
     expect(early?.opacity).toBe(0.25);
-    expect(early?.resize).toEqual({ width: 154, height: 77 });
-    expect(early?.x).toBe(Math.trunc(640 - (200 * 0.775) / 2));
+    expect(early?.resize).toEqual({ width: 155, height: 78 });
+    expect(early).toMatchObject({ x: 562, y: 321 });
     const settled = titleStep(popping, 1);
     expect(settled?.resize).toBeNull();
     expect(settled?.x).toBe(540);

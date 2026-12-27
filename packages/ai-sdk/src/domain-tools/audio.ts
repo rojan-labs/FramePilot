@@ -13,7 +13,7 @@
 import { NothingToChangeError } from '../tool-refusal.js';
 import { z } from 'zod/v4';
 import type { ToolSpec } from '../tool-registry.js';
-import type { Operation } from '@framepilot/editor-core';
+import { adjustAudioKeeping, type Operation } from '@framepilot/editor-core';
 import type { Clip } from '@framepilot/timeline-schema';
 import { analysisTool, mutateTool } from './tool-factories.js';
 import { filterString, numeric, seconds } from './tool-args.js';
@@ -68,35 +68,22 @@ const addMusicSchema = z
   })
   .strict();
 
-/** The mix settings an `adjust_audio` op drops unless it restates them. */
-const KEPT_MIX_FIELDS = [
-  'fadeInSeconds',
-  'fadeOutSeconds',
-  'fadeCurve',
-  'muted',
-  'normalize',
-  'duckUnderTrackIds',
-  'duckAmountDb',
-] as const;
+/** One clip and the level it should play at. */
+const clipGainSchema = z
+  .object({ clipId: z.string().min(1), gainDb: numeric(z.number()) })
+  .strict();
 
 /**
- * The fades, mute, normalise and duck already on a clip, restated for a level change.
+ * Set a clip's level and nothing else about its sound.
  *
- * WHY: the `adjust_audio` operation rebuilds a clip's mix from the op, so one that says
- * only `gainDb` removes a fade or a duck authored a moment earlier — and the patch still
- * reports success. This tool means "set the level", and `measure_loudness` sends the
- * model here to close a loudness gap after the mix is built, which is exactly when there
- * is a duck to lose. Restating what is there makes the tool do what its name says. (EQ,
- * compression and automation are already carried by the operation itself.)
+ * WHY: the `adjust_audio` operation rebuilds a clip's mix, so one that says only `gainDb`
+ * removes a fade or a duck authored a moment earlier, and `measure_loudness` sends the model
+ * here exactly when there is a duck to lose.
  */
-function keptMix(clip: Clip | undefined): Record<string, unknown> {
-  const params = clip?.effects.find((effect) => effect.type === 'audio_gain')?.params ?? {};
-  return Object.fromEntries(
-    KEPT_MIX_FIELDS.filter((field) => params[field] !== undefined).map((field) => [
-      field,
-      params[field],
-    ]),
-  );
+function levelOp(clip: Clip | undefined, clipId: string, gainDb: number): Operation {
+  return clip === undefined
+    ? { type: 'adjust_audio', clipId, gainDb }
+    : adjustAudioKeeping(clip, { gainDb });
 }
 
 export const AUDIO_TOOLS: readonly ToolSpec[] = [
@@ -105,10 +92,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
       name: 'adjust_audio',
       description:
         'Set the gain in dB (absolute: 0 is unchanged, -18 is a quiet bed) of one ' +
-        'clip by clipId, or of every clip on a track by trackId — a music bed tiled ' +
-        'from a short file is one trackId call, not one per tile. Give exactly one ' +
-        'of the two. To lower a bed only while someone speaks, use ' +
-        'professional_audio duck_roles.',
+        'clip by clipId, of every clip on a track by trackId (a tiled music bed is one ' +
+        'call), or of several clips at once with a gain each in clips, which levels one ' +
+        'voice against another. Give exactly one of the three. To lower a bed only ' +
+        'while someone speaks, use professional_audio duck_roles.',
       // NOT `derivedFanOut`: that flag is per tool, and it would exempt a one-clip call
       // from the per-turn blast-radius cap too (a repair turn of 200 single adjustments
       // sailed through it). A track-wide call counts one op per clip against the cap,
@@ -118,25 +105,33 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
       .object({
         clipId: z.string().min(1).optional(),
         trackId: z.string().min(1).optional(),
-        gainDb: numeric(z.number()),
+        gainDb: numeric(z.number()).optional(),
+        clips: z.array(clipGainSchema).min(1).optional(),
       })
-      .strict(),
+      .strict()
+      .refine((a) => a.clips !== undefined || a.gainDb !== undefined, {
+        path: ['gainDb'],
+        message: 'gainDb is required with clipId or trackId.',
+      }),
     (a, ctx) => {
-      if ((a.clipId === undefined) === (a.trackId === undefined)) {
+      const targets = [a.clipId, a.trackId, a.clips].filter((target) => target !== undefined);
+      if (targets.length !== 1 || (a.clips !== undefined && a.gainDb !== undefined)) {
         // Naming the legal move matters: a model that reads "exactly one" as "one must be
         // non-meaningful" reaches for a sentinel and burns a call per guess (__none__,
         // none, x, string were all tried in one run).
         throw new Error(
-          'adjust_audio takes exactly one of clipId or trackId — pass clipId to set one clip, ' +
-            'or trackId to set every clip on a track, and leave the other argument out ' +
-            'entirely (do not pass an empty string or a placeholder value).',
+          'adjust_audio takes exactly one of clipId, trackId or clips — clipId with gainDb for ' +
+            'one clip, trackId with gainDb for every clip on a track, or clips with a gainDb ' +
+            'each — and leave the other arguments out entirely (do not pass an empty string or ' +
+            'a placeholder value).',
         );
       }
-      if (a.clipId !== undefined) {
-        const clip = ctx.project.timeline.tracks
-          .flatMap((t) => t.clips)
-          .find((c) => c.id === a.clipId);
-        return [{ type: 'adjust_audio', clipId: a.clipId, gainDb: a.gainDb, ...keptMix(clip) }];
+      if (a.trackId === undefined) {
+        const byId = new Map(
+          ctx.project.timeline.tracks.flatMap((t) => t.clips).map((clip) => [clip.id, clip]),
+        );
+        const gains = a.clips ?? [{ clipId: a.clipId!, gainDb: a.gainDb! }];
+        return gains.map(({ clipId, gainDb }) => levelOp(byId.get(clipId), clipId, gainDb));
       }
       const track = ctx.project.timeline.tracks.find((t) => t.id === a.trackId);
       if (!track) {
@@ -148,12 +143,7 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
       if (track.clips.length === 0) {
         throw new Error(`Track ${track.id} has no clips to adjust.`);
       }
-      return track.clips.map((clip) => ({
-        type: 'adjust_audio' as const,
-        clipId: clip.id,
-        gainDb: a.gainDb,
-        ...keptMix(clip),
-      }));
+      return track.clips.map((clip) => levelOp(clip, clip.id, a.gainDb!));
     },
   ),
   mutateTool(
@@ -239,9 +229,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
         'Measure loudness the way a delivery spec states it: integrated LUFS, ' +
         'loudness range, true peak (dBTP) and sample peak — of the whole mix or of ' +
         'one role (dialogue, music or sfx, as labelled with set_track_flags), over ' +
-        'the whole timeline or startSeconds–endSeconds. Pass the targetLufs and ' +
-        'maxTruePeakDbtp you are mixing to and it reports how far off each is and ' +
-        'the move that closes the gap. Run it after mixing and again after each ' +
+        'the whole timeline or startSeconds–endSeconds. Where several clips speak it ' +
+        'also reads the level of each voice and names the clips louder or quieter than ' +
+        'the rest. Pass the targetLufs and maxTruePeakDbtp you are mixing to and it ' +
+        'reports how far off each is and the move that closes the gap. Run it after mixing and again after each ' +
         'change; takes seconds to minutes. Measures; never edits.',
       capabilities: ['audio'],
       // Composes the working project's sound through the engine, like `measure_color`; the

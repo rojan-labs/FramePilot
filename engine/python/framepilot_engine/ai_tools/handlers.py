@@ -434,20 +434,17 @@ def add_clips(args: AddClipsArgs, ctx: ToolContext) -> Operations:
     return [_add_clip_op(args.track_id, clip) for clip in args.clips]
 
 
-def _next_track_id(project: Project, role: str) -> str:
-    """A non-colliding, deterministic id for a new track of the given role.
+def _next_track_id(project: Project, name: str) -> str:
+    """The next free id for a lane that holds ``name``, or that continues the lane ``name``.
 
-    Mirrors the TS ``nextTrackId`` (packages/ai-sdk/src/tool-registry.ts) and the
-    web editor's ``nextLayerId`` so AI- and user-created tracks share one naming
-    scheme (``layer_<role>_<n>``).
+    Mirrors ``nextNamedLaneId`` in editor-core: ``titles`` gives ``titles_2`` once it is taken.
     """
     existing = {track.id for track in project.timeline.tracks}
-    n = len(project.timeline.tracks) + 1
-    candidate = f"layer_{role}_{n}"
-    while candidate in existing:
+    base = re.sub(r"_\d+$", "", name)
+    n = 2 if base in existing else 1
+    while f"{base}_{n}" in existing:
         n += 1
-        candidate = f"layer_{role}_{n}"
-    return candidate
+    return f"{base}_{n}"
 
 
 def add_track(args: AddTrackArgs, ctx: ToolContext) -> Operations:
@@ -459,6 +456,7 @@ def add_track(args: AddTrackArgs, ctx: ToolContext) -> Operations:
             "layerId": layer_id,
             "layerType": args.type,
             "atIndex": args.at_index if args.at_index is not None else 0,
+            **({"role": args.role} if args.role is not None else {}),
         }
     ]
 
@@ -561,7 +559,7 @@ def _shape_lane(
     )
     aimed = named or with_shapes or (usable[0] if usable else None)
     if aimed is None:
-        layer_id = _next_track_id(project, "overlay")
+        layer_id = _next_track_id(project, "shapes")
         return layer_id, [
             {"type": "add_layer", "layerId": layer_id, "layerType": "overlay", "atIndex": 0}
         ]
@@ -581,7 +579,7 @@ def _shape_lane(
     )
     if other is not None:
         return other.id, []
-    layer_id = _next_track_id(project, "overlay")
+    layer_id = _next_track_id(project, aimed.id)
     return layer_id, [
         {"type": "add_layer", "layerId": layer_id, "layerType": "overlay", "atIndex": 0}
     ]
@@ -723,6 +721,12 @@ def add_text_layer(args: AddTextLayerArgs, ctx: ToolContext) -> Operations:
     # the same order, so an MCP client and Agent mode produce identical patches. The style
     # lives in the effect's params bag because that is where the Inspector writes it, the
     # preview reads it and the renderer resolves it; one vocabulary, three consumers.
+    if args.start is None or args.end is None:
+        # Finding where the words are heard lives in the TS tool (`quoted-speech.ts`) alone: a
+        # second matcher here would place the same words somewhere else.
+        raise ValueError(
+            "add_text_layer needs start and end here: only the editor can time text to its words."
+        )
     clip_id = text_overlay_clip_id(ctx.project.timeline, args.track_id, args.start)
     ops: Operations = [
         {
@@ -1051,21 +1055,24 @@ def _kept_mix(clip: Any) -> dict[str, Any]:
 
 
 def adjust_audio(args: AdjustAudioArgs, ctx: ToolContext) -> Operations:
-    """One clip, or every clip on a track (mirrors ``domain-tools/audio.ts``)."""
-    if args.clip_id is not None:
-        clip = next(
-            (c for t in ctx.project.timeline.tracks for c in t.clips if c.id == args.clip_id),
-            None,
+    """One clip, several, or every clip on a track (mirrors ``domain-tools/audio.ts``)."""
+    if args.track_id is None:
+        by_id = {c.id: c for t in ctx.project.timeline.tracks for c in t.clips}
+        gains = (
+            [(args.clip_id, args.gain_db)]
+            if args.clips is None
+            else [(clip.clip_id, clip.gain_db) for clip in args.clips]
         )
         return [
             {
                 "type": "adjust_audio",
-                "clipId": args.clip_id,
-                "gainDb": args.gain_db,
-                **_kept_mix(clip),
+                "clipId": clip_id,
+                "gainDb": gain_db,
+                **_kept_mix(by_id.get(str(clip_id))),
             }
+            for clip_id, gain_db in gains
         ]
-    track = _find_track(ctx.project, str(args.track_id))
+    track = _find_track(ctx.project, args.track_id)
     if track is None:
         known = ", ".join(t.id for t in ctx.project.timeline.tracks)
         raise ValueError(

@@ -47,6 +47,12 @@ Delivery, Editability. `-` is a line the brief leaves out; the average skips it.
 | travel-montage | 2 | `293cead8` | 227 s | 0.65 M | - | 2 2 3 2 2 - 2 2 2 3 3 3 | 2.36 | D10, D35, D36, D37 |
 | trailer | 2 | `293cead8` | 639 s | 1.84 M | - | 2 2 1 2 2 - 3 3 2 2 2 2 | 2.09 | D21, D27, D38, D39 |
 | travel-montage | 2, after client notes | `293cead8` | 441 s | 1.56 M | 33 | 3 2 2 2 2 - 2 2 2 2 3 2 | 2.18 | D36, D40 |
+| podcast | 2, judge A | `effca7d4` | 1600 s | 2.13 M | 540 | 3 2 2 2 2 2 2 2 2 2 2 2 | 2.08 | D10, D25, D29, D41, D42, D43, D44 |
+| podcast | 2, judge B | | | | | 2 2 2 2 2 2 2 1 2 2 2 2 | 1.92 | |
+| trailer | 3, judge A | `00a02aaa` | 764 s | 1.89 M | 118 | 2 2 2 2 2 - 3 3 2 2 2 3 | 2.27 | D21, D39, D45, D46 |
+| trailer | 3, judge B | | | | | 2 2 2 2 2 - 3 2 2 2 3 2 | 2.18 | |
+| music-performance | 2, judge A | `00a02aaa` | 559 s | 1.75 M | 59 | 2 3 3 2 2 - 2 2 2 2 3 2 | 2.27 | D8, D10, D47, D48 |
+| music-performance | 2, judge B | | | | | 2 3 3 2 3 - 1 2 2 2 3 3 | 2.36 | |
 
 None of these would go to a client as delivered. The runs at `ec988437` and before are the baseline:
 they ran before any fix below was in the build.
@@ -73,8 +79,8 @@ Classes: (a) missing fact, (b) wrong check, (c) missing or broken capability, (d
 | D6 | d | travel | One saturation boost over every shot amplified a lilac cast in steam and water | with D10 |
 | D7 | a | travel, music | A 16 px minimum made text too large in the small frames the assistant checks, so it corrected titles that were right | PE6: built, re-run unmeasured |
 | D8 | a | music | The assistant cannot tell which player leads at a given moment and holds on the accompanist | open |
-| D9 | c | music, product, event-news, documentary | Tracks without names or roles; sound beds left on hidden picture layers | partly D23; rest open |
-| D10 | a | travel, music, product, documentary, podcast | Colour jumps from shot to shot; only some shots are graded | PE10, ADR 0214: better, not fixed. The whole-frame average hides a cast in the greys: PE21 in work |
+| D9 | c | music, product, event-news, documentary | Tracks without names or roles; sound beds left on hidden picture layers | Names and roles of tracks FramePilot opens: PE23. Built, re-run unmeasured |
+| D10 | a | travel, music, product, documentary, podcast | Colour jumps from shot to shot; only some shots are graded | PE10, ADR 0214: better, not fixed. PE21, ADR 0220 matches on the greys. It was in music 2, which still graded only some shots |
 | D11 | f | product | Another brand's logo stayed legible for 0.7 s after being noticed twice | with D16 |
 | D12 | e | product | Sources reused while others were never used; the same looks repeated | with D16 |
 | D13 | d | product | Titles pop on and off with a hard black offset shadow | open |
@@ -82,29 +88,37 @@ Classes: (a) missing fact, (b) wrong check, (c) missing or broken capability, (d
 | D15 | c | product | Replacing a shot threw away its grade and crop, and the colour match compared ungraded files | PE10, PE11: built, re-run unmeasured |
 | D16 | e | product, podcast | The run forgets its own words and the pictures it was shown after one turn: 268 of 400 looks were repeats | PE8, ADR 0213: confirmed. Looks fell from 128 to 42 on the product ad, tokens by about half |
 | D17 | c | event-news, documentary | Production sound buried, cut to silence, or running on under an unrelated picture | behind D23 |
-| D18 | a | event-news | Hand-made quote text appears 1.1 to 1.4 s before the words and misquotes them | open |
+| D18 | a | event-news | Hand-made quote text appears 1.1 to 1.4 s before the words and misquotes them | PE24, ADR 0221: built, re-run unmeasured |
 | D19 | f | event-news | Cause and payoff moments in the footage were missed; the speaker is not named until 1:24 | open |
 | D20 | c, a | trailer | One or two frames of another shot at three cuts: a source time at three decimals opened a frame early, and nothing said a trim had crossed a cut in the film | PE12, PE13, ADR 0215: confirmed. None in trailer 2 |
 | D21 | f | trailer | One wide shot held for 15 s at the opening | open |
 | D22 | b | event-news, trailer | "Jump cut" was reported between different shots of footage that is already edited | PE12: 12 findings to 1 on the recorded projects |
 | D23 | c | trailer, documentary | A clip's sound could not go on an audio track; its picture covered the film instead. J and L cuts could not be reached | PE14, ADR 0216: built, re-run unmeasured |
 | D24 | b | documentary | Cuts made in pauses were reported as going through words, because transcript times are 0.2 to 0.5 s off | PE15, ADR 0217: 13 warnings to 6 on the recorded projects |
-| D25 | d | documentary | A speech-led web piece delivered without captions, and without saying so | open |
-| D26 | f | documentary | One fixed waterfall setup used three times, 19% of the film, with river footage unused | open |
-| D27 | c | podcast, trailer | Lines cut mid-word or mid-sentence while the run believed them whole: transcript words sit up to 0.8 s off, sentence ends are missing, and nothing let the run hear its own cut | PE16, ADR 0219 and PE17, ADR 0218: built, re-run unmeasured |
+| D25 | d | documentary | A speech-led web piece delivered without captions, and without saying so | Craft guidance in PE27: built, re-run unmeasured |
+| D26 | f | documentary | One fixed waterfall setup used three times, 19% of the film, with river footage unused | Craft guidance in PE27: built, re-run unmeasured |
+| D27 | c | podcast, trailer | Lines cut mid-word or mid-sentence while the run believed them whole: transcript words sit up to 0.8 s off, sentence ends are missing, and nothing let the run hear its own cut | PE16, ADR 0219 and PE17, ADR 0218: confirmed. No cut words in podcast 2; one possible case left in trailer 3 |
 | D28 | f | podcast | A listener held on a frozen frame | open |
-| D29 | c | podcast | One-pixel dark lines at the frame edge | same cause as D14; recheck |
-| D30 | d | podcast | Never both speakers in one frame; 33 of 55 cuts go from a person to the same person | open |
+| D29 | c | podcast | One-pixel dark lines at the frame edge | Each half of a split screen was 959 pixels wide. PE25: built, re-run unmeasured |
+| D30 | d | podcast | Never both speakers in one frame; 33 of 55 cuts go from a person to the same person | Both in one frame 13 times in podcast 2. The rest is D41 and D43 |
 | D31 | b | product, travel | The closing note told the client that nothing had been looked at, after 29 to 128 looks | fixed, re-run unmeasured |
 | D32 | c | product | A title broke apart for five frames as it came in: its colour moved and its shape did not | PE18, PE19: built, re-run unmeasured |
-| D33 | d | product | The shoes lead only 8.6 of 22 s | open |
+| D33 | d | product | The shoes lead only 8.6 of 22 s | Craft guidance in PE27: built, re-run unmeasured |
 | D34 | f | product | A starting position and a stopped watch come after people are already running | open |
-| D35 | d | travel | No person on screen for 21.6 s of the build | open |
+| D35 | d | travel | No person on screen for 21.6 s of the build | Craft guidance in PE27: built, re-run unmeasured |
 | D36 | c | travel | The second line of a title stands far below the first, and no control reached the gap | PE20: built, re-run unmeasured |
-| D37 | d | travel | Music only; no natural sound used or offered | open |
+| D37 | d | travel | Music only; no natural sound used or offered | Craft guidance in PE27: built, re-run unmeasured |
 | D38 | a | trailer | A sponsor credit from the source film readable for 0.5 s | open |
-| D39 | d | trailer | Story cards read as subtitles over a busy picture | with D13 |
-| D40 | a | travel | The run said every hiker shot was in the film; it had used 2.4 to 3.6 s of clips that run 14 to 16 s | open |
+| D39 | d | trailer | Story cards read as subtitles over a busy picture | Craft guidance in PE27: built, re-run unmeasured |
+| D40 | a | travel | The run said every hiker shot was in the film; it had used 2.4 to 3.6 s of clips that run 14 to 16 s | PE22: built, re-run unmeasured |
+| D41 | d | podcast | Two people side by side are two bare crops, so the film looks like a tidied video call | PE27: a recipe for a framed two-up. Built, re-run unmeasured |
+| D42 | a | podcast | One voice is about 3 dB quieter than the other, and no reading said so | PE26: built, re-run unmeasured |
+| D43 | d | podcast | Ten shots of one face in a row, joined by small punch-ins | PE27: built, re-run unmeasured |
+| D44 | d | podcast | Cards cover the end of a line, pop on and off, and are silent | PE27: built, re-run unmeasured |
+| D45 | a | trailer | The line that explains the plan sits at the level of the music and cannot be understood | PE26 reads each voice; the music under it is not compared yet |
+| D46 | f | trailer | A card says "It started with a break-up" after the film has said "40 years later" | open |
+| D47 | a | music | The camera cuts off a player's head for 6.5 s inside a chosen shot; nothing says which part of a shot is usable | open |
+| D48 | f | music | The music comes back 3.5 LU louder after a join | open |
 
 ## Maintainer decisions
 

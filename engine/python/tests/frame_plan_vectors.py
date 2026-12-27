@@ -14,7 +14,9 @@ without the vectors (and therefore the other side) being brought along.
 Its cases carry a ``target`` frame other than the project's (a frame grab, a review render), so
 it pins how both sides convert keyframed ``x``/``y`` from project pixels. It lives apart from the
 feature-matrix files because the preview-parity oracle and the PX0 inventory render every case
-there at the project's own size.
+there at the project's own size. It also stores ``rects``: the whole frame pixels the export
+gives every layer (``pixel_rect``), at the project's size and at the target's, which
+``layer-raster.vectors.test.ts`` requires of the desktop monitor.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from framepilot_engine.render.frame_plan import frame_plan_at
+from framepilot_engine.render.frame_plan import FramePlan, PlanLayer, frame_plan_at, pixel_rect
 from framepilot_engine.timeline.models import Project
 
 _log = logging.getLogger(__name__)
@@ -36,6 +38,11 @@ FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "frame-plan"
 OFFSET_UNITS_FIXTURE = (
     REPO_ROOT / "packages" / "editor-core" / "fixtures" / "frame-plan-offset-units.json"
 )
+
+
+#: The raster a title's rectangle is worked out for: its own depends on installed fonts. Odd, so
+#: its edges fall on half pixels.
+TITLE_RASTER = (201, 77)
 
 
 def fixture_files() -> list[Path]:
@@ -49,8 +56,7 @@ def _target(case: dict[str, Any]) -> tuple[int, int] | None:
     return None if target is None else (int(target["width"]), int(target["height"]))
 
 
-def expected_plans(case: dict[str, Any]) -> list[dict[str, Any]]:
-    """The engine's plan at each of a case's sample times."""
+def _plans(case: dict[str, Any], target: tuple[int, int] | None) -> list[FramePlan]:
     project = Project.model_validate(case["project"])
     fps = {asset_id: float(rate) for asset_id, rate in case["probe"]["fps"].items()}
     frame_times = {
@@ -61,13 +67,40 @@ def expected_plans(case: dict[str, Any]) -> list[dict[str, Any]]:
         frame_plan_at(
             project,
             float(t),
-            target=_target(case),
+            target=target,
             burn_captions=bool(case["burnCaptions"]),
             source_fps=fps,
             source_frame_times=frame_times,
-        ).to_json()
+        )
         for t in case["samples"]
     ]
+
+
+def expected_plans(case: dict[str, Any]) -> list[dict[str, Any]]:
+    """The engine's plan at each of a case's sample times."""
+    return [plan.to_json() for plan in _plans(case, _target(case))]
+
+
+def _layer_rect(layer: PlanLayer) -> list[int] | None:
+    geometry = layer.geometry
+    if geometry is None:
+        return None
+    if layer.kind == "text":
+        width = TITLE_RASTER[0] * geometry.scale * geometry.stretch_x
+        height = TITLE_RASTER[1] * geometry.scale * geometry.stretch_y
+        left, top = geometry.anchor_x - width / 2, geometry.anchor_y - height / 2
+        return list(pixel_rect(left, top, width, height))
+    assert geometry.left is not None and geometry.top is not None
+    assert geometry.width is not None and geometry.height is not None
+    return list(pixel_rect(geometry.left, geometry.top, geometry.width, geometry.height))
+
+
+def expected_rects(case: dict[str, Any]) -> dict[str, Any]:
+    """``[x, y, width, height]`` per layer per sample, at the project's size and the target's."""
+    return {
+        size: [[_layer_rect(layer) for layer in plan.layers] for plan in _plans(case, target)]
+        for size, target in (("project", None), ("target", _target(case)))
+    }
 
 
 def regenerate(path: Path) -> dict[str, Any]:
@@ -75,6 +108,8 @@ def regenerate(path: Path) -> dict[str, Any]:
     document: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     for case in document["cases"]:
         case["expected"] = expected_plans(case)
+        if path == OFFSET_UNITS_FIXTURE:
+            case["rects"] = expected_rects(case)
     return document
 
 

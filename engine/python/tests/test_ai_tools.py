@@ -896,10 +896,9 @@ def test_add_clips_names_the_entry_that_is_wrong(ctx: ToolContext) -> None:
 # (the handler's contract) rather than running _assert_patch_ok, which would try to parse
 # an op the sidecar deliberately does not apply.
 def test_add_track_defaults_to_overlay_layer_in_front(ctx: ToolContext) -> None:
-    # The fixture has four tracks (v, a, ov, cap), so the deterministic id is layer_<role>_5.
     result = run_tool("add_track", {}, ctx)
     assert result.operations == [
-        {"type": "add_layer", "layerId": "layer_overlay_5", "layerType": "overlay", "atIndex": 0}
+        {"type": "add_layer", "layerId": "overlay_1", "layerType": "overlay", "atIndex": 0}
     ]
 
 
@@ -911,18 +910,24 @@ def test_add_track_honours_explicit_type_index_and_id(ctx: ToolContext) -> None:
 
 
 def test_add_track_skips_a_generated_id_that_already_exists() -> None:
-    # One track → the first candidate is layer_overlay_2; occupy it so the id
-    # generator must increment past the collision to layer_overlay_3.
     project = Project(
         id="p",
         name="Collision",
-        timeline=Timeline(tracks=[Track(id="layer_overlay_2", type=TrackType.OVERLAY, clips=[])]),
+        timeline=Timeline(tracks=[Track(id="overlay_1", type=TrackType.OVERLAY, clips=[])]),
         transcript=[],
     )
     result = run_tool("add_track", {}, ToolContext(project=project))
     assert result.operations == [
-        {"type": "add_layer", "layerId": "layer_overlay_3", "layerType": "overlay", "atIndex": 0}
+        {"type": "add_layer", "layerId": "overlay_2", "layerType": "overlay", "atIndex": 0}
     ]
+
+
+def test_add_track_labels_the_sound_it_will_carry(ctx: ToolContext) -> None:
+    result = run_tool("add_track", {"type": "audio", "id": "music", "role": "music"}, ctx)
+    assert result.operations is not None
+    assert result.operations[0]["role"] == "music"
+    with pytest.raises(ToolInputError):
+        run_tool("add_track", {"type": "overlay", "role": "music"}, ctx)
 
 
 def test_add_track_rejects_unknown_role_and_negative_index(ctx: ToolContext) -> None:
@@ -939,6 +944,11 @@ def test_add_text_layer_maps_to_overlay_op(ctx: ToolContext, project: Project) -
     assert result.operations is not None
     assert result.operations[0]["type"] == "add_text_overlay"
     _assert_patch_ok(result, project)
+
+
+def test_add_text_layer_without_times_says_who_can_place_it(ctx: ToolContext) -> None:
+    with pytest.raises(ToolSemanticError, match="needs start and end here"):
+        run_tool("add_text_layer", {"trackId": "ov", "text": "Hi"}, ctx)
 
 
 def test_add_text_layer_carries_style_into_the_effect_params(
@@ -1503,9 +1513,20 @@ def test_tighten_clips(ctx: ToolContext, project: Project) -> None:
         run_tool("tighten_clips", {"trackId": track.id, "shotSeconds": 60}, ctx)
 
 
+def test_adjust_audio_sets_several_clips_each_to_its_own_gain(
+    ctx: ToolContext, project: Project
+) -> None:
+    clips = [{"clipId": "AU", "gainDb": 3.5}, {"clipId": "A", "gainDb": -2.0}]
+    result = run_tool("adjust_audio", {"clips": clips}, ctx)
+    assert result.operations == [{"type": "adjust_audio", **clip} for clip in clips]
+    _assert_patch_ok(result, project)
+    with pytest.raises(Exception, match="exactly one"):
+        run_tool("adjust_audio", {"clips": clips, "gainDb": 1.0}, ctx)
+
+
 def test_adjust_audio_both_targets_names_the_legal_move(ctx: ToolContext) -> None:
     """The refusal must say to omit the other field, not just that one is too many."""
-    with pytest.raises(Exception, match="leave the other argument out entirely"):
+    with pytest.raises(Exception, match="leave the other arguments out entirely"):
         run_tool("adjust_audio", {"clipId": "AU", "trackId": "a", "gainDb": -6.0}, ctx)
 
 

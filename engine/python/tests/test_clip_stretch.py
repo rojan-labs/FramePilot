@@ -197,7 +197,7 @@ def test_picture_placement_resizes_each_axis() -> None:
         ],
     )
     placement = picture_placement_at(clip, 1.0, (200, 200), (WIDTH, HEIGHT), None)
-    # MoviePy truncates the (w, h) it is handed: int(200 * 1.8 * 1.5), int(200 * 1.8 * 0.5).
+    # 200 * 1.8 * 1.5 by 200 * 1.8 * 0.5, about the frame's centre.
     assert (placement.width, placement.height) == (540, 180)
     assert (placement.x, placement.y) == (int(320 - 270.0), int(180 - 90.0))
 

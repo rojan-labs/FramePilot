@@ -152,6 +152,13 @@ def test_the_grade_is_in_the_reading_and_each_request_reads_its_own_clip(media_r
     assert abs(grey.warmth) < 0.02
 
 
+def test_the_greys_are_read_from_the_frames_the_shot_is_drawn_in(media_root: Path) -> None:
+    [grey] = _measure(media_root, {"saturation": -1.0})
+    assert grey.neutrals
+    for zone in grey.neutrals:
+        assert (zone.warmth, zone.green_magenta) == pytest.approx((0, 0), abs=0.01)
+
+
 def test_a_grade_that_clips_reads_as_the_export_delivers_it(media_root: Path) -> None:
     """The reading decides which grade is written, so it has to agree with the exported file."""
     grade = {"exposure": 1.5, "contrast": 0.6, "temperature": 0.3, "saturation": 0.5}

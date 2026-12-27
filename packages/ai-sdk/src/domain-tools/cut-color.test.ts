@@ -83,6 +83,12 @@ const SETTINGS = {
   burnCaptions: false,
 };
 
+/** `reading` with greys in the mids that lean this many points. */
+const withGreys = (reading: ColorMeasurement, warm: number, magenta: number): ColorMeasurement => ({
+  ...reading,
+  neutrals: [{ zone: 'mids', warmth: warm / 100, greenMagenta: magenta / 100, coverage: 0.2 }],
+});
+
 /** Answers with what each file is said to measure; a file it was not told about does not render. */
 function engine(measures: Readonly<Record<string, ColorMeasurement>>): {
   readonly acquire: TemporalEvidenceAcquirer;
@@ -99,7 +105,7 @@ function engine(measures: Readonly<Record<string, ColorMeasurement>>): {
       rendered.push(clip.assetId);
       const measured = measures[clip.assetId];
       if (measured === undefined) return [];
-      const { luma, chroma, warmth, contrastIdx } = measured;
+      const { luma, chroma, warmth, contrastIdx, neutrals = [] } = measured;
       return [
         {
           schemaVersion: 1 as const,
@@ -114,6 +120,7 @@ function engine(measures: Readonly<Record<string, ColorMeasurement>>): {
             ...chroma,
             warmth,
             contrastIdx,
+            neutrals: [...neutrals],
           },
         },
       ];
@@ -134,13 +141,32 @@ describe('the colour of the whole cut', () => {
     cold_file: facts(-1, -9, 3),
   };
 
-  it('sets each shot against the middle of the cut and names where neighbours sit apart', async () => {
+  it('gives the frame of a shot with no greys, and names where neighbours sit apart', async () => {
     const table = cutColorTable(await readCutColor(cut, engine(measures).acquire));
     expect(table.split('\n').slice(1)).toEqual([
-      'one 0.0–2.0s: 0, 0, 0',
-      'two 2.0–4.0s: +0.2, +2, 0',
-      'cold 4.0–6.0s: -1.0, -9, +3',
-      'Biggest steps between neighbours: two → cold 1.2 stops darker, 11 cooler.',
+      'one 0.0–2.0s: 0; no greys (frame even)',
+      'two 2.0–4.0s: +0.2; no greys (frame 2 warm)',
+      'cold 4.0–6.0s: -1.0; no greys (frame 9 cool, 3 magenta)',
+      'Biggest steps between neighbours: two → cold 1.2 stops darker, frame 11 cooler.',
+    ]);
+  });
+
+  it('ranks neighbours on their greys, whatever their subjects do to the averages', async () => {
+    const table = cutColorTable(
+      await readCutColor(
+        cut,
+        engine({
+          one_file: withGreys(facts(0, 14, -9), 0, 4),
+          two_file: withGreys(facts(0, -10, 3), 1, 3),
+          cold_file: withGreys(facts(0, -10, 3), -5, 0),
+        }).acquire,
+      ),
+    );
+    expect(table.split('\n').slice(1)).toEqual([
+      'one 0.0–2.0s: 0; mids 4 magenta',
+      'two 2.0–4.0s: 0; mids 1 warm, 3 magenta',
+      'cold 4.0–6.0s: 0; mids 5 cool',
+      'Biggest steps between neighbours: two → cold greys 6 cooler, 3 greener.',
     ]);
   });
 
@@ -179,7 +205,10 @@ describe('a reading of the cut the run already holds', () => {
     { id: 'one', start: 0, end: 2 },
     { id: 'two', start: 2, end: 4 },
   ]);
-  const measures = { one_file: facts(0), two_file: facts(1) };
+  const measures = {
+    one_file: withGreys(facts(0), 0, 0),
+    two_file: withGreys(facts(1), 0, 0),
+  };
   const args = { targetClipIds: ['two'], referenceClipId: 'one' };
 
   const contextWith = async (evidence: EvidenceStore): Promise<ToolContext> => {

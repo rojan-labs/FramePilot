@@ -59,6 +59,7 @@ import {
   type FullFrameOpaqueFields,
   type ShapedClip,
   type SourceShape,
+  nextNamedLaneId,
 } from '@framepilot/editor-core';
 import { spanIsHeard } from '../audible-sound.js';
 import { projectNames } from '../names.js';
@@ -355,19 +356,12 @@ export interface PicturePlacement {
 /**
  * A non-colliding, self-describing id for an auto-opened cutaway layer.
  *
- * Self-describing because the id is the only naming surface there is: `add_layer`
- * carries no `name`, and both the timeline UI and the agent's own `projectNames`
- * label a lane from its kind and position ("Video 1"). An editor scanning
- * `get_timeline` can at least see which lane the agent opened and why.
- *
  * Deterministic so the same placement produces the same patch twice — the
  * property the patch/undo contract and the golden tests both rely on.
  */
 function nextCutawayLayerId(project: Project, opened: readonly string[]): string {
-  const taken = new Set<string>([...project.timeline.tracks.map((t) => t.id), ...opened]);
-  let n = 1;
-  while (taken.has(`video_cutaway_${String(n)}`)) n += 1;
-  return `video_cutaway_${String(n)}`;
+  const lanes = [...project.timeline.tracks, ...opened.map((id) => ({ id }) as Track)];
+  return nextNamedLaneId({ tracks: lanes }, 'cutaway');
 }
 
 /**

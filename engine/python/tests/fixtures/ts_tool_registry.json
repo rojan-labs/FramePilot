@@ -717,8 +717,6 @@
         ],
         "additionalProperties": false,
         "required": [
-          "end",
-          "start",
           "text",
           "trackId"
         ],
@@ -1285,6 +1283,16 @@
               "string"
             ]
           },
+          "role": {
+            "type": [
+              "string"
+            ],
+            "enum": [
+              "dialogue",
+              "music",
+              "sfx"
+            ]
+          },
           "type": {
             "type": [
               "string"
@@ -1467,14 +1475,38 @@
           "object"
         ],
         "additionalProperties": false,
-        "required": [
-          "gainDb"
-        ],
         "properties": {
           "clipId": {
             "type": [
               "string"
             ]
+          },
+          "clips": {
+            "type": [
+              "array"
+            ],
+            "items": {
+              "type": [
+                "object"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "clipId",
+                "gainDb"
+              ],
+              "properties": {
+                "clipId": {
+                  "type": [
+                    "string"
+                  ]
+                },
+                "gainDb": {
+                  "type": [
+                    "number"
+                  ]
+                }
+              }
+            }
           },
           "gainDb": {
             "type": [

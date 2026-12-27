@@ -41,6 +41,7 @@ import { createLogger } from '@framepilot/shared-types';
 import type { Clip, Effect, Track } from '@framepilot/timeline-schema';
 import {
   type ColorAttempt,
+  type ColorLean,
   type ColorMeasurement as SolverMeasurement,
   type ColorMiss,
   type ColorSolution,
@@ -51,12 +52,16 @@ import {
   type LookAmount,
   type LookIntent,
   type ProfessionalColorAdjustments,
+  COLOR_AXES,
   COLOR_GRADE_PARAMETER_CONTRACTS,
   colorMissDistance,
+  greyLean,
   lightFromLedgerLuma,
   lookReference,
   maskedCorrections,
+  lookAxes,
   measurementMovedByStops,
+  pairedGreys,
   primaryGradeId,
   professionalColorEffectId,
   solveColorMatch,
@@ -77,7 +82,7 @@ import {
   landGrades,
   measureOnScreen,
 } from './color-check.js';
-import { cutReadingsInHand } from './cut-color.js';
+import { cutReadingsInHand, leanWords } from './cut-color.js';
 import {
   type MeasurementProvenance,
   type ResolvedMeasurement,
@@ -349,8 +354,11 @@ function landedSentence(grades: readonly SolvedGrade[], landed: LandedGrades): s
   if (checked.length === 0) return '';
   const furthest = (of: (miss: ColorMiss) => number): number =>
     Math.max(...checked.map(({ result }) => Math.abs(of(result.miss))));
-  // One tool call has one aim, so every grade in it was aimed at the same axes.
-  const nearness = checked[0]!.result.axes.map((axis) => {
+  // One tool call has one aim. A shot that lost its greys to the grade was not measured on cast.
+  const measuredAxes = COLOR_AXES.filter((axis) =>
+    checked.some(({ result }) => result.axes.includes(axis)),
+  );
+  const nearness = measuredAxes.map((axis) => {
     switch (axis) {
       case 'brightness':
         return `brightness within ${percent(furthest(brightnessMiss))} of the target`;
@@ -366,6 +374,49 @@ function landedSentence(grades: readonly SolvedGrade[], landed: LandedGrades): s
   });
   const shots = checked.length === 1 ? 'the graded shot' : `${String(checked.length)} graded shots`;
   return `measured on a render of ${shots}: ${nearness.join(', ')}`;
+}
+
+/** A look that adds colour adds it to a cast as well: this much more is worth saying. */
+const DEEPENED_CAST = 0.01;
+/** And only of a cast that shows; the cut's table prints steps between greys from here. */
+const VISIBLE_GREY_LEAN = 0.03;
+
+const leanSize = ({ warmth, greenMagenta }: ColorLean): number => Math.hypot(warmth, greenMagenta);
+
+/** The shots whose leftover cast a look made stronger without being asked to move colour. */
+function deepenedCastSentence(grades: readonly SolvedGrade[], landed: LandedGrades): string {
+  const deepened = checkedGrades(grades, landed).flatMap(({ clipId, result }) => {
+    const grade = grades.find((candidate) => candidate.clipId === clipId);
+    if (grade?.aim.kind !== 'look' || lookAxes(grade.aim.look).includes('cast')) return [];
+    const greys = pairedGreys(grade.attempt.baseline, result.rendered);
+    if (greys === undefined) return [];
+    const [before, after] = greys;
+    return leanSize(after) >= VISIBLE_GREY_LEAN &&
+      leanSize(after) - leanSize(before) >= DEEPENED_CAST
+      ? [`${clipId} (${leanWords(before)}, now ${leanWords(after)})`]
+      : [];
+  });
+  if (deepened.length === 0) return '';
+  return (
+    `this look also deepened a cast that was already in the greys of ${deepened.join('; ')}; ` +
+    '"clean" takes a cast out and leaves the look'
+  );
+}
+
+/** The matches that read a cast off whole frames, where the subject counts as much as the light. */
+function castOnAveragesSentence(grades: readonly SolvedGrade[]): string {
+  const onAverages = grades.filter(
+    ({ aim, attempt, provenance }) =>
+      provenance === 'rendered' &&
+      aim.kind === 'shot' &&
+      pairedGreys(attempt.baseline, attempt.reference) === undefined,
+  );
+  if (onAverages.length === 0) return '';
+  return (
+    `${namedClips(onAverages.map(({ clipId }) => clipId))} or the reference shows nothing near grey, so ` +
+    'the colour cast was read from the whole frame, subject included, and only a look at the ' +
+    'picture says whether it is right'
+  );
 }
 
 /** The checked shots worth going back to, furthest first, by id for the next call. */
@@ -400,9 +451,12 @@ export function colorSolveNote(
   const parts: string[] = [...plan.notes];
   // Why each grade fell short comes after how near it landed, which is the answer.
   parts.unshift(
-    ...[landedSentence(plan.grades, landed), furthestSentence(plan.grades, landed)].filter(
-      (sentence) => sentence !== '',
-    ),
+    ...[
+      landedSentence(plan.grades, landed),
+      furthestSentence(plan.grades, landed),
+      deepenedCastSentence(plan.grades, landed),
+      castOnAveragesSentence(plan.grades),
+    ].filter((sentence) => sentence !== ''),
   );
   if (plan.aimNote !== undefined && (unchecked.length > 0 || plan.grades.length === 0)) {
     parts.push(plan.aimNote);
@@ -674,10 +728,16 @@ function planApplyLook(args: z.infer<typeof applyLookSchema>, ctx: ToolContext):
   const grades: SolvedGrade[] = [];
   const skipped: SkippedClip[] = [];
   const unmeasured: string[] = [];
+  const withoutGreys: string[] = [];
   for (const clipId of clipIds) {
     const resolved = clipMeasurement(ctx, clipId);
     if (resolved === undefined) {
       unmeasured.push(clipId);
+      continue;
+    }
+    // The average of a green wood is green. Taking that out turns the wood purple.
+    if (look === 'clean' && greyLean(resolved.measurement) === undefined) {
+      withoutGreys.push(clipId);
       continue;
     }
     const options = solverOptions(resolved);
@@ -709,6 +769,12 @@ function planApplyLook(args: z.infer<typeof applyLookSchema>, ctx: ToolContext):
     notes: [
       `"${look}" at ${amount} strength is a fixed step in MEASURED units from the picture as it ` +
         'was, so it costs a different parameter value on each shot',
+      ...(withoutGreys.length === 0
+        ? []
+        : [
+            `${namedClips(withoutGreys)} left alone: nothing near grey is in the picture, so there ` +
+              'is no cast to read',
+          ]),
     ],
   };
 }
@@ -888,7 +954,8 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
         'with clipIds, or a whole track with trackId. The step is fixed in measured ' +
         'units, not in parameters, so dark and bright footage move by the same amount. ' +
         'It moves each shot from how it looks now, so a second call goes further, and the ' +
-        'opposite look brings it back. Use it for "make it warmer"; use ' +
+        'opposite look brings it back. clean takes the cast out of what should be grey and ' +
+        'leaves the subject its colour; strong takes all of it. Use it for "make it warmer"; use ' +
         'apply_color_grade only when the editor names a number.',
       capabilities: ['color'],
     },

@@ -14,7 +14,7 @@ Footage of places and moments cut to music with no narration leading: travel fil
 - **Arc.** Open on a strong image, never on black, because the first frame is the hook. Start gently, build pace and intensity, peak, then ease out on a held last image. Keep the single strongest shot for the peak and open on the next best.
 - **A journey, not a shuffle.** Order by a logic the viewer can follow: arrival, exploring, the high point, leaving; or morning to night; or place by place. At each new place show where we are before its details, unless a detail is the deliberate hook.
 - **Shot length.** A common range is 2–4 s a shot, near 3.5 s at a moderate tempo, down to about 1 s in the fastest run and up to 10 s for a vista that earns it. Pace moves in runs: longer at the start, tightening toward the peak, longer again at the end. One length for every shot, or a fixed interval nobody asked for ("every two beats"), reads as a slideshow.
-- **Vary neighbours** in scale and subject: place, activity, texture or detail, a person or reaction, a vista. That is a vocabulary to draw from, not a rotation to repeat. A face or a reaction in each place makes it someone's trip instead of a brochure.
+- **Vary neighbours** in scale and subject: place, activity, texture or detail, a person or reaction, a vista. That is a vocabulary to draw from, not a rotation to repeat. When the brief is about people, a person is on screen at least every 10–15 s; otherwise a face in each place keeps it from being a brochure. One fixed setup used three times reads as a loop: use it once or twice, from other moments.
 - **Let moves complete.** Cut at the end of a pan, pass, arrival or gesture, or into a move that matches it. A move cut mid-travel feels snatched.
 - **Carry the eye across the cut.** Keep the point of interest in the same part of the frame, keep movement going the same way, and avoid opposite camera moves back to back. When a moving shot cuts to a static one, give the static shot a slow push or pan so the energy does not drop.
 - **Match cuts and gentle speed changes come before showy transitions.** A match of direction, shape or colour joins two places without an effect.
@@ -32,10 +32,11 @@ Footage of places and moments cut to music with no narration leading: travel fil
 ## Check
 
 - With a list: every row is on the timeline, in order, near its duration, with its treatments, or is named as changed with the reason. If the build drifted from the list, rebuild that section against it, not the whole reel.
-- Look through the reel with `get_frame { shots: {} }`: the first frame is a strong image and not black, every shot is sharp with its subject whole, neighbours differ in size or subject, no moment appears twice, and the last shot closes it. Replace or re-crop what fails, then look at that stretch again.
+- Look through the reel with `get_frame { shots: {} }`: the first frame is a strong image and not black, every shot is sharp with its subject whole, neighbours differ in size or subject, no moment appears twice, and the last shot closes it. Replace or re-crop what fails (the unused seconds of a clip already in the film count as another shot), then look at that stretch again.
 - `get_timeline`: lengths vary, the shortest shots sit at the peak, the opening and the ending have room to breathe.
-- `measure_color {}`: one reading of the whole cut's brightness and colour. Fix the outliers or re-order them (`color-grading`), then read it again.
+- `measure_color {}`: one reading of the whole cut's brightness and greys. Balance the greys before any look, then fix the outliers or re-order them (`color-grading`), and read it again. Moss beside black sand is the place; lilac gravel is a cast.
 - `get_frame` at the last frame of any camera move you trimmed: the move has landed. Each new place opens on a shot that shows where it is.
+- The music is not all there is to hear: when the footage recorded the place (water, wind, steps), lay some of it low under the music, or offer it (`audio-polish`).
 - Whether cuts feel on the music and whether a move plays smoothly cannot be judged from stills. Say so, and name the passage to play.
 
 ## Avoid

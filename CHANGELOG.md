@@ -8,6 +8,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- AI: the assistant hears when one voice is quieter than another. A loudness check now also compares every speaking clip, by its words alone, and says which ones stand off the rest and by how much, so it can level two people in one podcast recording in a single step.
+- AI: the assistant can turn one recording of a video call into a designed two-person frame, with both people cropped out, level with each other and on your show's colour, instead of two bare crops side by side.
+- AI: a quote on screen can appear exactly while its words are spoken; the assistant no longer has to type the time. It is also told when a quote shows too early or too late, or differs from what was transcribed, and again when a later cut moves the speech.
+- AI: the assistant knows which part of each clip is already in your film and which part is not. Ask for more of a place or a person and it can use the rest of a long take, instead of telling you every shot is used. It also sees when the same seconds play twice.
+- AI: tracks the assistant opens are named for what they hold, such as cutaway, music, titles or effects, and an extra track opened because the first was full keeps its dialogue, music or effects label, so ducking and level checks still find it. The assistant also sees the effects on an effects track, which it used to read as empty.
 - AI: choose the model where you write the message. A button in the message box lists the models of every provider you have connected, and a second one sets how hard the model thinks: Automatic, or Low up to Max, only the levels that model takes. Search the list, or paste any model id. Settings → AI now holds only what connects a provider: API keys, sign-in and server addresses.
 - Home: start a project from its shape. Pick vertical, portrait, square, horizontal or wide on the home screen, or drop your footage anywhere on it and the project takes the footage's shape and frame rate. The new project window shows the frame you are choosing with your footage in it, warns when the picture would have bars, and offers sizes from 720p to 4K, five frame rates and a custom width and height. Your last choice is remembered.
 - Timeline: a video on an audio track plays its sound there and shows nothing, in the preview and the export. Drop one on an empty audio track, or ask the assistant for the sound of a place under other pictures. Older projects that had footage on an audio track keep showing it.
@@ -34,6 +39,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI: the assistant now judges a colour cast by what should be grey in a shot, such as gravel, cloud or snow, instead of the average of the whole picture. Green hills no longer hide a magenta tint, matching two shots no longer tints one with the other's subject when both have something grey in them, and removing a cast leaves the subject its colour.
 - Media: long footage is ready much sooner on a Mac. The preview copy of an H.264 file up to 1080p is made on the processor instead of the video decoder, which was the slow part. 4K clips get their thumbnails sooner too. Preview copies you already have are kept.
 - Media: the waveform and thumbnails of a long clip appear within seconds instead of after its preview copy, and the bin shows how far the preview copies have got. Removing a clip stops the work on it.
 - Media: imported files keep the name you gave them. The bin, the timeline and the assistant all use it, even when the project stores the file under another name, such as `ro_2.mp4` for a second import of `ro.mp4`. Hover the name in the bin to see the stored one. Files imported before this version keep showing their stored name. (#171)
@@ -57,6 +63,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Split screens, grids and picture in picture no longer show a thin black line between or beside the pictures, in the monitor or the export, and slow zooms hold their centre.
+- AI: matching the colour of a cropped shot measures the part you see. Two people cropped out of one call recording used to be measured as the whole call screen, so the assistant was told they already matched.
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
 - Titles set in two or more lines hold together: the Cinematic, Documentary, Serif + wide, Wedding, Editorial and Testimonial styles set the supporting line closer to the headline, and the assistant can change one line's size, spacing or gap without splitting the title.
 - Transcripts: word times now match the sound, with local speech-to-text and with TwelveLabs. Silence removal no longer skips real pauses because a word seemed to be in them, and cuts and captions land closer to the words. Transcribe a clip again to get the new times.
@@ -136,6 +144,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Engine: `framepilot validate-render` and `POST /validate-render` no longer time out on files longer than about 20 minutes. The time limit grows with the file.
 - Home: with a single project, the screen no longer shows an empty "Recent projects" list and search box under it.
 - Website: the docs sidebar highlights the page you are on. It never matched before, because exported URLs end in a slash.
+- Settings and the license screen: the setup guide and pricing links open FramePilot's own site. They pointed at framepilot.app, which belongs to another product. Music and stock requests now name the right site too.
 - Website: a build without `NEXT_PUBLIC_SITE_URL` now defaults to framepilot.rojanacharya.com instead of framepilot.app, which belongs to another product.
 
 ## [0.0.2] - 2026-12-17

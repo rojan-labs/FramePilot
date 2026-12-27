@@ -22,12 +22,10 @@ import type { LicenseStatus } from '@framepilot/shared-types';
 import { getBridge, type RendererBridge } from '../editor/bridge.js';
 
 /** Where to send users to purchase or renew a subscription. */
-export const PRICING_URL = 'https://framepilot.app/pricing';
+export const PRICING_URL = 'https://framepilot.rojanacharya.com/pricing';
 
 type GateState =
-  | { phase: 'loading' }
-  | { phase: 'bypass' }
-  | { phase: 'gated'; status: LicenseStatus };
+  { phase: 'loading' } | { phase: 'bypass' } | { phase: 'gated'; status: LicenseStatus };
 
 /** Format an ISO date for display, tolerating parse failures. */
 function formatExpiry(value: string | null): string | null {

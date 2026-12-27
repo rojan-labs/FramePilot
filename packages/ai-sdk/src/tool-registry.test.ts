@@ -420,7 +420,9 @@ describe('read tools', () => {
 
   it('list_assets gives the imported name beside the stored path (#171)', () => {
     const project = makeProject({
-      assets: [{ id: 'asset_ro_2', path: 'media/p/ro_2.mp4', kind: 'video', originalName: 'ro.mp4' }],
+      assets: [
+        { id: 'asset_ro_2', path: 'media/p/ro_2.mp4', kind: 'video', originalName: 'ro.mp4' },
+      ],
     });
     expect(getTool('list_assets')?.read?.({}, { project })).toMatchObject({
       assets: [{ id: 'asset_ro_2', path: 'media/p/ro_2.mp4', originalName: 'ro.mp4' }],
@@ -1018,6 +1020,13 @@ describe('mutating tools — build valid operations', () => {
     expect(perTrack.every((op) => (op as { gainDb: number }).gainDb === -18)).toBe(true);
     const one = tool.buildOps!({ clipId: track.clips[0]!.id, gainDb: -6 }, ctx);
     expect(one).toHaveLength(1);
+    const [first, second] = track.clips;
+    const each = [
+      { clipId: first!.id, gainDb: 3.5 },
+      { clipId: second!.id, gainDb: -2 },
+    ];
+    expect(tool.buildOps!({ clips: each }, ctx)).toMatchObject(each);
+    expect(() => tool.buildOps!({ clips: each, gainDb: -6 }, ctx)).toThrow(/exactly one/);
     expect(() => tool.buildOps!({ gainDb: -6 }, ctx)).toThrow(/exactly one/);
     expect(() =>
       tool.buildOps!({ clipId: track.clips[0]!.id, trackId: track.id, gainDb: -6 }, ctx),
@@ -1312,9 +1321,8 @@ describe('mutating tools — build valid operations', () => {
   });
 
   it('add_track defaults to an overlay layer in front with a generated id', () => {
-    // Fixture has two tracks (video_1, audio_1), so the deterministic id is layer_<role>_3.
     expect(build('add_track', {})).toEqual([
-      { type: 'add_layer', layerId: 'layer_overlay_3', layerType: 'overlay', atIndex: 0 },
+      { type: 'add_layer', layerId: 'overlay_1', layerType: 'overlay', atIndex: 0 },
     ]);
   });
 
@@ -1324,9 +1332,18 @@ describe('mutating tools — build valid operations', () => {
     ]);
   });
 
+  it('add_track labels the sound the track will carry, and only on a track with sound', () => {
+    expect(build('add_track', { type: 'audio', id: 'music', role: 'music' })).toEqual([
+      { type: 'add_layer', layerId: 'music', layerType: 'audio', atIndex: 0, role: 'music' },
+    ]);
+    expect(() => build('add_track', { type: 'overlay', role: 'music' })).toThrow(
+      /needs type video/,
+    );
+  });
+
   it('add_track coerces a string-encoded atIndex', () => {
     expect(build('add_track', { type: 'video', atIndex: '1' })).toEqual([
-      { type: 'add_layer', layerId: 'layer_video_3', layerType: 'video', atIndex: 1 },
+      { type: 'add_layer', layerId: 'video_2', layerType: 'video', atIndex: 1 },
     ]);
   });
 
@@ -1336,20 +1353,18 @@ describe('mutating tools — build valid operations', () => {
   });
 
   it('add_track skips a generated id that already exists', () => {
-    // Two tracks → the first candidate is layer_overlay_3; occupy it so the id
-    // generator must increment past the collision to layer_overlay_4.
     const collidingCtx: ToolContext = {
       project: makeProject({
         timeline: {
           tracks: [
             { id: 'video_1', type: 'video', clips: [] },
-            { id: 'layer_overlay_3', type: 'overlay', clips: [] },
+            { id: 'overlay_1', type: 'overlay', clips: [] },
           ],
         },
       }),
     };
     expect(getTool('add_track')?.buildOps?.({}, collidingCtx)).toEqual([
-      { type: 'add_layer', layerId: 'layer_overlay_4', layerType: 'overlay', atIndex: 0 },
+      { type: 'add_layer', layerId: 'overlay_2', layerType: 'overlay', atIndex: 0 },
     ]);
   });
 
@@ -1504,8 +1519,8 @@ describe('mutating tools — build valid operations', () => {
       start: 1,
       end: 3,
     });
-    expect(ops[0]).toMatchObject({ type: 'add_layer', layerId: 'video_cutaway_1' });
-    expect(ops[1]).toMatchObject({ type: 'add_clip', trackId: 'video_cutaway_1' });
+    expect(ops[0]).toMatchObject({ type: 'add_layer', layerId: 'cutaway_1' });
+    expect(ops[1]).toMatchObject({ type: 'add_clip', trackId: 'cutaway_1' });
   });
 
   it('add_clips places a whole sequence in one patch, by add_clip’s rules', () => {

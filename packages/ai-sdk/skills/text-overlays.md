@@ -19,6 +19,7 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 - **Placement.** Landscape: inside the central 90%. Vertical for TikTok, Reels and Shorts: out of the top 15%, bottom 35%, left 6% and right 13%, where the apps draw their own text and buttons. Off faces, off the captions, off whatever the shot is about.
 - **Contrast.** 4.5:1 for small text and 3:1 for large text against the worst frame behind it, so over footage the style's outline, shadow or chip stays on.
 - **Together in, together out.** Text and graphics that appear together leave together; staggered exits look like a mistake.
+- **A full-screen or story card** never covers a line the viewer needs to see said. It moves in and out briefly in the piece's own style, has sound under it, and is set as a title, not where a subtitle sits.
 
 ## Do
 
@@ -28,27 +29,24 @@ Authored text on the picture: titles, headings, lower thirds, labels, statistics
 - `sizePercent` is the glyph height in percent of the frame height (8 is caption-sized, 18 or more dominates the frame). A pixel size in a brief converts as px ÷ frame height × 100: 140 px on a 1920-high frame is about 7.3.
 - `xPercent`/`yPercent` are the centre of the text box in percent of the frame, and `boxWidthPercent` is the wrap width. A style's box is wide, so an overlay asked for near an edge is moved until its box is in frame. Lower-third styles sit about three quarters of the way down, inside the bottom zone of the vertical apps: raise them with `yPercent` there.
 - Words are fitted, not refused: a word too wide for its box widens the box (up to 92% of the frame), then comes down in size, so the size drawn may be smaller than the size asked for. `fontFamily` takes only a bundled family, and `fontWeight` is held to the weights it ships.
-- Typography arguments, each overriding one field of the style: `letterSpacing` in em, -0.2 to 0.6 (a brief's "+250 tracking" is 0.25; styles described as wide tracking carry about 0.22); `lineHeight` 0.7–3 ("leading 0.9" is 0.9); `fontStyle: "italic"` only in a family that ships one (refused otherwise, with the list); `textTransform`; `textOpacity` 0–1; `outlineWidth` in sixteenths of the size (1–2.5 typical, 8 the limit) with `outlineColor`; `shadow` {color, blur, offsetX, offsetY} in em, offsets within 0.5, or `"none"` to drop a style's. A brief's "shadow, no outline" is `outlineWidth: 0` plus a `shadow`. Never fake tracking with spaces between letters: each letter then wraps and fits as its own word.
+- Typography arguments, each overriding one field of the style: `letterSpacing` in em, -0.2 to 0.6 (a brief's "+250 tracking" is 0.25; styles described as wide tracking carry about 0.22); `lineHeight` 0.7–3 ("leading 0.9" is 0.9); `fontStyle: "italic"` only in a family that ships one (refused otherwise, with the list); `textTransform`; `textOpacity` 0–1; `outlineWidth` in sixteenths of the size (1–2.5 typical, 8 the limit) with `outlineColor`; `shadow` {color, blur, offsetX, offsetY} in em, offsets within 0.5, or `"none"` to drop a style's. Never fake tracking with spaces between letters.
 - Change a placed overlay with `set_text_style` and only what changes; a new `style` keeps its place. In a lockup every line follows; `line: 2` changes only the second; `gapPercent` sets the gap above. Never re-add it. Timing is `trim_clip` and `move_clip`.
 - Two overlays at once are fine: a busy track sends the new one to another overlay track and the result says where. The same words over an overlapping time are refused, because the copies would draw on top of each other.
 - `set_element_animation` gives an overlay an in, an out (`fade`, `pop`, a slide, `wipe`, `blur`) and one loop, and `add_keyframes` moves, scales, rotates or fades it with easing. No word-by-word entrance, tracking animation or stroke-on: build the nearest honest version (one overlay per line, each on its beat) and say so. `motion-design` sets the language.
+- A quote uses the words as heard, and shows while they are heard: `add_text_layer` without `start` and `end` finds the time. Reword it, and it loses the quote marks and the quote look.
 - `typewriter` (an in) suits short text that reads as being written (a place stamp, a search), at about 0.06 s a letter.
 - Timed to music: `detect_beats` on the placed music, and start each overlay on a beat it gives.
 
 ## Check
 
 - `get_frame` mid-span over the real footage, once per style and placement: every word is inside the frame and the safe area, reads at a glance, and covers no face, caption or graphic.
-- Each overlay's span against the hold floor for its word count, and against the words it answers in the mapped transcript.
+- Each overlay's span against the hold floor for its word count.
 - Spelling of every name, title and number against the request.
 - Nothing measures reading time or contrast for text overlays, so a look you did not view is reported as unviewed.
 
 ## Avoid
 
-- Text that repeats what the captions already say.
 - Gone before it can be read, or a name left up for the whole interview.
-- Type by habit: the same face on every piece whatever its register.
-- A third face without a reason, or a different look for each title of one role.
 - Text over a face, over the captions, or under an app's buttons.
 - Quietly replacing the editor's fonts and colours with a preset.
 - A crowded frame: when it will not clear, remove the least important text.
-- Deleting and re-adding an overlay to restyle it.

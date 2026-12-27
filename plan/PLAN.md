@@ -12709,6 +12709,61 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   result, six style defaults. Reuse: `typography.lines`, the title metrics, the existing line restyle.
   Deferred: a line picker in the Inspector. Evidence: before and after sheets of 23 styles, a gap test shared
   by both engines, stored titles render identically. Left: a run that restyles a lockup.
+- [~] **PE21** Colour is matched on what should be grey (ADR 0220). Outcome: gravel, cloud and snow stay grey
+  across a cut, and a look does not tint them. Gap: the whole-cut reading averaged each frame, so a green hill
+  hid a magenta cast, and a look then deepened it. Slice: greys read by zone from the same render, in the
+  table, in `match_color` and in `clean`; a note when a look deepens a cast; the order in the colour and travel
+  skills. Reuse: `shot_color`, the solver, the corrective pass. Deferred: a correction for one tonal zone, and
+  lilac water, which is too far from grey to read. Evidence: 106 shots of five exports; on travel montage 2 the
+  biggest step between greys fell from 8 to 4. Left: an agent run that uses it.
+- [~] **PE22** What is left of a used shot. Outcome: asked for more of a subject, the run offers the unused seconds
+  of a clip already in the film. Gap: the bin said only `placed`, so a travel run told its client every hiker shot
+  was used after showing 2.4 to 3.6 s of clips 14 to 16 s long. Slice: each placed source's bin row gives the seconds
+  in the film, the seconds left, repeats and sound-only use; a much-cut recording gets totals and its longest unused
+  stretches, and a source of many shots gets its unused shots from the ledger. Reuse: the media bin block (re-rendered
+  each turn, below the cache boundary), `repeatedSourcePairs`, the shot ledger. Deferred: a shot covered by an opaque
+  layer still counts as in the film; footage-map chapters are not marked. Evidence: `source-use.test.ts`, the block
+  for eleven recorded projects, +42 to +266 tokens. Left: an agent run on client notes.
+- [~] **PE23** Tracks an editor can read. Outcome: a track FramePilot opens says what it holds, and the mix finds it.
+  Gap: five of seven delivered sets had `video_cutaway_1`, `layer_overlay_4` or `fx_track_4000`, and unlabelled sound.
+  The timeline header never shows an id: it derives `V1`, `T1`, `FX1`, so this is what the assistant, a screen reader
+  and the project file see. Slice: `cutaway_1`, `music_1`, `effects_1`, `stock_1`, `shapes_1`, `stickers_1`, `sound_1`;
+  overflow continues the full track (`titles_2`) and keeps its role; `add_track` takes `role`; an effect track lists its
+  effects to the run, which had read a full-length look as an empty lane. Reuse: `id` on `add_track`, `add_layer.role`;
+  one `nextNamedLaneId` for four copies. No schema change: a stored name would be a second one beside the derived `V1`.
+  Deferred: a name an editor can type; removing a track a run left empty (nothing in the editor does, by hand or by
+  agent). Evidence: lane, tool and render-fixture tests in both languages. Left: an agent run.
+- [~] **PE24** Text that quotes the speech matches it (ADR 0221). Outcome: a quote says what is said, when it is
+  said. Gap: a news run typed seven radio cards by hand, five of them 0.9 to 1.5 s early and one misquoted, and nothing
+  compared them. Slice: text whose words are the words heard near it is a quote; the edit's result and the self-check
+  give both times and the words that differ, again when a cut moves the speech; `add_text_layer` without times shows
+  the text while its words are heard. Reuse: `heard-speech.ts`, the result note, the self-check. No schema change.
+  Deferred: a placed card that follows its words by itself. Evidence: `quoted-speech.test.ts`; 30 texts of six recorded
+  edits, 7 of 7 quotes found and none of the 23 titles. Left: an agent run.
+- [~] **PE25** A picture that fills half the frame fills all of it. Outcome: split screens, grids and picture
+  in picture show no background line between or beside them. Gap: podcast 2's side-by-side shots came out 959
+  pixels wide each: sizes and positions were cut to the pixel below, and a crop's shape depended on where it
+  sat. Slice: one rectangle, the frame plan's geometry with each edge at its nearest pixel, read by the
+  export, mattes, frame masks and the desktop monitor. Reuse: `layer_position_at`, `layer_axis_scales_at`,
+  the shared frame-plan vectors. Deferred: decoding straight to an odd width (a phone clip in a 720p frame
+  is resized once more per frame). Evidence: `test_crop_fills_the_frame.py`; the monitor against the
+  engine's rectangles at two sizes; podcast 2 at 2 s. Left: PX4 in CI, the podcast brief run again.
+- [~] **PE26** The level of each voice. Outcome: two people in one recording are heard at one level. Gap: two judges
+  found one host 3 to 6 dB under the other for minutes; the run had compressed the whole recording and never compared
+  the voices. Slice: `measure_loudness` meters each speaking clip by its words alone, after its gain and effects and
+  without the other tracks, and names those off the middle with the gain that levels them; `adjust_audio` takes
+  `clips`. Reuse: the `loudness` request and its mix, the isolated-track compile, `heardWords`. No new tool, no gate.
+  Deferred: a clip two people speak in, which has one level; levelling inside a clip. Evidence: engine and SDK tests;
+  on podcast 2 the reading names both passages the judges named, and levelling by it takes the voices from a range of
+  8.7 LU to 3.8 (standard deviation 1.53 to 0.81). Left: an agent run.
+- [~] **PE27** Craft the judges marked down more than once. Outcome: a recorded call looks like a show, cards and
+  montages stop repeating the same faults. Gap: thirteen two-ups were bare crops, ten punch-in cuts ran on one face, cards
+  covered lines, a documentary had no captions and did not say so, ads led with the product in 8.6 of 22 s. Slice: one
+  line each in the skill that owns it; a two-up recipe built with the real tools and looked at; the storytelling skill now
+  names ads, which no run had loaded it for; the colour check measures a cropped shot as cropped (it had called two people
+  from one call a match). Reuse: shapes, crops, keyframes, `apply_look`. Deferred: rounded panels, a two-up command.
+  Evidence: a dispatch test of the recipe, a rendered podcast frame, the colour-check test, +7 tokens a turn. Left: agent
+  runs on the podcast, an ad and a montage.
 
 ## Model and effort in the message box — `[~]` in progress (2026-12-27)
 

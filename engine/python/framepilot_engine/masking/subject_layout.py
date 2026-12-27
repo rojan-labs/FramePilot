@@ -41,6 +41,7 @@ import numpy as np
 import numpy.typing as npt
 
 from framepilot_engine.render.compiler import picture_placement_at
+from framepilot_engine.render.frame_plan import cropped_size
 from framepilot_engine.render.mattes import MatteReader, MatteRefusal, prepare_matte
 from framepilot_engine.timeline.models import Clip, Project
 
@@ -630,11 +631,8 @@ def measure_subject_layout(
         if clip.crop is not None
         else (0.0, 0.0, 1.0, 1.0)
     )
-    display_w, display_h = media.display_size() or (1.0, 1.0)
-    picture_size = (
-        max(1, round(display_w * crop[2])),
-        max(1, round(display_h * crop[3])),
-    )
+    exact_size = cropped_size(clip, media.display_size() or (1.0, 1.0))
+    raster = (max(1, round(exact_size[0])), max(1, round(exact_size[1])))
     speed = clip.speed if clip.speed else 1.0
     count = max(1, min(MAX_SAMPLES, int(samples)))
     reader = MatteReader(prepared, want_foreground=False)
@@ -647,7 +645,9 @@ def measure_subject_layout(
             source_seconds = clip.source_start + local * speed
             frame = reader.frame(_nearest_matte_index(reader, source_seconds))
             alpha = frame.alpha.astype(np.float32) / float(frame.maximum)
-            placement = picture_placement_at(clip, local, picture_size, target, None)
+            placement = picture_placement_at(
+                clip, local, raster, target, None, picture_size=exact_size
+            )
             punched_in = punched_in or (
                 placement.width > target[0] * PUNCH_IN_SCALE
                 and placement.height > target[1] * PUNCH_IN_SCALE

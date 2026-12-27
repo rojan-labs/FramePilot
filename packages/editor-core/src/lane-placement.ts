@@ -149,6 +149,27 @@ export function nextLayerId(timeline: Timeline, layerType: Track['type']): strin
   return id;
 }
 
+/** The `_2` that tells a lane from the first of its name. */
+const LANE_NUMBER = /_\d+$/;
+
+/**
+ * The next free id for a lane that says what it holds: `cutaway_1`, `music_2`.
+ *
+ * A track stores no name, so its id is the only thing the assistant, the project file and a
+ * tool reading it have to go by. Use this when the caller knows the material;
+ * {@link nextLayerId} is for a lane opened with nothing known about it.
+ *
+ * @param timeline - Current timeline, for collision avoidance.
+ * @param name - What the lane holds, or the id of a lane to continue: `titles` gives `titles_2`.
+ */
+export function nextNamedLaneId(timeline: Timeline, name: string): string {
+  const taken = new Set(timeline.tracks.map((track) => track.id));
+  const base = name.replace(LANE_NUMBER, '');
+  let n = taken.has(base) ? 2 : 1;
+  while (taken.has(`${base}_${String(n)}`)) n += 1;
+  return `${base}_${String(n)}`;
+}
+
 /** A lane chosen for a placement, plus any ops needed to make it exist first. */
 export interface AllocatedLane {
   /** The lane the clip should be placed on. */
@@ -247,15 +268,24 @@ export function createLaneAllocator(timeline: Timeline): {
         return { trackId: reusable.id, setupOps: [] };
       }
 
-      const layerId = nextLayerId(
+      const layerId = nextNamedLaneId(
         { tracks: [...timeline.tracks, ...opened.map((l) => ({ id: l.id }) as Track)] },
-        role,
+        named.id,
       );
       opened.push({ id: layerId, type: role });
       book(layerId, start, end);
       return {
         trackId: layerId,
-        setupOps: [{ type: 'add_layer', layerId, layerType: role, atIndex: 0 }],
+        setupOps: [
+          {
+            type: 'add_layer',
+            layerId,
+            layerType: role,
+            atIndex: 0,
+            // Overflow from a labelled track is the same material, so the mix must find it too.
+            ...(named.role === undefined ? {} : { role: named.role }),
+          },
+        ],
       };
     },
   };

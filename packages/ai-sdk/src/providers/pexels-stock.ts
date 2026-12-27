@@ -101,7 +101,7 @@ export const PEXELS_VIDEO_POPULAR_URL = `${PEXELS_API_BASE}${PEXELS_VIDEO_POPULA
  * earns harsher throttling. Being anonymous about it would also be rude to a
  * service handing out free keys.
  */
-const USER_AGENT = 'FramePilot/1.0 (+https://framepilot.app)';
+const USER_AGENT = 'FramePilot/1.0 (+https://framepilot.rojanacharya.com)';
 
 /** The canonical licence page, so a curious user can read the actual terms. */
 const PEXELS_LICENSE_URL = 'https://www.pexels.com/license/';

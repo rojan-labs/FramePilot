@@ -156,6 +156,7 @@ def test_color_grade_rejects_unrendered_types_and_bad_params() -> None:
 def test_audio_gain_is_bounded() -> None:
     rejects("adjust_audio", {"clipId": "clip", "gainDb": 25})
     rejects("adjust_audio", {"clipId": "clip", "gainDb": -121})
+    rejects("adjust_audio", {"clips": [{"clipId": "clip", "gainDb": 25}]})
     validate("adjust_audio", {"clipId": "clip", "gainDb": -12})
 
 

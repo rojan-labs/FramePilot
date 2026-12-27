@@ -131,7 +131,7 @@ aimed and which are only centred. A `crop` you pass is never moved.
 | `set_caption_style`                 | Set/clear one cue's composition override                       | write            | yes        |
 | `add_keyframes`                     | Add animation keyframes (e.g. zoom)                            | write            | yes        |
 | `apply_color_grade`                 | Apply a color grade                                            | write            | yes        |
-| `adjust_audio`                      | Volume/gain (dB)                                               | write            | yes        |
+| `adjust_audio`                      | Volume/gain (dB) of a clip, a track, or several clips          | write            | yes        |
 | `add_transition`                    | Transition onto a clip                                         | write            | yes        |
 | `track_object`                      | Attach a face/bbox tracker to a clip                           | write            | yes        |
 | `transcribe`                        | Run host-owned ASR and propose a transcript patch              | analysis + write | yes        |
@@ -315,6 +315,17 @@ raise would cross the ceiling; peak `normalize` sets a peak, not loudness. It me
 timeline, not the Export dialog's optional Loudness preset, which normalises the delivered
 file instead.
 
+**Voices.** When two or more clips speak in the window, a `mix` or `dialogue` reading also says
+how loud each voice is against the others. The host sends the speaking clips with the seconds
+their words are heard (`voice-levels.ts`); the engine meters those words only, gated as R128
+gates a programme, on the speaking tracks alone. A pause, a laugh or music under the voice is
+therefore not in the figure. The reading gives the middle, the spread and at most sixteen clips
+that stand 2 dB or more off the middle, each with the absolute `gainDb` that brings it there.
+`adjust_audio` takes them back in one call as `clips: [{ clipId, gainDb }]`. When nothing else
+plays, the mix already rendered is read again; otherwise the voices' tracks are composed once
+more. It is a fact, never a gate (ADR 0199): a radio call may be meant to differ. A clip two
+people speak in has one level, the louder one's mostly.
+
 A loudness window may span thirty minutes at 60 fps (picture evidence windows stay at 300
 frames): integrated loudness is gated against the programme's own level, so it cannot be
 assembled from short windows. An empty timeline or a range past its end is refused before
@@ -359,6 +370,14 @@ Both accept `null` to clear their layer. Unknown template ids and unbundled font
 rejected at the tool boundary so DOM preview and deterministic export cannot silently diverge.
 
 ### Text overlay tools
+
+`add_text_layer` without `start` and `end` shows the text while its own words are heard in the edit, long
+enough to read (ADR 0221). One time alone picks the nearest place when the words are heard more than once.
+Words that are not heard are refused with that fact. The Python tool needs both times.
+
+After any edit, a text whose words are the words heard near it is compared with them. The result and the
+`quoted_speech` check give both times when they are apart, and the words that differ. Titles, names and
+paraphrases are not reported.
 
 `add_text_layer` takes an optional `style`: an id from the text overlay style catalog
 (`@framepilot/timeline-schema/text-overlay-styles`), validated as an enum of catalog ids. The

@@ -186,12 +186,33 @@ const AudioEvidenceRequestSchema = RequestBaseSchema.extend({
     message: "splice isolates its own tracks, so channels must be 'mix'.",
   });
 
+/** The speaking clips to level against each other (`VoicesQuery`, `validation/temporal_evidence.py`). */
+const VoicesQuerySchema = z
+  .object({
+    trackIds: z.array(z.string().min(1)).min(1),
+    passages: z
+      .array(
+        z
+          .object({
+            clipId: z.string().min(1),
+            /** Timeline seconds, like the speech inside it. */
+            start: finite.nonnegative(),
+            end: finite.nonnegative(),
+            speech: z.array(z.tuple([finite, finite])).min(1),
+          })
+          .strict(),
+      )
+      .min(1),
+  })
+  .strict();
+
 const LoudnessEvidenceRequestSchema = RequestBaseSchema.extend({
   kind: z.literal('loudness'),
   ...frameRangeFields,
   channels: z.enum(['mix', 'dialogue', 'music', 'sfx']),
   targetLufs: finite.max(0).default(-14),
   toleranceLu: finite.nonnegative().default(1),
+  voices: VoicesQuerySchema.optional(),
 })
   .strict()
   .refine((value) => value.endFrame > value.startFrame, {
@@ -342,6 +363,19 @@ const ShotColorSampleSchema = z
         })
         .strict(),
     ),
+    /** The tonal zones that show greys, and how far those lean. Empty where nothing is neutral. */
+    neutrals: z
+      .array(
+        z
+          .object({
+            zone: z.enum(['shadows', 'mids', 'highlights']),
+            warmth: finite,
+            greenMagenta: finite,
+            coverage: unitInterval,
+          })
+          .strict(),
+      )
+      .default([]),
   })
   .strict();
 export type ShotColorSample = z.infer<typeof ShotColorSampleSchema>;
@@ -421,6 +455,10 @@ export const TemporalEvidenceResultSchema = z.discriminatedUnion('kind', [
         truePeakDbfs: fromEngine(finite),
         /** The mix's highest sample before the full-scale clip (the true peak is after it). */
         samplePeakDbfs: fromEngine(finite),
+        /** Each asked-about clip's speech level (LUFS), empty where nothing was audible. */
+        voices: fromEngine(
+          z.array(z.object({ clipId: z.string(), lufs: fromEngine(finite) }).strict()),
+        ),
       })
       .strict(),
   }).strict(),

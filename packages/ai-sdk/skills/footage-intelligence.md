@@ -14,7 +14,7 @@ How to learn what the footage holds and choose the moment an edit needs: what ea
 - **Ask the narrowest question.** Map once for the overall shape, describe only the assets that look promising, search for one specific thing, look at frames to judge quality. Skip the map when the span you need is already known, and re-open a read you already made with `recall_evidence` instead of running it again.
 - **When the request names the clip for a slot,** find the best moment inside that clip (the peak of the action, clean focus, good light) instead of reopening which clip to use.
 - **Compare at least two candidates.** Rank on: does it show the thing; is the action complete inside the span; steadiness and focus; exposure; where the subject sits, which decides whether a crop will work; whether it repeats a shot already used. The first search hit is the closest match to the words, not the best shot.
-- **Usable length.** A pick needs about 2–3 s of steady material around the moment, or there is no room to trim it to the cut. In a long take, choose the moment inside it; the take is not the shot.
+- **Usable length.** A pick needs about 2–3 s of steady material around the moment, or there is no room to trim it to the cut. In a long take, choose the moment inside it; the take is not the shot. Using part of a take leaves the rest of it available: the media bin lists the seconds of each source not in the film yet.
 - **End in a decision.** Gathering is finished when the choice is made: note the asset, the source span and why it won, then cut.
 
 ## Do

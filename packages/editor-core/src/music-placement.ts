@@ -14,6 +14,7 @@
  * patch identity. `@framepilot/ai-sdk` re-exports this for the agent path.
  */
 import type { Asset, Project, Timeline } from '@framepilot/timeline-schema';
+import { nextNamedLaneId } from './lane-placement.js';
 import type { AnyOperation } from './patch.js';
 
 /**
@@ -45,11 +46,7 @@ const MIN_SCORED_SECONDS = 1 / 60;
  * land on separate layers rather than colliding.
  */
 export function nextMusicLayerId(timeline: Timeline): string {
-  const taken = new Set(timeline.tracks.map((track) => track.id));
-  for (let n = 1; ; n += 1) {
-    const candidate = `music_${n}`;
-    if (!taken.has(candidate)) return candidate;
-  }
+  return nextNamedLaneId(timeline, 'music');
 }
 
 /**

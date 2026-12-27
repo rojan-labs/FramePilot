@@ -28,7 +28,7 @@ import {
   lastPictureEnd,
   picturePlacementConflict,
 } from './picture-occupancy.js';
-import { nextLayerId as nextLaneId, trackHasRoomFor } from './lane-placement.js';
+import { nextNamedLaneId, trackHasRoomFor } from './lane-placement.js';
 import { addClipId } from './operations.js';
 
 /**
@@ -37,6 +37,9 @@ import { addClipId } from './operations.js';
  * trims it afterwards; there is no separate "still duration" setting.
  */
 export const DEFAULT_STOCK_STILL_SECONDS = 5;
+
+/** What a lane opened for stock footage is called. */
+const STOCK_LANE_NAME = 'stock';
 
 /**
  * Overlap tolerance, matching the renderer's `MIN_EDIT_SECONDS`. Butting a
@@ -108,17 +111,6 @@ function hasRoomFor(track: Track, start: number, end: number): boolean {
   return !track.clips.some(
     (clip) => clip.start < end - MIN_EDIT_SECONDS && clip.end > start + MIN_EDIT_SECONDS,
   );
-}
-
-/** A non-colliding, deterministic id for a new layer, matching the renderer's scheme. */
-function nextLayerId(timeline: Timeline, layerType: Track['type']): string {
-  let n = timeline.tracks.length + 1;
-  let id = `layer_${layerType}_${n}`;
-  while (timeline.tracks.some((track) => track.id === id)) {
-    n += 1;
-    id = `layer_${layerType}_${n}`;
-  }
-  return id;
 }
 
 /**
@@ -216,7 +208,7 @@ export function buildAddStockOps(
     };
   }
 
-  const layerId = nextLayerId(timeline, 'video');
+  const layerId = nextNamedLaneId(timeline, STOCK_LANE_NAME);
   return {
     operations: [
       addAsset,
@@ -441,7 +433,7 @@ function stockLaneOperations(
   lane: Track | undefined,
   extra: (clipId: string) => readonly AnyOperation[],
 ): StockLanePlacement {
-  const trackId = lane?.id ?? nextLaneId(timeline, PICTURE_LANE);
+  const trackId = lane?.id ?? nextNamedLaneId(timeline, STOCK_LANE_NAME);
   const clipId = addClipId(timeline, trackId, asset.id, span.start);
   // The same file already in the bin is reused. A different file under the same id (a Pexels
   // photo and video can share a numeric id) is added anyway, so the validator refuses the clash

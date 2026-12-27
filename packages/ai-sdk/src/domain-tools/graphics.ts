@@ -49,6 +49,7 @@ import {
   syntheticClipKind,
   textEffectId,
   textOverlayClipId,
+  nextNamedLaneId,
 } from '@framepilot/editor-core';
 import { verifyTransitions } from '../verify.js';
 import type { ToolSpec } from '../tool-registry.js';
@@ -58,6 +59,7 @@ import { shapeColour } from './elements.js';
 import type { ToolContext } from '../tool-context.js';
 import { largestFittingOverlaySizePercent, overflowingWords } from '../overlay-fit.js';
 import { withEveryGap, withLineChange } from '../lockup-lines.js';
+import { overlayTiming } from '../quoted-speech.js';
 import { describeTextOverlayLook } from '../text-overlay-style-facts.js';
 import {
   MAX_CAPTION_EM_VALUE,
@@ -1095,6 +1097,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       name: 'add_text_layer',
       description:
         'Add a text overlay on a track over a timeline range (start/end seconds). ' +
+        'For words somebody says in the edit, leave start and end out: it shows while they are ' +
+        'heard, long enough to read. If they are heard more than once, start picks the nearest. ' +
         'If the track is busy over that range the overlay goes on another free ' +
         'overlay track, or a new one, and the result says where it landed. `style` ' +
         'applies a designed text overlay style whole — typeface, size, colour, ' +
@@ -1125,8 +1129,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       .object({
         trackId: z.string(),
         text: z.string(),
-        start: seconds,
-        end: seconds,
+        start: seconds.optional(),
+        end: seconds.optional(),
         /** Percentage of FRAME HEIGHT, matching what the editor's Inspector writes. */
         sizePercent: numeric(z.number().positive().max(100)).optional(),
         color: z.string().optional(),
@@ -1144,7 +1148,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       })
       .strict(),
     (args, ctx) => {
-      const a = textColourArgs(args);
+      const a = { ...textColourArgs(args), ...overlayTiming(ctx.project, args) };
       // Resolve the lane instead of trusting the one the model named.
       //
       // A track cannot hold overlapping clips, and the description below has always
@@ -1573,7 +1577,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       }
       // No effect lane yet: create one at the FRONT (index 0) so it sits above
       // the picture, then add the layer to it. Two ops, one patch, one undo.
-      const trackId = id('fx_track', ctx.project.timeline.tracks.length);
+      const trackId = nextNamedLaneId(ctx.project.timeline, 'effects');
       return [
         { type: 'add_layer', layerId: trackId, layerType: 'effect', atIndex: 0 },
         { type: 'add_effect_layer', trackId, layer },

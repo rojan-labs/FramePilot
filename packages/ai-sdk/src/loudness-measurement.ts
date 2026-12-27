@@ -15,6 +15,7 @@ import type { Project } from '@framepilot/timeline-schema';
 import { numeric, seconds } from './domain-tools/tool-args.js';
 import { TemporalEvidenceBatchSchema, TEMPORAL_EVIDENCE_VERSION } from './temporal-review.js';
 import type { HostToolOutcome } from './tool-executor.js';
+import { describeVoices, voicesQuery } from './voice-levels.js';
 
 /** The engine's widest loudness window (`MAX_LOUDNESS_WINDOW_FRAMES`: thirty minutes at 60 fps). */
 export const MAX_LOUDNESS_WINDOW_FRAMES = 30 * 60 * 60;
@@ -143,11 +144,21 @@ export function loudnessRefusal(project: Project, rawArgs: unknown): string | un
   return 'refusal' in window ? window.refusal : undefined;
 }
 
-/** The engine request for one window. */
+/** The engine request for one window, with the voices in it when there are several to compare. */
 export function loudnessRequest(
+  project: Project,
   window: LoudnessWindow,
   requestId: string,
 ): Record<string, unknown> {
+  const { role } = window;
+  const voices =
+    role === 'mix' || role === 'dialogue'
+      ? voicesQuery(project, {
+          start: window.startFrame / window.fps,
+          end: window.endFrame / window.fps,
+          ...(role === 'dialogue' ? { role } : {}),
+        })
+      : undefined;
   return {
     schemaVersion: TEMPORAL_EVIDENCE_VERSION,
     requestId,
@@ -157,6 +168,7 @@ export function loudnessRequest(
     endFrame: window.endFrame,
     channels: window.role,
     reason: `Measure the ${window.role} loudness`,
+    ...(voices === undefined ? {} : { voices }),
   };
 }
 
@@ -284,7 +296,11 @@ function peakLines(reading: LoudnessReading, args: MeasureLoudnessArgs): string[
  * Every figure comes off the engine; nothing is estimated. The one derived number — the true
  * peak a gain change would leave — is labelled "about", because it assumes a flat gain.
  */
-export function describeLoudness(reading: LoudnessReading, args: MeasureLoudnessArgs): string {
+export function describeLoudness(
+  reading: LoudnessReading,
+  args: MeasureLoudnessArgs,
+  voices: readonly string[] = [],
+): string {
   const silent = reading.integratedLufs <= SILENCE_GATE_LUFS;
   const lines = [figuresLine(reading)];
   if (!silent) lines.push(...targetLines(reading, args), ...peakLines(reading, args));
@@ -295,12 +311,14 @@ export function describeLoudness(reading: LoudnessReading, args: MeasureLoudness
         'the target will be met.',
     );
   }
+  lines.push(...voices);
   lines.push('Measure again after any change.');
   return lines.join('\n');
 }
 
 /** Settle the engine's answer into the tool outcome. */
 export function interpretLoudness(
+  project: Project,
   data: unknown,
   requestId: string,
   window: LoudnessWindow,
@@ -348,7 +366,7 @@ export function interpretLoudness(
         ? {}
         : { targetLufs: args.targetLufs, gapLu: round1(args.targetLufs - reading.integratedLufs) }),
       ...(args.maxTruePeakDbtp === undefined ? {} : { maxTruePeakDbtp: args.maxTruePeakDbtp }),
-      reading: describeLoudness(reading, args),
+      reading: describeLoudness(reading, args, describeVoices(project, result.sample.voices ?? [])),
     },
   };
 }

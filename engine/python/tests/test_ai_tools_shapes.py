@@ -97,11 +97,11 @@ def test_add_shape_opens_a_new_overlay_lane_when_the_span_is_busy() -> None:
     ops = _ops("add_shape", {"shape": "ellipse/outline", "start": 2, "end": 4}, busy)
     assert ops[0] == {
         "type": "add_layer",
-        "layerId": "layer_overlay_3",
+        "layerId": "o1_2",
         "layerType": "overlay",
         "atIndex": 0,
     }
-    assert ops[1]["trackId"] == "layer_overlay_3"
+    assert ops[1]["trackId"] == "o1_2"
 
 
 def test_add_shape_refuses_a_shape_that_draws_nothing() -> None:

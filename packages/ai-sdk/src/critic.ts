@@ -75,6 +75,7 @@ import {
 import { cutSubjectFinding } from './subject-framing.js';
 import type { SubjectTracks } from './subject-position.js';
 import { pauseAt, type SourcePauses } from './pauses.js';
+import { describeQuote, quoteCards } from './quoted-speech.js';
 import type { SourceCuts } from './source-shots.js';
 import type { VisionReviewReport } from './vision-review.js';
 import { createLogger } from '@framepilot/shared-types';
@@ -117,6 +118,8 @@ export type CheckId =
   | 'stray_words'
   /** Listening to the cuts, every word the transcript puts in a clip is heard in it. */
   | 'words_heard'
+  /** Text that quotes the speech has its words and shows while they are heard. */
+  | 'quoted_speech'
   | 'dead_air'
   | 'transition_fit'
   | 'audio_slam'
@@ -2748,6 +2751,30 @@ function checkStrayWords(speech: readonly HeardClip[]): CriticCheck {
   );
 }
 
+/** Quotes described in one finding before the rest are counted. */
+const QUOTES_SHOWN = 4;
+
+/**
+ * Does text that quotes the speech say what is heard, when it is heard?
+ *
+ * The news baseline showed cards of radio talk up to 1.5 s before the voice (ADR 0221).
+ */
+function checkQuotedSpeech(project: Project, pauses: SourcePauses | undefined): CriticCheck {
+  const label = 'Quotes on screen match the voice';
+  const cards = quoteCards(project, pauses);
+  if (cards.length === 0) {
+    return check('quoted_speech', label, 'skipped', 'No text on screen quotes the speech.');
+  }
+  const off = cards.flatMap((card) => describeQuote(card) ?? []);
+  if (off.length === 0) {
+    const count = `${String(cards.length)} quote${cards.length === 1 ? '' : 's'}`;
+    return check('quoted_speech', label, 'pass', `${count} on screen, in step with the voice.`);
+  }
+  const more = off.length - QUOTES_SHOWN;
+  const rest = more > 0 ? ` ${String(more)} more differ from the voice.` : '';
+  return check('quoted_speech', label, 'warn', `${off.slice(0, QUOTES_SHOWN).join('. ')}.${rest}`);
+}
+
 /** Lost words named in one finding: what fits the line a turn is shown. */
 const LOST_WORDS_SHOWN = 4;
 
@@ -3510,6 +3537,7 @@ export function critique(project: Project, options: CritiqueOptions = {}): Criti
     checkWordSevered(project, fps, loop, speech, options.pauses),
     checkStrayWords(speech),
     checkWordsHeard(speech, options.cutsHeard),
+    checkQuotedSpeech(project, options.pauses),
     checkDeadAir(project, fps, options, loop),
     checkTransitionFit(project, fps),
     checkAudioSlam(project, fps),

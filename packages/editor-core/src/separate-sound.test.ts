@@ -178,9 +178,9 @@ describe('separating a shot from its sound', () => {
     };
     const after = separate({ tracks: [...dialogue().tracks, bed] }, 'a');
 
-    expect(after.tracks.map(({ id }) => id)).toEqual(['v1', 'layer_audio_3', 'music']);
+    expect(after.tracks.map(({ id }) => id)).toEqual(['v1', 'sound_1', 'music']);
     expect(mixOf(after, 'bed')).toEqual({
-      ...{ gainDb: -12, fadeOutSeconds: 1, duckUnderTrackIds: ['v1', 'layer_audio_3'] },
+      ...{ gainDb: -12, fadeOutSeconds: 1, duckUnderTrackIds: ['v1', 'sound_1'] },
     });
   });
 
