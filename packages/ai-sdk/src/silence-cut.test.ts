@@ -142,6 +142,36 @@ describe('silenceCutOps', () => {
   });
 });
 
+describe('a shot and its separated sound', () => {
+  it('cuts both, and counts the silence once', () => {
+    const project = projectWithClip(0, 0, 10);
+    const [picture] = project.timeline.tracks;
+    const [shot] = picture!.clips;
+    const gain = { id: 'g', type: 'audio_gain', params: { gainDb: 0, muted: true }, keyframes: [] };
+    const separated = {
+      ...project,
+      transcript: [],
+      timeline: {
+        ...project.timeline,
+        tracks: [
+          { ...picture!, clips: [{ ...shot!, effects: [gain] }] },
+          { id: 'a1', type: 'audio', clips: [{ ...shot!, id: 'c1__sound', trackId: 'a1' }] },
+        ],
+      },
+    } as Project;
+    const { ops, cuts, removedSeconds } = silenceCutOps(
+      separated,
+      { assetId: 'asset_1', ranges: [{ start: 4, end: 6 }] },
+      { minSilenceSeconds: 0.5, keepSeconds: 0 },
+    );
+    expect(ops).toMatchObject([
+      { type: 'ripple_delete', trackId: 'video_1', start: 4, end: 6 },
+      { type: 'ripple_delete', trackId: 'a1', start: 4, end: 6 },
+    ]);
+    expect([cuts.length, removedSeconds]).toEqual([1, 2]);
+  });
+});
+
 describe('wordSafeRange — a cut never opens inside a word (P4.1)', () => {
   const words = [
     { start: 1.0, end: 1.4 },
