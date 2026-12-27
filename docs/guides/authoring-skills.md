@@ -95,7 +95,7 @@ preventing incomplete first-party modules from shipping.
 - `load_skill` is a plain read tool: it returns
   `{ name, description, tools, body }` from `ToolContext.skills`, or an error
   listing the valid names.
-- Once loaded, a body is removed from the rolling action log and pinned into the
+- Once loaded, a body is kept out of the run history and pinned into the
   run-stable instruction head. Repeat loads point to that pinned copy. A run may
   pin at most eight bodies; further loads are refused honestly rather than silently
   growing or truncating the prompt.

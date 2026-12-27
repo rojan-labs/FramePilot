@@ -242,7 +242,13 @@ Prompt assembly follows a responsibility hierarchy
    run. The head is rebuilt only when the plan identity or loaded-skill ledger changes.
 4. After that head, a stage-aware working-state briefing records established facts,
    decisions, applied work, failures, verification, blockers, and the next action. Any
-   steering/recovery instruction and the bounded action log follow it.
+   steering/recovery instruction follows it.
+
+Between 3 and 4 sits the **run history** ([ADR 0213](../adr/0213-one-run-history-owns-the-words-the-results-and-the-pictures.md)):
+the assistant's own words, its steps and results, and the pictures it was shown, each picture
+beside the step that asked for it. It only grows between turns, so providers that cache prompts
+read it back instead of paying for it again. When it outgrows its budget it is cut to about half
+in one step: old results first, then old steps, and the assistant's words last.
 
 This order lets a long run continue from its current stage instead of re-reading the
 project after every tool result. The global agent contract still owns behavioral rails

@@ -4,6 +4,8 @@
 **Date:** 2026-08-27
 **Related:** ADR 0075 (task memory), ADR 0080 (context manifest), ADR 0149 (a run holding
 unspent candidates may not fetch more)
+**Amended by:** [ADR 0213](0213-one-run-history-owns-the-words-the-results-and-the-pictures.md): `findingsBudgetTokens` is replaced by `historyBudget`, which still
+scales with the measured room.
 
 ## Context
 

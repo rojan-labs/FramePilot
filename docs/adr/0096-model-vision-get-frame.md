@@ -4,6 +4,8 @@
 - **Date:** 2026-08-04
 - **Supersedes / relates to:** ADR 0070 (TwelveLabs understanding), ADR 0076 (canonical
   timeline mapping), ADR 0088 (effect layers)
+- **Amended by:** [ADR 0213](0213-one-run-history-owns-the-words-the-results-and-the-pictures.md): in an agent run a frame stays beside the step that asked for it.
+  The question route still shows it once.
 
 ## Context
 
