@@ -11,7 +11,7 @@
  *     `media/<projectId>/<name>`, named by `safeFileName` + `dedupeName`. They are cloned
  *     (APFS copy-on-write) instead of chunk-uploaded: same bytes, same name rules.
  *  2. `probeMediaFile`: the duration. ffprobe reads it here; the renderer reads the
- *     `<video>` element's.
+ *     `<video>` element's. A still gets the renderer's default length.
  *  3. `deriveEngineMedia` → main's `mediaImportAsset` → `importAssetViaSidecar` with a
  *     proxy and the brain ids.
  *  4. main's `enrolmentTargetFor` → the asset enroller: the visual-index loop with the
@@ -99,7 +99,8 @@ async function main(): Promise<void> {
   const { AiConfigStore } = await import('../electron/ai/ai-config.js');
   const { visualIndexCredentialsFor } = await import('../electron/ai/visual-index-credentials.js');
   // The renderer's own id and asset builders, so ids and shapes match an app import.
-  const { assetIdFor, buildAsset, kindOf } = await import('../../web-editor/src/editor/import.js');
+  const { assetIdFor, buildAsset, IMAGE_DEFAULT_SECONDS, kindOf } =
+    await import('../../web-editor/src/editor/import.js');
   const { newProject, uniqueProjectId } = await import('../../web-editor/src/editor/project.js');
 
   const projectId = safeProjectId(uniqueProjectId(NAME));
@@ -156,7 +157,6 @@ async function main(): Promise<void> {
       const onDisk = path.join(mediaDir, name);
       copyFileSync(source, onDisk, fsConstants.COPYFILE_FICLONE);
       const relativePath = path.posix.join(MEDIA_DIR, projectId, name);
-      const durationSeconds = probeDurationSeconds(onDisk);
       const assetId = assetIdFor(
         name,
         project.assets.map((asset) => asset.id),
@@ -164,12 +164,14 @@ async function main(): Promise<void> {
       say('importing', {
         file: fileName,
         bytes: statSync(onDisk).size,
-        durationSeconds,
         assetId,
       });
       const request = { inputPath: onDisk, proxy: true, projectId, assetId };
       const derived = await importAssetViaSidecar(ENGINE, request);
       if (!derived.ok) throw new Error(`asset-media failed for ${fileName}: ${derived.error}`);
+      const kind = kindOf(`${derived.kind}/`);
+      const durationSeconds =
+        kind === 'image' ? IMAGE_DEFAULT_SECONDS : probeDurationSeconds(onDisk);
       const { width, height, pixelAspectRatio, rotation, peaks, peaksPerSecond } = derived.media;
       const { thumbnailPaths, proxyPath } = derived.media;
       const media = {
@@ -187,7 +189,7 @@ async function main(): Promise<void> {
         ...(proxyPath !== undefined ? { proxyPath } : {}),
       };
       const asset = buildAsset(
-        { path: relativePath, fileName: name, durationSeconds, kind: kindOf(`${derived.kind}/`) },
+        { path: relativePath, fileName: name, durationSeconds, kind },
         project.assets.map((a) => a.id),
         Object.keys(media).length > 0 ? media : undefined,
       );
