@@ -1,6 +1,6 @@
 # ADR 0197 — Text overlay lockups: per-line styles on one overlay
 
-- **Status:** Accepted.
+- **Status:** Accepted. Decision 2 amended 2026-12-27 (see [Amendment](#amendment-2026-12-27)).
 - **Date:** 2026-09-30
 - **Decided by:** maintainer request (2026-09-30): "the styles that you give are very naive … the
   background of the styles is also not looking good … research the text overlays used by
@@ -75,9 +75,31 @@ collide as soon as either wraps.
   line's chip. Lockup lines are short. The desktop monitor draws the engine raster, so it is
   exact.
 - Deferred:
-  - Per-line editing in the Inspector: lines keep their look while the Inspector edits the base.
+  - Per-line editing in the Inspector. The assistant can restyle one line (see the amendment).
   - Per-word colour inside a line. An accent word goes on its own line.
   - Rotated script accents.
   - Anchoring a lower third by its left edge (a box is placed by its centre).
   - Lockup-aware `title_metrics` (#146).
   - The browser-only fallback raster (#142) draws a lockup's text plainly.
+
+## Amendment 2026-12-27
+
+**A look set on the whole overlay reaches every line.** Decision 2 let the lines keep their own
+values. In a real run the assistant made a two-line title white, bold and opaque three times. The
+tool said "Restyled", the second line stayed thin and grey, and the client was told it read clearly.
+The Inspector's colour and weight had the same trap. "Make the title white" means all of it, so:
+
+- A colour, weight, face, background or typography field set with no line named replaces the lines'
+  own value for that field. `scale` and `spaceBefore` stay: they are the lockup's proportions.
+- One exception: a line with its own letter colour on its own box keeps that pair unless both are
+  set, because white letters on its white box would erase it.
+- `lookOnEveryLine` (`text-overlay-styles.ts`) holds the rule for the assistant and the Text panel;
+  the Python `add_text_layer` has a twin.
+- `set_text_style` takes `line` (1 is the first) to change one line alone, its size in percent of
+  the frame height as everywhere else. Placement stays the overlay's.
+- When a line still differs from what was asked (its size, that pair, a weight its face does not
+  ship, a see-through colour), the result the model reads says so in one sentence.
+- The title fit measures each line in its own size and face.
+
+The cost: a person can no longer recolour only the headline of a lockup in the Inspector, until it
+has a line picker. The assistant can, with `line`.

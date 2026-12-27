@@ -12561,6 +12561,15 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   `claude-opus-5-6` is in the model catalogue. Never writes `ai-config.json`.
 - [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
 - [ ] **PE2** Baseline run and score for each set.
+- [~] **PE5** Restyling a title reaches every line, and one line can be restyled alone (scoreboard D4).
+  Scope gate. Outcome: a title made white and heavier is white and heavier on every line of the export.
+  Gap: a two-line style's second line kept its own look while the tool answered "Restyled"; the Text
+  panel's colour and weight had the same trap. Minimum slice: `lookOnEveryLine`, `line` on
+  `set_text_style`, a sentence naming what a line keeps, a fit that measures each line. Reuse:
+  `typography.lines`, `set_effect_params`, the title fit; no new tool, operation or schema. Deferred: a
+  line picker in the Inspector, `line` on `add_text_layer`, per-line geometry in the overlap check.
+  Evidence: the travel title before and after through `grab_frame`, unit tests, undo. Left: the travel
+  brief run again. ADR 0197 amended.
 
 **Last updated:** 2026-12-27
 
