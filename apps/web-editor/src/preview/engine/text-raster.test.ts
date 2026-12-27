@@ -58,9 +58,11 @@ describe('text overlay layout mirrors render/text_overlay.py', () => {
     });
   });
 
-  it('honours fontSizePercent over a legacy fontSize, with the 16px floor', () => {
+  it('honours fontSizePercent over a legacy fontSize, at the same share of any frame', () => {
     expect(textOverlayLayout({ fontSizePercent: 10, fontSize: 99 }, 1280, 720).fontSize).toBe(72);
-    expect(textOverlayLayout({ fontSizePercent: 1 }, 1280, 720).fontSize).toBe(16);
+    expect(textOverlayLayout({ fontSizePercent: 1 }, 1280, 720).fontSize).toBe(7);
+    // 4.6 % is 49 px of a 1080-line export and 13 px of a 288-line sheet, never a fixed minimum.
+    expect(textOverlayLayout({ fontSizePercent: 4.6 }, 512, 288).fontSize).toBe(13);
     expect(textOverlayLayout({ fontSize: 30.7 }, 1280, 720).fontSize).toBe(30);
   });
 

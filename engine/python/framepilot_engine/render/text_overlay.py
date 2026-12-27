@@ -77,6 +77,7 @@ from framepilot_engine.render.captions import (
 )
 from framepilot_engine.render.captions import (
     _load_font,
+    font_px,
     measure_caption_layout,
     render_caption_raster,
     wrap_lines,
@@ -92,7 +93,6 @@ _MAX_WIDTH_FRACTION = 0.85
 # Default font height as a fraction of frame height (larger than captions —
 # overlays/titles read as a deliberate on-screen element, not a subtitle).
 _FONT_HEIGHT_FRACTION = 1 / 14
-_MIN_FONT_SIZE = 16
 #: Mirrors ``DEFAULT_TEXT_PARAMS.boxWidthPercent`` in the web editor.
 _DEFAULT_BOX_WIDTH_PERCENT = 80.0
 _ALIGNMENTS = frozenset({"left", "center", "right"})
@@ -139,8 +139,8 @@ _SPACE_BEFORE_RANGE = (-3.0, 3.0)
 
 
 def _font_size_for(frame_height: int) -> int:
-    """Pick a legible default text-overlay font size for a frame of ``frame_height``."""
-    return max(_MIN_FONT_SIZE, int(frame_height * _FONT_HEIGHT_FRACTION))
+    """The default text-overlay font size for a frame of ``frame_height``."""
+    return font_px(frame_height * _FONT_HEIGHT_FRACTION)
 
 
 def _color_from_param(value: Any) -> tuple[int, int, int, int]:
@@ -182,7 +182,7 @@ def text_overlay_style(
     font_size = _font_size_for(frame_height)
     percent = params.get("fontSizePercent")
     if isinstance(percent, int | float) and not isinstance(percent, bool) and percent > 0:
-        font_size = max(_MIN_FONT_SIZE, int(frame_height * float(percent) / 100.0))
+        font_size = font_px(frame_height * float(percent) / 100.0)
     else:
         raw_size = params.get("fontSize")
         if isinstance(raw_size, int | float) and not isinstance(raw_size, bool) and raw_size > 0:
