@@ -52,6 +52,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Fixed
 
 - Text: titles and captions now take the same share of the picture in the preview, in the frames the assistant checks and in the export. Small text used to be drawn larger in a small preview, so it could wrap or overlap there and nowhere else.
+- Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.
 - Media: photos and logos are now described and searchable like video clips. FramePilot looked for a frame 2.5 seconds into a still, found none, and left the picture without a description.
 - Media: when the service that makes footage searchable by what is on screen shuts down, preparing footage no longer stops at the first file with a message blaming your keys. FramePilot says the service is no longer available, still measures every clip, and still describes it if a vision provider is set up. When the cause is that your NVIDIA account was never given access to the model, it says that instead, and where access is granted.
 - Editor: on a project cut from many recordings, a clip from another recording just after the playhead could start without sound for a moment when you pressed play right after a jump. The monitor now gets the sound of the next few seconds ready first, whichever recording it comes from.
