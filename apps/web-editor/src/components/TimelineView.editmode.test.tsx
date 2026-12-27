@@ -64,6 +64,28 @@ function dropOnLane(lane: HTMLElement, clientX: number): void {
 
 const leftOf = (el: Element): string => (el as HTMLElement).style.left;
 
+describe('dropping a video on an audio track', () => {
+  const withAudioTrack: Timeline = {
+    tracks: [...timeline.tracks, { id: 'a1', type: 'audio', clips: [] }],
+  };
+  const size = { width: 1920, height: 1080 };
+
+  it.each([
+    ['one with sound plays there', { ...size, peaks: [0.5], peaksPerSecond: 1 }, 1],
+    ['a silent one is placed as picture', size, 0],
+  ])('%s', (_name, media, placed) => {
+    function AudioHost(): JSX.Element {
+      const editor = useEditor(withAudioTrack, ['a', 'b']);
+      return <TimelineView editor={editor} assets={[{ ...dropAsset, media }]} fps={30} />;
+    }
+    const { container } = render(<AudioHost />);
+    dropOnLane(container.querySelector('[data-track-id="a1"]') as HTMLElement, 0);
+    const lane = container.querySelector('[data-track-id="a1"]') as HTMLElement;
+    expect(lane.querySelectorAll('.clip-block')).toHaveLength(placed);
+    expect(container.querySelectorAll('.clip-block')).toHaveLength(2);
+  });
+});
+
 describe('TimelineView Insert edit mode', () => {
   it('Insert drop pushes the downstream same-lane clip right by the drop duration', () => {
     const { container } = render(<Host editMode="insert" />);
