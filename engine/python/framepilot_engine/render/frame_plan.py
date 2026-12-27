@@ -553,6 +553,27 @@ def fit_scale(
     return float(min(target_w / clip_w, target_h / clip_h))
 
 
+def shape_to_fill(size: tuple[int, int], target: tuple[int, int]) -> tuple[float, float]:
+    """The size a fitted picture is laid out as, so whole pixels leave no line at the frame's edge.
+
+    A crop keeps whole source pixels, which bends its shape by up to one of them: 57% of 1920x1080
+    is 1094x616, and fitting that to the frame it was cut for came out 1918 wide, a black line down
+    each side the preview never showed. A side short of the frame by no more than that rounding is
+    laid out as reaching it; a real bar is far wider and is left as it is.
+    """
+    base = fit_scale(size, target, fit_to_frame=True)
+    rounding = base + 1.0
+    laid = [
+        frame / base * _KEEP_WHOLE if 0.0 < frame - side * base <= rounding else float(side)
+        for side, frame in zip(size, target, strict=True)
+    ]
+    return (laid[0], laid[1])
+
+
+_KEEP_WHOLE = 1.0 + 1e-9
+"""``frame / base * base`` can land a hair under ``frame``, which MoviePy truncates a pixel off."""
+
+
 @dataclass(frozen=True)
 class TitleEnvelope:
     """A title's In/Out animation at one instant: opacity, vertical offset, scale.

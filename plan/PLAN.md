@@ -12561,6 +12561,12 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   `claude-opus-5-6` is in the model catalogue. Never writes `ai-config.json`.
 - [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
 - [ ] **PE2** Baseline run and score for each set.
+- [~] **PE8a** A cropped shot reaches every edge of the export. Outcome: no black hairline on a reframe.
+  Gap (scoreboard D14): a crop keeps whole source pixels, so 57% of 1920x1080 is 1094x616 and came out
+  1918 wide; the product-ad run zoomed six shots by hand to hide it. Slice: `shape_to_fill` lays such a
+  side out as reaching the frame, in the one place the export and the mask placement take their size
+  from. Reuse: `fit_scale`, `layer_axis_scales_at`. Deferred: nothing. Evidence:
+  `test_crop_fills_the_frame.py`; a re-run of the set is still owed.
 
 **Last updated:** 2026-12-27
 
