@@ -42,6 +42,7 @@ import {
   type ShotSize,
 } from '../../ledger.js';
 import { clipKindOf, type ClipEntry, type ProjectIndex } from '../../project-index.js';
+import { joinsSameSourceShot, knownSourceCuts } from '../../source-shots.js';
 
 // ---------------------------------------------------------------------------
 // Thresholds — ONE block, ADR 0175 / plan §VU2.2. Each number, and why it is that number.
@@ -581,6 +582,7 @@ function flagsFor(
   toClip: PictureClip,
   fromEntry: ClipEntry,
   toEntry: ClipEntry,
+  isSameShot: boolean | undefined,
 ): PictureCutFlag[] {
   const flags: PictureCutFlag[] = [];
   const t = PICTURE_FLAG_THRESHOLDS;
@@ -593,8 +595,9 @@ function flagsFor(
 
   // A jump cut is same-source material with the same framing and a short excision — what
   // silence removal and tightening manufacture. Different assets showing the same thing are
-  // a match cut, not an artifact, so the asset ids must agree.
-  if (delta.duplicate === true && fromClip.assetId === toClip.assetId) {
+  // a match cut, not an artifact, so the asset ids must agree, and so are two shots of one
+  // file that is already cut (`source-shots.ts`).
+  if (delta.duplicate === true && fromClip.assetId === toClip.assetId && isSameShot !== false) {
     const gap = Math.abs(assetTimeAtClipStart(toEntry.clip) - assetTimeAtClipEnd(fromEntry.clip));
     if (gap < t.jumpCutAssetGapSeconds) flags.push('jump_cut');
   }
@@ -643,6 +646,7 @@ export function derivePicture(
   fps: number = DEFAULT_CUT_FPS,
 ): PictureSlice {
   const byAsset = shotsByAsset(ledger);
+  const sourceCuts = knownSourceCuts(ledger);
 
   // Picture only: audio carries no picture and captions/text are drawn, not shot.
   const entries: ClipEntry[] = [];
@@ -668,7 +672,8 @@ export function derivePicture(
     else byTrack.set(clip.trackId, [clip]);
   }
 
-  const tolerance = Number.isFinite(fps) && fps > 0 ? 1 / fps : 1 / DEFAULT_CUT_FPS;
+  const rate = Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_CUT_FPS;
+  const tolerance = 1 / rate;
   const cuts: PictureCut[] = [];
   for (const [trackId, layer] of byTrack) {
     const ordered = [...layer].sort((a, b) => a.start - b.start || a.end - b.end);
@@ -687,7 +692,14 @@ export function derivePicture(
         trackId,
         at: to.start,
         delta,
-        flags: flagsFor(delta, from, to, fromEntry, toEntry),
+        flags: flagsFor(
+          delta,
+          from,
+          to,
+          fromEntry,
+          toEntry,
+          joinsSameSourceShot(sourceCuts, fromEntry.clip, toEntry.clip, to.start, rate),
+        ),
       });
     }
   }

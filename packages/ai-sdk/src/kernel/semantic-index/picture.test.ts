@@ -477,16 +477,22 @@ describe('derivePicture — flags at their boundaries', () => {
 
   it('raises jump_cut only for the same asset, a matching phash and a short excision', () => {
     const same = { measured: measured({ phash: 'ffffffffffffffff' }) };
-    // Source 0–5 then 6–11: a one-second excision from one asset, same picture.
-    const near = cutBetween(same, same, { fromSourceEnd: 5, toSourceStart: 6 });
+    // Source 0–5 then 6–11: a one-second excision from one take (a duration split is no cut).
+    const oneTake = { ...same, splitOf: true };
+    const near = cutBetween(same, oneTake, { fromSourceEnd: 5, toSourceStart: 6 });
     expect(near.cuts[0]?.delta.duplicate).toBe(true);
     expect(near.cuts[0]?.flags).toContain('jump_cut');
 
-    const far = cutBetween(same, same, { fromSourceEnd: 5, toSourceStart: 40 });
+    // The same two seconds where the file itself cuts between them: two shots, not a jump.
+    const alreadyCut = cutBetween(same, same, { fromSourceEnd: 5, toSourceStart: 6 });
+    expect(alreadyCut.cuts[0]?.delta.duplicate).toBe(true);
+    expect(alreadyCut.cuts[0]?.flags).not.toContain('jump_cut');
+
+    const far = cutBetween(same, oneTake, { fromSourceEnd: 5, toSourceStart: 40 });
     expect(far.cuts[0]?.delta.duplicate).toBe(true);
     expect(far.cuts[0]?.flags).not.toContain('jump_cut');
 
-    const otherAsset = cutBetween(same, same, {
+    const otherAsset = cutBetween(same, oneTake, {
       fromSourceEnd: 5,
       toSourceStart: 6,
       sameAsset: false,
