@@ -208,7 +208,8 @@ describe('frostCoverageStep', () => {
       x: 3,
       y: 4,
       resize: step.resize,
-      blurRadius: 0,
+      // The glass softens with the letters it sits behind, as the export's does.
+      blurRadius: 2,
       effects: [],
       effectIds: [],
       edgeStyles: [],

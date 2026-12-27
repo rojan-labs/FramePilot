@@ -111,6 +111,8 @@ import {
   ALPHA_FRAGMENT,
   ROTATE_FRAGMENT,
   PIL_BOX_BLUR_FRAGMENT,
+  PREMULTIPLY_FRAGMENT,
+  UNPREMULTIPLY_FRAGMENT,
   BLEND_FRAGMENT,
   BLEND_MODE_INDEX,
   GRADE_FRAGMENT,
@@ -173,8 +175,8 @@ export type LayerSource =
 
 /**
  * The steps a frosted chip's coverage goes through: the layer's own geometry and envelope
- * (resize, rotation, position, opacity, wipe, catalog transitions) and the mask stack that cuts
- * it, none of what reads or restyles its colours (effects, transition blur, edge styles). A stack
+ * (resize, rotation, position, opacity, wipe, transitions) and the mask stack that cuts it, none
+ * of what reads or restyles its colours (effects, edge styles). A stack
  * holding a key is dropped: it qualifies the letters' colours, and the coverage has none.
  * The export places the coverage the same way (`compiler.py` `_place_text_backdrop`).
  */
@@ -184,7 +186,6 @@ export function frostCoverageStep(step: PictureRasterStep): PictureRasterStep {
     ...step,
     effects: [],
     effectIds: [],
-    blurRadius: 0,
     mask: keyed ? null : step.mask,
     edgeStyles: [],
     ownAlphaEdges: null,
@@ -298,6 +299,13 @@ function coverageTexels(coverage: Uint8Array): Uint8Array {
   for (let i = 0; i < coverage.length; i++) texels[i * 4] = coverage[i]!;
   coverageTexelCache.set(coverage, texels);
   return texels;
+}
+
+/** Whether the layer reaches its transitions with an alpha of its own (`source.mask` is set). */
+function carriesAlpha(step: PictureRasterStep): boolean {
+  return (
+    step.assetKind === 'image' || step.opacity !== null || step.wipe !== null || hasAlphaMask(step)
+  );
 }
 
 /** Whether the export attaches the clip's alpha-target stack (`_attach_mask`). */
@@ -623,7 +631,6 @@ export class LayerCompositor {
       );
       if (coverage !== null) current = this.mixByMask(input, current, coverage);
     });
-    if (step.blurRadius > 0.5) current = this.pilGaussianBlur(current, step.blurRadius);
     // The picture the alpha stack's key qualifies: the frame as it stands before the cut,
     // which is the frame `_attach_mask` asks its source for.
     const keyed = current;
@@ -658,8 +665,17 @@ export class LayerCompositor {
     ) {
       current = this.edgeStyles(current, step, mattes, keyed);
     }
+    // What moves or softens the finished layer comes last, so its shape goes with its colour
+    // (`_apply_transitions`).
+    let hasAlpha = carriesAlpha(step);
+    if (step.blurRadius > 0.5) {
+      current = hasAlpha
+        ? this.premultipliedBlur(current, step.blurRadius)
+        : this.pilGaussianBlur(current, step.blurRadius);
+    }
     for (const half of step.transitions) {
-      current = this.transition(current, half);
+      current = this.transition(current, half, hasAlpha);
+      hasAlpha = true;
     }
     if (step.resize !== null) {
       current = this.pilResize(current, step.resize.width, step.resize.height);
@@ -667,13 +683,7 @@ export class LayerCompositor {
     if (step.rotation !== 0) {
       current = this.rotate(current, step.rotation);
       // A clip without a mask rotates as RGB only: the corners it uncovers are opaque black.
-      const masked =
-        step.assetKind === 'image' ||
-        step.opacity !== null ||
-        step.wipe !== null ||
-        hasAlphaMask(step) ||
-        step.transitions.length > 0;
-      if (!masked) current = this.copy(current, 0, 0, current.width, current.height, 255);
+      if (!hasAlpha) current = this.copy(current, 0, 0, current.width, current.height, 255);
     }
     return { target: current, x: step.x, y: step.y };
   }
@@ -857,7 +867,7 @@ export class LayerCompositor {
   }
 
   /** Pillow `GaussianBlur(radius)`: three extended box passes across, then three down. */
-  private pilGaussianBlur(source: RenderTarget, radius: number): RenderTarget {
+  private pilGaussianBlur(source: RenderTarget, radius: number, withAlpha = false): RenderTarget {
     const { radius: boxRadius, ww, fw } = pilBoxWeights(pilGaussianBoxRadius(radius));
     const r = this.resources;
     const program = r.program('pil-box-blur', PIL_BOX_BLUR_FRAGMENT);
@@ -868,12 +878,31 @@ export class LayerCompositor {
       r.bind(program, 'u_source', 0, current.texture);
       program.int('u_axis', axis);
       program.int('u_radius', Math.min(512, boxRadius));
+      program.int('u_blurAlpha', withAlpha ? 1 : 0);
       this.gl.uniform1ui(program.location('u_ww'), ww);
       this.gl.uniform1ui(program.location('u_fw'), fw);
       r.draw(out, out.width, out.height);
       current = out;
     }
     return current;
+  }
+
+  /** `_gaussian_blurred` of an RGBA layer: its colour blurred by how much of it is there. */
+  private premultipliedBlur(source: RenderTarget, radius: number): RenderTarget {
+    const premultiplied = this.perTexel('premultiply', PREMULTIPLY_FRAGMENT, source);
+    const blurred = this.pilGaussianBlur(premultiplied, radius, true);
+    return this.perTexel('unpremultiply', UNPREMULTIPLY_FRAGMENT, blurred);
+  }
+
+  /** One pass that reads nothing but `source`, texel for texel. */
+  private perTexel(name: string, fragment: string, source: RenderTarget): RenderTarget {
+    const r = this.resources;
+    const out = r.target(source.width, source.height, 'rgba8');
+    const program = r.program(name, fragment);
+    this.gl.useProgram(program.handle);
+    r.bind(program, 'u_source', 0, source.texture);
+    r.draw(out, out.width, out.height);
+    return out;
   }
 
   /**
@@ -1596,7 +1625,7 @@ export class LayerCompositor {
     return out;
   }
 
-  private transition(source: RenderTarget, half: LayerTransition): RenderTarget {
+  private transition(source: RenderTarget, half: LayerTransition, hasAlpha: boolean): RenderTarget {
     const r = this.resources;
     const gl = this.gl;
     const kind = half.transition.renderKind;
@@ -1623,7 +1652,7 @@ export class LayerCompositor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     program.int('uTex', 0);
-    r.bind(program, 'uAlphaSource', 1, source.texture);
+    program.int('uHasAlpha', hasAlpha ? 1 : 0);
     const t = half.transition;
     gl.uniform2f(program.location('uResolution'), source.width, source.height);
     gl.uniform1f(program.location('uProgress'), half.eased);
