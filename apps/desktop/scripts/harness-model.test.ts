@@ -20,7 +20,9 @@ afterEach(() => {
 
 describe('parseRunModelOverride', () => {
   it('refuses an empty model and an effort the app does not have', () => {
-    expect(() => parseRunModelOverride('claude-agent-sdk', { model: ' ' })).toThrow('--model needs');
+    expect(() => parseRunModelOverride('claude-agent-sdk', { model: ' ' })).toThrow(
+      '--model needs',
+    );
     expect(() => parseRunModelOverride('claude-agent-sdk', { reasoningEffort: 'max' })).toThrow(
       'low, medium, high',
     );
@@ -28,7 +30,9 @@ describe('parseRunModelOverride', () => {
 
   it('refuses a flag the provider would ignore', () => {
     expect(() => parseRunModelOverride('mock', { model: RUN_MODEL })).toThrow('mock');
-    expect(() => parseRunModelOverride('openrouter', { reasoningEffort: 'high' })).toThrow('openrouter');
+    expect(() => parseRunModelOverride('openrouter', { reasoningEffort: 'high' })).toThrow(
+      'openrouter',
+    );
   });
 });
 
@@ -42,7 +46,10 @@ describe('applyRunModel', () => {
     });
     writeFileSync(file, saved);
     const store = new AiConfigStore(file);
-    const override = parseRunModelOverride('claude-agent-sdk', { model: RUN_MODEL, reasoningEffort: 'high' });
+    const override = parseRunModelOverride('claude-agent-sdk', {
+      model: RUN_MODEL,
+      reasoningEffort: 'high',
+    });
 
     expect(applyRunModel(store.resolveConfig('claude-agent-sdk'), override)).toMatchObject({
       model: RUN_MODEL,
@@ -54,7 +61,11 @@ describe('applyRunModel', () => {
   });
 
   it('keeps the configured values when no flag is passed', () => {
-    const config = { name: 'claude-agent-sdk', model: 'claude-opus-5-5', reasoningEffort: 'low' } as const;
+    const config = {
+      name: 'claude-agent-sdk',
+      model: 'claude-opus-5-5',
+      reasoningEffort: 'low',
+    } as const;
     expect(applyRunModel(config, parseRunModelOverride('claude-agent-sdk', {}))).toEqual(config);
   });
 });

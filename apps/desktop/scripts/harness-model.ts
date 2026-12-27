@@ -37,7 +37,9 @@ export function parseRunModelOverride(
   const model = flags.model?.trim();
   if (model === '') throw new Error('--model needs a model id, for example "claude-opus-5-6".');
   if (model !== undefined && provider === 'mock') {
-    throw new Error('--model has no effect on the mock provider. Leave it out, or pass a real --provider.');
+    throw new Error(
+      '--model has no effect on the mock provider. Leave it out, or pass a real --provider.',
+    );
   }
   const effort = flags.reasoningEffort;
   if (effort === undefined) return { provider, ...(model === undefined ? {} : { model }) };
@@ -66,7 +68,9 @@ export function applyRunModel(config: ProviderConfig, override: RunModelOverride
   return {
     ...config,
     ...(override.model === undefined ? {} : { model: override.model }),
-    ...(override.reasoningEffort === undefined ? {} : { reasoningEffort: override.reasoningEffort }),
+    ...(override.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: override.reasoningEffort }),
   };
 }
 
