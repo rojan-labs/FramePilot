@@ -1487,7 +1487,10 @@ describe('picture_coverage', () => {
       {
         id: 'v_b',
         type: 'video',
-        clips: [clip({ id: 'p_2', trackId: 'v_b', start: 5, end: 9.9 })],
+        clips: [
+          clip({ id: 'p_2', trackId: 'v_b', start: 5, end: 9 }),
+          clip({ id: 'p_3', trackId: 'v_b', start: 9.5, end: 10 }),
+        ],
       },
       {
         id: 'a_music',

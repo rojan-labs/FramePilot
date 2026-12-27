@@ -121,7 +121,7 @@ export function spanIsHeard(
   if (span.audible === false || spanIsFrozen(span)) return false;
   // The compiler skips a picture clip on a hidden track before it opens its sound
   // (`render/compiler.py#compile_timeline`), so hiding a video track silences it too.
-  return !(track?.hidden === true && asset?.kind === 'video');
+  return !(track?.hidden === true && track.type !== 'audio' && asset?.kind === 'video');
 }
 
 /**

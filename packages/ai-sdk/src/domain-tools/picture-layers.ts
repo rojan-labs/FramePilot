@@ -45,6 +45,7 @@
 import type { Asset, Clip, CropRect, Project, Track } from '@framepilot/timeline-schema';
 import type { Operation } from '@framepilot/editor-core';
 import {
+  assetHasSound,
   buildTimelineMap,
   clipRenderKind,
   coverageVerdict,
@@ -59,6 +60,7 @@ import {
   type ShapedClip,
   type SourceShape,
 } from '@framepilot/editor-core';
+import { spanIsHeard } from '../audible-sound.js';
 import { projectNames } from '../names.js';
 import { clipKindOf } from '../project-index.js';
 import { timelineDurationSeconds } from '../state-block.js';
@@ -863,7 +865,7 @@ export interface HiddenPictureClip {
  */
 export function hiddenPictureClips(project: Project): readonly HiddenPictureClip[] {
   const assetById = assetsById(project);
-  const speaking = clipsCarryingHeardSpeech(project);
+  const heard = clipsHeard(project, assetById);
   const hidden: HiddenPictureClip[] = [];
   project.timeline.tracks.forEach((track, depth) => {
     if (!carriesPicture(track)) return;
@@ -879,12 +881,9 @@ export function hiddenPictureClips(project: Project): readonly HiddenPictureClip
       // of the clip in front, matte and all), and the clip underneath carries the sound —
       // the check's "Remove them" pointed the agent at the one clip with the speech on it.
       if (hasSynchronizedCopyInFront(project, depth, clip)) continue;
-      // Covered while its words are heard is the A-roll under a cutaway: the interview the
-      // editor covers with B-roll to hide a jump cut. Its picture is meant to be covered and
-      // its speech is the point, so "Remove them" would cut the soundbite (Moon Watch e2e
-      // run, 2026-10-03). Only HEARD speech counts — `mapTranscript` maps words through
-      // audible clips — so stacked B-roll with incidental sound is still reported.
-      if (speaking.has(clip.id)) continue;
+      // Covered while it is heard is the A-roll under a cutaway, or the place whose sound carries
+      // the scene. "Remove them" would cut the soundbite (Moon Watch e2e run, 2026-10-03).
+      if (heard.has(clip.id)) continue;
       hidden.push({
         clipId: clip.id,
         trackId: track.id,
@@ -897,15 +896,32 @@ export function hiddenPictureClips(project: Project): readonly HiddenPictureClip
   return hidden;
 }
 
-/** The clips whose transcript words are heard in the cut (each mapped word names its clip). */
-function clipsCarryingHeardSpeech(project: Project): ReadonlySet<string> {
-  if (project.transcript.length === 0) return new Set();
-  const mapped = mapTranscript(
-    buildTimelineMap(project.timeline),
-    project.transcript,
-    speechAssetIdsFor(project.assets, project.transcript),
+/**
+ * The clips whose sound reaches the mix, known from their file or from words mapped through them.
+ * A file nobody measured and nobody transcribed is not claimed to be heard.
+ */
+function clipsHeard(project: Project, assetById: ReadonlyMap<string, Asset>): ReadonlySet<string> {
+  const map = buildTimelineMap(project.timeline);
+  const words =
+    project.transcript.length === 0
+      ? []
+      : mapTranscript(
+          map,
+          project.transcript,
+          speechAssetIdsFor(project.assets, project.transcript),
+        ).words;
+  const speaking = new Set(words.map((word) => word.clipId));
+  const trackById = new Map(project.timeline.tracks.map((track) => [track.id, track]));
+  return new Set(
+    map.spans
+      .filter((span) => {
+        const asset = assetById.get(span.assetId);
+        const hasSound =
+          speaking.has(span.clipId) || (asset !== undefined && assetHasSound(asset) === true);
+        return hasSound && spanIsHeard(span, trackById.get(span.trackId), asset);
+      })
+      .map((span) => span.clipId),
   );
-  return new Set(mapped.words.map((word) => word.clipId));
 }
 
 /** Seconds within which two clips count as the same placement of the same material. */
