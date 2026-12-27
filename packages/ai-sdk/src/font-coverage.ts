@@ -279,7 +279,7 @@ function textOverlayFontNote(clips: readonly Clip[], exportShapesText: boolean):
 }
 
 /** The text overlays `add_text_layer` just placed: its words, at its start (on whichever lane). */
-function placedOverlays(project: Project, args: Record<string, unknown>): Clip[] {
+export function placedOverlays(project: Project, args: Record<string, unknown>): Clip[] {
   if (typeof args.text !== 'string' || typeof args.start !== 'number') return [];
   const frame = project.fps > 0 ? 1 / project.fps : 1 / 30;
   const start = args.start;

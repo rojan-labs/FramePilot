@@ -12573,6 +12573,15 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   described and hashed. Gap: keyframes were sought 2.5 s into a file with one frame, and ffmpeg reported
   the empty result as a JPEG pixel-format error (scoreboard D3). Slice: `_seek_args` never seeks a still.
   Reuse: the same extractor for both passes. Deferred: HEIC. Evidence: real PNG test at 2.5 s.
+- [~] **PE5** Restyling a title reaches every line, and one line can be restyled alone (scoreboard D4).
+  Scope gate. Outcome: a title made white and heavier is white and heavier on every line of the export.
+  Gap: a two-line style's second line kept its own look while the tool answered "Restyled"; the Text
+  panel's colour and weight had the same trap. Minimum slice: `lookOnEveryLine`, `line` on
+  `set_text_style`, a sentence naming what a line keeps, a fit that measures each line. Reuse:
+  `typography.lines`, `set_effect_params`, the title fit; no new tool, operation or schema. Deferred: a
+  line picker in the Inspector, `line` on `add_text_layer`, per-line geometry in the overlap check.
+  Evidence: the travel title before and after through `grab_frame`, unit tests, undo. Left: the travel
+  brief run again. ADR 0197 amended.
 
 **Last updated:** 2026-12-27
 

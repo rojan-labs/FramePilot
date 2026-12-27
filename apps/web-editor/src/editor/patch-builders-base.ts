@@ -53,6 +53,8 @@ import { findEffect, resolveParams } from '@framepilot/timeline-schema/effect-ca
 import { clampParamsForKind } from '@framepilot/timeline-schema/effect-params';
 import {
   getTextOverlayStyle,
+  PLAIN_TEXT_OVERLAY_TYPOGRAPHY,
+  lookOnEveryLine,
   parseTextOverlayTypography,
   textOverlayLookParams,
   type TextOverlayStyle,
@@ -2242,8 +2244,50 @@ export function setTextParamsPatch(
     patchId: patchId(`textparams_${clipId}_${Object.keys(params).sort().join('-')}`),
     createdBy: 'user',
     reason: `Edit text overlay ${clipId}`,
-    operations: [{ type: 'set_effect_params', clipId, effectId: effect.id, params: { ...params } }],
+    operations: [
+      {
+        type: 'set_effect_params',
+        clipId,
+        effectId: effect.id,
+        params: { ...params, ...linesFollowing(readTextParams(loc.clip), params) },
+      },
+    ],
   };
+}
+
+/** The keys whose values differ between two objects. */
+function changedKeys(before: object, after: object): string[] {
+  const from = before as Record<string, unknown>;
+  const to = after as Record<string, unknown>;
+  return [...new Set([...Object.keys(from), ...Object.keys(to)])].filter(
+    (key) => JSON.stringify(from[key]) !== JSON.stringify(to[key]),
+  );
+}
+
+/**
+ * The `typography` a lockup needs for `params` to reach every line, or nothing when no line has
+ * a look of its own. The Text panel has no line picker, so what it changes it changes on the whole
+ * overlay ({@link lookOnEveryLine}); only what actually changed counts, because the Inspector
+ * writes the typography back whole.
+ */
+function linesFollowing(
+  current: TextOverlayParams,
+  params: Partial<TextOverlayParams>,
+): Pick<Partial<TextOverlayParams>, 'typography'> {
+  const next = { ...current, ...params };
+  if (next.typography?.lines === undefined) return {};
+  const before = current.typography ?? PLAIN_TEXT_OVERLAY_TYPOGRAPHY;
+  const fields = [
+    ...changedKeys(current, next),
+    ...changedKeys(
+      { ...before, background: undefined },
+      { ...next.typography, background: undefined },
+    ),
+    // A new face may bring the nearest weight it ships; that is not a weight anyone chose.
+  ].filter((field) => field !== 'fontWeight' || params.fontFamily === undefined);
+  const chipFields = changedKeys(before.background ?? {}, next.typography.background ?? {});
+  const typography = lookOnEveryLine(next.typography, next, fields, chipFields);
+  return typography === next.typography ? {} : { typography };
 }
 
 /**

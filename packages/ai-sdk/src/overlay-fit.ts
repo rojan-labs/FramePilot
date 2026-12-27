@@ -45,8 +45,10 @@
  */
 
 import {
+  CAPTION_FONT_HEIGHT_PERCENT,
   DEFAULT_TEXT_BOX_WIDTH_PERCENT,
   parseTextOverlayTypography,
+  textOverlayLineLayouts,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import {
   TITLE_FACES,
@@ -354,6 +356,81 @@ function fontOf(input: OverlayFitInput): TitleFont | undefined {
   };
 }
 
+/**
+ * Each line of a lockup as its own fit input, in the size, face, case and box it is drawn in, or
+ * `undefined` for a text overlay whose lines have no looks of their own. Both renderers wrap each
+ * line on its own in the overlay's box, so each is measured on its own.
+ */
+export function lockupFitInputs(input: OverlayFitInput): OverlayFitInput[] | undefined {
+  const typography = parseTextOverlayTypography(input.typography);
+  const fontSizePercent = positive(input.fontSizePercent);
+  const boxWidthPercent = positive(input.boxWidthPercent);
+  if (typeof input.text !== 'string') return undefined;
+  if (fontSizePercent === undefined || boxWidthPercent === undefined) return undefined;
+  return textOverlayLineLayouts({
+    text: input.text,
+    fontSizePercent,
+    boxWidthPercent,
+    typography,
+    fontFamily: typeof input.fontFamily === 'string' ? input.fontFamily : TYPED_DEFAULT_FAMILY,
+    fontWeight: typeof input.fontWeight === 'number' ? input.fontWeight : DEFAULT_TITLE_WEIGHT,
+    color: '#ffffff',
+    align: 'center',
+    background: typeof input.background === 'string' ? input.background : null,
+  })?.map(({ text, style }) => ({
+    text,
+    fontSizePercent: (style.fontScale ?? 1) * CAPTION_FONT_HEIGHT_PERCENT,
+    boxWidthPercent,
+    fontFamily: style.fontFamily,
+    fontWeight: style.fontWeight,
+    background: style.background?.color ?? null,
+    typography: {
+      fontStyle: style.fontStyle,
+      textTransform: style.textTransform,
+      letterSpacing: style.letterSpacing,
+      outlineWidth: style.outlineWidth,
+      background: { paddingX: style.background?.paddingX },
+    },
+  }));
+}
+
+/**
+ * The largest `fontSizePercent` at which every word of the overlay is drawn inside its box:
+ * {@link largestFittingSizePercent} read from the overlay's own params, and for a lockup the size
+ * at which its widest line fits, since one size scales them all.
+ */
+export function largestFittingOverlaySizePercent(
+  input: OverlayFitInput,
+  resolution: { readonly width: number; readonly height: number },
+): number | undefined {
+  const size = positive(input.fontSizePercent);
+  const lines = size === undefined ? undefined : lockupFitInputs(input);
+  if (lines === undefined || size === undefined) return largestFittingInput(input, resolution);
+  const sizes = lines.map((line) => {
+    const fits = largestFittingInput(line, resolution);
+    const scale = (positive(line.fontSizePercent) ?? size) / size;
+    return fits === undefined ? undefined : Math.floor((fits / scale) * 10 + 1e-6) / 10;
+  });
+  if (sizes.length === 0 || sizes.includes(undefined)) return undefined;
+  return Math.min(...(sizes as number[]));
+}
+
+/** {@link largestFittingSizePercent} for one block of text read from its params. */
+function largestFittingInput(
+  input: OverlayFitInput,
+  resolution: { readonly width: number; readonly height: number },
+): number | undefined {
+  const box = positive(input.boxWidthPercent);
+  if (typeof input.text !== 'string' || box === undefined) return undefined;
+  return largestFittingSizePercent(
+    inTypedCase(input.text, input.typography),
+    box,
+    resolution,
+    fontOf(input),
+    typedTitleOf(input.typography, input.background),
+  );
+}
+
 /** A word that cannot be wrapped into its box, and the box width that would hold it. */
 export interface OverflowingWord {
   readonly word: string;
@@ -462,6 +539,12 @@ export function overflowingWords(
   const height = positive(resolution.height);
   if (!text || fontSizePercent === undefined || boxWidthPercent === undefined) return [];
   if (width === undefined || height === undefined) return [];
+  const lines = lockupFitInputs(input);
+  if (lines !== undefined) {
+    return lines
+      .flatMap((line) => overflowingWords(line, resolution))
+      .sort((a, b) => b.requiredBoxWidthPercent - a.requiredBoxWidthPercent);
+  }
   const typed = typedTitleOf(input.typography, input.background);
   if (typed !== undefined) {
     return overflowingTypedWords(text, fontSizePercent, boxWidthPercent, input, typed, {

@@ -57,8 +57,9 @@ Lines past the ones the style names keep the headline's look.
 
 - Type the words as usual. Double-click on the monitor to type; while you type, the words show in
   the headline's look, and each line gets its own look back when you finish.
-- The Inspector's font, size and colour act on the headline. Changing the size scales every
-  line together.
+- What you change in the Inspector changes every line: the font, weight, colour and typography. The
+  size scales the lines together. A line set on its own coloured box keeps its letters and box.
+- To change one line alone, ask the assistant ("make the second line bolder").
 - **Apply** restyles any text overlay, lockup or not; its words stay, line by line.
 
 ### The rules the styles follow
@@ -211,8 +212,8 @@ stroke). Its first typography edit starts from that stroke, so nothing jumps.
   exact.
 - The assistant's fit measures the face, weight and case, not tracking, outline or chip padding
   ([#146](https://github.com/rojan-labs/FramePilot/issues/146), [#135](https://github.com/rojan-labs/FramePilot/issues/135)).
-- A lockup's lines keep their own looks; the Inspector edits the headline only, and one word
-  inside a line cannot take its own colour (put an accent word on its own line).
+- The Inspector cannot restyle one line of a lockup by itself, and one word inside a line cannot
+  take its own colour (put an accent word on its own line).
 - A line that wraps inside a lockup is drawn slightly tighter in the browser preview than in the
   export (the desktop monitor is exact).
 - Saved styles of your own are not there yet ([#145](https://github.com/rojan-labs/FramePilot/issues/145)).

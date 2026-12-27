@@ -33,10 +33,12 @@ import {
 } from '@framepilot/timeline-schema/caption-fonts';
 import {
   DEFAULT_TEXT_BOX_WIDTH_PERCENT,
+  MAX_TEXT_OVERLAY_LINES,
   PLAIN_TEXT_OVERLAY_TYPOGRAPHY,
   TEXT_OVERLAY_STYLE_CATALOG,
   TEXT_OVERLAY_STYLE_CATEGORIES,
   getTextOverlayStyle,
+  lookOnEveryLine,
   textOverlayLookParams,
   type TextOverlayStyle,
   type TextOverlayTypography,
@@ -54,12 +56,8 @@ import { mutateTool, noArgs, readTool } from './tool-factories.js';
 import { ALREADY_LOOKS_THAT_WAY, NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import { shapeColour } from './elements.js';
 import type { ToolContext } from '../tool-context.js';
-import {
-  largestFittingSizePercent,
-  overflowingWords,
-  typedTitleOf,
-  type TitleFont,
-} from '../overlay-fit.js';
+import { largestFittingOverlaySizePercent, overflowingWords } from '../overlay-fit.js';
+import { withLineChange } from '../lockup-lines.js';
 import { describeTextOverlayLook } from '../text-overlay-style-facts.js';
 import {
   MAX_CAPTION_EM_VALUE,
@@ -110,16 +108,6 @@ const TEXT_OVERLAY_STYLE_CATEGORY_IDS = TEXT_OVERLAY_STYLE_CATEGORIES.map(
 ) as [string, ...string[]];
 
 /**
- * The text as the renderer sets it. A style that capitalises draws capitals, which are far
- * wider than the lower case the model wrote, so the fit has to measure what is drawn.
- */
-function textAsDrawn(text: string, typography: TextOverlayTypography | undefined): string {
-  if (typography?.textTransform === 'uppercase') return text.toUpperCase();
-  if (typography?.textTransform === 'lowercase') return text.toLowerCase();
-  return text;
-}
-
-/**
  * The weight a bundled family can actually draw. A family named over a style carries the
  * style's weight with it (a heavy 800 heading, re-set in a single-weight script face), and
  * neither renderer synthesises a weight the file lacks — so the param says what is drawn.
@@ -157,7 +145,8 @@ function withBoxInFrame(
  *
  * The words are measured as the renderer draws them: a `params.typography` that validates
  * sends the title through the caption rasterizer, which tracks (`letterSpacing`), draws the
- * italic file and wraps inside the chip padding — so the fit reads all of that (#135).
+ * italic file and wraps inside the chip padding — so the fit reads all of that (#135). A lockup's
+ * lines are measured one by one, each in its own size and face.
  */
 function fitTextOverlayParams(
   text: string,
@@ -176,25 +165,7 @@ function fitTextOverlayParams(
   }
   let sizePercent = askedSize;
   let boxWidthPercent = askedBox;
-  const typed = typedTitleOf(params.typography, params.background);
-  const drawn = textAsDrawn(
-    text,
-    typed === undefined ? undefined : typographyOf(params.typography),
-  );
-  const font: TitleFont | undefined =
-    typeof params.fontFamily === 'string'
-      ? {
-          fontFamily: params.fontFamily,
-          ...(typeof params.fontWeight === 'number' ? { fontWeight: params.fontWeight } : {}),
-        }
-      : undefined;
-  const fitInput = {
-    text: drawn,
-    fontFamily: font?.fontFamily,
-    fontWeight: font?.fontWeight,
-    typography: params.typography,
-    background: params.background,
-  };
+  const fitInput = { ...params, text };
   const over = overflowingWords(
     { ...fitInput, fontSizePercent: sizePercent, boxWidthPercent },
     resolution,
@@ -214,7 +185,10 @@ function fitTextOverlayParams(
     overflowingWords({ ...fitInput, fontSizePercent: sizePercent, boxWidthPercent }, resolution)
       .length > 0
   ) {
-    const fits = largestFittingSizePercent(drawn, boxWidthPercent, resolution, font, typed);
+    const fits = largestFittingOverlaySizePercent(
+      { ...fitInput, fontSizePercent: sizePercent, boxWidthPercent },
+      resolution,
+    );
     if (fits === undefined || fits <= 0) {
       // Not arithmetic this can solve — the text has no measurable width, or the frame has
       // none. That is still worth saying out loud.
@@ -446,6 +420,84 @@ function assertItalicIsDrawn(a: TypographyArgs, family: unknown): void {
   throw new ToolRefusalError(
     `${drawnIn} ships no italic, so fontStyle "italic" would draw upright in the preview and ` +
       `the export alike. Pass fontFamily as one that has an italic: ${ITALIC_FAMILIES.join(', ')}.`,
+  );
+}
+
+/** The styling args both text tools take, their colours already read. */
+type TextStyleArgs = Parameters<typeof authoredTextParams>[0] &
+  TypographyArgs & { readonly text?: string | undefined };
+
+/** Make what `a` set on the whole overlay reach the lines that had their own value for it. */
+function reachEveryLine(params: Record<string, unknown>, a: TextStyleArgs): void {
+  const typography = typographyOf(params.typography);
+  if (typography === undefined) return;
+  const named = TYPOGRAPHY_ARG_NAMES.filter(
+    (name) => a[name as keyof TypographyArgs] !== undefined,
+  );
+  params.typography = lookOnEveryLine(typography, params, [
+    ...Object.keys(authoredTextParams(a)),
+    ...named,
+  ]);
+}
+
+/** `params` with what `a` names set on the whole text overlay. */
+function withWholeOverlayChange(
+  params: Readonly<Record<string, unknown>>,
+  a: TextStyleArgs,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {
+    ...params,
+    ...authoredTextParams(a),
+    ...(a.text === undefined ? {} : { text: a.text }),
+  };
+  const weight = weightTheFamilyHas(merged.fontFamily, merged.fontWeight);
+  if (weight !== undefined) merged.fontWeight = weight;
+  if (hasTypographyArgs(a)) {
+    assertItalicIsDrawn(a, merged.fontFamily);
+    merged.typography = withTypographyArgs(typographyOf(merged.typography), a);
+  }
+  reachEveryLine(merged, a);
+  return merged;
+}
+
+/** `params` with the words and look `a` names set on line `line`; placement stays the overlay's. */
+function withOneLineChange(
+  params: Readonly<Record<string, unknown>>,
+  a: TextStyleArgs,
+  line: number,
+  resolution: { readonly width: number; readonly height: number },
+): Record<string, unknown> {
+  const { align, boxWidthPercent, xPercent, yPercent, ...rest } = a;
+  const { shadow, ...typography } = rest;
+  const look = {
+    ...authoredTextParams({
+      color: rest.color,
+      background: rest.background,
+      fontFamily: rest.fontFamily,
+      fontWeight: rest.fontWeight,
+    }),
+    ...Object.fromEntries(
+      Object.entries(typography).filter(
+        ([key, value]) => value !== undefined && TYPOGRAPHY_ARG_NAMES.includes(key),
+      ),
+    ),
+    ...(shadow === undefined ? {} : { shadow: shadow === 'none' ? null : shadow }),
+  };
+  // Words with a line break are the whole title's: one line has none.
+  const wholeText = a.text?.includes('\n') === true ? { text: a.text } : {};
+  const overlay = {
+    ...params,
+    ...authoredTextParams({ align, boxWidthPercent, xPercent, yPercent }),
+    ...wholeText,
+  };
+  const own = typographyOf(params.typography)?.lines?.[line - 1]?.fontFamily;
+  assertItalicIsDrawn(a, a.fontFamily ?? own ?? params.fontFamily);
+  return withLineChange(
+    overlay,
+    line,
+    { look, sizePercent: a.sizePercent, text: 'text' in wholeText ? undefined : a.text },
+    resolution,
+    MAX_BOX_WIDTH_PERCENT,
   );
 }
 
@@ -1014,7 +1066,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         'applies a designed text overlay style whole — typeface, size, colour, ' +
         'outline, shadow or box, and placement (discover_text_overlay_styles shows ' +
         'what each looks like); any other styling argument overrides just that ' +
-        'field. A lockup style sets each line of `text` in its own face (a small ' +
+        'field, on every line. A lockup style sets each line of `text` in its own face (a small ' +
         'kicker over a headline, a name over a role): write one line per part, ' +
         'joined by \\n, in the order its look lists. sizePercent is the glyph height ' +
         'as a percentage of the frame height (8 is caption-sized, 18 and up is a ' +
@@ -1134,6 +1186,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         assertItalicIsDrawn(a, requested.fontFamily);
         requested.typography = withTypographyArgs(typographyOf(requested.typography), a);
       }
+      reachEveryLine(requested, a);
       const params = fitTextOverlayParams(a.text, requested, ctx.project.resolution);
       const placed = createLaneAllocator(ctx.project.timeline).allocate(a.trackId, a.start, a.end);
       const trackId = placed.trackId;
@@ -1174,18 +1227,18 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       name: 'set_text_style',
       description:
         'Restyle a text overlay already on the timeline: its words, a designed ' +
-        '`style` (applied as the Text panel applies it, keeping the overlay where ' +
-        'it sits), size, font, weight, colour, background, alignment, box width, ' +
-        'position or typography (letterSpacing, lineHeight, fontStyle, ' +
-        'textTransform, textOpacity, outline, shadow). Pass the clipId ' +
+        '`style` (the overlay stays where it sits), size, font, weight, colour, ' +
+        'background, alignment, box width, position or typography. Pass the clipId ' +
         "add_text_layer created and only what changes, in add_text_layer's units; a " +
-        'styling argument overrides that field of the style, and the words are ' +
-        're-fitted to the box. Timing and track stay as they are (move_clip and ' +
+        'styling argument overrides that field of the style, on every line. With ' +
+        "`line` (1 is the first) the words, size and look are that line's alone. " +
+        'The words are re-fitted to the box. Timing and track stay as they are (move_clip and ' +
         'trim_clip change those).',
     },
     z
       .object({
         clipId: z.string().min(1),
+        line: numeric(z.number().int().min(1).max(MAX_TEXT_OVERLAY_LINES)).optional(),
         text: z.string().min(1).optional(),
         style: z.enum(TEXT_OVERLAY_STYLE_IDS).optional(),
         sizePercent: numeric(z.number().positive().max(100)).optional(),
@@ -1221,18 +1274,14 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       // Fit the overlay as it WILL be — new words in the old box, a heavier face at the old
       // size — not as it is, so a restyle cannot push a word out of the frame.
       const style = a.style === undefined ? undefined : getTextOverlayStyle(a.style);
-      const merged: Record<string, unknown> = {
+      const styled = {
         ...effect.params,
         ...(style === undefined ? {} : restyleLookOf(style)),
-        ...authoredTextParams(a),
-        ...(a.text === undefined ? {} : { text: a.text }),
       };
-      const weight = weightTheFamilyHas(merged.fontFamily, merged.fontWeight);
-      if (weight !== undefined) merged.fontWeight = weight;
-      if (hasTypographyArgs(a)) {
-        assertItalicIsDrawn(a, merged.fontFamily);
-        merged.typography = withTypographyArgs(typographyOf(merged.typography), a);
-      }
+      const merged =
+        a.line === undefined
+          ? withWholeOverlayChange(styled, a)
+          : withOneLineChange(styled, a, a.line, ctx.project.resolution);
       const fitted = fitTextOverlayParams(
         typeof merged.text === 'string' ? merged.text : '',
         merged,
@@ -1260,7 +1309,7 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
         ];
         if (named.length > 0) {
           throw new NothingToChangeError(
-            `${a.clipId} already has the ${named.join(', ')} you gave, so nothing changed — ` +
+            `${a.clipId} already has the ${named.join(', ')} you gave${a.line === undefined ? '' : ` on line ${String(a.line)}`}, so nothing changed — ` +
               'it is done. Restyle it only with a value different from what it has.',
             ALREADY_LOOKS_THAT_WAY,
           );
