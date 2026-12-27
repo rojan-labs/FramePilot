@@ -139,7 +139,7 @@ class _AddClipsArgs(BaseModel):
 
 class _AddTrackArgs(BaseModel):
     model_config = _STRICT
-    # TS: `type: z.enum([...]).default('overlay')` — the advisory role, not a content limit.
+    # TS: `type: z.enum([...]).default('overlay')`. An audio track plays its clips as sound.
     type: Literal["video", "audio", "caption", "overlay"] = "overlay"
     at_index: int | None = Field(default=None, alias="atIndex", ge=0)
     id: FilterStr = None

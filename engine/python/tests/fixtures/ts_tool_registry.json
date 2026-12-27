@@ -4032,6 +4032,16 @@
               "string"
             ]
           },
+          "clipIds": {
+            "type": [
+              "array"
+            ],
+            "items": {
+              "type": [
+                "string"
+              ]
+            }
+          },
           "command": {
             "type": [
               "string"
@@ -4046,6 +4056,7 @@
               "replace",
               "ripple_trim",
               "roll",
+              "separate_sound",
               "slide",
               "slip",
               "switch_angle"

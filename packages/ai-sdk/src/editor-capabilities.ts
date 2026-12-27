@@ -180,6 +180,15 @@ interface TimelineCapabilitySeed {
   readonly description: string;
 }
 
+/** What taking a shot's sound off its picture is made of. */
+const SEPARATION_OPERATIONS = [
+  'add_layer',
+  'add_clip',
+  'set_clip_speed',
+  'set_clip_speed_ramp',
+  'adjust_audio',
+] as const satisfies readonly OperationType[];
+
 const TIMELINE_SEEDS: readonly TimelineCapabilitySeed[] = [
   {
     intent: 'roll',
@@ -282,7 +291,7 @@ const TIMELINE_SEEDS: readonly TimelineCapabilitySeed[] = [
     commandType: 'j_cut_edit',
     appliesTo: ['linked_edit_point'],
     unit: 'frames',
-    operationTypes: ['trim_clip'],
+    operationTypes: [...SEPARATION_OPERATIONS, 'trim_clip'],
     timeDomains: ['sequence'],
     description:
       "Let the incoming clip's audio start before its picture, so the sound leads the cut.",
@@ -292,10 +301,20 @@ const TIMELINE_SEEDS: readonly TimelineCapabilitySeed[] = [
     commandType: 'l_cut_edit',
     appliesTo: ['linked_edit_point'],
     unit: 'frames',
-    operationTypes: ['trim_clip'],
+    operationTypes: [...SEPARATION_OPERATIONS, 'trim_clip'],
     timeDomains: ['sequence'],
     description:
       "Let the outgoing clip's audio continue past its picture, so the sound trails the cut.",
+  },
+  {
+    intent: 'separate_sound',
+    commandType: 'separate_sound_edit',
+    appliesTo: ['clip'],
+    unit: 'none',
+    operationTypes: SEPARATION_OPERATIONS,
+    timeDomains: [],
+    description:
+      "Put a shot's sound on its own clip under it, in sync, and mute the picture, so either edge of the sound can move.",
   },
   {
     intent: 'switch_angle',

@@ -33,8 +33,12 @@ export const TIMELINE_EDIT_INTENTS = [
   'replace',
   'j_cut',
   'l_cut',
+  'separate_sound',
   'switch_angle',
 ] as const;
+
+/** The commands that act on shots named by id, which a run with no selection can call. */
+const BY_CLIP_ID: ReadonlySet<string> = new Set(['separate_sound', 'j_cut', 'l_cut']);
 
 /**
  * Model-facing objective.
@@ -53,6 +57,15 @@ export const TimelineEditObjectiveSchema = z
     target: z.enum(['this', 'these', 'playhead']).optional(),
     syncPolicy: z.enum(['preserve', 'allow_desync']).default('preserve'),
     cameraAngleId: z.string().trim().min(1).max(128).optional(),
+    clipIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'separate_sound: the shots. j_cut: the one shot whose sound comes in early. ' +
+          'l_cut: the one shot whose sound runs on.',
+      ),
   })
   .strict()
   .superRefine((objective, refinement) => {
@@ -95,6 +108,22 @@ export const TimelineEditObjectiveSchema = z
         code: 'custom',
         path: ['cameraAngleId'],
         message: 'cameraAngleId applies only to switch_angle',
+      });
+    }
+    if (objective.clipIds !== undefined && !BY_CLIP_ID.has(objective.command)) {
+      refinement.addIssue({
+        code: 'custom',
+        path: ['clipIds'],
+        message:
+          `${objective.command} acts on the selection; clipIds is for separate_sound, j_cut ` +
+          'and l_cut',
+      });
+    }
+    if (['j_cut', 'l_cut'].includes(objective.command) && (objective.clipIds?.length ?? 1) > 1) {
+      refinement.addIssue({
+        code: 'custom',
+        path: ['clipIds'],
+        message: `${objective.command} moves one shot's sound; give one clip id`,
       });
     }
     if (objective.command === 'switch_angle' && objective.target === 'these') {
@@ -316,6 +345,60 @@ function neighbours(location: ClipLocation): { previous: Clip; next: Clip } | un
   return previous && next ? { previous, next } : undefined;
 }
 
+/** A J or L cut on the shot `clipId` names, against the shot it butts against on that side. */
+function cutAroundShot(
+  input: ResolveTimelineObjectiveInput,
+  state: MutableResolutionState,
+  clipId: string,
+): readonly EditorCommand[] | TimelineControllerRejection {
+  const { objective, project } = input;
+  const leads = objective.command === 'j_cut';
+  const shot = clipLocation(project, clipId);
+  if (shot === undefined) {
+    return rejected(objective, 'target_unresolved', `There is no clip "${clipId}".`, state.facts);
+  }
+  const partner = shot.track.clips.find((clip) =>
+    leads ? sameTime(clip.end, shot.clip.start) : sameTime(clip.start, shot.clip.end),
+  );
+  if (partner === undefined) {
+    return rejected(
+      objective,
+      'target_unresolved',
+      `No shot ${leads ? 'ends where' : 'starts where'} "${clipId}" ` +
+        `${leads ? 'starts' : 'ends'} on ${shot.track.id}, so there is no cut to move the sound over.`,
+      state.facts,
+    );
+  }
+  const [outgoing, incoming] = leads ? [partner, shot.clip] : [shot.clip, partner];
+  const sounds = [outgoing, incoming].map((clip) =>
+    linkedCompanion(project, { clip, track: shot.track }),
+  );
+  if (sounds.includes('ambiguous')) {
+    return rejected(
+      objective,
+      'linked_target_ambiguous',
+      'More than one clip on another track lines up with one of these shots.',
+      state.facts,
+    );
+  }
+  const [audioOutgoing, audioIncoming] = sounds as readonly (ClipLocation | undefined)[];
+  return [
+    {
+      type: leads ? 'j_cut_edit' : 'l_cut_edit',
+      timelineRevision: input.interaction.timelineRevision,
+      videoOutgoingClipId: outgoing.id,
+      videoIncomingClipId: incoming.id,
+      ...(audioOutgoing === undefined ? {} : { audioOutgoingClipId: audioOutgoing.clip.id }),
+      ...(audioIncoming === undefined ? {} : { audioIncomingClipId: audioIncoming.clip.id }),
+      delta: {
+        domain: 'sequence',
+        frames: framesFor(objective),
+        rate: rationalFrameRate(project.fps),
+      },
+    },
+  ];
+}
+
 function sourceMonitor(input: ResolveTimelineObjectiveInput) {
   return input.interaction.sourceMonitor;
 }
@@ -364,7 +447,25 @@ function resolveCommands(
     }));
   }
 
+  if (objective.command === 'separate_sound') {
+    const resolved = target(
+      input,
+      state,
+      objective.clipIds === undefined
+        ? { kind: 'clips', referent: objective.target ?? 'these' }
+        : { kind: 'clips', referent: 'explicit', clipIds: objective.clipIds },
+    );
+    if ('status' in resolved) return resolved;
+    if (resolved.kind !== 'clips') {
+      return rejected(objective, 'target_unresolved', 'separate_sound needs shots.', state.facts);
+    }
+    return [{ type: 'separate_sound_edit', timelineRevision, clipIds: resolved.clipIds }];
+  }
+
   if (objective.command === 'j_cut' || objective.command === 'l_cut') {
+    if (objective.clipIds !== undefined) {
+      return cutAroundShot(input, state, objective.clipIds[0]!);
+    }
     const resolved = target(input, state, {
       kind: 'linked_edit_point',
       anchor: objective.anchor ?? 'playhead',
