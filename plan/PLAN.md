@@ -12557,7 +12557,7 @@ consecutive runs at one commit, or every remaining defect is model judgement or 
 fixed and re-run. Reuse: `import-project.ts`, `agent-run.ts`, the engine export and `grab_frame`.
 Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard rows.
 
-- [~] **PE0** Harness: `--model` and `--reasoning-effort` override the resolved config for one run, and
+- [x] **PE0** Harness: `--model` and `--reasoning-effort` override the resolved config for one run, and
   `claude-opus-5-6` is in the model catalogue. Never writes `ai-config.json`.
 - [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
 - [ ] **PE2** Baseline run and score for each set.
@@ -12566,7 +12566,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   Slice: content checks warn, the authored ending is measured from what the export draws, the dialog
   shows a note. Reuse: `frame_plan_at`, the transition passes, the compiler's gain envelope.
   Deferred: `picture_coverage` still tells the agent to fill sound that runs past the picture, even
-  after a fade. Evidence: tiny-clip renders of a faded, a cut-short and a truncated export.
+  after a fade. Evidence: tiny-clip renders of a faded,
+  a cut-short and a truncated export; the refused 62.5 s travel film passes every check on re-validation
+  (black tail 0.267 s, authored 1.2 s).
 
 **Last updated:** 2026-12-27
 

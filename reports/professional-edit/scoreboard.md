@@ -30,12 +30,27 @@ of the average.
 
 ## Runs
 
-None yet.
+Scores in rubric order: Hook, Story, Cuts, Pacing, Audio, Captions, Framing, Colour, Type, B-roll,
+Delivery, Editability. `-` is a line the brief leaves out; the average skips it. Every run uses
+`claude-opus-5-6` at effort `low` with TwelveLabs on unless the row says otherwise.
+
+| Set | Run | Commit | Wall | Tokens | Ops | Scores | Avg | Defects |
+|---|---|---|---|---|---|---|---|---|
+| travel-montage | 1 | `00396657` | 370 s | 1.14 M | 66 | 2 2 2 2 2 - 2 2 2 2 3 2 | 2.09 | D1, D4, D5, D6 |
 
 ## Defects
 
 Classes: (a) missing fact, (b) wrong check, (c) missing or broken capability, (d) craft guidance,
 (e) orchestration, (f) model judgement.
+
+| Id | Class | Sets | Defect | State |
+|---|---|---|---|---|
+| D1 | b | travel | The export check read the edit's own fade to black as a broken ending and deleted the film at 97% | fixed (ADR 0211), re-validated on the same film; re-run unmeasured |
+| D2 | a | product | A still in the bin leaves the visual index "stopped": the NVIDIA embeddings endpoint is gone (HTTP 410) | open |
+| D3 | c | product | No keyframe can be extracted from a PNG logo: the JPEG encoder refuses its pixel format | open |
+| D4 | c | travel | `set_text_style` cannot reach the second line of a two-line title and reports "Restyled" while that line stays thin and grey | open |
+| D5 | a | travel | `detect_beats` reports 103.4 BPM for a track at about 100 and marks real beats as off the grid; it knows no sections. Cuts land up to 0.4 s off the music | open |
+| D6 | d | travel | One saturation boost over every shot amplifies a lilac cast in steam and water; nothing neutralises it first | open, watch other sets |
 
 ## Maintainer decisions
 
