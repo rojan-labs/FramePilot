@@ -40,6 +40,7 @@ export * from './captions/derive.js';
 // Where the sequence really cuts, and what a transition can do there (ADR 0076).
 export * from './edit-boundaries.js';
 export * from './professional-commands.js';
+export { assetHasSound, maskFollowsFootage } from './replace-shot.js';
 export * from './motion-commands.js';
 export * from './color-commands.js';
 export * from './clip-grades.js';

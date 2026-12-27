@@ -1,0 +1,96 @@
+{
+  "project": {
+    "id": "replace-shot",
+    "name": "Replace a shot",
+    "fps": 30,
+    "resolution": {
+      "width": 192,
+      "height": 108
+    },
+    "assets": [
+      {
+        "id": "old",
+        "path": "old.mp4",
+        "kind": "video",
+        "durationSeconds": 2,
+        "media": {
+          "width": 192,
+          "height": 108,
+          "peaks": [0.5]
+        }
+      },
+      {
+        "id": "new",
+        "path": "new.mp4",
+        "kind": "video",
+        "durationSeconds": 2,
+        "media": {
+          "width": 108,
+          "height": 192,
+          "peaks": [0.5]
+        }
+      }
+    ],
+    "timeline": {
+      "revision": 0,
+      "tracks": [
+        {
+          "id": "v1",
+          "type": "video",
+          "clips": [
+            {
+              "id": "shot",
+              "assetId": "old",
+              "trackId": "v1",
+              "start": 0,
+              "end": 1,
+              "sourceStart": 0.5,
+              "sourceEnd": 1.5,
+              "crop": {
+                "x": 0.5,
+                "y": 0,
+                "width": 0.5,
+                "height": 0.5
+              },
+              "effects": [
+                {
+                  "id": "shot__grade",
+                  "type": "color_grade",
+                  "params": {
+                    "saturation": -1
+                  },
+                  "keyframes": []
+                }
+              ],
+              "keyframes": []
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "replace": {
+    "clipId": "shot",
+    "assetId": "new",
+    "sourceStart": 0.25
+  },
+  "operations": [
+    {
+      "type": "set_clip_media",
+      "clipId": "shot",
+      "assetId": "new",
+      "sourceStart": 0.25,
+      "sourceEnd": 1.25
+    },
+    {
+      "type": "set_clip_crop",
+      "clipId": "shot",
+      "crop": {
+        "x": 0.5,
+        "y": 0.170899,
+        "width": 0.5,
+        "height": 0.158203
+      }
+    }
+  ]
+}
