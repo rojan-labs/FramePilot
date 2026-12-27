@@ -223,7 +223,7 @@ describe('the standing timeline view', () => {
     ).toBe(
       [
         'Timeline (layers front→back; index 0 renders on top):',
-        '- Layer 1/2 (front, video, role: music) "music" (1 clip(s), 0–30s): music_1[0–30s] · fade in 0.2s · fade out 1.5s · equal-power fades',
+        '- Layer 1/2 (front, audio, role: music) "music" (1 clip(s), 0–30s): music_1[0–30s] · fade in 0.2s · fade out 1.5s · equal-power fades',
         '- Layer 2/2 (back, video, muted) "v1" (2 clip(s), 0–4s): a[0–2s], b[2–4s]',
       ].join('\n'),
     );
