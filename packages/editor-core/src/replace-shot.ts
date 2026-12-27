@@ -14,6 +14,7 @@ import {
   type CropRect,
   type MaskLayer,
 } from '@framepilot/timeline-schema';
+import { adjustAudioKeeping } from './kept-mix.js';
 import { effectToRemoveWith } from './mask-commands.js';
 import { assetDisplaySize, type DisplaySize } from './mask-geometry.js';
 import type { Operation } from './operations.js';
@@ -112,17 +113,6 @@ function removeFootageMasks(clip: Clip): { ops: Operation[]; left: MaskLayer[] }
   return { ops, left: masksOf(rest).slice() };
 }
 
-/** Mute a clip and leave the rest of its sound as it is set. */
-function mute(clip: Clip): Operation {
-  const gainDb = clip.effects.find((effect) => effect.type === 'audio_gain')?.params.gainDb;
-  return {
-    type: 'adjust_audio',
-    clipId: clip.id,
-    gainDb: typeof gainDb === 'number' ? gainDb : 0,
-    muted: true,
-  };
-}
-
 /** Whether a mask stores instants on its footage's clock. */
 const isTimed = (mask: MaskLayer): boolean =>
   mask.keyframes.length > 0 || (mask.kind === 'path' && mask.pathKeyframes.length > 0);
@@ -207,6 +197,6 @@ export function replaceShotOperations(input: ReplaceShotInput): Operation[] {
     media,
     ...moved.after,
     ...(crop === undefined ? [] : [{ type: 'set_clip_crop' as const, clipId: clip.id, crop }]),
-    ...(staysSilent ? [mute(clip)] : []),
+    ...(staysSilent ? [adjustAudioKeeping(clip, { muted: true })] : []),
   ];
 }

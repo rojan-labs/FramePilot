@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import io
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from framepilot_engine.render.frame_grab import grab_frame
 from framepilot_engine.render.pipeline import RenderOptions, RenderState, render
 from framepilot_engine.timeline.models import Project
 
 pytestmark = pytest.mark.usefixtures("require_ffprobe")
+
+#: Written by editor-core's `separate-sound.test.ts`: Ana's line, then Ben's half a second early.
+J_CUT = Path(__file__).parents[3] / "tests" / "fixtures" / "sound-alone" / "j-cut.json"
 
 SECONDS = 4.0
 RATE = 8000
@@ -129,3 +135,28 @@ def test_silent_footage_on_an_audio_track_adds_nothing(ffmpeg_bin: str, media: P
     project = _project([_clip("quiet", "silent", "a1", 0.0)], picture_muted=False)
 
     assert _tone(ffmpeg_bin, _export(project, media), 1.0, FILM_HZ) > 0.02
+
+
+def test_a_j_cut_brings_the_line_in_before_its_picture(
+    ffmpeg_bin: str, tmp_project_dir: Path
+) -> None:
+    _footage(ffmpeg_bin, tmp_project_dir / "ana.mp4", colour="red", hertz=FILM_HZ)
+    _footage(ffmpeg_bin, tmp_project_dir / "ben.mp4", colour="blue", hertz=NATURE_HZ)
+    project = Project.model_validate(json.loads(J_CUT.read_text(encoding="utf-8")))
+
+    rendered = _export(project, tmp_project_dir)
+    ana, ben = (
+        [_tone(ffmpeg_bin, rendered, at, hertz) for at in (0.8, 1.5, 2.2)]
+        for hertz in (FILM_HZ, NATURE_HZ)
+    )
+    # Ben is heard from 1.5s, alone, while Ana is still on screen.
+    assert ben[1] > 0.02 and ben[2] > 0.02 and ben[0] < ben[1] * 0.05
+    assert ana[0] > 0.02 and ana[1] < ana[0] * 0.05
+
+    on_screen = [
+        np.asarray(Image.open(io.BytesIO(_frame(project, tmp_project_dir, at))).convert("RGB"))
+        for at in (1.75, 2.25)
+    ]
+    red, blue = (frame.mean(axis=(0, 1)) for frame in on_screen)
+    assert red[0] > 200 > blue[0]
+    assert blue[2] > 200 > red[2]
