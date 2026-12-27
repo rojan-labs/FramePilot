@@ -184,6 +184,7 @@ const TOOL_VERBS: Record<string, string> = {
   delete_range: 'Deleting a range on',
   ripple_delete: 'Ripple-deleting on',
   move_clip: 'Moving',
+  replace_clip: 'Replacing the footage of',
   add_clip: 'Adding a clip',
   add_text_layer: 'Adding a text layer to',
   set_text_style: 'Restyling the text on',

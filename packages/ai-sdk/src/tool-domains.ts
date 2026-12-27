@@ -133,6 +133,7 @@ const CORE: readonly string[] = [
   // The ordinary cut.
   'add_clip',
   'add_clips',
+  'replace_clip',
   'trim_clip',
   'split_clip',
   'delete_clip',

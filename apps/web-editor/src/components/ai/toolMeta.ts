@@ -159,6 +159,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   style_cutout_edge: { label: 'Style the cut-out edge', Icon: Scan },
 
   // Timeline edits
+  replace_clip: { label: 'Replace footage', Icon: ArrowLeftRight },
   trim_clip: { label: 'Trim clip', Icon: Scissors },
   split_clip: { label: 'Split clip', Icon: Scissors },
   delete_range: { label: 'Delete range', Icon: Trash2 },

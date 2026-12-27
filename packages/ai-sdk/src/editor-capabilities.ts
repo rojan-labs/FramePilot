@@ -265,10 +265,17 @@ const TIMELINE_SEEDS: readonly TimelineCapabilitySeed[] = [
     commandType: 'replace_edit',
     appliesTo: ['clip', 'source_range'],
     unit: 'frames',
-    operationTypes: ['set_clip_media'],
+    operationTypes: [
+      'set_clip_media',
+      'set_clip_crop',
+      'remove_mask',
+      'paste_masks',
+      'remove_clip_effect',
+      'adjust_audio',
+    ],
     timeDomains: ['source'],
     description:
-      "Swap a clip's media for a different asset, keeping the clip's position and duration on the timeline.",
+      "Swap a clip's media for a different asset, keeping the clip's position, duration, grade, crop and animation.",
   },
   {
     intent: 'j_cut',

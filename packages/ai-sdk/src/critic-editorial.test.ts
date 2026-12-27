@@ -94,7 +94,7 @@ describe('jump_cut — is that the same shot cut to itself?', () => {
     expect(found.status).toBe('warn');
     expect(found.detail).toContain('"ramp" stops at source 2.287s, "rest" resumes at 2.5s');
     expect(found.detail).toContain('make the source continuous');
-    expect(found.detail).toContain('add_clip the same span with that sourceStart');
+    expect(found.detail).toContain('replace_clip it with its own asset and that sourceStart');
     // The old remedy pointed the other way.
     expect(found.detail).not.toContain('past the match');
   });

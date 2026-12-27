@@ -88,7 +88,10 @@ export const getSessionTool = (name: string): SessionToolDef | undefined =>
  * narrow exception lives here, where the two meanings actually diverge, rather
  * than a second flag threaded through every guard.
  */
-export const UI_INDEPENDENT_HOST_TOOLS: ReadonlySet<string> = new Set(['caption_the_edit']);
+export const UI_INDEPENDENT_HOST_TOOLS: ReadonlySet<string> = new Set([
+  'caption_the_edit',
+  'replace_clip',
+]);
 
 /** Can this surface serve `tool`? See {@link UI_INDEPENDENT_HOST_TOOLS}. */
 export const servableOverMcp = (tool: {

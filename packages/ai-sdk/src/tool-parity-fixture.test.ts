@@ -49,6 +49,8 @@ describe('tool-parity fixture', () => {
       .map(([name]) => name);
     expect(hostUiOnly.sort()).toEqual(
       [
+        // Compiled by editor-core, which exists in TypeScript only; MCP still serves it.
+        'replace_clip',
         // Needs a human looking at the app.
         'ask_user',
         // Need live editor interaction state (selection, playhead, source monitor).
