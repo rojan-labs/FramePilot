@@ -175,6 +175,7 @@ import { soundNote } from './kernel/sound-note.js';
 import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
 import { heardWordsNote } from './heard-speech.js';
+import { quotedSpeechNote } from './quoted-speech.js';
 import { classifyTool } from './tool-classification.js';
 import { buildStateBriefing, distil } from './kernel/briefing.js';
 import {
@@ -6221,6 +6222,8 @@ export class Orchestrator {
             // The words the touched clips now play: source seconds alone let a run describe a
             // closing line its clip ran past (`heard-speech.ts`).
             heardWordsNote(ctx.project, applied, knownPauses(toolCtx.ledger)) +
+            // Text that quotes the speech, where the two disagree (`quoted-speech.ts`).
+            quotedSpeechNote(ctx.project, applied, knownPauses(toolCtx.ledger)) +
             spokenFillerNote(call.name, applied, call.arguments) +
             // What a line of a title still keeps after the whole of it was restyled.
             lockupLineNote(call.name, applied, call.arguments) +

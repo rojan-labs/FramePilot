@@ -717,8 +717,6 @@
         ],
         "additionalProperties": false,
         "required": [
-          "end",
-          "start",
           "text",
           "trackId"
         ],

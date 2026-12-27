@@ -404,8 +404,8 @@ class AddTextLayerArgs(_TextTypographyArgs):
     model_config = _STRICT
     track_id: str = Field(alias="trackId")
     text: str
-    start: float = Field(ge=0.0)
-    end: float = Field(ge=0.0)
+    start: float | None = Field(default=None, ge=0.0)
+    end: float | None = Field(default=None, ge=0.0)
     size_percent: float | None = Field(default=None, alias="sizePercent", gt=0.0, le=100.0)
     color: str | None = None
     background: str | None = None

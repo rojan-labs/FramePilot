@@ -423,6 +423,7 @@ describe('critique — shape', () => {
       'word_severed',
       'stray_words',
       'words_heard',
+      'quoted_speech',
       'dead_air',
       'transition_fit',
       'audio_slam',
@@ -1062,8 +1063,20 @@ describe('standingAgainstAcceptance', () => {
       {
         resolution: { width: 1080, height: 1920 },
         assets: [
-          { id: 'asset_1', path: 'media/a.mov', kind: 'video', durationSeconds: 5, media: landscape },
-          { id: 'asset_2', path: 'media/b.mov', kind: 'video', durationSeconds: 5, media: landscape },
+          {
+            id: 'asset_1',
+            path: 'media/a.mov',
+            kind: 'video',
+            durationSeconds: 5,
+            media: landscape,
+          },
+          {
+            id: 'asset_2',
+            path: 'media/b.mov',
+            kind: 'video',
+            durationSeconds: 5,
+            media: landscape,
+          },
         ] as Project['assets'],
       },
     );
@@ -1098,7 +1111,10 @@ describe('standingAgainstAcceptance', () => {
           {
             ...after.timeline.tracks[0]!,
             clips: [
-              { ...after.timeline.tracks[0]!.clips[0]!, crop: { x: 0.28, y: 0, width: 0.44, height: 1 } },
+              {
+                ...after.timeline.tracks[0]!.clips[0]!,
+                crop: { x: 0.28, y: 0, width: 0.44, height: 1 },
+              },
               after.timeline.tracks[0]!.clips[1]!,
             ],
           },
@@ -1578,7 +1594,11 @@ describe('run 4c9b5f82, end to end', () => {
   it('reads the brief and fails what the run shipped against it', () => {
     // The length as the command reader grounds it (`kernel/command-classifier.ts`): the
     // range's midpoint and half-width, with the brief's own words.
-    const stated = { seconds: 27.5, toleranceSeconds: 7.5, statedAs: 'Approximately 20–35 seconds' };
+    const stated = {
+      seconds: 27.5,
+      toleranceSeconds: 7.5,
+      statedAs: 'Approximately 20–35 seconds',
+    };
     const acceptance = checkableAcceptance(brief, stated);
     expect(acceptance).toEqual({
       durationSeconds: 27.5,
@@ -1677,10 +1697,18 @@ describe('reconcileInheritedFailures', () => {
   it('the same finding naming the same clips in a new order is still inherited', () => {
     // A reorder permutes the list a finding names without changing the finding.
     const before = report([
-      check('reframe_coverage', 'fail', '5 of 5 landscape: clip_001, clip_002, clip_003, plus 2 more'),
+      check(
+        'reframe_coverage',
+        'fail',
+        '5 of 5 landscape: clip_001, clip_002, clip_003, plus 2 more',
+      ),
     ]);
     const after = report([
-      check('reframe_coverage', 'fail', '5 of 5 landscape: clip_005, clip_001, clip_002, plus 2 more'),
+      check(
+        'reframe_coverage',
+        'fail',
+        '5 of 5 landscape: clip_005, clip_001, clip_002, plus 2 more',
+      ),
     ]);
     expect(reconcileInheritedFailures(before, after).ok).toBe(true);
   });

@@ -244,9 +244,9 @@ describe('agent mode', () => {
     // request-word readers could trigger (shot_count, treatment_coverage, cutaway_count,
     // elements_placed), AL41 added text_collision, the speech-edge checks added stray_words,
     // the viewer checks added flash_frame, short_black and sound_end, subject-aware crops added
-    // subject_framing, and listening to the cuts added words_heard. `critic.test.ts` is what pins the set itself, by id and in order;
+    // subject_framing, listening to the cuts added words_heard, and quotes on screen added quoted_speech. `critic.test.ts` is what pins the set itself, by id and in order;
     // this line only asserts the run carries a full report.
-    expect(run.critique.checks.length).toBe(35);
+    expect(run.critique.checks.length).toBe(36);
   });
 
   it('interleaves asset management and timeline editing in one project-scoped run', async () => {
@@ -2819,7 +2819,7 @@ describe('review mode', () => {
   it('returns a deterministic critic report + readable text', async () => {
     const review = await new Orchestrator(new MockProvider()).review(input);
     // The full battery; see the agent-mode count above for why it is 28.
-    expect(review.report.checks.length).toBe(35);
+    expect(review.report.checks.length).toBe(36);
     expect(review.text).toContain(review.report.summary);
     expect(review.text).toMatch(/\[(PASS|WARN|FAIL|SKIPPED)\]/);
   });

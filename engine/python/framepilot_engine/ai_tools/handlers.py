@@ -721,6 +721,12 @@ def add_text_layer(args: AddTextLayerArgs, ctx: ToolContext) -> Operations:
     # the same order, so an MCP client and Agent mode produce identical patches. The style
     # lives in the effect's params bag because that is where the Inspector writes it, the
     # preview reads it and the renderer resolves it; one vocabulary, three consumers.
+    if args.start is None or args.end is None:
+        # Finding where the words are heard lives in the TS tool (`quoted-speech.ts`) alone: a
+        # second matcher here would place the same words somewhere else.
+        raise ValueError(
+            "add_text_layer needs start and end here: only the editor can time text to its words."
+        )
     clip_id = text_overlay_clip_id(ctx.project.timeline, args.track_id, args.start)
     ops: Operations = [
         {
