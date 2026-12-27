@@ -25,7 +25,8 @@ Correctness is a first-class priority. Read `.agents/skills/correctness-verifica
 
 ## Render validation (after every render, PRD §9.4)
 File exists & non-zero · duration matches expected · video stream present · audio stream
-present if expected · black-frame detection · audio-clipping detection. Not done until validated.
+present if expected. These fail the render. Black-frame, silent-tail and audio-clipping detection
+only warn, and the file is kept (ADR 0211). Not done until validated.
 
 ## Typed errors with context
 - Errors are typed (discriminated unions / typed exceptions) and include context: what failed, which id/path, and why. No silent swallow.

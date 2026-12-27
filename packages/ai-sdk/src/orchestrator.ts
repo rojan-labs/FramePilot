@@ -55,6 +55,7 @@ import { magnificationNote } from './domain-tools/magnification-note.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { spokenFillerNote } from './filler-words.js';
 import { fontCoverageNote } from './font-coverage.js';
+import { lockupLineNote } from './lockup-lines.js';
 import { keepTogetherNote } from './domain-tools/captions.js';
 import { transitionsNote } from './domain-tools/transition-planning.js';
 import { tracksCoveredByPictureInFront } from './domain-tools/picture-layers.js';
@@ -6188,7 +6189,7 @@ export class Orchestrator {
       if (isNothingToChange(error)) {
         return {
           ops: [],
-          note: `${desc}: ${error.message}${lookNote(call, ctx.project, this.exportShapesText())}`,
+          note: `${desc}: ${error.message}${lockupLineNote(call.name, ctx.project, call.arguments)}${lookNote(call, ctx.project, this.exportShapesText())}`,
           summary: `${desc}: ${error.editorSummary}`,
           status: 'warning',
           // As a refusal does: the sentence that names the id, for reading an exported run.
@@ -6414,7 +6415,9 @@ export class Orchestrator {
             // The words the touched clips now play: source seconds alone let a run describe a
             // closing line its clip ran past (`heard-speech.ts`).
             heardWordsNote(ctx.project, applied) +
-            spokenFillerNote(call.name, applied, call.arguments)
+            spokenFillerNote(call.name, applied, call.arguments) +
+            // What a line of a title still keeps after the whole of it was restyled.
+            lockupLineNote(call.name, applied, call.arguments)
           : unchangedNote(normalized, ctx.project)) +
         // What the sound is now set to, so a level is not tuned blind and re-measured to find
         // out (`kernel/sound-note.ts`).

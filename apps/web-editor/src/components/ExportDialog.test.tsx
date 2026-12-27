@@ -689,6 +689,38 @@ describe('ExportDialog', () => {
       expect(screen.getByRole('status').textContent).toContain('Export complete');
     });
 
+    it('shows what the engine noticed as a note on a completed export, not an error', async () => {
+      const warning = 'The last 0.4 s is black. If that is your fade out, ignore this.';
+      const exportSaveAs = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, error: 'cancelled' })
+        .mockResolvedValueOnce({ ok: true, path: '/Users/me/out.mp4' });
+      const { emit } = installBridge({ exportSaveAs });
+      renderDialog();
+      openExportMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      emit({
+        requestId: DEFAULT_REQUEST_ID,
+        status: 'completed',
+        result: {
+          ok: true,
+          outputPath: '/sandbox/exports/out.mp4',
+          state: 'completed',
+          warnings: [warning],
+        },
+      });
+
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain(warning));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(trigger().textContent).toBe('Exported');
+      // Saving it afterwards keeps the note.
+      fireEvent.click(screen.getByRole('button', { name: 'Save As…' }));
+      await waitFor(() =>
+        expect(screen.getByRole('status').textContent).toContain('Export complete'),
+      );
+      expect(screen.getByRole('status').textContent).toContain(warning);
+    });
+
     it('Done returns the dialog to its settings, not the last result', async () => {
       const { emit } = installBridge({
         exportSaveAs: vi.fn(async () => ({ ok: true as const, path: '/Users/me/out.mp4' })),

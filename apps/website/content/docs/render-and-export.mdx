@@ -44,10 +44,11 @@ After rendering, the engine validates the output against the timeline it was ask
 - the duration matches the expected timeline duration,
 - a video stream exists,
 - an audio stream exists when one is expected,
-- there are no unexpected black frames,
-- audio is not clipping.
+- the size and frame rate are the ones you chose.
 
-If any check fails, the render is reported as failed rather than handed to you as a bad file. This is the render-side half of the same reliability loop the AI uses. See [the AI agent](/docs/the-ai-agent) for the patch → validate → preview → validate-render flow.
+If any of these fails, the render is reported as failed rather than handed to you as a bad file.
+
+It also looks for things you may not have meant: black or silence at the end, a video that is black throughout, or sound loud enough to distort. Those never cost you the file. The export completes, and a short note tells you what to look at. This is the render-side half of the same reliability loop the AI uses. See [the AI agent](/docs/the-ai-agent) for the patch → validate → preview → validate-render flow.
 
 ## Export presets
 

@@ -132,7 +132,7 @@ export function captionFontPx(
   style: CaptionStyle | null | undefined,
   resolution: { readonly width: number; readonly height: number },
 ): number {
-  return Math.max(14, Math.floor(resolution.height * CAPTION_FONT_HEIGHT_FRACTION * (style?.fontScale ?? 1)));
+  return Math.floor(resolution.height * CAPTION_FONT_HEIGHT_FRACTION * (style?.fontScale ?? 1));
 }
 
 /** A font-relative value past the ceiling, with what it would render as. */

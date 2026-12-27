@@ -1133,6 +1133,24 @@ describe('representative frames assert what they measure', () => {
       expect(authored(360)).toBe(false);
     });
 
+    it('excuses an ending the picture leaves by its own transition out', () => {
+      const exit = (params: Record<string, unknown>) => ({
+        effects: [
+          {
+            id: 'out',
+            type: 'transition_out',
+            params: { kind: 'cross-dissolve', durationSeconds: 1, alignment: 'end', ...params },
+            keyframes: [],
+          },
+        ],
+      });
+      const authored = authoredBlackFrames(fadingOut([], exit({})));
+      expect(authored(299)).toBe(true);
+      expect(authored(260)).toBe(false);
+      // Half of a cut: the next shot comes up over it, so black there is still a defect.
+      expect(authoredBlackFrames(fadingOut([], exit({ toClipId: 'next' })))(299)).toBe(false);
+    });
+
     it('excuses the black point of a Fade to Black transition', () => {
       const cut = makeProject({
         fps: 30,

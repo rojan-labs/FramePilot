@@ -440,7 +440,7 @@ def test_expected_render_derives_streams_and_duration() -> None:
     assert expected.expect_video and expected.expect_audio
     # The intended spec travels with the expectation (goal.md F): frame and rate exactly.
     assert (expected.width, expected.height, expected.fps) == (1080, 1920, 30)
-    assert expected.expect_audio_to_end
+    assert expected.authored_silent_tail_seconds == 0.0
 
 
 def test_expected_render_counts_a_probed_video_source_as_sound() -> None:
@@ -451,7 +451,7 @@ def test_expected_render_counts_a_probed_video_source_as_sound() -> None:
         [{"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 4, "vid")]}], assets=assets
     )
     expected = expected_render(project, REELS)
-    assert expected.expect_audio and expected.expect_audio_to_end
+    assert expected.expect_audio and expected.authored_silent_tail_seconds == 0.0
 
 
 def test_expected_render_does_not_assume_sound_from_an_unprobed_video() -> None:
@@ -472,7 +472,7 @@ def test_expected_render_sound_that_stops_early_is_the_edit() -> None:
     )
     expected = expected_render(project, REELS)
     assert expected.expect_audio
-    assert not expected.expect_audio_to_end
+    assert expected.authored_silent_tail_seconds == pytest.approx(2.0)
 
 
 def test_expected_render_an_end_card_on_black_is_authored_dark() -> None:
@@ -504,7 +504,90 @@ def test_expected_render_a_keyframed_fade_to_black_is_authored_dark() -> None:
         ],
         assets=_MEDIA_ASSETS,
     )
-    assert expected_render(project, REELS).authored_dark_tail_seconds == pytest.approx(3.25)
+    # The whole fade counts, from 33.79 s: a dark shot is black well before its opacity is 0.
+    assert expected_render(project, REELS).authored_dark_tail_seconds == pytest.approx(
+        3.71, abs=0.05
+    )
+
+
+def _opacity_ramp(shot: dict[str, Any], *points: tuple[float, float]) -> dict[str, Any]:
+    shot["keyframes"] = [
+        {"id": f"o{i}", "time": t, "property": "opacity", "value": value, "easing": "ease-in-out"}
+        for i, (t, value) in enumerate(points)
+    ]
+    return shot
+
+
+def _dark_tail(*tracks: dict[str, Any]) -> float:
+    project = _project(list(tracks), assets=_MEDIA_ASSETS)
+    return expected_render(project, REELS).authored_dark_tail_seconds
+
+
+def test_expected_render_a_fade_that_ends_with_the_clip_is_authored_dark() -> None:
+    # Opacity 0 lands on a frame that is never rendered, so waiting for 0 found no fade at all.
+    shot = _opacity_ramp(_clip("c1", "v", 0, 6, "vid"), (4.5, 1), (6.0, 0))
+    assert _dark_tail({"id": "v", "type": "video", "clips": [shot]}) == pytest.approx(1.5, abs=0.06)
+
+
+def test_expected_render_a_dimmed_shot_is_not_a_fade_to_black() -> None:
+    shot = _opacity_ramp(_clip("c1", "v", 0, 6, "vid"), (4.5, 1), (6.0, 0.5))
+    assert _dark_tail({"id": "v", "type": "video", "clips": [shot]}) == 0.0
+
+
+def test_expected_render_a_fade_over_a_visible_shot_is_not_dark() -> None:
+    top = _opacity_ramp(_clip("c1", "v", 0, 6, "vid"), (4.5, 1), (6.0, 0))
+    assert (
+        _dark_tail(
+            {"id": "v", "type": "video", "clips": [top]},
+            {"id": "u", "type": "video", "clips": [_clip("c2", "u", 0, 6, "vid")]},
+        )
+        == 0.0
+    )
+
+
+@pytest.mark.parametrize("kind", ["cross-dissolve", "fade-to-black", "push", "wipe-left"])
+def test_expected_render_a_transition_out_is_authored_dark(kind: str) -> None:
+    shot = _clip("c1", "v", 0, 6, "vid")
+    shot["effects"] = [
+        {
+            "id": "out",
+            "type": "transition_out",
+            "params": {"kind": kind, "durationSeconds": 1.0, "alignment": "end"},
+        }
+    ]
+    assert _dark_tail({"id": "v", "type": "video", "clips": [shot]}) == pytest.approx(1.0, abs=0.11)
+
+
+def test_expected_render_picture_that_just_stops_is_not_authored_dark() -> None:
+    shot = _clip("c1", "v", 0, 4, "vid")
+    video = {"id": "v", "type": "video", "clips": [shot]}
+    music = {"id": "a", "type": "audio", "clips": [_clip("c2", "a", 0, 6, "aud")]}
+    assert _dark_tail(video, music) == 0.0
+    # The same music over a picture that faded out first is an ending.
+    _opacity_ramp(shot, (3.0, 1), (4.0, 0))
+    assert _dark_tail(video, music) == pytest.approx(3.0, abs=0.06)
+
+
+def test_expected_render_an_audio_fade_out_is_authored_silent() -> None:
+    def silent_tail(effect: dict[str, Any]) -> float:
+        music = _clip("c2", "a", 0, 10, "aud")
+        music["effects"] = [{"id": "g", "type": "audio_gain", "params": {}, **effect}]
+        project = _project(
+            [
+                {"id": "v", "type": "video", "clips": [_clip("c1", "v", 0, 10, "vid")]},
+                {"id": "a", "type": "audio", "clips": [music]},
+            ],
+            assets=_MEDIA_ASSETS,
+        )
+        return expected_render(project, REELS).authored_silent_tail_seconds
+
+    assert silent_tail({"params": {"gainDb": -6}}) == 0.0
+    assert silent_tail({"params": {"fadeOutSeconds": 3}}) == pytest.approx(3.0, abs=0.06)
+    lane = [
+        {"id": "k0", "time": 6.0, "property": "gainDb", "value": 0, "easing": "linear"},
+        {"id": "k1", "time": 8.0, "property": "gainDb", "value": -60, "easing": "linear"},
+    ]
+    assert silent_tail({"keyframes": lane}) == pytest.approx(4.0, abs=0.06)
 
 
 def test_expected_render_a_fade_that_comes_back_up_is_not_dark() -> None:
@@ -531,7 +614,7 @@ def test_expected_render_a_silent_camera_track_is_not_sound() -> None:
         ],
         assets=assets,
     )
-    assert not expected_render(project, REELS).expect_audio_to_end
+    assert expected_render(project, REELS).authored_silent_tail_seconds == pytest.approx(2.0)
 
 
 def test_expected_render_footage_to_the_end_leaves_no_authored_dark() -> None:

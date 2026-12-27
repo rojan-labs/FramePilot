@@ -25,9 +25,16 @@ import {
   TEXT_OVERLAY_STYLE_CATALOG,
   getTextOverlayStyle,
   parseTextOverlayTypography,
+  textOverlayLineLayouts,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import { bundledFontFamily } from './tool-args.js';
-import { typedTitleDrawnWidthPx, typedTitleFont, typedTitleOf } from '../overlay-fit.js';
+import { lockupLineNote } from '../lockup-lines.js';
+import {
+  overflowingWords,
+  typedTitleDrawnWidthPx,
+  typedTitleFont,
+  typedTitleOf,
+} from '../overlay-fit.js';
 
 function run(name: string, project: Project, args: Record<string, unknown>): Project {
   const tool = getTool(name);
@@ -535,5 +542,167 @@ describe('text overlay colours are ones the export draws', () => {
       background: 'none',
     });
     expect(textParams(after).background).toBeNull();
+  });
+});
+
+describe('restyling a title set in lines (ADR 0197)', () => {
+  // The travel run: "ICELAND / The Highlands on Foot" exported with a thin grey second line after
+  // three restyles that each answered "Restyled".
+  const landscape = (): Project =>
+    ({ ...vertical(), resolution: { width: 1920, height: 1080 } }) as Project;
+  const travel = (over: Record<string, unknown> = {}): Project =>
+    run('add_text_layer', landscape(), {
+      trackId: 'titles',
+      text: 'ICELAND\nThe Highlands on Foot',
+      start: 4,
+      end: 8,
+      style: 'cinematic',
+      ...over,
+    });
+  const restyle = (before: Project, args: Record<string, unknown>): Project =>
+    run('set_text_style', before, { clipId: titleClipId(before), ...args });
+  const linesOf = (project: Project): readonly Record<string, unknown>[] =>
+    parseTextOverlayTypography(textParams(project).typography)!.lines!;
+  const drawn = (project: Project) =>
+    textOverlayLineLayouts({ background: null, ...textParams(project) } as never)!.map(
+      (line) => line.style,
+    );
+  const note = (project: Project, args: Record<string, unknown>): string =>
+    lockupLineNote('set_text_style', project, { clipId: titleClipId(project), ...args });
+
+  it('makes the second line white, heavy and opaque when the whole title is', () => {
+    const args = { color: '#ffffff', fontWeight: 700, textOpacity: 1 };
+    const before = travel();
+    expect(drawn(before)[1]).toMatchObject({ textColor: '#f4f1eabf', fontWeight: 400 });
+    const after = restyle(before, args);
+    for (const line of drawn(after)) {
+      expect(line).toMatchObject({ textColor: '#ffffff', fontWeight: 700, textOpacity: 1 });
+    }
+    // What was not named stays each line's own, and so do the proportions.
+    expect(linesOf(after)[1]).toEqual({
+      fontFamily: 'Raleway',
+      scale: 0.4,
+      letterSpacing: 0.5,
+      spaceBefore: 0.35,
+    });
+    expect(note(after, args)).toBe('');
+  });
+
+  it('reaches every line from add_text_layer too', () => {
+    expect(drawn(travel({ color: '#ffffff' })).map((line) => line.textColor)).toEqual([
+      '#ffffff',
+      '#ffffff',
+    ]);
+  });
+
+  it('changes one line alone, its size in percent of the frame', () => {
+    const before = travel();
+    const after = restyle(before, {
+      line: 2,
+      color: 'white',
+      fontWeight: 600,
+      letterSpacing: 0.1,
+      sizePercent: 3.9,
+      shadow: 'none',
+    });
+    expect(linesOf(after)[0]).toEqual(linesOf(before)[0]);
+    expect(linesOf(after)[1]).toEqual({
+      fontFamily: 'Raleway',
+      fontWeight: 600,
+      color: '#FFFFFF',
+      letterSpacing: 0.1,
+      scale: 0.6,
+      spaceBefore: 0.35,
+      shadow: null,
+    });
+    const { typography: _before, ...base } = textParams(before);
+    expect(textParams(after)).toMatchObject(base);
+  });
+
+  it('replaces the words of the named line only', () => {
+    expect(textParams(restyle(travel(), { line: 2, text: 'On foot' })).text).toBe(
+      'ICELAND\nOn foot',
+    );
+    expect(textParams(restyle(travel(), { line: 2, text: 'ICE\nLAND' })).text).toBe('ICE\nLAND');
+  });
+
+  it('brings a line too big for the frame down by itself', () => {
+    const before = travel();
+    const after = restyle(before, { line: 2, sizePercent: 40 });
+    expect(textParams(after).fontSizePercent).toBe(textParams(before).fontSizePercent);
+    expect(overflowingWords(textParams(after), after.resolution)).toEqual([]);
+    expect(note(after, { line: 2, sizePercent: 40 })).toMatch(
+      /line 2 keeps its own size, .*% high/,
+    );
+  });
+
+  it('measures each line in its own size, not the headline size', () => {
+    // At the headline's 20% "Highlands" is wider than the frame; at the line's 8% it fits.
+    const after = travel({ text: 'ICE\nThe Highlands', sizePercent: 20, boxWidthPercent: 90 });
+    expect(textParams(after).fontSizePercent).toBe(20);
+    expect(overflowingWords(textParams(after), after.resolution)).toEqual([]);
+    const wide = travel({ text: 'ICE\nIncomprehensibilities', sizePercent: 30 });
+    expect(textParams(wide).fontSizePercent as number).toBeLessThan(30);
+    expect(overflowingWords(textParams(wide), wide.resolution)).toEqual([]);
+  });
+
+  it('says in one sentence what a line keeps', () => {
+    const bigger = restyle(travel(), { sizePercent: 12 });
+    expect(note(bigger, { sizePercent: 12 })).toBe(
+      ' — line 2 keeps its own size, 4.8% high (`line` restyles one alone).',
+    );
+    const opaque = restyle(travel(), { textOpacity: 0.9 });
+    expect(note(opaque, { textOpacity: 0.9 })).toContain(
+      'line 2 keeps #f4f1eabf, itself see-through',
+    );
+    const oneFace = restyle(travel(), { line: 2, fontFamily: 'Bebas Neue' });
+    const heavy = restyle(oneFace, { fontWeight: 800 });
+    expect(note(heavy, { fontWeight: 800 })).toContain(
+      'line 2 keeps weight 400, the nearest Bebas Neue ships',
+    );
+  });
+
+  it('keeps letters chosen for a box of their own, and says so', () => {
+    const before = travel({ style: 'accent-bar', text: 'THE ROAD\nDay one' });
+    const after = restyle(before, { color: '#ffff00' });
+    expect(drawn(after).map((line) => line.textColor)).toEqual(['#ffff00', '#0b0b0f']);
+    expect(note(after, { color: '#ffff00' })).toContain(
+      'line 2 keeps #0b0b0f, chosen for its own box',
+    );
+    const both = restyle(before, { color: '#ffff00', background: '#000000' });
+    expect(drawn(both).map((line) => line.background?.color)).toEqual(['#000000', '#000000']);
+  });
+
+  it('gives a line of a plain overlay its own look without moving the lines apart', () => {
+    const plain = travel({ style: undefined, sizePercent: 8 });
+    const after = restyle(plain, { line: 2, color: '#ffd60a' });
+    expect(drawn(after).map((line) => line.textColor)).toEqual([undefined, '#ffd60a']);
+    expect(linesOf(after)[1]!.spaceBefore).toBeLessThan(0);
+  });
+
+  it('answers a line that is not there, and a look the line already has', () => {
+    const before = travel();
+    expect(() => restyle(before, { line: 3, color: '#ffffff' })).toThrow(
+      /There is no line 3: the text has 2/,
+    );
+    expect(() => restyle(before, { line: 2, fontWeight: 400 })).toThrow(
+      /already has the fontWeight you gave on line 2, so nothing changed/,
+    );
+  });
+
+  it('undoes to the exact title it was', () => {
+    const before = travel();
+    const ops = operationsForCall(
+      {
+        id: 'c',
+        name: 'set_text_style',
+        arguments: { clipId: titleClipId(before), line: 2, color: '#ffffff' },
+      },
+      { project: before },
+    );
+    const { patch } = assembleEdit(before, ops as AnyOperation[], 'restyle', 'agent');
+    const after = applyPatch(before.timeline, patch);
+    expect(after).not.toEqual(before.timeline);
+    expect(applyPatch(after, invertPatch(before.timeline, patch))).toEqual(before.timeline);
   });
 });

@@ -266,8 +266,19 @@ def test_validate_render_passes(
 def test_validate_render_fails_returns_one(
     media_factory: Callable[..., Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = media_factory("cli_black.mp4", seconds=1.0, color="black", with_audio=False)
-    code = main(["validate-render", str(path), "--no-audio"])
+    path = media_factory("cli_short.mp4", seconds=1.0, with_audio=False)
+    code = main(["validate-render", str(path), "--no-audio", "--duration", "9.0"])
     report = json.loads(capsys.readouterr().out)
     assert code == 1
     assert not report["ok"]
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_validate_render_warning_returns_zero(
+    media_factory: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = media_factory("cli_black.mp4", seconds=1.0, color="black", with_audio=False)
+    code = main(["validate-render", str(path), "--no-audio"])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert any(check["status"] == "warn" for check in report["checks"])

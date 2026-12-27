@@ -12,6 +12,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
+import pytest
 
 from framepilot_engine.render.captions import (
     MIN_LETTER_SPACING_EM,
@@ -270,3 +271,20 @@ def test_the_box_carries_the_last_letters_tracking_as_the_preview_does() -> None
         pad = int(size * 0.35)
         box = measure_caption_layout(word, W, H, style=style).box_width
         assert box == int(advances + spacing * size * len(word)) + 2 * pad, spacing
+
+
+def test_a_title_takes_the_same_share_of_a_sheet_tile_as_of_the_export() -> None:
+    """A real run's names line: a 16 px minimum drew it a fifth larger in the 512x288 frames the
+    agent checks, so it judged a layout the 1080-line export never had."""
+    names = {
+        "fontFamily": "Inter",
+        "fontWeight": 600,
+        "fontSizePercent": 4.6,
+        "typography": {"letterSpacing": 0.12, "textTransform": "uppercase"},
+    }
+    text = "Ian Ross & Peter John Ross"
+    exported = rasterize_text_overlay(text, names, 1920, 1080)
+    for width, height in ((512, 288), (320, 180)):
+        tile = rasterize_text_overlay(text, names, width, height)
+        assert tile.shape[1] / width == pytest.approx(exported.shape[1] / 1920, rel=0.08)
+        assert tile.shape[0] / height == pytest.approx(exported.shape[0] / 1080, rel=0.12)

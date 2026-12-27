@@ -45,8 +45,10 @@
  */
 
 import {
+  CAPTION_FONT_HEIGHT_PERCENT,
   DEFAULT_TEXT_BOX_WIDTH_PERCENT,
   parseTextOverlayTypography,
+  textOverlayLineLayouts,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import {
   TITLE_FACES,
@@ -125,7 +127,7 @@ const MIN_TRACKING_EM = -0.2;
 const DEFAULT_CHIP_PADDING_EM = 0.35;
 /** `outlineWidth`'s unit: sixteenths of the font size (`captions._OUTLINE_UNITS_PER_EM`). */
 const OUTLINE_UNITS_PER_EM = 16;
-/** The smallest title the export draws, in pixels (`text_overlay._MIN_FONT_SIZE`). */
+/** The smallest size the fit shrinks a title to, in pixels of the project frame. */
 const MIN_TITLE_FONT_PX = 16;
 /**
  * The family a typed title is drawn in when the project stores none — the web editor's default,
@@ -255,7 +257,7 @@ export function typedTitleFont(font: TitleFont | undefined, typed: TypedTitle): 
 
 /** The pixel size a title is drawn at for `sizePercent` of a frame `height` tall. */
 function titleFontPx(sizePercent: number, height: number): number {
-  return Math.max(MIN_TITLE_FONT_PX, Math.floor((height * sizePercent) / 100));
+  return Math.max(1, Math.floor((height * sizePercent) / 100));
 }
 
 /**
@@ -354,6 +356,81 @@ function fontOf(input: OverlayFitInput): TitleFont | undefined {
   };
 }
 
+/**
+ * Each line of a lockup as its own fit input, in the size, face, case and box it is drawn in, or
+ * `undefined` for a text overlay whose lines have no looks of their own. Both renderers wrap each
+ * line on its own in the overlay's box, so each is measured on its own.
+ */
+export function lockupFitInputs(input: OverlayFitInput): OverlayFitInput[] | undefined {
+  const typography = parseTextOverlayTypography(input.typography);
+  const fontSizePercent = positive(input.fontSizePercent);
+  const boxWidthPercent = positive(input.boxWidthPercent);
+  if (typeof input.text !== 'string') return undefined;
+  if (fontSizePercent === undefined || boxWidthPercent === undefined) return undefined;
+  return textOverlayLineLayouts({
+    text: input.text,
+    fontSizePercent,
+    boxWidthPercent,
+    typography,
+    fontFamily: typeof input.fontFamily === 'string' ? input.fontFamily : TYPED_DEFAULT_FAMILY,
+    fontWeight: typeof input.fontWeight === 'number' ? input.fontWeight : DEFAULT_TITLE_WEIGHT,
+    color: '#ffffff',
+    align: 'center',
+    background: typeof input.background === 'string' ? input.background : null,
+  })?.map(({ text, style }) => ({
+    text,
+    fontSizePercent: (style.fontScale ?? 1) * CAPTION_FONT_HEIGHT_PERCENT,
+    boxWidthPercent,
+    fontFamily: style.fontFamily,
+    fontWeight: style.fontWeight,
+    background: style.background?.color ?? null,
+    typography: {
+      fontStyle: style.fontStyle,
+      textTransform: style.textTransform,
+      letterSpacing: style.letterSpacing,
+      outlineWidth: style.outlineWidth,
+      background: { paddingX: style.background?.paddingX },
+    },
+  }));
+}
+
+/**
+ * The largest `fontSizePercent` at which every word of the overlay is drawn inside its box:
+ * {@link largestFittingSizePercent} read from the overlay's own params, and for a lockup the size
+ * at which its widest line fits, since one size scales them all.
+ */
+export function largestFittingOverlaySizePercent(
+  input: OverlayFitInput,
+  resolution: { readonly width: number; readonly height: number },
+): number | undefined {
+  const size = positive(input.fontSizePercent);
+  const lines = size === undefined ? undefined : lockupFitInputs(input);
+  if (lines === undefined || size === undefined) return largestFittingInput(input, resolution);
+  const sizes = lines.map((line) => {
+    const fits = largestFittingInput(line, resolution);
+    const scale = (positive(line.fontSizePercent) ?? size) / size;
+    return fits === undefined ? undefined : Math.floor((fits / scale) * 10 + 1e-6) / 10;
+  });
+  if (sizes.length === 0 || sizes.includes(undefined)) return undefined;
+  return Math.min(...(sizes as number[]));
+}
+
+/** {@link largestFittingSizePercent} for one block of text read from its params. */
+function largestFittingInput(
+  input: OverlayFitInput,
+  resolution: { readonly width: number; readonly height: number },
+): number | undefined {
+  const box = positive(input.boxWidthPercent);
+  if (typeof input.text !== 'string' || box === undefined) return undefined;
+  return largestFittingSizePercent(
+    inTypedCase(input.text, input.typography),
+    box,
+    resolution,
+    fontOf(input),
+    typedTitleOf(input.typography, input.background),
+  );
+}
+
 /** A word that cannot be wrapped into its box, and the box width that would hold it. */
 export interface OverflowingWord {
   readonly word: string;
@@ -426,8 +503,8 @@ function largestTypedSizePercent(
     const fontPx = titleFontPx(tenths / 10, height);
     return words.every((word) => typedTitleDrawnWidthPx(word, fontPx, drawnIn, typed) <= limitPx);
   };
-  // Linear in size apart from the floors, as above: estimate, then walk. Below the export's
-  // smallest size every size draws the same, so the walk stops there rather than at zero.
+  // Linear in size apart from the floors, as above: estimate, then walk. A title
+  // under the legible floor is no fit, so the walk stops there rather than at zero.
   const perPx = Math.max(
     ...words.map((word) => typedTitleDrawnWidthPx(word, 1000, drawnIn, typed) / 1000),
   );
@@ -462,6 +539,12 @@ export function overflowingWords(
   const height = positive(resolution.height);
   if (!text || fontSizePercent === undefined || boxWidthPercent === undefined) return [];
   if (width === undefined || height === undefined) return [];
+  const lines = lockupFitInputs(input);
+  if (lines !== undefined) {
+    return lines
+      .flatMap((line) => overflowingWords(line, resolution))
+      .sort((a, b) => b.requiredBoxWidthPercent - a.requiredBoxWidthPercent);
+  }
   const typed = typedTitleOf(input.typography, input.background);
   if (typed !== undefined) {
     return overflowingTypedWords(text, fontSizePercent, boxWidthPercent, input, typed, {
@@ -594,7 +677,7 @@ function drawnFontPx(input: TextBoxInput, height: number, typed: boolean): numbe
   if (legacy !== undefined) return Math.floor(legacy);
   return typed
     ? titleFontPx(TYPED_DEFAULT_SIZE_PERCENT, height)
-    : Math.max(MIN_TITLE_FONT_PX, Math.floor(height * PLAIN_DEFAULT_SIZE_FRACTION));
+    : Math.max(1, Math.floor(height * PLAIN_DEFAULT_SIZE_FRACTION));
 }
 
 /** The sum of the advances of `text` at `fontPx`, tracked by `spacingPx` after every glyph. */

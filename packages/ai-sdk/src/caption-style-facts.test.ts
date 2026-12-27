@@ -18,7 +18,7 @@ describe('the chip arithmetic matches the renderer', () => {
   it('derives the font from 1/22 of the frame height times fontScale', () => {
     expect(CAPTION_FONT_HEIGHT_FRACTION).toBeCloseTo(1 / 22);
     expect(captionFontPx({ fontScale: 1.08 }, portrait)).toBe(Math.floor((1920 / 22) * 1.08));
-    expect(captionFontPx(undefined, { width: 100, height: 100 })).toBe(14);
+    expect(captionFontPx(undefined, { width: 100, height: 100 })).toBe(4);
   });
 
   it('reports the run’s chip as the pixels it would paint', () => {

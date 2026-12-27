@@ -212,7 +212,8 @@ def render(
     """Compile ``project`` and render it according to ``opts``, then validate it.
 
     Drives the full lifecycle (PRD §9.3); the output is automatically validated
-    (PRD §9.4) and the job is only ``COMPLETED`` if validation passes. All paths
+    (PRD §9.4). A broken file fails the job and is discarded; a content warning completes
+    with the file in place (ADR 0211). All paths
     (assets and output) are sandboxed to ``base_dir``.
 
     :param project: The project whose timeline to render.

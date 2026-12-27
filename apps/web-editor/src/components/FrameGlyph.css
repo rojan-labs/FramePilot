@@ -1,0 +1,13 @@
+/* A frame outline drawn to scale. Its control colours it through `color`. */
+.frame-glyph {
+  flex: none;
+  display: block;
+  width: calc(var(--frame-unit, 48px) * var(--glyph-w));
+  height: calc(var(--frame-unit, 48px) * var(--glyph-h));
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}

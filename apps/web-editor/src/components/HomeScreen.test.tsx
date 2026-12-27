@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ProjectListEntry, ProjectListRequest } from '@framepilot/shared-types';
 import type { RendererBridge } from '../editor/bridge.js';
+import { ORIENTATION_PRESETS } from '../editor/orientation.js';
 import { SettingsProvider } from '../editor/useSettings.js';
 import { HomeScreen } from './HomeScreen.js';
 import { HOME_PROJECT_PAGE_SIZE } from './useHomeProjects.js';
@@ -58,7 +59,9 @@ function renderHome(props: Partial<Parameters<typeof HomeScreen>[0]> = {}): void
   );
 }
 
-const tiles = (): HTMLElement[] => screen.getAllByRole('listitem');
+/** Project tiles only: the start panel's shapes are list items too. */
+const tiles = (): HTMLElement[] =>
+  screen.getAllByRole('listitem').filter((item) => item.matches('.home-tile'));
 
 afterEach(() => {
   delete window.framepilot;
@@ -122,7 +125,7 @@ describe('HomeScreen', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows a skeleton, not "No projects yet", until the first list arrives', async () => {
+  it('shows a skeleton, not the first-run page, until the first list arrives', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
     window.framepilot = {
@@ -134,12 +137,12 @@ describe('HomeScreen', () => {
     } as unknown as RendererBridge;
     renderHome();
 
-    expect(screen.queryByText('No projects yet')).toBeNull();
+    expect(screen.queryByText('Start your first project')).toBeNull();
     expect(document.querySelector('.home-content')?.getAttribute('aria-busy')).toBe('true');
-    expect(document.querySelector('.home-skeleton-screen')).not.toBeNull();
+    expect(document.querySelector('.home-resume--loading')).not.toBeNull();
 
     await act(async () => release());
-    expect(await screen.findByText('No projects yet')).toBeDefined();
+    expect(await screen.findByText('Start your first project')).toBeDefined();
   });
 
   it('greets a first run with the way to start, not an empty list', async () => {
@@ -147,12 +150,80 @@ describe('HomeScreen', () => {
     const onNew = vi.fn();
     renderHome({ onNew });
 
-    await screen.findByText('No projects yet');
+    await screen.findByText('Start your first project');
     expect(screen.queryByRole('searchbox')).toBeNull();
     fireEvent.click(
       within(screen.getByRole('region')).getByRole('button', { name: /New project/ }),
     );
     expect(onNew).toHaveBeenCalled();
+  });
+});
+
+describe('HomeScreen starting a project', () => {
+  const clip = (name = 'clip.mp4', type = 'video/mp4'): File => new File(['x'], name, { type });
+  const dragOf = (files: readonly File[]) => ({ dataTransfer: { types: ['Files'], files } });
+
+  it('offers every canvas shape and starts a project in the one picked', async () => {
+    installDesktopProjects(2);
+    const onNew = vi.fn();
+    renderHome({ onNew });
+    await screen.findByText('Project 2');
+
+    for (const shape of ORIENTATION_PRESETS) {
+      expect(screen.getByRole('button', { name: new RegExp(`, ${shape.label},`) })).toBeDefined();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^Start a vertical project/ }));
+    expect(onNew).toHaveBeenCalledWith({ shape: '9:16' });
+  });
+
+  it('starts a plain project without passing the click along as a choice', async () => {
+    installDesktopProjects(2);
+    const onNew = vi.fn();
+    renderHome({ onNew });
+    fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
+    expect(onNew).toHaveBeenCalledWith();
+  });
+
+  it('starts a project from footage dropped anywhere on the screen', async () => {
+    installDesktopProjects(2);
+    const onNew = vi.fn();
+    renderHome({ onNew });
+    const tile = await screen.findByText('Project 2');
+    const file = clip();
+
+    fireEvent.dragEnter(tile, dragOf([file]));
+    expect(screen.getByText('Drop to start a project')).toBeDefined();
+    fireEvent.drop(tile, dragOf([file]));
+
+    expect(onNew).toHaveBeenCalledWith({ files: [file] });
+    expect(screen.queryByText('Drop to start a project')).toBeNull();
+  });
+
+  it('keeps the drop overlay while the pointer crosses the page, and drops it on leaving', async () => {
+    installDesktopProjects(2);
+    renderHome();
+    const tile = await screen.findByText('Project 2');
+    const home = document.querySelector('.home')!;
+
+    fireEvent.dragEnter(home, dragOf([]));
+    fireEvent.dragEnter(tile, dragOf([]));
+    fireEvent.dragLeave(home, dragOf([]));
+    expect(screen.getByText('Drop to start a project')).toBeDefined();
+    fireEvent.dragLeave(tile, dragOf([]));
+    expect(screen.queryByText('Drop to start a project')).toBeNull();
+  });
+
+  it('says why a dropped file cannot start a project', async () => {
+    installDesktopProjects(2);
+    const onNew = vi.fn();
+    renderHome({ onNew });
+    const tile = await screen.findByText('Project 2');
+    fireEvent.drop(tile, dragOf([clip('notes.pdf', 'application/pdf')]));
+
+    expect(onNew).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('notes.pdf');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -423,7 +494,7 @@ describe('HomeScreen project list (desktop)', () => {
 
   it('keeps the browser list as it was, with Open… explained as desktop-only', async () => {
     renderHome();
-    expect(await screen.findByText('No projects yet')).toBeDefined();
+    expect(await screen.findByText('Start your first project')).toBeDefined();
     expect(
       (screen.getByRole('button', { name: 'Open project' }) as HTMLButtonElement).disabled,
     ).toBe(true);

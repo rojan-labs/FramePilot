@@ -35,7 +35,6 @@ const FONT_URL = '/fonts/Aileron-Regular.ttf';
  * and the glyph bbox, per size the ascent/descent.
  */
 const METRICS_URL = '/fonts/Aileron-Regular.pillow-metrics.json';
-const MIN_FONT_SIZE = 16;
 const FONT_HEIGHT_FRACTION = 1 / 14;
 const DEFAULT_BOX_WIDTH_PERCENT = 80;
 const ALIGNMENTS = new Set(['left', 'center', 'right']);
@@ -265,15 +264,20 @@ export interface TextOverlayLayout {
   readonly background: Rgba | null;
 }
 
+/** `captions.font_px`: the same share of the frame at every render size, with no floor. */
+function fontPx(pixels: number): number {
+  return Math.max(1, Math.trunc(pixels));
+}
+
 export function textOverlayLayout(
   params: Readonly<Record<string, unknown>>,
   frameWidth: number,
   frameHeight: number,
 ): TextOverlayLayout {
-  let fontSize = Math.max(MIN_FONT_SIZE, Math.trunc(frameHeight * FONT_HEIGHT_FRACTION));
+  let fontSize = fontPx(frameHeight * FONT_HEIGHT_FRACTION);
   const percent = params.fontSizePercent;
   if (isNumber(percent) && percent > 0) {
-    fontSize = Math.max(MIN_FONT_SIZE, Math.trunc((frameHeight * percent) / 100));
+    fontSize = fontPx((frameHeight * percent) / 100);
   } else if (isNumber(params.fontSize) && params.fontSize > 0) {
     fontSize = Math.trunc(params.fontSize);
   }
@@ -439,7 +443,6 @@ export function rotationSafe(
 
 const CAPTION_MAX_WIDTH_FRACTION = 0.9;
 const CAPTION_FONT_HEIGHT_FRACTION = 1 / 22;
-const CAPTION_MIN_FONT_SIZE = 14;
 const CAPTION_BOX_PAD_FRACTION = 0.35;
 const CAPTION_BOX_FILL: Rgba = [0, 0, 0, 160];
 const CAPTION_TEXT_FILL: Rgba = [255, 255, 255, 255];
@@ -469,10 +472,7 @@ export function rasterizeBaselineCaption(
   metrics: PillowFontMetrics | null = loadedMetrics,
 ): CaptionRaster | null {
   if (text.trim() === '') return null;
-  const size = Math.max(
-    CAPTION_MIN_FONT_SIZE,
-    Math.trunc(frameHeight * CAPTION_FONT_HEIGHT_FRACTION),
-  );
+  const size = fontPx(frameHeight * CAPTION_FONT_HEIGHT_FRACTION);
   const pad = Math.trunc(size * CAPTION_BOX_PAD_FRACTION);
   const maxTextWidth = Math.trunc(frameWidth * CAPTION_MAX_WIDTH_FRACTION) - 2 * pad;
   const probe = createCanvas(1, 1).getContext('2d') as Context2D | null;

@@ -32,6 +32,7 @@ import {
   CaptionStyleSchema,
   type CaptionStyle,
 } from './index.js';
+import { getCaptionFont } from './caption-fonts.js';
 import { z } from 'zod/v4';
 
 /**
@@ -64,8 +65,9 @@ export const MAX_TEXT_OVERLAY_LINES = 6;
  * is one `\n`-separated paragraph of the overlay's text; `typography.lines[i]` styles paragraph
  * `i`, and a paragraph with no entry keeps the overlay's own look.
  *
- * Every field is an OVERRIDE of the overlay's own look, so a lockup still answers to the
- * Inspector: a new size scales every line, a new colour recolours the lines that name none.
+ * Every field is an OVERRIDE of the overlay's own look. A size change scales every line; a colour,
+ * face or other look set on the whole overlay replaces what the lines say for it
+ * ({@link lookOnEveryLine}).
  *
  * - `scale` multiplies the overlay's `fontSizePercent` (a kicker at 0.3, a headline at 1).
  * - `color` is the line's letter colour; `background` its chip colour (`null`: no chip on this
@@ -262,6 +264,72 @@ export function textOverlayLineLayouts(
       },
     ];
   });
+}
+
+/** The look fields a line may override and a change to the whole overlay reaches. */
+export const TEXT_OVERLAY_LINE_LOOK_FIELDS = [
+  'fontFamily',
+  'fontWeight',
+  'color',
+  'background',
+  ...TEXT_OVERLAY_TYPOGRAPHY_FIELDS,
+] as const;
+
+/** Whether a line pairs its own letter colour with its own box, one chosen to be read on the other. */
+export function hasOwnBox(line: TextOverlayLine): boolean {
+  return line.color !== undefined && (line.background ?? '').trim() !== '';
+}
+
+/**
+ * A lockup's `typography` once `fields` were set on the WHOLE overlay: every line gives up its own
+ * value for them. "Make the title white" means all of it, and a line that kept its own colour made
+ * the change invisible (ADR 0197, amended 2026-12-27). `scale` and `spaceBefore` stay: they are the
+ * lockup's proportions, and `fontSizePercent` already scales every line. So does the colour of a
+ * line set on a box of its own ({@link hasOwnBox}) unless letters and box are both set: white
+ * letters reaching a line on its own white box would erase it.
+ *
+ * A line whose face lacks the overlay's weight or the line's italic is set to what the face ships,
+ * because neither renderer draws the difference. Typography without lines is returned as it is.
+ *
+ * @param typography - The overlay's typography, already holding the new values.
+ * @param font - The overlay's own family and weight after the change.
+ * @param fields - The look fields that were set; anything else is ignored.
+ * @param chipFields - The chip-shape fields that were set, dropped from each line's `chip`.
+ */
+export function lookOnEveryLine(
+  typography: TextOverlayTypography,
+  font: { readonly fontFamily?: unknown; readonly fontWeight?: unknown },
+  fields: readonly string[],
+  chipFields: readonly string[] = [],
+): TextOverlayTypography {
+  if (typography.lines === undefined) return typography;
+  const reached = fields.filter((field) =>
+    (TEXT_OVERLAY_LINE_LOOK_FIELDS as readonly string[]).includes(field),
+  );
+  if (reached.length === 0 && chipFields.length === 0) return typography;
+  const dropping = <T extends object>(value: T, keys: readonly string[]): T =>
+    Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key))) as T;
+  const setsBoth = reached.includes('color') && reached.includes('background');
+  const lines = typography.lines.map((own) => {
+    const keepsPair = hasOwnBox(own) && !setsBoth;
+    const line = dropping(
+      own,
+      keepsPair ? reached.filter((f) => f !== 'color' && f !== 'background') : reached,
+    );
+    if (line.chip !== undefined && chipFields.length > 0) {
+      line.chip = dropping(line.chip, chipFields);
+    }
+    const face = getCaptionFont(String(line.fontFamily ?? font.fontFamily));
+    if (face === undefined) return line;
+    const weight = line.fontWeight ?? font.fontWeight;
+    if (typeof weight === 'number') {
+      const shipped = Math.min(face.maxWeight, Math.max(face.minWeight, weight));
+      if (shipped !== weight) line.fontWeight = shipped;
+    }
+    if (line.fontStyle === 'italic' && face.italicFile === undefined) delete line.fontStyle;
+    return line;
+  });
+  return { ...typography, lines };
 }
 
 /**
@@ -1946,7 +2014,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'bubble',
     label: 'Bubble',
     category: 'retro',
-    useFor: 'celebrations and kids\' content; bubbly, cheerful',
+    useFor: "celebrations and kids' content; bubbly, cheerful",
     sampleText: 'Yay!',
     look: look({
       ...CENTRE,

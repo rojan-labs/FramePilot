@@ -21,7 +21,8 @@
  *
  * Either way, success is decided by the terminal `RenderJob.state`/`output_path`,
  * never by the HTTP status alone — a failed/invalid render is reported as
- * `{ ok: false }`, never returned as a usable output.
+ * `{ ok: false }`, never returned as a usable output. A finished render whose checks
+ * only warn is `{ ok: true }` with the engine's sentences in `warnings`.
  *
  * **Every request on the async path is bounded** (see {@link fetchBounded}): the caller's
  * abort signal and a per-request deadline are both wired into the actual `fetch`, not
@@ -41,6 +42,9 @@ interface RenderJobResponse {
   error?: string | null;
   /** The raw cause (ffmpeg stderr tail) behind the plain `error` line (P7.6). */
   error_detail?: string | null;
+  validation?: {
+    checks?: readonly { status?: string; detail?: string | null }[];
+  } | null;
 }
 
 /** Minimal shape of the sidecar's `202` response from `POST /render`. */
@@ -131,7 +135,15 @@ function toExportResult(
   fallbackError: string,
 ): ExportResult {
   if (job?.state === 'completed' && job.output_path) {
-    return { ok: true, outputPath: job.output_path, state: job.state };
+    const warnings = (job.validation?.checks ?? []).flatMap((check) =>
+      check.status === 'warn' && check.detail ? [check.detail] : [],
+    );
+    return {
+      ok: true,
+      outputPath: job.output_path,
+      state: job.state,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
   }
   const detail = job?.error_detail;
   return {

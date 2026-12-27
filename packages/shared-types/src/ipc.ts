@@ -210,11 +210,12 @@ export interface ExportRequest {
 
 /**
  * Result of an export. `outputPath` is the validated rendered file on success;
- * on failure `error` carries the render-job message (a render that fails
- * validation is reported, never silently returned).
+ * on failure `error` carries the render-job message (a broken file is reported,
+ * never silently returned). `warnings` are plain sentences about a finished file
+ * that may not look or sound as intended; the file is kept (ADR 0211).
  */
 export type ExportResult =
-  | { ok: true; outputPath: string; state: string }
+  | { ok: true; outputPath: string; state: string; warnings?: readonly string[] }
   /** `error` is one plain sentence; `detail` is the encoder's own text, shown on demand. */
   | { ok: false; error: string; detail?: string };
 

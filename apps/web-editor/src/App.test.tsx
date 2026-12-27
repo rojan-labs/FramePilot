@@ -76,10 +76,10 @@ function installBridge(overrides: Partial<RendererBridge> = {}): RendererBridge 
 function navigateToEditor(name = 'Test Project'): void {
   fireEvent.click(screen.getByRole('button', { name: 'New project' }));
   const dialog = screen.getByRole('dialog', { name: 'New project' });
-  fireEvent.change(within(dialog).getByPlaceholderText('My project'), {
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Project name' }), {
     target: { value: name },
   });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create project' }));
 }
 
 /** Open the topbar File menu so its items (New/Open/Save + path) are mounted. */
@@ -113,10 +113,10 @@ describe('App shell', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'New project' }));
     // Dialog appears — type a name and confirm.
     const dialog = screen.getByRole('dialog', { name: 'New project' });
-    fireEvent.change(within(dialog).getByPlaceholderText('My project'), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Project name' }), {
       target: { value: 'My New Film' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create project' }));
     expect(screen.getByLabelText(/project name$/).textContent).toBe('My New Film');
   });
 
@@ -289,10 +289,10 @@ describe('App shell', () => {
     openFileMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'New project' }));
     const dialog = screen.getByRole('dialog', { name: 'New project' });
-    fireEvent.change(within(dialog).getByPlaceholderText('My project'), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Project name' }), {
       target: { value: 'Same Name' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create project' }));
 
     // The second project must not overwrite the first one's file/blob.
     await waitFor(() => expect(listBrowserProjectSummaries().length).toBe(2));

@@ -260,7 +260,7 @@ type Phase =
    * where the user chose to save it via the "Save As" dialog, or `null` if they
    * dismissed that dialog (the render is still safe in `outputPath`).
    */
-  | { kind: 'done'; outputPath: string; savedPath: string | null }
+  | { kind: 'done'; outputPath: string; savedPath: string | null; warnings: readonly string[] }
   | { kind: 'error'; message: string; detail?: string };
 
 /** The dialog's own file name suggestion — the last path segment of `outputPath`. */
@@ -370,6 +370,19 @@ function formatSecondsLeft(seconds: number): string {
   return rest === 0
     ? `about ${String(minutes)}m left`
     : `about ${String(minutes)}m ${String(rest)}s left`;
+}
+
+/** What the engine noticed about a finished file; the editor decides whether it matters. */
+function ExportWarnings({ warnings }: { readonly warnings: readonly string[] }): JSX.Element {
+  return (
+    <>
+      {warnings.map((warning) => (
+        <p key={warning} className="export-result-note">
+          {warning}
+        </p>
+      ))}
+    </>
+  );
 }
 
 export function ExportDialog({
@@ -583,7 +596,12 @@ export function ExportDialog({
       }
       void (async () => {
         const savedPath = await promptSaveAs(result.outputPath);
-        setPhase({ kind: 'done', outputPath: result.outputPath, savedPath });
+        setPhase({
+          kind: 'done',
+          outputPath: result.outputPath,
+          savedPath,
+          warnings: result.warnings ?? [],
+        });
         const path = savedPath ?? result.outputPath;
         setHistory((current) =>
           [
@@ -707,7 +725,7 @@ export function ExportDialog({
     if (phase.kind !== 'done') return;
     const savedPath = await promptSaveAs(phase.outputPath);
     if (savedPath) {
-      setPhase({ kind: 'done', outputPath: phase.outputPath, savedPath });
+      setPhase({ ...phase, savedPath });
     }
   }, [phase, promptSaveAs]);
 
@@ -777,12 +795,16 @@ export function ExportDialog({
             <p className="export-result-folder" title={phase.savedPath}>
               Saved to {folderOf(phase.savedPath)}
             </p>
+            <ExportWarnings warnings={phase.warnings} />
           </div>
         </div>
       ) : (
-        <p className="export-status export-status--ok" role="status">
-          Exported. Choose &ldquo;Save As&hellip;&rdquo; to save the video.
-        </p>
+        <div className="export-result-text" role="status">
+          <p className="export-status export-status--ok">
+            Exported. Choose &ldquo;Save As&hellip;&rdquo; to save the video.
+          </p>
+          <ExportWarnings warnings={phase.warnings} />
+        </div>
       )
     ) : phase.kind === 'error' ? (
       <div className="export-status export-status--error" role="alert">

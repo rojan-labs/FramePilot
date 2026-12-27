@@ -149,6 +149,10 @@ export interface MediaBinProps {
    * showing.
    */
   readonly revealRequest?: { readonly assetId: string; readonly seq: number };
+  /** Footage chosen with a new project: imported once, as if dropped on the bin. */
+  readonly startingFootage?: readonly File[];
+  /** Called as the import of {@link startingFootage} begins, so it is not offered again. */
+  readonly onStartingFootageTaken?: () => void;
   /**
    * Say something through the editor's polite live region — here, that an image just landed as
    * an overlay, and where (plan/elements 02 §3). Absent, nothing is announced.
@@ -831,6 +835,8 @@ export function MediaBin({
   onOpenInSource,
   ensureSavedForTranscription,
   revealRequest,
+  startingFootage,
+  onStartingFootageTaken,
   onAnnounce,
 }: MediaBinProps): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1269,6 +1275,15 @@ export function MediaBin({
       ensureSavedForTranscription,
     ],
   );
+
+  // The ref covers the renders between taking the files and the shell letting go of them.
+  const takenFootage = useRef<readonly File[] | null>(null);
+  useEffect(() => {
+    if (!startingFootage || takenFootage.current === startingFootage) return;
+    takenFootage.current = startingFootage;
+    onStartingFootageTaken?.();
+    void importFiles(startingFootage);
+  }, [startingFootage, onStartingFootageTaken, importFiles]);
 
   const onPick = useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -2010,12 +2025,15 @@ export function MediaBin({
           renderSearchResults()
         ) : isEmpty && !creatingRoot ? (
           isImporting ? null : (
-            // First run: name what goes here and give the action, rather than
-            // describing a button the user then has to go find (§"empty states").
-            <div className="bin-empty" role="note">
-              <Film size={ICON_SIZE.lg} aria-hidden="true" />
-              <p className="bin-empty-title">No media yet</p>
-              <p className="bin-empty-hint">Import video, audio, or images, or drag files here.</p>
+            // First run: the whole panel is the drop target, so it is drawn as one, with the
+            // action in it rather than a description of a button to go and find.
+            <div className="bin-empty bin-empty--first" role="note">
+              <CloudUpload size={22} aria-hidden="true" />
+              <p className="bin-empty-title">Add your footage</p>
+              <p className="bin-empty-hint">
+                Drop video, audio or pictures here.
+                {isDesktop() && ' Your files stay where they are.'}
+              </p>
               <Button
                 variant="secondary"
                 size="sm"

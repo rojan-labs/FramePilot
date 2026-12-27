@@ -103,7 +103,8 @@ from framepilot_engine.effects.transform import (
     has_stretch,
 )
 from framepilot_engine.media.assets import AssetIndex
-from framepilot_engine.render import transition_passes, transitions
+from framepilot_engine.render import transitions
+from framepilot_engine.render.authored_tail import authored_dark_tail, fall_start
 from framepilot_engine.render.blend import apply_blend_mode
 from framepilot_engine.render.caption_templates import layer_caption_style
 from framepilot_engine.render.captions import (
@@ -118,6 +119,7 @@ from framepilot_engine.render.clip_blur import (
     apply_clip_blur,
     clip_blur_amount,
 )
+from framepilot_engine.render.clip_transitions import transitioned_frame
 from framepilot_engine.render.color import (
     CubeLut,
     apply_color_grade,
@@ -138,10 +140,10 @@ from framepilot_engine.render.frame_plan import (
     back_to_front,
     caption_tracks,
     clips_in_sequence,
-    exit_plays_reversed,
     fit_scale,
     frame_plan_at,
     layer_axis_scales_at,
+    layer_is_active,
     layer_matte_sources,
     layer_opacity_at,
     layer_position_at,
@@ -149,6 +151,7 @@ from framepilot_engine.render.frame_plan import (
     legacy_transition,
     live_catalog_transitions,
     picture_effects,
+    shape_to_fill,
     text_overlay_text,
     title_envelope_animates,
     transition_underlays,
@@ -223,7 +226,7 @@ from framepilot_engine.timeline.models import (
     TrackType,
     TranscriptWord,
 )
-from framepilot_engine.validation.render_validation import ExpectedRender
+from framepilot_engine.validation.render_validation import SILENCE_DBFS, ExpectedRender
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from moviepy import VideoClip
@@ -450,27 +453,23 @@ def expected_render(project: Project, preset: ExportPreset) -> ExpectedRender:
     """What the export must come out as, from the timeline and the chosen target.
 
     The spec is the preset's frame and rate (validated exactly), the timeline's duration,
-    and whether sound is expected at all and expected to run to the end. Sound comes from
-    audio clips AND from video clips whose source was probed with audio (``media.peaks``);
-    a video asset that was never probed is not assumed to carry sound, so the audio checks
-    skip rather than fail on a silent screen recording.
+    whether sound is expected at all, and how long the edit itself ends dark or silent. Sound
+    comes from audio clips AND from video clips whose source was probed with audio
+    (``media.peaks``); a video asset that was never probed is not assumed to carry sound, so
+    the audio checks skip rather than fail on a silent screen recording.
     """
     asset_kinds = _asset_kinds_from_project(project)
     duration = timeline_duration(project.timeline)
-    audio_end = _audio_content_end(project)
+    sounding = _sounding_clips(project)
     return ExpectedRender(
         duration_seconds=duration,
         expect_video=has_video_content(project.timeline, asset_kinds),
-        expect_audio=has_audio_content(project.timeline, asset_kinds) or audio_end > 0.0,
+        expect_audio=has_audio_content(project.timeline, asset_kinds) or bool(sounding),
         width=preset.width,
         height=preset.height,
         fps=preset.fps,
-        # Sound that stops before the picture is the edit, not a defect; only a timeline
-        # whose sound reaches the end is held to "no silent tail".
-        expect_audio_to_end=audio_end >= duration - _AUDIO_END_SLACK_SECONDS,
-        # Picture that stops before the timeline does (an end card on black) is the edit too:
-        # the export may end that dark, and no darker for longer.
-        authored_dark_tail_seconds=max(0.0, duration - _picture_content_end(project, asset_kinds)),
+        authored_dark_tail_seconds=authored_dark_tail(project, duration),
+        authored_silent_tail_seconds=_authored_silent_tail(sounding, project.timeline, duration),
         **_element_expectations(project, (preset.width, preset.height)),
     )
 
@@ -518,53 +517,30 @@ def _element_expectations(project: Project, target: tuple[int, int]) -> dict[str
     return {"element_count": count, "offscreen_elements": offscreen}
 
 
-#: Sound may end this close to the picture's end and still count as "to the end" — a
-#: single frame of slack for a clip whose audio was trimmed on the frame grid.
-_AUDIO_END_SLACK_SECONDS = 0.1
+def _authored_silent_tail(sounding: Sequence[Clip], timeline: Timeline, duration: float) -> float:
+    """Seconds at the end that the edit leaves silent: after the last sound, and its fade out."""
+    if not sounding:
+        return 0.0
+    gains = {clip.id: _authored_gain(clip, timeline, clip.end - clip.start) for clip in sounding}
+
+    def level_at(t: float) -> float:
+        return max(
+            (
+                float(gains[clip.id](np.asarray(t - clip.start)))
+                for clip in sounding
+                if layer_is_active(clip.start, clip.end, t)
+            ),
+            default=0.0,
+        )
+
+    sound_end = max(clip.end for clip in sounding)
+    return duration - fall_start(level_at, sound_end, db_to_gain(SILENCE_DBFS))
 
 
-def _picture_content_end(project: Project, asset_kinds: Mapping[str, str | None]) -> float:
-    """The latest timeline second with visible footage or an image on a shown track (0 when none).
-
-    Text and shapes are drawn over whatever is under them, which past this point is black.
-    A clip faded out by its opacity keyframes stops counting where it reaches 0
-    (:func:`_visible_end`).
-    """
-    return max(
-        (
-            _visible_end(clip)
-            for track in project.timeline.tracks
-            if not track.hidden
-            for clip in track.clips
-            if clip_kind(clip, asset_kinds) in _PICTURE_KINDS
-        ),
-        default=0.0,
-    )
-
-
-def _visible_end(clip: Clip) -> float:
-    """The timeline second after which ``clip`` draws nothing, by its opacity keyframes.
-
-    Opacity is keyframed only, and holds its last keyframe's value to the clip's end
-    (``effects.keyframes.evaluate_keyframes``). A clip whose last opacity keyframes are 0 is
-    therefore invisible from the first of that final run of zeros: a fade to black the editor
-    keyframed, which the export must not read as picture lost (the Nike spot faded its last
-    shot out at 34.25 s under "JUST DO IT." and the clip ran on, invisible, to 37.5 s).
-    """
-    points = sorted((k for k in clip.keyframes if k.property == OPACITY), key=lambda k: k.time)
-    if not points or points[-1].value > 0.0:
-        return clip.end
-    first_zero = len(points)
-    while first_zero > 0 and points[first_zero - 1].value <= 0.0:
-        first_zero -= 1
-    local = 0.0 if first_zero == 0 else max(0.0, points[first_zero].time)
-    return min(clip.end, clip.start + local)
-
-
-def _audio_content_end(project: Project) -> float:
-    """The latest timeline second at which some unmuted clip carries sound (0 when none)."""
+def _sounding_clips(project: Project) -> list[Clip]:
+    """The clips on unmuted tracks whose source carries sound."""
     assets = {asset.id: asset for asset in project.assets}
-    end = 0.0
+    sounding: list[Clip] = []
     for track in project.timeline.tracks:
         if track.muted:
             continue
@@ -575,14 +551,13 @@ def _audio_content_end(project: Project) -> float:
             # A video's own track counts only when its probed peaks rise above zero. Stock
             # footage ships with a digitally silent audio track (the Nike set's Pexels clips
             # measure -91 dB, every peak 0): counting its presence as sound held a cut that
-            # ends on such a clip, after the music, to "no silent tail" and failed it.
-            has_sound = asset.kind == "audio" or (
+            # ends on such a clip, after the music, to "no silent tail" and flagged it.
+            if asset.kind == "audio" or (
                 asset.kind == "video"
                 and bool(asset.media and asset.media.peaks and max(asset.media.peaks) > 0.0)
-            )
-            if has_sound:
-                end = max(end, clip.end)
-    return end
+            ):
+                sounding.append(clip)
+    return sounding
 
 
 def unsupported_animated_properties(timeline: Timeline) -> list[str]:
@@ -935,11 +910,16 @@ def _place_video_clip(
     target_w, target_h = target
     clip_w, clip_h = source.size
     base_scale = fit_scale((clip_w, clip_h), target, fit_to_frame=fit_to_frame)
+    laid_w, laid_h = shape_to_fill((clip_w, clip_h), target) if fit_to_frame else (clip_w, clip_h)
+    reshaped = (laid_w, laid_h) != (clip_w, clip_h)
     centre_x, centre_y = centre if centre is not None else (target_w / 2, target_h / 2)
     geo_transition = transition is not None and transitions.affects_geometry(transition)
     animated = has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)
     if not animated:
-        placed = source if base_scale == 1.0 else _resized(source, base_scale, still)
+        if reshaped:
+            placed = _resized(source, (laid_w * base_scale, laid_h * base_scale), still)
+        else:
+            placed = source if base_scale == 1.0 else _resized(source, base_scale, still)
         if centre is None:
             return placed.with_position("center")
         width = clip_w * base_scale
@@ -956,13 +936,13 @@ def _place_video_clip(
     # factor, so its resize is the one it always was.
     def size_at(t: float) -> tuple[float, float]:
         scale_x, scale_y = layer_axis_scales_at(clip, t + clock_offset, base_scale, transition)
-        return (clip_w * scale_x, clip_h * scale_y)
+        return (laid_w * scale_x, laid_h * scale_y)
 
     def position_at(t: float) -> tuple[float, float]:
         return layer_position_at(
             clip,
             t + clock_offset,
-            (clip_w, clip_h),
+            (laid_w, laid_h),
             base_scale,
             target,
             (centre_x, centre_y),
@@ -970,7 +950,7 @@ def _place_video_clip(
             project_size=project_size,
         )
 
-    placed = _resized(source, size_at if has_stretch(clip) else scale_at, still)
+    placed = _resized(source, size_at if reshaped or has_stretch(clip) else scale_at, still)
     if ROTATION in animated_properties(clip):
         placed = placed.rotated(
             lambda t: evaluate_clip_transform(clip, t + clock_offset).rotation, expand=False
@@ -980,13 +960,16 @@ def _place_video_clip(
 
 def _resized(
     source: VideoClip,
-    new_size: float | Callable[[float], float] | Callable[[float], tuple[float, float]],
+    new_size: float
+    | tuple[float, float]
+    | Callable[[float], float]
+    | Callable[[float], tuple[float, float]],
     still: bool,
 ) -> Any:
     """``source.resized(new_size)``; for a still, the same resize, reused while nothing changes.
 
-    ``new_size`` is a factor, or a function of time returning a factor or a ``(width, height)``
-    in pixels (a stretched layer), as MoviePy's ``Resize`` takes it.
+    ``new_size`` is a factor or a ``(width, height)`` in pixels (a stretched layer), or a function
+    of time returning either, as MoviePy's ``Resize`` takes it.
 
     MoviePy resizes a layer again on every frame, and a still's picture is usually the same
     picture every frame; :class:`~framepilot_engine.render.still_resize.ReusingResize` returns
@@ -1285,13 +1268,14 @@ def picture_placement_at(
     clip_w, clip_h = size
     target_w, target_h = target
     base_scale = fit_scale((clip_w, clip_h), target, fit_to_frame=fit_to_frame)
+    laid_w, laid_h = shape_to_fill(size, target) if fit_to_frame else size
     geo_transition = transition is not None and transitions.affects_geometry(transition)
     animated = has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)
     if not animated:
         width, height = (
             (clip_w, clip_h)
-            if base_scale == 1.0
-            else (int(clip_w * base_scale), int(clip_h * base_scale))
+            if base_scale == 1.0 and (laid_w, laid_h) == size
+            else (int(laid_w * base_scale), int(laid_h * base_scale))
         )
         if centre is None:
             x, y = int((target_w - width) / 2), int((target_h - height) / 2)
@@ -1304,7 +1288,7 @@ def picture_placement_at(
     left, top = layer_position_at(
         clip,
         t,
-        (clip_w, clip_h),
+        (laid_w, laid_h),
         base_scale,
         target,
         centre_xy,
@@ -1317,7 +1301,7 @@ def picture_placement_at(
         else 0.0
     )
     return PicturePlacement(
-        clip_w, clip_h, int(clip_w * scale_x), int(clip_h * scale_y), rotation, int(left), int(top)
+        clip_w, clip_h, int(laid_w * scale_x), int(laid_h * scale_y), rotation, int(left), int(top)
     )
 
 
@@ -2003,15 +1987,8 @@ def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -
     if not live:
         return source
 
-    duration = float(clip.end - clip.start)
     existing_mask = source.mask
     memo: dict[int, tuple[np.ndarray, np.ndarray]] = {}
-    # plan/elements EL7: a layer's exit of a kind that is not a closing mask plays the kind's
-    # entrance backwards (a slide leaves the way it came); its mask alone would hide the layer
-    # at once.
-    reversed_roles = {
-        role for role, tr in live if role == "out" and exit_plays_reversed(clip, tr.render_kind)
-    }
 
     def evaluate(t: float, frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         key = round(t * 1_000_000)
@@ -2019,25 +1996,7 @@ def _apply_catalog_transition(source: VideoClip, clip: Clip, use_legacy: bool) -
         if hit is not None:
             return hit
         rgb = frame.astype(np.float32) / np.float32(255.0) if frame.dtype == np.uint8 else frame
-        alpha = np.ones(rgb.shape[:2], dtype=np.float32)
-        for role, tr in live:
-            progress = transitions.progress_at(role, t, tr, duration)
-            if progress is None:
-                continue
-            if role in reversed_roles:
-                # Backwards in time: the entrance as it was 1 - p of the way through.
-                eased = transitions.ease(tr, 1.0 - progress)
-                rgb, revealed = transition_passes.apply_transition_to_frame(rgb, tr, eased)
-                alpha = np.asarray((alpha * revealed).astype(np.float32))
-                continue
-            eased = transitions.ease(tr, progress)
-            if role == "out":
-                _, revealed = transition_passes.apply_transition_to_frame(rgb, tr, eased)
-                alpha = np.asarray((alpha * (1.0 - revealed)).astype(np.float32))
-            else:
-                rgb, revealed = transition_passes.apply_transition_to_frame(rgb, tr, eased)
-                alpha = np.asarray((alpha * revealed).astype(np.float32))
-        result = (rgb, alpha)
+        result = transitioned_frame(rgb, clip, live, t)
         if len(memo) > 2:
             memo.clear()
         memo[key] = result
@@ -2298,6 +2257,48 @@ def _stream_audio_processors(source: Any, clip: Clip, params: Mapping[str, Any])
         raise
 
 
+def _gain_varies(clip: Clip, timeline: Timeline) -> bool:
+    """Whether the clip's fader moves: a fade, a duck with something to duck under, or keyframes."""
+    params = _audio_settings(clip)
+    effect = next((e for e in clip.effects if e.type == "audio_gain"), None)
+    return (
+        float(params.get("fadeInSeconds", 0.0) or 0.0) > 0.0
+        or float(params.get("fadeOutSeconds", 0.0) or 0.0) > 0.0
+        or bool(_duck_intervals(timeline, _duck_track_ids(params), clip.start))
+        or (effect is not None and any(k.property == "gainDb" for k in effect.keyframes))
+    )
+
+
+def _authored_gain(
+    clip: Clip, timeline: Timeline, duration: float
+) -> Callable[[np.ndarray], np.ndarray]:
+    """The clip's linear gain over clip-local seconds: fader or its keyframes, fades, ducking."""
+    params = _audio_settings(clip)
+    static = _audio_gain_factor(clip)
+    effect = next((e for e in clip.effects if e.type == "audio_gain"), None)
+    # A mute wins over the keyframes.
+    lane = (
+        None
+        if effect is None or static == 0.0
+        else automation_envelope(list(effect.keyframes), "gainDb", duration)
+    )
+    fade_curve = str(params.get("fadeCurve", "linear") or "linear")
+    fade_in = float(params.get("fadeInSeconds", 0.0) or 0.0)
+    fade_out = float(params.get("fadeOutSeconds", 0.0) or 0.0)
+    duck_intervals = _duck_intervals(timeline, _duck_track_ids(params), clip.start)
+    duck_amount = float(params.get("duckAmountDb", -12.0))
+
+    def gain_at(times: np.ndarray) -> np.ndarray:
+        level = static if lane is None else sample_envelope(times, lane[0], lane[1])
+        return np.asarray(
+            level
+            * fade_gain_at(times, fade_in, fade_out, duration, fade_curve)
+            * duck_gain_at(times, duck_intervals, duck_amount)
+        )
+
+    return gain_at
+
+
 def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
     """Apply mute → normalize/EQ/compressor → fader/fades/ducking in bounded memory."""
     params = _audio_settings(clip)
@@ -2307,44 +2308,24 @@ def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
         # to multiply it by zero at the end.
         return source.with_volume_scaled(0.0)
 
-    static = _audio_gain_factor(clip)
-    processors = (
+    if (
         bool(params.get("normalize", False))
         or bool(_eq_bands(params))
         or isinstance(params.get("dynamics"), Mapping)
-    )
-    if processors:
-        source = _stream_audio_processors(source, clip, params)
+    ):
         # Normalize/EQ/dynamics are baked into the temporary stream. Gain is the fader and stays
         # after compression so lowering a clip does not alter compressor threshold behavior.
-        static = db_to_gain(float(params.get("gainDb", 0.0)))
+        source = _stream_audio_processors(source, clip, params)
 
-    effect = next((e for e in clip.effects if e.type == "audio_gain"), None)
-    duration = float(source.duration)
-    lane = (
-        None if effect is None else automation_envelope(list(effect.keyframes), "gainDb", duration)
-    )
-    fade_curve = str(params.get("fadeCurve", "linear") or "linear")
-    fade_in = float(params.get("fadeInSeconds", 0.0) or 0.0)
-    fade_out = float(params.get("fadeOutSeconds", 0.0) or 0.0)
-    duck_tracks = _duck_track_ids(params)
-    duck_intervals = _duck_intervals(timeline, duck_tracks, clip.start) if duck_tracks else []
-    duck_amount = float(params.get("duckAmountDb", -12.0))
-
-    time_varying = fade_in > 0.0 or fade_out > 0.0 or bool(duck_intervals) or lane is not None
-    if not time_varying:
+    if not _gain_varies(clip, timeline):
+        static = _audio_gain_factor(clip)
         result = source.with_volume_scaled(static) if static != 1.0 else source
         return _carry_owned_resources(source, result)
 
+    gain_at = _authored_gain(clip, timeline, float(source.duration))
+
     def gained(get_frame: Any, t: Any) -> Any:
-        times = np.asarray(t, dtype=np.float64)
-        level = static if lane is None else sample_envelope(times, lane[0], lane[1])
-        envelope = (
-            level
-            * fade_gain_at(times, fade_in, fade_out, duration, fade_curve)
-            * duck_gain_at(times, duck_intervals, duck_amount)
-        )
-        return apply_gain_envelope(get_frame(t), envelope)
+        return apply_gain_envelope(get_frame(t), gain_at(np.asarray(t, dtype=np.float64)))
 
     return _carry_owned_resources(source, source.transform(gained, keep_duration=True))
 

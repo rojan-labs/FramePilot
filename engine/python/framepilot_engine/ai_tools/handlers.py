@@ -79,6 +79,7 @@ from framepilot_engine.ai_tools.registry import (
 from framepilot_engine.ai_tools.skills_generated import SKILLS
 from framepilot_engine.ai_tools.text_overlay_styles import (
     italic_refusal,
+    look_on_every_line,
     text_overlay_style_params,
     weight_the_family_has,
     with_typography_args,
@@ -735,23 +736,22 @@ def add_text_layer(args: AddTextLayerArgs, ctx: ToolContext) -> Operations:
     # ``style`` writes a catalog look whole (the web editor's ``textOverlayLookParams``); every
     # explicit arg then overrides the one field it names, as in the TS tool.
     params: dict[str, Any] = {} if args.style is None else text_overlay_style_params(args.style)
-    params.update(
-        {
-            key: value
-            for key, value in (
-                ("fontFamily", args.font_family),
-                ("fontWeight", args.font_weight),
-                ("fontSizePercent", args.size_percent),
-                ("color", args.color),
-                ("background", args.background),
-                ("align", args.align),
-                ("boxWidthPercent", args.box_width_percent),
-                ("xPercent", args.x_percent),
-                ("yPercent", args.y_percent),
-            )
-            if value is not None
-        }
-    )
+    authored = {
+        key: value
+        for key, value in (
+            ("fontFamily", args.font_family),
+            ("fontWeight", args.font_weight),
+            ("fontSizePercent", args.size_percent),
+            ("color", args.color),
+            ("background", args.background),
+            ("align", args.align),
+            ("boxWidthPercent", args.box_width_percent),
+            ("xPercent", args.x_percent),
+            ("yPercent", args.y_percent),
+        )
+        if value is not None
+    }
+    params.update(authored)
     if "fontWeight" in params:
         params["fontWeight"] = weight_the_family_has(params.get("fontFamily"), params["fontWeight"])
     typography = args.typography_fields()
@@ -760,6 +760,10 @@ def add_text_layer(args: AddTextLayerArgs, ctx: ToolContext) -> Operations:
         if refusal is not None:
             raise ValueError(refusal)
         params["typography"] = with_typography_args(params.get("typography"), typography)
+    if "typography" in params:
+        params["typography"] = look_on_every_line(
+            params["typography"], params, {*authored, *typography}
+        )
     if params:
         ops.append(
             {
