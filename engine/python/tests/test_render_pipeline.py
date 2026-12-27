@@ -15,6 +15,7 @@ from framepilot_engine.audio.filters import LOUDNESS_PRESETS
 from framepilot_engine.media.ffmpeg import find_ffprobe
 from framepilot_engine.render.export_settings import AUDIO_BITRATE_KBPS, ExportSettings
 from framepilot_engine.render.pipeline import (
+    RenderJob,
     RenderOptions,
     RenderState,
     _apply_master_audio_pass,
@@ -25,6 +26,7 @@ from framepilot_engine.render.pipeline import (
 )
 from framepilot_engine.render.presets import frame_target
 from framepilot_engine.timeline.models import Project
+from framepilot_engine.validation.render_validation import CheckStatus
 
 #: The 9:16 1080p target the fixture projects render to (formerly the "reels" preset).
 REELS = frame_target(1080, 1920, 30)
@@ -236,8 +238,45 @@ def test_render_output_frame_matches_source_color(
     assert center[1] < 80 and center[2] < 80  # green/blue near zero
 
 
+def _warnings(job: RenderJob) -> dict[str, str | None]:
+    assert job.validation is not None
+    return {c.name: c.detail for c in job.validation.checks if c.status == CheckStatus.WARN}
+
+
+def _small_project(
+    clip: dict[str, Any], *, music: dict[str, Any] | None = None, seconds: float = 3.0
+) -> Project:
+    """A 320x180 project of one shot, and optionally a tone under it, ``seconds`` long."""
+    base = {"start": 0.0, "end": seconds, "sourceStart": 0.0}
+    tracks: list[dict[str, Any]] = [
+        {
+            "id": "v",
+            "type": "video",
+            "clips": [
+                {**base, "id": "c1", "assetId": "a1", "trackId": "v", "sourceEnd": seconds, **clip}
+            ],
+        }
+    ]
+    if music is not None:
+        tone = {**base, "id": "m1", "assetId": "a2", "trackId": "a", "sourceEnd": seconds}
+        tracks.append({"id": "a", "type": "audio", "clips": [{**tone, **music}]})
+    return Project.model_validate(
+        {
+            "id": "p1",
+            "name": "T",
+            "fps": 30,
+            "resolution": {"width": 320, "height": 180},
+            "assets": [
+                {"id": "a1", "path": "clip.mp4", "kind": "video"},
+                {"id": "a2", "path": "tone.mp4", "kind": "audio"},
+            ],
+            "timeline": {"tracks": tracks},
+        }
+    )
+
+
 @pytest.mark.usefixtures("require_ffprobe")
-def test_render_fails_validation_on_black_output(
+def test_a_black_output_completes_with_a_warning(
     tmp_project_dir: Path, media_factory: Callable[..., Path]
 ) -> None:
     _place_asset(
@@ -245,13 +284,97 @@ def test_render_fails_validation_on_black_output(
     )
     job = export_video(_video_project(), base_dir=tmp_project_dir)
 
-    assert job.state == RenderState.FAILED
-    assert job.validation is not None and not job.validation.ok
-    # The check name stays in the report for the details pane; the editor reads a sentence.
-    assert any(c.name == "black_frames" and c.status.value == "fail" for c in job.validation.checks)
-    assert (
-        job.error == "The export did not pass its checks. The export is black — nothing was drawn."
+    assert job.state == RenderState.COMPLETED and job.error is None
+    assert job.output_path is not None and Path(job.output_path).is_file()
+    assert _warnings(job) == {
+        "black_frames": "The whole video is black. Check that your clips are visible."
+    }
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_a_fade_to_black_and_a_music_fade_export_without_a_word(
+    tmp_project_dir: Path, media_factory: Callable[..., Path]
+) -> None:
+    """The travel film of 2026-12-27: a 1.5 s opacity fade that ends with the last clip.
+
+    The shot is dark, as evening footage is, so it reads black long before its opacity is 0.
+    """
+    _place_asset(
+        media_factory,
+        tmp_project_dir,
+        "clip.mp4",
+        seconds=3.0,
+        with_audio=False,
+        color="0x303030",
     )
+    _place_asset(media_factory, tmp_project_dir, "tone.mp4", seconds=3.0)
+    project = _small_project(
+        {
+            "keyframes": [
+                {"id": "o0", "time": 1.5, "property": "opacity", "value": 1, "easing": "linear"},
+                {"id": "o1", "time": 3.0, "property": "opacity", "value": 0, "easing": "linear"},
+            ]
+        },
+        music={
+            "effects": [
+                {
+                    "id": "g",
+                    "type": "audio_gain",
+                    "params": {"fadeOutSeconds": 2.5, "fadeCurve": "smooth", "gainDb": -30},
+                }
+            ]
+        },
+    )
+    job = export_video(project, base_dir=tmp_project_dir)
+    assert job.state == RenderState.COMPLETED, job.error
+    assert _warnings(job) == {}
+    assert job.validation is not None
+    tail = next(c.detail for c in job.validation.checks if c.name == "black_tail")
+    # The fade really does end on more black than the slack alone allows.
+    assert tail is not None and float(tail.removeprefix("black_tail=").rstrip("s")) > 0.25
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+def test_picture_that_stops_before_the_music_completes_with_a_warning(
+    tmp_project_dir: Path, media_factory: Callable[..., Path]
+) -> None:
+    _place_asset(
+        media_factory, tmp_project_dir, "clip.mp4", seconds=3.0, with_audio=False, color="red"
+    )
+    _place_asset(media_factory, tmp_project_dir, "tone.mp4", seconds=3.0)
+    job = export_video(
+        _small_project({"end": 2.0, "sourceEnd": 2.0}, music={}), base_dir=tmp_project_dir
+    )
+    assert job.state == RenderState.COMPLETED, job.error
+    assert job.output_path is not None and Path(job.output_path).stat().st_size > 0
+    assert _warnings(job) == {
+        "black_tail": "The last 1 s is black. If that is your fade out, ignore this."
+    }
+
+
+@pytest.mark.usefixtures("require_ffprobe")
+@pytest.mark.parametrize("damage", ["truncated", "no streams"])
+def test_a_broken_file_still_fails_and_is_discarded(
+    tmp_project_dir: Path,
+    media_factory: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    damage: str,
+) -> None:
+    _place_asset(media_factory, tmp_project_dir, "clip.mp4", seconds=1.0, with_audio=False)
+
+    def break_the_file(output: Path, *_args: Any) -> None:
+        whole = output.read_bytes()
+        output.write_bytes(whole[: len(whole) // 2] if damage == "truncated" else b"\0" * 4096)
+
+    monkeypatch.setattr(
+        "framepilot_engine.render.pipeline._apply_master_audio_pass", break_the_file
+    )
+    job = render(
+        _video_project(), RenderOptions(output_path="out/final.mp4"), base_dir=tmp_project_dir
+    )
+    assert job.state == RenderState.FAILED
+    assert job.error is not None and job.error.startswith("The export did not pass its checks.")
+    assert not (tmp_project_dir / "out" / "final.mp4").exists()
 
 
 # --- master-bus audio pass (plan Phase 6 sound) ------------------------------

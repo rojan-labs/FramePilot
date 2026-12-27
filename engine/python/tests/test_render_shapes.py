@@ -200,14 +200,14 @@ def test_the_export_expects_its_shapes_on_screen() -> None:
     assert _elements_on_screen_check(on_screen).status == "pass"
 
 
-def test_a_shape_moved_entirely_off_frame_fails_the_export_with_a_remedy() -> None:
+def test_a_shape_moved_entirely_off_frame_is_noted_with_a_remedy() -> None:
     from framepilot_engine.render.compiler import expected_render
     from framepilot_engine.validation.render_validation import _elements_on_screen_check
 
     away = [{"id": "x", "time": 0.0, "property": "x", "value": 5000.0, "easing": "linear"}]
     expected = expected_render(_project(BOX, keyframes=away), _preset())
     check = _elements_on_screen_check(expected)
-    assert check.status == "fail"
+    assert check.status == "warn"
     assert check.detail == (
         "A rounded rectangle is entirely outside the frame, so the export does not show it. "
         "Move it back in (Inspector, Shape) or delete it."
