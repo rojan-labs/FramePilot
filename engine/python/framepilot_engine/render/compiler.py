@@ -149,6 +149,7 @@ from framepilot_engine.render.frame_plan import (
     legacy_transition,
     live_catalog_transitions,
     picture_effects,
+    shape_to_fill,
     text_overlay_text,
     title_envelope_animates,
     transition_underlays,
@@ -935,11 +936,16 @@ def _place_video_clip(
     target_w, target_h = target
     clip_w, clip_h = source.size
     base_scale = fit_scale((clip_w, clip_h), target, fit_to_frame=fit_to_frame)
+    laid_w, laid_h = shape_to_fill((clip_w, clip_h), target) if fit_to_frame else (clip_w, clip_h)
+    reshaped = (laid_w, laid_h) != (clip_w, clip_h)
     centre_x, centre_y = centre if centre is not None else (target_w / 2, target_h / 2)
     geo_transition = transition is not None and transitions.affects_geometry(transition)
     animated = has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)
     if not animated:
-        placed = source if base_scale == 1.0 else _resized(source, base_scale, still)
+        if reshaped:
+            placed = _resized(source, (laid_w * base_scale, laid_h * base_scale), still)
+        else:
+            placed = source if base_scale == 1.0 else _resized(source, base_scale, still)
         if centre is None:
             return placed.with_position("center")
         width = clip_w * base_scale
@@ -956,13 +962,13 @@ def _place_video_clip(
     # factor, so its resize is the one it always was.
     def size_at(t: float) -> tuple[float, float]:
         scale_x, scale_y = layer_axis_scales_at(clip, t + clock_offset, base_scale, transition)
-        return (clip_w * scale_x, clip_h * scale_y)
+        return (laid_w * scale_x, laid_h * scale_y)
 
     def position_at(t: float) -> tuple[float, float]:
         return layer_position_at(
             clip,
             t + clock_offset,
-            (clip_w, clip_h),
+            (laid_w, laid_h),
             base_scale,
             target,
             (centre_x, centre_y),
@@ -970,7 +976,7 @@ def _place_video_clip(
             project_size=project_size,
         )
 
-    placed = _resized(source, size_at if has_stretch(clip) else scale_at, still)
+    placed = _resized(source, size_at if reshaped or has_stretch(clip) else scale_at, still)
     if ROTATION in animated_properties(clip):
         placed = placed.rotated(
             lambda t: evaluate_clip_transform(clip, t + clock_offset).rotation, expand=False
@@ -980,13 +986,16 @@ def _place_video_clip(
 
 def _resized(
     source: VideoClip,
-    new_size: float | Callable[[float], float] | Callable[[float], tuple[float, float]],
+    new_size: float
+    | tuple[float, float]
+    | Callable[[float], float]
+    | Callable[[float], tuple[float, float]],
     still: bool,
 ) -> Any:
     """``source.resized(new_size)``; for a still, the same resize, reused while nothing changes.
 
-    ``new_size`` is a factor, or a function of time returning a factor or a ``(width, height)``
-    in pixels (a stretched layer), as MoviePy's ``Resize`` takes it.
+    ``new_size`` is a factor or a ``(width, height)`` in pixels (a stretched layer), or a function
+    of time returning either, as MoviePy's ``Resize`` takes it.
 
     MoviePy resizes a layer again on every frame, and a still's picture is usually the same
     picture every frame; :class:`~framepilot_engine.render.still_resize.ReusingResize` returns
@@ -1285,13 +1294,14 @@ def picture_placement_at(
     clip_w, clip_h = size
     target_w, target_h = target
     base_scale = fit_scale((clip_w, clip_h), target, fit_to_frame=fit_to_frame)
+    laid_w, laid_h = shape_to_fill(size, target) if fit_to_frame else size
     geo_transition = transition is not None and transitions.affects_geometry(transition)
     animated = has_rendered_transform(clip) or geo_transition or title_envelope_animates(clip)
     if not animated:
         width, height = (
             (clip_w, clip_h)
-            if base_scale == 1.0
-            else (int(clip_w * base_scale), int(clip_h * base_scale))
+            if base_scale == 1.0 and (laid_w, laid_h) == size
+            else (int(laid_w * base_scale), int(laid_h * base_scale))
         )
         if centre is None:
             x, y = int((target_w - width) / 2), int((target_h - height) / 2)
@@ -1304,7 +1314,7 @@ def picture_placement_at(
     left, top = layer_position_at(
         clip,
         t,
-        (clip_w, clip_h),
+        (laid_w, laid_h),
         base_scale,
         target,
         centre_xy,
@@ -1317,7 +1327,7 @@ def picture_placement_at(
         else 0.0
     )
     return PicturePlacement(
-        clip_w, clip_h, int(clip_w * scale_x), int(clip_h * scale_y), rotation, int(left), int(top)
+        clip_w, clip_h, int(laid_w * scale_x), int(laid_h * scale_y), rotation, int(left), int(top)
     )
 
 
