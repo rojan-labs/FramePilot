@@ -1900,8 +1900,8 @@ function loudnessPlan(rawArgs: Record<string, unknown>, project: Project): Sidec
   const requestId = `measure_loudness__${window.role}`;
   return {
     route: TEMPORAL_EVIDENCE_ROUTE,
-    body: { project, requests: [loudnessRequest(window, requestId)] },
-    interpret: (data) => interpretLoudness(data, requestId, window, parsed.data),
+    body: { project, requests: [loudnessRequest(project, window, requestId)] },
+    interpret: (data) => interpretLoudness(project, data, requestId, window, parsed.data),
   };
 }
 

@@ -55,7 +55,13 @@ function window(args: Record<string, unknown> = {}) {
 
 function read(sample: Record<string, number | null>, args: Record<string, unknown> = {}) {
   const parsed = MeasureLoudnessArgsSchema.parse(args);
-  const outcome = interpretLoudness(batch(sample), 'measure_loudness__mix', window(args), parsed);
+  const outcome = interpretLoudness(
+    project,
+    batch(sample),
+    'measure_loudness__mix',
+    window(args),
+    parsed,
+  );
   expect(outcome.status).toBe('completed');
   return outcome.data as Record<string, unknown> & { reading: string };
 }
@@ -80,7 +86,7 @@ describe('the window a call measures', () => {
   });
 
   it('sends one loudness request on that window, with no judgement attached', () => {
-    expect(loudnessRequest(window({ role: 'dialogue' }), 'id')).toEqual({
+    expect(loudnessRequest(project, window({ role: 'dialogue' }), 'id')).toEqual({
       schemaVersion: 1,
       requestId: 'id',
       projectRevision: 0,
@@ -90,6 +96,23 @@ describe('the window a call measures', () => {
       channels: 'dialogue',
       reason: 'Measure the dialogue loudness',
     });
+  });
+
+  it('asks about the voices when several clips speak, and for no stem but dialogue', () => {
+    const { clips } = project.timeline.tracks.find((track) => track.type === 'video')!;
+    const talking = {
+      ...project,
+      transcript: clips.slice(0, 2).map((clip) => ({
+        word: 'Word.',
+        start: clip.sourceStart + 0.2,
+        end: clip.sourceStart + 0.8,
+        assetId: clip.assetId,
+      })),
+    } as typeof project;
+    expect(loudnessRequest(talking, window(), 'id')).toMatchObject({
+      voices: { passages: clips.slice(0, 2).map(({ id }) => ({ clipId: id })) },
+    });
+    expect(loudnessRequest(talking, window({ role: 'music' }), 'id')).not.toHaveProperty('voices');
   });
 
   it('refuses an empty timeline and a range past its end, with the remedy', () => {
@@ -177,9 +200,12 @@ describe('the reading', () => {
 
   it('fails honestly on an answer that is not a loudness result', () => {
     const args = MeasureLoudnessArgsSchema.parse({});
-    expect(interpretLoudness({}, 'measure_loudness__mix', window(), args).status).toBe('failed');
+    expect(interpretLoudness(project, {}, 'measure_loudness__mix', window(), args).status).toBe(
+      'failed',
+    );
     expect(
       interpretLoudness(
+        project,
         batch({ integratedLufs: -20 }, 'someone_else'),
         'measure_loudness__mix',
         window(),

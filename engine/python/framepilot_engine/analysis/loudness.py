@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -175,6 +176,91 @@ def shot_loudness_from_momentary(
     }
 
 
+# The momentary meter's block, printed at the block's END.
+_MOMENTARY_BLOCK_SECONDS = 0.4
+
+# R128's relative gate: blocks this far under the passage's own level are its pauses.
+_RELATIVE_GATE_LU = 10.0
+
+
+@dataclass(frozen=True)
+class SpeechPassage:
+    """A stretch of a file and the seconds inside it where somebody speaks."""
+
+    start: float
+    end: float
+    speech: Sequence[tuple[float, float]]
+
+
+def _energy_mean(levels: Sequence[float]) -> float:
+    return 10.0 * math.log10(sum(10.0 ** (level / 10.0) for level in levels) / len(levels))
+
+
+def speech_level(samples: Sequence[tuple[float, float]], passage: SpeechPassage) -> float | None:
+    """How loud the speech of one passage is, gated as R128 gates a programme (pure).
+
+    Counts the blocks that lie wholly inside the passage, so a neighbour across a cut is not
+    heard in it, and whose middle falls in speech, so laughter and pauses are not either.
+
+    :param samples: ``(seconds, momentary LUFS)`` pairs of the whole file.
+    :param passage: The stretch to read, in the same seconds.
+    :returns: LUFS, or ``None`` when no block of it holds audible speech.
+    """
+    half = _MOMENTARY_BLOCK_SECONDS / 2
+    slack = 1e-6
+    levels = [
+        momentary
+        for end, momentary in samples
+        if momentary > _ABSOLUTE_GATE_LUFS
+        and end - _MOMENTARY_BLOCK_SECONDS >= passage.start - slack
+        and end <= passage.end + slack
+        and any(t0 <= end - half <= t1 for t0, t1 in passage.speech)
+    ]
+    if not levels:
+        return None
+    gate = _energy_mean(levels) - _RELATIVE_GATE_LU
+    return round(_energy_mean([level for level in levels if level > gate]), 2)
+
+
+def measure_speech_levels(
+    path: Path,
+    passages: Sequence[SpeechPassage],
+    *,
+    timeout: float | None = 60.0,
+) -> list[float | None]:
+    """The speech level of each passage, from one ``ebur128`` pass over the file.
+
+    :param path: Media file to analyse (assumed already sandbox-resolved).
+    :param passages: The stretches to read, in the file's seconds.
+    :param timeout: Per-call timeout in seconds.
+    :returns: One level (LUFS) per passage, ``None`` where no speech was audible.
+    """
+    if not passages:
+        return []
+    samples = parse_momentary_loudness(_momentary_logs(path, timeout=timeout))
+    return [speech_level(samples, passage) for passage in passages]
+
+
+def _momentary_logs(path: Path, *, timeout: float | None, runner: Runner | None = None) -> str:
+    """ffmpeg's running ``ebur128`` lines for ``path``."""
+    invoke = runner or (lambda argv: run_logs(argv, timeout=timeout))
+    return invoke(
+        [
+            find_ffmpeg(),
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            str(path),
+            "-vn",
+            "-af",
+            "ebur128",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+
+
 def measure_shot_loudness(
     path: Path,
     spans: Sequence[tuple[float, float]],
@@ -195,18 +281,5 @@ def measure_shot_loudness(
     """
     if not spans:
         return {}
-    invoke = runner or (lambda argv: run_logs(argv, timeout=timeout))
-    argv = [
-        find_ffmpeg(),
-        "-hide_banner",
-        "-nostats",
-        "-i",
-        str(path),
-        "-vn",
-        "-af",
-        "ebur128",
-        "-f",
-        "null",
-        "-",
-    ]
-    return shot_loudness_from_momentary(parse_momentary_loudness(invoke(argv)), spans)
+    logs = _momentary_logs(path, timeout=timeout, runner=runner)
+    return shot_loudness_from_momentary(parse_momentary_loudness(logs), spans)

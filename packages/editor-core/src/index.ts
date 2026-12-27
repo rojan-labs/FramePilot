@@ -41,6 +41,7 @@ export * from './captions/derive.js';
 export * from './edit-boundaries.js';
 export * from './professional-commands.js';
 export { assetHasSound, maskFollowsFootage } from './replace-shot.js';
+export { adjustAudioKeeping } from './kept-mix.js';
 export * from './motion-commands.js';
 export * from './color-commands.js';
 export * from './clip-grades.js';

@@ -1055,21 +1055,24 @@ def _kept_mix(clip: Any) -> dict[str, Any]:
 
 
 def adjust_audio(args: AdjustAudioArgs, ctx: ToolContext) -> Operations:
-    """One clip, or every clip on a track (mirrors ``domain-tools/audio.ts``)."""
-    if args.clip_id is not None:
-        clip = next(
-            (c for t in ctx.project.timeline.tracks for c in t.clips if c.id == args.clip_id),
-            None,
+    """One clip, several, or every clip on a track (mirrors ``domain-tools/audio.ts``)."""
+    if args.track_id is None:
+        by_id = {c.id: c for t in ctx.project.timeline.tracks for c in t.clips}
+        gains = (
+            [(args.clip_id, args.gain_db)]
+            if args.clips is None
+            else [(clip.clip_id, clip.gain_db) for clip in args.clips]
         )
         return [
             {
                 "type": "adjust_audio",
-                "clipId": args.clip_id,
-                "gainDb": args.gain_db,
-                **_kept_mix(clip),
+                "clipId": clip_id,
+                "gainDb": gain_db,
+                **_kept_mix(by_id.get(str(clip_id))),
             }
+            for clip_id, gain_db in gains
         ]
-    track = _find_track(ctx.project, str(args.track_id))
+    track = _find_track(ctx.project, args.track_id)
     if track is None:
         known = ", ".join(t.id for t in ctx.project.timeline.tracks)
         raise ValueError(

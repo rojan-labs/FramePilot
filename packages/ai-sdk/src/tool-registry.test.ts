@@ -1020,6 +1020,13 @@ describe('mutating tools — build valid operations', () => {
     expect(perTrack.every((op) => (op as { gainDb: number }).gainDb === -18)).toBe(true);
     const one = tool.buildOps!({ clipId: track.clips[0]!.id, gainDb: -6 }, ctx);
     expect(one).toHaveLength(1);
+    const [first, second] = track.clips;
+    const each = [
+      { clipId: first!.id, gainDb: 3.5 },
+      { clipId: second!.id, gainDb: -2 },
+    ];
+    expect(tool.buildOps!({ clips: each }, ctx)).toMatchObject(each);
+    expect(() => tool.buildOps!({ clips: each, gainDb: -6 }, ctx)).toThrow(/exactly one/);
     expect(() => tool.buildOps!({ gainDb: -6 }, ctx)).toThrow(/exactly one/);
     expect(() =>
       tool.buildOps!({ clipId: track.clips[0]!.id, trackId: track.id, gainDb: -6 }, ctx),

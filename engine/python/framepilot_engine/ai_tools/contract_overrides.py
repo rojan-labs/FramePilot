@@ -385,26 +385,35 @@ class _ApplyColorGradeArgs(BaseModel):
         return self
 
 
+class _ClipGain(BaseModel):
+    model_config = _STRICT
+    clip_id: str = Field(alias="clipId", min_length=1)
+    gain_db: float = Field(alias="gainDb", ge=-120.0, le=24.0)
+
+
 class _AdjustAudioArgs(BaseModel):
     model_config = _STRICT
     clip_id: str | None = Field(default=None, alias="clipId", min_length=1)
     track_id: str | None = Field(default=None, alias="trackId", min_length=1)
-    gain_db: float = Field(alias="gainDb")
+    gain_db: float | None = Field(default=None, alias="gainDb")
+    clips: list[_ClipGain] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _exactly_one_target(self) -> _AdjustAudioArgs:
-        if (self.clip_id is None) == (self.track_id is None):
+        targets = [t for t in (self.clip_id, self.track_id, self.clips) if t is not None]
+        if len(targets) != 1 or (self.gain_db is None) != (self.clips is not None):
             raise ValueError(
-                "adjust_audio takes exactly one of clipId or trackId — pass clipId to set "
-                "one clip, or trackId to set every clip on a track, and leave the other "
-                "argument out entirely (do not pass an empty string or a placeholder value)."
+                "adjust_audio takes exactly one of clipId, trackId or clips — clipId with "
+                "gainDb for one clip, trackId with gainDb for every clip on a track, or clips "
+                "with a gainDb each — and leave the other arguments out entirely (do not pass "
+                "an empty string or a placeholder value)."
             )
         return self
 
     @field_validator("gain_db")
     @classmethod
-    def _gain_range(cls, value: float) -> float:
-        if not -120.0 <= value <= 24.0:
+    def _gain_range(cls, value: float | None) -> float | None:
+        if value is not None and not -120.0 <= value <= 24.0:
             raise ValueError("gainDb must be within -120..24 dB")
         return value
 

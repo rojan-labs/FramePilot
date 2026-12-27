@@ -663,21 +663,30 @@ class ApplyColorGradeArgs(BaseModel):
     params: dict[str, Any] | None = None
 
 
+class ClipGain(BaseModel):
+    model_config = _STRICT
+    clip_id: str = Field(alias="clipId", min_length=1)
+    gain_db: float = Field(alias="gainDb")
+
+
 class AdjustAudioArgs(BaseModel):
     """Mirror of the TS ``adjust_audio``: one clip by id, or every clip on a track."""
 
     model_config = _STRICT
     clip_id: str | None = Field(default=None, alias="clipId", min_length=1)
     track_id: str | None = Field(default=None, alias="trackId", min_length=1)
-    gain_db: float = Field(alias="gainDb")
+    gain_db: float | None = Field(default=None, alias="gainDb")
+    clips: list[ClipGain] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _exactly_one_target(self) -> AdjustAudioArgs:
-        if (self.clip_id is None) == (self.track_id is None):
+        targets = [t for t in (self.clip_id, self.track_id, self.clips) if t is not None]
+        if len(targets) != 1 or (self.gain_db is None) != (self.clips is not None):
             raise ValueError(
-                "adjust_audio takes exactly one of clipId or trackId — pass clipId to set "
-                "one clip, or trackId to set every clip on a track, and leave the other "
-                "argument out entirely (do not pass an empty string or a placeholder value)."
+                "adjust_audio takes exactly one of clipId, trackId or clips — clipId with "
+                "gainDb for one clip, trackId with gainDb for every clip on a track, or clips "
+                "with a gainDb each — and leave the other arguments out entirely (do not pass "
+                "an empty string or a placeholder value)."
             )
         return self
 
@@ -2117,7 +2126,8 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
     ),
     "adjust_audio": _spec(
         "adjust_audio",
-        "Set audio gain (dB) on one clip by clipId, or on every clip of a track by trackId.",
+        "Set audio gain (dB) on one clip by clipId, on every clip of a track by trackId, or on "
+        "several clips at once with a gain each.",
         kind="mutate",
         input_model=AdjustAudioArgs,
         mutating=True,

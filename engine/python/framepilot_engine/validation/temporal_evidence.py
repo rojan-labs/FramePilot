@@ -33,7 +33,11 @@ import numpy.typing as npt
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from framepilot_engine.analysis.loudness import measure_loudness
+from framepilot_engine.analysis.loudness import (
+    SpeechPassage,
+    measure_loudness,
+    measure_speech_levels,
+)
 from framepilot_engine.analysis.neutrals import read_neutrals
 from framepilot_engine.analysis.shot_stats import measure_rendered_frames
 from framepilot_engine.audio.asr import (
@@ -266,6 +270,22 @@ class AudioEvidenceRequest(_WindowRequest):
         return self
 
 
+class VoicePassage(_ContractModel):
+    """One clip that speaks, and when, in timeline seconds."""
+
+    clip_id: _SpliceId
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    speech: list[tuple[float, float]] = Field(min_length=1)
+
+
+class VoicesQuery(_ContractModel):
+    """The speaking clips to level against each other, heard on their own tracks alone."""
+
+    track_ids: list[_SpliceId] = Field(min_length=1)
+    passages: list[VoicePassage] = Field(min_length=1)
+
+
 class LoudnessEvidenceRequest(_WindowRequest):
     max_window_frames: ClassVar[int] = MAX_LOUDNESS_WINDOW_FRAMES
 
@@ -273,6 +293,7 @@ class LoudnessEvidenceRequest(_WindowRequest):
     channels: Literal["mix", "dialogue", "music", "sfx"]
     target_lufs: float = Field(default=-14.0, le=0)
     tolerance_lu: float = Field(default=1.0, ge=0)
+    voices: VoicesQuery | None = None
 
 
 class SpeechEvidenceRequest(_WindowRequest):
@@ -412,6 +433,12 @@ class AudioSample(_ContractModel):
     boundary_after_dbfs: float | None = None
 
 
+class VoiceLevel(_ContractModel):
+    clip_id: str
+    #: ``None`` when nothing audible is said in the clip.
+    lufs: float | None = None
+
+
 class LoudnessSample(_ContractModel):
     integrated_lufs: float
     loudness_range_lu: float | None = None
@@ -422,6 +449,8 @@ class LoudnessSample(_ContractModel):
     #: mix is over full scale and an export will clip it — which the true peak, measured
     #: after the clip, cannot show.
     sample_peak_dbfs: float | None = None
+    #: In the order the request's voices were asked about; ``None`` when it asked for none.
+    voices: list[VoiceLevel] | None = None
 
 
 class HeardWord(_ContractModel):
@@ -905,17 +934,73 @@ def _window_wav(
     return peak
 
 
+def _voices_play_alone(
+    project: Project,
+    request: LoudnessEvidenceRequest,
+    voices: VoicesQuery,
+    asset_kinds: Mapping[str, str | None],
+) -> bool:
+    """Whether the measured mix (or stem) holds the voices' tracks and nothing else."""
+    measured = (
+        project if request.channels == "mix" else _role_isolated_project(project, request.channels)
+    )
+    others = [
+        track.id for track in measured.timeline.tracks if track.id not in set(voices.track_ids)
+    ]
+    return not _splice_is_heard(measured, others, asset_kinds)
+
+
+def _voice_levels(
+    wav: Path, request: LoudnessEvidenceRequest, voices: VoicesQuery, fps: int
+) -> list[VoiceLevel]:
+    offset = request.start_frame / fps
+    levels = measure_speech_levels(
+        wav,
+        [
+            SpeechPassage(
+                start=passage.start - offset,
+                end=passage.end - offset,
+                speech=[(start - offset, end - offset) for start, end in passage.speech],
+            )
+            for passage in voices.passages
+        ],
+    )
+    return [
+        VoiceLevel(clip_id=passage.clip_id, lufs=level)
+        for passage, level in zip(voices.passages, levels, strict=True)
+    ]
+
+
 def _loudness_sample(
     composition: _CompositionLike,
     request: LoudnessEvidenceRequest,
     fps: int,
     cancelled: CancelCheck | None,
+    voice_composition: _CompositionLike | None = None,
 ) -> LoudnessSample:
+    """Meter the window, and the voices in it.
+
+    ``voice_composition`` is the voices' tracks alone, given when something else plays with
+    them; without it the voices are read off the window itself.
+    """
     with tempfile.TemporaryDirectory(prefix="fp-loudness-") as directory:
         wav = Path(directory) / "window.wav"
         peak = _window_wav(composition, request.start_frame, request.end_frame, fps, wav, cancelled)
         _check_cancelled(cancelled)
         analysis = measure_loudness(wav)
+        voices = None
+        if request.voices is not None:
+            if voice_composition is not None:
+                _window_wav(
+                    voice_composition,
+                    request.start_frame,
+                    request.end_frame,
+                    fps,
+                    wav,
+                    cancelled,
+                )
+            _check_cancelled(cancelled)
+            voices = _voice_levels(wav, request, request.voices, fps)
     if analysis is None:
         raise TemporalEvidenceError("ebur128 reported no loudness summary for the window.")
     return LoudnessSample(
@@ -923,6 +1008,7 @@ def _loudness_sample(
         loudness_range_lu=analysis.loudness_range_lu,
         true_peak_dbfs=analysis.true_peak_dbfs,
         sample_peak_dbfs=_dbfs(peak),
+        voices=voices,
     )
 
 
@@ -1641,6 +1727,17 @@ def acquire_temporal_evidence(
             )
         return scope_composition
 
+    def isolated_tracks(track_ids: Sequence[str]) -> _CompositionLike:
+        if assets is None:
+            raise TemporalEvidenceError("Track evidence requires indexed assets.")
+        tracks = frozenset(track_ids)
+        if tracks not in splice_compositions:
+            _check_cancelled(cancelled)
+            splice_compositions[tracks] = _compile_splice(
+                project, tracks, assets, ordinary_preset, cancelled
+            )
+        return splice_compositions[tracks]
+
     try:
         # The programme's sound is the whole timeline's, so audio evidence compiles it all;
         # a batch that pays for that reads its frames from the same composition.
@@ -1895,25 +1992,29 @@ def acquire_temporal_evidence(
                     source = role_compositions[request.channels]
                     audio_settings = role_settings
                 if isinstance(request, LoudnessEvidenceRequest):
+                    assert assets is not None
+                    kinds = {entry.asset_id: entry.kind for entry in assets.entries}
+                    voices = request.voices
+                    alone = voices is None or _voices_play_alone(project, request, voices, kinds)
                     results.append(
                         LoudnessEvidenceResult(
                             **common,
                             render_settings=audio_settings,
-                            sample=_loudness_sample(source, request, project.fps, cancelled),
+                            sample=_loudness_sample(
+                                source,
+                                request,
+                                project.fps,
+                                cancelled,
+                                None
+                                if voices is None or alone
+                                else isolated_tracks(voices.track_ids),
+                            ),
                         )
                     )
                 else:
                     spliced: _CompositionLike | None = None
                     if request.splice is not None:
-                        if assets is None:
-                            raise TemporalEvidenceError("Splice evidence requires indexed assets.")
-                        tracks = frozenset(request.splice.track_ids)
-                        if tracks not in splice_compositions:
-                            _check_cancelled(cancelled)
-                            splice_compositions[tracks] = _compile_splice(
-                                project, tracks, assets, ordinary_preset, cancelled
-                            )
-                        spliced = splice_compositions[tracks]
+                        spliced = isolated_tracks(request.splice.track_ids)
                     results.append(
                         AudioEvidenceResult(
                             **common,

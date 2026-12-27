@@ -199,10 +199,10 @@ function assertClipBlur(params: Record<string, unknown>): void {
 }
 
 function assertAudio(value: Record<string, unknown>): void {
-  const gain = value.gainDb;
-  if (typeof gain !== 'number' || !Number.isFinite(gain)) return;
   const { min, max } = AUDIO_PARAMETER_CONTRACTS.gainDb;
-  if (gain < min || gain > max) {
+  const clips = Array.isArray(value.clips) ? value.clips : [];
+  const gains = [value.gainDb, ...clips.map((clip) => record(clip)?.gainDb)];
+  if (gains.some((gain) => typeof gain === 'number' && (gain < min || gain > max))) {
     throw new ToolInputContractError(
       'adjust_audio',
       `gainDb must be within ${String(min)}..${String(max)} dB.`,

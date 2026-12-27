@@ -1218,6 +1218,85 @@ def test_measures_a_whole_programme_mix_at_its_known_level(
     assert sample.loudness_range_lu is not None and sample.loudness_range_lu < 1
 
 
+class _TwoVoices(_SineAudio):
+    """One voice to 4 s, a second 6 dB under it after, and a laugh 12 dB over both from 6 s."""
+
+    def get_frame(
+        self, times: np.ndarray[Any, np.dtype[np.float64]]
+    ) -> np.ndarray[Any, np.dtype[np.float64]]:
+        level = np.select([times < 4, times < 6], [0.0, -6.0], 12.0)
+        scaled: np.ndarray[Any, np.dtype[np.float64]] = (
+            super().get_frame(times) * (10 ** (level / 20))[:, np.newaxis]
+        )
+        return scaled
+
+
+def _with_voices(tracks: list[str]) -> LoudnessEvidenceRequest:
+    return LoudnessEvidenceRequest.model_validate(
+        {
+            **_loudness(240).model_dump(mode="json", by_alias=True),
+            "voices": {
+                "trackIds": tracks,
+                "passages": [
+                    {"clipId": "loud", "start": 0, "end": 4, "speech": [[0.5, 3.8]]},
+                    {"clipId": "quiet", "start": 4, "end": 8, "speech": [[4, 5.6]]},
+                ],
+            },
+        }
+    )
+
+
+def test_reads_each_voice_by_its_words_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    composition = _FakeComposition()
+    composition.audio = _TwoVoices(10 ** (-20 / 20))
+    compiled: list[Project] = []
+
+    def compile_once(project: Project, *_args: Any, **_kwargs: Any) -> _FakeComposition:
+        compiled.append(project)
+        return composition
+
+    monkeypatch.setattr(evidence_module, "compile_timeline", compile_once)
+    monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
+
+    project = _long_project(8)
+    track = project.timeline.tracks[0].id
+    [result] = acquire_temporal_evidence(project, tmp_path, [_with_voices([track])]).results
+
+    assert result.kind == "loudness" and result.sample.voices is not None
+    # The neighbour across the cut at 4 s and the laugh after the words are not in the figure.
+    assert [voice.clip_id for voice in result.sample.voices] == ["loud", "quiet"]
+    assert [voice.lufs for voice in result.sample.voices] == [
+        pytest.approx(-20.0, abs=0.3),
+        pytest.approx(-26.0, abs=0.3),
+    ]
+    assert len(compiled) == 1, "only the voices play, so the measured mix is read again"
+
+
+def test_reads_the_voices_without_the_music_under_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    voices, mix = _FakeComposition(), _FakeComposition()
+    voices.audio, mix.audio = _TwoVoices(10 ** (-20 / 20)), _SineAudio(0.5)
+
+    def compile_either(project: Project, *_args: Any, **_kwargs: Any) -> _FakeComposition:
+        return voices if any(track.muted for track in project.timeline.tracks) else mix
+
+    monkeypatch.setattr(evidence_module, "compile_timeline", compile_either)
+    monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
+    monkeypatch.setattr(evidence_module, "_splice_is_heard", lambda *_args: True)
+
+    project = _long_project(8)
+    speaking = project.timeline.tracks[0]
+    project.timeline.tracks.append(speaking.model_copy(deep=True, update={"id": "bed"}))
+    [result] = acquire_temporal_evidence(project, tmp_path, [_with_voices([speaking.id])]).results
+
+    assert result.kind == "loudness" and result.sample.voices is not None
+    assert result.sample.integrated_lufs == pytest.approx(-6.0, abs=0.3)
+    assert result.sample.voices[1].lufs == pytest.approx(-26.0, abs=0.3)
+
+
 def test_reports_a_mix_over_full_scale_that_the_true_peak_cannot_see(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

@@ -1513,9 +1513,20 @@ def test_tighten_clips(ctx: ToolContext, project: Project) -> None:
         run_tool("tighten_clips", {"trackId": track.id, "shotSeconds": 60}, ctx)
 
 
+def test_adjust_audio_sets_several_clips_each_to_its_own_gain(
+    ctx: ToolContext, project: Project
+) -> None:
+    clips = [{"clipId": "AU", "gainDb": 3.5}, {"clipId": "A", "gainDb": -2.0}]
+    result = run_tool("adjust_audio", {"clips": clips}, ctx)
+    assert result.operations == [{"type": "adjust_audio", **clip} for clip in clips]
+    _assert_patch_ok(result, project)
+    with pytest.raises(Exception, match="exactly one"):
+        run_tool("adjust_audio", {"clips": clips, "gainDb": 1.0}, ctx)
+
+
 def test_adjust_audio_both_targets_names_the_legal_move(ctx: ToolContext) -> None:
     """The refusal must say to omit the other field, not just that one is too many."""
-    with pytest.raises(Exception, match="leave the other argument out entirely"):
+    with pytest.raises(Exception, match="leave the other arguments out entirely"):
         run_tool("adjust_audio", {"clipId": "AU", "trackId": "a", "gainDb": -6.0}, ctx)
 
 

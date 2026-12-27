@@ -155,7 +155,7 @@ describe('a title that cannot fit its box is refused with the size that would', 
 });
 
 describe('adjust_audio names the legal move when both targets are given', () => {
-  it('tells the model to leave the other argument out entirely', () => {
+  it('tells the model to leave the other arguments out entirely', () => {
     // A run spent five calls guessing a sentinel for the unwanted field — "__none__",
     // "none", "x", "string" — because the old message stated the constraint without
     // saying how to encode it.
@@ -168,7 +168,7 @@ describe('adjust_audio names the legal move when both targets are given', () => 
         },
         ctx(),
       ),
-    ).toThrow(/leave the other argument out entirely/);
+    ).toThrow(/leave the other arguments out entirely/);
   });
 });
 

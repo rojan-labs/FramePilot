@@ -463,6 +463,7 @@ function readSpeech(project: Project, pauses: SourcePauses | undefined): SpeechR
 
 /** One word as the viewer hears it, in timeline seconds. */
 export interface HeardWord {
+  readonly clipId: string;
   readonly word: string;
   readonly start: number;
   readonly end: number;
@@ -484,6 +485,7 @@ export function heardWords(project: Project, pauses?: SourcePauses): readonly He
     .speaking.flatMap(({ span, range }) =>
       range.words.slice(range.first, range.last + 1).map((word) => ({
         key: `${span.assetId}|${String(word.start)}|${word.word}`,
+        clipId: span.clipId,
         word: word.word,
         start: spanSourceToSequence(span, Math.max(word.start, span.sourceStart)),
         end: spanSourceToSequence(span, Math.min(word.end, span.sourceEnd)),

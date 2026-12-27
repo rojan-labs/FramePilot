@@ -101,6 +101,7 @@ describe('audio domains', () => {
 
   it('refuses gain outside the renderer range', () => {
     rejects('adjust_audio', { gainDb: 99 }, /must be within/i);
+    rejects('adjust_audio', { clips: [{ clipId: 'c', gainDb: 99 }] }, /must be within/i);
   });
 });
 
