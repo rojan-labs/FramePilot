@@ -12562,6 +12562,21 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [~] **PE1** Corpus of ten sets under `~/fp-test` (raw, reference, client brief), outside the repo.
 - [ ] **PE2** Baseline run and score for each set.
 
+## Home, new project and import — `[~]` in progress (2026-12-27)
+
+Asked for by the maintainer: "Can you redesign the homepage, new project selection dialog, and things
+like that … Let the user choose the presets, the vertical, the horizontal … and import".
+
+- [~] **HM1** Start a project from a shape or from footage.
+  - Outcome: an editor picks the shape by looking at it, or drops footage and gets a project that fits it.
+  - Gap: the dialog was a name field and a list of ratios; size and frame rate were not offered, and
+    footage could only be added after the project existed.
+  - Slice: five shapes and "Start from footage" on the home screen, a new project window with a frame
+    preview, size, frame rate and custom dimensions, and dropped files imported into the new project.
+  - Reused: the media bin's own import, `Select`, the orientation presets, the media probe.
+  - Deferred: dropping a folder; fractional frame rates such as 23.976 and 29.97.
+  - Evidence: component and format tests, screenshots in both themes from 320 to 1440 wide.
+
 **Last updated:** 2026-12-27
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
