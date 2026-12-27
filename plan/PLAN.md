@@ -12566,6 +12566,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the frame in the 512x288 frames the agent checks, so names wrapped and collided only there (scoreboard
   D7). Slice: the minimum is gone from the engine and the preview rasterizer. Reuse: `font_px`. Deferred:
   legacy `fontSize` in pixels. Evidence: the music film's title at 512 px before and after, against its export.
+- [x] **PE4** A still answers with its one frame at any time. Outcome: a logo or photo in the bin is
+  described and hashed. Gap: keyframes were sought 2.5 s into a file with one frame, and ffmpeg reported
+  the empty result as a JPEG pixel-format error (scoreboard D3). Slice: `_seek_args` never seeks a still.
+  Reuse: the same extractor for both passes. Deferred: HEIC. Evidence: real PNG test at 2.5 s.
 
 **Last updated:** 2026-12-27
 
