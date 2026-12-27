@@ -73,7 +73,7 @@ before and 0.08 s after on the documentary, 0.90 s and 0.12 s on the podcast.
 ## Consequences
 
 - Cached transcripts are made again when somebody next asks for one. Saved projects keep their times until then.
-- Transcribing takes as long again as measuring the pauses: 0.3 to 0.6 s a minute of footage, also on a cache hit.
+- Every transcription also measures the pauses, which adds 0.3 to 0.6 s a minute of footage, also on a cache hit.
 - Music under speech leaves few pauses. The trailer has seven, so its transcript is not moved and TwelveLabs'
   words there stay about 0.8 s early.
 - "Thank you." over a long silence is still kept (news, a few words), as is a line repeated two to four times.
