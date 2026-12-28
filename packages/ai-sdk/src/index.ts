@@ -6,6 +6,7 @@ export * from './providers/index.js';
 export * from './reliability/types.js';
 export * from './reliability/retry.js';
 export * from './reliability/timeout.js';
+export * from './reliability/awake-clock.js';
 export * from './reliability/tracer.js';
 export * from './reliability/signals.js';
 export * from './reliability/plain-failure.js';

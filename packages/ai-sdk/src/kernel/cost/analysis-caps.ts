@@ -37,8 +37,9 @@ export type AnalysisResource = 'ffmpegSeconds' | 'transcriptionMinutes';
 /** Per-run ceilings, one per {@link AnalysisResource}. */
 export interface AnalysisCaps {
   /**
-   * Max wall-clock seconds of ffmpeg-backed analysis across the run: the time during which
-   * at least one such call was in flight. Calls that overlap are not added together.
+   * Max seconds of ffmpeg-backed analysis across the run: the time during which at least one
+   * such call was in flight and the computer was awake. Calls that overlap are not added
+   * together.
    */
   readonly maxFfmpegSeconds: number;
   /** Max minutes of audio transcribed (Whisper) across the run. */
@@ -203,7 +204,7 @@ export function preflightCharge(call: ChargeableCall): AnalysisCharge | null {
  *  - `transcriptionMinutes` comes from the engine's own answer — the last word's `end` is
  *    how much audio the recognizer actually got through. A call that returned no words
  *    transcribed nothing and is charged nothing.
- *  - `ffmpegSeconds` comes from `elapsedMs`, the wall clock the HOST measured around the
+ *  - `ffmpegSeconds` comes from `elapsedMs`, the time awake the HOST measured around the
  *    dispatch, less any part another ffmpeg-backed call was already charged for (see
  *    {@link AnalysisBudget.enterFfmpegCall}). The engine does not report its internal ffmpeg
  *    time, so this is the only measurement available; it still includes the HTTP round trip,

@@ -17,6 +17,8 @@ import type { ToolCall } from '../../providers/types.js';
 import type { HostToolExecutor, HostToolOutcome } from '../../tool-executor.js';
 import { chargeAnalysisBudget, createSidecarExecutor } from '../../sidecar-executor.js';
 import { makeProject } from '../../__fixtures__/project.js';
+import { AwakeClock } from '../../reliability/awake-clock.js';
+import { SleepyMachine } from '../../reliability/__fixtures__/sleepy-machine.js';
 import {
   chargedResource,
   createAnalysisBudget,
@@ -333,6 +335,73 @@ describe('the analysis budget is charged by the host seam, not merely threaded t
     expect(second.status).toBe('failed');
     expect(second.summary).toContain('analysis cap reached');
     expect(requests).toBe(1);
+  });
+});
+
+describe('a computer that sleeps in the middle of a call', () => {
+  const MINUTE = 60_000;
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const settled = {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      assetId: 'a1',
+      results: [{ kind: 'silence', status: 'ok', cached: false, result: { ranges: [] } }],
+    }),
+    text: async () => '',
+  } as Response;
+
+  /** An executor on `machine`, and the engine's side of its one pending request. */
+  function executorOn(machine: SleepyMachine) {
+    const clock = new AwakeClock(machine);
+    let answer: () => void = () => undefined;
+    const fetchFn = ((_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        answer = () => resolve(settled);
+        init?.signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      })) as typeof fetch;
+    const executor = createSidecarExecutor({
+      baseUrl: 'http://127.0.0.1:8765',
+      fetchFn,
+      timeoutMs: 2 * MINUTE,
+      now: clock.now,
+      timers: clock,
+    });
+    return { executor, answer: () => answer() };
+  }
+
+  it('charges the work and not the sleep, and still takes the answer', async () => {
+    const machine = new SleepyMachine();
+    const { executor, answer } = executorOn(machine);
+    const budget = createAnalysisBudget();
+    const pending = executor.run(call('analyze_silence', { assetId: 'a1' }), {
+      project,
+      analysisBudget: budget,
+    });
+    await flush();
+    machine.run(MINUTE / 2);
+    machine.sleep(60 * MINUTE);
+    machine.run(MINUTE / 2);
+    answer();
+
+    expect((await pending).status).toBe('completed');
+    expect(budget.spend().ffmpegSeconds).toBeGreaterThanOrEqual(60);
+    expect(budget.spend().ffmpegSeconds).toBeLessThan(90);
+  });
+
+  it('still times out a call the engine never answers after the wake', async () => {
+    const machine = new SleepyMachine();
+    const { executor } = executorOn(machine);
+    const pending = executor.run(call('analyze_silence', { assetId: 'a1' }), { project });
+    await flush();
+    machine.sleep(60 * MINUTE);
+    machine.run(2 * MINUTE);
+
+    const outcome = await pending;
+    expect(outcome.status).toBe('failed');
+    expect(outcome.summary).toMatch(/timed out/);
   });
 });
 

@@ -20,7 +20,9 @@ import {
   IdleTimeout,
   DEFAULT_TIMEOUTS,
   type TimeoutConfig,
+  type TimerApi,
 } from '../reliability/timeout.js';
+import { awakeClock } from '../reliability/awake-clock.js';
 import { withRetry } from '../reliability/retry.js';
 import { combineSignals } from '../reliability/signals.js';
 import {
@@ -51,6 +53,11 @@ export interface ResilientProviderHooks {
 export interface ResilientProviderOptions {
   readonly policy?: RetryPolicy;
   readonly timeouts?: TimeoutConfig;
+  /**
+   * Timers for the timeouts, defaulting to {@link awakeClock}: a platform timer that was pending
+   * while the computer slept fires on wake, and would cut off a call that can still answer.
+   */
+  readonly timers?: TimerApi;
   readonly hooks?: ResilientProviderHooks;
 }
 
@@ -59,6 +66,7 @@ export class ResilientProvider implements AiProvider {
 
   private readonly policy: RetryPolicy;
   private readonly timeouts: TimeoutConfig;
+  private readonly timers: TimerApi;
   private readonly hooks: ResilientProviderHooks;
 
   /**
@@ -99,6 +107,7 @@ export class ResilientProvider implements AiProvider {
     this.name = inner.name;
     this.policy = options.policy ?? DEFAULT_RETRY_POLICY;
     this.timeouts = options.timeouts ?? DEFAULT_TIMEOUTS;
+    this.timers = options.timers ?? awakeClock;
     this.hooks = options.hooks ?? {};
   }
 
@@ -123,7 +132,7 @@ export class ResilientProvider implements AiProvider {
         if (budget <= 0) return await this.inner.complete(request, signal);
         const deadline = new AbortController();
         const combined = combineSignals(signal, deadline.signal);
-        const handle = setTimeout(() => {
+        const handle = this.timers.setTimeout(() => {
           deadline.abort(timeoutError('connect', budget));
         }, budget);
         try {
@@ -134,9 +143,10 @@ export class ResilientProvider implements AiProvider {
             this.inner.complete(request, combined.signal),
             budget,
             'connect',
+            this.timers,
           );
         } finally {
-          clearTimeout(handle);
+          this.timers.clearTimeout(handle);
           combined.dispose();
         }
       },
@@ -264,13 +274,15 @@ export class ResilientProvider implements AiProvider {
     request: AiCompletionRequest,
     signal?: AbortSignal,
   ): Promise<AsyncIterator<ProviderChunk>> {
-    const idle = new IdleTimeout(this.timeouts.idleMs, () => {
+    const { timers } = this;
+    const onIdle = (): void => {
       log.warn('stream → idle timeout fired', {
         provider: this.name,
         idleMs: this.timeouts.idleMs,
       });
       this.hooks.onTimeout?.();
-    });
+    };
+    const idle = new IdleTimeout(this.timeouts.idleMs, onIdle, timers);
     const combined = combineSignals(signal, idle.controller.signal);
     const source = this.inner.stream!(request, combined.signal)[Symbol.asyncIterator]();
 
@@ -278,7 +290,12 @@ export class ResilientProvider implements AiProvider {
       next: async () => {
         idle.beat();
         try {
-          const result = await withConnectTimeout(source.next(), this.timeouts.idleMs, 'idle');
+          const result = await withConnectTimeout(
+            source.next(),
+            this.timeouts.idleMs,
+            'idle',
+            timers,
+          );
           if (result.done) {
             idle.stop();
             combined.dispose();
