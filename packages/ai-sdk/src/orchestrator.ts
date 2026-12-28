@@ -7310,6 +7310,12 @@ export class Orchestrator {
      * no timer is armed and the stream is drained exactly as it was before this existed.
      */
     wait?: { readonly timers?: TimerApi; readonly intervalMs?: number },
+    /**
+     * Told of every usage report as it arrives, a failed attempt's included, so what was billed
+     * is metered even when the call is stopped or throws. The returned `usage` is the answering
+     * attempt's alone, which is the size of the context the model read.
+     */
+    onBilled?: (usage: Usage) => void,
   ): AsyncGenerator<
     AiEvent,
     {
@@ -7346,9 +7352,10 @@ export class Orchestrator {
       return end ? shown + spokenProse.flush() : shown;
     };
     const calls: ToolCall[] = [];
-    // Real usage this call reported (C1), if any — a caller (e.g. the agent loop's
-    // `runTurn`) folds this into the run's cost accumulator. Never fabricated: stays
-    // `undefined` when no `usage` chunk arrives (see `providerChunks`).
+    // What the attempt that answered reported (C1), if anything. `ResilientProvider` sends the
+    // usage of failed attempts ahead of it, so the last report is the answer's; what all of
+    // them cost goes to `onBilled`. Never fabricated: stays `undefined` when no `usage` chunk
+    // arrives (see `providerChunks`).
     let usage: Usage | undefined;
     // The provider's own "I stopped because I ran out of room" (see `ProviderChunk`'s
     // `done.truncated`). Never inferred from the prose.
@@ -7478,6 +7485,12 @@ export class Orchestrator {
           continue;
         }
         const chunk = step.chunk;
+        // Read before the stop below: a provider reports what a stopped call was billed AFTER
+        // the abort, as the last thing it sends.
+        if (chunk.type === 'usage') {
+          usage = chunk.usage;
+          onBilled?.(chunk.usage);
+        }
         if (signal?.aborted) {
           settled = true;
           // A cancelled turn still owns whatever the narration filter was holding: it is a
@@ -7513,8 +7526,6 @@ export class Orchestrator {
           }
         } else if (chunk.type === 'tool-call') {
           calls.push(chunk.call);
-        } else if (chunk.type === 'usage') {
-          usage = chunk.usage;
         } else if (chunk.type === 'done') {
           // The text is already accumulated from the deltas; what only 'done' carries is
           // whether the provider cut the reply off.
@@ -9807,7 +9818,7 @@ export class Orchestrator {
       );
     }
     // C1: the run's real, priced cost — accumulated across the classifier call (seeded
-    // via `initialCost`), each turn's `streamAssistant` call (`runTurn`), and the Critic
+    // via `initialCost`), each turn's `streamAssistant` call (`meterSpend`), and the Critic
     // repair pass (`runVerify`/`attemptRepair`'s `onUsage`). Mirrors `editVariations`'s
     // plain-number accumulator (no `CostLedger` needed — the agent loop's direct
     // provider calls have no per-call tier to fold by). Emitted once, in `finalize`/
@@ -9854,6 +9865,14 @@ export class Orchestrator {
     let modelCalls = initialCost.modelCalls ?? 0;
     /** Settled accounts of the refreshes sent since the last model call, for the next one to emit. */
     const refreshManifests: ContextManifest[] = [];
+    /** Add what one model call (or one failed attempt at it) was billed to the run's spend. */
+    const meterSpend = (usage: Usage): void => {
+      const cost = costFromUsage(usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
+      usageTokens += cost.tokens;
+      usageUsd += cost.usd;
+      usageCacheRead += cost.cacheRead;
+      usageCacheWrite += cost.cacheCreation;
+    };
     let refreshCount = 0;
     /** The step whose tools the run is waiting on; names a refresh's manifest. */
     let refreshedStep = 0;
@@ -9866,11 +9885,7 @@ export class Orchestrator {
         modelCalls += 1;
         if (pricing === undefined || usage === undefined) unpricedSpend = true;
         if (usage === undefined) return;
-        const cost = costFromUsage(usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
-        usageTokens += cost.tokens;
-        usageUsd += cost.usd;
-        usageCacheRead += cost.cacheRead;
-        usageCacheWrite += cost.cacheCreation;
+        meterSpend(usage);
         refreshCount += 1;
         const provider = self.providerForTier('mid');
         refreshManifests.push(
@@ -10232,6 +10247,9 @@ export class Orchestrator {
             tools: self.agentTools('agent', loadedToolDomains),
             reasoningEffort: AGENT_STEP_REASONING_EFFORT,
           };
+          // Counted before the call, so one that throws is not reported as no call at all.
+          modelCalls += 1;
+          if (pricing === undefined) unpricedSpend = true;
           const answer = yield* self.streamAssistant(
             emit,
             request,
@@ -10267,6 +10285,7 @@ export class Orchestrator {
             // abstraction for the run, not two — and the same `runSignal`, so Stop and the
             // deadline end the beat exactly where they end the call.
             { ...(controls.timers ? { timers: controls.timers } : {}) },
+            meterSpend,
           );
           // Only a reply with tool calls is followed by a wait and another call.
           if (!answer.aborted && answer.calls.length > 0) {
@@ -10276,7 +10295,6 @@ export class Orchestrator {
           return answer;
         };
         let turn = yield* streamOnce(0);
-        modelCalls += 1;
         // A DROPPED OR CUT-OFF STEP IS NOT AN ANSWER, so retry it here rather than let the
         // run end on it. `ResilientProvider` cannot help: it retries a stream only before
         // the first chunk, and both failures arrive after a 200 — an empty completion, or a
@@ -10306,32 +10324,8 @@ export class Orchestrator {
                   },
                 ]
               : retryPrompt.messages;
-          // The attempt being replaced was still billed, so fold its usage in before it is
-          // overwritten; the surviving attempt is folded in by the block below, once.
-          if (pricing === undefined) unpricedSpend = true;
-          if (turn.usage) {
-            const supersededCost = costFromUsage(
-              turn.usage,
-              pricing?.primaryTier ?? 'mid',
-              pricing?.prices,
-            );
-            usageTokens += supersededCost.tokens;
-            usageUsd += supersededCost.usd;
-            usageCacheRead += supersededCost.cacheRead;
-            usageCacheWrite += supersededCost.cacheCreation;
-          }
           turn = yield* streamOnce(attempt, { ...retryPrompt, messages: retryMessages });
-          modelCalls += 1;
           unusable = unusableTurnReason(turn, state.cumulativeOps.length, effect.stage);
-        }
-        // C1: fold this turn's real model-call usage into the run's cost accumulator.
-        if (pricing === undefined) unpricedSpend = true;
-        if (turn.usage) {
-          const cost = costFromUsage(turn.usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
-          usageTokens += cost.tokens;
-          usageUsd += cost.usd;
-          usageCacheRead += cost.cacheRead;
-          usageCacheWrite += cost.cacheCreation;
         }
         if (unusable === 'truncated' && !turn.aborted) {
           // Publishing the fragment would make a cut-off sentence the run's last word.

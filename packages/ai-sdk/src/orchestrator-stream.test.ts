@@ -4903,6 +4903,74 @@ describe('streamAgent usage (C1)', () => {
     expect(usage?.tokens).toBe(6);
   });
 
+  /** A provider whose one call streams `chunks`, then throws `error` if there is one. */
+  class ChunkProvider implements AiProvider {
+    public readonly name = 'mock' as const;
+    public constructor(
+      private readonly chunks: readonly (ProviderChunk | (() => void))[],
+      private readonly error?: Error,
+    ) {}
+    public async complete(): Promise<AiResponse> {
+      return { text: '' };
+    }
+    public async *stream(): AsyncIterable<ProviderChunk> {
+      for (const chunk of this.chunks) {
+        if (typeof chunk === 'function') chunk();
+        else yield chunk;
+      }
+      if (this.error) throw this.error;
+    }
+  }
+  const failedAttempt = { inputTokens: 700, outputTokens: 0 };
+  const answer = { inputTokens: 900, outputTokens: 11 };
+
+  it('bills a failed attempt to the run but keeps it out of the context size of the call', async () => {
+    const events = await drain(
+      new Orchestrator(
+        new ChunkProvider([
+          { type: 'usage', usage: failedAttempt },
+          { type: 'text-delta', text: 'done' },
+          { type: 'usage', usage: answer },
+          { type: 'done', text: 'done' },
+        ]),
+      ).streamAgent(input, opts()),
+    );
+    expect(usageOf(events)).toMatchObject({ tokens: 700 + 911, modelCalls: 1 });
+    const settled = events.filter((e) => e.type === 'context_usage' && !e.estimated);
+    expect(settled.map((e) => (e as { usedTokens: number }).usedTokens)).toEqual([900]);
+  });
+
+  it('bills a stopped call, whose usage is reported after the stop', async () => {
+    const controller = new AbortController();
+    const events = await drain(
+      new Orchestrator(
+        new ChunkProvider([
+          { type: 'text-delta', text: 'Let me' },
+          () => controller.abort(),
+          { type: 'usage', usage: answer },
+        ]),
+      ).streamAgent(input, { ...opts(), signal: controller.signal }),
+    );
+    expect(usageOf(events)?.tokens).toBe(911);
+    expect(events.at(-1)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('bills a call no attempt of which answered, and counts it as a call', async () => {
+    const events = await drain(
+      new Orchestrator(
+        new ChunkProvider(
+          [
+            { type: 'usage', usage: failedAttempt },
+            { type: 'usage', usage: failedAttempt },
+          ],
+          new Error('network exploded'),
+        ),
+      ).streamAgent(input, opts()),
+    );
+    expect(usageOf(events)).toMatchObject({ tokens: 1_400, modelCalls: 1 });
+    expect(events.at(-1)).toMatchObject({ status: 'failed' });
+  });
+
   it('settles with the usage accrued before a mid-run throw', async () => {
     class UsageThenThrowProvider implements AiProvider {
       public readonly name = 'mock' as const;
