@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { applyProjectPatch, diffProject, invertProjectPatch } from '@framepilot/editor-core';
 import { Orchestrator, type StreamOptions } from './orchestrator.js';
 import { MockProvider } from './providers/mock.js';
+import { capabilitiesFor } from './providers/model-capabilities.js';
 import type { AiEvent } from './events.js';
 import type { AiCompletionRequest, AiProvider, AiResponse, ToolCall } from './providers/types.js';
 import type { ContextInput } from './context-builder.js';
@@ -518,6 +519,58 @@ describe('Orchestrator.streamAuto — tiered model routing (goal.md Workstream E
     const usage = events.find((e) => e.type === 'context_usage') as
       { manifest?: { model?: string } } | undefined;
     expect(usage?.manifest?.model).toBe('small-model');
+  });
+
+  it('describes the step provider in the manifests of the steps it serves', async () => {
+    class StepProvider extends ScriptedProvider {
+      public constructor(
+        responses: readonly AiResponse[],
+        public readonly modelId: string,
+        private readonly effort: 'low' | 'high',
+      ) {
+        super(responses);
+      }
+      public effortFor() {
+        return this.effort;
+      }
+    }
+    for (const route of ['question', 'edit']) {
+      const base = new StepProvider([{ text: JSON.stringify({ route }) }], 'base-model', 'low');
+      const small = new StepProvider([{ text: JSON.stringify({ route }) }], 'small-model', 'low');
+      const mid = new StepProvider([{ text: 'Nothing to change.' }], 'mid-model', 'high');
+      const events = await collect(
+        new Orchestrator(base, { tierProviders: { small, mid } }).streamAuto(input, opts),
+      );
+      expect(base.calls).toBe(0);
+      expect(mid.calls).toBeGreaterThan(0);
+      const steps = events
+        .filter((e) => e.type === 'context_usage')
+        .filter((e) => e.manifest?.requestId !== 'classify');
+      expect(steps.length).toBeGreaterThan(0);
+      for (const step of steps) {
+        expect(step.manifest).toMatchObject({ model: 'mid-model', reasoningEffort: 'high' });
+      }
+    }
+  });
+
+  it('sizes a step for the window of the provider that serves it', async () => {
+    const named = (name: AiProvider['name'], modelId: string, text: string): AiProvider => ({
+      name,
+      modelId,
+      complete: async () => ({ text }),
+    });
+    const base = named('mock', 'base-model', '{"route":"edit"}');
+    const mid = named('anthropic', 'claude-opus-5', 'Nothing to change.');
+    const events = await collect(
+      new Orchestrator(base, { tierProviders: { mid } }).streamAuto(input, opts),
+    );
+    const step = events.findLast((e) => e.type === 'context_usage');
+    expect(step).toMatchObject({
+      contextWindow: capabilitiesFor('anthropic', 'claude-opus-5').contextWindow,
+    });
+    expect(capabilitiesFor('mock', 'base-model').contextWindow).not.toBe(
+      capabilitiesFor('anthropic', 'claude-opus-5').contextWindow,
+    );
   });
 
   it('records the effort the classifier call is sent at when its provider fixes one', async () => {

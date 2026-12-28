@@ -4031,6 +4031,15 @@ export class Orchestrator {
   }
 
   /**
+   * The provider that answers an agent or question step: both run on the `mid` tier through the
+   * run's effect runtime. What a step may be sent (window, output room, pictures) is this
+   * provider's to say, not the host-selected one's.
+   */
+  private stepProvider(): AiProvider {
+    return this.providerForTier('mid');
+  }
+
+  /**
    * What ONE model call may honestly be charged at (TRACKING M5): the price class of the
    * model that ACTUALLY serves `tier` — a configured tier provider, else the run's own — or
    * `undefined` (unpriced) when this SDK cannot price that model.
@@ -4276,7 +4285,10 @@ export class Orchestrator {
 
   /** A new agent run's tool-domain ledger, already full when the provider caches the prefix. */
   private newToolDomainLedger(): Set<ToolDomain> {
-    return initialToolDomains(cachesPromptPrefix(this.provider.name), this.unroutableToolNames());
+    return initialToolDomains(
+      cachesPromptPrefix(this.stepProvider().name),
+      this.unroutableToolNames(),
+    );
   }
 
   /** The mutating tools the single-shot modes (edit, variations, autocomplete) offer. */
@@ -4513,7 +4525,8 @@ export class Orchestrator {
    * sightless run to look at a frame contradicts the tool list the same turn carries.
    */
   public canSeeFrames(): boolean {
-    return supportsVision(this.provider.name, this.provider.modelId);
+    const provider = this.stepProvider();
+    return supportsVision(provider.name, provider.modelId);
   }
 
   /** Whether this run is offered `get_frame` and there is picture in the edit to look at. */
@@ -4542,7 +4555,7 @@ export class Orchestrator {
     // cannot see one: the frame is billed as input tokens and the answer is a confident
     // description of an image the model never received. Withhold the descriptor entirely
     // rather than let it be called and fail (see `supportsVision`).
-    const sighted = supportsVision(this.provider.name, this.provider.modelId);
+    const sighted = this.canSeeFrames();
     // What this HOST cannot fulfil is not offered. Statically known, declared by the
     // executor (`HostToolExecutor.unroutableTools`), and the reason is upstream of every
     // guard: a tool the model can see, it will call. Run 6 of 2026-09-05 called
@@ -4589,14 +4602,20 @@ export class Orchestrator {
    * blind — the same rule that keeps `get_frame` off its tool list (`agentTools`). The
    * measured reference lines still go: they are the text-only model's whole reference.
    */
-  private budgeted(input: ContextInput, reservedPromptTokens: number): ContextInput {
+  private budgeted(
+    input: ContextInput,
+    reservedPromptTokens: number,
+    provider: AiProvider = this.provider,
+  ): ContextInput {
     const { referenceImages, ...rest } = input;
     const sighted =
-      referenceImages !== undefined && referenceImages.length > 0 && this.canSeeFrames();
+      referenceImages !== undefined &&
+      referenceImages.length > 0 &&
+      supportsVision(provider.name, provider.modelId);
     return {
       ...rest,
       ...(sighted ? { referenceImages } : {}),
-      budget: resolveContextBudget(input, this.provider, reservedPromptTokens),
+      budget: resolveContextBudget(input, provider, reservedPromptTokens),
     };
   }
 
@@ -4657,7 +4676,7 @@ export class Orchestrator {
     // the contract, consistent with the tools the same run advertises (`agentTools`); a
     // run that cannot complete it fails those calls gracefully at execution time.
     const instruction = agentModeInstruction({
-      canSeeFrames: supportsVision(this.provider.name, this.provider.modelId),
+      canSeeFrames: this.canSeeFrames(),
     });
     const planBlock = agentPlanBlock(plan);
     const head = {
@@ -4746,7 +4765,7 @@ export class Orchestrator {
     // the committed plan), and every playbook pinned so far. Playbooks arrive mid-run, so a
     // budget that ignored them shrank the room after the trimmer had already decided.
     const assembled = assembleContext({
-      ...this.budgeted(input, reservedTokens),
+      ...this.budgeted(input, reservedTokens, this.stepProvider()),
       project: working,
     });
     const base = assembled.messages;
@@ -4776,7 +4795,7 @@ export class Orchestrator {
     const { stable: stableContext, volatile: volatileContext } = assembled.split;
     // The history may take only room that exists: measured the way the manifest measures it,
     // window − output − headroom − what is already assembled.
-    const budget = resolveContextBudget(input, this.provider, reservedTokens);
+    const budget = resolveContextBudget(input, this.stepProvider(), reservedTokens);
     const assembledTokens = assembled.sections
       .filter((section) => section.included)
       .reduce((sum, section) => sum + section.tokenEstimate, 0);
@@ -7232,6 +7251,7 @@ export class Orchestrator {
    * @param sink - The turn's assistant sink; its id makes the manifest's `requestId`
    *   stable and unique per step, so two manifests can be diffed without ambiguity.
    * @param modelCall - Window, reservation, and any richer context the caller has.
+   * @param provider - The provider that serves this request, not the host-selected one.
    */
   /**
    * The tool-schema cost of the previous request this orchestrator sent (P5.3).
@@ -7248,15 +7268,16 @@ export class Orchestrator {
     request: AiCompletionRequest,
     sink: StreamSink,
     modelCall: ModelCallContext,
+    provider: AiProvider,
   ): ContextManifest {
-    const capabilities = capabilitiesFor(this.provider.name, this.provider.modelId);
+    const capabilities = capabilitiesFor(provider.name, provider.modelId);
     const previous = this.previousToolSchemaTokens;
     this.previousToolSchemaTokens = toolSchemaCost(request.tools);
     return buildRequestManifest({
       ...(previous === undefined ? {} : { previousToolSchemaTokens: previous }),
       /* v8 ignore next -- no caller currently constructs a `{ kind: 'silent' }` sink; the union member exists for a future silent-stream caller. */
       requestId: sink.kind === 'assistant' ? sink.id : 'silent',
-      ...manifestProvider(this.provider),
+      ...manifestProvider(provider),
       contextWindow: modelCall.contextWindow,
       windowSource: modelCall.windowSource ?? capabilities.source,
       /* v8 ignore next -- unreachable: every streamAssistant caller supplies reservedOutputTokens via reservedOutputFor(), which always returns a number, so the capabilities fallback never runs today. */
@@ -7300,6 +7321,10 @@ export class Orchestrator {
       droppedToolCalls?: readonly string[];
     }
   > {
+    // A run runtime routes by tier; without one the call goes to the host-selected provider.
+    const serving = effectRuntime?.streamModel
+      ? this.providerForTier(modelCall.tier)
+      : this.provider;
     let text = '';
     // The narration boundary (kernel/narration.ts). Assistant text reaches the UI as live
     // deltas, so this has to sit on the delta path rather than on the settled string: a
@@ -7391,7 +7416,7 @@ export class Orchestrator {
     // OpenAI-compatible path), so a long tool-call batch was cut mid-JSON, classified
     // "truncated", retried once at the same cap, and the run failed — while the window
     // accounting believed 128k of output was available (plan/system-mission P1.1).
-    const outputRoom = request.maxTokens ?? outputRoomFor(this.provider, modelCall);
+    const outputRoom = request.maxTokens ?? outputRoomFor(serving, modelCall);
     const withOutputRoom: AiCompletionRequest =
       outputRoom === undefined ? request : { ...request, maxTokens: outputRoom };
     const modelRequest: AiCompletionRequest = captureReasoning
@@ -7422,7 +7447,7 @@ export class Orchestrator {
       // number always arrives with its cause attached.
       // `modelRequest`, not `request`: the manifest records the effort AS SENT, and the
       // default this method applies to a displayed-reasoning call is part of what is sent.
-      manifest = this.manifestFor(modelRequest, sink, modelCall);
+      manifest = this.manifestFor(modelRequest, sink, modelCall, serving);
       yield emit.contextUsage({
         usedTokens: manifest.usage.estimatedInputTokensBeforeSend,
         contextWindow: manifest.usage.modelContextLimit,
@@ -7433,7 +7458,7 @@ export class Orchestrator {
         effectRuntime?.streamModel?.(
           { kind: 'model_stream', request: modelRequest, tier: modelCall.tier },
           signal,
-        ) ?? providerChunks(this.provider, modelRequest, signal);
+        ) ?? providerChunks(serving, modelRequest, signal);
       // A CALL THAT IS WAITING SAYS IT IS WAITING (run `369e8c82`: a manifest at 15:16:45,
       // then nothing at all until the user force-quit at 15:55:33). Every chunk — text,
       // reasoning, tool-call fragment — resets the silence, so a call that streams says
@@ -8416,6 +8441,7 @@ export class Orchestrator {
         input,
         toolSchemaCost(tools) +
           estimateTokens(questionModeInstruction({ canSeeFrames: this.canSeeFrames() })),
+        this.stepProvider(),
       ),
     );
     yield* trimNotices(emit, assembled.trimmed);
@@ -8429,7 +8455,7 @@ export class Orchestrator {
       {
         role: 'user',
         content: questionModeInstruction({
-          canSeeFrames: supportsVision(this.provider.name, this.provider.modelId),
+          canSeeFrames: this.canSeeFrames(),
         }),
       },
     ];
@@ -8460,8 +8486,8 @@ export class Orchestrator {
           effectRuntime,
           {
             tier: 'mid',
-            contextWindow: contextWindowFor(input, this.provider),
-            reservedOutputTokens: reservedOutputFor(input, this.provider),
+            contextWindow: contextWindowFor(input, this.stepProvider()),
+            reservedOutputTokens: reservedOutputFor(input, this.stepProvider()),
             explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
             assembled,
           },
@@ -8584,8 +8610,8 @@ export class Orchestrator {
         effectRuntime,
         {
           tier: 'mid',
-          contextWindow: contextWindowFor(input, this.provider),
-          reservedOutputTokens: reservedOutputFor(input, this.provider),
+          contextWindow: contextWindowFor(input, this.stepProvider()),
+          reservedOutputTokens: reservedOutputFor(input, this.stepProvider()),
           explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
           assembled,
         },
@@ -9483,7 +9509,7 @@ export class Orchestrator {
     review: AgentReviewControls,
   ): AsyncGenerator<AiEvent> {
     orchestratorLog.action('streamAgent start', {
-      provider: this.provider.name,
+      provider: this.stepProvider().name,
       prompt: input.userPrompt?.slice(0, 200),
       planFirst: agentOptions.planFirst ?? false,
       requirePlanApproval: agentOptions.requirePlanApproval ?? false,
@@ -10113,10 +10139,10 @@ export class Orchestrator {
         // `df81d58e` (2026-09-08) shipped a full-frame white caption chip and a
         // letterboxed crop this way — both one frame-grab from obvious — and nothing had
         // told the editor the run was blind by configuration.
-        if (!routerAliasWarned && isRouterAlias(self.provider.modelId)) {
+        if (!routerAliasWarned && isRouterAlias(self.stepProvider().modelId)) {
           routerAliasWarned = true;
           yield emit.warning(
-            `"${self.provider.modelId ?? ''}" is a router alias, not a model id: FramePilot cannot ` +
+            `"${self.stepProvider().modelId ?? ''}" is a router alias, not a model id: FramePilot cannot ` +
               'tell which model will answer, so this run assumes a conservative context window ' +
               'and cannot offer get_frame — it has no way to know the model can see an image. ' +
               'For work that has to be looked at (captions, reframes, colour), choose a ' +
@@ -10224,8 +10250,8 @@ export class Orchestrator {
             effectRuntime,
             {
               tier: 'mid',
-              contextWindow: contextWindowFor(input, self.provider),
-              reservedOutputTokens: reservedOutputFor(input, self.provider),
+              contextWindow: contextWindowFor(input, self.stepProvider()),
+              reservedOutputTokens: reservedOutputFor(input, self.stepProvider()),
               explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
               // What the project view actually held, tier by tier — the only way a dropped
               // section reaches the manifest, since a trimmed tier leaves no trace in the
@@ -10357,8 +10383,8 @@ export class Orchestrator {
             // and nothing here is entitled to name one.
             const detail = emptyResponseDetail(
               turn.usage,
-              outputRoomFor(self.provider, {
-                reservedOutputTokens: reservedOutputFor(input, self.provider),
+              outputRoomFor(self.stepProvider(), {
+                reservedOutputTokens: reservedOutputFor(input, self.stepProvider()),
                 explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
               }),
             );
@@ -11018,7 +11044,7 @@ export class Orchestrator {
     // classification that decides retryability also decides which sentence the
     // editor reads, so the card never shows a raw wire message.
     // `function*` expressions do not inherit `this`, so the provider name is captured here.
-    const providerName = this.provider.name;
+    const providerName = this.stepProvider().name;
     const settle = async function* (error: unknown): AsyncGenerator<AiEvent> {
       const emit = createTurnEmitter(options, seqAtThrow());
       const aborted = options.signal?.aborted ?? false;
