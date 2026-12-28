@@ -9,7 +9,9 @@ two things swapped for CI:
 - **The models.** No weights exist in CI (MO-1..MO-5), so the pipeline gets the worker test
   suite's scripted provider (``tests/pipeline_harness.py``: a fake SAM 2.1 that follows red, a
   matting model that reads redness). Every other stage is the pack's.
-- **Small windows** (16 frames, 6 overlap) so a two-second clip has several windows.
+- **Small windows** (32 frames, 6 overlap) so a two-second clip has several windows. The host asks
+  for the subject in the middle of the clip (frame 29 of 60), and as in the pack that frame must lie
+  in the first window: the models have nothing to follow in a first window without a prompt.
 
 It is launched by the desktop's real ``runCapabilityPackWorker`` from a fake install root
 (``masking/smart-mask-pack.ts``). A control file beside the entrypoint, written by the spec,
@@ -111,7 +113,7 @@ class ScriptedServices:
                 str(ffmpeg), str(ffprobe), {"licence": report.licence, "approved": report.approved}
             ),
             config=PipelineConfig(
-                window_frames=16, window_overlap=6, embedding_ram_bytes=64 * 2**20, matting_tile=64
+                window_frames=32, window_overlap=6, embedding_ram_bytes=64 * 2**20, matting_tile=64
             ),
             progress=sink,
             cancellation=cancellation,
