@@ -357,4 +357,14 @@ export interface AiProvider {
   readonly modelId?: string | undefined;
   complete(request: AiCompletionRequest, signal?: AbortSignal): Promise<AiResponse>;
   stream?(request: AiCompletionRequest, signal?: AbortSignal): AsyncIterable<ProviderChunk>;
+  /**
+   * Read the prompt this provider has cached for `request` once more, so it does not lapse
+   * while the run waits on a long step (ADR 0213). Runs no tool and returns no reply, only the
+   * usage it was billed. Present only where the cached prefix is known to be read back.
+   *
+   * @param request - The run's last real request, whole; the provider cuts it to its cached part.
+   */
+  readonly refreshPromptCache?:
+    | ((request: AiCompletionRequest, signal?: AbortSignal) => Promise<Usage | undefined>)
+    | undefined;
 }

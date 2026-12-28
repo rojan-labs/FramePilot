@@ -199,6 +199,8 @@ import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
 import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
+import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
+import { cacheRefreshRequest } from './providers/cache-refresh.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
 import { editTargets } from './kernel/edit-targets.js';
@@ -4079,6 +4081,28 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * What keeps one agent run's cached prompt alive between its model calls, or `undefined` when
+   * the provider that serves the run's steps has no cache to keep. A replayed run gets none: its
+   * answers come from a recording, so there is nothing to refresh and nothing may be spent.
+   *
+   * @param onRefreshed - Told what each finished refresh was billed.
+   */
+  private promptCacheRefresher(
+    onRefreshed: (request: AiCompletionRequest, usage: Usage | undefined) => void,
+    run: { readonly signal?: AbortSignal; readonly timers?: TimerApi | undefined } = {},
+  ): PromptCacheRefresher<AiCompletionRequest> | undefined {
+    const provider = this.providerForTier('mid');
+    if (this.replayRuntime !== undefined) return undefined;
+    if (!cachesPromptPrefix(provider.name) || !provider.refreshPromptCache) return undefined;
+    return new PromptCacheRefresher<AiCompletionRequest>({
+      ...run,
+      refresh: async (request, signal) => {
+        onRefreshed(request, await provider.refreshPromptCache?.(request, signal));
+      },
+    });
+  }
+
   /** Complete one model request through the caller's run runtime. */
   private async completeModel(
     request: AiCompletionRequest,
@@ -6588,6 +6612,23 @@ export class Orchestrator {
     options: AgentOptions,
     effectRuntime: EffectRuntime,
   ): Promise<AgentRun> {
+    // This loop meters no spend, so a refresh's usage is only in the log.
+    const cacheRefresher = this.promptCacheRefresher((_request, usage) => {
+      orchestratorLog.action('prompt cache refreshed', { usage });
+    });
+    try {
+      return await this.agentLoop(input, options, effectRuntime, cacheRefresher);
+    } finally {
+      cacheRefresher?.cancel();
+    }
+  }
+
+  private async agentLoop(
+    input: ContextInput,
+    options: AgentOptions,
+    effectRuntime: EffectRuntime,
+    cacheRefresher: PromptCacheRefresher<AiCompletionRequest> | undefined,
+  ): Promise<AgentRun> {
     input = this.withSkills(input);
     const maxSteps = options.maxSteps ?? DEFAULT_MAX_AGENT_STEPS;
     const maxOpsPerTurn = options.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
@@ -6633,17 +6674,16 @@ export class Orchestrator {
       : maxSteps;
 
     for (let index = 1; index <= stepBudget; index += 1) {
-      const response = await this.completeModel(
-        {
-          messages: this.agentMessages(input, working, history, plan, undefined, undefined, options)
-            .messages,
-          // Re-read every turn: `load_tools` pins a domain mid-run and the next request
-          // must advertise it (progressive disclosure — `tool-domains.ts`).
-          tools: this.agentTools('agent', loadedToolDomains),
-        },
-        undefined,
-        effectRuntime,
-      );
+      const request: AiCompletionRequest = {
+        messages: this.agentMessages(input, working, history, plan, undefined, undefined, options)
+          .messages,
+        // Re-read every turn: `load_tools` pins a domain mid-run and the next request
+        // must advertise it (progressive disclosure — `tool-domains.ts`).
+        tools: this.agentTools('agent', loadedToolDomains),
+      };
+      cacheRefresher?.callStarted();
+      const response = await this.completeModel(request, undefined, effectRuntime);
+      if ((response.toolCalls ?? []).length > 0) cacheRefresher?.callEnded(request);
       const rationale = response.text || '';
       const calls = response.toolCalls ?? [];
 
@@ -6807,6 +6847,8 @@ export class Orchestrator {
       noProgressSignatures.add(signature);
     }
 
+    // No more steps: only the repair pass may still call, and it is not worth waiting for.
+    cacheRefresher?.cancel();
     let report = critique(
       working,
       // P4.3: the run's evidence, so the critic reviews with what the run learned rather
@@ -9698,6 +9740,44 @@ export class Orchestrator {
     // not "no AI needed"). See `UsageEvent.modelCalls`.
     /* v8 ignore next -- unreachable today: every caller either omits `initialCost` entirely (the default already sets `modelCalls: 0`) or passes it with `modelCalls` explicitly stamped (see `streamAuto`'s edit route), so the `?? 0` never actually fires. */
     let modelCalls = initialCost.modelCalls ?? 0;
+    /** Settled accounts of the refreshes sent since the last model call, for the next one to emit. */
+    const refreshManifests: ContextManifest[] = [];
+    let refreshCount = 0;
+    /** The step whose tools the run is waiting on; names a refresh's manifest. */
+    let refreshedStep = 0;
+    // Tools and the editor's answer to `ask_user` both run between two model calls of one turn,
+    // so this covers both. A resumed run is a new `agentRun` and starts without one.
+    const cacheRefresher = self.promptCacheRefresher(
+      (request, usage) => {
+        const sent = cacheRefreshRequest(request);
+        if (sent === undefined) return;
+        modelCalls += 1;
+        if (pricing === undefined || usage === undefined) unpricedSpend = true;
+        if (usage === undefined) return;
+        const cost = costFromUsage(usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
+        usageTokens += cost.tokens;
+        usageUsd += cost.usd;
+        usageCacheRead += cost.cacheRead;
+        usageCacheWrite += cost.cacheCreation;
+        refreshCount += 1;
+        const provider = self.providerForTier('mid');
+        refreshManifests.push(
+          withProviderUsage(
+            buildRequestManifest({
+              requestId: `cache-refresh:${String(refreshedStep)}:${String(refreshCount)}`,
+              provider: provider.name,
+              ...(provider.modelId ? { model: provider.modelId } : {}),
+              contextWindow: contextWindowFor(input, provider),
+              windowSource: capabilitiesFor(provider.name, provider.modelId).source,
+              reservedOutputTokens: reservedOutputFor(input, provider),
+              request: sent,
+            }),
+            usage,
+          ),
+        );
+      },
+      { signal: runSignal, timers: controls.timers },
+    );
     // The emitter of the handler currently executing; `settle` reads its seq so a mid-run
     // throw continues the run's one-off id sequence exactly where it stopped. Seeded with a
     // zero-seq emitter so the reader is total even before the first handler runs — a throw
@@ -10025,15 +10105,25 @@ export class Orchestrator {
             cuts?.heard(),
           );
         cuts?.markShown();
-        const streamOnce = (attempt: number, prompt = built()) =>
-          self.streamAssistant(
+        const streamOnce = async function* (attempt: number, prompt = built()) {
+          cacheRefresher?.callStarted();
+          for (const manifest of refreshManifests.splice(0)) {
+            yield emit.contextUsage({
+              usedTokens: effectiveInputTokens(manifest),
+              contextWindow: manifest.usage.modelContextLimit,
+              estimated: false,
+              manifest,
+            });
+          }
+          const request: AiCompletionRequest = {
+            messages: prompt.messages,
+            // Everything the run has loaded, every turn (ADR 0199).
+            tools: self.agentTools('agent', loadedToolDomains),
+            reasoningEffort: AGENT_STEP_REASONING_EFFORT,
+          };
+          const answer = yield* self.streamAssistant(
             emit,
-            {
-              messages: prompt.messages,
-              // Everything the run has loaded, every turn (ADR 0199).
-              tools: self.agentTools('agent', loadedToolDomains),
-              reasoningEffort: AGENT_STEP_REASONING_EFFORT,
-            },
+            request,
             runSignal,
             // Per-step thinking (U3, redesign §12): each step captures the model's
             // reasoning into its OWN node `${turnId}:reasoning:${index}`, so an agent run's
@@ -10067,6 +10157,13 @@ export class Orchestrator {
             // deadline end the beat exactly where they end the call.
             { ...(controls.timers ? { timers: controls.timers } : {}) },
           );
+          // Only a reply with tool calls is followed by a wait and another call.
+          if (!answer.aborted && answer.calls.length > 0) {
+            refreshedStep = index;
+            cacheRefresher?.callEnded(request);
+          }
+          return answer;
+        };
         let turn = yield* streamOnce(0);
         modelCalls += 1;
         // A DROPPED OR CUT-OFF STEP IS NOT AN ANSWER, so retry it here rather than let the
@@ -10631,6 +10728,8 @@ export class Orchestrator {
       ): AsyncGenerator<AiEvent, ConductorResult> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
         activeEmit = emit;
+        // No step follows this, so nothing will read the cached prompt again.
+        cacheRefresher?.cancel();
         // The critique re-reads the whole cut (on a long timeline, seconds); the sidebar
         // says "Checking the edit" for this status instead of a silent spinner.
         yield emit.status('verifying');
@@ -10688,6 +10787,7 @@ export class Orchestrator {
         state: ConductorState,
       ): AsyncGenerator<AiEvent, void> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
+        cacheRefresher?.cancel();
         // THE BACKSTOP ON EVERY TERMINAL PATH.
         //
         // `reconcileHostVerdicts` otherwise runs only at a turn boundary and in `runVerify`.
@@ -10867,6 +10967,7 @@ export class Orchestrator {
       handlers: { ...handlers, present: (event) => voice.event(event) },
       settle,
       dispose: () => {
+        cacheRefresher?.cancel();
         deadline.dispose();
         if (ownsVoice) self.voices.delete(voiceKey);
       },

@@ -27,6 +27,7 @@ import {
   renderMessages,
   stripToolPrefix,
   usageFromModelUsage,
+  type AgentSdkContentBlock,
   type AgentSdkModule,
   type McpModule,
 } from './claude-agent-sdk.js';
@@ -902,6 +903,159 @@ describe('tool declaration', () => {
     expect(mcpLoader).toHaveBeenCalledTimes(2);
     expect(typeof calls[1]?.prompt).not.toBe('string');
     provider.dispose();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// refreshPromptCache: the cached prefix must come out identical to the real call's
+// ---------------------------------------------------------------------------
+
+describe('refreshPromptCache', () => {
+  const tools = [{ name: 'trim_clip', description: 'Trim.', parameters: { type: 'object' } }];
+  const mcpModule = {
+    Server: class {
+      public setRequestHandler(schema: unknown, handler: () => Promise<unknown>): void {
+        if (schema === 'list') (this as { list?: unknown }).list = handler;
+      }
+    },
+    ListToolsRequestSchema: 'list',
+    CallToolRequestSchema: 'call',
+  } as unknown as McpModule;
+  const picture = { mediaType: 'image/png', base64: 'QUJD' } as const;
+  const messages: readonly AiMessage[] = [
+    { role: 'system', content: 'You edit video.' },
+    { role: 'user', content: 'The request.', cacheBoundary: true },
+    { role: 'assistant', content: 'Step 1.' },
+    { role: 'user', content: 'Step 2 saw this.', images: [picture], historyBoundary: true },
+    { role: 'system', content: 'A late rule.' },
+    { role: 'user', content: 'Where you stand: step 3.' },
+  ];
+
+  interface SentCall {
+    readonly options: Record<string, unknown>;
+    content: unknown;
+  }
+
+  /** A fake SDK that reads the prompt of every process that is given one. */
+  function capturingSdk(frames: readonly unknown[]): { module: AgentSdkModule; calls: SentCall[] } {
+    const calls: SentCall[] = [];
+    const module = {
+      query(params: { prompt: unknown; options: Record<string, unknown> }) {
+        const call: SentCall = { options: params.options, content: undefined };
+        calls.push(call);
+        return (async function* () {
+          if (typeof params.prompt === 'string') call.content = params.prompt;
+          else {
+            for await (const m of params.prompt as AsyncIterable<{
+              message: { content: unknown };
+            }>) {
+              call.content = m.message.content;
+              break;
+            }
+          }
+          for (const frame of frames) yield frame as never;
+        })();
+      },
+    } as unknown as AgentSdkModule;
+    return { module, calls };
+  }
+
+  const provider = (module: AgentSdkModule, prewarm = false) =>
+    new ConcreteClaudeAgentSdkProvider(
+      { name: 'claude-agent-sdk' },
+      async () => Promise.resolve(module),
+      async () => Promise.resolve(mcpModule),
+      prewarm,
+    );
+
+  const listedTools = async (call: SentCall | undefined): Promise<unknown> => {
+    const servers = call?.options['mcpServers'] as {
+      framepilot: { instance: { list: () => Promise<unknown> } };
+    };
+    return servers.framepilot.instance.list();
+  };
+
+  it('sends the same system prompt, tools, options and blocks up to the history mark', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const p = provider(module);
+    const request = { messages, tools, reasoningEffort: 'high' } as const;
+    await p.complete(request);
+    const usage = await p.refreshPromptCache(request);
+    const [real, refresh] = calls;
+
+    expect(refresh?.options['systemPrompt']).toEqual(real?.options['systemPrompt']);
+    expect(await listedTools(refresh)).toEqual(await listedTools(real));
+    // Effort is part of what the API caches the messages under, so it must not be lowered.
+    for (const key of ['model', 'effort', 'env', 'settings', 'title', 'maxTurns']) {
+      expect(refresh?.options[key], key).toEqual(real?.options[key]);
+    }
+
+    const realBlocks = real?.content as readonly AgentSdkContentBlock[];
+    const refreshBlocks = refresh?.content as readonly AgentSdkContentBlock[];
+    const mark = realBlocks.findIndex((block) => block.cache_control !== undefined);
+    expect(mark).toBeGreaterThan(0);
+    expect(refreshBlocks.slice(0, mark + 1)).toEqual(realBlocks.slice(0, mark + 1));
+    expect(refreshBlocks.slice(mark + 1)).toEqual([
+      { type: 'text', text: '\n\n[user]\nReply with the single word ok.' },
+    ]);
+    expect(usage).toEqual({ inputTokens: 12, outputTokens: 4, cacheReadInputTokens: 900 });
+  });
+
+  it('keeps the system prompt alive when the run has no history yet', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const p = provider(module);
+    const request = { messages: [...messages.slice(0, 2), messages[5]!], tools };
+    await p.complete(request);
+    await p.refreshPromptCache(request);
+    expect(calls[1]?.options['systemPrompt']).toEqual(calls[0]?.options['systemPrompt']);
+    expect(calls[1]?.content).toBe('[user]\nReply with the single word ok.');
+  });
+
+  it('sends nothing when the request marks nothing as cached', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const usage = await provider(module).refreshPromptCache({
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(usage).toBeUndefined();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('drops a tool the model asks for', async () => {
+    const { module } = capturingSdk([
+      {
+        type: 'assistant',
+        message: {
+          id: 'm1',
+          content: [{ type: 'tool_use', id: 't1', name: 'mcp__framepilot__trim_clip', input: {} }],
+        },
+      },
+      ...textFrames,
+    ]);
+    const usage = await provider(module).refreshPromptCache({ messages, tools });
+    expect(Object.keys(usage ?? {})).not.toContain('toolCalls');
+    expect(usage?.outputTokens).toBe(4);
+  });
+
+  it('leaves the process waiting for the next step alone', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const p = provider(module, true);
+    const request = { messages, tools };
+    try {
+      await p.complete(request);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(calls).toHaveLength(2);
+      await p.refreshPromptCache(request);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The refresh spawned its own process and pre-spawned nothing.
+      expect(calls).toHaveLength(3);
+      expect(calls[1]?.content).toBeUndefined();
+      expect((calls[1]?.options['abortController'] as AbortController).signal.aborted).toBe(false);
+      await p.complete(request);
+      expect(calls[1]?.content).toEqual(calls[0]?.content);
+    } finally {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      p.dispose();
+    }
   });
 });
 

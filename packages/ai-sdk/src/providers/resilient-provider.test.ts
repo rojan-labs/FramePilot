@@ -453,3 +453,20 @@ describe('ResilientProvider.stream', () => {
     expect(provider.modelId).toBe('resolved-later');
   });
 });
+
+describe('ResilientProvider.refreshPromptCache', () => {
+  it('is absent when the inner provider has none', () => {
+    expect(withResilience(makeProvider({})).refreshPromptCache).toBeUndefined();
+  });
+
+  it('passes the call through and reports its usage', async () => {
+    const usage: Usage = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 9 };
+    const refreshPromptCache = vi.fn(async () => usage);
+    const onUsage = vi.fn();
+    const provider = withResilience(makeProvider({ refreshPromptCache }), { hooks: { onUsage } });
+    const { signal } = new AbortController();
+    await expect(provider.refreshPromptCache?.(request, signal)).resolves.toEqual(usage);
+    expect(refreshPromptCache).toHaveBeenCalledWith(request, signal);
+    expect(onUsage).toHaveBeenCalledWith(usage);
+  });
+});

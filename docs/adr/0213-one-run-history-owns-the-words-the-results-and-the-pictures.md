@@ -111,3 +111,25 @@ measured), and holds a FAILED row to 400 characters. A cleared result does not c
 call and its recall handle stay. Once an entry has been dropped whole, both sections come back in full:
 they are then its only record. A resumed run gets them too, because its checkpoint does not say whether
 anything had been dropped.
+
+## Amendment (2026-12-28) — a long step keeps the cache alive
+
+A five-minute cache does not survive a step that takes longer. In a recorded run one step's tools ran
+for 359 s, and the next call wrote 106,630 tokens again: about 133,000 at the input price, against
+about 16,000 to read the prompt. Each refresh costs one such read.
+
+While an agent run waits between two model calls, on its tools or on the editor's answer to a question,
+the prompt of the last call is read again 240 seconds after that call started. The clock counts from the
+start because that is when the prompt was read. The refresh is a real, billed request: the same system
+prompt, tools and history, cut after the history mark, plus one line asking for a one-word reply, which
+is dropped. It keeps the run's reasoning effort, because a different effort is a different cached prompt.
+Its cost counts towards the run.
+
+- **Limit.** Three refreshes per wait, which covers about 17 minutes. After that the cache lapses: an
+  editor who walked away from a question is not billed for as long as they are gone.
+- **It gives way.** The next real call aborts a refresh in flight and never waits for it. Stop, the end
+  of the run and a failed refresh all end it. Nothing is sent once the cache has lapsed, for example
+  after the machine slept, because that would only pay for writing it.
+- **Nothing outlives the run.** A resumed run starts without one, and a chat question does not get one.
+- **Only the Claude login provider** has it. A direct API key does not, although its cache has the same
+  lifetime.

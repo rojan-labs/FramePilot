@@ -12644,6 +12644,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE36** The Claude login provider never offers the CLI's advisor. The CLI added a server tool of its
   own to every request, and consulting it made a second model read the whole context: 3 of 27 calls in a
   recorded run, each at about double the input and 186 to 279 s. An environment switch takes it out.
+- [x] **PE37** A long tool step no longer costs the run its prompt cache (ADR 0213, amended). A 359 s
+  background removal let the five-minute cache lapse, and the next call wrote 106,630 tokens again. While
+  a run waits on its tools or on the editor's answer, the cached prompt is read again 240 s after the
+  last call started, at most three times per wait. Left: a live check that the refresh reads the cache.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

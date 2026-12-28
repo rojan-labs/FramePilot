@@ -77,7 +77,8 @@
  *   consecutive model calls was over 300 s (typical gap 90 s), so the hour bought nothing and
  *   made every write 60% dearer; one run wrote 355k tokens. {@link claudeProcessEnv} asks the
  *   CLI for five minutes and {@link HISTORY_CACHE_CONTROL} matches it. A gap longer than five
- *   minutes writes the prefix again, once.
+ *   minutes writes the prefix again, once, so the run keeps it alive through a long step with
+ *   {@link ConcreteClaudeAgentSdkProvider.refreshPromptCache}.
  * - **The CLI's advisor is switched off.** `tools: []` does not remove it: CLI 0.3.353 added an
  *   `advisor` server tool (a second model, `claude-opus-5-5`) to every request.
  *   {@link claudeProcessEnv} turns it off with {@link CLI_NO_ADVISOR_ENV}, which has the numbers.
@@ -112,6 +113,7 @@
 import { createLogger, knownReasoningEfforts } from '@framepilot/shared-types';
 import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
+import { cacheRefreshRequest } from './cache-refresh.js';
 import type { Usage } from '../reliability/types.js';
 import { CLAUDE_AGENT_SDK_DEFAULT_MODEL } from './provider-defaults.js';
 import type {
@@ -739,6 +741,31 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
   }
 
   /**
+   * Read the cached prompt of `request` once more, so its five minutes start again.
+   *
+   * It goes through {@link run} like any call, so the system prompt, tool block, options and
+   * content blocks up to the history mark come out the same as the original's, effort included:
+   * changing the effort changes how the API renders the messages and would miss the cache.
+   * The process is its own; the one pre-spawned for the next step is left alone. A tool the
+   * model asks for is deferred like any other and dropped here with the reply.
+   *
+   * @returns What the call was billed, or `undefined` when nothing was sent or reported.
+   */
+  public async refreshPromptCache(
+    request: AiCompletionRequest,
+    signal?: AbortSignal,
+  ): Promise<Usage | undefined> {
+    const refresh = cacheRefreshRequest(request);
+    if (refresh === undefined) return undefined;
+    let usage: Usage | undefined;
+    for await (const chunk of this.run(refresh, signal, { standalone: true })) {
+      if (chunk.type === 'usage') usage = chunk.usage;
+    }
+    log.action('claude agent sdk prompt cache refreshed', { usage });
+    return usage;
+  }
+
+  /**
    * One turn: build the sandboxed query, translate its frames into {@link ProviderChunk}s.
    *
    * The caller's `AbortSignal` is bridged to an `AbortController` the SDK owns. That
@@ -748,10 +775,14 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
    * passed in is the immediate path. The `finally` aborts unconditionally so a consumer
    * that stops iterating early — which `ResilientProvider` does on its idle timeout —
    * still takes the subprocess down with it.
+   *
+   * `standalone` keeps the call away from the warm process: it neither takes, replaces nor
+   * abandons the one waiting for the run's next step.
    */
   private async *run(
     request: AiCompletionRequest,
     signal?: AbortSignal,
+    { standalone = false }: { readonly standalone?: boolean } = {},
   ): AsyncIterable<ProviderChunk> {
     const { systemPrompt, content } = renderMessages(request.messages);
     const tools = request.tools ?? [];
@@ -787,7 +818,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
       return options;
     };
 
-    const warm = this.takeWarm(key);
+    const warm = standalone ? undefined : this.takeWarm(key);
     const controller = warm?.controller ?? new AbortController();
     const forwardAbort = (): void => {
       controller.abort();
@@ -873,7 +904,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         }
       }
       finished = true;
-      this.prewarmAfter(key, query, buildOptions, tools, signal);
+      if (!standalone) this.prewarmAfter(key, query, buildOptions, tools, signal);
       yield { type: 'done', text: text.join(''), ...(truncated ? { truncated } : {}) };
     } catch (error) {
       // A genuine user cancel must stay an AbortError so the retry loop and the
@@ -899,8 +930,10 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         // next step is as predictable as after any other — and multi-tool steps are the
         // ones the pacing briefing asks for.
         finished = true;
-        const { query } = await this.loadAgentSdk();
-        this.prewarmAfter(key, query, buildOptions, tools, signal);
+        if (!standalone) {
+          const { query } = await this.loadAgentSdk();
+          this.prewarmAfter(key, query, buildOptions, tools, signal);
+        }
         // No `result` arrived, so no `modelUsage`: report what the assistant frames
         // measured. A fabricated zero here read as a free call in the cost meter and an
         // empty context in the meter.
@@ -914,7 +947,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
       signal?.removeEventListener('abort', forwardAbort);
       controller.abort();
       // A cancelled or failed call is not a step whose successor is predictable.
-      if (!finished) this.dispose();
+      if (!finished && !standalone) this.dispose();
     }
   }
 }
