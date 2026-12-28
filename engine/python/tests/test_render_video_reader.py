@@ -1,8 +1,9 @@
 """How the compiler opens a video source (render/video_reader.py).
 
 Pinned: the probed reader IS MoviePy's reader — its attributes, its command (plus ``-threads``
-when capped), and its pixels at every instant whatever is read first, seeks and short reads
-included (which frame a time a hair short of one means is ours: test_render_source_cut_frames)
+when capped, and but for where it seeks: test_render_seek_frames), and its pixels at every
+instant whatever is read first, seeks and short reads included (which frame a time a hair short
+of one means is ours: test_render_source_cut_frames)
 — while it probes once, opens once and starts no decoder until a frame is asked for.
 The cap reaches the readers of every preview and evidence composite, and none of the export's.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import subprocess
 import warnings
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -140,10 +142,18 @@ def test_the_probed_reader_is_moviepys_reader(moving_h264: Path) -> None:
         probed_clip.close()
 
 
+def _without_seeks(command: list[str]) -> list[str]:
+    """``command`` with the value of every ``-ss`` blanked."""
+    return ["" if before == "-ss" else word for before, word in pairwise(["", *command])]
+
+
 def test_the_capped_command_is_moviepys_plus_threads(
     moving_h264: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A MoviePy upgrade that changes its command fails here; uncapped, the command is its own."""
+    """A MoviePy upgrade that changes its command fails here; uncapped, the command is its own.
+
+    All but the seek, which is ours: see test_render_seek_frames.
+    """
     from moviepy.video.io.ffmpeg_reader import FFMPEG_VideoReader
 
     commands: list[list[str]] = []
@@ -164,8 +174,8 @@ def test_the_capped_command_is_moviepys_plus_threads(
             capped.initialize(start)
             uncapped.initialize(start)
             expected, actual, own = commands
-            assert actual == [expected[0], "-threads", "3", *expected[1:]]
-            assert own == expected
+            assert actual == [own[0], "-threads", "3", *own[1:]]
+            assert _without_seeks(own) == _without_seeks(expected)
     finally:
         upstream.close()
         capped.close()
