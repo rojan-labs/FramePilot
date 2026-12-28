@@ -12631,6 +12631,11 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE33** The headless harness can save the prompts a run sent (`agent-run.ts --save-prompts`): one
   file per model request with its messages as sent and its tools by size, plus an index of sizes. Before,
   only sizes were recorded, and the text needed an HTTP proxy.
+- [x] **PE34** Step results say the same facts in fewer characters, because every later call reads them
+  again. A source sheet lists every tile once, under its file (it was a JSON dump cut off at tile 9, then
+  repeated in the caption); a look through the cut groups tiles of one clip; clips that only had a setting
+  changed are counted past six; standing advice left the loudness, zoom, silence and look results; a
+  repeated read answers with its digest, not JSON. Clips an edit added keep their ids.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

@@ -71,6 +71,20 @@ describe('clearResult', () => {
   });
 });
 
+describe('captions', () => {
+  it('uses the short caption when the result already says what the label would', () => {
+    const history = new RunHistory(true);
+    const seen = picture('12 moments of the edit, tile by tile');
+    history.record(
+      step(1, {
+        pictures: [{ ...seen, image: { ...seen.image, historyCaption: 'sheet 1 of 2' } }],
+      }),
+    );
+    expect(textOf(history)).toContain('1. sheet 1 of 2');
+    expect(textOf(history)).not.toContain('tile by tile');
+  });
+});
+
 describe('historyBudget', () => {
   it('takes a share of the room, inside a ceiling', () => {
     const middling = historyBudget(80_000);

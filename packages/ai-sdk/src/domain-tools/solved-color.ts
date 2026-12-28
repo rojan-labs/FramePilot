@@ -73,6 +73,7 @@ import type { TemporalEvidenceAcquirer } from '../temporal-evidence-client.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { ToolRefusalError } from '../tool-refusal.js';
+import { SETTING_NOTE_MAX_CLIPS, someClipIds, type NoteReader } from '../clip-id-list.js';
 import { mutateTool } from './tool-factories.js';
 import { addMatchDeltaToPrimaryGrade } from '../controllers/color-controller.js';
 import {
@@ -119,6 +120,9 @@ interface SkippedClip {
   readonly why: string;
 }
 
+/** A sentence of the note, worded for its reader. */
+type ColorNote = (reader: NoteReader) => string;
+
 /** What a solved colour call decided, before any operation exists. */
 interface ColorPlan {
   readonly grades: readonly SolvedGrade[];
@@ -126,18 +130,21 @@ interface ColorPlan {
   /** Clips left alone because nothing could measure them; the note names them together. */
   readonly unmeasured: readonly string[];
   /** Free-standing qualifications — the reference's own provenance, an anchor choice. */
-  readonly notes: readonly string[];
+  readonly notes: readonly ColorNote[];
   /** Qualifies the aim the solve READ; a grade measured against a render has replaced it. */
   readonly aimNote?: string;
 }
 
 const EMPTY_PLAN: ColorPlan = { grades: [], skipped: [], unmeasured: [], notes: [] };
 
-/** Clips named in one sentence before the rest are counted. */
+/** Clips named in one sentence on the editor's card before the rest are counted. */
 const MAX_NAMED_CLIPS = 24;
 
-/** `"a", "b"` — or `"a", … or 3 more` past {@link MAX_NAMED_CLIPS}. */
-function namedClips(clipIds: readonly string[]): string {
+/** `"a", "b"`; past the reader's limit, the first of them and how many more. */
+function namedClips(reader: NoteReader, clipIds: readonly string[]): string {
+  if (reader === 'model' && clipIds.length > SETTING_NOTE_MAX_CLIPS) {
+    return `${String(clipIds.length)} clips (${someClipIds(clipIds)})`;
+  }
   const named = clipIds.slice(0, MAX_NAMED_CLIPS).map((clipId) => `"${clipId}"`);
   const rest = clipIds.length - named.length;
   return `${named.join(', ')}${rest > 0 ? ` or ${String(rest)} more` : ''}`;
@@ -404,7 +411,7 @@ function deepenedCastSentence(grades: readonly SolvedGrade[], landed: LandedGrad
 }
 
 /** The matches that read a cast off whole frames, where the subject counts as much as the light. */
-function castOnAveragesSentence(grades: readonly SolvedGrade[]): string {
+function castOnAveragesSentence(grades: readonly SolvedGrade[], reader: NoteReader): string {
   const onAverages = grades.filter(
     ({ aim, attempt, provenance }) =>
       provenance === 'rendered' &&
@@ -413,7 +420,10 @@ function castOnAveragesSentence(grades: readonly SolvedGrade[]): string {
   );
   if (onAverages.length === 0) return '';
   return (
-    `${namedClips(onAverages.map(({ clipId }) => clipId))} or the reference shows nothing near grey, so ` +
+    `${namedClips(
+      reader,
+      onAverages.map(({ clipId }) => clipId),
+    )} or the reference shows nothing near grey, so ` +
     'the colour cast was read from the whole frame, subject included, and only a look at the ' +
     'picture says whether it is right'
   );
@@ -443,19 +453,20 @@ export function colorSolveNote(
   ctx: ToolContext,
   rawArgs: unknown,
   landed: LandedGrades = NOTHING_LANDED,
+  reader: NoteReader = 'model',
 ): string {
   const solved = planFor(toolName, ctx, rawArgs);
   if (solved === undefined) return '';
   const plan = withLanded(solved, landed);
   const unchecked = plan.grades.filter((grade) => !landed.has(grade.clipId));
-  const parts: string[] = [...plan.notes];
+  const parts: string[] = plan.notes.map((note) => note(reader));
   // Why each grade fell short comes after how near it landed, which is the answer.
   parts.unshift(
     ...[
       landedSentence(plan.grades, landed),
       furthestSentence(plan.grades, landed),
       deepenedCastSentence(plan.grades, landed),
-      castOnAveragesSentence(plan.grades),
+      castOnAveragesSentence(plan.grades, reader),
     ].filter((sentence) => sentence !== ''),
   );
   if (plan.aimNote !== undefined && (unchecked.length > 0 || plan.grades.length === 0)) {
@@ -484,8 +495,9 @@ export function colorSolveNote(
 
   const capped = plan.grades.filter((grade) => grade.skinCapped);
   if (capped.length > 0) {
+    const ids = capped.map((grade) => grade.clipId);
     parts.push(
-      `white balance was held back on ${capped.map((grade) => grade.clipId).join(', ')} to ` +
+      `white balance was held back on ${reader === 'model' ? someClipIds(ids) : ids.join(', ')} to ` +
         'keep skin where it is, so the colour cast is only partly matched',
     );
   }
@@ -493,13 +505,16 @@ export function colorSolveNote(
   const fromLedger = unchecked.filter((grade) => grade.provenance === 'ledger');
   if (fromLedger.length > 0) {
     parts.push(
-      `${namedClips(fromLedger.map((grade) => grade.clipId))} could not be rendered and was ` +
+      `${namedClips(
+        reader,
+        fromLedger.map((grade) => grade.clipId),
+      )} could not be rendered and was ` +
         'solved from the imported footage, which nothing has graded',
     );
   }
   if (plan.unmeasured.length > 0) {
     parts.push(
-      `${namedClips(plan.unmeasured)} could not be rendered, so nothing could be measured and ` +
+      `${namedClips(reader, plan.unmeasured)} could not be rendered, so nothing could be measured and ` +
         `${toolName} left ${plan.unmeasured.length === 1 ? 'it' : 'them'} alone`,
     );
   }
@@ -509,8 +524,10 @@ export function colorSolveNote(
     parts.push(
       landed.size === 0
         ? 'no render could check this, so nothing has verified where it landed'
-        : `${namedClips(unchecked.map((grade) => grade.clipId))} could not be measured on a ` +
-            'render, so nothing has verified that grade',
+        : `${namedClips(
+            reader,
+            unchecked.map((grade) => grade.clipId),
+          )} could not be measured on a ` + 'render, so nothing has verified that grade',
     );
   }
 
@@ -640,13 +657,14 @@ function planNormalizeExposure(
     );
   }
 
-  const notes: string[] = [];
+  const notes: ColorNote[] = [];
   const anchorArg = args.anchor;
   const anchor: ExposureAnchor =
     anchorArg === undefined || anchorArg === 'median' ? 'median' : { clipId: anchorArg };
   if (anchor !== 'median' && !measured.some((entry) => entry.clipId === anchor.clipId)) {
     notes.push(
-      `"${anchor.clipId}" is not a measured clip on this track, so the track's own median ` +
+      () =>
+        `"${anchor.clipId}" is not a measured clip on this track, so the track's own median ` +
         'brightness was used as the anchor instead',
     );
   }
@@ -655,7 +673,7 @@ function planNormalizeExposure(
     measured.map((entry) => ({ id: entry.clipId, measurement: entry.resolved.measurement })),
     anchor,
   );
-  notes.push(
+  notes.push(() =>
     result.anchorId === undefined
       ? `anchored on the track's median brightness (${reported(result.anchorLumaMean)} of full scale)`
       : `anchored on ${result.anchorId}`,
@@ -692,8 +710,9 @@ function planNormalizeExposure(
   const untouched = result.untouchedIds.filter((id) => !unmeasured.includes(id));
   if (untouched.length > 0) {
     notes.push(
-      `${String(untouched.length)} clip(s) already sat within a third of a stop of the anchor ` +
-        `and were left alone: ${untouched.join(', ')}`,
+      (reader) =>
+        `${String(untouched.length)} clip(s) already sat within a third of a stop of the anchor ` +
+        `and were left alone: ${reader === 'model' ? someClipIds(untouched) : untouched.join(', ')}`,
     );
   }
   return { grades, skipped: [], unmeasured, notes };
@@ -767,12 +786,16 @@ function planApplyLook(args: z.infer<typeof applyLookSchema>, ctx: ToolContext):
     skipped,
     unmeasured,
     notes: [
-      `"${look}" at ${amount} strength is a fixed step in MEASURED units from the picture as it ` +
-        'was, so it costs a different parameter value on each shot',
+      (reader) =>
+        reader === 'model'
+          ? `"${look}" at ${amount} is a measured step, so each shot got its own values`
+          : `"${look}" at ${amount} strength is a fixed step in MEASURED units from the picture ` +
+            'as it was, so it costs a different parameter value on each shot',
       ...(withoutGreys.length === 0
         ? []
         : [
-            `${namedClips(withoutGreys)} left alone: nothing near grey is in the picture, so there ` +
+            (reader: NoteReader) =>
+              `${namedClips(reader, withoutGreys)} left alone: nothing near grey is in the picture, so there ` +
               'is no cast to read',
           ]),
     ],

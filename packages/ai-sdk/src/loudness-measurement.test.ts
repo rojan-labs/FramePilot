@@ -148,9 +148,9 @@ describe('the reading', () => {
       samplePeakDbfs: -3.9,
     });
     expect(data.reading).toContain(
-      'integrated -17.2 LUFS, loudness range 6.1 LU, true peak -3.4 dBTP, sample peak -3.9 dBFS',
+      'integrated -17.2 LUFS, loudness range 6.1 LU, true peak -3.4 dBTP as exported, ' +
+        'sample peak -3.9 dBFS before the full-scale clip.',
     );
-    expect(data.reading).toContain('4× oversampled');
     // No target was stated, so nothing is judged.
     expect(data.reading).not.toMatch(/target|ceiling/);
     expect(data).not.toHaveProperty('gapLu');
@@ -164,9 +164,9 @@ describe('the reading', () => {
     expect(data.gapLu).toBe(3.2);
     expect(data.reading).toContain('3.2 LU under the -14 LUFS target');
     expect(data.reading).toContain('its current gain +3.2 dB');
-    expect(data.reading).toMatch(/adjust_audio gainDb is absolute/);
-    // Normalize is the move a model reaches for, and it does not do this.
-    expect(data.reading).toMatch(/level normalize sets a clip's PEAK/);
+    // What adjust_audio's own description says is not said again in every reading.
+    expect(data.reading).not.toMatch(/is absolute|Measure again/);
+    expect(data.reading).toContain('Export dialog’s Loudness preset');
     // -3.4 + 3.2 = -0.2 dBTP, over the -1 ceiling: compress before raising.
     expect(data.reading).toContain('about -0.2 dBTP, over the -1 dBTP ceiling');
     expect(data.reading).toMatch(/professional_audio compress/);

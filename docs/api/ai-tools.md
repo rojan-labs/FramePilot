@@ -311,7 +311,7 @@ peaks are different measurements:
 The levers the reading names: a flat `adjust_audio` gain on every track moves integrated
 loudness by the same number of dB (the gain is absolute, so the reading says "current gain
 +N dB"); `professional_audio` `compress` lowers the peaks relative to the average before a
-raise would cross the ceiling; peak `normalize` sets a peak, not loudness. It measures the
+raise would cross the ceiling. Peak `normalize` sets a peak, not loudness. The tool measures the
 timeline, not the Export dialog's optional Loudness preset, which normalises the delivered
 file instead.
 
@@ -536,7 +536,7 @@ get_frame({ shots: {} }); // the whole edit
 get_frame({ shots: { start: 11, end: 18 } }); // a stretch of it
 get_frame({ times: [2.5, 6, 9.2] }); // moments side by side
 // → one image, tiles labelled "3  5.50s", and in the result:
-//   "Tile, time, clip: 1 0s clip_a; 2 3s clip_a; 3 8s clip_b; 4 9.97s clip_b"
+//   "Tile, time, clip: 1–2 0s, 3s clip_a; 3–4 8s, 9.97s clip_b"
 ```
 
 - **Which moments:** the first frame, the middle of each shot, the last frame. A shot is a
@@ -640,6 +640,8 @@ for that reason, and nothing in the result said so.
   punch, a smaller `toScale` keeps it sharp. If the clip was already above 1 (a pan of a
   1080p source), no punch is sharp, and a smaller one softens it less. Nothing is refused: a
   soft push-in can be a deliberate choice.
+- **Two wordings.** The model's result gives the figures in one clause, because it is read again on
+  every later call of the run; the editor's card keeps the full sentence.
 - **Silent** when the source was never measured, because there is no honest number to give.
 - **Where:** `packages/ai-sdk/src/domain-tools/magnification-note.ts`, appended to the result
   note in `orchestrator.ts` beside `verificationNote`. The Python registry returns operations

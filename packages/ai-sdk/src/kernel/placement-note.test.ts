@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SETTING_NOTE_MAX_CLIPS } from '../clip-id-list.js';
 import type { AnyOperation } from '@framepilot/editor-core';
 import type { Project } from '@framepilot/timeline-schema';
 import {
@@ -86,6 +87,16 @@ describe('placementNote', () => {
       } as unknown as AnyOperation,
     ];
     expect(placementNote(ops, before, before)).toBe('');
+  });
+
+  it('keeps the id of every added clip past the cap on clips that only changed a setting', () => {
+    const added = Array.from({ length: PLACEMENT_NOTE_MAX_CLIPS }, (_, i) =>
+      clip(`new_${String(i)}`, i, i + 1),
+    );
+    expect(PLACEMENT_NOTE_MAX_CLIPS).toBeGreaterThan(SETTING_NOTE_MAX_CLIPS);
+    const note = placementNote([], project({ v1: [] }), project({ v1: added }));
+    for (const { id } of added) expect(note).toContain(`${id} on v1`);
+    expect(note).not.toContain('more');
   });
 
   it('caps the list and counts the rest, so a caption pass cannot flood the log', () => {

@@ -85,6 +85,11 @@ export interface AiImage {
    */
   readonly label?: string;
   /**
+   * How the run history captions the picture, when the result beside it already says what
+   * {@link label} would repeat. The editor's card shows the label. Not sent to any provider.
+   */
+  readonly historyCaption?: string;
+  /**
    * Pixel size, when the producer knows it. Not sent to any provider (none takes it): it
    * is what the context budgeter prices the image by, and what a host shows the image at.
    */

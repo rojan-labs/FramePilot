@@ -219,7 +219,7 @@ export class RunHistory {
       ),
       this.sighted
         ? pictures.map(({ image, editsBefore }) => {
-            const label = image.label ?? 'a frame of the timeline';
+            const label = image.historyCaption ?? image.label ?? 'a frame of the timeline';
             if ((image.timelineSeconds ?? []).length === 0) {
               return { image, caption: label, shown: true };
             }

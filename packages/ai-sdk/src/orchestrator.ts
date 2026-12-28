@@ -58,6 +58,8 @@ import {
   readColorOnScreen,
 } from './domain-tools/solved-color.js';
 import { magnificationNote } from './domain-tools/magnification-note.js';
+import type { NoteReader } from './clip-id-list.js';
+import { sourceSheetReading, type SheetTileFact } from './source-sheet.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { spokenFillerNote } from './filler-words.js';
 import { fontCoverageNote } from './font-coverage.js';
@@ -3416,11 +3418,9 @@ export function summarizeReadResult(
       // default floor). Say what was measured, and that it is a level and not a verdict.
       const level =
         typeof obj.noiseFloorDb === 'number'
-          ? ` under ${String(obj.noiseFloorDb)} dB — a level, not a judgement: on audio with ` +
-            `no speech, quiet ambience reads as silence; listen, or lower noiseFloorDb, before ` +
-            `calling it dead air —`
+          ? ` under ${String(obj.noiseFloorDb)} dB (a level, not a judgement: quiet ambience counts)`
           : '';
-      return `${ranges.length} silent gap${ranges.length === 1 ? '' : 's'}${level || ','} ${round2(
+      return `${ranges.length} silent gap${ranges.length === 1 ? '' : 's'}${level}, ${round2(
         total,
       )}s total, in ${String(obj.assetId ?? '?')}:\n${boundedRecords(
         ranges,
@@ -3608,6 +3608,7 @@ export function summarizeReadResult(
       // because that is what the run history keeps once the image is gone.
       // A sheet of the cut wrote its own: which clip is on which tile, and what is not on it.
       if (typeof obj.reading === 'string') return obj.reading;
+      if (Array.isArray(obj.tiles)) return sourceSheetReading(obj.tiles as SheetTileFact[]);
       if (typeof obj.timeSeconds !== 'number') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const size =
         typeof obj.width === 'number' && typeof obj.height === 'number' && obj.width > 0
@@ -5876,9 +5877,12 @@ export class Orchestrator {
         const readKey = callMemoKey(call);
         const memoized = host.evidence?.lookup(readKey);
         if (memoized) {
+          // The same digest the first read gave, not the payload's JSON: `get_clip` came back
+          // as 900 characters of effect parameters, cut mid-record.
+          const digest = summarizeReadResult(call.name, memoized.data, ctx.project.assets);
           return {
             ops: [],
-            note: `${desc} → ${host.evidence!.preview(memoized)} [${memoized.id}, unchanged since you last read it]`,
+            note: `${desc} → ${host.evidence!.preview(memoized, digest)} [${memoized.id}, unchanged since you last read it]`,
             summary: memoized.descriptor,
             status: 'completed',
             fromCache: true,
@@ -6031,11 +6035,16 @@ export class Orchestrator {
         // cut hard when nothing has recognised what either side shows, and said so only on
         // the path that built operations — so a run where every cut stayed hard got
         // "nothing to change", reissued the identical call, and ended with no text at all.
-        const note =
+        const nothingFor = (reader: NoteReader): string =>
           `${desc} — nothing to change` +
-          colorSolveNote(call.name, toolCtx, call.arguments) +
+          colorSolveNote(call.name, toolCtx, call.arguments, undefined, reader) +
           transitionsNote(call.name, toolCtx, call.arguments);
-        return { ops, note, summary: note, status: 'warning' };
+        return {
+          ops,
+          note: nothingFor('model'),
+          summary: nothingFor('editor'),
+          status: 'warning',
+        };
       }
       // Validate against the working copy NOW, not at turn end: an invalid call
       // (overlapping clips, unknown ids, …) fails its own card with the validator's
@@ -6129,7 +6138,9 @@ export class Orchestrator {
         return { ops: [], note, summary, status: 'warning', satisfied: true };
       }
       host.appliedCalls?.add(callKey);
-      const outcomeLine =
+      // Two readers: the card keeps whole sentences, the model's copy is read again on every
+      // later call and says the same facts in fewer words.
+      const outcomeFor = (reader: NoteReader): string =>
         summarizeOperations(normalized, names, call) +
         (call.name === 'caption_the_edit'
           ? captionStyleNote(applied, (call.arguments as { trackId?: unknown }).trackId)
@@ -6153,11 +6164,11 @@ export class Orchestrator {
         // cannot carry them — and a silence reads as "done exactly", which sends the run
         // back to re-grade or to fill in the transitions it withheld on purpose. Computed
         // against `ctx.project`, the pre-patch working copy the tool itself decided from.
-        colorSolveNote(call.name, toolCtx, call.arguments, landedGrades) +
+        colorSolveNote(call.name, toolCtx, call.arguments, landedGrades, reader) +
         transitionsNote(call.name, toolCtx, call.arguments) +
         // How far a zoom magnifies the source, from the export's geometry on the applied
         // state, so a soft upscale is a choice rather than a surprise (magnification-note.ts).
-        magnificationNote(call.name, ctx.project, applied, call.arguments) +
+        magnificationNote(call.name, ctx.project, applied, call.arguments, reader) +
         // The check the model used to spend a step asking for, run on the state the edit
         // produced (`kernel/verification-note.ts`). On the card too: "verified" is the answer.
         verificationNote(call.name, applied);
@@ -6165,10 +6176,10 @@ export class Orchestrator {
       // they already hold — either answer is what it used to spend a whole round trip reading
       // back (`kernel/placement-note.ts`). Clip ids are precision for the model, noise on a card.
       const summary = changed
-        ? outcomeLine
-        : `${outcomeLine} — nothing moved: the project already said exactly this.`;
+        ? outcomeFor('editor')
+        : `${outcomeFor('editor')} — nothing moved: the project already said exactly this.`;
       const note =
-        outcomeLine +
+        outcomeFor('model') +
         (changed
           ? placementNote(normalized, ctx.project, applied) +
             // A clip that now begins or ends a few frames into another shot of its source.

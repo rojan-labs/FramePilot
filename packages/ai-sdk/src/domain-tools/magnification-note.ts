@@ -16,6 +16,7 @@
  */
 import { assetDisplaySize, framePlanAt } from '@framepilot/editor-core';
 import type { Clip, Project } from '@framepilot/timeline-schema';
+import type { NoteReader } from '../clip-id-list.js';
 
 /**
  * Output pixels per source pixel above which the picture is upscaled: past one, the
@@ -120,6 +121,16 @@ function describePeak(peak: PeakMagnification, project: Project): string {
   );
 }
 
+/** The same facts without the sentence around them: a run reads one of these per zoom. */
+function describePeakBriefly(peak: PeakMagnification, project: Project): string {
+  const { width, height } = project.resolution;
+  return (
+    `magnified ${String(peak.magnification)}× at its peak (${peak.clipSeconds.toFixed(2)} s into ` +
+    `the clip, ${String(peak.source.width)}×${String(peak.source.height)} source in a ` +
+    `${String(width)}×${String(height)} frame)`
+  );
+}
+
 /**
  * What the next step can do about an upscale. A punch that took a sharp picture past the
  * threshold can simply be smaller; a picture that was already upscaled before the punch
@@ -149,13 +160,15 @@ function upscaleAdvice(toolName: string, before: PeakMagnification | null): stri
  * @param before - The working copy the tool decided from (pre-patch).
  * @param applied - The working copy after the patch — the state the number describes.
  * @param rawArgs - The call's arguments; only `clipId` is read.
- * @returns ` · magnification: …`, naming an upscale plainly when there is one.
+ * @param reader - Who reads it: the model gets the figures, the editor's card the sentence.
+ * @returns A ` · …` suffix, naming an upscale plainly when there is one.
  */
 export function magnificationNote(
   toolName: string,
   before: Project,
   applied: Project,
   rawArgs: unknown,
+  reader: NoteReader = 'model',
 ): string {
   if (!ZOOM_TOOLS.has(toolName)) return '';
   const clipId = (rawArgs as { clipId?: unknown } | null | undefined)?.clipId;
@@ -163,12 +176,16 @@ export function magnificationNote(
   const peak = peakMagnification(applied, clipId);
   if (peak === null) return '';
   const described = describePeak(peak, applied);
+  const briefly = describePeakBriefly(peak, applied);
   if (peak.magnification <= SOFT_UPSCALE_THRESHOLD) {
+    if (reader === 'model') return ` · ${briefly}: no upscale.`;
     return ` · magnification: ${described}; no upscale, the picture keeps its detail.`;
   }
   const previous = toolName === 'punch_in' ? peakMagnification(before, clipId) : null;
+  const advice = upscaleAdvice(toolName, previous);
+  if (reader === 'model') return ` · ${briefly}: an upscale, so it will look soft. ${advice}`;
   return (
     ` · magnification: ${described}. That is an upscale: the picture shows fewer source ` +
-    `pixels than the frame has and will look soft. ${upscaleAdvice(toolName, previous)}`
+    `pixels than the frame has and will look soft. ${advice}`
   );
 }

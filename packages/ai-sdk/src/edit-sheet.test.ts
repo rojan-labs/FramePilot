@@ -304,7 +304,7 @@ describe('get_frame { shots } — what comes back', () => {
     expect((outcome.data as { reading: string }).reading).toBe(
       '5 moments of the edit on one sheet, 0s to 9.96s of 10s, shown as an image. ' +
         'Every shot in that range is on it.\n' +
-        'Tile, time, clip: 1 0s talk; 2 2s talk; 3 5s cut; 4 8s talk; 5 9.96s talk',
+        'Tile, time, clip: 1–2 0s, 2s talk; 3 5s cut; 4–5 8s, 9.96s talk',
     );
     expect(JSON.stringify(outcome.data)).not.toContain('AAECAw');
   });
@@ -318,11 +318,16 @@ describe('get_frame { shots } — what comes back', () => {
     expect((outcome.data as { reading: string }).reading).toBe(
       '16 moments of the edit on 2 sheets, 0s to 13.96s of 14s, shown as images. ' +
         'Every shot in that range is on them.\n' +
-        'Tile, time, clip. Sheet 1: 1 0s s1; 2 0.5s s1; 3 1.5s s2; 4 2.5s s3; 5 3.5s s4; ' +
+        'Tile, time, clip. Sheet 1: 1–2 0s, 0.5s s1; 3 1.5s s2; 4 2.5s s3; 5 3.5s s4; ' +
         '6 4.5s s5; 7 5.5s s6; 8 6.5s s7; 9 7.5s s8; 10 8.5s s9; 11 9.5s s10; 12 10.5s s11\n' +
-        'Sheet 2: 13 11.5s s12; 14 12.5s s13; 15 13.5s s14; 16 13.96s s14',
+        'Sheet 2: 13 11.5s s12; 14 12.5s s13; 15–16 13.5s, 13.96s s14',
     );
     expect(outcome.summary).toBe('Looked through the cut: 16 moments, 0.00s to 13.96s');
+    // The history's caption only says which sheet it is: the reading has the rest.
+    expect(outcome.images?.map((image) => image.historyCaption)).toEqual([
+      'sheet 1 of 2, tiles 1 to 12, 0.00s to 10.50s',
+      'sheet 2 of 2, tiles 13 to 16, 11.50s to 13.96s',
+    ]);
   });
 
   it('shows a 30-shot cut in one call, on three sheets', () => {
@@ -377,8 +382,8 @@ describe('get_frame { shots } — what comes back', () => {
     );
     expect((outcome.data as { reading: string }).reading).toBe(
       '3 moments of the edit on one sheet, shown as an image. The edit is 4s long.\n' +
-        'Tile, time, clip: 1 1s pip over a; 2 3s no picture (could not be rendered); ' +
-        '3 3.96s (asked for 99s, past the end) no picture',
+        'Tile, time, clip: 1 1s pip over a; 2–3 3s (could not be rendered), ' +
+        '3.96s (asked for 99s, past the end) no picture',
     );
   });
 

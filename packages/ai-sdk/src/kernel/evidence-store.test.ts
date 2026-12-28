@@ -82,6 +82,13 @@ describe('preview — what a read or a memo hit puts in the log', () => {
     expect(preview.length).toBeLessThan(EVIDENCE_PREVIEW_CHARS + 120);
   });
 
+  it('shows the digest of the tool in place of the payload when there is one', () => {
+    const store = new EvidenceStore();
+    const entry = put(store);
+    expect(store.preview(entry, '3 clips')).toBe('3 clips');
+    expect(store.preview(entry, 'x'.repeat(5000))).toContain('recall_evidence');
+  });
+
   it('leaves a small payload whole', () => {
     const store = new EvidenceStore();
     const entry = put(store, { data: { durationSeconds: 364 } });

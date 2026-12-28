@@ -464,12 +464,13 @@ export class EvidenceStore {
   }
 
   /**
-   * The model-facing preview of an entry — what a read (fresh or memoized) puts in the
-   * run history. Always carries real content plus the handle, which is the property the
-   * old memo violated.
+   * The model-facing preview of an entry — what a repeated read puts in the run history.
+   * Always carries real content plus the handle, which is the property the old memo violated.
+   *
+   * @param digest - The tool's own summary of the payload; its JSON when it has none.
    */
-  public preview(entry: EvidenceEntry): string {
-    return clip(render(entry.data), EVIDENCE_PREVIEW_CHARS, entry.id);
+  public preview(entry: EvidenceEntry, digest: string = render(entry.data)): string {
+    return clip(digest, EVIDENCE_PREVIEW_CHARS, entry.id);
   }
 
   /**
