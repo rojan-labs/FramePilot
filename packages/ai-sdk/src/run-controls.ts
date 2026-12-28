@@ -211,12 +211,13 @@ export interface AgentRunControls {
    */
   readonly lateReviews?: LateReviewControl;
   /**
-   * Timer API backing the run's wall-clock deadline (`reliability/deadline.ts`).
+   * Timer API backing the run's deadline (`reliability/deadline.ts`).
    *
    * Live, host-supplied, and non-serialisable like everything else here. Only tests pass
    * one: a run that hangs inside a model call cannot be made to stop on time by a clock
    * alone — `options.now` is read, never awaited — so the deadline needs a timer, and a
-   * deterministic test needs to be the thing that fires it. Absent ⇒ real timers.
+   * deterministic test needs to be the thing that fires it. Absent ⇒ `awakeClock`, whose
+   * timers do not count time asleep.
    */
   readonly timers?: TimerApi;
   readonly planApproval?: PlanApproval;

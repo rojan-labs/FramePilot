@@ -310,6 +310,7 @@ import {
 } from './kernel/picture-verification.js';
 import { createSteeringQueue } from './run-controls.js';
 import { combineSignals } from './reliability/signals.js';
+import { awakeClock } from './reliability/awake-clock.js';
 import { createRunDeadline } from './reliability/deadline.js';
 import { neverSucceededTools } from './reliability/unfinished-work.js';
 import type { NeverSucceededTool, ToolAttempt } from './reliability/unfinished-work.js';
@@ -8482,6 +8483,7 @@ export class Orchestrator {
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
       this.controlEffectExecutor(chatOptions.controls ?? {}),
     );
+    const releaseClock = awakeClock.hold();
     try {
       for (let turn = 1; turn < QUESTION_ROUTE_TOOL_TURNS; turn += 1) {
         const segmentId = turn === 1 ? emit.assistantId : `${emit.assistantId}:seg-${turn}`;
@@ -8550,7 +8552,7 @@ export class Orchestrator {
             loadedToolDomains,
             chatOptions.controls?.askUser,
             options.signal,
-            Date.now,
+            awakeClock.now,
             analysisBudget,
             // A question turn can `ask_user` too, and an answer given there is just as
             // worth keeping as one given mid-edit. It never edits, so it needs no
@@ -8634,6 +8636,7 @@ export class Orchestrator {
       yield emit.assistant(finalId, final.text);
       yield emit.status('completed');
     } finally {
+      releaseClock();
       finishEffects();
     }
   }
@@ -9580,7 +9583,7 @@ export class Orchestrator {
     command: Command;
     handlers: ConductorHandlers;
     settle: (error: unknown) => AsyncGenerator<AiEvent>;
-    /** Clear the run's wall-clock deadline. Idempotent; a leaked timer holds the process open. */
+    /** Clear the run's deadline and let go of its clock. Idempotent; a leaked timer holds the process open. */
     dispose: () => void;
   } {
     // `async function*` handlers below carry their own `this`; capture the instance so
@@ -9590,7 +9593,11 @@ export class Orchestrator {
     const self = this;
     // ADR 0057: agent runs advertise the bundled skills manifest by default.
     input = this.withSkills(input);
-    const now = options.now ?? Date.now;
+    // Time awake, for the run's limit and its tools' runtimes: a closed lid spends neither
+    // (ADR 0168, amended 2026-12-28).
+    const now = options.now ?? awakeClock.now;
+    const timers = controls.timers ?? awakeClock;
+    const releaseClock = awakeClock.hold();
     const runStartedAt = now();
     const signal = options.signal;
     /**
@@ -9609,7 +9616,7 @@ export class Orchestrator {
     const deadline = createRunDeadline(
       maxWallMsFor(agentOptions.maxMinutes),
       options.signal,
-      controls.timers,
+      timers,
     );
     /**
      * The signal for the run's IN-FLIGHT step work — the model stream and the turn's tool
@@ -9902,6 +9909,7 @@ export class Orchestrator {
           ),
         );
       },
+      // Not the awake clock: the provider's cache expires while the computer sleeps.
       { signal: runSignal, timers: controls.timers },
     );
     // The emitter of the handler currently executing; `settle` reads its seq so a mid-run
@@ -9981,7 +9989,7 @@ export class Orchestrator {
       if (reviews?.hasPending() || cuts?.busy) yield emit.status('verifying');
       // A second deadline, armed on the wait alone: the same timer-plus-cancel pairing the
       // run's own clock uses, combined with `runSignal` so either end stops it.
-      const budget = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
+      const budget = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, timers);
       try {
         const [steered, wordsLost] = await Promise.all([
           reviews?.settle(budget.signal) ?? false,
@@ -10284,7 +10292,7 @@ export class Orchestrator {
             // thirty-nine minutes. Same injected timers as the run's deadline — one clock
             // abstraction for the run, not two — and the same `runSignal`, so Stop and the
             // deadline end the beat exactly where they end the call.
-            { ...(controls.timers ? { timers: controls.timers } : {}) },
+            { timers },
             meterSpend,
           );
           // Only a reply with tool calls is followed by a wait and another call.
@@ -10843,7 +10851,7 @@ export class Orchestrator {
         // run's private copy and report the verdict as if it were the user's.
         await reconcileHostVerdicts();
         // The last edits may have made cuts nobody has heard yet, and the report says what was.
-        const listening = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
+        const listening = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, timers);
         try {
           await cuts?.settle(listening.signal);
         } finally {
@@ -11074,6 +11082,7 @@ export class Orchestrator {
       dispose: () => {
         cacheRefresher?.cancel();
         deadline.dispose();
+        releaseClock();
         if (ownsVoice) self.voices.delete(voiceKey);
       },
     };

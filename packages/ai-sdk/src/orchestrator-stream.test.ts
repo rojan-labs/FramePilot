@@ -24,6 +24,8 @@ import { parseLedgerSnapshot, type LedgerSnapshot } from './ledger.js';
 import { EvidenceStore } from './kernel/evidence-store.js';
 import { ProviderError } from './reliability/types.js';
 import type { TimerApi } from './reliability/timeout.js';
+import { AwakeClock, awakeClock } from './reliability/awake-clock.js';
+import { SleepyMachine } from './reliability/__fixtures__/sleepy-machine.js';
 import { MODEL_WAIT_HEARTBEAT_MS } from './reliability/wait-heartbeat.js';
 import { createAskUserGate, createPlanApprovalGate, createSteeringQueue } from './run-controls.js';
 import {
@@ -3083,6 +3085,112 @@ describe('streamAgent robustness (parity with agent())', () => {
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
     expect(events.filter((e) => e.type === 'assistant_message').at(-1)).toMatchObject({
       text: expect.stringContaining('Applied 1 edit'),
+    });
+  });
+
+  describe('the time limit counts time awake', () => {
+    const MINUTE = 60_000;
+    /** A run limited to 30 minutes whose first model call takes what `during` does. */
+    const runOn = async (during: (machine: SleepyMachine) => void) => {
+      const machine = new SleepyMachine();
+      const clock = new AwakeClock(machine);
+      let calls = 0;
+      const provider: AiProvider = {
+        name: 'mock',
+        complete: () => {
+          calls += 1;
+          if (calls > 1) return Promise.resolve({ text: 'done' });
+          during(machine);
+          return Promise.resolve({ text: 'edit', toolCalls: [deleteRange('a', 0, 1)] });
+        },
+      };
+      const events = await drain(
+        new Orchestrator(provider).streamAgent(
+          input,
+          { ...opts(), now: clock.now },
+          { maxMinutes: 30, autoRepair: false },
+          { timers: clock },
+        ),
+      );
+      expect(machine.pending).toBe(0);
+      return {
+        stoppedAtTheLimit: events.some(
+          (e) => e.type === 'notification' && e.text.includes('30-minute limit'),
+        ),
+        diffs: events.filter((e) => e.type === 'diff').length,
+        calls,
+      };
+    };
+
+    it('does not stop a run whose computer slept for 50 minutes', async () => {
+      const slept = await runOn((machine) => machine.sleep(50 * MINUTE));
+      expect(slept).toEqual({ stoppedAtTheLimit: false, diffs: 1, calls: 2 });
+    });
+
+    it('stops a run after 31 minutes awake', async () => {
+      const worked = await runOn((machine) => machine.run(31 * MINUTE));
+      expect(worked.stoppedAtTheLimit).toBe(true);
+      expect(worked.calls).toBe(1);
+    });
+
+    it('leaves the sleep out of the runtime a tool card shows', async () => {
+      const analyzeSilence = {
+        id: 'silence',
+        name: 'analyze_silence',
+        arguments: { assetId: 'asset_1' },
+      };
+      const machine = new SleepyMachine();
+      const clock = new AwakeClock(machine);
+      const executor: HostToolExecutor = {
+        run: () => {
+          machine.run(2_000);
+          machine.sleep(50 * MINUTE);
+          return Promise.resolve({ status: 'completed', summary: 'ok', data: {} });
+        },
+      };
+      const provider = new ScriptedProvider([
+        { text: '', toolCalls: [analyzeSilence] },
+        { text: 'done' },
+      ]);
+      const events = await drain(
+        new Orchestrator(provider, { executor }).streamAgent(
+          input,
+          { ...opts(), now: clock.now },
+          {},
+          { timers: clock },
+        ),
+      );
+      const card = events.find((e) => e.type === 'tool_call' && e.status === 'completed');
+      const { runtimeMs } = card as { runtimeMs: number };
+      expect(runtimeMs).toBeGreaterThanOrEqual(2_000);
+      expect(runtimeMs).toBeLessThan(MINUTE);
+    });
+
+    it('reads the shared awake clock when no clock is given, and lets go of it', async () => {
+      let t = 0;
+      const now = vi.spyOn(awakeClock, 'now').mockImplementation(() => (t += 11 * MINUTE));
+      const release = vi.fn();
+      const hold = vi.spyOn(awakeClock, 'hold').mockReturnValue(release);
+      try {
+        const events = await drain(
+          new Orchestrator(
+            new ScriptedProvider([{ text: 'edit', toolCalls: [editCall] }]),
+          ).streamAgent(
+            input,
+            { conversationId: 'c', turnId: 't' },
+            { maxMinutes: 2 },
+            { timers: handFiredTimers().api },
+          ),
+        );
+        expect(
+          events.some((e) => e.type === 'notification' && e.text.includes('2-minute limit')),
+        ).toBe(true);
+        expect(release).toHaveBeenCalledTimes(hold.mock.calls.length);
+        expect(hold).toHaveBeenCalled();
+      } finally {
+        now.mockRestore();
+        hold.mockRestore();
+      }
     });
   });
 
