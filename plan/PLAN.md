@@ -12704,6 +12704,24 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   split shape can be restyled (its effect id is read from the clip, not guessed).
 - [x] **PE52** The cached sound compile is built from and keyed on what the mix reads (`sound_project`), so a
   picture-only edit reuses it: 9.5 s -> 1.3 s on a 53 s edit, same reading. A same-path relink recompiles.
+- [x] **PE53** Plain text draws as clean letters. The maintainer's verdict on an AI-edited film was "a lot of
+  border… AI slop". `render_text_overlay_image` drew a black stroke of size/12 (51 px at the sizes used) on any
+  text without `typography`, filling the counters of C, K and E; the browser fallback copied it and a hidden
+  default re-added an outline on the first typography edit. All three removed; positions and sizes do not move.
+- [x] **PE54** The playbooks choose type, colour and graphics from the film. The lines that produced the same
+  look every run are rewritten ("a heavy condensed fontFamily (Anton, Bebas Neue) reads best", yellow and red
+  callouts, `sticker-outline`, the flame example): one type system per film with its reason, colour from the
+  picture, a frame-filling word once or twice, borders last. Each of 74 style blurbs says when not to use it.
+- [x] **PE55** The run is told what its graphics add up to: one `Graphics as built` line under WHERE YOU STAND
+  (faces, saturated colours, frame-filling words, outlines, stroke weights, emoji stickers), model-only, under
+  600 characters. Half a text outline draws thin instead of nothing.
+- [x] **PE56** A cut-out's outline follows a smoothed contour and is thin by default (0.3% of frame height),
+  with a `width` argument; `sticker-outline` stays thick when named. Element search names each result's look.
+  Content gap: the sticker library is 3D emoji only.
+- [x] **PE57** A still, a cut and a freeze show the source frame asked for. On 59.94 fps footage ffmpeg's
+  rounded rate and MoviePy's 10 microsecond seek margin returned the NEXT frame when a decoder had just started:
+  +1 source frame on the first frame of each cut and through a freeze in the export, and on most stills the
+  agent looks at, so cut-outs sat off their background. `exact_rate()` and a quarter-frame seek margin fix both.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

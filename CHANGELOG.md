@@ -39,6 +39,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI graphics: the assistant chooses a typeface and colour from the film and the brief instead of the same loud look every time, keeps to one type system per film, and treats outlines, boxes and shadows as a last resort for legibility. It also sees a summary of the type, shapes, stickers and outlines it has added while it can still change them.
+- AI graphics: outlines round a cut-out are thin unless a thick one is asked for, and when the assistant looks for stickers and shapes it sees how each one is drawn.
 - Remove background no longer processes two seconds of unseen footage on each side of a clip: it covers the longest transition the app offers and at least half a second for trims. A freeze frame processes only that moment, about seven times faster in our test.
 - AI: a long background removal no longer makes the next step pay to send the whole conversation again. The prompt cache is kept for up to about 50 minutes while the run's own tools work.
 - AI: measuring loudness after an edit that only changes the picture reuses the sound already composed (1.3 s instead of 9.5 s on a 53-second edit).
@@ -72,6 +74,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Text overlays no longer get a thick black border nobody asked for. Text with no outline is drawn as clean letters in the export and the preview, in the same place and at the same size; add an outline in the Text panel if you want one.
+- On 59.94 fps footage, exports no longer show the wrong source frame on the first frame of a cut or throughout a freeze, and cut-outs line up with their background there. The frames the assistant looks at show the same frame as the export.
+- The outline around a cut-out person is smooth and even, in the preview and the export.
+- Asking for a text outline by colour or width alone draws a thin outline instead of nothing.
 - Fast background removal of a freeze frame could cut holes in the subject because of footage outside the shot.
 - The second half of a split shape can be restyled, by the assistant and in the Inspector.
 - AI: a treated copy of a shot now lands behind its cut-out subject. The assistant asked for it on the right track and was refused when the copy ended on a cut; it now goes behind the subject whichever track is named, and the assistant is told where.
