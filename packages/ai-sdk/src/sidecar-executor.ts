@@ -309,7 +309,7 @@ export interface SidecarExecutorOptions {
   readonly timeoutMs?: number;
   /**
    * Injectable clock, defaulting to `Date.now`. The run's `ffmpegSeconds` budget is
-   * charged from wall clock measured around each dispatch (see {@link chargeAnalysisBudget}),
+   * charged from wall clock measured around the dispatches (see {@link chargeAnalysisBudget}),
    * and a cap that can only be tested by actually waiting is a cap that goes untested.
    */
   readonly now?: () => number;
@@ -2117,7 +2117,8 @@ export function planSidecarCall(
  * This is where the cap `kernel/cost/analysis-caps.ts` describes actually happens, and the
  * order matters: CHECK before the call (an over-budget call fails honestly and never runs,
  * so the compute is not spent to discover it was unaffordable), RECORD after it settles
- * from what the engine really did. Both are no-ops when the caller threads no budget — a
+ * from what the engine really did. ffmpeg time is charged once however many calls were
+ * waiting through it ({@link AnalysisBudget.enterFfmpegCall}). Both are no-ops when the caller threads no budget — a
  * one-off MCP call has no run to bound.
  *
  * The refusal is a `failed` outcome carrying the cap's own sentence, not a thrown error:
@@ -2159,11 +2160,20 @@ export async function chargeAnalysisBudget(
       };
     }
   }
-  const startedAt = now();
-  const outcome = await dispatch.run(call, ctx, signal);
-  const charge = outcomeCharge(call.name, outcome.data, now() - startedAt);
-  if (charge) budget.record(charge);
-  return outcome;
+  if (preflight?.resource !== 'ffmpegSeconds') {
+    const outcome = await dispatch.run(call, ctx, signal);
+    const charge = outcomeCharge(call.name, outcome.data);
+    if (charge) budget.record(charge);
+    return outcome;
+  }
+  const settle = budget.enterFfmpegCall(now());
+  try {
+    return await dispatch.run(call, ctx, signal);
+  } finally {
+    // Also when the dispatch throws: a call left in flight would charge the run's idle time.
+    const charge = outcomeCharge(call.name, undefined, settle(now()));
+    if (charge) budget.record(charge);
+  }
 }
 
 /**

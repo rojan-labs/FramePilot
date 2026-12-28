@@ -66,6 +66,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: asking where a very large title fits behind a person no longer fails with an error. When the title is taller than the frame, the assistant is told so and asked for a smaller size.
+- AI: the assistant no longer runs out of its allowance for looking at and measuring your film part-way through a long edit. Looks it asked for together were each counted in full.
 - AI: an edit through your Claude login no longer sometimes reads the whole project a second time in one step, which made that step slow and cost twice as much.
 - AI edits cost less with Claude: when the assistant reads one of its editing guides partway through an edit, the whole edit so far is no longer billed again.
 - AI edits cost less with Claude: the assistant has all its tools from the first step, so picking up new ones no longer bills the whole edit so far again.

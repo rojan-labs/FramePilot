@@ -55,7 +55,8 @@ export interface HostExecutionContext {
    * The run's analysis budget (plan B5.4). When present, the executor pre-checks a capped
    * call's charge before dispatch (an over-budget call fails honestly, never runs) and
    * records the real consumption after — transcription in minutes of audio the recognizer
-   * got through, ffmpeg in wall-clock seconds the host measured around the dispatch.
+   * got through, ffmpeg in wall-clock seconds during which at least one such call was
+   * in flight, so calls issued together are not each charged for the wait.
    *
    * The shipped implementation of that contract is `sidecar-executor.ts#chargeAnalysisBudget`,
    * and it is the only one: an executor that accepts this field and never calls
