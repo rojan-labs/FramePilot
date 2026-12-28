@@ -98,6 +98,14 @@ Two lessons, both encoded as tests:
   and the model must re-load craft it already paid a turn for. Pinning is what
   makes progressive disclosure _stick_.
 
+## Amendment (2026-12-28) — the pinned copy lives in the run history
+
+Decision 9 pinned loaded bodies in the stable head of every turn. The head precedes the run history in
+the cached prompt prefix, so each load billed the whole history again. A body is now an entry of its
+own in `RunHistory`, at the point it was loaded, which nothing clears or drops. `RunHistory` is also
+the ledger that answers a repeat load, replacing `HostCallContext.loadedSkills`. Loaded once, kept
+whole, and bounded by `MAX_PINNED_SKILLS`, as before. See ADR 0213.
+
 ## Consequences
 
 - Editing craft lives in reviewable markdown, versioned with the SDK; adding a

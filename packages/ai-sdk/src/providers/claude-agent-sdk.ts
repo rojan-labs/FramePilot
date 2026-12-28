@@ -71,6 +71,17 @@
  *   call of a run to the last. Everything up to and including the last `cacheBoundary`
  *   message is therefore rendered into the system prompt (see {@link renderMessages}),
  *   where the SDK caches it; only what follows is the transcript.
+ * - **The prompt cache lasts five minutes, not the CLI's hour.** Left alone the CLI marks its
+ *   breakpoints `ttl: '1h'`, and a one-hour write is billed at 2x input against 1.25x for a
+ *   five-minute one. Measured over 17 recorded agent runs on 2026-12-28: 1 of 331 gaps between
+ *   consecutive model calls was over 300 s (typical gap 90 s), so the hour bought nothing and
+ *   made every write 60% dearer; one run wrote 355k tokens. {@link claudeProcessEnv} asks the
+ *   CLI for five minutes and {@link HISTORY_CACHE_CONTROL} matches it. A gap longer than five
+ *   minutes writes the prefix again, once, so the run keeps it alive through a long step with
+ *   {@link ConcreteClaudeAgentSdkProvider.refreshPromptCache}.
+ * - **The CLI's advisor is switched off.** `tools: []` does not remove it: CLI 0.3.353 added an
+ *   `advisor` server tool (a second model, `claude-opus-5-5`) to every request.
+ *   {@link claudeProcessEnv} turns it off with {@link CLI_NO_ADVISOR_ENV}, which has the numbers.
  * - **Images ride as content blocks, not in the string.** A string prompt cannot carry an
  *   image, so a call whose transcript has pictures (a `get_frame` look, a vision review)
  *   is sent as one `SDKUserMessage` whose `MessageParam` content interleaves text and
@@ -102,6 +113,7 @@
 import { createLogger, knownReasoningEfforts } from '@framepilot/shared-types';
 import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
+import { cacheRefreshRequest } from './cache-refresh.js';
 import type { Usage } from '../reliability/types.js';
 import { CLAUDE_AGENT_SDK_DEFAULT_MODEL } from './provider-defaults.js';
 import type {
@@ -188,6 +200,35 @@ export const SANDBOX_OPTIONS = Object.freeze({
   }),
 });
 
+/** The CLI's own switch that makes every cache breakpoint it places last five minutes. */
+const CLI_FIVE_MINUTE_CACHE_ENV = 'FORCE_PROMPT_CACHING_5M';
+
+/**
+ * The CLI's own switch that keeps its `advisor` server tool out of the request.
+ *
+ * When the model consults the advisor, a second model reads the whole context. In a recorded
+ * run on 2026-12-28, 3 of 27 calls did: they reported 275k to 335k input tokens where their
+ * neighbours reported 126k to 171k, and took 186 to 279 s. It is also a second model acting in
+ * a run where only FramePilot's registered tools may take part (see {@link SANDBOX_OPTIONS}).
+ */
+const CLI_NO_ADVISOR_ENV = 'CLAUDE_CODE_DISABLE_ADVISOR_TOOL';
+
+/**
+ * The environment every `claude` process is spawned with.
+ *
+ * The parent environment is spread in because the SDK's `Options.env` REPLACES the child's
+ * environment rather than adding to it: without `HOME` and `PATH` the CLI finds no login.
+ *
+ * @param parent - The environment to inherit.
+ * @returns The parent environment with the CLI's prompt cache set to five minutes and its
+ *   advisor tool off.
+ */
+export function claudeProcessEnv(
+  parent: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string | undefined> {
+  return { ...parent, [CLI_FIVE_MINUTE_CACHE_ENV]: '1', [CLI_NO_ADVISOR_ENV]: '1' };
+}
+
 /** How long a pre-spawned process may wait for a prompt before it is abandoned. */
 export const PREWARM_IDLE_MS = 60_000;
 
@@ -261,9 +302,17 @@ export type AgentSdkContentBlock = (
 
 /**
  * The one breakpoint this adapter may send. The CLI already uses three of the four a request
- * is allowed, and places its own at one hour: a five-minute one ahead of those is refused.
+ * is allowed. No `ttl` means five minutes, the lifetime {@link claudeProcessEnv} gives the
+ * CLI's own marks. The two must agree: the API answers 400 to a one-hour mark that comes after
+ * a five-minute one.
  */
-export const HISTORY_CACHE_CONTROL = { type: 'ephemeral', ttl: '1h' } as const;
+export const HISTORY_CACHE_CONTROL = { type: 'ephemeral' } as const;
+
+/**
+ * Closes a history message that has pictures, so the breakpoint has a text block to sit on.
+ * It is part of the cached prefix: changing it, or emitting it only sometimes, misses the cache.
+ */
+export const HISTORY_PICTURES_END = '(end of the pictures for this entry)';
 
 /** What the one user message carries: plain text, or text and images in transcript order. */
 export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
@@ -290,6 +339,10 @@ export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
  * HISTORY. The CLI's own breakpoints sit on the system prompt, the tools and the end of the one
  * user message, and the end changes every turn, so nothing in the message was ever read back.
  * The last message of the run history (`historyBoundary`) carries a breakpoint of ours.
+ * It must sit on a text block: the CLI drops `cache_control` from an image block, and the whole
+ * history is then billed again on every call. So a history message with pictures is closed by
+ * {@link HISTORY_PICTURES_END}. Every such message gets one, not only the last, because the
+ * blocks already cached must stay the same once a later step takes the breakpoint.
  *
  * Images on a message rendered into the SYSTEM prompt (at or before the cache boundary)
  * cannot travel: a system prompt is text. The orchestrator never puts them there.
@@ -345,6 +398,9 @@ export function renderMessages(messages: readonly AiMessage[]): {
         type: 'image',
         source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
       });
+    }
+    if (images.length > 0 && index <= historyEnd) {
+      blocks.push({ type: 'text', text: HISTORY_PICTURES_END });
     }
     if (index === historyEnd) {
       blocks.push({ ...blocks.pop()!, cache_control: HISTORY_CACHE_CONTROL });
@@ -685,6 +741,31 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
   }
 
   /**
+   * Read the cached prompt of `request` once more, so its five minutes start again.
+   *
+   * It goes through {@link run} like any call, so the system prompt, tool block, options and
+   * content blocks up to the history mark come out the same as the original's, effort included:
+   * changing the effort changes how the API renders the messages and would miss the cache.
+   * The process is its own; the one pre-spawned for the next step is left alone. A tool the
+   * model asks for is deferred like any other and dropped here with the reply.
+   *
+   * @returns What the call was billed, or `undefined` when nothing was sent or reported.
+   */
+  public async refreshPromptCache(
+    request: AiCompletionRequest,
+    signal?: AbortSignal,
+  ): Promise<Usage | undefined> {
+    const refresh = cacheRefreshRequest(request);
+    if (refresh === undefined) return undefined;
+    let usage: Usage | undefined;
+    for await (const chunk of this.run(refresh, signal, { standalone: true })) {
+      if (chunk.type === 'usage') usage = chunk.usage;
+    }
+    log.action('claude agent sdk prompt cache refreshed', { usage });
+    return usage;
+  }
+
+  /**
    * One turn: build the sandboxed query, translate its frames into {@link ProviderChunk}s.
    *
    * The caller's `AbortSignal` is bridged to an `AbortController` the SDK owns. That
@@ -694,10 +775,14 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
    * passed in is the immediate path. The `finally` aborts unconditionally so a consumer
    * that stops iterating early — which `ResilientProvider` does on its idle timeout —
    * still takes the subprocess down with it.
+   *
+   * `standalone` keeps the call away from the warm process: it neither takes, replaces nor
+   * abandons the one waiting for the run's next step.
    */
   private async *run(
     request: AiCompletionRequest,
     signal?: AbortSignal,
+    { standalone = false }: { readonly standalone?: boolean } = {},
   ): AsyncIterable<ProviderChunk> {
     const { systemPrompt, content } = renderMessages(request.messages);
     const tools = request.tools ?? [];
@@ -713,6 +798,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         ...SANDBOX_OPTIONS,
         tools: [],
         settingSources: [],
+        env: claudeProcessEnv(),
         model: this.modelId,
         abortController,
         includePartialMessages: true,
@@ -732,7 +818,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
       return options;
     };
 
-    const warm = this.takeWarm(key);
+    const warm = standalone ? undefined : this.takeWarm(key);
     const controller = warm?.controller ?? new AbortController();
     const forwardAbort = (): void => {
       controller.abort();
@@ -818,7 +904,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         }
       }
       finished = true;
-      this.prewarmAfter(key, query, buildOptions, tools, signal);
+      if (!standalone) this.prewarmAfter(key, query, buildOptions, tools, signal);
       yield { type: 'done', text: text.join(''), ...(truncated ? { truncated } : {}) };
     } catch (error) {
       // A genuine user cancel must stay an AbortError so the retry loop and the
@@ -844,8 +930,10 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         // next step is as predictable as after any other — and multi-tool steps are the
         // ones the pacing briefing asks for.
         finished = true;
-        const { query } = await this.loadAgentSdk();
-        this.prewarmAfter(key, query, buildOptions, tools, signal);
+        if (!standalone) {
+          const { query } = await this.loadAgentSdk();
+          this.prewarmAfter(key, query, buildOptions, tools, signal);
+        }
         // No `result` arrived, so no `modelUsage`: report what the assistant frames
         // measured. A fabricated zero here read as a free call in the cost meter and an
         // empty context in the meter.
@@ -859,7 +947,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
       signal?.removeEventListener('abort', forwardAbort);
       controller.abort();
       // A cancelled or failed call is not a step whose successor is predictable.
-      if (!finished) this.dispose();
+      if (!finished && !standalone) this.dispose();
     }
   }
 }
@@ -951,6 +1039,7 @@ export async function listClaudeAgentSdkModels(
     prompt: waitForModelCatalogOnly(),
     options: {
       ...SANDBOX_OPTIONS,
+      env: claudeProcessEnv(),
       abortController: controller,
       systemPrompt: { type: 'custom', prompt: '' },
     },

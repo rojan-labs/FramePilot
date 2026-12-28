@@ -116,6 +116,25 @@ describe('FIX 1 — a per-call validator rejection reaches the durable ledger', 
     expect(operation?.failureReason).toBe(`Rejected "caption_the_edit" — ${CAPTION_ERROR}`);
   });
 
+  it('files each refused call of a step under its own name and reason', () => {
+    const step = onEffectResult(
+      started(),
+      perCallRejection({
+        signature: 'get_timeline:{}|caption_the_edit:{}|trim_clip:{}',
+        note: 'Read the timeline → 2 clips; Added cinema print',
+        rejectionNotes: ['Rejected "caption_the_edit" — no words', 'Rejected "trim_clip" — locked'],
+        rejectionCalls: ['caption_the_edit:{}', 'trim_clip:{}'],
+      }),
+    );
+    const failed = buildStateBriefing(step.state.working)
+      .split('\n\n')
+      .find((section) => section.startsWith('FAILED'));
+    expect(failed?.split('\n').slice(1)).toEqual([
+      '- caption_the_edit:{}: Rejected "caption_the_edit" — no words',
+      '- trim_clip:{}: Rejected "trim_clip" — locked',
+    ]);
+  });
+
   it('does not turn an already-satisfied turn into a failure', () => {
     // The inverse guard: an edit the timeline already reflects stays `succeeded`, so it
     // keeps landing under "ALREADY APPLIED — do not repeat".

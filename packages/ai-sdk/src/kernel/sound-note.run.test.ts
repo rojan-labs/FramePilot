@@ -85,7 +85,8 @@ describe('a run reads back what its edit to the sound left set', () => {
       call('set_track_flags', { trackId: 'video_1', muted: true }),
     ]);
     expect(lastPrompt).toContain('track now: video_1 muted (was no flags)');
+    // The timeline beside the briefing is the standing view; the briefing no longer repeats
+    // the arrangement while the run history holds the run.
     expect(lastPrompt).toContain('(front, video, muted) "video_1"');
-    expect(lastPrompt).toContain('video_1 [video muted] 2 clips');
   });
 });

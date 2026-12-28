@@ -217,15 +217,14 @@ function figuresLine(reading: LoudnessReading): string {
   const truePeak =
     reading.truePeakDbtp === null
       ? 'true peak not reported'
-      : `true peak ${String(round1(reading.truePeakDbtp))} dBTP`;
+      : `true peak ${String(round1(reading.truePeakDbtp))} dBTP as exported`;
   const samplePeak =
     reading.samplePeakDbfs === null
       ? ''
-      : `, sample peak ${String(round1(reading.samplePeakDbfs))} dBFS`;
+      : `, sample peak ${String(round1(reading.samplePeakDbfs))} dBFS before the full-scale clip`;
   return (
     `Measured ${subject(reading.role)} over ${span} at revision ${String(reading.projectRevision)}: ` +
-    `integrated ${String(round1(reading.integratedLufs))} LUFS, ${range}, ${truePeak}${samplePeak}. ` +
-    'The true peak is 4× oversampled, of the mix as an export writes it (clipped at full scale).'
+    `integrated ${String(round1(reading.integratedLufs))} LUFS, ${range}, ${truePeak}${samplePeak}.`
   );
 }
 
@@ -243,12 +242,9 @@ function targetLines(reading: LoudnessReading, args: MeasureLoudnessArgs): strin
   const direction = gap > 0 ? 'under' : 'over';
   const move = gap > 0 ? 'raise' : 'lower';
   const lines = [
-    `${String(round1(Math.abs(gap)))} LU ${direction} the ${String(target)} LUFS target. A flat ` +
-      `gain moves integrated loudness by the same number of dB, so ${move} every sounding ` +
-      `track by ${String(round1(Math.abs(gap)))} dB: adjust_audio gainDb is absolute, so set ` +
-      `each track (one trackId call per track) to its current gain ${signed(gap)} dB — the ` +
-      'same move on every track keeps the balance. professional_audio level normalize sets a ' +
-      "clip's PEAK, not the programme's loudness, so it does not land a LUFS target.",
+    `${String(round1(Math.abs(gap)))} LU ${direction} the ${String(target)} LUFS target: ${move} ` +
+      `every sounding track by ${String(round1(Math.abs(gap)))} dB (adjust_audio, each trackId ` +
+      `to its current gain ${signed(gap)} dB), which keeps the balance.`,
   ];
   if (reading.role !== 'mix') {
     lines.push('This is one stem: a delivery target is met by the mix, so measure role mix too.');
@@ -259,8 +255,7 @@ function targetLines(reading: LoudnessReading, args: MeasureLoudnessArgs): strin
     lines.push(
       `Raised that far, the true peak would reach about ${String(round1(predictedPeak))} dBTP, ` +
         `over the ${String(ceiling)} dBTP ${args.maxTruePeakDbtp === undefined ? 'full-scale limit' : 'ceiling'}: ` +
-        'first bring the peaks down relative to the average with professional_audio compress ' +
-        'on the loudest clips, then raise the gain.',
+        'compress the loudest clips first (professional_audio compress), then raise the gain.',
     );
   }
   return lines;
@@ -306,13 +301,11 @@ export function describeLoudness(
   if (!silent) lines.push(...targetLines(reading, args), ...peakLines(reading, args));
   if (args.targetLufs !== undefined && !silent) {
     lines.push(
-      'This measures the timeline. The Export dialog’s Audio → Loudness preset (Social −14 LUFS) ' +
-        'normalises the delivered file instead, with a −1.5 dBTP ceiling; say so if that is how ' +
-        'the target will be met.',
+      'The Export dialog’s Loudness preset (Social −14 LUFS, −1.5 dBTP ceiling) can do this to ' +
+        'the delivered file instead; say so if you rely on it.',
     );
   }
   lines.push(...voices);
-  lines.push('Measure again after any change.');
   return lines.join('\n');
 }
 

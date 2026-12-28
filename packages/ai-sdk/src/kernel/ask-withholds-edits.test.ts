@@ -92,6 +92,21 @@ describe('a turn that asks the editor a question', () => {
     expect(seenByModel).toContain('Make them on the next turn');
   });
 
+  it('files the held edits as neither a failure nor a skipped change', async () => {
+    // Run `skate-hype-4`: 35 edits held for an answer stood under FAILED, as every note of the
+    // step, for the rest of the run, and the receipt told the editor they were skipped.
+    const provider = new ScriptedProvider([askAndEdit, editOnly, done]);
+    const events = await drain(new Orchestrator(provider).streamAgent(input, opts(), {}));
+    expect(diffs(events)).toHaveLength(1);
+    expect(JSON.stringify(provider.requests.at(-1)?.messages ?? [])).not.toContain(
+      'FAILED — fix the cause',
+    );
+    expect(JSON.stringify(events)).not.toContain('did not go through');
+    const ledger = events.filter((event) => event.type === 'run_state').at(-1);
+    const operations = ledger?.type === 'run_state' ? (ledger.working?.operations ?? []) : [];
+    expect(operations.map((operation) => operation.status)).toEqual(['succeeded']);
+  });
+
   it('leaves a turn that only edits alone', async () => {
     const events = await drain(
       new Orchestrator(new ScriptedProvider([editOnly, done])).streamAgent(input, opts(), {}),

@@ -71,6 +71,20 @@ export class ResilientProvider implements AiProvider {
     return this.inner.modelId;
   }
 
+  /**
+   * Passed through, and absent when the inner provider has none, so the orchestrator still sees
+   * which providers can do it. Not retried: a refresh that failed is worth less than the wait.
+   */
+  public get refreshPromptCache(): AiProvider['refreshPromptCache'] {
+    const { inner } = this;
+    if (inner.refreshPromptCache === undefined) return undefined;
+    return async (request, signal) => {
+      const usage = await inner.refreshPromptCache?.(request, signal);
+      if (usage !== undefined) this.hooks.onUsage?.(usage);
+      return usage;
+    };
+  }
+
   public constructor(
     private readonly inner: AiProvider,
     options: ResilientProviderOptions = {},

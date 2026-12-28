@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { frameBody, unwrapFrame } from './sidecar-executor.js';
 import { supportsVision } from './providers/model-capabilities.js';
+import { summarizeReadResult } from './orchestrator.js';
 import { framesBlock } from './prompts.js';
 import { getTool } from './tool-registry.js';
 import type { Project } from '@framepilot/timeline-schema';
@@ -160,6 +161,48 @@ describe('get_frame — many sources on one sheet', () => {
       { tile: 2, assetId: 'a_car', name: 'car.mov', sourceSeconds: 2, durationSeconds: 9 },
     ]);
     expect(JSON.stringify(outcome.data)).not.toContain('AAECAw==');
+  });
+
+  it('gives the model every tile of a full sheet, and names each file once', () => {
+    const times = [82, 86, 90, 93, 96, 99, 102, 106, 109.25, 112, 113.5, 115];
+    const outcome = unwrapFrame(
+      { sources: times.map((sourceSeconds) => ({ assetId: 'asset_mickey', sourceSeconds })) },
+      {
+        ...sheetResponse,
+        tiles: times.map((source_seconds, i) => ({
+          index: i + 1,
+          asset_id: 'asset_mickey',
+          name: 'mickey.mp4',
+          source_seconds,
+          duration_seconds: 395.413,
+        })),
+      },
+    );
+    expect(summarizeReadResult('get_frame', outcome.data)).toBe(
+      '12 sources as shot, uncropped, on one sheet; tile number and source time — ' +
+        'mickey.mp4 (asset_mickey, 395.413s): 1 82s · 2 86s · 3 90s · 4 93s · 5 96s · 6 99s · ' +
+        '7 102s · 8 106s · 9 109.25s · 10 112s · 11 113.5s · 12 115s',
+    );
+    // The caption in the history points at that list instead of repeating it.
+    expect(outcome.images?.[0]?.historyCaption).toBe(
+      'source sheet: mickey.mp4 82s to 115s; its result lists the tiles',
+    );
+  });
+
+  it('keeps tile numbers right when files are interleaved, and names the one that failed', () => {
+    const [beach, car] = sheetResponse.tiles;
+    const outcome = unwrapFrame(
+      { sources: [{ assetId: 'a_beach' }, { assetId: 'a_car' }, { assetId: 'a_beach' }] },
+      {
+        ...sheetResponse,
+        tiles: [beach, { ...car, error: 'no picture' }, { ...beach, index: 3, source_seconds: 9 }],
+      },
+    );
+    expect(outcome.images?.[0]?.historyCaption).toContain('beach.mov 6.5s to 9s;');
+    expect(summarizeReadResult('get_frame', outcome.data)).toContain(
+      '— beach.mov (a_beach, 13s): 1 6.5s · 3 9s; ' +
+        'car.mov (a_car, 9s): 2 2s (could not be rendered: no picture)',
+    );
   });
 
   it('names a tile the engine could not render instead of hiding it', () => {

@@ -145,6 +145,33 @@ const secondsText = (value: number): string => `${String(Number(value.toFixed(2)
 const rangeStartText = (value: number): string =>
   String(Math.ceil(Number((value * 1000).toFixed(3))) / 1000);
 
+/** A tile in words: its number, its time with anything odd about it, and what it shows. */
+interface DescribedTile {
+  readonly index: number;
+  readonly time: string;
+  readonly clips: string;
+}
+
+/** `1–2 0s, 0.57s clip_a; 3 1.68s clip_b`: tiles in a row that show the same clips name them once. */
+function tilesByClip(tiles: readonly DescribedTile[]): string {
+  const runs: DescribedTile[][] = [];
+  for (const tile of tiles) {
+    const run = runs.at(-1);
+    if (run !== undefined && run[0]!.clips === tile.clips) run.push(tile);
+    else runs.push([tile]);
+  }
+  return runs
+    .map((run) => {
+      const first = run[0]!;
+      const numbers =
+        run.length === 1
+          ? String(first.index)
+          : `${String(first.index)}–${String(run.at(-1)!.index)}`;
+      return `${numbers} ${run.map(({ time }) => time).join(', ')} ${first.clips}`;
+    })
+    .join('; ');
+}
+
 /**
  * The look in words, for the model: what is on its sheets, what is not, and the tile list.
  *
@@ -175,19 +202,22 @@ export function editSheetReading(
         : `Every shot in that range is on ${them}.`)
     : `${count}, ${attached} The edit is ${secondsText(duration)} long.`;
   const halfFrame = 0.5 / project.fps;
-  const described = tiles.map((tile, position) => {
+  const described = tiles.map((tile, position): DescribedTile => {
     const planned = plan.tiles[position];
     const clamped = planned !== undefined && Math.abs(planned.seconds - tile.seconds) > halfFrame;
     const asked = clamped ? ` (asked for ${secondsText(planned.seconds)}, past the end)` : '';
-    const clips = planned?.clipIds.length ? planned.clipIds.join(' over ') : 'no picture';
     const failed = tile.error === undefined ? '' : ' (could not be rendered)';
-    return `${String(tile.index)} ${secondsText(tile.seconds)}${asked} ${clips}${failed}`;
+    return {
+      index: tile.index,
+      time: `${secondsText(tile.seconds)}${asked}${failed}`,
+      clips: planned?.clipIds.length ? planned.clipIds.join(' over ') : 'no picture',
+    };
   });
-  if (!many) return `${headline}\nTile, time, clip: ${described.join('; ')}`;
+  if (!many) return `${headline}\nTile, time, clip: ${tilesByClip(described)}`;
   const bySheet = Array.from({ length: sheets }, (_, position) => {
     const sheet = position + 1;
-    const listed = described.filter((_text, index) => tiles[index]?.sheet === sheet);
-    return `Sheet ${String(sheet)}: ${listed.join('; ')}`;
+    const listed = described.filter((_tile, index) => tiles[index]?.sheet === sheet);
+    return `Sheet ${String(sheet)}: ${tilesByClip(listed)}`;
   });
   return `${headline}\nTile, time, clip. ${bySheet.join('\n')}`;
 }

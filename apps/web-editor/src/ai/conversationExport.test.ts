@@ -240,6 +240,31 @@ describe('toMarkdown', () => {
     expect(md).toContain('- **Final status:** completed');
   });
 
+  it('says in the header how much input the prompt cache served and how much it was sent', () => {
+    const em = emitter();
+    const manifest = {
+      requestId: 'r1',
+      sections: [{ type: 'tool_schemas', tokenEstimate: 900, included: true }],
+      usage: {
+        modelContextLimit: 200_000,
+        estimatedInputTokensBeforeSend: 900,
+        providerReportedInputTokens: 1000,
+        cachedInputTokens: 640,
+        cacheWriteInputTokens: 360,
+      },
+      compaction: { occurred: false },
+    } as never;
+    const md = toMarkdown(
+      conversationOf([
+        em.contextUsage({ usedTokens: 1000, contextWindow: 200_000, estimated: false, manifest }),
+      ]),
+    );
+    const header = md.slice(0, md.indexOf('---'));
+    expect(header).toContain('- **Context:** 1 model calls');
+    expect(header).toContain('64% read from cache · 36% written to it');
+    expect(toMarkdown(build())).not.toContain('**Context:**');
+  });
+
   it('includes DAG task lifecycle, checkpoint and run state', () => {
     const em = emitter();
     const md = toMarkdown(

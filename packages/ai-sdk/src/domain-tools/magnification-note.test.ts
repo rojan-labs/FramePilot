@@ -115,7 +115,7 @@ describe('magnificationNote', () => {
     const panned = run('reframe_pan', projectWith(HD), PAN);
     const punched = run('punch_in', panned, { fromScale: 1, toScale: 1.2 });
     const note = magnificationNote('punch_in', panned, punched, { clipId: 'shot' });
-    expect(note).toContain('1920×1080 source magnified 2.13× in the 1080×1920 frame');
+    expect(note).toMatch(/magnified 2\.13× at its peak .*1920×1080 source in a 1080×1920 frame/);
     expect(note).toContain('will look soft');
     expect(note).toContain('Before this punch it was already 1.78×');
   });
@@ -128,6 +128,16 @@ describe('magnificationNote', () => {
     expect(note).toContain('magnified 1.25×');
     expect(note).toContain('A smaller toScale keeps it sharper.');
     expect(note).not.toContain('Before this punch');
+  });
+
+  it('states the same facts to the model in fewer words than the editor card uses', () => {
+    const base = projectWith(UHD, HD);
+    const punched = run('punch_in', base, { fromScale: 1, toScale: 2.5 });
+    const card = magnificationNote('punch_in', base, punched, { clipId: 'shot' }, 'editor');
+    const note = magnificationNote('punch_in', base, punched, { clipId: 'shot' });
+    expect(card).toContain('3840×2160 source magnified 1.25× in the 1920×1080 frame');
+    expect(card).toContain('the picture shows fewer source pixels than the frame has');
+    expect(note.length).toBeLessThan(card.length * 0.6);
   });
 
   it('says a zoom inside the source resolution keeps its detail', () => {

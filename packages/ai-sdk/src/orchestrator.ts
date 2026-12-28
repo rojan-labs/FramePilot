@@ -58,6 +58,8 @@ import {
   readColorOnScreen,
 } from './domain-tools/solved-color.js';
 import { magnificationNote } from './domain-tools/magnification-note.js';
+import type { NoteReader } from './clip-id-list.js';
+import { sourceSheetReading, type SheetTileFact } from './source-sheet.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { spokenFillerNote } from './filler-words.js';
 import { fontCoverageNote } from './font-coverage.js';
@@ -145,6 +147,7 @@ import {
   DOMAIN_INDEX,
   domainIndexFor,
   domainMembers,
+  initialToolDomains,
   toolDomain,
   toolIsAdvertised,
 } from './tool-domains.js';
@@ -196,6 +199,8 @@ import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
 import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
+import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
+import { cacheRefreshRequest } from './providers/cache-refresh.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
 import { editTargets } from './kernel/edit-targets.js';
@@ -239,7 +244,6 @@ import {
   framesBlock,
   agentModeInstruction,
   agentPlanBlock,
-  agentSkillsBlock,
   agentSteeringBlock,
   repairPassInstruction,
 } from './prompts.js';
@@ -253,6 +257,7 @@ import type {
   ToolCall,
 } from './providers/types.js';
 import {
+  cachesPromptPrefix,
   capabilitiesFor,
   isRouterAlias,
   supportsVision,
@@ -1955,19 +1960,19 @@ interface HostCallContext {
    */
   readonly analysisBudget: AnalysisBudget;
   /**
-   * Per-run ledger of skill playbooks already loaded (name → rendered body), which
-   * {@link Orchestrator.agentMessages} pins into every subsequent turn's context.
-   * A skill is therefore fetched ONCE: a repeat `load_skill` is answered by pointing
-   * at the copy already in context instead of re-pasting multiple KB into the turn's
-   * log note. Non-optional for the same reason as {@link analysisBudget}: every
-   * `HostCallContext` this file constructs threads the run's ledger.
+   * The run's history, which holds the playbooks it loaded (ADR 0057). A skill is
+   * therefore fetched ONCE: a repeat `load_skill` is answered by pointing at the copy
+   * already in context instead of re-pasting multiple KB into the turn's log note.
+   * Non-optional for the same reason as {@link analysisBudget}: every `HostCallContext`
+   * this file constructs threads the run's history.
    */
-  readonly loadedSkills: Map<string, string>;
+  readonly history: RunHistory;
   /**
    * Per-run ledger of the tool domains this run has pinned (progressive disclosure —
-   * see `tool-domains.ts`). Only the core set is advertised up front; `load_tools` adds
+   * see `tool-domains.ts`). Only the core set is advertised up front, unless the provider
+   * caches the prompt prefix (`initialToolDomains`); `load_tools` adds
    * a domain here and it stays for the rest of the run, exactly as a loaded skill does.
-   * Non-optional for the same reason as {@link loadedSkills}: every `HostCallContext`
+   * Non-optional for the same reason as {@link history}: every `HostCallContext`
    * this file constructs threads the run's ledger.
    */
   readonly loadedToolDomains: Set<ToolDomain>;
@@ -3415,11 +3420,9 @@ export function summarizeReadResult(
       // default floor). Say what was measured, and that it is a level and not a verdict.
       const level =
         typeof obj.noiseFloorDb === 'number'
-          ? ` under ${String(obj.noiseFloorDb)} dB — a level, not a judgement: on audio with ` +
-            `no speech, quiet ambience reads as silence; listen, or lower noiseFloorDb, before ` +
-            `calling it dead air —`
+          ? ` under ${String(obj.noiseFloorDb)} dB (a level, not a judgement: quiet ambience counts)`
           : '';
-      return `${ranges.length} silent gap${ranges.length === 1 ? '' : 's'}${level || ','} ${round2(
+      return `${ranges.length} silent gap${ranges.length === 1 ? '' : 's'}${level}, ${round2(
         total,
       )}s total, in ${String(obj.assetId ?? '?')}:\n${boundedRecords(
         ranges,
@@ -3607,6 +3610,7 @@ export function summarizeReadResult(
       // because that is what the run history keeps once the image is gone.
       // A sheet of the cut wrote its own: which clip is on which tile, and what is not on it.
       if (typeof obj.reading === 'string') return obj.reading;
+      if (Array.isArray(obj.tiles)) return sourceSheetReading(obj.tiles as SheetTileFact[]);
       if (typeof obj.timeSeconds !== 'number') return previewJson(value, ANALYSIS_PREVIEW_MAX);
       const size =
         typeof obj.width === 'number' && typeof obj.height === 'number' && obj.width > 0
@@ -4077,6 +4081,28 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * What keeps one agent run's cached prompt alive between its model calls, or `undefined` when
+   * the provider that serves the run's steps has no cache to keep. A replayed run gets none: its
+   * answers come from a recording, so there is nothing to refresh and nothing may be spent.
+   *
+   * @param onRefreshed - Told what each finished refresh was billed.
+   */
+  private promptCacheRefresher(
+    onRefreshed: (request: AiCompletionRequest, usage: Usage | undefined) => void,
+    run: { readonly signal?: AbortSignal; readonly timers?: TimerApi | undefined } = {},
+  ): PromptCacheRefresher<AiCompletionRequest> | undefined {
+    const provider = this.providerForTier('mid');
+    if (this.replayRuntime !== undefined) return undefined;
+    if (!cachesPromptPrefix(provider.name) || !provider.refreshPromptCache) return undefined;
+    return new PromptCacheRefresher<AiCompletionRequest>({
+      ...run,
+      refresh: async (request, signal) => {
+        onRefreshed(request, await provider.refreshPromptCache?.(request, signal));
+      },
+    });
+  }
+
   /** Complete one model request through the caller's run runtime. */
   private async completeModel(
     request: AiCompletionRequest,
@@ -4183,6 +4209,11 @@ export class Orchestrator {
     const disabled = [...(this.disabledTools?.() ?? [])];
     if (disabled.length === 0) return fromExecutor;
     return new Set([...fromExecutor, ...disabled]);
+  }
+
+  /** A new agent run's tool-domain ledger, already full when the provider caches the prefix. */
+  private newToolDomainLedger(): Set<ToolDomain> {
+    return initialToolDomains(cachesPromptPrefix(this.provider.name), this.unroutableToolNames());
   }
 
   /** The mutating tools the single-shot modes (edit, variations, autocomplete) offer. */
@@ -4523,36 +4554,37 @@ export class Orchestrator {
 
   /**
    * Per-run memo for {@link agentStableInstruction} (E3.2,
-   * plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md). Keyed by the run's skill ledger —
-   * a per-run object, so entries can never leak across runs — and revalidated on the
-   * ledger's size (it only ever grows) plus the plan's identity (drafted once per run).
+   * plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md). Keyed by the run's history — a per-run
+   * object, so entries can never leak across runs — and revalidated on the plan's identity
+   * (drafted once per run).
    */
   private readonly stableInstructionMemo = new WeakMap<
-    ReadonlyMap<string, string>,
+    RunHistory,
     {
-      size: number;
       plan: readonly string[] | undefined;
       text: string;
-      /** The same head, as manifest rows — see `agentStableInstructionSections`. */
+      /** The same head, as manifest rows. */
       sections: readonly AssembledSection[];
     }
   >();
 
   /**
-   * The RUN-STABLE head of an agent turn's trailing instruction message (E3.2): the
-   * agent contract + the committed plan + the pinned skill playbooks. Assembled once
-   * per run (memoized on the run's skill ledger) and reused byte-identically by every
-   * turn AND the repair pass, so the provider's prompt-cache prefix survives across
-   * turns; it re-derives only when a skill is pinned or the plan is drafted. The run
-   * history and the turn-varying suffix are appended by {@link agentMessages},
-   * strictly AFTER this head — never interleaved into it.
+   * The RUN-STABLE head of an agent turn (E3.2): the agent contract + the committed plan.
+   * Assembled once per run and reused byte-identically by every turn AND the repair pass, so
+   * the provider's prompt-cache prefix survives across turns. Nothing the run gathers belongs
+   * here: the head sits in front of the run history, so a byte added to it bills the whole
+   * history again. A playbook loaded mid-run is therefore pinned in the history
+   * ({@link RunHistory.pinPlaybook}).
+   *
+   * Its sections are its manifest rows. `assembleContext` does not build this block, so
+   * without rows of its own it is swept into "additional request content".
    */
   private agentStableInstruction(
-    loadedSkills: ReadonlyMap<string, string>,
+    history: RunHistory,
     plan: readonly string[] | undefined,
-  ): string {
-    const hit = this.stableInstructionMemo.get(loadedSkills);
-    if (hit && hit.size === loadedSkills.size && hit.plan === plan) return hit.text;
+  ): { readonly text: string; readonly sections: readonly AssembledSection[] } {
+    const hit = this.stableInstructionMemo.get(history);
+    if (hit && hit.plan === plan) return hit;
     // The contract is STATIC — no escalating "you must edit now" nudge. The model decides
     // when it is ready to edit; the harness's job is to make that decision cheap and
     // honest, not to override it. Redundant reads are suppressed at the tool layer (a
@@ -4564,19 +4596,10 @@ export class Orchestrator {
     const instruction = agentModeInstruction({
       canSeeFrames: supportsVision(this.provider.name, this.provider.modelId),
     });
-    // ADR 0057: playbooks loaded this run are pinned (never compacted away) so the
-    // model keeps the craft instructions it already paid a turn to fetch.
     const planBlock = agentPlanBlock(plan);
-    const skillsBlock = agentSkillsBlock([...loadedSkills.values()]);
-    const text = `${instruction}${planBlock}${skillsBlock}`;
-    const skillCount = loadedSkills.size;
-    this.stableInstructionMemo.set(loadedSkills, {
-      size: loadedSkills.size,
+    const head = {
       plan,
-      text,
-      // Sized once, here, where the parts already exist — the head is ~32k tokens on a
-      // run with playbooks pinned, and re-estimating it every turn to fill in a report
-      // would be the report costing more than the thing it reports on.
+      text: `${instruction}${planBlock}`,
       sections: [
         {
           tier: 'system' as const,
@@ -4590,47 +4613,10 @@ export class Orchestrator {
           tokenEstimate: estimateTokens(planBlock),
           included: true,
         },
-        {
-          tier: 'skills' as const,
-          // The COUNT is in the label because it is the number that explains the size,
-          // and because a reader comparing two manifests wants to see it change.
-          label:
-            skillCount === 1 ? 'pinned playbook (1)' : `pinned playbooks (${String(skillCount)})`,
-          tokenEstimate: estimateTokens(skillsBlock),
-          included: true,
-        },
       ].filter((section) => section.tokenEstimate > 0),
-    });
-    return text;
-  }
-
-  /**
-   * The stable head, as manifest sections — so the biggest block in every agent request
-   * is attributed instead of bucketed.
-   *
-   * ## WHY
-   *
-   * `assembleContext` does not build this block, so it never appeared in the tier account,
-   * and `withRemainder` swept it into one row called "additional request content" —
-   * reported, because `sectionTypeFor` maps an unlabelled `prompt` tier to `system`, as a
-   * **system** section. In run `137d8fd0` that row was **32,338 tokens: 57% of every
-   * request**, and the manifest's whole promise (ADR 0080: "a change in the number always
-   * arrives with its cause attached") failed for the single largest number in the run.
-   * It is not the system contract — that is 135 tokens. It is eight pinned playbooks.
-   *
-   * The budget already subtracts this block (`agentTurnRequest` passes
-   * `estimateTokens(stableHead)`), so nothing about what is SENT changes here. Only the
-   * account does, and only so the next person to ask why a run costs what it costs can
-   * see the answer rather than a bucket.
-   *
-   * Read from the same memo that built the head, so this costs nothing per turn.
-   */
-  private agentStableInstructionSections(
-    loadedSkills: ReadonlyMap<string, string>,
-    plan: readonly string[] | undefined,
-  ): readonly AssembledSection[] {
-    this.agentStableInstruction(loadedSkills, plan);
-    return this.stableInstructionMemo.get(loadedSkills)?.sections ?? [];
+    };
+    this.stableInstructionMemo.set(history, head);
+    return head;
   }
 
   /** Build the per-turn context: agent instruction, run history, then the state of the project. */
@@ -4639,12 +4625,6 @@ export class Orchestrator {
     working: Project,
     /** What the run said, did and saw. Compacted here, against this request's own room. */
     history: RunHistory,
-    /**
-     * The run's loaded playbooks (ADR 0057), pinned into this turn. Required — and
-     * ordered before the optional args for that reason: every agent path (both loops
-     * and the repair pass) owns a run-scoped ledger and threads it here.
-     */
-    loadedSkills: ReadonlyMap<string, string>,
     plan?: readonly string[],
     steeringMessage?: string,
     /**
@@ -4695,23 +4675,23 @@ export class Orchestrator {
       readonly droppedTokenEstimate: number;
     };
   } {
-    const stableHead = this.agentStableInstruction(loadedSkills, plan);
+    const stableHead = this.agentStableInstruction(history, plan);
+    const playbookTokens = history.textTokens('playbook');
+    const reservedTokens = this.agentToolCost() + estimateTokens(stableHead.text) + playbookTokens;
     // P1.2: the agent turn's budget subtracts what `buildContext` does not assemble — the
-    // widest tool set the run can advertise, plus this run's stable head (the agent
-    // contract, the committed plan, and every playbook pinned so far). Pinned skills are
-    // up to 6,728 tokens on their own, and they arrive mid-run, so a budget that ignored
-    // them shrank the room after the trimmer had already decided.
+    // widest tool set the run can advertise, this run's stable head (the agent contract and
+    // the committed plan), and every playbook pinned so far. Playbooks arrive mid-run, so a
+    // budget that ignored them shrank the room after the trimmer had already decided.
     const assembled = assembleContext({
-      ...this.budgeted(input, this.agentToolCost() + estimateTokens(stableHead)),
+      ...this.budgeted(input, reservedTokens),
       project: working,
     });
     const base = assembled.messages;
-    // E3.2 (prompt-prefix cache stability), corrected. The head (contract + plan + pinned
-    // skills) is byte-identical across a run — but it used to be emitted AFTER
+    // E3.2 (prompt-prefix cache stability), corrected. The head (contract + plan) is
+    // byte-identical across a run — but it used to be emitted AFTER
     // `buildContext`'s project block, which re-renders the timeline summary from the
     // MUTATING working copy. So every applied patch changed the prefix ahead of the head
-    // and re-billed all of it, up to eight pinned playbooks included. The memo below was
-    // real work buying nothing.
+    // and re-billed all of it.
     //
     // The head therefore now sits in its own message directly after the system + history
     // prefix, flagged `cacheBoundary` so the Anthropic provider can put a breakpoint at
@@ -4733,11 +4713,7 @@ export class Orchestrator {
     const { stable: stableContext, volatile: volatileContext } = assembled.split;
     // The history may take only room that exists: measured the way the manifest measures it,
     // window − output − headroom − what is already assembled.
-    const budget = resolveContextBudget(
-      input,
-      this.provider,
-      this.agentToolCost() + estimateTokens(stableHead),
-    );
+    const budget = resolveContextBudget(input, this.provider, reservedTokens);
     const assembledTokens = assembled.sections
       .filter((section) => section.included)
       .reduce((sum, section) => sum + section.tokenEstimate, 0);
@@ -4752,8 +4728,8 @@ export class Orchestrator {
     const currentCut = history.currentCutLine();
     const steeringBlock = agentSteeringBlock(steeringMessage);
     // The briefing (ADR 0075 §3.3) is the run's present state; the history above it is how the
-    // run got there. A result may be cleared from the history for room, so a fact the run must
-    // hold belongs in the briefing, which is bounded by construction.
+    // run got there. The briefing repeats what the history shows only once an entry has been
+    // dropped from it whole, because this message is written again on every call.
     // WHERE YOU STAND: everything the self-check would say about the working copy as it is
     // now, for the findings this run is answerable for (`critic.ts#standingFindings`). Pure
     // and render-free — the same checks the end of the run reports — and in front of the
@@ -4769,6 +4745,7 @@ export class Orchestrator {
           ),
           modelPlan,
           this.canLookAtCut(working) ? cutCoverage(working, taskMemory.cutLooks.seen) : undefined,
+          history.holdsWholeRun,
         )
       : '';
     const turnMessage: AiMessage = {
@@ -4798,22 +4775,21 @@ export class Orchestrator {
       messages: [
         ...stablePrefix,
         { role: 'user', content: stableContext },
-        { role: 'user', content: stableHead, cacheBoundary: true },
+        { role: 'user', content: stableHead.text, cacheBoundary: true },
         ...referenceMessages,
         ...historyMessages,
         turnMessage,
       ],
       assembled: {
         // The stable head is not assembled by `assembleContext`, so it has to be added
-        // here or `withRemainder` buckets it — see `agentStableInstructionSections`.
+        // here or `withRemainder` buckets it.
         sections: [
           ...assembled.sections,
-          ...this.agentStableInstructionSections(loadedSkills, plan),
+          ...stableHead.sections,
           // The briefing and the per-turn steering are built HERE, not by `assembleContext`,
           // so without rows of their own they fall into `withRemainder`'s "additional
           // request content" — 9,944 tokens by the last turn of run `df81d58e`, a quarter
-          // of the request, unattributed. The same failure `agentStableInstructionSections`
-          // closed for the playbooks; the briefing is the row that was still missing.
+          // of the request, unattributed.
           ...(briefing === ''
             ? []
             : [
@@ -4827,6 +4803,16 @@ export class Orchestrator {
           ...(historyMessages.length === 0
             ? []
             : [
+                {
+                  tier: 'skills' as const,
+                  // The COUNT is in the label because it is the number that explains the size.
+                  label:
+                    history.playbookCount === 1
+                      ? 'pinned playbook (1)'
+                      : `pinned playbooks (${String(history.playbookCount)})`,
+                  tokenEstimate: playbookTokens,
+                  included: true,
+                },
                 {
                   tier: 'history' as const,
                   label: 'run history',
@@ -5779,27 +5765,25 @@ export class Orchestrator {
             deterministicFailure: true,
           };
         }
-        // ADR 0057: a loaded playbook is PINNED into the run's context by
-        // `agentMessages`, so it must NOT also ride in this turn's log note — the note
-        // lives in the run history, which would both duplicate several KB AND clear the
-        // body for room mid-run. Record
-        // it once here; answer a repeat load by pointing at the pinned copy.
+        // ADR 0057: a loaded playbook is an entry of its own in the run history, which is
+        // never cleared, so it must NOT also ride in this call's note, which can be. Pin it
+        // once here; answer a repeat load by pointing at the pinned copy.
         const skill = value as { name?: unknown; body?: unknown; tools?: unknown };
         if (
           call.name === 'load_skill' &&
           typeof skill.name === 'string' &&
           typeof skill.body === 'string'
         ) {
-          const alreadyLoaded = host.loadedSkills.has(skill.name);
+          const alreadyLoaded = host.history.hasPlaybook(skill.name);
           // Budget bound (see MAX_PINNED_SKILLS): refuse the pin honestly and tell the
           // model to work with what it already has, rather than growing every later
           // turn's prompt without limit. Never a silent truncation of the body.
-          if (!alreadyLoaded && host.loadedSkills.size >= MAX_PINNED_SKILLS) {
-            const note = `${desc} → not loaded: you already have ${host.loadedSkills.size} playbooks in the Skills section of your context, which is the limit. Work with those and make the edit now.`;
+          if (!alreadyLoaded && host.history.playbookCount >= MAX_PINNED_SKILLS) {
+            const note = `${desc} → not loaded: you already have ${host.history.playbookCount} playbooks in the run history, which is the limit. Work with those and make the edit now.`;
             return { ops: [], note, summary: note, status: 'warning', data: value, withheld: true };
           }
           if (!alreadyLoaded) {
-            host.loadedSkills.set(skill.name, summarizeReadResult(call.name, value));
+            host.history.pinPlaybook(skill.name, summarizeReadResult(call.name, value));
           }
           // A playbook and the tools it tells the run to use arrive together. Loading the
           // caption playbook and then discovering the caption tools are not advertised is
@@ -5817,8 +5801,8 @@ export class Orchestrator {
             ops: [],
             note: `${desc} → ${
               alreadyLoaded
-                ? 'already loaded earlier this run — it is already in the Skills section of your context; use it rather than loading it again.'
-                : 'loaded — its full playbook is now in the Skills section of your context.'
+                ? 'already loaded earlier this run — its full playbook is above, in the run history; use it rather than loading it again.'
+                : 'loaded — its full playbook is above, in the run history, and stays there for the whole run.'
             }`,
             summary: desc,
             // Naming the playbook is the whole fact: a briefing that says "Reading the
@@ -5853,7 +5837,7 @@ export class Orchestrator {
           // Playbooks already pinned are left out: naming one again invites a reload the
           // load_skill guard then has to refuse.
           const skills = ((value as { skills?: readonly string[] }).skills ?? []).filter(
-            (name) => !host.loadedSkills.has(name),
+            (name) => !host.history.hasPlaybook(name),
           );
           const note =
             (fresh.length > 0
@@ -5918,9 +5902,12 @@ export class Orchestrator {
         const readKey = callMemoKey(call);
         const memoized = host.evidence?.lookup(readKey);
         if (memoized) {
+          // The same digest the first read gave, not the payload's JSON: `get_clip` came back
+          // as 900 characters of effect parameters, cut mid-record.
+          const digest = summarizeReadResult(call.name, memoized.data, ctx.project.assets);
           return {
             ops: [],
-            note: `${desc} → ${host.evidence!.preview(memoized)} [${memoized.id}, unchanged since you last read it]`,
+            note: `${desc} → ${host.evidence!.preview(memoized, digest)} [${memoized.id}, unchanged since you last read it]`,
             summary: memoized.descriptor,
             status: 'completed',
             fromCache: true,
@@ -6073,11 +6060,16 @@ export class Orchestrator {
         // cut hard when nothing has recognised what either side shows, and said so only on
         // the path that built operations — so a run where every cut stayed hard got
         // "nothing to change", reissued the identical call, and ended with no text at all.
-        const note =
+        const nothingFor = (reader: NoteReader): string =>
           `${desc} — nothing to change` +
-          colorSolveNote(call.name, toolCtx, call.arguments) +
+          colorSolveNote(call.name, toolCtx, call.arguments, undefined, reader) +
           transitionsNote(call.name, toolCtx, call.arguments);
-        return { ops, note, summary: note, status: 'warning' };
+        return {
+          ops,
+          note: nothingFor('model'),
+          summary: nothingFor('editor'),
+          status: 'warning',
+        };
       }
       // Validate against the working copy NOW, not at turn end: an invalid call
       // (overlapping clips, unknown ids, …) fails its own card with the validator's
@@ -6171,7 +6163,9 @@ export class Orchestrator {
         return { ops: [], note, summary, status: 'warning', satisfied: true };
       }
       host.appliedCalls?.add(callKey);
-      const outcomeLine =
+      // Two readers: the card keeps whole sentences, the model's copy is read again on every
+      // later call and says the same facts in fewer words.
+      const outcomeFor = (reader: NoteReader): string =>
         summarizeOperations(normalized, names, call) +
         (call.name === 'caption_the_edit'
           ? captionStyleNote(applied, (call.arguments as { trackId?: unknown }).trackId)
@@ -6195,11 +6189,11 @@ export class Orchestrator {
         // cannot carry them — and a silence reads as "done exactly", which sends the run
         // back to re-grade or to fill in the transitions it withheld on purpose. Computed
         // against `ctx.project`, the pre-patch working copy the tool itself decided from.
-        colorSolveNote(call.name, toolCtx, call.arguments, landedGrades) +
+        colorSolveNote(call.name, toolCtx, call.arguments, landedGrades, reader) +
         transitionsNote(call.name, toolCtx, call.arguments) +
         // How far a zoom magnifies the source, from the export's geometry on the applied
         // state, so a soft upscale is a choice rather than a surprise (magnification-note.ts).
-        magnificationNote(call.name, ctx.project, applied, call.arguments) +
+        magnificationNote(call.name, ctx.project, applied, call.arguments, reader) +
         // The check the model used to spend a step asking for, run on the state the edit
         // produced (`kernel/verification-note.ts`). On the card too: "verified" is the answer.
         verificationNote(call.name, applied);
@@ -6207,10 +6201,10 @@ export class Orchestrator {
       // they already hold — either answer is what it used to spend a whole round trip reading
       // back (`kernel/placement-note.ts`). Clip ids are precision for the model, noise on a card.
       const summary = changed
-        ? outcomeLine
-        : `${outcomeLine} — nothing moved: the project already said exactly this.`;
+        ? outcomeFor('editor')
+        : `${outcomeFor('editor')} — nothing moved: the project already said exactly this.`;
       const note =
-        outcomeLine +
+        outcomeFor('model') +
         (changed
           ? placementNote(normalized, ctx.project, applied) +
             // A clip that now begins or ends a few frames into another shot of its source.
@@ -6315,6 +6309,7 @@ export class Orchestrator {
   private async attemptRepair(args: {
     input: ContextInput;
     working: Project;
+    /** The run's history, playbooks included, so the repair neither loses nor re-fetches one. */
     history: RunHistory;
     report: CritiqueReport;
     /**
@@ -6340,13 +6335,6 @@ export class Orchestrator {
      * usage after.
      */
     onContextUsage?: (payload: Parameters<TurnEmitter['contextUsage']>[0]) => void;
-    /**
-     * The run's skill ledger (ADR 0057), shared so the repair turn both KEEPS the
-     * playbooks the run already loaded (they stay pinned in its context) and does not
-     * re-fetch them. Non-optional for the same reason as `analysisBudget` above: both
-     * callers always thread the run's ledger — never a ledger-less repair pass.
-     */
-    loadedSkills: Map<string, string>;
     /** The run's tool-domain ledger, so a repair keeps the tools the run loaded. */
     loadedToolDomains: Set<ToolDomain>;
     // Non-optional: both callers (below) always thread the run's up-front
@@ -6433,7 +6421,6 @@ export class Orchestrator {
         args.input,
         args.working,
         args.history,
-        args.loadedSkills,
         undefined,
         undefined,
         args.taskMemory,
@@ -6519,7 +6506,7 @@ export class Orchestrator {
       } = await this.runAgentCall(call, ctx, names, {
         ...(args.signal ? { signal: args.signal } : {}),
         effectRuntime: args.effectRuntime,
-        loadedSkills: args.loadedSkills,
+        history: args.history,
         loadedToolDomains: args.loadedToolDomains,
         // Every caller of `attemptRepair` threads the run's `analysisBudget` (created
         // once, up front, and always truthy) straight through — see `HostCallContext`.
@@ -6625,6 +6612,23 @@ export class Orchestrator {
     options: AgentOptions,
     effectRuntime: EffectRuntime,
   ): Promise<AgentRun> {
+    // This loop meters no spend, so a refresh's usage is only in the log.
+    const cacheRefresher = this.promptCacheRefresher((_request, usage) => {
+      orchestratorLog.action('prompt cache refreshed', { usage });
+    });
+    try {
+      return await this.agentLoop(input, options, effectRuntime, cacheRefresher);
+    } finally {
+      cacheRefresher?.cancel();
+    }
+  }
+
+  private async agentLoop(
+    input: ContextInput,
+    options: AgentOptions,
+    effectRuntime: EffectRuntime,
+    cacheRefresher: PromptCacheRefresher<AiCompletionRequest> | undefined,
+  ): Promise<AgentRun> {
     input = this.withSkills(input);
     const maxSteps = options.maxSteps ?? DEFAULT_MAX_AGENT_STEPS;
     const maxOpsPerTurn = options.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
@@ -6651,9 +6655,7 @@ export class Orchestrator {
     const evidence = new EvidenceStore();
     // Per-run ledger of mutating calls already applied — see `HostCallContext.appliedCalls`.
     const appliedCalls = new Set<string>();
-    // ADR 0057: per-run skill ledger — see the streaming loop's identical comment.
-    const loadedSkills = new Map<string, string>();
-    const loadedToolDomains = new Set<ToolDomain>();
+    const loadedToolDomains = this.newToolDomainLedger();
     // Per-run analysis budget (B5.4): caps frames/ffmpeg-seconds/transcription across
     // the whole run so a spinning loop hits an honest ceiling, not the compute wall.
     const analysisBudget = createAnalysisBudget(options.analysisCaps);
@@ -6672,25 +6674,16 @@ export class Orchestrator {
       : maxSteps;
 
     for (let index = 1; index <= stepBudget; index += 1) {
-      const response = await this.completeModel(
-        {
-          messages: this.agentMessages(
-            input,
-            working,
-            history,
-            loadedSkills,
-            plan,
-            undefined,
-            undefined,
-            options,
-          ).messages,
-          // Re-read every turn: `load_tools` pins a domain mid-run and the next request
-          // must advertise it (progressive disclosure — `tool-domains.ts`).
-          tools: this.agentTools('agent', loadedToolDomains),
-        },
-        undefined,
-        effectRuntime,
-      );
+      const request: AiCompletionRequest = {
+        messages: this.agentMessages(input, working, history, plan, undefined, undefined, options)
+          .messages,
+        // Re-read every turn: `load_tools` pins a domain mid-run and the next request
+        // must advertise it (progressive disclosure — `tool-domains.ts`).
+        tools: this.agentTools('agent', loadedToolDomains),
+      };
+      cacheRefresher?.callStarted();
+      const response = await this.completeModel(request, undefined, effectRuntime);
+      if ((response.toolCalls ?? []).length > 0) cacheRefresher?.callEnded(request);
       const rationale = response.text || '';
       const calls = response.toolCalls ?? [];
 
@@ -6736,7 +6729,7 @@ export class Orchestrator {
           effectRuntime,
           evidence,
           appliedCalls,
-          loadedSkills,
+          history,
           loadedToolDomains,
           analysisBudget,
         });
@@ -6854,6 +6847,8 @@ export class Orchestrator {
       noProgressSignatures.add(signature);
     }
 
+    // No more steps: only the repair pass may still call, and it is not worth waiting for.
+    cacheRefresher?.cancel();
     let report = critique(
       working,
       // P4.3: the run's evidence, so the critic reviews with what the run learned rather
@@ -6874,7 +6869,6 @@ export class Orchestrator {
         appliedCalls,
         maxOpsPerTurn,
         effectRuntime,
-        loadedSkills,
         loadedToolDomains,
         analysisBudget,
       });
@@ -6972,6 +6966,8 @@ export class Orchestrator {
      * has fallen to a new low is credited as progress instead of stall.
      */
     rejectionScale?: number;
+    /** The edits wait for the editor's answer; see `AgentTurnResult.heldForAnswer`. */
+    heldForAnswer?: boolean;
     /** What the record's note adds to the calls' own notes: what became of the whole turn. */
     outcome?: string;
     working: Project;
@@ -7022,6 +7018,7 @@ export class Orchestrator {
         record: { index, rationale, toolCalls, applied: false, note: `${baseNote}; ${outcome}` },
         applied: false,
         outcome,
+        heldForAnswer: true,
         working,
       };
     }
@@ -7482,8 +7479,8 @@ export class Orchestrator {
     effectRuntime: EffectRuntime,
     /** The run's evidence store (see `HostCallContext.evidence`) — memo + retrieval. */
     evidence: EvidenceStore,
-    /** The run's skill ledger (ADR 0057), so a playbook is loaded once per run. */
-    loadedSkills: Map<string, string>,
+    /** The run's history, which holds its playbooks so each is loaded once (ADR 0057). */
+    history: RunHistory,
     /** The run's tool-domain ledger (see `HostCallContext.loadedToolDomains`). */
     loadedToolDomains: Set<ToolDomain>,
     /** Answers the model's questions (P12); absent ⇒ `ask_user` degrades honestly. */
@@ -7549,6 +7546,8 @@ export class Orchestrator {
       rejectedOpCount: number;
       derivedOpCount: number;
       rejectionNotes: string[];
+      /** The refused calls, one per note. */
+      rejectedCalls: ToolCall[];
       /** The same rejections for the editor, one per note. */
       rejectionLabels: string[];
       /** What each editing call set out to change, in call order (see `CallEdit`). */
@@ -7607,6 +7606,7 @@ export class Orchestrator {
     let rejectedOpCount = 0;
     let derivedOpCount = 0;
     const rejectionNotes: string[] = [];
+    const rejectedCalls: ToolCall[] = [];
     /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
     const rejectionLabels: string[] = [];
     const callEdits: CallEdit[] = [];
@@ -7622,7 +7622,7 @@ export class Orchestrator {
       effectRuntime,
       evidence,
       ...(appliedCalls ? { appliedCalls } : {}),
-      loadedSkills,
+      history,
       loadedToolDomains,
       modelPlan: { items: priorModelPlan },
       ...(askUser ? { askUser } : {}),
@@ -7953,6 +7953,7 @@ export class Orchestrator {
         if (outcome.rejectedOpCount) {
           rejectedOpCount += outcome.rejectedOpCount;
           rejectionNotes.push(outcome.note);
+          rejectedCalls.push(call);
           // The same refusal for the editor: what was attempted, then why it did not
           // happen. `data` over `note` for the reason `toolAttempts` gives above — it is
           // the original error, where the note may be the repeat guard's wrapper.
@@ -8001,6 +8002,7 @@ export class Orchestrator {
       rejectedOpCount,
       derivedOpCount,
       rejectionNotes,
+      rejectedCalls,
       rejectionLabels,
       callEdits,
       callFacts,
@@ -8357,7 +8359,7 @@ export class Orchestrator {
     let frameMessageIndex: number | undefined;
     // Per-run read memo/budget — same roles as the agent loop's, scoped to this turn.
     const evidence = new EvidenceStore();
-    const loadedSkills = new Map<string, string>();
+    const history = new RunHistory(this.canSeeFrames());
     const loadedToolDomains = new Set<ToolDomain>();
     const analysisBudget = createAnalysisBudget();
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
@@ -8426,7 +8428,7 @@ export class Orchestrator {
             names,
             effectRuntime,
             evidence,
-            loadedSkills,
+            history,
             loadedToolDomains,
             chatOptions.controls?.askUser,
             options.signal,
@@ -9511,11 +9513,7 @@ export class Orchestrator {
     const evidence = new EvidenceStore();
     // Per-run ledger of mutating calls already applied — see `HostCallContext.appliedCalls`.
     const appliedCalls = new Set<string>();
-    // ADR 0057: per-run skill ledger — shared across the run's turns AND its repair
-    // pass, so a playbook is fetched once and stays pinned in context for the rest of
-    // the run (see `HostCallContext.loadedSkills` / `agentSkillsBlock`).
-    const loadedSkills = new Map<string, string>();
-    const loadedToolDomains = new Set<ToolDomain>();
+    const loadedToolDomains = self.newToolDomainLedger();
     // Said once per run, on the first turn (see `isRouterAlias`).
     let routerAliasWarned = false;
     // Per-run analysis budget (B5.4) — same role as the non-streaming loop's; shared
@@ -9742,6 +9740,44 @@ export class Orchestrator {
     // not "no AI needed"). See `UsageEvent.modelCalls`.
     /* v8 ignore next -- unreachable today: every caller either omits `initialCost` entirely (the default already sets `modelCalls: 0`) or passes it with `modelCalls` explicitly stamped (see `streamAuto`'s edit route), so the `?? 0` never actually fires. */
     let modelCalls = initialCost.modelCalls ?? 0;
+    /** Settled accounts of the refreshes sent since the last model call, for the next one to emit. */
+    const refreshManifests: ContextManifest[] = [];
+    let refreshCount = 0;
+    /** The step whose tools the run is waiting on; names a refresh's manifest. */
+    let refreshedStep = 0;
+    // Tools and the editor's answer to `ask_user` both run between two model calls of one turn,
+    // so this covers both. A resumed run is a new `agentRun` and starts without one.
+    const cacheRefresher = self.promptCacheRefresher(
+      (request, usage) => {
+        const sent = cacheRefreshRequest(request);
+        if (sent === undefined) return;
+        modelCalls += 1;
+        if (pricing === undefined || usage === undefined) unpricedSpend = true;
+        if (usage === undefined) return;
+        const cost = costFromUsage(usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
+        usageTokens += cost.tokens;
+        usageUsd += cost.usd;
+        usageCacheRead += cost.cacheRead;
+        usageCacheWrite += cost.cacheCreation;
+        refreshCount += 1;
+        const provider = self.providerForTier('mid');
+        refreshManifests.push(
+          withProviderUsage(
+            buildRequestManifest({
+              requestId: `cache-refresh:${String(refreshedStep)}:${String(refreshCount)}`,
+              provider: provider.name,
+              ...(provider.modelId ? { model: provider.modelId } : {}),
+              contextWindow: contextWindowFor(input, provider),
+              windowSource: capabilitiesFor(provider.name, provider.modelId).source,
+              reservedOutputTokens: reservedOutputFor(input, provider),
+              request: sent,
+            }),
+            usage,
+          ),
+        );
+      },
+      { signal: runSignal, timers: controls.timers },
+    );
     // The emitter of the handler currently executing; `settle` reads its seq so a mid-run
     // throw continues the run's one-off id sequence exactly where it stopped. Seeded with a
     // zero-seq emitter so the reader is total even before the first handler runs — a throw
@@ -10061,7 +10097,6 @@ export class Orchestrator {
             { ...input, project: baselineProject, ...(ledger === undefined ? {} : { ledger }) },
             working,
             history,
-            loadedSkills,
             plan,
             steeringMessage,
             taskMemory,
@@ -10070,15 +10105,25 @@ export class Orchestrator {
             cuts?.heard(),
           );
         cuts?.markShown();
-        const streamOnce = (attempt: number, prompt = built()) =>
-          self.streamAssistant(
+        const streamOnce = async function* (attempt: number, prompt = built()) {
+          cacheRefresher?.callStarted();
+          for (const manifest of refreshManifests.splice(0)) {
+            yield emit.contextUsage({
+              usedTokens: effectiveInputTokens(manifest),
+              contextWindow: manifest.usage.modelContextLimit,
+              estimated: false,
+              manifest,
+            });
+          }
+          const request: AiCompletionRequest = {
+            messages: prompt.messages,
+            // Everything the run has loaded, every turn (ADR 0199).
+            tools: self.agentTools('agent', loadedToolDomains),
+            reasoningEffort: AGENT_STEP_REASONING_EFFORT,
+          };
+          const answer = yield* self.streamAssistant(
             emit,
-            {
-              messages: prompt.messages,
-              // Everything the run has loaded, every turn (ADR 0199).
-              tools: self.agentTools('agent', loadedToolDomains),
-              reasoningEffort: AGENT_STEP_REASONING_EFFORT,
-            },
+            request,
             runSignal,
             // Per-step thinking (U3, redesign §12): each step captures the model's
             // reasoning into its OWN node `${turnId}:reasoning:${index}`, so an agent run's
@@ -10112,6 +10157,13 @@ export class Orchestrator {
             // deadline end the beat exactly where they end the call.
             { ...(controls.timers ? { timers: controls.timers } : {}) },
           );
+          // Only a reply with tool calls is followed by a wait and another call.
+          if (!answer.aborted && answer.calls.length > 0) {
+            refreshedStep = index;
+            cacheRefresher?.callEnded(request);
+          }
+          return answer;
+        };
         let turn = yield* streamOnce(0);
         modelCalls += 1;
         // A DROPPED OR CUT-OFF STEP IS NOT AN ANSWER, so retry it here rather than let the
@@ -10356,6 +10408,7 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectedCalls,
           rejectionLabels,
           callEdits,
           callFacts,
@@ -10371,7 +10424,7 @@ export class Orchestrator {
           names,
           effectRuntime,
           evidence,
-          loadedSkills,
+          history,
           loadedToolDomains,
           controls.askUser,
           runSignal,
@@ -10435,6 +10488,7 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectionCalls: rejectedCalls.map((call) => turnSignature([call], revision) + frameStamp),
           rejectionLabels,
           callEdits,
           // E4.1: the turn's real reported usage, so the reducer can measure the
@@ -10662,6 +10716,7 @@ export class Orchestrator {
             ? {}
             : { rejectionScale: applied.rejectionScale }),
           ...(applied.satisfied === true ? { satisfied: true } : {}),
+          ...(applied.heldForAnswer === true ? { heldForAnswer: true } : {}),
           ...(pictureVerification === undefined ? {} : { pictureVerification }),
         });
       },
@@ -10673,6 +10728,8 @@ export class Orchestrator {
       ): AsyncGenerator<AiEvent, ConductorResult> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
         activeEmit = emit;
+        // No step follows this, so nothing will read the cached prompt again.
+        cacheRefresher?.cancel();
         // The critique re-reads the whole cut (on a long timeline, seconds); the sidebar
         // says "Checking the edit" for this status instead of a silent spinner.
         yield emit.status('verifying');
@@ -10730,6 +10787,7 @@ export class Orchestrator {
         state: ConductorState,
       ): AsyncGenerator<AiEvent, void> {
         const emit = createTurnEmitter(state.turnRef, state.seq);
+        cacheRefresher?.cancel();
         // THE BACKSTOP ON EVERY TERMINAL PATH.
         //
         // `reconcileHostVerdicts` otherwise runs only at a turn boundary and in `runVerify`.
@@ -10909,6 +10967,7 @@ export class Orchestrator {
       handlers: { ...handlers, present: (event) => voice.event(event) },
       settle,
       dispose: () => {
+        cacheRefresher?.cancel();
         deadline.dispose();
         if (ownsVoice) self.voices.delete(voiceKey);
       },

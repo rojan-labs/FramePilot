@@ -16,6 +16,7 @@ import {
   LOADABLE_DOMAINS,
   domainMembers,
   domainsForSkill,
+  initialToolDomains,
   skillsForDomains,
   toolDomain,
   toolIsAdvertised,
@@ -118,6 +119,19 @@ describe('what a run is advertised', () => {
  * model, so the set is asserted exactly rather than by predicate: a tool added to it
  * quietly is a tool that can rewrite a timeline without the bound noticing.
  */
+describe('initialToolDomains', () => {
+  it('starts empty where the prompt is not cached', () => {
+    expect(initialToolDomains(false, new Set()).size).toBe(0);
+  });
+
+  it('starts with every domain the host can offer where it is', () => {
+    expect([...initialToolDomains(true, new Set())]).toEqual(LOADABLE_DOMAINS);
+    const noStock = initialToolDomains(true, new Set(domainMembers('sourcing')));
+    expect(noStock.has('sourcing')).toBe(false);
+    expect(noStock.size).toBe(LOADABLE_DOMAINS.length - 1);
+  });
+});
+
 describe('derived fan-out is a short, justified list', () => {
   it('names exactly the tools whose op count the project dictates', () => {
     const derived = TOOL_REGISTRY.filter((tool) => tool.derivedFanOut === true)

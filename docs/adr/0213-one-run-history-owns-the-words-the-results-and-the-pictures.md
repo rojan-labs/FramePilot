@@ -75,3 +75,61 @@ wrote 5,138.
   pictures, misses once and the history is written again. It costs money, not correctness.
 - The text estimate runs about 1.6 times under what Claude bills, which is why the shares add up to
   well under the whole room.
+
+## Amendment (2026-12-28) — playbooks are history entries
+
+A playbook loaded with `load_skill` is appended to the history, not added to the stable head, so
+loading one changes no byte before it (a recorded run wrote 116,000 tokens again when it went from
+four playbooks to seven). A playbook entry is never cleared or dropped and does not count against the
+text budget; its tokens are reserved from the request's room instead. It is written to a checkpoint
+like any other line, so a resumed run keeps its playbooks, which it used to lose.
+
+## Amendment (2026-12-28) — the cache mark lasts five minutes
+
+Decision 5 put a 1-hour breakpoint at the end of the history on the Claude Agent SDK provider, to
+match the marks the CLI places. A 1-hour write is billed at 2x input and a 5-minute one at 1.25x. In
+17 recorded agent runs, 1 of 331 gaps between consecutive model calls was over 300 seconds (typical
+gap 90 s), so the hour bought nothing and made each write 60% dearer. One recorded run wrote 355,000
+tokens.
+
+The provider now starts every `claude` process with `FORCE_PROMPT_CACHING_5M=1`, which gives the CLI's
+marks a 5-minute life, and its own mark has no `ttl`, which means the same. They change together: the
+API refuses a 1-hour mark after a 5-minute one with a 400. A gap over five minutes writes the prefix
+again, once.
+
+The cost tables above used 2 × written and were not recomputed. The rate is now 1.25 × written.
+
+## Amendment (2026-12-28) — the briefing no longer repeats the history
+
+The message that changes every turn sits after the cache mark, so it is written again on every call.
+In one recorded request 7,400 of its 27,900 characters were the briefing's ESTABLISHED and ALREADY
+APPLIED sections, which list the reads and edits the history above them already shows.
+
+While the history holds the whole run, the briefing leaves ALREADY APPLIED out, keeps in ESTABLISHED
+only the facts the history never showed (what an earlier run established, and what the picture check
+measured), and holds a FAILED row to 400 characters. A cleared result does not change this, because its
+call and its recall handle stay. Once an entry has been dropped whole, both sections come back in full:
+they are then its only record. A resumed run gets them too, because its checkpoint does not say whether
+anything had been dropped.
+
+## Amendment (2026-12-28) — a long step keeps the cache alive
+
+A five-minute cache does not survive a step that takes longer. In a recorded run one step's tools ran
+for 359 s, and the next call wrote 106,630 tokens again: about 133,000 at the input price, against
+about 16,000 to read the prompt. Each refresh costs one such read.
+
+While an agent run waits between two model calls, on its tools or on the editor's answer to a question,
+the prompt of the last call is read again 240 seconds after that call started. The clock counts from the
+start because that is when the prompt was read. The refresh is a real, billed request: the same system
+prompt, tools and history, cut after the history mark, plus one line asking for a one-word reply, which
+is dropped. It keeps the run's reasoning effort, because a different effort is a different cached prompt.
+Its cost counts towards the run.
+
+- **Limit.** Three refreshes per wait, which covers about 17 minutes. After that the cache lapses: an
+  editor who walked away from a question is not billed for as long as they are gone.
+- **It gives way.** The next real call aborts a refresh in flight and never waits for it. Stop, the end
+  of the run and a failed refresh all end it. Nothing is sent once the cache has lapsed, for example
+  after the machine slept, because that would only pay for writing it.
+- **Nothing outlives the run.** A resumed run starts without one, and a chat question does not get one.
+- **Only the Claude login provider** has it. A direct API key does not, although its cache has the same
+  lifetime.

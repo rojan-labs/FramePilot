@@ -818,6 +818,11 @@ export interface AgentTurnResult {
   /** The per-call validator rejection notes, as the MODEL reads them (the run ledger). */
   readonly rejectionNotes: readonly string[];
   /**
+   * The call each note is about, as the ledger identifies it. One per note. Absent on a
+   * producer that states none; the notes are then filed together under the turn's signature.
+   */
+  readonly rejectionCalls?: readonly string[];
+  /**
    * The same rejections as the EDITOR reads them — what was attempted and why it did not
    * happen, with no tool name, id or remedy (`editor-reason.ts`). One per note. These, not
    * the notes, are what the Skipped card and the run's notices quote. Absent on a producer
@@ -843,6 +848,11 @@ export interface AgentTurnResult {
    * run re-attempting emphasis that was already on the timeline, twenty-four times.
    */
   readonly satisfied?: boolean;
+  /**
+   * The turn put a question to the editor, so its edits were held back until the answer.
+   * Nothing refused them: they are neither a failure to fix nor a change to report as skipped.
+   */
+  readonly heldForAnswer?: boolean;
   /** The patch this turn produced, so a later host refusal can correct its ledger row. */
   readonly patchId?: string;
   /**
@@ -1139,6 +1149,29 @@ function settleRefusals(
       .slice(0, MAX_REJECTION_REASONS),
     openRefusals: open,
   };
+}
+
+/**
+ * The ledger rows for a turn that landed nothing: one per refused call, each with its own
+ * reason, or one for the turn when it was refused (or already satisfied) as a whole.
+ *
+ * The turn's note is the last resort because it carries every result of the step.
+ */
+function ledgerRows(
+  r: AgentTurnResult,
+  succeeded: boolean,
+): readonly { readonly intent: string; readonly failureReason?: string }[] {
+  if (succeeded) return [{ intent: r.signature }];
+  if (r.rejection !== undefined) return [{ intent: r.signature, failureReason: r.rejection }];
+  if (r.rejectionNotes.length === 0) return [{ intent: r.signature, failureReason: r.note }];
+  const calls = r.rejectionCalls;
+  if (calls === undefined) {
+    return [{ intent: r.signature, failureReason: r.rejectionNotes.join('; ') }];
+  }
+  return r.rejectionNotes.map((note, index) => ({
+    intent: calls[index] ?? r.signature,
+    failureReason: note,
+  }));
 }
 
 /** The honest empty-run explanation when a run attempted edits but landed none. */
@@ -2296,7 +2329,7 @@ export function onTurnResult(
   // lands nothing, so this only ever surfaces honest, user-relevant reasons.
   const rejectionTally = [...state.rejectionReasons];
   // The editor's wording where the producer gave one. The notes stay the model's: they are
-  // what `recordedFailureReason` files in the run ledger below.
+  // what `ledgerRows` files in the run ledger below.
   for (const note of r.rejectionLabels ?? r.rejectionNotes) {
     // Never bank a blank. These become the user-facing "(reason; reason)" list, and an
     // empty one renders as bare punctuation that says nothing and cannot be acted on.
@@ -2448,12 +2481,17 @@ export function onTurnResult(
   const rejectionReason = [r.rejectionLabel, r.rejection, r.note].find((candidate) =>
     candidate?.trim(),
   );
-  const turnRefusal = rejected
-    ? {
-        opCount: r.turnOpCount,
-        label: rejectionReason ?? 'the edit was refused without a stated reason',
-      }
-    : undefined;
+  // Run `skate-hype-4` asked which person to cut out beside 35 edits it was told to make again.
+  // Filed as refused, they left the whole step's notes under FAILED for the rest of the run, and
+  // the editor's receipt said 35 changes were skipped. The guards below still read `rejected`.
+  const heldForAnswer = r.heldForAnswer === true;
+  const turnRefusal =
+    rejected && !heldForAnswer
+      ? {
+          opCount: r.turnOpCount,
+          label: rejectionReason ?? 'the edit was refused without a stated reason',
+        }
+      : undefined;
   const tally = settleRefusals(
     {
       rejectedOpCount: withPlan.rejectedOpCount + (turnRefusal?.opCount ?? 0),
@@ -2565,19 +2603,15 @@ export function onTurnResult(
   // repeat", which is both true and the instruction the run actually needs. Ops the
   // validator refused are never "already there", so a turn that lost any is always failed.
   const lostOpsPerCall = r.rejectedOpCount > 0;
-  const recordable = attemptedEdit || lostOpsPerCall;
+  const recordable = (attemptedEdit && !heldForAnswer) || lostOpsPerCall;
   const recordSucceeded = r.satisfied === true && !lostOpsPerCall;
-  // The per-call notes name the tool AND the validator's reason; the turn note carries
-  // every read result in the turn, which is far too much to put in front of the model as
-  // "the cause to fix".
-  const recordedFailureReason =
-    r.rejection ?? (r.rejectionNotes.length > 0 ? r.rejectionNotes.join('; ') : r.note);
-  const workingAfterTurn = recordable
-    ? recordOperation(state.working, {
-        intent: r.signature,
+  const outcomeKey = recordSucceeded ? 'satisfied' : 'failed';
+  const workingAfterTurn = (recordable ? ledgerRows(r, recordSucceeded) : []).reduce(
+    (ledger, row) =>
+      recordOperation(ledger, {
+        ...row,
         status: recordSucceeded ? 'succeeded' : 'failed',
         ...(r.patchId === undefined ? {} : { patchId: r.patchId }),
-        ...(recordSucceeded ? {} : { failureReason: recordedFailureReason }),
         planId: state.working.plan.id!,
         decisionId:
           state.working.plan.decisionIds[
@@ -2587,12 +2621,12 @@ export function onTurnResult(
         // already-satisfied does not overwrite its own failure record in place — the two
         // are different facts about the run, and `recordOperation` keys updates on this.
         idempotencyKey:
-          `${state.working.runId}:${state.working.plan.id!}:` +
-          `${r.signature}:${recordSucceeded ? 'satisfied' : 'failed'}`,
+          `${state.working.runId}:${state.working.plan.id!}:` + `${row.intent}:${outcomeKey}`,
         projectRevisionBefore: state.working.currentProjectRevision,
         projectRevisionAfter: state.working.currentProjectRevision,
-      })
-    : state.working;
+      }),
+    state.working,
+  );
   const guarded: ConductorState = {
     ...withPlan,
     working: workingAfterTurn,

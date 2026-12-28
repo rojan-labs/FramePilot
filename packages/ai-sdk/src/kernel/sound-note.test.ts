@@ -59,6 +59,16 @@ describe('soundNote', () => {
     );
   });
 
+  it('counts a long list of clips and names only the first few', () => {
+    const ids = Array.from({ length: 9 }, (_, i) => `c${String(i)}`);
+    const all = Object.fromEntries([...ids, 'other'].map((id) => [id, null]));
+    const set = Object.fromEntries([...ids.map((id) => [id, { gainDb: -3 }]), ['other', null]]);
+    expect(soundNote(adjust(...ids), project({ v1: all }), project({ v1: set }))).toBe(
+      ' · sound now: 9 of 10 clips on v1 (c0, c1, c2, c3, c4, c5 …and 3 more): ' +
+        'gain -3 dB, no fades',
+    );
+  });
+
   it('gives the value each changed setting replaced, and names one that was removed', () => {
     const before = project({
       music: { m1: { gainDb: -12, fadeOutSeconds: 1.5, normalize: true }, m2: null },
@@ -96,19 +106,6 @@ describe('soundNote', () => {
     expect(soundNote([flags], muted, plain)).toBe(
       ' · track now: v1 no flags (was role:dialogue,muted)',
     );
-  });
-
-  it('caps the clips it names', () => {
-    const ids = Array.from({ length: 15 }, (_, i) => `c${String(i)}`);
-    const all = (params: Params | null) => Object.fromEntries(ids.map((id) => [id, params]));
-    const note = soundNote(
-      adjust(...ids),
-      project({ v1: { ...all(null), z: null } }),
-      project({ v1: { ...all({ gainDb: 2 }), z: null } }),
-    );
-    expect(note).toContain('c0, c1, c2');
-    expect(note).toContain('c11 and 3 more on v1: gain +2 dB, no fades');
-    expect(note).not.toContain('c12');
   });
 
   it('is silent for an edit that does not touch the sound', () => {

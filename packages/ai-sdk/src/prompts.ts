@@ -280,8 +280,8 @@ const TALKING_TO_THE_EDITOR = [
  *   typeface on seventeen titles and no transitions.
  */
 const HOW_YOU_WORK = [
-  'The RUN STATE briefing is your memory of this run: what is established, what you decided,',
-  'what has been applied. Trust it, do what DO THIS NOW names, and inspect what you still',
+  'The run history and the RUN STATE briefing are your memory of this run: what you read,',
+  'decided and applied. Trust them, do what DO THIS NOW names, and inspect what you still',
   'need to decide well — not what you already know.',
   "The timeline you were given is the editor's work so far, earlier runs and their own edits",
   'included. Build on it: adjust, extend or fix the specific clips that need it.',
@@ -549,21 +549,6 @@ export function agentPlanBlock(plan: readonly string[] | undefined): string {
 export function agentSteeringBlock(message: string | undefined): string {
   if (!message) return '';
   return `\n\nThe editor just sent new guidance while you were working — follow it now:\n"${message}"`;
-}
-
-/**
- * The playbooks the agent loaded this run (ADR 0057), pinned verbatim.
- *
- * Pinned here rather than left in the run history because results are cleared from the
- * history when it outgrows its room, and craft instructions hold for the whole run.
- * Pinning makes `load_skill` a once-per-run cost whose effect lasts the whole run.
- * Returns '' when nothing has been loaded.
- */
-export function agentSkillsBlock(bodies: readonly string[]): string {
-  if (bodies.length === 0) return '';
-  return `\n\nSkills you loaded — reference for doing parts of this request well; the request decides what you build:\n\n${bodies.join(
-    '\n\n---\n\n',
-  )}`;
 }
 
 /**

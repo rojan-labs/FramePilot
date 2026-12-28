@@ -376,7 +376,7 @@ describe('callTool — analysis tools (ffmpeg delegation)', () => {
     const sent = analyze.mock.calls[0]![2];
     expect(sent).toEqual({ times: [0, 3, 8, 10 - 1 / 30] });
     expect((parse(result) as { result: { reading: string } }).result.reading).toContain(
-      '3 8s clip_b',
+      '3–4 8s, 9.97s clip_b',
     );
     expect(result.content.slice(1)).toEqual([
       { type: 'image', data: 'AAAA', mimeType: 'image/jpeg' },

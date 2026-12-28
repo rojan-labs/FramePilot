@@ -71,6 +71,20 @@ describe('clearResult', () => {
   });
 });
 
+describe('captions', () => {
+  it('uses the short caption when the result already says what the label would', () => {
+    const history = new RunHistory(true);
+    const seen = picture('12 moments of the edit, tile by tile');
+    history.record(
+      step(1, {
+        pictures: [{ ...seen, image: { ...seen.image, historyCaption: 'sheet 1 of 2' } }],
+      }),
+    );
+    expect(textOf(history)).toContain('1. sheet 1 of 2');
+    expect(textOf(history)).not.toContain('tile by tile');
+  });
+});
+
 describe('historyBudget', () => {
   it('takes a share of the room, inside a ceiling', () => {
     const middling = historyBudget(80_000);
@@ -123,6 +137,49 @@ describe('RunHistory', () => {
     expect(bytes(after.slice(0, before.length))).toEqual(bytes(before));
     expect(before.filter((m) => m.historyBoundary)).toEqual([before.at(-1)]);
     expect(after.filter((m) => m.historyBoundary)).toEqual([after.at(-1)]);
+  });
+
+  it('never lets a playbook go, moves it, or charges it to the budget', () => {
+    const body = 'Cut on the breath. '.repeat(400);
+    const history = new RunHistory(true);
+    history.say(1, 'Reading up.');
+    history.pinPlaybook('pacing', body);
+    history.record(step(1, { notes: [`Read → ${'x'.repeat(2_000)}`] }));
+    const unpinned = history.textTokens();
+    expect(history.textTokens('playbook')).toBeGreaterThan(1_500);
+    expect(unpinned).toBeLessThan(history.textTokens('playbook'));
+    const before = history.messages();
+    history.say(2, 'Next.');
+    history.pinPlaybook('pacing', body);
+    const grown = history.messages();
+    expect(grown).toHaveLength(before.length + 1);
+    expect(grown.slice(0, 3).map((m) => m.content)).toEqual(before.map((m) => m.content));
+
+    for (let n = 2; n <= 20; n += 1) {
+      history.record(step(n, { notes: [`Read → ${'y'.repeat(2_000)}`] }));
+    }
+    history.fit({ textTokens: 10, pictureTokens: 0 });
+    const contents = history.messages().map((m) => m.content);
+    expect(contents.filter((content) => content.includes(body))).toHaveLength(1);
+    // Step 1's words and result are both gone; the playbook now leads what is left, in order.
+    expect(contents[0]).toContain('Playbook you loaded, "pacing"');
+    expect(textOf(history)).not.toContain('Reading up.');
+    expect(history.playbookCount).toBe(1);
+  });
+
+  it('keeps its playbooks across a resume, once each', () => {
+    const history = new RunHistory(true);
+    history.pinPlaybook('pacing', 'pacing — how to pace\n\nCut on the breath.');
+    history.record(step(1));
+    const resumed = new RunHistory(true);
+    resumed.restore(history.lines());
+    expect(resumed.messages()).toEqual(history.messages());
+    expect(resumed.hasPlaybook('pacing')).toBe(true);
+    resumed.pinPlaybook('pacing', 'pacing — how to pace\n\nCut on the breath.');
+    expect(resumed.playbookCount).toBe(1);
+    expect(textOf(resumed).split('Cut on the breath.')).toHaveLength(2);
+    resumed.fit({ textTokens: 0, pictureTokens: 0 });
+    expect(textOf(resumed)).toContain('Cut on the breath.');
   });
 
   it('lets a superseded picture of the cut go before a picture of the source', () => {
@@ -197,6 +254,27 @@ describe('RunHistory', () => {
     }
     expect(compactions).toBeGreaterThan(1);
     expect(compactions).toBeLessThanOrEqual(10);
+  });
+
+  it('holds the whole run until an entry is dropped, not when a result is only cleared', () => {
+    const history = new RunHistory(true);
+    expect(history.holdsWholeRun).toBe(false);
+    for (let n = 1; n <= 12; n += 1) {
+      history.record(step(n, { notes: [`Read ${n} → ${'data '.repeat(100)}[ev_${n}]`] }));
+    }
+    const cleared = history.textTokens() - 1;
+    history.fit({ ...ROOMY, textTokens: cleared });
+    expect(textOf(history)).toContain(clearedWithHandle('ev_1'));
+    expect(history.holdsWholeRun).toBe(true);
+    history.fit({ ...ROOMY, textTokens: 10 });
+    expect(textOf(history)).toContain('left out for room');
+    expect(history.holdsWholeRun).toBe(false);
+  });
+
+  it('does not claim to hold the whole of a resumed run', () => {
+    const resumed = new RunHistory(true);
+    resumed.restore(['Step 9: Did thing 9']);
+    expect(resumed.holdsWholeRun).toBe(false);
   });
 
   it('gives a model that cannot see no picture and no claim of one', () => {

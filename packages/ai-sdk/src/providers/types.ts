@@ -85,6 +85,11 @@ export interface AiImage {
    */
   readonly label?: string;
   /**
+   * How the run history captions the picture, when the result beside it already says what
+   * {@link label} would repeat. The editor's card shows the label. Not sent to any provider.
+   */
+  readonly historyCaption?: string;
+  /**
    * Pixel size, when the producer knows it. Not sent to any provider (none takes it): it
    * is what the context budgeter prices the image by, and what a host shows the image at.
    */
@@ -114,9 +119,9 @@ export interface AiMessage {
    * Marks the end of the run-STABLE prompt prefix, so a provider that supports prompt
    * caching can put its breakpoint here (see `anthropic.ts#buildBody`).
    *
-   * Set by `orchestrator.ts#agentMessages` on the message carrying the agent contract,
-   * the committed plan and the pinned skill playbooks — content that is byte-identical
-   * on every turn of a run. After it come the run history, which has its own mark
+   * Set by `orchestrator.ts#agentMessages` on the message carrying the agent contract
+   * and the committed plan — content that is byte-identical on every turn of a run. After it
+   * come the run history, loaded playbooks included, which has its own mark
    * ({@link historyBoundary}), and content that changes turn to turn (the project
    * snapshot, the state briefing), which must stay outside the cached prefix.
    *
@@ -352,4 +357,14 @@ export interface AiProvider {
   readonly modelId?: string | undefined;
   complete(request: AiCompletionRequest, signal?: AbortSignal): Promise<AiResponse>;
   stream?(request: AiCompletionRequest, signal?: AbortSignal): AsyncIterable<ProviderChunk>;
+  /**
+   * Read the prompt this provider has cached for `request` once more, so it does not lapse
+   * while the run waits on a long step (ADR 0213). Runs no tool and returns no reply, only the
+   * usage it was billed. Present only where the cached prefix is known to be read back.
+   *
+   * @param request - The run's last real request, whole; the provider cuts it to its cached part.
+   */
+  readonly refreshPromptCache?:
+    | ((request: AiCompletionRequest, signal?: AbortSignal) => Promise<Usage | undefined>)
+    | undefined;
 }

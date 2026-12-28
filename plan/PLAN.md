@@ -12610,6 +12610,44 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the capacity manifest; no new tool, operation or schema. Deferred: pictures across a resume, the question
   route. Evidence: replay of the recorded run (266 of the 268 would still have been in the request), a live
   cache check, behaviour tests. Left: the product-ad brief run again.
+- [x] **PE28** The PE8 cache mark survives a step that ends with pictures (Claude-login provider). The CLI
+  drops `cache_control` from an image block, so the whole history was billed again on every later call;
+  a short text block now closes each history message with pictures and carries the mark.
+- [x] **PE29** The tool block stays the same for a whole agent run on a provider that caches the prompt
+  prefix (Anthropic, Claude login). It is first in that prefix, so each `load_tools` billed the system
+  prompt and the run history again (116k tokens in one recorded run); such a run now starts with every
+  domain the host can offer. Other providers keep progressive disclosure. Left: a live cost check.
+- [x] **PE30** A playbook loaded mid-run joins the run history where it was loaded and is never cleared
+  (ADR 0213, amended). It sat in the stable head, in front of the history in the cached prefix, so each
+  `load_skill` billed the history again (116k tokens in one recorded run). A resumed run now keeps its
+  playbooks too. Left: a live cost check.
+- [x] **PE31** A recorded run says how much input was read from the prompt cache and how much was written
+  to it: in `summary.json` of the headless harness and in the header of every exported transcript.
+  `summarizeRunContext` also kept each request's estimate over its settled figures, which dropped them.
+- [x] **PE32** The Claude login provider caches the prompt for five minutes, not an hour (ADR 0213,
+  amended). An hour's write costs 2x input against 1.25x, and 1 of 331 gaps between model calls in 17
+  recorded runs was over five minutes. The CLI's marks and the history mark change together, because
+  the API refuses mixed lifetimes. Left: a live cost check.
+- [x] **PE33** The headless harness can save the prompts a run sent (`agent-run.ts --save-prompts`): one
+  file per model request with its messages as sent and its tools by size, plus an index of sizes. Before,
+  only sizes were recorded, and the text needed an HTTP proxy.
+- [x] **PE34** Step results say the same facts in fewer characters, because every later call reads them
+  again. A source sheet lists every tile once, under its file (it was a JSON dump cut off at tile 9, then
+  repeated in the caption); a look through the cut groups tiles of one clip; clips that only had a setting
+  changed are counted past six; standing advice left the loudness, zoom, silence and look results; a
+  repeated read answers with its digest, not JSON. Clips an edit added keep their ids.
+- [x] **PE35** The run briefing no longer repeats the run history (ADR 0213, amended). It is written again on
+  every call, and 7,400 of 27,900 characters in one recorded request were lists of reads and edits the
+  history above already showed; they come back only if the history drops an entry. Edits held back while
+  the assistant asks a question are no longer filed as failed, which had also told the editor "35 proposed
+  changes did not go through" about edits made on the next step. A failure is filed per refused call.
+- [x] **PE36** The Claude login provider never offers the CLI's advisor. The CLI added a server tool of its
+  own to every request, and consulting it made a second model read the whole context: 3 of 27 calls in a
+  recorded run, each at about double the input and 186 to 279 s. An environment switch takes it out.
+- [x] **PE37** A long tool step no longer costs the run its prompt cache (ADR 0213, amended). A 359 s
+  background removal let the five-minute cache lapse, and the next call wrote 106,630 tokens again. While
+  a run waits on its tools or on the editor's answer, the cached prompt is read again 240 s after the
+  last call started, at most three times per wait. Left: a live check that the refresh reads the cache.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

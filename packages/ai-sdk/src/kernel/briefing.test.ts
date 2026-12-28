@@ -7,11 +7,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { estimateTokens } from '../context-builder.js';
-import { EXECUTION_PACE, buildStateBriefing, distil } from './briefing.js';
+import { EXECUTION_PACE, FAILED_ENTRY_CHARS, buildStateBriefing, distil } from './briefing.js';
 import type { ModelPlanItem } from './model-plan.js';
 import type { CutCoverage } from '../cut-coverage.js';
 import {
   advanceStage,
+  CARRIED_FACT_PREFIX,
   commitDecision,
   REQUEST_ECHO_CHARS,
   initialWorkingState,
@@ -736,5 +737,87 @@ describe('looks at the cut', () => {
   it('is a fact on its own line, not one of the findings to fix', () => {
     const text = buildStateBriefing(run(), ['Timeline is 47.8s.'], undefined, unseen(0, [0, 30]));
     expect(text).toContain('- Timeline is 47.8s.\n\nLooks at the cut this run: none yet.\n\n');
+  });
+});
+
+describe('buildStateBriefing — beside a run history that holds the whole run (ADR 0213)', () => {
+  const beside = (state: RunWorkingState): string =>
+    buildStateBriefing(state, [], undefined, undefined, true);
+
+  const run = (): RunWorkingState => {
+    let state = setObjective(
+      initialWorkingState({ runId: 'run_1', request: 'Tighten it', projectRevision: 0 }),
+      {
+        outcome: 'A 45s cut on the beat',
+        acceptance: [],
+      },
+    );
+    state = recordFact(state, {
+      kind: 'audio',
+      statement: 'Finding the beat in song.mp3 → Steady beat · 152 BPM',
+      scope: 'revision_independent',
+      evidenceIds: ['ev_2'],
+    });
+    return recordOperation(state, { intent: 'Added clip ×34', status: 'succeeded' });
+  };
+
+  it('leaves out what the history shows, and does not send the model to missing sections', () => {
+    const text = beside(run());
+    expect(text).not.toContain('ESTABLISHED');
+    expect(text).not.toContain('ALREADY APPLIED');
+    expect(text).not.toContain('listed as established or applied');
+    expect(text).toContain('do not repeat a read or an edit the run history above already shows');
+    expect(text).toContain('A 45s cut on the beat');
+  });
+
+  it('keeps both sections and the old preamble without one', () => {
+    const text = buildStateBriefing(run());
+    expect(text).toContain('152 BPM [ev_2]');
+    expect(text).toContain('ALREADY APPLIED — do not repeat\n- Added clip ×34');
+    expect(text).toContain('do not repeat anything listed as established or applied.');
+    expect(buildStateBriefing(run(), [], undefined, undefined, false)).toBe(text);
+  });
+
+  it('keeps the facts the history never showed', () => {
+    let state = recordFact(run(), {
+      kind: 'footage',
+      statement: `${CARRIED_FACT_PREFIX}asset_3 is 8:42`,
+      scope: 'revision_independent',
+    });
+    state = recordFact(state, {
+      kind: 'verification',
+      statement: 'The exposure jump at 0:04 is there',
+      scope: 'timeline_dependent',
+    });
+    const text = beside(state);
+    expect(text).toContain('asset_3 is 8:42');
+    expect(text).toContain('The exposure jump at 0:04 is there');
+    expect(text).not.toContain('152 BPM');
+  });
+
+  it('caps a failure, whose full text the history has, and still says why for a grouped one', () => {
+    const reason = `Clip not found. ${'clip_a, '.repeat(200)}`;
+    let state = run();
+    for (const i of [1, 2, 3]) {
+      state = recordOperation(state, {
+        intent: `trim_clip:${'x'.repeat(120)}${String(i)}`,
+        status: 'failed',
+        failureReason: reason,
+      });
+    }
+    state = recordOperation(state, {
+      intent: 'split_clip:{}',
+      status: 'failed',
+      failureReason: `No such clip. ${reason}`,
+    });
+    const rows = beside(state)
+      .split('\n')
+      .filter((line) => line.includes('Clip not found'));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toHaveLength(FAILED_ENTRY_CHARS);
+      expect(row.endsWith('…')).toBe(true);
+    }
+    expect(buildStateBriefing(state)).toContain(reason.trim());
   });
 });

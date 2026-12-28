@@ -23,6 +23,7 @@ import {
   readEditSheetTiles,
   type RenderedEditTile,
 } from './edit-sheet.js';
+import { readSheetTiles, sourceSheetCaption } from './source-sheet.js';
 import { type CutColorReading, readCutColor } from './domain-tools/cut-color.js';
 import { toEngineProject } from './engine-view.js';
 import { unshapedTextSentence } from './font-coverage.js';
@@ -1380,47 +1381,17 @@ export function unwrapFrame(
   };
 }
 
-/** One tile of a `get_frame { sources }` sheet, as the model is told about it. */
-interface SheetTileFact {
-  readonly tile: number;
-  readonly assetId: string;
-  readonly name: string;
-  readonly sourceSeconds: number;
-  readonly durationSeconds?: number;
-  readonly error?: string;
-}
-
-function sheetTiles(value: unknown): SheetTileFact[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry): SheetTileFact[] => {
-    const tile = (entry ?? {}) as Record<string, unknown>;
-    if (typeof tile.index !== 'number' || typeof tile.asset_id !== 'string') return [];
-    return [
-      {
-        tile: tile.index,
-        assetId: tile.asset_id,
-        name: typeof tile.name === 'string' ? tile.name : tile.asset_id,
-        sourceSeconds: typeof tile.source_seconds === 'number' ? tile.source_seconds : 0,
-        ...(typeof tile.duration_seconds === 'number'
-          ? { durationSeconds: tile.duration_seconds }
-          : {}),
-        ...(typeof tile.error === 'string' ? { error: tile.error } : {}),
-      },
-    ];
-  });
-}
-
 /**
  * A multi-source sheet: one image, and the tile list IN ORDER so the model can say "tile 7"
- * and mean an asset id. The label names every tile, because the image's own labels are
- * the only other place the numbering lives.
+ * and mean an asset id. The editor's label names every tile; the model reads the list in the
+ * result (`source-sheet.ts`), so its caption only says which sheet this is.
  */
 function unwrapSourceSheet(
   record: Record<string, unknown>,
   base64: string,
   mediaType: string,
 ): HostToolOutcome {
-  const tiles = sheetTiles(record.tiles);
+  const tiles = readSheetTiles(record.tiles);
   if (base64 === '' || !FORWARDABLE_IMAGE_TYPES.has(mediaType) || tiles.length === 0) {
     const reason = unreadableEngineAnswer(
       `the engine returned no usable source sheet (media type ${mediaType || 'missing'}, ` +
@@ -1457,6 +1428,7 @@ function unwrapSourceSheet(
         mediaType: mediaType as AiImage['mediaType'],
         base64,
         label,
+        historyCaption: sourceSheetCaption(tiles),
         ...(width > 0 && height > 0 ? { width, height } : {}),
       },
     ],
@@ -1508,14 +1480,20 @@ function unwrapEditSheets(
     if (image === undefined || on.length === 0) return [];
     const label = `${momentsText(on)} of the edit, ${spanText(on)}`;
     const [first, last] = [on[0]!.index, on.at(-1)!.index];
+    const numbered = `tiles ${String(first)} to ${String(last)}`;
+    const sheet = `sheet ${String(position + 1)} of ${String(sheets.length)}`;
     return [
       {
         ...image,
         label:
           sheets.length === 1
             ? `${label}, tiles numbered in order`
-            : `sheet ${String(position + 1)} of ${String(sheets.length)}: ${label}, ` +
-              `tiles ${String(first)} to ${String(last)}`,
+            : `${sheet}: ${label}, ${numbered}`,
+        // The result already says how many moments there are and what each tile is.
+        historyCaption:
+          sheets.length === 1
+            ? `the edit, ${spanText(on)}`
+            : `${sheet}, ${numbered}, ${spanText(on)}`,
         timelineSeconds: on.filter((tile) => tile.error === undefined).map((tile) => tile.seconds),
       },
     ];

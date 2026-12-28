@@ -45,7 +45,7 @@ import type {
   ToolCall,
 } from './providers/types.js';
 import type { HostToolExecutor, HostToolOutcome } from './tool-executor.js';
-import type { ContextInput } from './context-builder.js';
+import { estimateTokens, type ContextInput } from './context-builder.js';
 import { makeProject } from './__fixtures__/project.js';
 import { assembleEdit } from './assemble.js';
 import { getTool } from './tool-registry.js';
@@ -1708,10 +1708,9 @@ describe('streamAgent', () => {
     expect(third).not.toContain(ninth);
   });
 
-  it('keeps a pinned playbook out of the run history (ADR 0057)', async () => {
-    // A playbook body left in the history could be cleared for room mid-run, so a long run
-    // would lose the craft it paid a turn for and re-load it. The body rides once, in the
-    // pinned Skills section.
+  it('keeps a loaded playbook, once, to the end of a long run (ADR 0057)', async () => {
+    // A playbook that could be cleared for room mid-run would cost a long run the craft it
+    // paid a turn for. It is a history entry of its own, which nothing clears.
     const { BUNDLED_SKILLS } = await import('./skills.js');
     const skill = BUNDLED_SKILLS.find((s) => s.name === 'keyframe-animation');
     if (!skill) throw new Error('fixture skill missing');
@@ -1746,7 +1745,7 @@ describe('streamAgent', () => {
         } as AiResponse;
       },
     };
-    await drain(
+    const events = await drain(
       new Orchestrator(provider).streamAgent(input, opts(), { maxSteps: 9, autoRepair: false }),
     );
 
@@ -1758,8 +1757,17 @@ describe('streamAgent', () => {
     // Once, not once per turn: a body duplicated into the rolling log would be re-billed
     // every turn and would age out with it.
     expect(last.split(skill.body)).toHaveLength(2);
-    // And the log note points at the pinned copy rather than repeating it.
-    expect(last).toContain('keyframe-animation playbook loaded');
+    // And the step's own note points at the pinned copy rather than repeating it.
+    expect(last).toContain('its full playbook is above, in the run history');
+    // The account names it, apart from the history it sits in.
+    const usage = events.filter((e) => e.type === 'context_usage').at(-1);
+    const rows = usage?.type === 'context_usage' ? usage.manifest.sections : [];
+    const pinned = rows.filter((row) => row.label.startsWith('pinned playbook'));
+    expect(pinned.map((row) => row.label)).toEqual(['pinned playbook (1)']);
+    expect(pinned[0]!.tokenEstimate).toBeGreaterThan(estimateTokens(skill.body));
+    expect(rows.find((row) => row.label === 'run history')!.tokenEstimate).toBeLessThan(
+      pinned[0]!.tokenEstimate,
+    );
   });
 
   it('honours a caller-supplied skills manifest instead of defaulting to the bundle', async () => {
@@ -3740,6 +3748,37 @@ describe('streamAgent checkpoint + resume (R3 C2)', () => {
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
   });
 
+  it('keeps the playbooks the interrupted run loaded, once each (ADR 0057)', async () => {
+    const body = 'Caption playbook body.';
+    const withSkills: ContextInput = {
+      ...input,
+      skills: [{ name: 'captions', description: 'caption craft', tools: [], body }],
+    };
+    const load: AiResponse = {
+      text: 'load',
+      toolCalls: [{ id: 's1', name: 'load_skill', arguments: { name: 'captions' } }],
+    };
+    const first = new ScriptedProvider([
+      load,
+      { text: 'edit', toolCalls: [deleteRange('a', 0, 3)] },
+      { text: 'done' },
+    ]);
+    const { log } = await new Orchestrator(first).agent(withSkills);
+    const provider = new ScriptedProvider([load, { text: 'done' }]);
+    await drain(
+      new Orchestrator(provider).streamAgent(withSkills, opts(), {
+        resume: { log, stepsCompleted: 2 },
+      }),
+    );
+    for (const request of provider.requests) {
+      const sent = request.messages.map((m) => m.content).join('\n');
+      expect(sent.split(body)).toHaveLength(2);
+    }
+    expect(provider.requests[1]!.messages.map((m) => m.content).join('\n')).toContain(
+      'already loaded earlier this run',
+    );
+  });
+
   it('carries the model plan through the checkpoint into the resumed run (AL5)', async () => {
     // #149: the plan lived in conductor state only, so Resume replayed the edits and then
     // re-planned from the brief. The checkpoint now carries it; the resumed run starts on it.
@@ -5137,8 +5176,7 @@ describe('streamAgent concurrent read batches (E1)', () => {
  */
 describe('streamAgent prompt-prefix stability (E3)', () => {
   /**
-   * The run-stable head is now its OWN message — the contract + committed plan + pinned
-   * skills — sitting between the system prefix and the run history, and
+   * The run-stable head is now its OWN message — the contract + committed plan — sitting between the system prefix and the run history, and
    * flagged `cacheBoundary` so the Anthropic provider can put a cache breakpoint at its
    * end. It used to be a string prefix of the trailing message, which placed it AFTER
    * `buildContext`'s project block; that block re-renders from the mutating working copy,
@@ -5192,34 +5230,39 @@ describe('streamAgent prompt-prefix stability (E3)', () => {
     expect(turn1!.messages.at(-1)!.content).toContain('keep the intro');
   });
 
-  it('pinning a skill re-derives the head once, then it is stable again (memo revalidation)', async () => {
-    const withSkills: ContextInput = {
-      ...input,
-      skills: [
+  it.each(['streaming', 'legacy'] as const)(
+    'loading a playbook changes no byte that came before it (%s loop)',
+    async (loop) => {
+      const body = 'Caption playbook body.';
+      const withSkills: ContextInput = {
+        ...input,
+        skills: [{ name: 'captions', description: 'caption craft', tools: [], body }],
+      };
+      const provider = new ScriptedProvider([
+        { text: 'read', toolCalls: [{ id: 'r1', name: 'get_timeline', arguments: {} }] },
         {
-          name: 'captions',
-          description: 'caption craft',
-          tools: [],
-          body: 'Caption playbook body.',
+          text: 'load',
+          toolCalls: [{ id: 's1', name: 'load_skill', arguments: { name: 'captions' } }],
         },
-      ],
-    };
-    const provider = new ScriptedProvider([
-      {
-        text: 'load',
-        toolCalls: [{ id: 's1', name: 'load_skill', arguments: { name: 'captions' } }],
-      },
-      { text: 'read', toolCalls: [{ id: 'r1', name: 'get_timeline', arguments: {} }] },
-      { text: 'done', toolCalls: [] },
-    ]);
-    await drain(new Orchestrator(provider).streamAgent(withSkills, opts()));
-    const [, turn2, turn3] = provider.requests;
-    // After the pin, the skill body is in the cached head…
-    const head2 = headMessageOf(turn2!.messages);
-    expect(head2.content).toContain('Caption playbook body.');
-    // …and turns 2→3 share that new head byte-for-byte, so the playbook is billed once.
-    expect(headMessageOf(turn3!.messages)).toEqual(head2);
-  });
+        { text: 'cut', toolCalls: [deleteRange('a', 0, 1)] },
+        { text: 'done', toolCalls: [] },
+      ]);
+      const orchestrator = new Orchestrator(provider);
+      if (loop === 'streaming') await drain(orchestrator.streamAgent(withSkills, opts()));
+      else await orchestrator.agent(withSkills);
+      const [, before, after, later] = provider.requests;
+      expect(headMessageOf(after!.messages)).toEqual(headMessageOf(before!.messages));
+      const contents = (request: AiCompletionRequest): string[] =>
+        request.messages.slice(0, -1).map((m) => m.content);
+      expect(contents(after!).slice(0, contents(before!).length)).toEqual(contents(before!));
+      expect(contents(later!).slice(0, contents(after!).length)).toEqual(contents(after!));
+      // In the history, once, ahead of the note that points up at it.
+      const holding = contents(after!).findIndex((content) => content.includes(body));
+      expect(holding).toBeGreaterThan(after!.messages.findIndex((m) => m.cacheBoundary === true));
+      expect(contents(after!)[holding + 1]).toContain('its full playbook is above');
+      expect(contents(later!).filter((content) => content.includes(body))).toHaveLength(1);
+    },
+  );
 
   it("regression: the editor's request is billed once per run, not once per turn", async () => {
     // `assembleContext`'s own comment said the request was cacheable prefix; the code put
@@ -6233,6 +6276,37 @@ describe('load_tools changes what the next turn is offered', () => {
     const second = provider.requests[1]?.tools ?? [];
     // Loading a domain grows the block; the point is that turn one never paid for it.
     expect(second.length).toBeGreaterThan(first.length);
+  });
+
+  // A cached prompt prefix starts with the tool block, so one changed tool re-bills the whole
+  // run: there every domain is offered from the first call and the block never moves.
+  describe.each(['anthropic', 'claude-agent-sdk'] as const)('on %s, which caches', (name) => {
+    const cachingProvider = () =>
+      new ScriptedProvider(
+        [
+          { text: 'getting the caption tools', toolCalls: [loadCall] },
+          { text: 'done', toolCalls: [] },
+        ],
+        { name, modelId: 'claude-sonnet-5' },
+      );
+    const expectStableTools = (provider: ScriptedProvider) => {
+      const [first, second] = provider.requests;
+      expect(first?.tools?.map((t) => t.name)).toContain('apply_color_grade');
+      expect(JSON.stringify(second?.tools)).toBe(JSON.stringify(first?.tools));
+      expect(toolNote(provider, 1)).toContain('these tools are already available to you');
+    };
+
+    it('sends the streaming run an identical tool block after load_tools', async () => {
+      const provider = cachingProvider();
+      await drain(new Orchestrator(provider).streamAgent(input, opts()));
+      expectStableTools(provider);
+    });
+
+    it('sends the non-streaming run an identical tool block after load_tools', async () => {
+      const provider = cachingProvider();
+      await new Orchestrator(provider).agent(input);
+      expectStableTools(provider);
+    });
   });
 
   // Run 001be135: one skill loaded in 31 calls. load_tools is the call every run makes

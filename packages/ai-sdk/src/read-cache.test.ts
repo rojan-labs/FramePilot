@@ -71,6 +71,19 @@ describe('the read memo (P1.1)', () => {
     expect(notes.split(MEMO_MARKER).length - 1).toBe(1);
   });
 
+  it('answers a repeat with the digest the first read gave, not the JSON of the payload', async () => {
+    const get = (id: string): ToolCall => ({
+      id,
+      name: 'get_clip',
+      arguments: { clipId: 'clip_a' },
+    });
+    const notes = feedback(await run([get('a'), get('b')]));
+    const repeat = notes.split('\n').findIndex((line) => line.includes('→ - clip_a asset='));
+    expect(repeat).toBeGreaterThan(-1);
+    expect(notes).toContain(MEMO_MARKER);
+    expect(notes).not.toContain('→ {"');
+  });
+
   it('re-executes a read once an edit has moved the timeline', async () => {
     const provider = await run([read('a'), trim, read('b')]);
     expect(feedback(provider)).not.toContain(MEMO_MARKER);

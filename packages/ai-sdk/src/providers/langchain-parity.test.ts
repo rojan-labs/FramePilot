@@ -39,7 +39,7 @@ const CONFIG: ProviderConfig = {
 const REQUEST: AiCompletionRequest = {
   messages: [
     { role: 'system', content: 'SYSTEM CONTRACT' },
-    // The run-stable prefix: agent contract + committed plan + pinned playbooks.
+    // The run-stable prefix: agent contract + committed plan.
     { role: 'user', content: 'PINNED PREFIX', cacheBoundary: true },
     { role: 'assistant', content: 'understood' },
     // Turn-varying tail — must stay OUTSIDE the cached prefix.

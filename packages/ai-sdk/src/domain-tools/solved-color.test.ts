@@ -426,6 +426,18 @@ describe('greys (ADR 0220)', () => {
     );
   });
 
+  it('counts a long list of shots for the model; the card still names them', () => {
+    const clips = Array.from({ length: 8 }, (_, i) => `shot_${String(i)}`);
+    const args = { clipIds: ['shot_a', ...clips], look: 'warmer' };
+    const ctx = context({ onScreen: { shot_a: onScreen(0.45) } });
+    const note = colorSolveNote('apply_look', ctx, args);
+    expect(note).toContain('8 clips (shot_0, shot_1, shot_2, shot_3, shot_4, shot_5 …and 2 more)');
+    expect(note).toContain('"warmer" at medium is a measured step');
+    const card = colorSolveNote('apply_look', ctx, args, undefined, 'editor');
+    expect(card).toContain('"shot_7" could not be rendered');
+    expect(card).toContain('is a fixed step in MEASURED units from the picture as it was');
+  });
+
   it('says when a match had to read the cast from whole frames', () => {
     const args = { targetClipIds: ['shot_b'], referenceClipId: 'shot_a' };
     const both = context({ onScreen: { shot_a: leaning(0, 0), shot_b: leaning(0, 0.05) } });

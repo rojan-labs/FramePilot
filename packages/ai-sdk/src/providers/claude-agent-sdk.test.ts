@@ -22,9 +22,12 @@ import {
   buildToolServer,
   classifyAgentSdkError,
   listClaudeAgentSdkModels,
+  HISTORY_CACHE_CONTROL,
+  HISTORY_PICTURES_END,
   renderMessages,
   stripToolPrefix,
   usageFromModelUsage,
+  type AgentSdkContentBlock,
   type AgentSdkModule,
   type McpModule,
 } from './claude-agent-sdk.js';
@@ -133,6 +136,31 @@ describe('the options actually sent to the SDK', () => {
     expect(options['systemPrompt']).toEqual({ type: 'custom', prompt: '' });
   });
 
+  it('asks the CLI for a five-minute cache and keeps the parent environment', async () => {
+    vi.stubEnv('FRAMEPILOT_TEST_PARENT_ENV', 'kept');
+    try {
+      const { module, calls } = fakeSdk(textFrames);
+      const provider = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
+        Promise.resolve(module),
+      );
+      await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+      const env = calls[0]?.options['env'];
+      expect(env).toEqual({
+        ...process.env,
+        FORCE_PROMPT_CACHING_5M: '1',
+        CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '1',
+      });
+      expect(env).toMatchObject({ FRAMEPILOT_TEST_PARENT_ENV: 'kept' });
+      expect(process.env['FORCE_PROMPT_CACHING_5M']).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('marks the history for five minutes too, because the API refuses mixed lifetimes', () => {
+    expect(HISTORY_CACHE_CONTROL).toEqual({ type: 'ephemeral' });
+  });
+
   it('registers a PreToolUse hook that defers rather than executes', async () => {
     const { module, calls } = fakeSdk(textFrames);
     const provider = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
@@ -237,7 +265,7 @@ describe('renderMessages', () => {
       type: 'image',
       source: { type: 'base64', media_type: 'image/jpeg', data: 'AAECAw==' },
     };
-    const mark = { cache_control: { type: 'ephemeral', ttl: '1h' } };
+    const mark = { cache_control: { type: 'ephemeral' } };
     const early = renderMessages([
       head,
       { ...one, historyBoundary: true },
@@ -258,14 +286,62 @@ describe('renderMessages', () => {
       { type: 'text', text: '[user]\nstep 1' },
       { type: 'text', text: '\n\n[user]\nstep 2' },
       image,
-      { type: 'text', text: '[user]\nstep 3', ...mark },
+      { type: 'text', text: HISTORY_PICTURES_END },
+      { type: 'text', text: '\n\n[user]\nstep 3', ...mark },
       { type: 'text', text: '\n\n[user]\nlater' },
     ]);
     expect(renderMessages([head, { ...two, historyBoundary: true }, one]).content).toEqual([
       { type: 'text', text: '[user]\nstep 2' },
-      { ...image, ...mark },
-      { type: 'text', text: '[user]\nstep 1' },
+      image,
+      { type: 'text', text: HISTORY_PICTURES_END, ...mark },
+      { type: 'text', text: '\n\n[user]\nstep 1' },
     ]);
+  });
+
+  describe('a history step that ends with pictures', () => {
+    const frame = { mediaType: 'image/jpeg', base64: 'AAECAw==' } as const;
+    const looked = { role: 'user', content: 'looked', images: [frame, frame] } as const;
+    const turn = { role: 'user', content: 'now' } as const;
+    const blocksOf = (messages: Parameters<typeof renderMessages>[0]) => {
+      const { content } = renderMessages(messages);
+      if (typeof content === 'string') throw new Error('expected content blocks');
+      return content;
+    };
+
+    it('marks a text block after the pictures, because the CLI drops a marker on an image', () => {
+      const blocks = blocksOf([{ ...looked, historyBoundary: true }, turn]);
+      const marked = blocks.filter((block) => block.cache_control !== undefined);
+      expect(marked).toEqual([
+        { type: 'text', text: HISTORY_PICTURES_END, cache_control: HISTORY_CACHE_CONTROL },
+      ]);
+      const lastImage = blocks.map((block) => block.type).lastIndexOf('image');
+      expect(blocks.indexOf(marked[0]!)).toBe(lastImage + 1);
+    });
+
+    it('keeps the cached blocks the same when the history grows', () => {
+      const early = blocksOf([{ ...looked, historyBoundary: true }, turn]);
+      const later = blocksOf([
+        looked,
+        { role: 'user', content: 'next step', historyBoundary: true },
+        turn,
+      ]);
+      const cachedLength = early.findIndex((block) => block.cache_control !== undefined) + 1;
+      const unmarked = early
+        .slice(0, cachedLength)
+        .map(({ cache_control: _marker, ...block }) => block);
+      expect(cachedLength).toBe(4);
+      expect(later.slice(0, cachedLength)).toEqual(unmarked);
+      expect(later[cachedLength]).toEqual({
+        type: 'text',
+        text: '\n\n[user]\nnext step',
+        cache_control: HISTORY_CACHE_CONTROL,
+      });
+    });
+
+    it('leaves pictures in the turn message, after the history, without a closing block', () => {
+      const blocks = blocksOf([{ ...turn, historyBoundary: true }, looked]);
+      expect(blocks.map((block) => block.type)).toEqual(['text', 'text', 'image', 'image']);
+    });
   });
 
   it('never puts an image into the system prompt, which is text', () => {
@@ -831,6 +907,159 @@ describe('tool declaration', () => {
 });
 
 // ---------------------------------------------------------------------------
+// refreshPromptCache: the cached prefix must come out identical to the real call's
+// ---------------------------------------------------------------------------
+
+describe('refreshPromptCache', () => {
+  const tools = [{ name: 'trim_clip', description: 'Trim.', parameters: { type: 'object' } }];
+  const mcpModule = {
+    Server: class {
+      public setRequestHandler(schema: unknown, handler: () => Promise<unknown>): void {
+        if (schema === 'list') (this as { list?: unknown }).list = handler;
+      }
+    },
+    ListToolsRequestSchema: 'list',
+    CallToolRequestSchema: 'call',
+  } as unknown as McpModule;
+  const picture = { mediaType: 'image/png', base64: 'QUJD' } as const;
+  const messages: readonly AiMessage[] = [
+    { role: 'system', content: 'You edit video.' },
+    { role: 'user', content: 'The request.', cacheBoundary: true },
+    { role: 'assistant', content: 'Step 1.' },
+    { role: 'user', content: 'Step 2 saw this.', images: [picture], historyBoundary: true },
+    { role: 'system', content: 'A late rule.' },
+    { role: 'user', content: 'Where you stand: step 3.' },
+  ];
+
+  interface SentCall {
+    readonly options: Record<string, unknown>;
+    content: unknown;
+  }
+
+  /** A fake SDK that reads the prompt of every process that is given one. */
+  function capturingSdk(frames: readonly unknown[]): { module: AgentSdkModule; calls: SentCall[] } {
+    const calls: SentCall[] = [];
+    const module = {
+      query(params: { prompt: unknown; options: Record<string, unknown> }) {
+        const call: SentCall = { options: params.options, content: undefined };
+        calls.push(call);
+        return (async function* () {
+          if (typeof params.prompt === 'string') call.content = params.prompt;
+          else {
+            for await (const m of params.prompt as AsyncIterable<{
+              message: { content: unknown };
+            }>) {
+              call.content = m.message.content;
+              break;
+            }
+          }
+          for (const frame of frames) yield frame as never;
+        })();
+      },
+    } as unknown as AgentSdkModule;
+    return { module, calls };
+  }
+
+  const provider = (module: AgentSdkModule, prewarm = false) =>
+    new ConcreteClaudeAgentSdkProvider(
+      { name: 'claude-agent-sdk' },
+      async () => Promise.resolve(module),
+      async () => Promise.resolve(mcpModule),
+      prewarm,
+    );
+
+  const listedTools = async (call: SentCall | undefined): Promise<unknown> => {
+    const servers = call?.options['mcpServers'] as {
+      framepilot: { instance: { list: () => Promise<unknown> } };
+    };
+    return servers.framepilot.instance.list();
+  };
+
+  it('sends the same system prompt, tools, options and blocks up to the history mark', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const p = provider(module);
+    const request = { messages, tools, reasoningEffort: 'high' } as const;
+    await p.complete(request);
+    const usage = await p.refreshPromptCache(request);
+    const [real, refresh] = calls;
+
+    expect(refresh?.options['systemPrompt']).toEqual(real?.options['systemPrompt']);
+    expect(await listedTools(refresh)).toEqual(await listedTools(real));
+    // Effort is part of what the API caches the messages under, so it must not be lowered.
+    for (const key of ['model', 'effort', 'env', 'settings', 'title', 'maxTurns']) {
+      expect(refresh?.options[key], key).toEqual(real?.options[key]);
+    }
+
+    const realBlocks = real?.content as readonly AgentSdkContentBlock[];
+    const refreshBlocks = refresh?.content as readonly AgentSdkContentBlock[];
+    const mark = realBlocks.findIndex((block) => block.cache_control !== undefined);
+    expect(mark).toBeGreaterThan(0);
+    expect(refreshBlocks.slice(0, mark + 1)).toEqual(realBlocks.slice(0, mark + 1));
+    expect(refreshBlocks.slice(mark + 1)).toEqual([
+      { type: 'text', text: '\n\n[user]\nReply with the single word ok.' },
+    ]);
+    expect(usage).toEqual({ inputTokens: 12, outputTokens: 4, cacheReadInputTokens: 900 });
+  });
+
+  it('keeps the system prompt alive when the run has no history yet', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const p = provider(module);
+    const request = { messages: [...messages.slice(0, 2), messages[5]!], tools };
+    await p.complete(request);
+    await p.refreshPromptCache(request);
+    expect(calls[1]?.options['systemPrompt']).toEqual(calls[0]?.options['systemPrompt']);
+    expect(calls[1]?.content).toBe('[user]\nReply with the single word ok.');
+  });
+
+  it('sends nothing when the request marks nothing as cached', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const usage = await provider(module).refreshPromptCache({
+      messages: [{ role: 'user', content: 'hi' }],
+    });
+    expect(usage).toBeUndefined();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('drops a tool the model asks for', async () => {
+    const { module } = capturingSdk([
+      {
+        type: 'assistant',
+        message: {
+          id: 'm1',
+          content: [{ type: 'tool_use', id: 't1', name: 'mcp__framepilot__trim_clip', input: {} }],
+        },
+      },
+      ...textFrames,
+    ]);
+    const usage = await provider(module).refreshPromptCache({ messages, tools });
+    expect(Object.keys(usage ?? {})).not.toContain('toolCalls');
+    expect(usage?.outputTokens).toBe(4);
+  });
+
+  it('leaves the process waiting for the next step alone', async () => {
+    const { module, calls } = capturingSdk(textFrames);
+    const p = provider(module, true);
+    const request = { messages, tools };
+    try {
+      await p.complete(request);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(calls).toHaveLength(2);
+      await p.refreshPromptCache(request);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The refresh spawned its own process and pre-spawned nothing.
+      expect(calls).toHaveLength(3);
+      expect(calls[1]?.content).toBeUndefined();
+      expect((calls[1]?.options['abortController'] as AbortController).signal.aborted).toBe(false);
+      await p.complete(request);
+      expect(calls[1]?.content).toEqual(calls[0]?.content);
+    } finally {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      p.dispose();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The warm process (module header, "Why the next process is spawned before its prompt")
 // ---------------------------------------------------------------------------
 
@@ -889,6 +1118,12 @@ describe('warm process', () => {
     await settle();
     expect(calls).toHaveLength(2);
     expect(typeof calls[1]?.prompt).not.toBe('string');
+    // The waiting process must cache like the cold one, or its call is refused.
+    expect(calls[1]?.options['env']).toEqual(calls[0]?.options['env']);
+    expect(calls[1]?.options['env']).toMatchObject({
+      FORCE_PROMPT_CACHING_5M: '1',
+      CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '1',
+    });
     expect(fed).toEqual([]);
     p.dispose();
   });

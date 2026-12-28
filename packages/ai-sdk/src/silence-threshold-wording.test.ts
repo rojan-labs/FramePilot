@@ -43,7 +43,7 @@ describe('the model digest says it is a level, not a judgement', () => {
     });
     expect(digest).toContain('3 silent gaps under -30 dB');
     expect(digest).toContain('a level, not a judgement');
-    expect(digest).toContain('lower noiseFloorDb');
+    expect(digest).toContain('quiet ambience counts');
   });
 
   it('adds no qualification it cannot back, for a payload with no floor', () => {

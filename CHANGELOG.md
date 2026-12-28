@@ -39,6 +39,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI: with your Claude login, a step that takes several minutes, such as removing a background, no longer makes the next step pay for the whole edit so far again.
+- AI: edits through your Claude login cost less, because what the assistant keeps in memory between steps is now stored at a lower rate.
 - AI: the assistant now judges a colour cast by what should be grey in a shot, such as gravel, cloud or snow, instead of the average of the whole picture. Green hills no longer hide a magenta tint, matching two shots no longer tints one with the other's subject when both have something grey in them, and removing a cast leaves the subject its colour.
 - Media: long footage is ready much sooner on a Mac. The preview copy of an H.264 file up to 1080p is made on the processor instead of the video decoder, which was the slow part. 4K clips get their thumbnails sooner too. Preview copies you already have are kept.
 - Media: the waveform and thumbnails of a long clip appear within seconds instead of after its preview copy, and the bin shows how far the preview copies have got. Removing a clip stops the work on it.
@@ -63,6 +65,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: an edit through your Claude login no longer sometimes reads the whole project a second time in one step, which made that step slow and cost twice as much.
+- AI edits cost less with Claude: when the assistant reads one of its editing guides partway through an edit, the whole edit so far is no longer billed again.
+- AI edits cost less with Claude: the assistant has all its tools from the first step, so picking up new ones no longer bills the whole edit so far again.
+- AI edits cost less: after a step where the agent looked at frames, the run history is no longer billed again in full on the following steps.
 - Player: the pause icon stays visible while a video plays. It used to turn white on the white button.
 - Split screens, grids and picture in picture no longer show a thin black line between or beside the pictures, in the monitor or the export, and slow zooms hold their centre.
 - AI: matching the colour of a cropped shot measures the part you see. Two people cropped out of one call recording used to be measured as the whole call screen, so the assistant was told they already matched.

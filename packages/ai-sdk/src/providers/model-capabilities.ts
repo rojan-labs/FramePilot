@@ -340,6 +340,30 @@ const VISION_MODEL_PREFIXES: readonly string[] = Object.freeze([
   'phi-4-multimodal',
 ]);
 
+/** The providers whose adapter marks the prompt prefix for the vendor to cache. */
+const PREFIX_CACHING_PROVIDERS: ReadonlySet<ProviderName> = new Set([
+  'anthropic',
+  'claude-agent-sdk',
+]);
+
+/**
+ * Does this provider bill a repeated prompt prefix at the cache rate?
+ *
+ * Both of these speak Anthropic's wire format, where the tool block comes first in the
+ * cached prefix: changing one tool re-writes the system prompt and the whole run history to
+ * the cache at up to twice the input price, while an unchanged block costs a tenth of its
+ * size per call. So a caller holds the tool set still here, and keeps it small elsewhere.
+ *
+ * The gateways answer `false` although `langchain-chat.ts` forwards the marker to them:
+ * whether it is honoured depends on the model behind the gateway, which is not known here.
+ *
+ * @param provider - The configured provider.
+ * @returns `true` only when the adapter itself places cache breakpoints that are honoured.
+ */
+export function cachesPromptPrefix(provider: ProviderName): boolean {
+  return PREFIX_CACHING_PROVIDERS.has(provider);
+}
+
 /**
  * Can this provider+model pair actually READ an image we attach to a message?
  *

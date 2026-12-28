@@ -28,6 +28,7 @@ import {
   type FactScope,
   type RunWorkingState,
   type VerificationRecord,
+  CARRIED_FACT_PREFIX,
   committedDecisions,
   isExecutionStage,
   isRequestEcho,
@@ -67,6 +68,11 @@ const STATEMENT_CHARS = 180;
 
 /** How many distinct failed intents one FAILED row names before counting the rest. */
 const FAILED_INTENTS_SHOWN = 3;
+
+/** Characters of one FAILED row when the run history above holds the failure in full. */
+export const FAILED_ENTRY_CHARS = 400;
+/** The share of a capped row its call names may take, so a grouped row still says why. */
+const FAILED_NAMES_CHARS = FAILED_ENTRY_CHARS / 2;
 
 /** What a distilled conclusion carries back to the reducer. */
 export interface Distillation {
@@ -211,6 +217,17 @@ function renderFact(fact: Fact): string {
 }
 
 /**
+ * Is this fact one the run history never showed?
+ *
+ * Two kinds are: what an earlier run established, and what the picture check measured on a
+ * cut after it landed, which reaches the model through the ledger alone. Every other fact is
+ * the first line of a tool result the history holds, or the arrangement, which the timeline
+ * beside the briefing states in full.
+ */
+const isOutsideHistory = (fact: Fact): boolean =>
+  fact.kind === 'verification' || fact.statement.startsWith(CARRIED_FACT_PREFIX);
+
+/**
  * The state briefing: what this run knows, decided, did, and must do next.
  *
  * Returns '' for a run that has established nothing yet, so a first turn is not handed an
@@ -226,10 +243,17 @@ function renderFact(fact: Fact): string {
  * eleven on every turn — 7,800 characters telling the model one thing. Grouped, the run
  * reads "this reason, these calls" once, and a NEW reason still stands out as a new row.
  *
- * Intents are the ledger's own strings (a tool name and its arguments), kept whole because
- * the model needs them to tell which of its calls a reason applies to.
+ * Intents are the ledger's own strings (a tool name and its arguments), because the model
+ * needs them to tell which of its calls a reason applies to.
+ *
+ * @param capped - Hold each row to {@link FAILED_ENTRY_CHARS}: the history has the full text.
  */
-function groupFailures(failed: readonly RunWorkingState['operations'][number][]): string[] {
+function groupFailures(
+  failed: readonly RunWorkingState['operations'][number][],
+  capped: boolean,
+): string[] {
+  const upTo = (text: string, limit: number): string =>
+    capped && text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
   const byReason = new Map<string, string[]>();
   for (const operation of failed) {
     const reason = operation.failureReason ?? 'no reason recorded';
@@ -238,11 +262,12 @@ function groupFailures(failed: readonly RunWorkingState['operations'][number][])
     else byReason.set(reason, [operation.intent]);
   }
   return [...byReason.entries()].map(([reason, intents]) => {
-    if (intents.length === 1) return `- ${intents[0]}: ${reason}`;
+    if (intents.length === 1) return upTo(`- ${intents[0]}: ${reason}`, FAILED_ENTRY_CHARS);
     const shown = intents.slice(0, FAILED_INTENTS_SHOWN).join('; ');
     const rest = intents.length - FAILED_INTENTS_SHOWN;
     const names = rest > 0 ? `${shown}; and ${String(rest)} more` : shown;
-    return `- ${String(intents.length)} calls (${names}): ${reason}`;
+    const calls = `${String(intents.length)} calls (${upTo(names, FAILED_NAMES_CHARS)})`;
+    return upTo(`- ${calls}: ${reason}`, FAILED_ENTRY_CHARS);
   });
 }
 
@@ -306,6 +331,15 @@ export function buildStateBriefing(
    * neither the model nor the timeline.
    */
   coverage?: CutCoverage,
+  /**
+   * The request carries the run history and nothing was dropped from it
+   * (`run-history.ts#holdsWholeRun`, ADR 0213). It then shows every read and edit already, so
+   * ALREADY APPLIED is left out, ESTABLISHED keeps only facts the history never showed, and a
+   * FAILED row is capped. A result cleared for room does not matter here: its call and recall
+   * handle stay in the history. Once a whole entry is dropped this is false, and the sections
+   * come back in full, because they are then the only record of it.
+   */
+  historyHoldsRun = false,
 ): string {
   const sections: string[] = [];
   // Is this text just the editor's request back again?
@@ -402,8 +436,9 @@ export function buildStateBriefing(
   const pace = isExecutionStage(state.stage) ? ` ${EXECUTION_PACE}` : '';
   sections.push(`STAGE\nYou are at "${state.stage}"${completed}. Continue from here.${pace}`);
 
-  if (state.facts.length > 0) {
-    sections.push(`ESTABLISHED — do not gather again\n${state.facts.map(renderFact).join('\n')}`);
+  const facts = historyHoldsRun ? state.facts.filter(isOutsideHistory) : state.facts;
+  if (facts.length > 0) {
+    sections.push(`ESTABLISHED — do not gather again\n${facts.map(renderFact).join('\n')}`);
   }
 
   const decisions = committedDecisions(state).filter((d) => !echoesRequest(d.decision));
@@ -442,12 +477,15 @@ export function buildStateBriefing(
 
   const succeeded = state.operations.filter((o) => o.status === 'succeeded');
   const failed = state.operations.filter((o) => o.status === 'failed');
-  if (succeeded.length > 0) {
+  if (succeeded.length > 0 && !historyHoldsRun) {
     sections.push(`ALREADY APPLIED — do not repeat\n${tallyIntents(succeeded).join('\n')}`);
   }
   if (failed.length > 0) {
     sections.push(
-      `FAILED — fix the cause, do not retry unchanged\n${groupFailures(failed).join('\n')}`,
+      `FAILED — fix the cause, do not retry unchanged\n${groupFailures(
+        failed,
+        historyHoldsRun,
+      ).join('\n')}`,
     );
   }
 
@@ -523,7 +561,9 @@ export function buildStateBriefing(
     '',
     '',
     'RUN STATE — this run is already in progress. Continue it; do not restart your',
-    'analysis, and do not repeat anything listed as established or applied.',
+    historyHoldsRun
+      ? 'analysis, and do not repeat a read or an edit the run history above already shows.'
+      : 'analysis, and do not repeat anything listed as established or applied.',
     // The briefing is written in the imperative second person, and a model told to
     // "continue from here" opens its reply by saying so ("I'll continue from the interpret
     // stage…"). That sentence is this machinery talking to itself in front of the editor,

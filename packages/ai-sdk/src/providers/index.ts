@@ -255,6 +255,16 @@ class LazyLoadedProvider implements AiProvider {
     yield* provider.stream(request, signal);
   }
 
+  /**
+   * Passed through to the adapter. Present only for the provider whose adapter has it, known
+   * before the adapter loads, so the orchestrator can tell which providers can refresh: without
+   * this every host got a provider that could not, and the refresh never ran.
+   */
+  public get refreshPromptCache(): AiProvider['refreshPromptCache'] {
+    if (this.name !== 'claude-agent-sdk') return undefined;
+    return async (request, signal) => (await this.load()).refreshPromptCache?.(request, signal);
+  }
+
   private async load(): Promise<AiProvider> {
     this.delegate ??= await this.loader(this.config);
     return this.delegate;

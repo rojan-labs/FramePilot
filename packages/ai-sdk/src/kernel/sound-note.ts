@@ -21,6 +21,7 @@ import {
   trackState,
   type SoundFacet,
 } from '../clip-treatments.js';
+import { SETTING_NOTE_MAX_CLIPS, someClipIds } from '../clip-id-list.js';
 import { PLACEMENT_NOTE_MAX_CLIPS } from './placement-note.js';
 
 type Track = Project['timeline']['tracks'][number];
@@ -67,13 +68,13 @@ interface SoundGroup {
 }
 
 function groupWords({ track, state, clipIds }: SoundGroup): string {
-  const shown = clipIds.slice(0, PLACEMENT_NOTE_MAX_CLIPS).join(', ');
-  const rest = clipIds.length - PLACEMENT_NOTE_MAX_CLIPS;
-  const who =
-    clipIds.length > 1 && clipIds.length === track.clips.length
-      ? `all ${String(clipIds.length)} clips`
-      : `${shown}${rest > 0 ? ` and ${String(rest)} more` : ''}`;
-  return `${who} on ${track.id}${track.muted === true ? ' (track muted)' : ''}: ${state}`;
+  const where = `on ${track.id}${track.muted === true ? ' (track muted)' : ''}`;
+  if (clipIds.length > 1 && clipIds.length === track.clips.length) {
+    return `all ${String(clipIds.length)} clips ${where}: ${state}`;
+  }
+  if (clipIds.length <= SETTING_NOTE_MAX_CLIPS) return `${clipIds.join(', ')} ${where}: ${state}`;
+  const count = `${String(clipIds.length)} of ${String(track.clips.length)} clips`;
+  return `${count} ${where} (${someClipIds(clipIds)}): ${state}`;
 }
 
 function clipSoundNote(ops: readonly AnyOperation[], before: Project, after: Project): string {
