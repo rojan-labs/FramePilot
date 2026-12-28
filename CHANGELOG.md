@@ -63,6 +63,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Player: the pause icon stays visible while a video plays. It used to turn white on the white button.
 - Split screens, grids and picture in picture no longer show a thin black line between or beside the pictures, in the monitor or the export, and slow zooms hold their centre.
 - AI: matching the colour of a cropped shot measures the part you see. Two people cropped out of one call recording used to be measured as the whole call screen, so the assistant was told they already matched.
 - Export: a cropped or reframed shot now fills the frame to every edge. Some exported with a thin black line down the sides that the preview never showed.

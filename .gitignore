@@ -124,6 +124,8 @@ terminal-history.txt
 
 # Dev-only tool/capability run log (FRAMEPILOT_RUNS_LOG, see run-log.ts).
 framepilot.runs.jsonl
+# Local copies of agent runs (conversation, logs, final project) kept for analysis.
+runs/*
 
 goal.md
 run.md
