@@ -39,6 +39,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- Remove background no longer processes two seconds of unseen footage on each side of a clip: it covers the longest transition the app offers and at least half a second for trims. A freeze frame processes only that moment, about seven times faster in our test.
+- AI: a long background removal no longer makes the next step pay to send the whole conversation again. The prompt cache is kept for up to about 50 minutes while the run's own tools work.
+- AI: measuring loudness after an edit that only changes the picture reuses the sound already composed (1.3 s instead of 9.5 s on a 53-second edit).
+- AI: the context indicator says when older run history was summarised to make room.
 - AI masking: cutting out the same subject again after trimming the clip or placing the shot twice reuses the finished cut-out.
 - AI masking: finding mask targets is about three times faster, and fast background removal takes about a quarter less time with identical results (the latter needs the next Smart Mask pack).
 - AI: checking how loud an edit is takes a few seconds instead of up to a minute, and checking the voice, music and effects after the mix takes under a second each. Clips with a speed ramp also get ready faster in frame checks and exports.
@@ -68,6 +72,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Fast background removal of a freeze frame could cut holes in the subject because of footage outside the shot.
+- The second half of a split shape can be restyled, by the assistant and in the Inspector.
 - AI: a treated copy of a shot now lands behind its cut-out subject. The assistant asked for it on the right track and was refused when the copy ended on a cut; it now goes behind the subject whichever track is named, and the assistant is told where.
 - AI masking: automatic background removal looks for the subject in the middle of the shot, so it no longer reports "no main subject" or cuts out a parked car when someone is plainly in view.
 - AI masking: finding what to mask understands "skateboarder" and other words for people, and no longer asks which person you meant because of a distant passer-by.

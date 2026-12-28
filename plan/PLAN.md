@@ -12695,6 +12695,15 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   every recorded run got it wrong at least once. Not yet measured on a run.
 - [x] **PE49** A copy of a cut-out's shot lands behind it whatever track is named, and the result says
   where. Run `skate-hype-10` was refused five times over 0.3 ms of rounding. Not yet measured on a run.
+- [x] **PE50** A background removal covers what the edit can show. A freeze frame is matted around the frame it
+  holds (340 -> 60 frames; 144.7 s -> 20.4 s) and the trim floor is 0.5 s, not 2 s; transition room (1.2 s) is
+  unchanged. The five jobs of a 65-minute run go 1,717 -> 941 frames. Moving clips are byte-identical on every
+  shown frame. Matting 60 fps footage at 30 fps was measured and held back: worst shown frame IoU 0.706.
+- [x] **PE51** The prompt cache is kept while the run's own tools work: up to 12 refreshes (about 50 minutes); 3
+  while waiting on the editor. A history compaction is recorded in the request's manifest. The second half of a
+  split shape can be restyled (its effect id is read from the clip, not guessed).
+- [x] **PE52** The cached sound compile is built from and keyed on what the mix reads (`sound_project`), so a
+  picture-only edit reuses it: 9.5 s -> 1.3 s on a 53 s edit, same reading. A same-path relink recompiles.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools
