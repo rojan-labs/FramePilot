@@ -240,7 +240,6 @@ import {
   framesBlock,
   agentModeInstruction,
   agentPlanBlock,
-  agentSkillsBlock,
   agentSteeringBlock,
   repairPassInstruction,
 } from './prompts.js';
@@ -1957,20 +1956,19 @@ interface HostCallContext {
    */
   readonly analysisBudget: AnalysisBudget;
   /**
-   * Per-run ledger of skill playbooks already loaded (name → rendered body), which
-   * {@link Orchestrator.agentMessages} pins into every subsequent turn's context.
-   * A skill is therefore fetched ONCE: a repeat `load_skill` is answered by pointing
-   * at the copy already in context instead of re-pasting multiple KB into the turn's
-   * log note. Non-optional for the same reason as {@link analysisBudget}: every
-   * `HostCallContext` this file constructs threads the run's ledger.
+   * The run's history, which holds the playbooks it loaded (ADR 0057). A skill is
+   * therefore fetched ONCE: a repeat `load_skill` is answered by pointing at the copy
+   * already in context instead of re-pasting multiple KB into the turn's log note.
+   * Non-optional for the same reason as {@link analysisBudget}: every `HostCallContext`
+   * this file constructs threads the run's history.
    */
-  readonly loadedSkills: Map<string, string>;
+  readonly history: RunHistory;
   /**
    * Per-run ledger of the tool domains this run has pinned (progressive disclosure —
    * see `tool-domains.ts`). Only the core set is advertised up front, unless the provider
    * caches the prompt prefix (`initialToolDomains`); `load_tools` adds
    * a domain here and it stays for the rest of the run, exactly as a loaded skill does.
-   * Non-optional for the same reason as {@link loadedSkills}: every `HostCallContext`
+   * Non-optional for the same reason as {@link history}: every `HostCallContext`
    * this file constructs threads the run's ledger.
    */
   readonly loadedToolDomains: Set<ToolDomain>;
@@ -4531,36 +4529,37 @@ export class Orchestrator {
 
   /**
    * Per-run memo for {@link agentStableInstruction} (E3.2,
-   * plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md). Keyed by the run's skill ledger —
-   * a per-run object, so entries can never leak across runs — and revalidated on the
-   * ledger's size (it only ever grows) plus the plan's identity (drafted once per run).
+   * plan/ORCHESTRATION-EFFICIENCY-CC-PATTERNS.md). Keyed by the run's history — a per-run
+   * object, so entries can never leak across runs — and revalidated on the plan's identity
+   * (drafted once per run).
    */
   private readonly stableInstructionMemo = new WeakMap<
-    ReadonlyMap<string, string>,
+    RunHistory,
     {
-      size: number;
       plan: readonly string[] | undefined;
       text: string;
-      /** The same head, as manifest rows — see `agentStableInstructionSections`. */
+      /** The same head, as manifest rows. */
       sections: readonly AssembledSection[];
     }
   >();
 
   /**
-   * The RUN-STABLE head of an agent turn's trailing instruction message (E3.2): the
-   * agent contract + the committed plan + the pinned skill playbooks. Assembled once
-   * per run (memoized on the run's skill ledger) and reused byte-identically by every
-   * turn AND the repair pass, so the provider's prompt-cache prefix survives across
-   * turns; it re-derives only when a skill is pinned or the plan is drafted. The run
-   * history and the turn-varying suffix are appended by {@link agentMessages},
-   * strictly AFTER this head — never interleaved into it.
+   * The RUN-STABLE head of an agent turn (E3.2): the agent contract + the committed plan.
+   * Assembled once per run and reused byte-identically by every turn AND the repair pass, so
+   * the provider's prompt-cache prefix survives across turns. Nothing the run gathers belongs
+   * here: the head sits in front of the run history, so a byte added to it bills the whole
+   * history again. A playbook loaded mid-run is therefore pinned in the history
+   * ({@link RunHistory.pinPlaybook}).
+   *
+   * Its sections are its manifest rows. `assembleContext` does not build this block, so
+   * without rows of its own it is swept into "additional request content".
    */
   private agentStableInstruction(
-    loadedSkills: ReadonlyMap<string, string>,
+    history: RunHistory,
     plan: readonly string[] | undefined,
-  ): string {
-    const hit = this.stableInstructionMemo.get(loadedSkills);
-    if (hit && hit.size === loadedSkills.size && hit.plan === plan) return hit.text;
+  ): { readonly text: string; readonly sections: readonly AssembledSection[] } {
+    const hit = this.stableInstructionMemo.get(history);
+    if (hit && hit.plan === plan) return hit;
     // The contract is STATIC — no escalating "you must edit now" nudge. The model decides
     // when it is ready to edit; the harness's job is to make that decision cheap and
     // honest, not to override it. Redundant reads are suppressed at the tool layer (a
@@ -4572,19 +4571,10 @@ export class Orchestrator {
     const instruction = agentModeInstruction({
       canSeeFrames: supportsVision(this.provider.name, this.provider.modelId),
     });
-    // ADR 0057: playbooks loaded this run are pinned (never compacted away) so the
-    // model keeps the craft instructions it already paid a turn to fetch.
     const planBlock = agentPlanBlock(plan);
-    const skillsBlock = agentSkillsBlock([...loadedSkills.values()]);
-    const text = `${instruction}${planBlock}${skillsBlock}`;
-    const skillCount = loadedSkills.size;
-    this.stableInstructionMemo.set(loadedSkills, {
-      size: loadedSkills.size,
+    const head = {
       plan,
-      text,
-      // Sized once, here, where the parts already exist — the head is ~32k tokens on a
-      // run with playbooks pinned, and re-estimating it every turn to fill in a report
-      // would be the report costing more than the thing it reports on.
+      text: `${instruction}${planBlock}`,
       sections: [
         {
           tier: 'system' as const,
@@ -4598,47 +4588,10 @@ export class Orchestrator {
           tokenEstimate: estimateTokens(planBlock),
           included: true,
         },
-        {
-          tier: 'skills' as const,
-          // The COUNT is in the label because it is the number that explains the size,
-          // and because a reader comparing two manifests wants to see it change.
-          label:
-            skillCount === 1 ? 'pinned playbook (1)' : `pinned playbooks (${String(skillCount)})`,
-          tokenEstimate: estimateTokens(skillsBlock),
-          included: true,
-        },
       ].filter((section) => section.tokenEstimate > 0),
-    });
-    return text;
-  }
-
-  /**
-   * The stable head, as manifest sections — so the biggest block in every agent request
-   * is attributed instead of bucketed.
-   *
-   * ## WHY
-   *
-   * `assembleContext` does not build this block, so it never appeared in the tier account,
-   * and `withRemainder` swept it into one row called "additional request content" —
-   * reported, because `sectionTypeFor` maps an unlabelled `prompt` tier to `system`, as a
-   * **system** section. In run `137d8fd0` that row was **32,338 tokens: 57% of every
-   * request**, and the manifest's whole promise (ADR 0080: "a change in the number always
-   * arrives with its cause attached") failed for the single largest number in the run.
-   * It is not the system contract — that is 135 tokens. It is eight pinned playbooks.
-   *
-   * The budget already subtracts this block (`agentTurnRequest` passes
-   * `estimateTokens(stableHead)`), so nothing about what is SENT changes here. Only the
-   * account does, and only so the next person to ask why a run costs what it costs can
-   * see the answer rather than a bucket.
-   *
-   * Read from the same memo that built the head, so this costs nothing per turn.
-   */
-  private agentStableInstructionSections(
-    loadedSkills: ReadonlyMap<string, string>,
-    plan: readonly string[] | undefined,
-  ): readonly AssembledSection[] {
-    this.agentStableInstruction(loadedSkills, plan);
-    return this.stableInstructionMemo.get(loadedSkills)?.sections ?? [];
+    };
+    this.stableInstructionMemo.set(history, head);
+    return head;
   }
 
   /** Build the per-turn context: agent instruction, run history, then the state of the project. */
@@ -4647,12 +4600,6 @@ export class Orchestrator {
     working: Project,
     /** What the run said, did and saw. Compacted here, against this request's own room. */
     history: RunHistory,
-    /**
-     * The run's loaded playbooks (ADR 0057), pinned into this turn. Required — and
-     * ordered before the optional args for that reason: every agent path (both loops
-     * and the repair pass) owns a run-scoped ledger and threads it here.
-     */
-    loadedSkills: ReadonlyMap<string, string>,
     plan?: readonly string[],
     steeringMessage?: string,
     /**
@@ -4703,23 +4650,23 @@ export class Orchestrator {
       readonly droppedTokenEstimate: number;
     };
   } {
-    const stableHead = this.agentStableInstruction(loadedSkills, plan);
+    const stableHead = this.agentStableInstruction(history, plan);
+    const playbookTokens = history.textTokens('playbook');
+    const reservedTokens = this.agentToolCost() + estimateTokens(stableHead.text) + playbookTokens;
     // P1.2: the agent turn's budget subtracts what `buildContext` does not assemble — the
-    // widest tool set the run can advertise, plus this run's stable head (the agent
-    // contract, the committed plan, and every playbook pinned so far). Pinned skills are
-    // up to 6,728 tokens on their own, and they arrive mid-run, so a budget that ignored
-    // them shrank the room after the trimmer had already decided.
+    // widest tool set the run can advertise, this run's stable head (the agent contract and
+    // the committed plan), and every playbook pinned so far. Playbooks arrive mid-run, so a
+    // budget that ignored them shrank the room after the trimmer had already decided.
     const assembled = assembleContext({
-      ...this.budgeted(input, this.agentToolCost() + estimateTokens(stableHead)),
+      ...this.budgeted(input, reservedTokens),
       project: working,
     });
     const base = assembled.messages;
-    // E3.2 (prompt-prefix cache stability), corrected. The head (contract + plan + pinned
-    // skills) is byte-identical across a run — but it used to be emitted AFTER
+    // E3.2 (prompt-prefix cache stability), corrected. The head (contract + plan) is
+    // byte-identical across a run — but it used to be emitted AFTER
     // `buildContext`'s project block, which re-renders the timeline summary from the
     // MUTATING working copy. So every applied patch changed the prefix ahead of the head
-    // and re-billed all of it, up to eight pinned playbooks included. The memo below was
-    // real work buying nothing.
+    // and re-billed all of it.
     //
     // The head therefore now sits in its own message directly after the system + history
     // prefix, flagged `cacheBoundary` so the Anthropic provider can put a breakpoint at
@@ -4741,11 +4688,7 @@ export class Orchestrator {
     const { stable: stableContext, volatile: volatileContext } = assembled.split;
     // The history may take only room that exists: measured the way the manifest measures it,
     // window − output − headroom − what is already assembled.
-    const budget = resolveContextBudget(
-      input,
-      this.provider,
-      this.agentToolCost() + estimateTokens(stableHead),
-    );
+    const budget = resolveContextBudget(input, this.provider, reservedTokens);
     const assembledTokens = assembled.sections
       .filter((section) => section.included)
       .reduce((sum, section) => sum + section.tokenEstimate, 0);
@@ -4806,22 +4749,21 @@ export class Orchestrator {
       messages: [
         ...stablePrefix,
         { role: 'user', content: stableContext },
-        { role: 'user', content: stableHead, cacheBoundary: true },
+        { role: 'user', content: stableHead.text, cacheBoundary: true },
         ...referenceMessages,
         ...historyMessages,
         turnMessage,
       ],
       assembled: {
         // The stable head is not assembled by `assembleContext`, so it has to be added
-        // here or `withRemainder` buckets it — see `agentStableInstructionSections`.
+        // here or `withRemainder` buckets it.
         sections: [
           ...assembled.sections,
-          ...this.agentStableInstructionSections(loadedSkills, plan),
+          ...stableHead.sections,
           // The briefing and the per-turn steering are built HERE, not by `assembleContext`,
           // so without rows of their own they fall into `withRemainder`'s "additional
           // request content" — 9,944 tokens by the last turn of run `df81d58e`, a quarter
-          // of the request, unattributed. The same failure `agentStableInstructionSections`
-          // closed for the playbooks; the briefing is the row that was still missing.
+          // of the request, unattributed.
           ...(briefing === ''
             ? []
             : [
@@ -4835,6 +4777,16 @@ export class Orchestrator {
           ...(historyMessages.length === 0
             ? []
             : [
+                {
+                  tier: 'skills' as const,
+                  // The COUNT is in the label because it is the number that explains the size.
+                  label:
+                    history.playbookCount === 1
+                      ? 'pinned playbook (1)'
+                      : `pinned playbooks (${String(history.playbookCount)})`,
+                  tokenEstimate: playbookTokens,
+                  included: true,
+                },
                 {
                   tier: 'history' as const,
                   label: 'run history',
@@ -5787,27 +5739,25 @@ export class Orchestrator {
             deterministicFailure: true,
           };
         }
-        // ADR 0057: a loaded playbook is PINNED into the run's context by
-        // `agentMessages`, so it must NOT also ride in this turn's log note — the note
-        // lives in the run history, which would both duplicate several KB AND clear the
-        // body for room mid-run. Record
-        // it once here; answer a repeat load by pointing at the pinned copy.
+        // ADR 0057: a loaded playbook is an entry of its own in the run history, which is
+        // never cleared, so it must NOT also ride in this call's note, which can be. Pin it
+        // once here; answer a repeat load by pointing at the pinned copy.
         const skill = value as { name?: unknown; body?: unknown; tools?: unknown };
         if (
           call.name === 'load_skill' &&
           typeof skill.name === 'string' &&
           typeof skill.body === 'string'
         ) {
-          const alreadyLoaded = host.loadedSkills.has(skill.name);
+          const alreadyLoaded = host.history.hasPlaybook(skill.name);
           // Budget bound (see MAX_PINNED_SKILLS): refuse the pin honestly and tell the
           // model to work with what it already has, rather than growing every later
           // turn's prompt without limit. Never a silent truncation of the body.
-          if (!alreadyLoaded && host.loadedSkills.size >= MAX_PINNED_SKILLS) {
-            const note = `${desc} → not loaded: you already have ${host.loadedSkills.size} playbooks in the Skills section of your context, which is the limit. Work with those and make the edit now.`;
+          if (!alreadyLoaded && host.history.playbookCount >= MAX_PINNED_SKILLS) {
+            const note = `${desc} → not loaded: you already have ${host.history.playbookCount} playbooks in the run history, which is the limit. Work with those and make the edit now.`;
             return { ops: [], note, summary: note, status: 'warning', data: value, withheld: true };
           }
           if (!alreadyLoaded) {
-            host.loadedSkills.set(skill.name, summarizeReadResult(call.name, value));
+            host.history.pinPlaybook(skill.name, summarizeReadResult(call.name, value));
           }
           // A playbook and the tools it tells the run to use arrive together. Loading the
           // caption playbook and then discovering the caption tools are not advertised is
@@ -5825,8 +5775,8 @@ export class Orchestrator {
             ops: [],
             note: `${desc} → ${
               alreadyLoaded
-                ? 'already loaded earlier this run — it is already in the Skills section of your context; use it rather than loading it again.'
-                : 'loaded — its full playbook is now in the Skills section of your context.'
+                ? 'already loaded earlier this run — its full playbook is above, in the run history; use it rather than loading it again.'
+                : 'loaded — its full playbook is above, in the run history, and stays there for the whole run.'
             }`,
             summary: desc,
             // Naming the playbook is the whole fact: a briefing that says "Reading the
@@ -5861,7 +5811,7 @@ export class Orchestrator {
           // Playbooks already pinned are left out: naming one again invites a reload the
           // load_skill guard then has to refuse.
           const skills = ((value as { skills?: readonly string[] }).skills ?? []).filter(
-            (name) => !host.loadedSkills.has(name),
+            (name) => !host.history.hasPlaybook(name),
           );
           const note =
             (fresh.length > 0
@@ -6323,6 +6273,7 @@ export class Orchestrator {
   private async attemptRepair(args: {
     input: ContextInput;
     working: Project;
+    /** The run's history, playbooks included, so the repair neither loses nor re-fetches one. */
     history: RunHistory;
     report: CritiqueReport;
     /**
@@ -6348,13 +6299,6 @@ export class Orchestrator {
      * usage after.
      */
     onContextUsage?: (payload: Parameters<TurnEmitter['contextUsage']>[0]) => void;
-    /**
-     * The run's skill ledger (ADR 0057), shared so the repair turn both KEEPS the
-     * playbooks the run already loaded (they stay pinned in its context) and does not
-     * re-fetch them. Non-optional for the same reason as `analysisBudget` above: both
-     * callers always thread the run's ledger — never a ledger-less repair pass.
-     */
-    loadedSkills: Map<string, string>;
     /** The run's tool-domain ledger, so a repair keeps the tools the run loaded. */
     loadedToolDomains: Set<ToolDomain>;
     // Non-optional: both callers (below) always thread the run's up-front
@@ -6441,7 +6385,6 @@ export class Orchestrator {
         args.input,
         args.working,
         args.history,
-        args.loadedSkills,
         undefined,
         undefined,
         args.taskMemory,
@@ -6527,7 +6470,7 @@ export class Orchestrator {
       } = await this.runAgentCall(call, ctx, names, {
         ...(args.signal ? { signal: args.signal } : {}),
         effectRuntime: args.effectRuntime,
-        loadedSkills: args.loadedSkills,
+        history: args.history,
         loadedToolDomains: args.loadedToolDomains,
         // Every caller of `attemptRepair` threads the run's `analysisBudget` (created
         // once, up front, and always truthy) straight through — see `HostCallContext`.
@@ -6659,8 +6602,6 @@ export class Orchestrator {
     const evidence = new EvidenceStore();
     // Per-run ledger of mutating calls already applied — see `HostCallContext.appliedCalls`.
     const appliedCalls = new Set<string>();
-    // ADR 0057: per-run skill ledger — see the streaming loop's identical comment.
-    const loadedSkills = new Map<string, string>();
     const loadedToolDomains = this.newToolDomainLedger();
     // Per-run analysis budget (B5.4): caps frames/ffmpeg-seconds/transcription across
     // the whole run so a spinning loop hits an honest ceiling, not the compute wall.
@@ -6682,16 +6623,8 @@ export class Orchestrator {
     for (let index = 1; index <= stepBudget; index += 1) {
       const response = await this.completeModel(
         {
-          messages: this.agentMessages(
-            input,
-            working,
-            history,
-            loadedSkills,
-            plan,
-            undefined,
-            undefined,
-            options,
-          ).messages,
+          messages: this.agentMessages(input, working, history, plan, undefined, undefined, options)
+            .messages,
           // Re-read every turn: `load_tools` pins a domain mid-run and the next request
           // must advertise it (progressive disclosure — `tool-domains.ts`).
           tools: this.agentTools('agent', loadedToolDomains),
@@ -6744,7 +6677,7 @@ export class Orchestrator {
           effectRuntime,
           evidence,
           appliedCalls,
-          loadedSkills,
+          history,
           loadedToolDomains,
           analysisBudget,
         });
@@ -6882,7 +6815,6 @@ export class Orchestrator {
         appliedCalls,
         maxOpsPerTurn,
         effectRuntime,
-        loadedSkills,
         loadedToolDomains,
         analysisBudget,
       });
@@ -7490,8 +7422,8 @@ export class Orchestrator {
     effectRuntime: EffectRuntime,
     /** The run's evidence store (see `HostCallContext.evidence`) — memo + retrieval. */
     evidence: EvidenceStore,
-    /** The run's skill ledger (ADR 0057), so a playbook is loaded once per run. */
-    loadedSkills: Map<string, string>,
+    /** The run's history, which holds its playbooks so each is loaded once (ADR 0057). */
+    history: RunHistory,
     /** The run's tool-domain ledger (see `HostCallContext.loadedToolDomains`). */
     loadedToolDomains: Set<ToolDomain>,
     /** Answers the model's questions (P12); absent ⇒ `ask_user` degrades honestly. */
@@ -7630,7 +7562,7 @@ export class Orchestrator {
       effectRuntime,
       evidence,
       ...(appliedCalls ? { appliedCalls } : {}),
-      loadedSkills,
+      history,
       loadedToolDomains,
       modelPlan: { items: priorModelPlan },
       ...(askUser ? { askUser } : {}),
@@ -8365,7 +8297,7 @@ export class Orchestrator {
     let frameMessageIndex: number | undefined;
     // Per-run read memo/budget — same roles as the agent loop's, scoped to this turn.
     const evidence = new EvidenceStore();
-    const loadedSkills = new Map<string, string>();
+    const history = new RunHistory(this.canSeeFrames());
     const loadedToolDomains = new Set<ToolDomain>();
     const analysisBudget = createAnalysisBudget();
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
@@ -8434,7 +8366,7 @@ export class Orchestrator {
             names,
             effectRuntime,
             evidence,
-            loadedSkills,
+            history,
             loadedToolDomains,
             chatOptions.controls?.askUser,
             options.signal,
@@ -9519,10 +9451,6 @@ export class Orchestrator {
     const evidence = new EvidenceStore();
     // Per-run ledger of mutating calls already applied — see `HostCallContext.appliedCalls`.
     const appliedCalls = new Set<string>();
-    // ADR 0057: per-run skill ledger — shared across the run's turns AND its repair
-    // pass, so a playbook is fetched once and stays pinned in context for the rest of
-    // the run (see `HostCallContext.loadedSkills` / `agentSkillsBlock`).
-    const loadedSkills = new Map<string, string>();
     const loadedToolDomains = self.newToolDomainLedger();
     // Said once per run, on the first turn (see `isRouterAlias`).
     let routerAliasWarned = false;
@@ -10069,7 +9997,6 @@ export class Orchestrator {
             { ...input, project: baselineProject, ...(ledger === undefined ? {} : { ledger }) },
             working,
             history,
-            loadedSkills,
             plan,
             steeringMessage,
             taskMemory,
@@ -10379,7 +10306,7 @@ export class Orchestrator {
           names,
           effectRuntime,
           evidence,
-          loadedSkills,
+          history,
           loadedToolDomains,
           controls.askUser,
           runSignal,

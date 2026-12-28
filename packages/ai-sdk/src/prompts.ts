@@ -552,21 +552,6 @@ export function agentSteeringBlock(message: string | undefined): string {
 }
 
 /**
- * The playbooks the agent loaded this run (ADR 0057), pinned verbatim.
- *
- * Pinned here rather than left in the run history because results are cleared from the
- * history when it outgrows its room, and craft instructions hold for the whole run.
- * Pinning makes `load_skill` a once-per-run cost whose effect lasts the whole run.
- * Returns '' when nothing has been loaded.
- */
-export function agentSkillsBlock(bodies: readonly string[]): string {
-  if (bodies.length === 0) return '';
-  return `\n\nSkills you loaded — reference for doing parts of this request well; the request decides what you build:\n\n${bodies.join(
-    '\n\n---\n\n',
-  )}`;
-}
-
-/**
  * Introduce the frames a question turn rendered, in the order they are attached. An edit run
  * labels its own (`kernel/run-history.ts`).
  *

@@ -12,10 +12,9 @@
  *
  * Anthropic prompt caching. This adapter places up to three `cache_control`
  * breakpoints: one on the system/tools prefix, one on the last message of the run
- * history (ADR 0213), and one on the message the caller flagged {@link AiMessage.cacheBoundary} (the agent contract, the
- * committed plan and the pinned skill playbooks — byte-identical every turn).
- * Before that second breakpoint existed, up to eight pinned playbooks were
- * re-billed on every turn of every run.
+ * history (ADR 0213), and one on the message the caller flagged {@link AiMessage.cacheBoundary} (the agent contract and
+ * the committed plan — byte-identical every turn). Playbooks a run loads are part of the
+ * run history, so they sit behind its breakpoint.
  *
  * A mis-placed breakpoint has **no functional symptom** — the run still works,
  * it just silently costs multiples more (risk 3, the highest-impact risk in the

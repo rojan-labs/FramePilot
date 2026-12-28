@@ -12617,6 +12617,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   prefix (Anthropic, Claude login). It is first in that prefix, so each `load_tools` billed the system
   prompt and the run history again (116k tokens in one recorded run); such a run now starts with every
   domain the host can offer. Other providers keep progressive disclosure. Left: a live cost check.
+- [x] **PE30** A playbook loaded mid-run joins the run history where it was loaded and is never cleared
+  (ADR 0213, amended). It sat in the stable head, in front of the history in the cached prefix, so each
+  `load_skill` billed the history again (116k tokens in one recorded run). A resumed run now keeps its
+  playbooks too. Left: a live cost check.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

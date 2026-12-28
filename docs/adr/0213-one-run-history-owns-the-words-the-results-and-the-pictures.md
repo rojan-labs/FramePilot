@@ -75,3 +75,11 @@ wrote 5,138.
   pictures, misses once and the history is written again. It costs money, not correctness.
 - The text estimate runs about 1.6 times under what Claude bills, which is why the shares add up to
   well under the whole room.
+
+## Amendment (2026-12-28) — playbooks are history entries
+
+A playbook loaded with `load_skill` is appended to the history, not added to the stable head, so
+loading one changes no byte before it (a recorded run wrote 116,000 tokens again when it went from
+four playbooks to seven). A playbook entry is never cleared or dropped and does not count against the
+text budget; its tokens are reserved from the request's room instead. It is written to a checkpoint
+like any other line, so a resumed run keeps its playbooks, which it used to lose.

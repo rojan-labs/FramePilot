@@ -7,7 +7,6 @@ import {
   questionModeInstruction,
   SYSTEM_PROMPT,
   agentModeInstruction,
-  agentSkillsBlock,
   classifierSystemPrompt,
 } from './prompts.js';
 
@@ -197,7 +196,6 @@ describe('agentModeInstruction', () => {
     expect(tools).toContain('The request decides what you build');
     expect(tools).toContain('never the plan or a template to fill');
     expect(contract).not.toContain('follow it for decisions');
-    expect(agentSkillsBlock(['body'])).not.toContain('follow these playbooks');
   });
 
   it('answers a refusal by changing the cause once, never by repeating the call', () => {

@@ -114,9 +114,9 @@ export interface AiMessage {
    * Marks the end of the run-STABLE prompt prefix, so a provider that supports prompt
    * caching can put its breakpoint here (see `anthropic.ts#buildBody`).
    *
-   * Set by `orchestrator.ts#agentMessages` on the message carrying the agent contract,
-   * the committed plan and the pinned skill playbooks — content that is byte-identical
-   * on every turn of a run. After it come the run history, which has its own mark
+   * Set by `orchestrator.ts#agentMessages` on the message carrying the agent contract
+   * and the committed plan — content that is byte-identical on every turn of a run. After it
+   * come the run history, loaded playbooks included, which has its own mark
    * ({@link historyBoundary}), and content that changes turn to turn (the project
    * snapshot, the state briefing), which must stay outside the cached prefix.
    *

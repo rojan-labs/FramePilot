@@ -63,6 +63,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI edits cost less with Claude: when the assistant reads one of its editing guides partway through an edit, the whole edit so far is no longer billed again.
 - AI edits cost less with Claude: the assistant has all its tools from the first step, so picking up new ones no longer bills the whole edit so far again.
 - AI edits cost less: after a step where the agent looked at frames, the run history is no longer billed again in full on the following steps.
 - Player: the pause icon stays visible while a video plays. It used to turn white on the white button.

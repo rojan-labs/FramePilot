@@ -125,6 +125,49 @@ describe('RunHistory', () => {
     expect(after.filter((m) => m.historyBoundary)).toEqual([after.at(-1)]);
   });
 
+  it('never lets a playbook go, moves it, or charges it to the budget', () => {
+    const body = 'Cut on the breath. '.repeat(400);
+    const history = new RunHistory(true);
+    history.say(1, 'Reading up.');
+    history.pinPlaybook('pacing', body);
+    history.record(step(1, { notes: [`Read → ${'x'.repeat(2_000)}`] }));
+    const unpinned = history.textTokens();
+    expect(history.textTokens('playbook')).toBeGreaterThan(1_500);
+    expect(unpinned).toBeLessThan(history.textTokens('playbook'));
+    const before = history.messages();
+    history.say(2, 'Next.');
+    history.pinPlaybook('pacing', body);
+    const grown = history.messages();
+    expect(grown).toHaveLength(before.length + 1);
+    expect(grown.slice(0, 3).map((m) => m.content)).toEqual(before.map((m) => m.content));
+
+    for (let n = 2; n <= 20; n += 1) {
+      history.record(step(n, { notes: [`Read → ${'y'.repeat(2_000)}`] }));
+    }
+    history.fit({ textTokens: 10, pictureTokens: 0 });
+    const contents = history.messages().map((m) => m.content);
+    expect(contents.filter((content) => content.includes(body))).toHaveLength(1);
+    // Step 1's words and result are both gone; the playbook now leads what is left, in order.
+    expect(contents[0]).toContain('Playbook you loaded, "pacing"');
+    expect(textOf(history)).not.toContain('Reading up.');
+    expect(history.playbookCount).toBe(1);
+  });
+
+  it('keeps its playbooks across a resume, once each', () => {
+    const history = new RunHistory(true);
+    history.pinPlaybook('pacing', 'pacing — how to pace\n\nCut on the breath.');
+    history.record(step(1));
+    const resumed = new RunHistory(true);
+    resumed.restore(history.lines());
+    expect(resumed.messages()).toEqual(history.messages());
+    expect(resumed.hasPlaybook('pacing')).toBe(true);
+    resumed.pinPlaybook('pacing', 'pacing — how to pace\n\nCut on the breath.');
+    expect(resumed.playbookCount).toBe(1);
+    expect(textOf(resumed).split('Cut on the breath.')).toHaveLength(2);
+    resumed.fit({ textTokens: 0, pictureTokens: 0 });
+    expect(textOf(resumed)).toContain('Cut on the breath.');
+  });
+
   it('lets a superseded picture of the cut go before a picture of the source', () => {
     const history = new RunHistory(true);
     history.record(step(1, { pictures: [picture('source')] }));

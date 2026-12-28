@@ -46,6 +46,7 @@ const KEPT_STEPS = 6;
 
 const WORDS_LINE = /^Step \d+, in your words: /;
 const EDITOR_LINE = /^Steering: /;
+const PLAYBOOK_ENTRY = /^Playbook you loaded, "([^"]+)" /;
 
 export interface HistoryBudget {
   readonly textTokens: number;
@@ -95,8 +96,11 @@ interface HistoryPicture {
 }
 
 interface HistoryEntry {
-  /** Words are the model's or the editor's own and are the last thing to go. */
-  readonly kind: 'words' | 'result';
+  /**
+   * Words are the model's or the editor's own and are the last thing to go. A playbook never
+   * goes, and is charged to the request beside the budget rather than to it.
+   */
+  readonly kind: 'words' | 'result' | 'playbook';
   readonly step: number;
   lines: string[];
   readonly pictures: HistoryPicture[];
@@ -129,6 +133,7 @@ export class RunHistory {
   private latestStep = 0;
   private cutRevision = 0;
   private cutState = 'as this run found it';
+  private readonly pinned = new Set<string>();
 
   /** @param sighted - Whether the run's model can read a picture; one that cannot gets none. */
   public constructor(private readonly sighted: boolean) {}
@@ -136,6 +141,11 @@ export class RunHistory {
   /** Take up a checkpoint's {@link lines}. Its pictures were not kept, and its lines say so. */
   public restore(lines: readonly string[]): void {
     for (const line of lines) {
+      const playbook = PLAYBOOK_ENTRY.exec(line)?.[1];
+      if (playbook !== undefined) {
+        this.appendPlaybook(playbook, line);
+        continue;
+      }
       const isWords = WORDS_LINE.test(line) || EDITOR_LINE.test(line);
       this.append(isWords ? 'words' : 'result', [isWords ? line : withoutHandles(line)]);
     }
@@ -150,6 +160,27 @@ export class RunHistory {
   /** What the editor said while the run was working. */
   public steer(message: string): void {
     this.append('words', [`Steering: "${message}"`]);
+  }
+
+  /**
+   * Keep a playbook, where it was loaded, for the rest of the run (ADR 0057). It is here and
+   * not ahead of the history because the history is cached behind whatever precedes it: a
+   * playbook added there bills the whole run so far again.
+   */
+  public pinPlaybook(name: string, body: string): void {
+    this.appendPlaybook(
+      name,
+      `Playbook you loaded, "${name}" — reference for doing parts of this request well; the ` +
+        `request decides what you build:\n\n${body}`,
+    );
+  }
+
+  public hasPlaybook(name: string): boolean {
+    return this.pinned.has(name);
+  }
+
+  public get playbookCount(): number {
+    return this.pinned.size;
   }
 
   /** Something that happened to the run outside a step's tool results. */
@@ -247,10 +278,10 @@ export class RunHistory {
     ]);
   }
 
-  /** Estimated tokens of the history's text, or of one kind of entry. */
+  /** Estimated tokens of the text the budget governs, or of one kind of entry. */
   public textTokens(kind?: HistoryEntry['kind']): number {
     return this.entries
-      .filter((entry) => kind === undefined || entry.kind === kind)
+      .filter((entry) => (kind === undefined ? entry.kind !== 'playbook' : entry.kind === kind))
       .reduce((sum, entry) => sum + estimateTokens(entryText(entry)), 0);
   }
 
@@ -259,6 +290,12 @@ export class RunHistory {
     return this.entries
       .flatMap((entry) => entry.pictures)
       .reduce((sum, p) => sum + (p.shown ? estimateImageTokens(p.image) : 0), 0);
+  }
+
+  private appendPlaybook(name: string, text: string): void {
+    if (this.pinned.has(name)) return;
+    this.pinned.add(name);
+    this.append('playbook', [text]);
   }
 
   private append(
@@ -304,7 +341,7 @@ export class RunHistory {
     let total = this.textTokens();
     for (const entry of this.entries) {
       if (total <= target) return;
-      if (entry.kind === 'words' || entry.step === this.latestStep) continue;
+      if (entry.kind !== 'result' || entry.step === this.latestStep) continue;
       const before = estimateTokens(entryText(entry));
       entry.lines = entry.lines.map(clearResult);
       total -= before - estimateTokens(entryText(entry));
@@ -315,7 +352,7 @@ export class RunHistory {
   }
 
   /** Drop whole entries of one kind, oldest first, until `excess` tokens are gone. */
-  private dropOldest(kind: HistoryEntry['kind'], excess: number): void {
+  private dropOldest(kind: 'words' | 'result', excess: number): void {
     let left = excess;
     this.entries = this.entries.filter((entry) => {
       const stays =
