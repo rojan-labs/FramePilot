@@ -20,6 +20,14 @@ it. No new mask kind: the stack already says where the subject is.
 4. Times the style's opacity and the clip's opacity at the instant. Styles stack shadow, glow,
    stroke (bottom to top) in premultiplied colour, and the picture goes over them.
 
+**A measured cut-out is smoothed first.** A matte or a key is found per frame from the picture, so
+its raw half-alpha contour is a staircase that wobbles along hair and limbs, and a line drawn along
+it wobbles too. For those (never a drawn shape, a sticker or a title, whose contour is what its
+author drew) step 1's cut-out is replaced by a tent-weighted majority vote
+(:func:`smoothed_cut`, integer arithmetic, so exact on both sides) and the stroke's coverage gets a
+``[1 2 1]`` pass each way, which turns the remaining one-pixel steps into even anti-aliasing. Only
+the contour the styles trace is smoothed: the cut-out's own alpha is untouched.
+
 Lengths are display-corrected SOURCE pixels, like a mask's, scaled onto the raster by the mask
 mapping's distance scale, so an outline keeps its look at any decode size. The styles draw inside
 the clip's picture bounds: a glow or shadow reaching past the picture's edge is clipped there.
@@ -32,6 +40,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -52,6 +61,17 @@ EDGE_STYLE_EFFECT_TYPE = "edge_style"
 
 #: A stack alpha at or above this is the cut-out the styles are drawn around.
 INSIDE_THRESHOLD = 0.5
+
+#: How far the contour of a measured cut-out is smoothed, as a share of the picture's height: about
+#: 10 px at 1080p, enough to drop hair spurs and stair-steps, too little to lose a hand.
+CONTOUR_SMOOTH_SHARE = 0.009
+
+#: The widest smoothing: the tent's weights sum to ``(r + 1)^4``, which stays an exact float32
+#: integer (the monitor's shaders) at this radius.
+CONTOUR_SMOOTH_MAX_PX = 31
+
+#: The mask kinds whose contour is measured from the picture rather than drawn.
+MEASURED_MASK_KINDS = frozenset({"matte", "key"})
 
 #: "No cut-out pixel in this row": larger than any reach, small enough to square in int64.
 _NONE = 1 << 30
@@ -126,6 +146,54 @@ def edge_distance_scale(
     return min(width / (crop_w * float(media_size[0])), height / (crop_h * float(media_size[1])))
 
 
+def contour_smoothing(mask_kinds: Iterable[str], media_height: float, scale: float) -> int:
+    """The smoothing radius, raster pixels, for a cut-out made by ``mask_kinds``; 0 for none."""
+    if MEASURED_MASK_KINDS.isdisjoint(mask_kinds):
+        return 0
+    radius = int(np.rint(CONTOUR_SMOOTH_SHARE * float(media_height) * scale))
+    return min(max(radius, 1), CONTOUR_SMOOTH_MAX_PX)
+
+
+def _tent_sum(values: npt.NDArray[np.int64], radius: int) -> npt.NDArray[np.int64]:
+    """Tent-weighted sums along the rows (weights ``r + 1 - |i|``), edge pixels repeated.
+
+    A tent is a box of ``r + 1`` over a box of ``r + 1``, so two running sums give it at a cost
+    that does not grow with the radius.
+    """
+    out = np.pad(values, ((0, 0), (radius, radius)), mode="edge")
+    for _ in range(2):
+        total = np.pad(np.cumsum(out, axis=1), ((0, 0), (1, 0)))
+        out = total[:, radius + 1 :] - total[:, : -(radius + 1)]
+    return out
+
+
+def smoothed_cut(inside: BoolArray, radius: int) -> BoolArray:
+    """``inside`` with its contour smoothed: a tent-weighted majority vote over ``radius`` pixels.
+
+    The frame's edge repeats its pixels, so a subject the frame cuts stays cut there.
+    """
+    rows = np.flatnonzero(inside.any(axis=1))
+    if radius <= 0 or rows.size == 0:
+        return inside
+    cols = np.flatnonzero(inside.any(axis=0))
+    height, width = inside.shape
+    y0, y1 = max(0, int(rows[0]) - radius), min(height, int(rows[-1]) + radius + 1)
+    x0, x1 = max(0, int(cols[0]) - radius), min(width, int(cols[-1]) + radius + 1)
+    across = _tent_sum(inside[y0:y1, x0:x1].astype(np.int64), radius)
+    total = _tent_sum(across.T, radius).T
+    out = np.zeros_like(inside)
+    out[y0:y1, x0:x1] = 2 * total >= (radius + 1) ** 4
+    return out
+
+
+def _antialiased(coverage: FloatArray) -> FloatArray:
+    """``coverage`` through ``[1 2 1] / 4`` across and down, edge pixels repeated."""
+    out = np.pad(coverage, 1, mode="edge")
+    out = out[:, :-2] + 2.0 * out[:, 1:-1] + out[:, 2:]
+    out = out[:-2] + 2.0 * out[1:-1] + out[2:]
+    return np.asarray(out / 16.0, dtype=np.float64)
+
+
 def shifted(inside: BoolArray, dx: int, dy: int) -> BoolArray:
     """``inside`` moved by ``(dx, dy)`` pixels; what moves off the raster is gone."""
     height, width = inside.shape
@@ -194,6 +262,7 @@ def apply_edge_styles(
     styles: tuple[EdgeStyle, ...],
     scale: float,
     opacity: float,
+    smoothing: int = 0,
 ) -> tuple[npt.NDArray[np.uint8], FloatArray]:
     """The clip's picture over its edge styles: new straight RGB and alpha.
 
@@ -203,8 +272,10 @@ def apply_edge_styles(
     :param styles: From :func:`clip_edge_styles`, bottom first.
     :param scale: Raster pixels per source pixel (:func:`edge_distance_scale`).
     :param opacity: The clip's opacity at this instant, which fades the styles with the clip.
+    :param smoothing: From :func:`contour_smoothing`; 0 traces the cut-out as it is.
     """
     inside = np.asarray(stack_alpha, dtype=np.float64) >= INSIDE_THRESHOLD
+    inside = smoothed_cut(inside, smoothing)
     height, width = inside.shape
     styled_colour = np.zeros((height, width, 3), dtype=np.float64)
     styled_alpha = np.zeros((height, width), dtype=np.float64)
@@ -213,6 +284,8 @@ def apply_edge_styles(
         dx, dy = style.shift(scale)
         source = shifted(inside, dx, dy) if (dx, dy) != (0, 0) else inside
         coverage = style_alpha(style, distance_field(source, style.reach(scale)), scale)
+        if smoothing > 0 and style.kind == "stroke":
+            coverage = _antialiased(coverage)
         coverage = coverage * clip_opacity
         keep = 1.0 - coverage
         styled_colour = style.colour() * coverage[:, :, None] + styled_colour * keep[:, :, None]
@@ -235,8 +308,10 @@ __all__ = [
     "EdgeStyleRefusal",
     "apply_edge_styles",
     "clip_edge_styles",
+    "contour_smoothing",
     "distance_field",
     "edge_distance_scale",
     "shifted",
+    "smoothed_cut",
     "style_alpha",
 ]

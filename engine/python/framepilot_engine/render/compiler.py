@@ -136,6 +136,7 @@ from framepilot_engine.render.edge_styles import (
     EdgeStyleRefusal,
     apply_edge_styles,
     clip_edge_styles,
+    contour_smoothing,
     edge_distance_scale,
 )
 from framepilot_engine.render.frame_effects import apply_effect_layers
@@ -1713,6 +1714,8 @@ def _apply_edge_styles(
         return source
     width, height = source.size
     scale = edge_distance_scale(clip, media_size, width, height)
+    cut_kinds = () if alpha_stack is None else tuple(mask.kind for mask in alpha_stack.alpha)
+    smoothing = contour_smoothing(cut_kinds, media_size[1], scale)
     existing_mask = source.mask
     keyed = alpha_stack is not None and alpha_stack.alpha_needs_picture
     memo: dict[int, tuple[np.ndarray, np.ndarray]] = {}
@@ -1765,7 +1768,7 @@ def _apply_edge_styles(
         if last is not None and last.matches(pixels, alpha, opacity):
             result = last.styled()
         else:
-            result = apply_edge_styles(pixels, alpha, cut, styles, scale, opacity)
+            result = apply_edge_styles(pixels, alpha, cut, styles, scale, opacity, smoothing)
             if slot is not None:
                 nbytes = _StyledInputs.size_of(pixels, alpha, result)
                 if slot.keeps(nbytes):

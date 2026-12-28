@@ -95,6 +95,7 @@ interface EdgeVectors {
     id: string;
     scale: number;
     opacity: number;
+    smoothing: number;
     styles: FramePlanEdgeStyle[];
     expected: { rgb: string; alpha: string };
   }[];
@@ -128,6 +129,7 @@ describe('edge style vectors (MK9.3, byte-exact vs the export)', () => {
       vectorCase.styles,
       vectorCase.scale,
       vectorCase.opacity,
+      vectorCase.smoothing,
     );
     expect(sha(out.rgb)).toBe(vectorCase.expected.rgb);
     expect(sha(new Uint8Array(out.alpha.buffer))).toBe(vectorCase.expected.alpha);
