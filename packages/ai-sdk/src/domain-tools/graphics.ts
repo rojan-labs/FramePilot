@@ -40,6 +40,7 @@ import {
   getTextOverlayStyle,
   lookOnEveryLine,
   textOverlayLookParams,
+  type TextOverlayLine,
   type TextOverlayStyle,
   type TextOverlayTypography,
 } from '@framepilot/timeline-schema/text-overlay-styles';
@@ -408,11 +409,34 @@ const ITALIC_FAMILIES = CAPTION_FONT_CATALOG.filter((font) => font.italicFile !=
   (font) => font.family,
 );
 
+/** The width an outline colour alone gets: the catalogs' `THIN`, in sixteenths of the size. */
+const DEFAULT_TEXT_OUTLINE_WIDTH = 1;
+/** The colour an outline width alone gets. */
+const DEFAULT_TEXT_OUTLINE_COLOR = '#000000';
+
+/**
+ * The half of an outline `a` left out, when `drawn` (the look with `a` applied) has none either.
+ * Both renderers draw nothing for a colour with no width or a width with no colour, and nobody
+ * names one to get nothing. An explicit `outlineWidth: 0` is no outline, and stays so.
+ */
+function completedOutline(
+  a: Pick<TypographyArgs, 'outlineColor' | 'outlineWidth'>,
+  drawn: { readonly outlineColor?: unknown; readonly outlineWidth?: unknown },
+): Pick<TextOverlayLine, 'outlineColor' | 'outlineWidth'> {
+  if (a.outlineColor !== undefined && a.outlineWidth === undefined && !drawn.outlineWidth) {
+    return { outlineWidth: DEFAULT_TEXT_OUTLINE_WIDTH };
+  }
+  if (a.outlineWidth !== undefined && a.outlineWidth > 0 && drawn.outlineColor === undefined) {
+    return { outlineColor: DEFAULT_TEXT_OUTLINE_COLOR };
+  }
+  return {};
+}
+
 /**
  * `typography` with each typography arg written over its one field; `shadow: "none"` removes
  * the shadow. An overlay with no typography yet starts from the plain overlay's look in caption
- * terms (`PLAIN_TEXT_OVERLAY_TYPOGRAPHY`, as the Inspector seeds its first edit): writing one
- * field must not also drop the black stroke a plain overlay is drawn with.
+ * terms (`PLAIN_TEXT_OVERLAY_TYPOGRAPHY`, as the Inspector seeds its first edit): filled letters,
+ * no outline. Half an outline is completed ({@link completedOutline}).
  */
 function withTypographyArgs(
   typography: TextOverlayTypography | undefined,
@@ -430,7 +454,7 @@ function withTypographyArgs(
   };
   if (shadow === 'none') delete next.shadow;
   else if (shadow !== undefined) next.shadow = shadow;
-  return next as TextOverlayTypography;
+  return { ...next, ...completedOutline(a, next) } as TextOverlayTypography;
 }
 
 /**
@@ -521,13 +545,14 @@ function withOneLineChange(
     ...authoredTextParams({ align, boxWidthPercent, xPercent, yPercent }),
     ...wholeText,
   };
-  const own = typographyOf(params.typography)?.lines?.[line - 1]?.fontFamily;
-  assertItalicIsDrawn(a, a.fontFamily ?? own ?? params.fontFamily);
+  const whole = typographyOf(params.typography);
+  const own = whole?.lines?.[line - 1];
+  assertItalicIsDrawn(a, a.fontFamily ?? own?.fontFamily ?? params.fontFamily);
   return withLineChange(
     overlay,
     line,
     {
-      look,
+      look: { ...look, ...completedOutline(a, { ...whole, ...own, ...look }) },
       sizePercent: a.sizePercent,
       gapPercent: a.gapPercent,
       text: 'text' in wholeText ? undefined : a.text,

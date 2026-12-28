@@ -237,6 +237,22 @@ export function lockupShapeNote(toolName: string, applied: Project, rawArgs: unk
   return ` Drawn: ${drawn.join('; ')}.`;
 }
 
+/**
+ * The outline a text tool call drew when it named only the outline's colour or only its width, so
+ * the half the tool filled in is never a surprise; `''` for any other call.
+ */
+export function outlineNote(toolName: string, applied: Project, rawArgs: unknown): string {
+  const args = (rawArgs ?? {}) as Record<string, unknown>;
+  if ((args.outlineColor === undefined) === (args.outlineWidth === undefined)) return '';
+  const typography = parseTextOverlayTypography(
+    styledOverlayParams(toolName, applied, args)?.typography,
+  );
+  const line = args.line === undefined ? undefined : typography?.lines?.[Number(args.line) - 1];
+  const { outlineColor, outlineWidth } = { ...typography, ...line };
+  if (outlineColor === undefined || !outlineWidth) return '';
+  return ` Outlined in ${outlineColor}, outlineWidth ${String(outlineWidth)} (0 = none).`;
+}
+
 /** What one line draws that is not what `args` asked for, a few words each. */
 function keptByLine(
   params: Readonly<Record<string, unknown>>,

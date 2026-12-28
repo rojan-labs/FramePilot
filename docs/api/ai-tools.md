@@ -401,9 +401,9 @@ synthesises a slant), `lineHeight` (0.7–3), `textTransform`, `textOpacity`
 (0–1), `outlineColor`, `outlineWidth` (sixteenths of the size, 0–8; 0 is no outline) and
 `shadow` (`{color, blur, offsetX, offsetY}` in em, or `"none"` to drop the style's). An overlay
 with no typography yet starts from `PLAIN_TEXT_OVERLAY_TYPOGRAPHY`, as the Inspector's first
-edit does: letters with no outline, so an outline is drawn only when one is asked for (it needs
-both `outlineColor` and `outlineWidth`). The chip's shape
-comes with a style.
+edit does: letters with no outline, so an outline is drawn only when one is asked for. Half of one is
+completed where the look has no other half: `outlineColor` alone is drawn 1 wide, `outlineWidth`
+alone is drawn black, and the tool result names both. The chip's shape comes with a style.
 
 Words that would run out of the frame are fitted, not refused: the box is widened first (up to
 92% of the width, recentred so it stays inside the frame), then the size comes down. The fit

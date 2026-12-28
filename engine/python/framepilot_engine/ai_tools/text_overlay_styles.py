@@ -161,11 +161,18 @@ def italic_refusal(font_style: object, family: object) -> str | None:
     )
 
 
+#: The width an outline colour alone gets, and the colour a width alone gets (TS
+#: ``DEFAULT_TEXT_OUTLINE_WIDTH`` / ``DEFAULT_TEXT_OUTLINE_COLOR``).
+_DEFAULT_OUTLINE_WIDTH = 1
+_DEFAULT_OUTLINE_COLOR = "#000000"
+
+
 def with_typography_args(typography: object, fields: dict[str, Any]) -> dict[str, Any]:
     """``typography`` with each typography arg over its one field (TS ``withTypographyArgs``).
 
     ``shadow: "none"`` removes the shadow; no typography yet starts from
-    :data:`PLAIN_TEXT_OVERLAY_TYPOGRAPHY`.
+    :data:`PLAIN_TEXT_OVERLAY_TYPOGRAPHY`. Half an outline draws nothing, so the half ``fields``
+    leaves out is filled in (TS ``completedOutline``); ``outlineWidth: 0`` stays no outline.
     """
     base = dict(PLAIN_TEXT_OVERLAY_TYPOGRAPHY if not isinstance(typography, dict) else typography)
     shadow = fields.get("shadow")
@@ -174,6 +181,11 @@ def with_typography_args(typography: object, fields: dict[str, Any]) -> dict[str
         base.pop("shadow", None)
     elif shadow is not None:
         base["shadow"] = shadow
+    width = fields.get("outlineWidth")
+    if "outlineColor" in fields and width is None and not base.get("outlineWidth"):
+        base["outlineWidth"] = _DEFAULT_OUTLINE_WIDTH
+    elif width and base.get("outlineColor") is None:
+        base["outlineColor"] = _DEFAULT_OUTLINE_COLOR
     return base
 
 

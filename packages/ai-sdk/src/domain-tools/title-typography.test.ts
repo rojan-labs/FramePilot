@@ -28,7 +28,7 @@ import {
   textOverlayLineLayouts,
 } from '@framepilot/timeline-schema/text-overlay-styles';
 import { bundledFontFamily } from './tool-args.js';
-import { lockupLineNote, lockupShapeNote } from '../lockup-lines.js';
+import { lockupLineNote, lockupShapeNote, outlineNote } from '../lockup-lines.js';
 import {
   drawnLockup,
   overflowingWords,
@@ -308,7 +308,7 @@ describe('typography args override one field of the typography (#135)', () => {
     expect(parseTextOverlayTypography(params.typography)).toEqual(params.typography);
   });
 
-  it('starts a plain overlay from its own look, so one field does not drop its stroke', () => {
+  it('starts a plain overlay from its own look, so one field changes that field alone', () => {
     const params = textParams(add({ fontFamily: 'Inter', letterSpacing: 0.2 }));
     expect(params.typography).toEqual({ ...PLAIN_TEXT_OVERLAY_TYPOGRAPHY, letterSpacing: 0.2 });
   });
@@ -333,6 +333,50 @@ describe('typography args override one field of the typography (#135)', () => {
     const removed = textParams(add({ style: 'tracked-caps', shadow: 'none' }));
     expect(removed.typography).not.toHaveProperty('shadow');
     expect(removed.typography).toMatchObject({ letterSpacing: 0.24 });
+  });
+
+  // Python twin: test_ai_tools.py test_add_text_layer_completes_half_an_outline.
+  it.each([
+    [{ outlineColor: '#ff2e4d' }, { outlineColor: '#ff2e4d', outlineWidth: 1 }],
+    [{ outlineWidth: 2 }, { outlineColor: '#000000', outlineWidth: 2 }],
+    // The style's own half stands.
+    [
+      { style: 'outline-caps', outlineWidth: 1 },
+      { outlineColor: '#0b0b0f', outlineWidth: 1 },
+    ],
+    [
+      { style: 'outline-caps', outlineColor: '#ff2e4d' },
+      { outlineColor: '#ff2e4d', outlineWidth: 2 },
+    ],
+    // An explicit 0 is no outline, whatever colour came with it.
+    [
+      { outlineColor: '#ff2e4d', outlineWidth: 0 },
+      { outlineColor: '#ff2e4d', outlineWidth: 0 },
+    ],
+  ])('completes half an outline: %j', (args, outline) => {
+    expect(textParams(add(args)).typography).toMatchObject(outline);
+  });
+
+  it('adds no colour to an outline width of 0', () => {
+    expect(textParams(add({ outlineWidth: 0 })).typography).not.toHaveProperty('outlineColor');
+  });
+
+  it('says the outline it completed, and nothing when both halves or neither were given', () => {
+    const said = (args: Record<string, unknown>) =>
+      outlineNote('add_text_layer', add(args), {
+        trackId: 'titles',
+        text: 'Weekend',
+        start: 0,
+        end: 3,
+        ...args,
+      });
+    expect(said({ outlineColor: '#ff2e4d' })).toBe(
+      ' Outlined in #ff2e4d, outlineWidth 1 (0 = none).',
+    );
+    expect(said({ outlineWidth: 2 })).toBe(' Outlined in #000000, outlineWidth 2 (0 = none).');
+    expect(said({ outlineWidth: 0 })).toBe('');
+    expect(said({ outlineColor: '#ff2e4d', outlineWidth: 1 })).toBe('');
+    expect(said({ color: '#ffffff' })).toBe('');
   });
 
   it('draws italic from a family that ships one, and refuses it where none does', () => {
@@ -618,6 +662,20 @@ describe('restyling a title set in lines (ADR 0197)', () => {
     });
     const { typography: _before, ...base } = textParams(before);
     expect(textParams(after)).toMatchObject(base);
+  });
+
+  it('completes half an outline on one line, and says so', () => {
+    const before = travel();
+    const after = restyle(before, { line: 2, outlineColor: '#ff2e4d' });
+    expect(linesOf(after)[0]).toEqual(linesOf(before)[0]);
+    expect(linesOf(after)[1]).toMatchObject({ outlineColor: '#ff2e4d', outlineWidth: 1 });
+    expect(
+      outlineNote('set_text_style', after, {
+        clipId: titleClipId(after),
+        line: 2,
+        outlineColor: '#ff2e4d',
+      }),
+    ).toBe(' Outlined in #ff2e4d, outlineWidth 1 (0 = none).');
   });
 
   it('replaces the words of the named line only', () => {
