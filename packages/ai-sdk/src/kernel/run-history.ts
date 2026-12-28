@@ -70,6 +70,14 @@ export function historyBudget(remainingCapacityTokens: number): HistoryBudget {
   };
 }
 
+/** What one {@link RunHistory.fit} took out. */
+export interface HistoryCompaction {
+  /** Estimated text tokens and image tokens together; zero when nothing went. */
+  readonly removedTokenEstimate: number;
+  /** Which parts gave something up, named as the context manifest names them. */
+  readonly removedSections: readonly string[];
+}
+
 /** A picture a step's tools returned. */
 export interface TurnPicture {
   readonly image: AiImage;
@@ -267,9 +275,19 @@ export class RunHistory {
   }
 
   /** Compact, in one large step, whichever of text and pictures is over its budget. */
-  public fit({ textTokens, pictureTokens }: HistoryBudget): void {
-    if (this.shownPictureTokens() > pictureTokens) this.dropPictures(pictureTokens * COMPACT_TO);
-    if (this.textTokens() > textTokens) this.dropText(textTokens * COMPACT_TO);
+  public fit({ textTokens, pictureTokens }: HistoryBudget): HistoryCompaction {
+    const pictures = this.shownPictureTokens();
+    if (pictures > pictureTokens) this.dropPictures(pictureTokens * COMPACT_TO);
+    const text = this.textTokens();
+    if (text > textTokens) this.dropText(textTokens * COMPACT_TO);
+    const removed = [
+      { section: 'run history', tokens: text - this.textTokens() },
+      { section: 'run history pictures', tokens: pictures - this.shownPictureTokens() },
+    ].filter(({ tokens }) => tokens > 0);
+    return {
+      removedTokenEstimate: removed.reduce((sum, { tokens }) => sum + tokens, 0),
+      removedSections: removed.map(({ section }) => section),
+    };
   }
 
   /** The history as messages, the last one marked as the end of it. Empty before any step. */

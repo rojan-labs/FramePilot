@@ -289,6 +289,36 @@ describe('RunHistory', () => {
     expect(history.holdsWholeRun).toBe(false);
   });
 
+  it('reports what a fit removed, by part, and nothing when it removed nothing', () => {
+    const history = new RunHistory(true);
+    for (let n = 1; n <= 12; n += 1) {
+      history.record(
+        step(n, { notes: [`Read ${n} → ${'data '.repeat(100)}`], pictures: [picture(`p${n}`)] }),
+      );
+    }
+    const nothing = { removedTokenEstimate: 0, removedSections: [] };
+    expect(history.fit(ROOMY)).toEqual(nothing);
+
+    const pictureTokens = history.shownPictureTokens();
+    const pictures = history.fit({ ...ROOMY, pictureTokens: pictureTokens - 1 });
+    expect(pictures).toEqual({
+      removedTokenEstimate: pictureTokens - history.shownPictureTokens(),
+      removedSections: ['run history pictures'],
+    });
+
+    const textTokens = history.textTokens();
+    const text = history.fit({ ...ROOMY, textTokens: textTokens - 1 });
+    expect(text).toEqual({
+      removedTokenEstimate: textTokens - history.textTokens(),
+      removedSections: ['run history'],
+    });
+
+    // Over budget with only the newest step left to give: nothing goes, so nothing is reported.
+    const newest = new RunHistory(true);
+    newest.record(step(1, { pictures: [picture('a')] }));
+    expect(newest.fit({ textTokens: 0, pictureTokens: 0 })).toEqual(nothing);
+  });
+
   it('does not claim to hold the whole of a resumed run', () => {
     const resumed = new RunHistory(true);
     resumed.restore(['Step 9: Did thing 9']);

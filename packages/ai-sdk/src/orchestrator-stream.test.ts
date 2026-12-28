@@ -22,6 +22,7 @@ import { reduceEvents, type AiEvent } from './events.js';
 import { InMemoryPatchCommitLedger } from './kernel/commit-ledger.js';
 import { parseLedgerSnapshot, type LedgerSnapshot } from './ledger.js';
 import { EvidenceStore } from './kernel/evidence-store.js';
+import { summarizeRunContext } from './kernel/context/run-ledger.js';
 import { ProviderError } from './reliability/types.js';
 import type { TimerApi } from './reliability/timeout.js';
 import { AwakeClock, awakeClock } from './reliability/awake-clock.js';
@@ -6057,6 +6058,20 @@ describe('streamAgent micro-compaction of old tool results (E2)', () => {
     // recognizes the confirmed stall and ends the run on its own.
     const repeat = events.find((e) => e.type === 'tool_result' && e.toolCallId === 'a5');
     expect(repeat?.type === 'tool_result' ? repeat.summary : '').toContain('(cached)');
+    // The manifest of the request that compacted the history says so, and the run counts it.
+    const manifests = events.flatMap((event) =>
+      event.type === 'context_usage' && event.manifest ? [event.manifest] : [],
+    );
+    const ofStep = (n: number) => manifests.findLast((m) => m.requestId.endsWith(`:seg-${n}`));
+    const compacted = [1, 2, 3, 4, 5, 6].filter((n) =>
+      ofStep(n)?.compaction.removedSections.includes('run history'),
+    );
+    expect(compacted).toContain(5);
+    expect(compacted).not.toContain(1);
+    expect(ofStep(5)?.compaction.removedTokenEstimate).toBeGreaterThan(0);
+    expect(summarizeRunContext(manifests).compactedRequests).toBeGreaterThanOrEqual(
+      compacted.length,
+    );
   });
 });
 

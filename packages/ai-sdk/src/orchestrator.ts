@@ -204,7 +204,12 @@ import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor, type EvidenceEntry } from './kernel/evidence-store.js';
-import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
+import {
+  RunHistory,
+  historyBudget,
+  type HistoryCompaction,
+  type TurnPicture,
+} from './kernel/run-history.js';
 import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
 import { cacheRefreshRequest } from './providers/cache-refresh.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
@@ -453,6 +458,7 @@ export interface ModelCallContext {
   readonly assembled?: {
     readonly sections: readonly AssembledSection[];
     readonly droppedTokenEstimate: number;
+    readonly historyCompaction?: HistoryCompaction;
   };
   /** The run's durable memory, so the UI can say what survived a shrinking prompt. */
   readonly memory?: DurableMemoryStatus;
@@ -4757,6 +4763,7 @@ export class Orchestrator {
     readonly assembled: {
       readonly sections: readonly AssembledSection[];
       readonly droppedTokenEstimate: number;
+      readonly historyCompaction: HistoryCompaction;
     };
   } {
     const stableHead = this.agentStableInstruction(history, plan);
@@ -4807,7 +4814,7 @@ export class Orchestrator {
       budget.headroom -
       (budget.reservedPromptTokens ?? 0) -
       assembledTokens;
-    history.fit(historyBudget(remainingCapacity));
+    const historyCompaction = history.fit(historyBudget(remainingCapacity));
     const historyMessages = history.messages();
     const currentCut = history.currentCutLine();
     const steeringBlock = agentSteeringBlock(steeringMessage);
@@ -4922,6 +4929,7 @@ export class Orchestrator {
               ]),
         ],
         droppedTokenEstimate: assembled.droppedTokenEstimate,
+        historyCompaction,
       },
     };
   }
