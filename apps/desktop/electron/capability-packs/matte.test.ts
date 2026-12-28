@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -737,6 +737,24 @@ describe('CapabilityPackMatteService lifecycle', () => {
     expect(request.parameters.prompts).toEqual([{ kind: 'box', pts: TIMING.pts[29], box: { x: 0.2, y: 0.1, width: 0.5, height: 0.8 } }]);
     autoPrompt.mockResolvedValueOnce([]);
     expect(await h.service.run(h.intent({ requestId: 'again', prompts: [], sourceStart: 1 }), h.context())).toEqual({ status: 'needs_prompt' });
+  });
+
+  it('keeps the auto prompt inside the first window of a models run, which refuses a window with nothing to follow', async () => {
+    const thirtySeconds = constantRateTiming(900);
+    const framesAsked = async (quality: 'fast' | 'best') => {
+      const autoPrompt = vi.fn<MatteAutoPrompt>(async () => undefined);
+      const base = packRecord();
+      const records = [{ ...base, identity: { ...base.identity, version: '1.1.0' } }];
+      const h = await harness({ timing: thirtySeconds, autoPrompt, records });
+      const outcome = await h.service.run(h.intent({ prompts: [], quality, sourceStart: 0, sourceEnd: 30 }), h.context());
+      expect(outcome).toEqual({ status: 'needs_prompt' });
+      return autoPrompt.mock.calls[0]![0].frames.map(({ index }) => index);
+    };
+    const worker = await readFile(new URL('../../../../workers/smart-mask/src/framepilot_smart_mask/segment.py', import.meta.url), 'utf8');
+    expect(worker).toMatch(/^WINDOW_FRAMES\b.*= 300$/m); // The first window is frames 0..299.
+    expect(await framesAsked('best')).toEqual([149, 119, 179]);
+    // Vision needs no prompt to start from, so it may be asked about the middle of the clip.
+    expect(await framesAsked('fast')).toEqual([449, 359, 539]);
   });
 });
 

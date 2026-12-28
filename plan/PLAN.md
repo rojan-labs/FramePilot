@@ -12675,6 +12675,8 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   `ambiguous_target`). All fixed. A finished matte is reused over a shorter range of the same subject;
   detection runs on three processes (26.6 s -> 9.6 s, same detections); the matte worker is 94.0 s -> 66.3 s on
   348 frames with byte-identical output (needs the next Smart Mask pack). `measure_subject` follows ramps.
+  Follow-up: a Best run looks inside its first 300-frame window only, because the worker refuses a first
+  window with no prompt (`target_lost`). Open: a click the editor makes past frame 300 is refused the same way.
 - [x] **PE44** The orchestrator stops refusing and misreporting what is true. A treated copy of a shot may sit
   behind its own cut-out (ADR 0180, amended); `get_clip` shows grade and blur values and a recall of a reading
   an edit retired returns the current one (all 11 failed recalls); a crop on two clips no longer reports bars

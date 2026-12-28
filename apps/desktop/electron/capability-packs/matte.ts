@@ -468,14 +468,20 @@ export class CapabilityPackMatteService {
     } catch (error) {
       return failed('invalid_intent', errorMessage(error), false);
     }
+    let quality = resolveMatteQuality(intent.quality, this.options.platform.os, pack.record.identity.version);
     // A refine is a models run over ranges of the clip: it needs the subject named like any run,
     // and the matte it refines may have been made in Auto mode with no stored prompt.
     if (prompts.length === 0 && (intent.previousArtifactKey === undefined || intent.refineFlagged === true)) {
       const tAuto = Date.now();
+      const usesModels = quality !== 'fast' || intent.refineFlagged === true;
       const auto = await this.options.autoPrompt?.({
         requestId: intent.requestId,
         asset: media.asset,
-        frames: autoPromptFrames(media.timing, media.firstFrame, media.frameCount),
+        frames: autoPromptFrames(
+          media.timing,
+          media.firstFrame,
+          usesModels ? Math.min(media.frameCount, MODELS_FIRST_WINDOW_FRAMES) : media.frameCount,
+        ),
         fps: media.fps,
         projectRevision: context.projectRevision,
         mediaRoot: path.dirname(media.asset.path),
@@ -488,7 +494,6 @@ export class CapabilityPackMatteService {
       prompts = [...auto];
     }
 
-    let quality = resolveMatteQuality(intent.quality, this.options.platform.os, pack.record.identity.version);
     let recompute: readonly MatteRecomputeRange[] | undefined;
     if (intent.refineFlagged === true) {
       if (quality === undefined) {
@@ -1141,6 +1146,14 @@ export class CapabilityPackMatteService {
     return (await verifyRecordDigests(directory, record, signal)) ? record : undefined;
   }
 }
+
+/**
+ * The worker's first window with the models engine (`WINDOW_FRAMES` in the pack's `segment.py`).
+ * That engine follows the subject forward from its prompt, window by window, and refuses a first
+ * window that has none (`target_lost`), so an automatic prompt must lie inside it. Vision (Fast)
+ * finds the subject in every frame by itself and has no such limit.
+ */
+const MODELS_FIRST_WINDOW_FRAMES = 300;
 
 /** Where the auto prompt looks for the main subject, as shares of the range, in order. */
 const AUTO_PROMPT_POSITIONS = [0.5, 0.4, 0.6] as const;
