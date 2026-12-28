@@ -157,6 +157,14 @@ describe('add_shape', () => {
       ),
     );
     expect(icon).toMatchObject({ shape: 'icon/check', stroke: '#34C759' });
+    // Hand-drawn marks are listed in yellow and red only; the colour is an argument like any other.
+    for (const shape of ['hand-drawn-circle/yellow', 'hand-drawn-circle', 'hand-drawn-box/red']) {
+      const args = { shape, start: 0, end: 2, stroke: 'white' };
+      expect(shapeParamsOf(apply(project(), run('add_shape', args, project())))).toMatchObject({
+        shape: shape.split('/')[0],
+        stroke: '#FFFFFF',
+      });
+    }
     expect(() =>
       run('add_shape', { shape: 'star-5', start: 0, end: 2, knobs: { wobble: 1 } }, project()),
     ).toThrow("Shape parameter 'wobble' is not one this shape has.");
