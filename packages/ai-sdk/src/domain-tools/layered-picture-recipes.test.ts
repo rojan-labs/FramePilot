@@ -26,6 +26,7 @@ import {
 import { applyPatch, invertPatch, type Patch } from '@framepilot/editor-core';
 import { assembleEdit } from '../assemble.js';
 import { critique } from '../critic.js';
+import { backgroundNote } from '../kernel/background-note.js';
 import { operationsForCall } from '../tool-dispatch.js';
 import { hiddenPictureClips } from './picture-layers.js';
 
@@ -535,17 +536,11 @@ describe('a cut-out over a treated copy of its own shot', () => {
     expect(clipOn(project, 1, 'other').start).toBe(0);
   });
 
-  it('refuses a copy that would land in front of the cut-out, and names the track to add', () => {
+  it("puts a copy named on the cut-out's own track on the free track behind it", () => {
     const start = cutOutProject();
-    const message = refusalOf(start, again('v_main'));
-    expect(message).toContain('already shows these same frames');
-    expect(message).toContain('subject is cut out');
-    expect(message).toContain('add_track type "video" with atIndex 1');
-    const followed = runChain(start, [
-      () => ({ name: 'add_track', arguments: { type: 'video', id: 'back', atIndex: 1 } }),
-      () => again('back'),
-    ]);
-    expect(clipOn(followed.project, 1, 'wide').trackId).toBe('back');
+    const chain = runChain(start, [() => again('v_main')]);
+    expect(clipOn(chain.project, 1, 'wide').trackId).toBe('plate');
+    expect(undoAll(chain).tracks).toEqual(start.timeline.tracks);
   });
 
   it('still refuses a copy behind a shot that is not cut out, and says to cut it out first', () => {
@@ -560,6 +555,241 @@ describe('a cut-out over a treated copy of its own shot', () => {
 
   it('refuses a third copy behind the background that is already there', () => {
     const { project } = runChain(cutOutProject(), [() => again('plate')]);
-    expect(refusalOf(project, again('plate'))).toContain('already shows these same frames');
+    const message = refusalOf(project, again('plate'));
+    expect(message).toContain('already shows these same frames');
+    expect(message).toContain('is already the background behind the cut-out subject');
+  });
+});
+
+// Run skate-hype-10, steps 9 to 11: the backgrounds were asked for behind the cut-outs, on the
+// track the refusal named, and refused. "32.767" is 0.3 ms past the cut at 32.7667s, so the uncut
+// next shot counted as picture in front of the copy.
+describe('the backgrounds of run skate-hype-10', () => {
+  const MATTE = { kind: 'ellipse', id: 'cut', cx: 320, cy: 180, rx: 60, ry: 90, angle: 0 };
+  /** Track, first and last frame, source second, cut out: the finished project's `skate` row. */
+  const SHOTS: readonly (readonly [number, number, number, boolean])[] = [
+    [0, 50, 44.78, false],
+    [50, 148, 146.05, true],
+    [148, 222, 13.2, false],
+    [923, 947, 158.49, false],
+    [947, 983, 158.95, true],
+    [983, 1018, 158.97, false],
+    [1018, 1067, 195.3, false],
+    [1067, 1115, 37.7, true],
+    [1115, 1234, 280.3, false],
+  ];
+  const id = (track: string, frame: number): string =>
+    `clip__${track}_wide_${String(Math.round((frame / 30) * 1000))}`;
+  const run10 = (cutOut = true): Project => {
+    const base = portraitProject(['wide', 'other']);
+    return parseProject({
+      ...base,
+      resolution: { width: 1920, height: 1080 },
+      assets: base.assets.map((asset) => ({ ...asset, durationSeconds: 400 })),
+      timeline: {
+        tracks: [
+          { id: 'effects_1', type: 'effect', clips: [] },
+          {
+            id: 'skate',
+            type: 'video',
+            clips: SHOTS.map(([from, to, sourceStart, cut]) => ({
+              id: id('skate', from),
+              assetId: 'wide',
+              trackId: 'skate',
+              start: from / 30,
+              end: to / 30,
+              sourceStart,
+              sourceEnd: sourceStart + (to - from) / 30,
+              effects: [],
+              keyframes: [],
+              ...(cut && cutOut ? { masks: [MATTE] } : {}),
+            })),
+          },
+          { id: 'music', type: 'audio', clips: [] },
+        ],
+        markers: [],
+      },
+    });
+  };
+  const track = (type: string, name: string, atIndex: number) => (): Step => ({
+    name: 'add_track',
+    arguments: { type, id: name, atIndex },
+  });
+  const copy = (trackId: string, start: number, end: number, sourceStart: number) => (): Step => ({
+    name: 'add_clip',
+    arguments: { trackId, assetId: 'wide', start, end, sourceStart, crop: null },
+  });
+  const title = [1.667, 4.933, 146.05] as const;
+  const gap = [31.567, 32.767, 158.95] as const;
+  const bowl = [35.567, 37.167, 37.7] as const;
+  const batch = (trackId: string) => (): Step => ({
+    name: 'add_clips',
+    arguments: {
+      trackId,
+      clips: [
+        { assetId: 'wide', start: 1.6667, end: 4.9333, sourceStart: 146.05 },
+        { assetId: 'wide', start: 31.5667, end: 32.7667, sourceStart: 158.95 },
+        { assetId: 'wide', start: 35.5667, end: 37.1667, sourceStart: 37.7 },
+      ],
+    },
+  });
+  const layout = (project: Project): readonly string[] =>
+    project.timeline.tracks.map(
+      ({ id: name, clips }) => `${name}: ${clips.map((clip) => clip.id).join(' ')}`,
+    );
+  const refusal = (project: Project, step: Step): string => {
+    try {
+      operationsForCall({ id: 'r', name: step.name, arguments: step.arguments }, { project });
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error('not refused');
+  };
+  const landed = (name: string): string =>
+    `${name}: ${id(name, 50)} ${id(name, 947)} ${id(name, 1067)}`;
+
+  it('lands the batch of step 9 on the track it named', () => {
+    const { project } = runChain(run10(), [track('video', 'backdrop', 2), batch('backdrop')]);
+    expect(layout(project)[2]).toBe(landed('backdrop'));
+    expect(hiddenPictureClips(project)).toEqual([]);
+  });
+
+  it('lands steps 10 and 11 where they were asked, with a text track put in between', () => {
+    const { project } = runChain(run10(), [
+      track('video', 'backdrop', 2),
+      copy('backdrop', ...title),
+      track('overlay', 'bigtype', 2),
+      track('video', 'bwback', 3),
+      copy('bwback', ...gap),
+      copy('bwback', ...bowl),
+    ]);
+    expect(layout(project).slice(2, 5)).toEqual([
+      'bigtype: ',
+      `bwback: ${id('bwback', 947)} ${id('bwback', 1067)}`,
+      `backdrop: ${id('backdrop', 50)}`,
+    ]);
+  });
+
+  it('moves a parked copy behind the cut-out, not in front of it (step 12)', () => {
+    const { project } = runChain(run10(), [
+      track('video', 'bwback', 2),
+      copy('bwback', 60, 61.2, 158.95),
+      () => ({
+        name: 'move_clip',
+        arguments: { clipId: 'clip__bwback_wide_60000', toTrackId: 'bwback', toStart: 31.567 },
+      }),
+    ]);
+    expect(layout(project)[2]).toBe('bwback: clip__bwback_wide_60000');
+  });
+
+  it.each(['front', 'titles', 'nowhere'])(
+    'puts copies named on "%s" on one new track behind, under the ids their name predicts',
+    (named) => {
+      const start = runChain(run10(), [track('video', 'front', 0), track('overlay', 'titles', 0)]);
+      const chain = runChain(start.project, [batch(named)]);
+      const { tracks } = chain.project.timeline;
+      expect(tracks.map(({ id: name }) => name)).toEqual([
+        'titles',
+        'front',
+        'effects_1',
+        'skate',
+        'background_1',
+        'music',
+      ]);
+      expect(tracks[4]!.clips.map((clip) => clip.id)).toEqual(
+        [50, 947, 1067].map((frame) => id(named, frame)),
+      );
+      expect(undoAll(chain).tracks).toEqual(start.project.timeline.tracks);
+    },
+  );
+
+  it('never gives a copy the id of the cut-out it was named on top of, and says where it is', () => {
+    const start = run10();
+    const step = copy('skate', ...gap)();
+    const ops = operationsForCall(
+      { id: 'c', name: step.name, arguments: step.arguments },
+      { project: start },
+    );
+    const { project } = runChain(start, [() => step]);
+    expect(layout(project)[2]).toBe(`background_1: ${id('background_1', 947)}`);
+    expect(backgroundNote(step, ops, start)).toBe(
+      ` · placed as background: ${id('background_1', 947)} is on background_1, behind the ` +
+        `cut-out ${id('skate', 947)}. skate could not show it there; use the ids given here.`,
+    );
+  });
+
+  it('opens the background behind the cut-out when the same call opened a layer in front', () => {
+    const { project } = runChain(run10(), [
+      () => ({
+        name: 'add_clips',
+        arguments: {
+          trackId: 'skate',
+          clips: [
+            { assetId: 'other', start: 5, end: 6, sourceStart: 0 },
+            { assetId: 'wide', start: 31.567, end: 32.767, sourceStart: 158.95 },
+          ],
+        },
+      }),
+    ]);
+    expect(project.timeline.tracks.map(({ id: name }) => name)).toEqual([
+      'effects_1',
+      'cutaway_1',
+      'skate',
+      'background_1',
+      'music',
+    ]);
+  });
+
+  it('keeps the background in front of uncut picture that is already behind the cut-out', () => {
+    const { project } = runChain(run10(), [
+      track('video', 'plate', 2),
+      () => ({
+        name: 'add_clip',
+        arguments: { trackId: 'plate', assetId: 'other', start: 31.7, end: 32.5, sourceStart: 0 },
+      }),
+      track('video', 'low', 3),
+      copy('low', ...gap),
+    ]);
+    const order = project.timeline.tracks.map(({ id: name }) => name);
+    expect(order.indexOf('background_1')).toBe(order.indexOf('skate') + 1);
+  });
+
+  it('refuses every copy when nothing is cut out, and the advice it prints lands', () => {
+    const start = runChain(run10(false), [track('video', 'backdrop', 2)]).project;
+    const message = refusal(start, batch('backdrop')());
+    expect(message).toContain('3 of the 3 entries were refused, so none landed.');
+    for (const [entry, frame] of [50, 947, 1067].entries()) {
+      expect(message).toContain(`Entry ${String(entry + 1)}: `);
+      expect(message).toContain(`first cut out ${id('skate', frame)} (remove_background)`);
+    }
+    const advised = new Set([...message.matchAll(/first cut out (\S+)/g)].map((match) => match[1]));
+    const followed: Project = {
+      ...start,
+      timeline: {
+        ...start.timeline,
+        tracks: start.timeline.tracks.map((lane) => ({
+          ...lane,
+          clips: lane.clips.map((clip) =>
+            advised.has(clip.id)
+              ? { ...clip, masks: run10().timeline.tracks[1]!.clips[1]!.masks! }
+              : clip,
+          ),
+        })),
+      },
+    };
+    expect(layout(runChain(followed, [batch('backdrop')]).project)[2]).toBe(landed('backdrop'));
+  });
+
+  it('names only the entries of a batch that are refused', () => {
+    const { project } = runChain(run10(), [
+      track('video', 'b', 2),
+      copy('b', ...gap),
+      copy('b', ...bowl),
+    ]);
+    const message = refusal(project, batch('b')());
+    expect(message).toContain('2 of the 3 entries were refused');
+    expect(message).not.toContain('Entry 1:');
+    expect(message).toContain('Entry 2:');
+    expect(message).toContain('Entry 3:');
   });
 });

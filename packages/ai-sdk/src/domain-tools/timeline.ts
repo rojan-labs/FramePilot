@@ -100,12 +100,7 @@ import { readEditSignals } from '../proposers/edit-signals.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { clipCandidates } from './clip-candidates.js';
-import {
-  createPicturePlacer,
-  isCutOut,
-  isSeenBehindCutOuts,
-  tracksCoveredByPictureInFront,
-} from './picture-layers.js';
+import { createPicturePlacer, isCutOut, tracksCoveredByPictureInFront } from './picture-layers.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
 import { NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import { unheardSpeechNote } from '../unheard-speech.js';
@@ -689,6 +684,29 @@ function bookedPlacement(
   return undefined;
 }
 
+/**
+ * The cut-out showing the same frames over the same moment, or `undefined`. A copy of its shot
+ * can only be meant as its background: in front it would hide the cut-out. Of several, the one
+ * furthest from the viewer, so the background is behind them all.
+ *
+ * @param project - The project before the placement.
+ * @param clip - The placement.
+ */
+export function cutOutOfSameFrames(
+  project: Project,
+  clip: Placement,
+): { readonly clip: Clip; readonly trackId: string; readonly depth: number } | undefined {
+  const frame = frameSlack(project);
+  const cutOuts = project.timeline.tracks.flatMap((track, depth) =>
+    track.type === 'audio'
+      ? []
+      : track.clips
+          .filter((existing) => isCutOut(existing) && sameFrames(frame, existing, clip))
+          .map((existing) => ({ clip: existing, trackId: track.id, depth })),
+  );
+  return cutOuts.at(-1);
+}
+
 /** A placement this call already handed out, with the crop it was placed through. */
 interface BookedPlacement extends Placement {
   readonly crop: CropRect | undefined;
@@ -701,6 +719,7 @@ interface BookedPlacement extends Placement {
  * @param ctx - For the asset's name.
  * @param clip - The refused placement.
  * @param existing - What is already there, or `undefined` when this same call placed it.
+ * @param cutOut - The cut-out of the same frames, when `existing` may be its background.
  */
 function sameFramesRefusal(
   ctx: ToolContext,
@@ -711,12 +730,17 @@ function sameFramesRefusal(
     readonly crop?: CropRect | null | undefined;
   },
   existing: SameFramesPlacement | undefined,
+  cutOut?: { readonly clip: Clip; readonly depth: number },
 ): string {
   const already =
     `"${projectNames(ctx.project).asset(clip.assetId)}" already shows these same frames ` +
     `${sharedSpan(clip, existing)}. `;
-  if (existing !== undefined && isCutOut(existing.clip)) {
-    return `${already}${behindCutOutRoute(existing)}`;
+  if (existing !== undefined && cutOut !== undefined && existing.depth > cutOut.depth) {
+    return (
+      `${already}${existing.clipId} is already the background behind the cut-out ` +
+      `${cutOut.clip.id}, and a second one would not be seen. Treat, trim or move ` +
+      `${existing.clipId} instead.`
+    );
   }
   return (
     `${already}A second copy of the same shot over the same moment cannot ` +
@@ -724,18 +748,6 @@ function sameFramesRefusal(
     `or ${lengthenRoute(existing)}.` +
     blurredFillRoute(clip.crop === null, existing) +
     treatedBackgroundRoute(existing)
-  );
-}
-
-/**
- * Where the background of a cut-out goes. A copy in front of it, or on its own track, would hide
- * the cut-out; the copy that shows round the subject is behind it.
- */
-function behindCutOutRoute(existing: SameFramesPlacement): string {
-  return (
-    `${existing.clipId} is cut out, and another copy in front of it would hide the cut-out. To ` +
-    `put its background back, add this shot on a track behind ${existing.trackId}: add_track ` +
-    `type "video" with atIndex ${String(existing.depth + 1)}, then add it there.`
   );
 }
 
@@ -970,18 +982,10 @@ function addClipOperation(
     return addSoundOperation(clip, ctx, lanes, booked);
   }
   // The caller's crop wins; otherwise the portrait auto-reframe (see `autoReframeCrop`).
-  // A copy behind the cut-out of the same shot is its background. It is seen round the subject,
-  // so it is no duplicate, and it is framed like the cut-out so the two line up.
-  const behindCutOuts = isSeenBehindCutOuts(ctx.project, clip);
-  const laneDepth = ctx.project.timeline.tracks.findIndex((track) => track.id === clip.trackId);
-  const cutOut = behindCutOuts
-    ? existingPlacement(
-        ctx.project,
-        clip,
-        (existing, track) =>
-          isCutOut(existing) && ctx.project.timeline.tracks.indexOf(track) < laneDepth,
-      )
-    : undefined;
+  // A copy of a shot that is cut out there is its background, whatever track was named: it goes
+  // behind the cut-out, where it is seen round the subject, and is framed like it so the two
+  // line up. `backgroundNote` tells the run when that is not the track it named.
+  const cutOut = cutOutOfSameFrames(ctx.project, clip);
   const chosen =
     clip.crop === undefined && cutOut !== undefined ? (cutOut.clip.crop ?? null) : clip.crop;
   const fillCrop = (centred: CropRect): CropRect =>
@@ -1002,11 +1006,11 @@ function addClipOperation(
     ctx.project,
     clip,
     (existing, track) =>
-      track.type !== 'audio' &&
-      !(behindCutOuts && ctx.project.timeline.tracks.indexOf(track) < laneDepth) &&
-      !differentGeometry(geometry, existing),
+      track.type !== 'audio' && !isCutOut(existing) && !differentGeometry(geometry, existing),
   );
-  if (alreadyThere) throw new ToolRefusalError(sameFramesRefusal(ctx, clip, alreadyThere));
+  if (alreadyThere) {
+    throw new ToolRefusalError(sameFramesRefusal(ctx, clip, alreadyThere, cutOut));
+  }
   const alreadyBooked = bookedPlacement(ctx.project, booked, clip, geometry);
   if (alreadyBooked) {
     // Named by the SHARED frames, not by this entry's own span: what the model has to
@@ -1030,15 +1034,22 @@ function addClipOperation(
     end: clip.end,
     compositing: planned ? { crop: planned } : {},
     ...(chosen !== undefined ? { keepGeometry: true } : {}),
+    ...(cutOut !== undefined ? { behindDepth: cutOut.depth } : {}),
   });
   // The placer's own cover crop wins when it applied one: it is the crop the lane was
   // chosen on (`PicturePlacement.crop`), and the placer only applies it to an uncropped
   // candidate whose caller chose no geometry, so the two never both exist. Aimed like the
   // reframe's: it fills the frame from wherever its window sits.
   const crop = placed.crop === undefined ? planned : fillCrop(placed.crop);
-  const clipId = crop
-    ? addClipId(ctx.project.timeline, placed.trackId, clip.assetId, clip.start)
-    : undefined;
+  // A background put on another track than the one named keeps the id the run expects from the
+  // name it gave, so its later calls in the same step find the clip. Not when it named the
+  // cut-out's own track: there that id is the cut-out's.
+  const rerouted = cutOut !== undefined && placed.trackId !== clip.trackId;
+  const idTrack = rerouted && clip.trackId !== cutOut.trackId ? clip.trackId : placed.trackId;
+  const clipId =
+    crop || rerouted
+      ? addClipId(ctx.project.timeline, idTrack, clip.assetId, clip.start)
+      : undefined;
   const add: Operation = {
     type: 'add_clip',
     trackId: placed.trackId,
@@ -1053,6 +1064,51 @@ function addClipOperation(
   const ops = [...placed.setupOps, add];
   if (!crop || !clipId) return ops;
   return [...ops, { type: 'set_clip_crop', clipId, crop }];
+}
+
+/** Refused entries of a batch given their whole refusal; the rest give only the reason. */
+const FULL_BATCH_REFUSALS = 3;
+
+/**
+ * Every entry of an `add_clips` call, or one refusal that names each entry it could not place.
+ *
+ * Stopping at the first cost a step per bad entry: run `skate-hype-10` fixed the one entry it
+ * was told about and met the next.
+ */
+function addClipsOperations(
+  clips: readonly Parameters<typeof addClipOperation>[0][],
+  ctx: ToolContext,
+): Operation[] {
+  // ONE allocator and ONE picture placer for the whole batch, so entry N sees
+  // the lanes — and the front layer — entries 1..N-1 already took.
+  const lanes = createLaneAllocator(ctx.project.timeline);
+  const picture = createPicturePlacer(ctx.project);
+  const booked: BookedPlacement[] = [];
+  const refused: { readonly entry: number; readonly error: ToolRefusalError }[] = [];
+  const operations = clips.flatMap((clip, index) => {
+    try {
+      return addClipOperation(clip, ctx, lanes, picture, booked);
+    } catch (error) {
+      if (!(error instanceof ToolRefusalError)) throw error;
+      refused.push({ entry: index + 1, error });
+      return [];
+    }
+  });
+  const first = refused[0];
+  if (!first) return operations;
+  if (refused.length === 1) throw first.error;
+  const reasons = refused.map(({ entry, error }, index) => {
+    const reason = index < FULL_BATCH_REFUSALS ? error.message : error.message.split('. ')[0]!;
+    return `Entry ${String(entry)}: ${reason}`;
+  });
+  throw new ToolRefusalError(
+    `${String(refused.length)} of the ${String(clips.length)} entries were refused, so none ` +
+      `landed. ${reasons.join(' ')}`,
+    {
+      ...(first.error.refusalCause ? { refusalCause: first.error.refusalCause } : {}),
+      editorReason: first.error.editorReason ?? first.error.message.split('. ')[0]!,
+    },
+  );
 }
 
 /** The clock a replacement's in-point is counted on: a source second, to the millisecond. */
@@ -1950,16 +2006,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
           .max(MAX_CLIPS_PER_BATCH),
       })
       .strict(),
-    (a, ctx) => {
-      // ONE allocator and ONE picture placer for the whole batch, so entry N sees
-      // the lanes — and the front layer — entries 1..N-1 already took.
-      const lanes = createLaneAllocator(ctx.project.timeline);
-      const picture = createPicturePlacer(ctx.project);
-      const booked: BookedPlacement[] = [];
-      return a.clips.flatMap((clip) =>
-        addClipOperation({ ...clip, trackId: a.trackId }, ctx, lanes, picture, booked),
-      );
-    },
+    (a, ctx) =>
+      addClipsOperations(
+        a.clips.map((clip) => ({ ...clip, trackId: a.trackId })),
+        ctx,
+      ),
   ),
   mutateTool(
     {

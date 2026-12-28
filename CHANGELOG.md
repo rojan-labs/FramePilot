@@ -68,6 +68,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: a treated copy of a shot now lands behind its cut-out subject. The assistant asked for it on the right track and was refused when the copy ended on a cut; it now goes behind the subject whichever track is named, and the assistant is told where.
 - AI masking: automatic background removal looks for the subject in the middle of the shot, so it no longer reports "no main subject" or cuts out a parked car when someone is plainly in view.
 - AI masking: finding what to mask understands "skateboarder" and other words for people, and no longer asks which person you meant because of a distant passer-by.
 - AI masking: measuring where a subject sits reads the right frames on speed-ramped and frozen shots.
