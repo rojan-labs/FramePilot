@@ -461,3 +461,105 @@ describe('the two-up of a recorded call, as the podcast skill gives it', () => {
     expect(hiddenPictureClips(project)).toEqual([]);
   });
 });
+
+// Skate runs 3, 4, 6, 7 and 8 (2026-12) were asked for the skater in colour over a treated copy of
+// his own shot. Each cut him out, added the shot again on a track it had put behind him, and was
+// refused: "a second copy ... cannot be seen behind the first". It is seen, round the cut-out.
+describe('a cut-out over a treated copy of its own shot', () => {
+  const WIDE_FRAME = { width: 1920, height: 1080 };
+  const crop = { x: 0.03, y: 0.03, width: 0.94, height: 0.94 };
+  const cutOutProject = (over: { masks?: unknown[]; crop?: typeof crop } = {}): Project =>
+    parseProject({
+      ...portraitProject(['wide', 'other']),
+      resolution: WIDE_FRAME,
+      timeline: {
+        tracks: [
+          {
+            id: 'v_main',
+            type: 'video',
+            clips: [
+              {
+                id: 'subject',
+                assetId: 'wide',
+                trackId: 'v_main',
+                start: 0,
+                end: 1,
+                sourceStart: 0,
+                sourceEnd: 1,
+                effects: [],
+                keyframes: [],
+                masks: over.masks ?? [{ ...ELLIPSE }],
+                ...(over.crop ? { crop: over.crop } : {}),
+              },
+            ],
+          },
+          { id: 'plate', type: 'video', clips: [] },
+        ],
+        markers: [],
+      },
+    });
+  const ELLIPSE = {
+    kind: 'ellipse',
+    id: 'cut',
+    cx: 320,
+    cy: 180,
+    rx: 60,
+    ry: 90,
+    angle: 0,
+  };
+  const again = (trackId: string, assetId = 'wide'): Step => ({
+    name: 'add_clip',
+    arguments: { trackId, assetId, start: 0, end: 1, sourceStart: 0 },
+  });
+  const refusalOf = (project: Project, step: Step): string => {
+    try {
+      operationsForCall({ id: 'r', name: step.name, arguments: step.arguments }, { project });
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error('not refused');
+  };
+
+  it('lands behind the cut-out on the track named, framed like it, and undoes', () => {
+    const start = cutOutProject({ crop });
+    const chain = runChain(start, [() => again('plate')]);
+    expect(chain.opTypes).toEqual([['add_clip', 'set_clip_crop']]);
+    expect(clipOn(chain.project, 1, 'wide').crop).toEqual(crop);
+    expect(hiddenPictureClips(chain.project)).toEqual([]);
+    expect(undoAll(chain).tracks).toEqual(start.timeline.tracks);
+  });
+
+  it('keeps other footage behind the cut-out too', () => {
+    const { project } = runChain(cutOutProject(), [() => again('plate', 'other')]);
+    expect(project.timeline.tracks.map((track) => track.id)).toEqual(['v_main', 'plate']);
+    expect(clipOn(project, 1, 'other').start).toBe(0);
+  });
+
+  it('refuses a copy that would land in front of the cut-out, and names the track to add', () => {
+    const start = cutOutProject();
+    const message = refusalOf(start, again('v_main'));
+    expect(message).toContain('already shows these same frames');
+    expect(message).toContain('subject is cut out');
+    expect(message).toContain('add_track type "video" with atIndex 1');
+    const followed = runChain(start, [
+      () => ({ name: 'add_track', arguments: { type: 'video', id: 'back', atIndex: 1 } }),
+      () => again('back'),
+    ]);
+    expect(clipOn(followed.project, 1, 'wide').trackId).toBe('back');
+  });
+
+  it('still refuses a copy behind a shot that is not cut out, and says to cut it out first', () => {
+    const off = [{ ...ELLIPSE, enabled: false }];
+    const onEffect = [{ ...ELLIPSE, target: { kind: 'effect', effectId: 'grade' } }];
+    for (const masks of [[], off, onEffect]) {
+      const message = refusalOf(cutOutProject({ masks }), again('plate'));
+      expect(message).toContain('cannot be seen behind the first');
+      expect(message).toContain('first cut out subject (remove_background)');
+    }
+  });
+
+  it('refuses a third copy behind the background that is already there', () => {
+    const { project } = runChain(cutOutProject(), [() => again('plate')]);
+    expect(refusalOf(project, again('plate'))).toContain('already shows these same frames');
+  });
+});

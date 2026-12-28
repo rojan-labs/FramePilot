@@ -100,7 +100,12 @@ import { readEditSignals } from '../proposers/edit-signals.js';
 import type { ToolContext } from '../tool-context.js';
 import type { ToolSpec } from '../tool-registry.js';
 import { clipCandidates } from './clip-candidates.js';
-import { createPicturePlacer, tracksCoveredByPictureInFront } from './picture-layers.js';
+import {
+  createPicturePlacer,
+  isCutOut,
+  isSeenBehindCutOuts,
+  tracksCoveredByPictureInFront,
+} from './picture-layers.js';
 import { mutateTool, noArgs, readTool } from './tool-factories.js';
 import { NothingToChangeError, ToolRefusalError } from '../tool-refusal.js';
 import { unheardSpeechNote } from '../unheard-speech.js';
@@ -610,6 +615,10 @@ function sameFrames(
 interface SameFramesPlacement {
   readonly trackId: string;
   readonly clipId: string;
+  /** The clip itself, for its crop and masks. */
+  readonly clip: Clip;
+  /** Its track's z-order slot; 0 is the front. */
+  readonly depth: number;
   /** The stretch of sequence time both placements read the identical source frames over. */
   readonly overlapStart: number;
   readonly overlapEnd: number;
@@ -641,12 +650,12 @@ function existingPlacement(
   doubles: (existing: Clip, track: Track) => boolean,
 ): SameFramesPlacement | undefined {
   const frame = frameSlack(project);
-  for (const track of project.timeline.tracks) {
+  for (const [depth, track] of project.timeline.tracks.entries()) {
     for (const existing of track.clips) {
       const shared = sameFrames(frame, existing, clip);
       if (!shared) continue;
       if (!doubles(existing, track)) continue;
-      return { trackId: track.id, clipId: existing.id, ...shared };
+      return { trackId: track.id, clipId: existing.id, clip: existing, depth, ...shared };
     }
   }
   return undefined;
@@ -703,12 +712,43 @@ function sameFramesRefusal(
   },
   existing: SameFramesPlacement | undefined,
 ): string {
-  return (
+  const already =
     `"${projectNames(ctx.project).asset(clip.assetId)}" already shows these same frames ` +
-    `${sharedSpan(clip, existing)}. A second copy of the same shot over the same moment cannot ` +
+    `${sharedSpan(clip, existing)}. `;
+  if (existing !== undefined && isCutOut(existing.clip)) {
+    return `${already}${behindCutOutRoute(existing)}`;
+  }
+  return (
+    `${already}A second copy of the same shot over the same moment cannot ` +
     `be seen behind the first. Place it at a different time, use a different shot, ` +
     `or ${lengthenRoute(existing)}.` +
-    blurredFillRoute(clip.crop === null, existing)
+    blurredFillRoute(clip.crop === null, existing) +
+    treatedBackgroundRoute(existing)
+  );
+}
+
+/**
+ * Where the background of a cut-out goes. A copy in front of it, or on its own track, would hide
+ * the cut-out; the copy that shows round the subject is behind it.
+ */
+function behindCutOutRoute(existing: SameFramesPlacement): string {
+  return (
+    `${existing.clipId} is cut out, and another copy in front of it would hide the cut-out. To ` +
+    `put its background back, add this shot on a track behind ${existing.trackId}: add_track ` +
+    `type "video" with atIndex ${String(existing.depth + 1)}, then add it there.`
+  );
+}
+
+/**
+ * The order that builds a subject cut out over a treated copy of its own shot. The skate runs of
+ * 2026-12 laid the second copy first and cut it out after, and were refused each time without
+ * being told that the other order lands.
+ */
+function treatedBackgroundRoute(existing: SameFramesPlacement | undefined): string {
+  if (existing === undefined) return '';
+  return (
+    ` To show the subject cut out over a treated background, first cut out ${existing.clipId} ` +
+    '(remove_background), then add this shot again on a track behind it and treat that copy.'
   );
 }
 
@@ -930,7 +970,20 @@ function addClipOperation(
     return addSoundOperation(clip, ctx, lanes, booked);
   }
   // The caller's crop wins; otherwise the portrait auto-reframe (see `autoReframeCrop`).
-  const chosen = clip.crop;
+  // A copy behind the cut-out of the same shot is its background. It is seen round the subject,
+  // so it is no duplicate, and it is framed like the cut-out so the two line up.
+  const behindCutOuts = isSeenBehindCutOuts(ctx.project, clip);
+  const laneDepth = ctx.project.timeline.tracks.findIndex((track) => track.id === clip.trackId);
+  const cutOut = behindCutOuts
+    ? existingPlacement(
+        ctx.project,
+        clip,
+        (existing, track) =>
+          isCutOut(existing) && ctx.project.timeline.tracks.indexOf(track) < laneDepth,
+      )
+    : undefined;
+  const chosen =
+    clip.crop === undefined && cutOut !== undefined ? (cutOut.clip.crop ?? null) : clip.crop;
   const fillCrop = (centred: CropRect): CropRect =>
     defaultFillCrop(
       ctx.project,
@@ -948,7 +1001,10 @@ function addClipOperation(
   const alreadyThere = existingPlacement(
     ctx.project,
     clip,
-    (existing, track) => track.type !== 'audio' && !differentGeometry(geometry, existing),
+    (existing, track) =>
+      track.type !== 'audio' &&
+      !(behindCutOuts && ctx.project.timeline.tracks.indexOf(track) < laneDepth) &&
+      !differentGeometry(geometry, existing),
   );
   if (alreadyThere) throw new ToolRefusalError(sameFramesRefusal(ctx, clip, alreadyThere));
   const alreadyBooked = bookedPlacement(ctx.project, booked, clip, geometry);
