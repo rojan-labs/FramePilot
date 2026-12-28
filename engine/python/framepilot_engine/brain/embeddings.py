@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -187,6 +188,10 @@ def load_onnx_embedder(model_dir: Path) -> EmbedderResolution:
             ),
         )
     try:
+        # ONNX Runtime uploads usage telemetry from native code unless told not to, and its
+        # reply handler aborts a process that is exiting (seen in the pack workers). Nothing
+        # of the editor's leaves this machine from here, so it is off before the import.
+        os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
         onnxruntime = importlib.import_module("onnxruntime")
         tokenizers = importlib.import_module("tokenizers")
     except ImportError as exc:
