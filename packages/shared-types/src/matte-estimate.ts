@@ -29,10 +29,16 @@ export const STORAGE_MIB_PER_MINUTE_1080P = 105;
 export const STORAGE_MIB_PER_MINUTE_4K = 280;
 
 /**
- * The least source kept either side of the clip, so a later trim does not fall outside the
- * coverage. A fast shot gets more: `sourceRangeWithHandles` in editor-core works out each side.
+ * The least source kept either side of the clip, so a small later trim does not fall outside the
+ * coverage. The room a transition needs is worked out per side and is usually the longer one:
+ * `matteSourceRange` in editor-core.
+ *
+ * WHY not more: frames outside the clip are matted for nothing, and on Fast they also make the
+ * cut-out worse. Its survey judges background over the whole range, and on a real freeze frame
+ * two seconds of footage nobody saw talked it into cutting holes in the subject's face. A trim
+ * past the handle is refused with its reason, never shown without a cut-out.
  */
-export const MATTE_HANDLE_SECONDS = 2;
+export const MATTE_HANDLE_SECONDS = 0.5;
 
 /** A job estimated above this asks the editor to confirm before it starts (plan 05). */
 export const LONG_JOB_CONFIRM_SECONDS = 10 * 60;

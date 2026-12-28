@@ -253,7 +253,7 @@ describe('case 5: make all the highlight boxes red and thicker', () => {
   const restyle = (project: Project, changes: Record<string, unknown>, which = boxes(project)) =>
     edited(
       project,
-      which.map((clip) => setShapeParamsOp(clip.id, changes)),
+      which.map((clip) => setShapeParamsOp(clip, changes)),
     );
 
   it('is a restyle case on the demo with boxes', () => {

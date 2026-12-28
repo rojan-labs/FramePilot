@@ -50,6 +50,7 @@ import {
   liveEvidence,
   remainingObjectives,
 } from '../working-state.js';
+import type { HistoryCompaction } from '../run-history.js';
 
 const log = createLogger('ai-sdk:kernel:context');
 
@@ -188,7 +189,7 @@ export function memoryStatusFrom(working: RunWorkingState): DurableMemoryStatus 
 export interface CompactionRecord {
   readonly occurred: boolean;
   readonly removedTokenEstimate: number;
-  /** Which tiers were dropped — the honest, specific answer to "what went missing". */
+  /** Which tiers were dropped or shortened — the honest, specific answer to "what went missing". */
   readonly removedSections: readonly string[];
 }
 
@@ -263,6 +264,8 @@ export interface ManifestInput {
   /** The whole-request estimate, including anything not itemised in `sections`. */
   readonly estimatedInputTokens: number;
   readonly droppedTokenEstimate: number;
+  /** What the run history gave up on this request, beside the assembler's dropped tiers. */
+  readonly historyCompaction?: HistoryCompaction;
   readonly memory?: DurableMemoryStatus;
   /**
    * Index of the message carrying this request's cache breakpoint, when one was placed.
@@ -323,7 +326,12 @@ export function buildManifest(input: ManifestInput): ContextManifest {
     });
   }
 
-  const removedSections = input.sections.filter((s) => !s.included).map((s) => s.label);
+  const removedSections = [
+    ...input.sections.filter((s) => !s.included).map((s) => s.label),
+    ...(input.historyCompaction?.removedSections ?? []),
+  ];
+  const removedTokenEstimate =
+    input.droppedTokenEstimate + (input.historyCompaction?.removedTokenEstimate ?? 0);
   const manifest: ContextManifest = {
     requestId: input.requestId,
     provider: input.provider ?? 'unknown',
@@ -350,8 +358,8 @@ export function buildManifest(input: ManifestInput): ContextManifest {
       calculationSource: 'local_estimate',
     },
     compaction: {
-      occurred: input.droppedTokenEstimate > 0,
-      removedTokenEstimate: input.droppedTokenEstimate,
+      occurred: removedTokenEstimate > 0,
+      removedTokenEstimate,
       removedSections,
     },
     ...(input.memory ? { memory: input.memory } : {}),
@@ -490,6 +498,7 @@ export interface RequestManifestInput {
   readonly assembled?: {
     readonly sections: readonly AssembledSection[];
     readonly droppedTokenEstimate: number;
+    readonly historyCompaction?: HistoryCompaction;
   };
   readonly memory?: DurableMemoryStatus;
   /**
@@ -535,6 +544,9 @@ export function buildRequestManifest(input: RequestManifestInput): ContextManife
     // omit or double-count, and the payload is what the provider actually charges for.
     estimatedInputTokens: payloadTokens + toolSchemaTokens,
     droppedTokenEstimate: input.assembled?.droppedTokenEstimate ?? 0,
+    ...(input.assembled?.historyCompaction
+      ? { historyCompaction: input.assembled.historyCompaction }
+      : {}),
     ...(input.memory ? { memory: input.memory } : {}),
     ...(boundaryIndex < 0 ? {} : { cacheBoundaryIndex: boundaryIndex }),
     ...(input.assembled ? { assembledSections: true } : {}),

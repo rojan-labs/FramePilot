@@ -171,7 +171,7 @@ function restyleShape(fixture: ProfessionalEvalFixture): ProfessionalEvalCompila
   return compiled(
     fixture.project,
     'Restyle shape',
-    [setShapeParamsOp(clip.id, { fill: RESTYLED_FILL })],
+    [setShapeParamsOp(clip, { fill: RESTYLED_FILL })],
     [`clip=${clip.id}`],
   );
 }

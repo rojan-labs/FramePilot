@@ -350,6 +350,16 @@ describe('mask validator rules', () => {
     ]);
     expect(codes(slipped)).toEqual(['error:matte_out_of_coverage']);
     expect(slipped.issues[0]!.message).toMatch(/Update the background removal/);
+    // A freeze plays its first frame only, so its matte need not reach the clip's out-point…
+    const freeze = { type: 'set_clip_speed', clipId: 'c1', speed: 0 };
+    const far = { type: 'set_clip_source_range', clipId: 'c1', sourceStart: 3, sourceEnd: 7 };
+    expect(validate(base, [freeze, far]).valid).toBe(true);
+    // …but the frame it holds must be there, and so must every frame once it plays again.
+    const past = { type: 'set_clip_source_range', clipId: 'c1', sourceStart: 6.5, sourceEnd: 10.5 };
+    expect(codes(validate(base, [freeze, past]))).toContain('error:matte_out_of_coverage');
+    expect(
+      codes(validate(base, [freeze, far, { type: 'set_clip_speed', clipId: 'c1', speed: 1 }])),
+    ).toContain('error:matte_out_of_coverage');
     // A photo's matte is its one frame: every source moment of the clip is covered.
     const photo: Asset[] = [
       { id: 'a1', path: 'a.png', kind: 'image', media: { width: 1920, height: 1080 } },

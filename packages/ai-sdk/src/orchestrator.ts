@@ -204,7 +204,12 @@ import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
 import { EvidenceStore, evidenceScopeFor, type EvidenceEntry } from './kernel/evidence-store.js';
-import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
+import {
+  RunHistory,
+  historyBudget,
+  type HistoryCompaction,
+  type TurnPicture,
+} from './kernel/run-history.js';
 import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
 import { cacheRefreshRequest } from './providers/cache-refresh.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
@@ -453,6 +458,7 @@ export interface ModelCallContext {
   readonly assembled?: {
     readonly sections: readonly AssembledSection[];
     readonly droppedTokenEstimate: number;
+    readonly historyCompaction?: HistoryCompaction;
   };
   /** The run's durable memory, so the UI can say what survived a shrinking prompt. */
   readonly memory?: DurableMemoryStatus;
@@ -4757,6 +4763,7 @@ export class Orchestrator {
     readonly assembled: {
       readonly sections: readonly AssembledSection[];
       readonly droppedTokenEstimate: number;
+      readonly historyCompaction: HistoryCompaction;
     };
   } {
     const stableHead = this.agentStableInstruction(history, plan);
@@ -4807,7 +4814,7 @@ export class Orchestrator {
       budget.headroom -
       (budget.reservedPromptTokens ?? 0) -
       assembledTokens;
-    history.fit(historyBudget(remainingCapacity));
+    const historyCompaction = history.fit(historyBudget(remainingCapacity));
     const historyMessages = history.messages();
     const currentCut = history.currentCutLine();
     const steeringBlock = agentSteeringBlock(steeringMessage);
@@ -4922,6 +4929,7 @@ export class Orchestrator {
               ]),
         ],
         droppedTokenEstimate: assembled.droppedTokenEstimate,
+        historyCompaction,
       },
     };
   }
@@ -9640,8 +9648,16 @@ export class Orchestrator {
     const deadlineStopped = (): boolean =>
       deadline.expired() && !(options.signal?.aborted ?? false);
     const maxOpsPerTurn = agentOptions.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
+    // Every effect this executor runs waits on the editor, which is when the cached prompt gets
+    // the lower refresh limit.
+    const editorWaits = this.controlEffectExecutor(controls);
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
-      this.controlEffectExecutor(controls),
+      editorWaits && {
+        run: (effect, waitSignal) => {
+          const answer = () => editorWaits.run(effect, waitSignal);
+          return cacheRefresher ? cacheRefresher.whileEditorAnswers(answer) : answer();
+        },
+      },
     );
     // Per-run evidence store (see `HostCallContext.evidence`): a repeat read on an
     // unchanged working copy is served from here and marked non-novel, so re-reading is
@@ -9887,6 +9903,7 @@ export class Orchestrator {
       usageCacheRead += cost.cacheRead;
       usageCacheWrite += cost.cacheCreation;
     };
+    /** Refreshes sent in the present wait. */
     let refreshCount = 0;
     /** The step whose tools the run is waiting on; names a refresh's manifest. */
     let refreshedStep = 0;
@@ -10305,6 +10322,7 @@ export class Orchestrator {
           // Only a reply with tool calls is followed by a wait and another call.
           if (!answer.aborted && answer.calls.length > 0) {
             refreshedStep = index;
+            refreshCount = 0;
             cacheRefresher?.callEnded(request);
           }
           return answer;

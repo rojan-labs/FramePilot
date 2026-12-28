@@ -20,6 +20,8 @@ every cut-out, mask, title and caption for it was most of what a call waited for
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import tempfile
@@ -58,6 +60,7 @@ from framepilot_engine.render.compiler import (
     PictureWindowMiss,
     compile_timeline,
     sound_of_tracks,
+    sound_project,
     timeline_duration,
     window_answers,
 )
@@ -1159,6 +1162,23 @@ def _makes_sound(
     )
 
 
+def _media_identity(project: Project, assets: AssetIndex) -> str:
+    """Which file, and which version of it, each asset of ``project`` reads.
+
+    Relinking repoints a link without touching the project (ADR 0201), so its path alone would
+    let a kept mix answer with the footage from before.
+    """
+    files: list[tuple[str, str, int, int]] = []
+    for asset in project.assets:
+        entry = assets.by_id(asset.id)
+        if entry is None or not entry.ok or entry.resolved_path is None:
+            continue
+        path = Path(entry.resolved_path).resolve()
+        stat = path.stat()
+        files.append((asset.id, str(path), stat.st_size, stat.st_mtime_ns))
+    return hashlib.sha256(json.dumps(files).encode("utf-8")).hexdigest()
+
+
 def _borrow_mix(
     stack: ExitStack,
     project: Project,
@@ -1169,21 +1189,25 @@ def _borrow_mix(
 ) -> _CompositionLike:
     """The timeline's sound as the export mixes it, with no picture to get a frame from.
 
-    Kept for the next reading of the same project: the mix, a role, the voices and a splice are
-    all heard in this one compile (``compiler.sound_of_tracks``).
+    Kept for the next reading of the same sound: the mix, a role, the voices and a splice are
+    all heard in this one compile (``compiler.sound_of_tracks``), and so is the timeline after
+    an edit to its picture (``compiler.sound_project``). Only its sound describes ``project``:
+    the black picture lasts as long as the clips that are heard.
     """
+    heard = sound_project(project, {entry.asset_id: entry.kind for entry in assets.entries})
+    key = composition_key(heard, base_dir, preset, burn_captions=False, sound_only=True)
 
     def build() -> _CompositionLike:
         return cast(
             _CompositionLike,
-            compile_timeline(project, assets, preset, burn_captions=False, sound_only=True),
+            compile_timeline(heard, assets, preset, burn_captions=False, sound_only=True),
         )
 
     return cast(
         _CompositionLike,
         stack.enter_context(
             COMPOSITION_CACHE.borrow(
-                composition_key(project, base_dir, preset, burn_captions=False, sound_only=True),
+                f"{key}:{_media_identity(heard, assets)}",
                 build,
                 cancelled=cancelled,
             )

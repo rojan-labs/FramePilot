@@ -328,8 +328,9 @@ describe('BackgroundRemovalRow', () => {
     expect(bridge.capabilityPackMatte.mock.calls[0]![0]).toMatchObject({
       assetId: 'a1',
       clipId: 'c1',
-      sourceStart: 0,
-      sourceEnd: 8,
+      // The clip, and 1.2 s of transition (5% spare) each side.
+      sourceStart: expect.closeTo(0.74, 6),
+      sourceEnd: expect.closeTo(7.26, 6),
       prompts: [],
       timelineRevision: 2,
     });
@@ -402,16 +403,16 @@ describe('BackgroundRemovalRow', () => {
 
   it('shows the estimate before anything runs', async () => {
     render(<Harness jobs={jobs} />);
-    // 8 s of 1080p coverage at the measured 520 compute-seconds per footage second.
-    expect(await screen.findByText(/About 69 minutes on this computer/)).toBeTruthy();
-    expect(screen.getByText(/Covers this clip plus up to 2 s of handles/)).toBeTruthy();
+    // 6.5 s of 1080p coverage at the measured 520 compute-seconds per footage second.
+    expect(await screen.findByText(/About 57 minutes on this computer/)).toBeTruthy();
+    expect(screen.getByText(/Covers this clip plus up to 1.3 s of handles/)).toBeTruthy();
   });
   it('defaults to Fast where the host offers it, with its own estimate, and sends the choice (plan 13)', async () => {
     bridge.capabilityPackStatus.mockResolvedValue({ ...READY, fastMatte: true });
     bridge.capabilityPackMatte.mockResolvedValue({ ok: false, code: 'needs_prompt' });
     render(<Harness jobs={jobs} />);
-    // 8 s of 1080p at the measured 10 compute-seconds per footage second, not 69 minutes.
-    expect(await screen.findByText(/About 80 seconds on this computer|About 1 minute on this computer/)).toBeTruthy();
+    // 6.5 s of 1080p at the measured 10 compute-seconds per footage second, not 57 minutes.
+    expect(await screen.findByText(/About 65 seconds on this computer|About 1 minute on this computer/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove background' }));
     await waitFor(() => expect(bridge.capabilityPackMatte).toHaveBeenCalled());
     expect(bridge.capabilityPackMatte.mock.calls[0]![0]).toMatchObject({ quality: 'fast' });
@@ -419,7 +420,7 @@ describe('BackgroundRemovalRow', () => {
 
     fireEvent.click(screen.getByRole('combobox', { name: 'background removal speed' }));
     fireEvent.click(screen.getByRole('option', { name: 'Best quality (can take hours)' }));
-    expect(await screen.findByText(/About 69 minutes on this computer/)).toBeTruthy();
+    expect(await screen.findByText(/About 57 minutes on this computer/)).toBeTruthy();
     expect(screen.queryByText(/Fast works best with one clear subject/)).toBeNull();
   });
 

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyPatch, invertPatch, validatePatch } from '@framepilot/editor-core';
 import { shapePreset, type Timeline } from '@framepilot/timeline-schema';
+import { splitClipPatch } from './patch-builders-base.js';
 import {
   addShapePatch,
   recolourPreset,
@@ -111,6 +112,15 @@ describe('setShapeParamsPatch', () => {
     const after = applyPatch(withShape, patch);
     const clip = after.tracks.flatMap((track) => track.clips).find((c) => c.id === added.clipId)!;
     expect(clip.effects[0]!.params.stroke).toBe('#FF3B30');
+  });
+
+  it('restyles the right half of a split shape', () => {
+    const split = applyPatch(withShape, splitClipPatch(withShape, added.clipId, 3.5)!);
+    const right = split.tracks
+      .flatMap((track) => track.clips)
+      .find((clip) => clip.assetId === '__shape__' && clip.id !== added.clipId)!;
+    const patch = setShapeParamsPatch(split, right.id, { stroke: '#FF3B30' })!;
+    expect(validatePatch(split, patch).valid).toBe(true);
   });
 
   it('gives two different edits two different ids', () => {

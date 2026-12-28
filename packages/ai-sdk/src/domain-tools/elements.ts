@@ -505,7 +505,7 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
       description:
         'Restyle or move one shape added with add_shape: fill and stroke colours ' +
         '(or none), stroke width and style, caps on a line or arrow, corner radius, ' +
-        'arrow head size, a badge\'s label and its colour, the shape\'s other knobs, ' +
+        "arrow head size, a badge's label and its colour, the shape's other knobs, " +
         'and its box or ends (same units as add_shape). Only what you pass changes. ' +
         'A change that would leave the shape drawing nothing is refused.',
     },
@@ -533,7 +533,7 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
         const placed = shapeBoxInFrame({ ...params, ...changes }, ctx.project.resolution);
         Object.assign(changes, { x: placed.x, y: placed.y });
       }
-      return [setShapeParamsOp(a.clipId, changes)];
+      return [setShapeParamsOp(clip, changes)];
     },
   ),
   mutateTool(
@@ -545,7 +545,7 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
         'screen (loop). In/out kinds: fade, pop, slide-left, slide-right, slide-up, ' +
         'slide-down (named by the way it travels), wipe, blur; in on a text overlay ' +
         'also takes typewriter (letter by letter). seconds defaults to ' +
-        'the kind\'s own length, at most half the clip. Loop presets: pulse, float, ' +
+        "the kind's own length, at most half the clip. Loop presets: pulse, float, " +
         'wiggle, bounce, spin, blink, with period (seconds per cycle) and amount ' +
         '(pulse: share of its size; float and bounce: share of the frame height; ' +
         'wiggle: degrees; spin: degrees per cycle; blink: share dimmed). null ' +

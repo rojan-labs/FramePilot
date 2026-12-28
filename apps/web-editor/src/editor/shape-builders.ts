@@ -127,7 +127,8 @@ export function addShapePatch(
  */
 export function swapShapePatch(timeline: Timeline, clipId: string, shapeId: string): Patch | null {
   const clip = timeline.tracks.flatMap((track) => track.clips).find((c) => c.id === clipId);
-  const params = clip === undefined ? null : shapeClipParams(clip);
+  if (clip === undefined) return null;
+  const params = shapeClipParams(clip);
   if (params === null) return null;
   const swapped = swapShapeParams(params, shapeId);
   if (swapped === undefined || shapeParamsProblem(swapped) !== null) return null;
@@ -139,7 +140,7 @@ export function swapShapePatch(timeline: Timeline, clipId: string, shapeId: stri
     patchId: patchId(`shape_${clipId}_swap_${contentHash(changes)}`),
     createdBy: 'user',
     reason: `Change ${(from ?? 'shape').toLowerCase()} to ${to.toLowerCase()}`,
-    operations: [setShapeParamsOp(clipId, changes)],
+    operations: [setShapeParamsOp(clip, changes)],
   };
 }
 
@@ -157,7 +158,8 @@ export function setShapeParamsPatch(
   what = 'style',
 ): Patch | null {
   const clip = timeline.tracks.flatMap((track) => track.clips).find((c) => c.id === clipId);
-  const params = clip === undefined ? null : shapeClipParams(clip);
+  if (clip === undefined) return null;
+  const params = shapeClipParams(clip);
   if (params === null) return null;
   const merged: Record<string, unknown> = { ...params };
   for (const [key, value] of Object.entries(changes)) {
@@ -171,6 +173,6 @@ export function setShapeParamsPatch(
     patchId: patchId(`shape_${clipId}_${contentHash(changes)}`),
     createdBy: 'user',
     reason: `Change ${name.toLowerCase()} ${what}`,
-    operations: [setShapeParamsOp(clipId, changes)],
+    operations: [setShapeParamsOp(clip, changes)],
   };
 }

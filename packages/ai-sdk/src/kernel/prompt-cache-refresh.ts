@@ -22,10 +22,18 @@ export const PROMPT_CACHE_REFRESH_MS = 240_000;
 export const PROMPT_CACHE_LIFETIME_MS = 300_000;
 
 /**
- * How many refreshes one wait may spend. The last goes out at 12 minutes, so a wait is covered
- * for about 17. Past that the editor has probably walked away from a question, and must not be billed for it.
+ * How many refreshes one wait may spend while the run's own tools work. A refresh costs a tenth
+ * of the prompt's input price and writing the prompt again costs 1.25 times it, so past about
+ * twelve the refreshes have cost more than the write they avoid. The last goes out at 48 minutes.
  */
-export const PROMPT_CACHE_REFRESH_LIMIT = 3;
+export const PROMPT_CACHE_REFRESH_LIMIT = 12;
+
+/**
+ * How many of those one question may spend while the editor has not answered it. The last goes
+ * out about 12 minutes in. Past that the editor has probably walked away, and must not be billed
+ * for it.
+ */
+export const PROMPT_CACHE_EDITOR_REFRESH_LIMIT = 3;
 
 export interface PromptCacheRefresherOptions<Request> {
   /** Reads the cached prompt of `request`. A rejection is logged and ends this wait's refreshes. */
@@ -44,7 +52,12 @@ export class PromptCacheRefresher<Request> {
   private inFlight: AbortController | undefined;
   /** When the cached prompt was last read, as far as this run knows. */
   private lastReadAt = 0;
+  /** The request whose prompt this wait keeps alive; unset once the wait has given up. */
+  private watched: { readonly request: Request } | undefined;
+  /** Refreshes sent in this wait. */
   private refreshes = 0;
+  /** Refreshes sent since the open question was asked; unset while none is open. */
+  private refreshesForEditor: number | undefined;
 
   public constructor(private readonly options: PromptCacheRefresherOptions<Request>) {
     this.timers = options.timers ?? realTimers;
@@ -62,7 +75,23 @@ export class PromptCacheRefresher<Request> {
   public callEnded(request: Request): void {
     this.cancel();
     this.refreshes = 0;
-    this.schedule(request);
+    this.watched = { request };
+    this.schedule();
+  }
+
+  /**
+   * Run `answer` as a wait on the editor, which has the lower limit. Tools the step runs before
+   * and after the question count as the run's own work.
+   */
+  public async whileEditorAnswers<Answer>(answer: () => Promise<Answer>): Promise<Answer> {
+    this.refreshesForEditor = 0;
+    try {
+      return await answer();
+    } finally {
+      this.refreshesForEditor = undefined;
+      // The question may have used up its refreshes while the prompt is still cached.
+      if (this.timer === undefined && this.inFlight === undefined) this.schedule();
+    }
   }
 
   /** Stop watching and abort a refresh in flight. Safe to call at any time. */
@@ -71,11 +100,14 @@ export class PromptCacheRefresher<Request> {
     this.timer = undefined;
     this.inFlight?.abort();
     this.inFlight = undefined;
+    this.watched = undefined;
   };
 
-  private schedule(request: Request): void {
-    if (this.options.signal?.aborted === true) return;
+  private schedule(): void {
+    if (this.watched === undefined || this.options.signal?.aborted === true) return;
     if (this.refreshes >= PROMPT_CACHE_REFRESH_LIMIT) return;
+    if ((this.refreshesForEditor ?? 0) >= PROMPT_CACHE_EDITOR_REFRESH_LIMIT) return;
+    const { request } = this.watched;
     const delay = this.lastReadAt + PROMPT_CACHE_REFRESH_MS - this.now();
     // A call that ran this long leaves no room: most steps finish in seconds, and a refresh
     // sent now would only be aborted by the next call.
@@ -94,11 +126,13 @@ export class PromptCacheRefresher<Request> {
     // writing it on a run that may not call again.
     if (startedAt - this.lastReadAt >= PROMPT_CACHE_LIFETIME_MS) {
       log.debug('prompt cache already lapsed; not refreshed');
+      this.watched = undefined;
       return;
     }
     const controller = new AbortController();
     this.inFlight = controller;
     this.refreshes += 1;
+    if (this.refreshesForEditor !== undefined) this.refreshesForEditor += 1;
     log.action('prompt cache refresh', { refresh: this.refreshes });
     try {
       await this.options.refresh(request, controller.signal);
@@ -108,12 +142,13 @@ export class PromptCacheRefresher<Request> {
           error: error instanceof Error ? error.message : String(error),
         });
         this.inFlight = undefined;
+        this.watched = undefined;
       }
       return;
     }
     if (controller.signal.aborted) return;
     this.inFlight = undefined;
     this.lastReadAt = startedAt;
-    this.schedule(request);
+    this.schedule();
   }
 }

@@ -192,6 +192,17 @@ def test_clip_range_outside_coverage_is_stale(tmp_path: Path) -> None:
     assert refusal.remedy.endswith("update the background removal for the new range.")
 
 
+def test_a_freeze_only_needs_the_frame_it_holds(tmp_path: Path) -> None:
+    artifact = fx.write_artifact(tmp_path, pts=list(range(6)))  # covers [0, 0.2]
+    freeze = _clip(0.1, 0.9).model_copy(update={"speed": 0})
+    prepare_matte(_mask(artifact), freeze, tmp_path, _media(), FPS)
+    past = _clip(0.5, 0.9).model_copy(update={"speed": 0})
+    assert _refusal(artifact, tmp_path, clip=past).code is MatteRefusalCode.OUT_OF_COVERAGE
+    # The same footage playing shows frames the matte does not hold.
+    playing = _clip(0.1, 0.9)
+    assert _refusal(artifact, tmp_path, clip=playing).code is MatteRefusalCode.OUT_OF_COVERAGE
+
+
 def _timing(pts: list[int], time_base: tuple[int, int] = (1, 30)) -> VideoTiming:
     return VideoTiming(time_base=Fraction(*time_base), pts=tuple(pts), start_time=0.0)
 

@@ -119,9 +119,14 @@ describe('buildAddShapeOps', () => {
 
 describe('setShapeParamsOp', () => {
   it('addresses the shape effect of the clip', () => {
-    expect(setShapeParamsOp('shape__o1_2000', { stroke: '#FF3B30' })).toEqual({
+    // The right half of a split: a new clip id, and the effect it was cut with.
+    const half = {
+      id: 'shape__o1_2000__split_3000',
+      effects: [{ id: 'shape__o1_2000__shape', type: 'shape', params: {}, keyframes: [] }],
+    };
+    expect(setShapeParamsOp(half, { stroke: '#FF3B30' })).toEqual({
       type: 'set_effect_params',
-      clipId: 'shape__o1_2000',
+      clipId: 'shape__o1_2000__split_3000',
       effectId: 'shape__o1_2000__shape',
       params: { stroke: '#FF3B30' },
     });

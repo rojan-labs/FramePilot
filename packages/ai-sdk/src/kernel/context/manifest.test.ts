@@ -55,6 +55,15 @@ describe('buildManifest', () => {
     });
   });
 
+  it('counts what the run history gave up together with the dropped tiers', () => {
+    const historyCompaction = { removedTokenEstimate: 24_655, removedSections: ['run history'] };
+    expect(buildManifest(input({ historyCompaction })).compaction).toEqual({
+      occurred: true,
+      removedTokenEstimate: 29_655,
+      removedSections: ['transcript slice', 'run history'],
+    });
+  });
+
   it('reports no compaction when nothing was trimmed', () => {
     const clean = buildManifest(
       input({

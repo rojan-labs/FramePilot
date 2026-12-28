@@ -61,7 +61,8 @@ import {
 import {
   applyPatch,
   assetDisplaySize,
-  sourceRangeWithHandles,
+  isFreezeFrame,
+  matteSourceRange,
   type Operation,
 } from '@framepilot/editor-core';
 import { masksOf, type Clip, type Project } from '@framepilot/timeline-schema';
@@ -264,7 +265,11 @@ class MaskingRun {
       still: false,
       fps,
       firstFrame,
-      lastFrameExclusive: Math.max(firstFrame + 1, Math.round(clip.sourceEnd * fps)),
+      // A freeze shows its first frame only. A subject found later in the clip's footage may not
+      // be on screen at all, and its cut-out does not reach that far.
+      lastFrameExclusive: isFreezeFrame(clip)
+        ? firstFrame + 1
+        : Math.max(firstFrame + 1, Math.round(clip.sourceEnd * fps)),
     };
   }
 
@@ -584,7 +589,7 @@ class MaskingRun {
       assetId: resolved.assetId,
       clipId: resolved.clip.id,
       // The range the Inspector's row asks for too: the clip, and what a transition plays past it.
-      ...sourceRangeWithHandles(this.project, resolved.clip),
+      ...matteSourceRange(this.project, resolved.clip),
       // A candidate becomes the box prompt the pack was measured with; none asks for the main subject.
       prompts:
         candidate === undefined

@@ -14,7 +14,11 @@ import {
   type Clip,
   type Project,
 } from '@framepilot/timeline-schema';
-import { cutoutHeldUnderTransition, sourceRangeWithHandles } from './matte-range.js';
+import {
+  cutoutHeldUnderTransition,
+  matteSourceRange,
+  sourceRangeWithHandles,
+} from './matte-range.js';
 
 interface Shot {
   readonly source: readonly [number, number];
@@ -156,15 +160,32 @@ function project(shot: Shot, cut: Cut = {}): { project: Project; clip: Clip } {
 
 function range(shot: Shot, cut?: Cut): readonly [number, number] {
   const built = project(shot, cut);
-  const found = sourceRangeWithHandles(built.project, built.clip);
+  const found = matteSourceRange(built.project, built.clip);
   return [found.sourceStart, found.sourceEnd];
 }
 
 describe('the source a cut-out is made for', () => {
-  it('is the clip and two seconds each side at normal speed', () => {
-    expect(range({ source: [10, 14], lasts: 4 })).toEqual([8, 16]);
-    // A slow shot uses less source per second of transition, so the same two seconds stand.
-    expect(range({ source: [10, 12], speed: 0.5, lasts: 4 })).toEqual([8, 14]);
+  it('is the clip and the longest transition offered each side at normal speed', () => {
+    const [start, end] = range({ source: [10, 14], lasts: 4 });
+    // 1.2 s of transition, 5% spare.
+    expect(start).toBeCloseTo(8.74, 6);
+    expect(end).toBeCloseTo(15.26, 6);
+  });
+
+  it('keeps half a second for a trim where a transition needs less', () => {
+    // 0.25x plays 0.315 s of source under a whole transition.
+    expect(range({ source: [10, 12], speed: 0.25, lasts: 8 })).toEqual([9.5, 12.5]);
+    // A third of a second on the timeline: no transition on it is longer than that.
+    expect(range({ source: [10, 10.3], lasts: 0.3 })).toEqual([9.5, 10.8]);
+  });
+
+  it('is only the frame a freeze holds, and half a second each side', () => {
+    expect(range({ source: [10, 14], speed: 0, lasts: 4 }, { after: 3 })).toEqual([9.5, 10.5]);
+    expect(range({ source: [0.2, 4.2], speed: 0, lasts: 4 })).toEqual([0, 0.7]);
+    expect(range({ source: [59.8, 60], speed: 0, lasts: 4 })).toEqual([59.3, 60]);
+    // A speed curve overrides the constant speed: this shot moves.
+    const speedRamp = [{ sourceTime: 0, rate: 1 }];
+    expect(range({ source: [10, 14], speed: 0, speedRamp, lasts: 4 })[1]).toBeCloseTo(15.26, 6);
   });
 
   it('stops at the ends of the source', () => {
@@ -196,26 +217,34 @@ describe('the source a cut-out is made for', () => {
       { sourceTime: 6, rate: 3 },
     ];
     const [start, end] = range({ source: [20, 26], speedRamp, lasts: 3 });
-    expect(start).toBe(18);
+    expect(start).toBeCloseTo(18.74, 6);
     // 1.2 x 1.05 x 3 = 3.78.
     expect(end).toBeCloseTo(29.78, 6);
   });
 
   it('covers a longer transition the shot is already under, on its own side only', () => {
     // 3 s after the shot at normal speed: 3.15.
-    expect(range({ source: [10, 14], lasts: 4 }, { after: 3 })[0]).toBe(8);
+    expect(range({ source: [10, 14], lasts: 4 }, { after: 3 })[0]).toBeCloseTo(8.74, 6);
     expect(range({ source: [10, 14], lasts: 4 }, { after: 3 })[1]).toBeCloseTo(17.15, 6);
     expect(range({ source: [10, 14], lasts: 4 }, { before: 3 })[0]).toBeCloseTo(6.85, 6);
-    expect(range({ source: [10, 14], lasts: 4 }, { before: 3 })[1]).toBe(16);
+    expect(range({ source: [10, 14], lasts: 4 }, { before: 3 })[1]).toBeCloseTo(15.26, 6);
     // Played backwards, what comes after the shot on the timeline is before it in the source.
     const reversed = range({ source: [10, 14], speed: -1, lasts: 4 }, { after: 3 });
     expect(reversed[0]).toBeCloseTo(6.85, 6);
-    expect(reversed[1]).toBe(16);
+    expect(reversed[1]).toBeCloseTo(15.26, 6);
   });
 
-  it('adds nothing for a freeze beyond the trim allowance, and nothing at all for a photo', () => {
-    expect(range({ source: [10, 14], speed: 0, lasts: 4 }, { after: 3 })).toEqual([8, 16]);
+  it('is a photo’s own range, held or not', () => {
     expect(range({ source: [10, 14], lasts: 4 }, { kind: 'image' })).toEqual([10, 14]);
+    expect(range({ source: [10, 14], speed: 0, lasts: 4 }, { kind: 'image' })).toEqual([10, 14]);
+  });
+
+  it('leaves a mask track its two seconds each side', () => {
+    const built = project({ source: [10, 14], lasts: 4 });
+    expect(sourceRangeWithHandles(built.project, built.clip)).toEqual({
+      sourceStart: 8,
+      sourceEnd: 16,
+    });
   });
 });
 
@@ -309,7 +338,7 @@ describe('the frames the export plans under a transition', () => {
         const clip = clips.get(layer.clipId ?? '');
         if (clip === undefined)
           throw new Error(`${vector.id}: no clip for ${String(layer.clipId)}`);
-        const made = sourceRangeWithHandles(parsed, clip);
+        const made = matteSourceRange(parsed, clip);
         const fps = vector.probe.fps[layer.source.assetId]!;
         const where = `${vector.id} ${clip.id} frame ${String(layer.source.frame)}`;
         expect(layer.source.frame, where).toBeGreaterThanOrEqual(
