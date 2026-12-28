@@ -4,7 +4,7 @@
  *
  * WHY text overlays take the caption typography. A caption carries the whole caption vocabulary
  * (outline, shadow, chip shape, case, tracking, see-through letters) while a text overlay had a colour,
- * a family and a fixed black stroke, so a text overlay could never match the captions beside it. A
+ * a family and a black stroke nobody chose, so a text overlay could never match the captions beside it. A
  * text overlay's `text` effect may now carry {@link TextOverlayTypography} — the caption style's LINE-level
  * fields — and a text overlay that does is drawn by the caption rasterizer itself
  * (`engine/python/framepilot_engine/render/text_overlay.py#text_overlay_caption_style`, the same call
@@ -116,15 +116,12 @@ export type TextOverlayLine = z.infer<typeof TextOverlayLineSchema>;
 export type TextOverlayTypography = z.infer<typeof TextOverlayTypographySchema>;
 
 /**
- * The typography a PLAIN text overlay (one with no `typography`) is drawn with, in caption terms: the
- * engine's fixed black stroke of a twelfth of the font size (`render_text_overlay_image`), which
- * is 16/12 sixteenths, and its square box padded by two strokes. The Inspector shows a plain
- * text overlay's typography as this and seeds the first edit with it, so converting a text overlay to the
- * caption typography keeps the look it had.
+ * The typography a PLAIN text overlay (one with no `typography`) is drawn with, in caption terms:
+ * filled letters with no outline (`render_text_overlay_image`), and a square box when it has a
+ * background. The Inspector shows a plain text overlay's typography as this and seeds the first
+ * edit with it, so changing one field changes that field alone: an outline is only ever asked for.
  */
 export const PLAIN_TEXT_OVERLAY_TYPOGRAPHY: TextOverlayTypography = {
-  outlineColor: '#000000',
-  outlineWidth: 16 / 12,
   background: { radius: 0, paddingX: 1 / 6, paddingY: 1 / 6 },
 };
 
@@ -477,7 +474,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'kicker-headline',
     label: 'Kicker + headline',
     category: 'combos',
-    useFor: 'series or episode openers; bold, cinematic, poster-like',
+    useFor: 'series or episode openers; bold, cinematic, poster-like; not for one word',
     sampleText: 'EPISODE 04\nTHE LONG WAY HOME',
     look: look({
       ...CENTRE,
@@ -508,7 +505,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'doc-title',
     label: 'Documentary',
     category: 'combos',
-    useFor: 'documentary and film title cards; quiet, literary, serious',
+    useFor: 'documentary and film title cards; quiet, literary, serious; drags in hard cuts',
     sampleText: 'The Last Glacier\nA FILM BY MAYA ROSS',
     look: look({
       ...CENTRE,
@@ -540,7 +537,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'script-over-caps',
     label: 'Script + caps',
     category: 'combos',
-    useFor: 'travel and destination openers; joyful, holiday',
+    useFor: 'travel and destination openers; joyful, holiday; not for grit',
     sampleText: 'welcome to\nBALI',
     look: look({
       ...CENTRE,
@@ -572,7 +569,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'fashion',
     label: 'Fashion',
     category: 'combos',
-    useFor: 'fashion, beauty and magazine-style titles; couture, editorial',
+    useFor: 'fashion, beauty and magazine-style titles; couture, editorial; lost on detail',
     sampleText: 'ISSUE NO. 12\nThe New Minimal',
     look: look({
       ...CENTRE,
@@ -604,7 +601,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'minimal-luxe',
     label: 'Serif + wide',
     category: 'combos',
-    useFor: 'places and premium lifestyle; calm, refined, airy',
+    useFor: 'places and premium lifestyle; calm, refined, airy; faint on white skies',
     sampleText: 'Golden hour\nLISBON — PORTUGAL',
     look: look({
       ...CENTRE,
@@ -635,7 +632,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'wedding',
     label: 'Wedding',
     category: 'combos',
-    useFor: 'weddings, anniversaries and invitations; romantic, formal',
+    useFor: 'weddings, anniversaries and invitations; romantic, formal; hard to read if long',
     sampleText: 'THE WEDDING OF\nAnna & Luca\n12 · 09 · 2026',
     look: look({
       ...CENTRE,
@@ -674,7 +671,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'chapter',
     label: 'Chapter title',
     category: 'combos',
-    useFor: 'numbered chapters of a story or essay; warm, literary',
+    useFor: 'numbered chapters of a story or essay; warm, literary; needs a sequence',
     sampleText: 'CHAPTER 03\nWhere it all began',
     look: look({
       ...CENTRE,
@@ -705,7 +702,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'creator-title',
     label: 'Creator',
     category: 'combos',
-    useFor: 'lessons and creator episodes; friendly, energetic',
+    useFor: 'lessons and creator episodes; friendly, energetic; wrong for drama',
     sampleText: 'LESSON 1\nStart before you’re ready\n(seriously)',
     look: look({
       ...CENTRE,
@@ -743,7 +740,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'explainer',
     label: 'Explainer',
     category: 'combos',
-    useFor: 'news explainers and fact-led titles; urgent, highlighted',
+    useFor: 'news explainers and fact-led titles; urgent, highlighted; boxy on scenery',
     sampleText: 'THE STRAIT OF HORMUZ\n20% of the world’s oil',
     look: look({
       ...CENTRE,
@@ -778,7 +775,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'heading',
     label: 'Heading',
     category: 'basic',
-    useFor: 'a neutral headline that suits most things; clean, modern',
+    useFor: 'a neutral headline for when nothing else fits; clean, modern; has no character',
     sampleText: 'Add a heading',
     look: look({
       ...CENTRE,
@@ -793,7 +790,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'subheading',
     label: 'Subheading',
     category: 'basic',
-    useFor: 'the line under a heading; neutral, supporting',
+    useFor: 'the line under a heading; neutral, supporting; never alone',
     sampleText: 'Add a subheading',
     look: look({
       ...CENTRE,
@@ -808,7 +805,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'body',
     label: 'Body text',
     category: 'basic',
-    useFor: 'a sentence or two of supporting text; plain, readable',
+    useFor: 'a sentence or two of supporting text; plain, readable; never the lead',
     sampleText: 'Add a little bit of body text',
     look: look({
       ...CENTRE,
@@ -824,7 +821,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'outline-caps',
     label: 'Outline caps',
     category: 'basic',
-    useFor: 'bold statements over busy footage; punchy, high-contrast',
+    useFor: 'bold statements over busy footage; punchy, high-contrast; not on plain shots',
     sampleText: 'Outline caps',
     look: look({
       ...CENTRE,
@@ -839,7 +836,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'serif-heading',
     label: 'Serif',
     category: 'basic',
-    useFor: 'classic headings; elegant, timeless',
+    useFor: 'classic headings; elegant, timeless; weak at small sizes',
     sampleText: 'A serif heading',
     look: look({
       ...CENTRE,
@@ -854,7 +851,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'hollow',
     label: 'Hollow caps',
     category: 'basic',
-    useFor: 'a graphic statement over strong footage; stylish, modern',
+    useFor: 'a graphic statement over strong footage; stylish, modern; unreadable small',
     sampleText: 'Hollow',
     look: look({
       ...CENTRE,
@@ -872,30 +869,10 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
   },
   // -------------------------------------------------------------- headlines
   {
-    id: 'impact-title',
-    label: 'Big headline',
-    category: 'headlines',
-    useFor: 'loud news or reaction headlines; urgent, meme-adjacent',
-    sampleText: 'Big news',
-    look: look({
-      ...CENTRE,
-      fontFamily: 'Anton',
-      fontWeight: 400,
-      color: WHITE,
-      fontSizePercent: 11,
-      typography: {
-        textTransform: 'uppercase',
-        outlineColor: INK,
-        outlineWidth: 2,
-        shadow: HARD_DROP,
-      },
-    }),
-  },
-  {
     id: 'cinematic',
     label: 'Cinematic',
     category: 'headlines',
-    useFor: 'trailers, travel films and epic openers; grand, classical',
+    useFor: 'trailers, travel films and epic openers; grand, classical; stiff if lively',
     sampleText: 'The Long Road\nA JOURNEY NORTH',
     look: look({
       ...CENTRE,
@@ -925,7 +902,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'sport',
     label: 'Sport',
     category: 'headlines',
-    useFor: 'match days, fitness and sport highlights; athletic, loud',
+    useFor: 'match days, fitness and sport highlights; athletic, loud; once per piece',
     sampleText: 'MATCH DAY\nFINAL WHISTLE',
     look: look({
       ...CENTRE,
@@ -958,7 +935,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'shout',
     label: 'Shout',
     category: 'headlines',
-    useFor: 'challenges and big reveals; cartoonish, excited',
+    useFor: 'challenges and big reveals; cartoonish, excited; never in earnest',
     sampleText: 'DAY 7\nI SURVIVED',
     look: look({
       ...CENTRE,
@@ -981,7 +958,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'hook',
     label: 'Hook',
     category: 'headlines',
-    useFor: 'a scroll-stopping first line on social; urgent',
+    useFor: 'a scroll-stopping first line on social; urgent; one line only',
     sampleText: 'Stop scrolling',
     look: look({
       ...UPPER,
@@ -1000,7 +977,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'neon',
     label: 'Neon sign',
     category: 'headlines',
-    useFor: 'nightlife, music and gaming; electric, nocturnal',
+    useFor: 'nightlife, music and gaming; electric, nocturnal; fades in daylight',
     sampleText: 'Night mode',
     look: look({
       ...CENTRE,
@@ -1015,7 +992,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'retro-pop',
     label: 'Retro pop',
     category: 'headlines',
-    useFor: 'games and playful reveals; cartoon, retro',
+    useFor: 'games and playful reveals; cartoon, retro; never in earnest',
     sampleText: 'Game on',
     look: look({
       ...CENTRE,
@@ -1030,7 +1007,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'editorial',
     label: 'Editorial',
     category: 'headlines',
-    useFor: 'lifestyle and slow-living features; soft, magazine',
+    useFor: 'lifestyle and slow-living features; soft, magazine; too gentle for hard cuts',
     sampleText: 'Slow mornings\nTHE SPRING EDIT',
     look: look({
       ...CENTRE,
@@ -1062,7 +1039,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'terminal',
     label: 'Terminal',
     category: 'headlines',
-    useFor: 'coding, tech and hacker jokes; geeky, command-line',
+    useFor: 'coding, tech and hacker jokes; geeky, command-line; once at most',
     sampleText: '> ship it',
     look: look({
       ...CENTRE,
@@ -1079,7 +1056,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'name-tag',
     label: 'Name tag',
     category: 'lower-thirds',
-    useFor: 'interview names and roles; clean, neutral',
+    useFor: 'interview names and roles; clean, neutral; says little by itself',
     sampleText: 'Alex Rivera\nPRODUCT LEAD',
     look: look({
       ...LOWER_THIRD_LOCKUP,
@@ -1102,7 +1079,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'accent-bar',
     label: 'Accent bar',
     category: 'lower-thirds',
-    useFor: 'brand or corporate interviews in a colour; confident',
+    useFor: 'brand or corporate interviews in a colour; confident; needs a real house shade',
     sampleText: 'ALEX RIVERA\nProduct lead, Northwind',
     look: look({
       ...LOWER_THIRD_LOCKUP,
@@ -1133,7 +1110,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'minimal-lower',
     label: 'Location',
     category: 'lower-thirds',
-    useFor: 'location and time stamps; documentary, understated',
+    useFor: 'location and time stamps; documentary, understated; too small to carry a message',
     sampleText: 'LISBON, PORTUGAL\n04 MAY 2026 — 06:12',
     look: look({
       ...LOWER_THIRD_LOCKUP,
@@ -1153,7 +1130,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'smoked-lower',
     label: 'Smoked',
     category: 'lower-thirds',
-    useFor: 'names over busy or bright footage; premium, modern',
+    useFor: 'names over busy or bright footage; premium, modern; needless on plain shots',
     sampleText: 'Jordan Lee\nFounder, Northwind',
     look: look({
       ...LOWER_THIRD_LOCKUP,
@@ -1179,7 +1156,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'serif-credit',
     label: 'Credit',
     category: 'lower-thirds',
-    useFor: 'music, photo and film credits; quiet, elegant',
+    useFor: 'music, photo and film credits; quiet, elegant; lost on detail',
     sampleText: 'Music by Nova',
     look: look({
       ...LOWER_THIRD,
@@ -1195,7 +1172,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'highlight',
     label: 'Highlight',
     category: 'callouts',
-    useFor: 'flagging a key point or term; marker-pen emphasis',
+    useFor: 'flagging a key point or term; marker-pen emphasis; one phrase at a time',
     sampleText: 'Key point',
     look: look({
       ...CENTRE,
@@ -1211,7 +1188,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'pill-tag',
     label: 'Pill tag',
     category: 'callouts',
-    useFor: 'a short tag like NEW or LIVE; app-like, punchy',
+    useFor: 'a short tag like NEW or LIVE; app-like, punchy; never a full line',
     sampleText: 'New',
     look: look({
       ...CENTRE,
@@ -1231,7 +1208,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'sticker',
     label: 'Pow',
     category: 'callouts',
-    useFor: 'comic sound effects and reactions; zany, loud',
+    useFor: 'comic sound effects and reactions; zany, loud; never in earnest',
     sampleText: 'Wow!',
     look: look({
       ...CENTRE,
@@ -1246,7 +1223,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'big-number',
     label: 'Big number',
     category: 'callouts',
-    useFor: 'a statistic or result as the hero; bold, persuasive',
+    useFor: 'a statistic or result as the hero; bold, persuasive; one figure only',
     sampleText: '3x\nFASTER EXPORTS',
     look: look({
       ...CENTRE,
@@ -1277,7 +1254,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'label',
     label: 'Label',
     category: 'callouts',
-    useFor: 'numbered tutorial steps; tidy, techy',
+    useFor: 'numbered tutorial steps; tidy, techy; never the lead',
     sampleText: 'Step 1',
     look: look({
       ...CENTRE,
@@ -1297,7 +1274,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'hook-chips',
     label: 'Hook chips',
     category: 'social',
-    useFor: 'two-line social hooks as chat chips; native to vertical apps',
+    useFor: 'two-line social hooks as chat chips; native to vertical apps; odd in 16:9',
     sampleText: 'Nobody tells you\nthis about Lisbon',
     look: look({
       ...UPPER,
@@ -1317,7 +1294,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'end-card',
     label: 'End card',
     category: 'social',
-    useFor: 'a closing call to subscribe; warm, creator',
+    useFor: 'a closing call to subscribe; warm, creator; swap in your own colours',
     sampleText: 'thanks for watching\n@yourchannel\nSUBSCRIBE',
     look: look({
       ...CENTRE,
@@ -1357,7 +1334,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'subscribe',
     label: 'Subscribe',
     category: 'social',
-    useFor: 'a YouTube subscribe prompt; direct',
+    useFor: 'a YouTube subscribe prompt; direct; only when asked for',
     sampleText: 'Subscribe',
     look: look({
       ...CENTRE,
@@ -1378,7 +1355,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'follow',
     label: 'Follow',
     category: 'social',
-    useFor: 'a follow prompt; upbeat, playful',
+    useFor: 'a follow prompt; upbeat, playful; only when asked for',
     sampleText: 'Follow for more',
     look: look({
       ...CENTRE,
@@ -1395,7 +1372,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'handle',
     label: 'Handle',
     category: 'social',
-    useFor: 'an @handle or credit; discreet',
+    useFor: 'an @handle or credit; discreet; never the lead',
     sampleText: '@yourhandle',
     look: look({
       ...CENTRE,
@@ -1412,7 +1389,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'comment-bubble',
     label: 'Comment',
     category: 'social',
-    useFor: 'a viewer comment or teaser line; conversational',
+    useFor: 'a viewer comment or teaser line; conversational; only for real remarks',
     sampleText: 'Wait for it…',
     look: look({
       ...UPPER,
@@ -1429,7 +1406,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'quote-serif',
     label: 'Quote',
     category: 'quotes',
-    useFor: 'a short quote someone said; thoughtful, classic',
+    useFor: 'a short quote someone said; thoughtful, classic; heavy when long',
     sampleText: '“Make it simple.”',
     look: look({
       ...CENTRE,
@@ -1444,7 +1421,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'quote-hand',
     label: 'Handwritten',
     category: 'script',
-    useFor: 'a personal, diary-like line; casual, warm',
+    useFor: 'a personal, diary-like line; casual, warm; not for facts',
     sampleText: 'best day ever',
     look: look({
       ...CENTRE,
@@ -1459,7 +1436,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'typewriter-card',
     label: 'Chapter card',
     category: 'quotes',
-    useFor: 'chapter cards and dates in a story; nostalgic, documentary',
+    useFor: 'chapter cards and dates in a story; nostalgic, documentary; a cliche if repeated',
     sampleText: 'Chapter one',
     look: look({
       ...CENTRE,
@@ -1475,7 +1452,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'statement',
     label: 'Statement',
     category: 'quotes',
-    useFor: 'a one-line belief or slogan; confident, warm',
+    useFor: 'a one-line belief or slogan; confident, warm; needs an open shot',
     sampleText: 'Less, but better.',
     look: look({
       ...CENTRE,
@@ -1490,7 +1467,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'tracked-caps',
     label: 'Tracked caps',
     category: 'basic',
-    useFor: 'a quiet section label or kicker; restrained, premium',
+    useFor: 'a quiet section label or kicker; restrained, premium; never the main message',
     sampleText: 'Behind the scenes',
     look: look({
       ...CENTRE,
@@ -1505,7 +1482,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'rounded',
     label: 'Rounded',
     category: 'basic',
-    useFor: 'greetings, kids and family content; soft, friendly',
+    useFor: 'greetings, kids and family content; soft, friendly; wrong for grit',
     sampleText: 'Hello there',
     look: look({
       ...CENTRE,
@@ -1520,7 +1497,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'white-box',
     label: 'White box',
     category: 'basic',
-    useFor: 'plain text that reads on any footage; clean, neutral',
+    useFor: 'plain text that reads on any footage; clean, neutral; a last resort for looks',
     sampleText: 'Simple and clear',
     look: look({
       ...CENTRE,
@@ -1536,7 +1513,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'frosted',
     label: 'Frosted',
     category: 'basic',
-    useFor: 'overlays on bright or busy footage; glassy, app-like',
+    useFor: 'overlays on bright or busy footage; glassy, app-like; needless on plain shots',
     sampleText: 'Frosted glass',
     look: look({
       ...CENTRE,
@@ -1563,7 +1540,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'poster',
     label: 'Poster',
     category: 'headlines',
-    useFor: 'product drops and announcements; bold, poster',
+    useFor: 'product drops and announcements; bold, poster; only as the lead',
     sampleText: 'Summer drop',
     look: look({
       ...CENTRE,
@@ -1578,7 +1555,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'luxury',
     label: 'Luxury',
     category: 'headlines',
-    useFor: 'luxury products, jewellery and perfume; golden, glamorous',
+    useFor: 'luxury products, jewellery and perfume; golden, glamorous; cheap if repeated',
     sampleText: 'The collection',
     look: look({
       ...CENTRE,
@@ -1593,7 +1570,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'block',
     label: 'Block',
     category: 'headlines',
-    useFor: 'section labels in a fast edit; graphic, blunt',
+    useFor: 'section labels in a fast edit; graphic, blunt; heavy when stacked',
     sampleText: 'Part two',
     look: look({
       ...CENTRE,
@@ -1608,12 +1585,32 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
       },
     }),
   },
+  {
+    id: 'impact-title',
+    label: 'Big headline',
+    category: 'headlines',
+    useFor: 'loud news or reaction headlines; urgent, meme-adjacent; a stock look',
+    sampleText: 'Big news',
+    look: look({
+      ...CENTRE,
+      fontFamily: 'Anton',
+      fontWeight: 400,
+      color: WHITE,
+      fontSizePercent: 11,
+      typography: {
+        textTransform: 'uppercase',
+        outlineColor: INK,
+        outlineWidth: 2,
+        shadow: HARD_DROP,
+      },
+    }),
+  },
   // ----------------------------------------------- lower thirds (more)
   {
     id: 'glass-pill',
     label: 'Glass pill',
     category: 'lower-thirds',
-    useFor: 'name and role on design or tech content; light, modern',
+    useFor: 'name and role on design or tech content; light, modern; weak on flat frames',
     sampleText: 'Sam Carter · Designer',
     look: look({
       ...LOWER_THIRD,
@@ -1639,7 +1636,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'news-bar',
     label: 'News bar',
     category: 'lower-thirds',
-    useFor: 'a broadcast-style headline with a LIVE tag; urgent',
+    useFor: 'a broadcast-style headline with a LIVE tag; urgent; only for real reports',
     sampleText: 'LIVE\nMarkets rally after rate cut',
     look: look({
       ...LOWER_THIRD_LOCKUP,
@@ -1669,7 +1666,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'mono-tag',
     label: 'Mono tag',
     category: 'lower-thirds',
-    useFor: 'versions, specs and dev notes; technical',
+    useFor: 'versions, specs and dev notes; technical; too small for most viewers',
     sampleText: 'v2.4 — release notes',
     look: look({
       ...LOWER_THIRD,
@@ -1686,7 +1683,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'look-here',
     label: 'Look here',
     category: 'callouts',
-    useFor: 'pointing at something in the frame; attention-grabbing',
+    useFor: 'pointing at something in the frame; attention-grabbing; only beside its target',
     sampleText: 'Look here →',
     look: look({
       ...CENTRE,
@@ -1701,7 +1698,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'heads-up',
     label: 'Heads up',
     category: 'callouts',
-    useFor: 'warnings and tips; alert',
+    useFor: 'warnings and tips; alert; not decoration',
     sampleText: 'Heads up',
     look: look({
       ...CENTRE,
@@ -1717,7 +1714,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'price-tag',
     label: 'Price tag',
     category: 'callouts',
-    useFor: 'prices, offers and deals; commercial',
+    useFor: 'prices, offers and deals; commercial; only for real amounts',
     sampleText: '$19 / month',
     look: look({
       ...CENTRE,
@@ -1734,7 +1731,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'like-share',
     label: 'Like & share',
     category: 'social',
-    useFor: 'a like-and-share prompt; social',
+    useFor: 'a like-and-share prompt; social; only when asked for',
     sampleText: 'Like & share',
     look: look({
       ...CENTRE,
@@ -1751,7 +1748,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'link-in-bio',
     label: 'Link in bio',
     category: 'social',
-    useFor: 'a link-in-bio prompt; bright, social',
+    useFor: 'a link-in-bio prompt; bright, social; only when asked for',
     sampleText: 'Link in bio',
     look: look({
       ...CENTRE,
@@ -1768,7 +1765,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'watch-to-end',
     label: 'Watch to the end',
     category: 'social',
-    useFor: 'a retention tease near the start; urgent, social',
+    useFor: 'a retention tease near the start; urgent, social; only if the payoff is real',
     sampleText: 'Watch to the end',
     look: look({
       ...UPPER,
@@ -1784,7 +1781,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'testimonial',
     label: 'Testimonial',
     category: 'quotes',
-    useFor: 'customer quotes with attribution; trustworthy, warm',
+    useFor: 'customer quotes with attribution; trustworthy, warm; only for real words',
     sampleText: '“It changed how we work.”\n— SAM CARTER, NORTHWIND',
     look: look({
       ...CENTRE,
@@ -1816,7 +1813,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'manifesto',
     label: 'Manifesto',
     category: 'quotes',
-    useFor: 'brand slogans and manifestos; artful, bold',
+    useFor: 'brand slogans and manifestos; artful, bold; tiring when long',
     sampleText: 'Make things people love',
     look: look({
       ...CENTRE,
@@ -1832,7 +1829,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'vlog-script',
     label: 'Vlog',
     category: 'script',
-    useFor: 'travel and summer vlogs; carefree, retro-fun',
+    useFor: 'travel and summer vlogs; carefree, retro-fun; wrong for grit',
     sampleText: 'summer\nROAD TRIP',
     look: look({
       ...CENTRE,
@@ -1863,7 +1860,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'signature',
     label: 'Signature',
     category: 'script',
-    useFor: 'sign-offs and dedications; elegant, personal',
+    useFor: 'sign-offs and dedications; elegant, personal; illegible small',
     sampleText: 'with love',
     look: look({
       ...CENTRE,
@@ -1878,7 +1875,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'marker',
     label: 'Marker',
     category: 'script',
-    useFor: 'day counts and raw vlog notes; DIY, energetic',
+    useFor: 'day counts and raw vlog notes; DIY, energetic; a few words only',
     sampleText: 'Day one',
     look: look({
       ...CENTRE,
@@ -1893,7 +1890,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'brush',
     label: 'Brush',
     category: 'script',
-    useFor: 'weekend and lifestyle lines; casual, sunny',
+    useFor: 'weekend and lifestyle lines; casual, sunny; wrong for tension',
     sampleText: 'Weekend vibes',
     look: look({
       ...CENTRE,
@@ -1908,7 +1905,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'sweet',
     label: 'Sweet',
     category: 'script',
-    useFor: 'food, treats and cute content; sugary, playful',
+    useFor: 'food, treats and cute content; sugary, playful; wrong for grit',
     sampleText: 'So good',
     look: look({
       ...CENTRE,
@@ -1923,7 +1920,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'notebook',
     label: 'Notebook',
     category: 'script',
-    useFor: 'notes, reminders and study content; homely',
+    useFor: 'notes, reminders and study content; homely; too neat for grit',
     sampleText: 'note to self',
     look: look({
       ...CENTRE,
@@ -1940,7 +1937,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'arcade',
     label: 'Arcade',
     category: 'retro',
-    useFor: 'retro gaming and level-up moments; 8-bit',
+    useFor: 'retro gaming and level-up moments; 8-bit; few letters only',
     sampleText: 'Level up',
     look: look({
       ...CENTRE,
@@ -1955,7 +1952,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'pixel',
     label: 'Pixel',
     category: 'retro',
-    useFor: 'loading jokes, glitch and retro tech; CRT',
+    useFor: 'loading jokes, glitch and retro tech; CRT; needs a reason on screen',
     sampleText: 'Loading…',
     look: look({
       ...CENTRE,
@@ -1970,7 +1967,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'seventies',
     label: 'Seventies',
     category: 'retro',
-    useFor: '70s themes, groovy music or food; warm retro',
+    useFor: '70s themes, groovy music or food; warm retro; swamps other type',
     sampleText: 'Groovy',
     look: look({
       ...CENTRE,
@@ -1985,7 +1982,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'slab',
     label: 'Slab',
     category: 'retro',
-    useFor: 'heritage, founding dates and Americana; vintage, sturdy',
+    useFor: 'heritage, founding dates and Americana; vintage, sturdy; heavy when long',
     sampleText: 'Est. 1985',
     look: look({
       ...CENTRE,
@@ -2000,7 +1997,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'chrome',
     label: 'Chrome',
     category: 'retro',
-    useFor: 'sci-fi, tech futures and synthwave; sleek',
+    useFor: 'sci-fi, tech futures and synthwave; sleek; cold on natural footage',
     sampleText: 'Future',
     look: look({
       ...CENTRE,
@@ -2015,7 +2012,7 @@ const HAND_MADE: readonly TextOverlayStyle[] = [
     id: 'bubble',
     label: 'Bubble',
     category: 'retro',
-    useFor: "celebrations and kids' content; bubbly, cheerful",
+    useFor: "celebrations and kids' content; bubbly, cheerful; never in earnest",
     sampleText: 'Yay!',
     look: look({
       ...CENTRE,

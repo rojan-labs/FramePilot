@@ -281,8 +281,8 @@ describe('discover_text_overlay_styles', () => {
     expect(lines[0]).toContain(`${TEXT_OVERLAY_STYLE_CATALOG.length} of`);
     expect(lines[0]).toContain('add_text_layer `style`');
     expect(note).toContain(
-      'basic: heading — a neutral headline that suits most things; clean, modern ' +
-        '(Inter 800 #ffffff, 8% high, middle, shadow)',
+      'basic: heading — a neutral headline for when nothing else fits; clean, modern; has no ' +
+        'character (Inter 800 #ffffff, 8% high, middle, shadow)',
     );
     // One line per category, then the pointer to the described typefaces.
     expect(lines).toHaveLength(1 + TEXT_OVERLAY_STYLE_CATEGORIES.length + 1);
