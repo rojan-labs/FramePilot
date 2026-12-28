@@ -454,6 +454,21 @@ describe('ResilientProvider.stream', () => {
   });
 });
 
+describe('ResilientProvider.effortFor', () => {
+  it('is absent when the inner provider does not say', () => {
+    expect(withResilience(makeProvider({})).effortFor).toBeUndefined();
+  });
+
+  it('passes the inner answer through, including that no effort is sent', () => {
+    expect(withResilience(makeProvider({ effortFor: () => 'low' })).effortFor?.('medium')).toBe(
+      'low',
+    );
+    const silent = withResilience(makeProvider({ effortFor: () => undefined }));
+    expect(silent.effortFor).toBeTypeOf('function');
+    expect(silent.effortFor?.('medium')).toBeUndefined();
+  });
+});
+
 describe('ResilientProvider.refreshPromptCache', () => {
   it('is absent when the inner provider has none', () => {
     expect(withResilience(makeProvider({})).refreshPromptCache).toBeUndefined();

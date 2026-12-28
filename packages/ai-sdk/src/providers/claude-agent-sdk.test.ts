@@ -12,8 +12,8 @@
  * security contract rather than as configuration.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { CLAUDE_AGENT_SDK_DEFAULT_EFFORT } from './provider-defaults.js';
 import {
-  CLAUDE_AGENT_SDK_DEFAULT_EFFORT,
   ConcreteClaudeAgentSdkProvider,
   PREWARM_IDLE_MS,
   SANDBOX_OPTIONS,
@@ -1345,6 +1345,26 @@ describe('reasoning effort', () => {
     await p.complete({ messages: [{ role: 'user', content: 'route this' }] });
     expect(calls[0]?.options['effort']).toBe(CLAUDE_AGENT_SDK_DEFAULT_EFFORT);
     expect(CLAUDE_AGENT_SDK_DEFAULT_EFFORT).toBe('medium');
+  });
+});
+
+describe('effortFor', () => {
+  it.each([
+    { fixed: 'low', requested: 'medium', sent: 'low' },
+    { fixed: undefined, requested: 'high', sent: 'high' },
+    { fixed: undefined, requested: undefined, sent: CLAUDE_AGENT_SDK_DEFAULT_EFFORT },
+  ] as const)('reports what it sends: %o', async ({ fixed, requested, sent }) => {
+    const { module, calls } = fakeSdk(textFrames);
+    const p = new ConcreteClaudeAgentSdkProvider(
+      { name: 'claude-agent-sdk', ...(fixed ? { reasoningEffort: fixed } : {}) },
+      async () => Promise.resolve(module),
+    );
+    await p.complete({
+      messages: [{ role: 'user', content: 'hi' }],
+      ...(requested ? { reasoningEffort: requested } : {}),
+    });
+    expect(p.effortFor(requested)).toBe(sent);
+    expect(calls[0]?.options['effort']).toBe(sent);
   });
 });
 

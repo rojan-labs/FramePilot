@@ -25,6 +25,8 @@ import {
   OPENAI_COMPATIBLE_DEFAULT_MODEL,
   OPENROUTER_DEFAULT_MODEL,
   VERCEL_GATEWAY_DEFAULT_MODEL,
+  resolveClaudeAgentSdkEffort,
+  resolveOpenAiCodexEffort,
 } from './provider-defaults.js';
 import { MockProvider } from './mock.js';
 import {
@@ -39,6 +41,7 @@ import {
   type ProviderChunk,
   type ProviderConfig,
   type ProviderName,
+  type ReasoningEffort,
 } from './types.js';
 import type { ModelTier } from '../kernel/proposers/types.js';
 import { DEFAULT_ENGINE_BASE_URL, LocalWhisperCliClient } from './local-asr.js';
@@ -204,6 +207,11 @@ export function resolveProviderConfig(name: ProviderName): ProviderConfig {
   }
 }
 
+type EffortResolver = (
+  config: ProviderConfig,
+  requested: ReasoningEffort | undefined,
+) => ReasoningEffort | undefined;
+
 /**
  * The LangChain adapter for a provider, loaded on first use.
  *
@@ -231,12 +239,19 @@ class LazyLoadedProvider implements AiProvider {
     private readonly defaultModel: string,
     /** Imports the concrete adapter. Deferred so nothing loads until a call is made. */
     private readonly loader: (config: ProviderConfig) => Promise<AiProvider>,
+    /** The adapter's own effort rule, importable without the adapter. */
+    private readonly resolveEffort: EffortResolver,
   ) {
     this.name = config.name;
   }
 
   public get modelId(): string {
     return this.config.model ?? this.defaultModel;
+  }
+
+  /** Answered from the config, like {@link modelId}: the manifest is built before the call. */
+  public effortFor(requested: ReasoningEffort | undefined): ReasoningEffort | undefined {
+    return this.resolveEffort(this.config, requested);
   }
 
   public async complete(
@@ -327,16 +342,26 @@ function instantiateProvider(config: ProviderConfig): AiProvider {
   // is Node-only. The dynamic import is what keeps it out of the renderer's module graph
   // (`claude-agent-sdk.ts` explains why its own SDK specifiers are non-analyzable too).
   if (config.name === 'claude-agent-sdk') {
-    return new LazyLoadedProvider(config, CLAUDE_AGENT_SDK_DEFAULT_MODEL, async (resolved) => {
-      const { ConcreteClaudeAgentSdkProvider } = await import('./claude-agent-sdk.js');
-      return new ConcreteClaudeAgentSdkProvider(resolved);
-    });
+    return new LazyLoadedProvider(
+      config,
+      CLAUDE_AGENT_SDK_DEFAULT_MODEL,
+      async (resolved) => {
+        const { ConcreteClaudeAgentSdkProvider } = await import('./claude-agent-sdk.js');
+        return new ConcreteClaudeAgentSdkProvider(resolved);
+      },
+      resolveClaudeAgentSdkEffort,
+    );
   }
   if (config.name === 'openai-codex') {
-    return new LazyLoadedProvider(config, OPENAI_CODEX_DEFAULT_MODEL, async (resolved) => {
-      const { OpenAiCodexProvider } = await import('./openai-codex.js');
-      return new OpenAiCodexProvider(resolved);
-    });
+    return new LazyLoadedProvider(
+      config,
+      OPENAI_CODEX_DEFAULT_MODEL,
+      async (resolved) => {
+        const { OpenAiCodexProvider } = await import('./openai-codex.js');
+        return new OpenAiCodexProvider(resolved);
+      },
+      resolveOpenAiCodexEffort,
+    );
   }
   const defaultModel = LANGCHAIN_DEFAULT_MODELS[config.name];
   /* v8 ignore next 3 -- unreachable: every non-mock ProviderName has a default above, and
@@ -344,8 +369,12 @@ function instantiateProvider(config: ProviderConfig): AiProvider {
   if (defaultModel === undefined) {
     throw new Error(`No LangChain adapter is registered for provider "${config.name}".`);
   }
-  return new LazyLoadedProvider(config, defaultModel, async (resolved) =>
-    loadLangChainAdapter(resolved),
+  return new LazyLoadedProvider(
+    config,
+    defaultModel,
+    async (resolved) => loadLangChainAdapter(resolved),
+    // No LangChain adapter puts an effort on the wire.
+    () => undefined,
   );
 }
 

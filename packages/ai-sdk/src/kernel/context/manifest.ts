@@ -39,6 +39,7 @@ import { estimateImageTokens } from '../../references/images.js';
 import type {
   AiCompletionRequest,
   AiMessage,
+  AiProvider,
   ProviderName,
   ReasoningEffort,
 } from '../../providers/types.js';
@@ -200,14 +201,15 @@ export interface ContextManifest {
   readonly compaction: CompactionRecord;
   readonly memory?: DurableMemoryStatus;
   /**
-   * The thinking effort this request asked for, as sent on the wire.
+   * The thinking effort this request was sent at: a provider's fixed setting over the
+   * request's own (`AiProvider.effortFor`).
    *
    * A call's latency is its hidden thinking (TRACKING.md §U1: ~85 output tokens per
    * second, nearly all of it reasoning), and `kernel/stage-policy.ts` lowers it while a
    * locked plan is being carried out. Recording the setting beside the reported output
    * tokens is what lets a recorded run be split by effort — the only way the policy's
    * effect on latency and on precision can be measured rather than assumed. Absent when
-   * the request carried none (the provider's default applies).
+   * none was sent.
    */
   readonly reasoningEffort?: ReasoningEffort;
 }
@@ -472,6 +474,8 @@ export interface RequestManifestInput {
   readonly requestId: string;
   readonly provider?: ProviderName;
   readonly model?: string;
+  /** See `AiProvider.effortFor`. Absent, the request's own effort is recorded. */
+  readonly effortFor?: AiProvider['effortFor'];
   readonly contextWindow: number;
   readonly windowSource: CapabilitySource;
   readonly reservedOutputTokens: number;
@@ -513,6 +517,8 @@ export function buildRequestManifest(input: RequestManifestInput): ContextManife
   const sections = input.assembled
     ? withRemainder(input.assembled.sections, payloadTokens)
     : sectionsFromMessages(input.request.messages);
+  const requestedEffort = input.request.reasoningEffort;
+  const sentEffort = input.effortFor ? input.effortFor(requestedEffort) : requestedEffort;
   return buildManifest({
     requestId: input.requestId,
     ...(input.provider ? { provider: input.provider } : {}),
@@ -532,7 +538,7 @@ export function buildRequestManifest(input: RequestManifestInput): ContextManife
     ...(input.memory ? { memory: input.memory } : {}),
     ...(boundaryIndex < 0 ? {} : { cacheBoundaryIndex: boundaryIndex }),
     ...(input.assembled ? { assembledSections: true } : {}),
-    ...(input.request.reasoningEffort ? { reasoningEffort: input.request.reasoningEffort } : {}),
+    ...(sentEffort ? { reasoningEffort: sentEffort } : {}),
   });
 }
 

@@ -128,6 +128,7 @@ describe('OpenAiCodexProvider', () => {
     const [, init] = fetchFn.mock.calls[0]!;
     const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
     expect(body['reasoning']).toEqual({ effort: 'high' });
+    expect(provider.effortFor('low')).toBe('high');
   });
 
   it('omits reasoning when Automatic leaves effort selection to the request pipeline', async () => {

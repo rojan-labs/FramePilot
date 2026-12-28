@@ -8,7 +8,7 @@
  */
 import { createLogger } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
-import { OPENAI_CODEX_DEFAULT_MODEL } from './provider-defaults.js';
+import { OPENAI_CODEX_DEFAULT_MODEL, resolveOpenAiCodexEffort } from './provider-defaults.js';
 import { classifyResponse, classifyStreamError, classifyThrown } from './errors.js';
 import type {
   AiCompletionRequest,
@@ -18,6 +18,7 @@ import type {
   FetchLike,
   ProviderChunk,
   ProviderConfig,
+  ReasoningEffort,
   ToolCall,
   ToolDescriptor,
 } from './types.js';
@@ -59,7 +60,11 @@ function toolDefinitions(tools: readonly ToolDescriptor[] | undefined): JsonObje
   }));
 }
 
-function completionBody(request: AiCompletionRequest, model: string): JsonObject {
+function completionBody(
+  request: AiCompletionRequest,
+  model: string,
+  effort: ReasoningEffort | undefined,
+): JsonObject {
   const instructions = request.messages
     .filter((message) => message.role === 'system')
     .map((message) => message.content)
@@ -73,7 +78,7 @@ function completionBody(request: AiCompletionRequest, model: string): JsonObject
     input,
     ...(instructions ? { instructions } : {}),
     ...(tools ? { tools } : {}),
-    ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {}),
+    ...(effort ? { reasoning: { effort } } : {}),
     // The ChatGPT plan-usage contract requires both values. Responses are not stored by
     // the API, and stream events keep long agent turns cancellable and responsive.
     store: false,
@@ -318,6 +323,11 @@ export class OpenAiCodexProvider implements AiProvider {
     this.fetchFn = config.fetchFn ?? (globalThis.fetch as FetchLike);
   }
 
+  /** The effort {@link stream} sends; see {@link AiProvider.effortFor}. */
+  public effortFor(requested: ReasoningEffort | undefined): ReasoningEffort | undefined {
+    return resolveOpenAiCodexEffort(this.config, requested);
+  }
+
   public async complete(request: AiCompletionRequest, signal?: AbortSignal): Promise<AiResponse> {
     let text = '';
     const toolCalls: ToolCall[] = [];
@@ -347,15 +357,7 @@ export class OpenAiCodexProvider implements AiProvider {
       );
     }
     const accessToken = await this.config.getAccessToken();
-    const body = completionBody(
-      {
-        ...request,
-        ...(this.config.reasoningEffort !== undefined
-          ? { reasoningEffort: this.config.reasoningEffort }
-          : {}),
-      },
-      this.modelId,
-    );
+    const body = completionBody(request, this.modelId, this.effortFor(request.reasoningEffort));
     log.action('Responses request started', {
       model: this.modelId,
       toolCount: request.tools?.length ?? 0,

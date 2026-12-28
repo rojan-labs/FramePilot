@@ -12666,6 +12666,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   and the size search goes past such sizes.
 - [x] **PE41** The agent-run harness records what a run's output tokens were. `--save-prompts` now saves
   each reply beside its request, and totals the visible text, the tool arguments and the unexplained rest.
+- [x] **PE42** A request's manifest records the reasoning effort it was sent at. With the provider fixed at
+  `low`, 22 step manifests of a recorded run said `medium`, so latency split by effort was mislabelled. The
+  provider now answers which effort it sends (`AiProvider.effortFor`), by the rule it sends by.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

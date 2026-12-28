@@ -520,6 +520,18 @@ describe('Orchestrator.streamAuto — tiered model routing (goal.md Workstream E
     expect(usage?.manifest?.model).toBe('small-model');
   });
 
+  it('records the effort the classifier call is sent at when its provider fixes one', async () => {
+    class FixedEffortProvider extends ScriptedProvider {
+      public effortFor() {
+        return 'high' as const;
+      }
+    }
+    const base = new FixedEffortProvider([classifyAsQuestion, { text: 'answer' }]);
+    const events = await collect(new Orchestrator(base).streamAuto(input, opts));
+    const usage = events.find((e) => e.type === 'context_usage');
+    expect(usage).toMatchObject({ manifest: { requestId: 'classify', reasoningEffort: 'high' } });
+  });
+
   it('routes both calls to the base provider when no tier providers are configured', async () => {
     const base = new ScriptedProvider([classifyAsQuestion, { text: 'It is a 12-second clip.' }]);
 
