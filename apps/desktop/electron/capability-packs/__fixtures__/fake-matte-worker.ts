@@ -28,6 +28,8 @@ export type FakeMatteScenario =
   | 'ignore_locks'
   | 'output_unwritable'
   | 'needs_box'
+  | 'crash'
+  | 'internal_error'
   | 'hang'
   | 'grow'
   | 'grow_scratch';
@@ -103,6 +105,21 @@ export function fakeMatteWorker(options: FakeMatteWorkerOptions) {
     }
     if (scenario === 'output_unwritable') {
       throw new CapabilityPackWorkerRuntimeError('worker_failed', 'No space left on device.', 'output_unwritable');
+    }
+    if (scenario === 'crash') {
+      throw new CapabilityPackWorkerRuntimeError(
+        'protocol_error',
+        'Capability Pack worker exited on SIGABRT without a valid result: 2026-12-29 02:57 libc++abi',
+        undefined,
+        'exited on SIGABRT',
+      );
+    }
+    if (scenario === 'internal_error') {
+      throw new CapabilityPackWorkerRuntimeError(
+        'worker_failed',
+        "FileNotFoundError: No such file: '/Users/me/My Clips/a.mov'",
+        'internal_error',
+      );
     }
     if (scenario === 'needs_box') {
       throw new CapabilityPackWorkerRuntimeError('worker_failed', 'One click cannot tell where this subject ends.', 'needs_box');

@@ -30,7 +30,12 @@ def _refuse(*_args: Any, **_kwargs: Any) -> NoReturn:
 
 
 def disable_network() -> None:
-    """Make socket creation raise for the rest of this process."""
+    """Make socket creation raise for the rest of this process, and native telemetry stay off.
+
+    ONNX Runtime uploads usage telemetry from native code, past the socket block; an upload
+    answered while the process exits also aborts it. Read when the library loads, so set first.
+    """
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     for attribute in ("socket", "create_connection", "create_server"):
         if hasattr(socket, attribute):
             setattr(socket, attribute, _refuse)

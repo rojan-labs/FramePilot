@@ -9,7 +9,7 @@ import {
   type BoundedCommandResult,
   type BoundedCommandRunner,
 } from './executable-verifier.js';
-import { mergeExtraWorkerEnvironment } from './worker-env.js';
+import { mergeExtraWorkerEnvironment, WORKER_OFFLINE_ENVIRONMENT } from './worker-env.js';
 
 /**
  * Wall-clock bound for a worker's health handshake.
@@ -52,6 +52,7 @@ export async function healthCheckCapabilityPackWorker(
   let result: BoundedCommandResult;
   const env = mergeExtraWorkerEnvironment(
     {
+      ...WORKER_OFFLINE_ENVIRONMENT,
       FRAMEPILOT_CAPABILITY_PACK_HEALTH_CHECK: '1',
       FRAMEPILOT_CAPABILITY_PACK_NETWORK: 'disabled',
       FRAMEPILOT_CAPABILITY_PACK_ID: identity.id,

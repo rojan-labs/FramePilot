@@ -32,6 +32,10 @@ lines.on('line', (line) => {
     process.stdout.write('not-json\n');
     process.exit(0);
   }
+  if (scenario === 'crash') {
+    process.stderr.write('model file is damaged\n', () => process.kill(process.pid, 'SIGKILL'));
+    return;
+  }
   if (scenario === 'mismatch') message.projectRevision += 1;
   process.stdout.write(`${JSON.stringify({
     type: 'progress',
@@ -55,6 +59,9 @@ lines.on('line', (line) => {
       confidence: 0.95,
       occluded: false,
     }],
-  })}\n`);
-  process.exit(0);
+  })}\n`, () => {
+    // A native library aborting while the process is torn down, after the result was delivered.
+    if (scenario === 'crash-after-result') process.kill(process.pid, 'SIGKILL');
+    else process.exit(0);
+  });
 });

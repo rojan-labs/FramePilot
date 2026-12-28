@@ -70,7 +70,8 @@ def test_inputs_are_declared_regular_files_inside_the_handle(tmp_path: Path) -> 
         directory.read_bytes("corrections/5.png")
 
 
-def test_network_is_disabled_after_disable_network() -> None:
+def test_network_is_disabled_after_disable_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
     import socket
 
     from framepilot_smart_mask import sandbox
@@ -79,7 +80,9 @@ def test_network_is_disabled_after_disable_network() -> None:
         name: getattr(socket, name) for name in ("socket", "create_connection", "create_server")
     }
     try:
+        monkeypatch.setenv("ORT_DISABLE_TELEMETRY", "0")
         sandbox.disable_network()
+        assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
         with pytest.raises(NetworkDisabledError):
             socket.create_connection(("127.0.0.1", 9))
     finally:

@@ -17,7 +17,7 @@ import {
   type CapabilityPackWorkerResult,
 } from '../worker-protocol.js';
 import { ensureWorkerGroupGone, killWorkerGroup, workerGroupSpawnOptions } from './process-group.js';
-import { mergeExtraWorkerEnvironment } from './worker-env.js';
+import { mergeExtraWorkerEnvironment, WORKER_OFFLINE_ENVIRONMENT } from './worker-env.js';
 
 const log = createLogger('capability-packs:worker-client');
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -94,6 +94,8 @@ export class CapabilityPackWorkerRuntimeError extends Error {
       | 'lingering_process',
     message: string,
     public readonly workerCode?: string,
+    /** How a worker that sent no result ended: `exited 1`, `exited on SIGABRT`. */
+    public readonly exit?: string,
   ) {
     super(message);
     this.name = 'CapabilityPackWorkerRuntimeError';
@@ -130,6 +132,7 @@ export function safeRuntimeEnvironment(
   temporaryDirectory?: string,
 ): Readonly<Record<string, string>> {
   const base: Record<string, string> = {
+    ...WORKER_OFFLINE_ENVIRONMENT,
     FRAMEPILOT_CAPABILITY_PACK_NETWORK: 'disabled',
     FRAMEPILOT_CAPABILITY_PACK_RUNTIME: '1',
   };
@@ -444,7 +447,7 @@ export async function runCapabilityPackWorker(
     // would otherwise keep `close` from ever firing and the job would never settle (BR4.12 H1).
     let ended = false;
     let exitGrace: ReturnType<typeof setTimeout> | undefined;
-    const onEnded = (exitCode: number | null): void => {
+    const onEnded = (exitCode: number | null, exitSignal: NodeJS.Signals | null): void => {
       if (settled || ended) return;
       ended = true;
       if (exitGrace !== undefined) clearTimeout(exitGrace);
@@ -465,19 +468,29 @@ export async function runCapabilityPackWorker(
       }
       if (stdout.byteLength > 0) acceptLine(stdout);
       if (settled) return;
-      if (exitCode !== 0 || terminal === undefined) {
+      const exit = exitSignal === null ? `exited ${String(exitCode)}` : `exited on ${exitSignal}`;
+      if (terminal === undefined) {
         terminate();
         const detail = stderr.toString('utf8').trim().slice(0, 2_000);
         finish(
-          protocolError(
-            `Capability Pack worker exited ${String(exitCode)} without a valid result${
+          new CapabilityPackWorkerRuntimeError(
+            'protocol_error',
+            `Capability Pack worker ${exit} without a valid result${
               detail === '' ? '.' : `: ${detail}`
             }`,
+            undefined,
+            exit,
           ),
         );
         return;
       }
       const result = terminal;
+      // The result is the worker's last word: it is written once the work is finished, and the
+      // host checks any files it names. A native library that crashes while the process is torn
+      // down afterwards says nothing about that work, so it is logged, never a failed job.
+      if (exitCode !== 0) {
+        log.warn('workerCrashedAfterResult', { capability: request.capability, exit });
+      }
       // Nothing the worker started may outlive the job: the host verifies the staging
       // directory next, and a live descendant could still be writing into it.
       void ensureWorkerGroupGone(child.pid).then((gone) => {
@@ -503,11 +516,11 @@ export async function runCapabilityPackWorker(
         finish(undefined, result);
       });
     };
-    child.on('exit', (exitCode) => {
+    child.on('exit', (exitCode, exitSignal) => {
       if (settled || ended) return;
-      exitGrace = setTimeout(() => onEnded(exitCode), EXIT_GRACE_MS);
+      exitGrace = setTimeout(() => onEnded(exitCode, exitSignal), EXIT_GRACE_MS);
     });
-    child.on('close', (exitCode) => onEnded(exitCode));
+    child.on('close', (exitCode, exitSignal) => onEnded(exitCode, exitSignal));
     // A worker that exits before reading stdin turns the write below into an EPIPE.
     // Without a listener here, that EPIPE is an uncaught 'error' event on the stream
     // and crashes the Electron main process instead of resolving this promise.

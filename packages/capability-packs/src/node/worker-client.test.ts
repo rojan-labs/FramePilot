@@ -74,6 +74,7 @@ describe('runCapabilityPackWorker environment contract', () => {
       },
     });
     expect(seenEnv?.FRAMEPILOT_CAPABILITY_PACK_NETWORK).toBe('disabled');
+    expect(seenEnv?.ORT_DISABLE_TELEMETRY).toBe('1');
     expect(seenEnv?.FRAMEPILOT_CAPABILITY_PACK_ROOT).toBe(
       '/packs/framepilot.subject-intelligence/1.0.0',
     );
@@ -309,6 +310,38 @@ describe('runCapabilityPackWorker', () => {
       }),
     ).rejects.toThrow(/does not match/i);
   });
+
+  it('keeps a delivered result when the process then crashes on its way out', async () => {
+    const { root, media } = await sandbox();
+    await expect(
+      runCapabilityPackWorker({
+        entrypoint: '/signed/worker',
+        mediaRoot: root,
+        request: request(media),
+        launch: launcher('crash-after-result'),
+      }),
+    ).resolves.toMatchObject({ type: 'result', backend: 'fixture-tracker' });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'says how a worker that crashed before its result ended, and what it printed',
+    async () => {
+      const { root, media } = await sandbox();
+      await expect(
+        runCapabilityPackWorker({
+          entrypoint: '/signed/worker',
+          mediaRoot: root,
+          request: request(media),
+          launch: launcher('crash'),
+        }),
+      ).rejects.toMatchObject({
+        code: 'protocol_error',
+        exit: 'exited on SIGKILL',
+        message:
+          'Capability Pack worker exited on SIGKILL without a valid result: model file is damaged',
+      });
+    },
+  );
 
   it('sends typed cancellation and enforces a timeout', async () => {
     const { root, media } = await sandbox();

@@ -1453,6 +1453,7 @@ const WORKER_FAILURES: Readonly<Record<string, readonly [MatteFailureCode, strin
   hardware_unsupported: ['hardware_unsupported', 'This computer cannot run the Smart Mask pack.', false],
   output_unwritable: ['output_unwritable', 'Disk full or folder not writable. Free up space and try again.', true],
   invalid_request: ['worker_failed', 'The installed Smart Mask pack does not support this request. Update it in Settings › Storage.', false],
+  output_too_large: ['worker_failed', 'The background removal was larger than the Smart Mask pack can return. Use a shorter range.', false],
 };
 
 function classifyFailure(error: unknown, signal: AbortSignal): Extract<MatteRunOutcome, { status: 'failed' }> {
@@ -1475,7 +1476,13 @@ function classifyFailure(error: unknown, signal: AbortSignal): Extract<MatteRunO
     }
     const mapped = error.workerCode === undefined ? undefined : WORKER_FAILURES[error.workerCode];
     if (mapped !== undefined) return failed(...mapped);
-    return failed('worker_failed', 'The Smart Mask pack stopped unexpectedly. Try again.', true);
+    const reason = workerStopReason(error);
+    log.warn('matteWorkerFailed', {
+      code: error.code,
+      ...(error.workerCode === undefined ? {} : { workerCode: error.workerCode }),
+      message: withoutPaths(error.message),
+    });
+    return failed('worker_failed', `The Smart Mask pack stopped unexpectedly: ${reason}. Try again.`, true);
   }
   if (error instanceof MatteStoreError) return failed('correction_invalid', error.message, false);
   if (error instanceof MatteStagingError && error.code === 'changed_after_verify') {
@@ -1496,6 +1503,26 @@ function classifyFailure(error: unknown, signal: AbortSignal): Extract<MatteRunO
     ...(typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? { code: error.code } : {}),
   });
   return failed('worker_failed', 'Background removal failed unexpectedly. Try again.', true);
+}
+
+const WORKER_REASON_MAX_CHARS = 200;
+
+/**
+ * Why the pack stopped, for the editor and the assistant. A process that died is described by how
+ * it ended alone: its stderr carries timestamps, and a reason that differs on every attempt hides
+ * from the run that it is failing the same way again. The stderr goes to the log.
+ */
+function workerStopReason(error: CapabilityPackWorkerRuntimeError): string {
+  if (error.exit !== undefined) return `its process ${error.exit} before it sent a result`;
+  return withoutPaths(error.message)
+    .replace(/\s+/gu, ' ')
+    .slice(0, WORKER_REASON_MAX_CHARS)
+    .replace(/[\s.!?]+$/u, '');
+}
+
+/** Worker and OS messages name files on this computer; drop from an absolute path to its line's end. */
+function withoutPaths(message: string): string {
+  return message.replace(/(^|[\s(=:])["']?(?:[A-Za-z]:[\\/]|\/)\S.*$/gmu, '$1a file');
 }
 
 const RESOURCE_REMEDIES: Readonly<Record<WatchdogBreach, string>> = {
