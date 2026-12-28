@@ -68,7 +68,7 @@
  *     `CLAUDE_EFFORT`) are removed from this process before anything spawns, so the
  *     `claude-agent-sdk` provider's `claude` child behaves as it does under the desktop app.
  *
- * `--save-prompts` writes every model request of the run to `<out>/prompts/` (`harness-prompts.ts`).
+ * `--save-prompts` writes every model request and reply to `<out>/prompts/` (`harness-prompts.ts`).
  * It is a debugging aid of this harness only and has no counterpart in main.ts.
  *
  * A watchdog kills the whole process tree when its RSS passes `--max-rss-gb` (default 10),

@@ -12664,6 +12664,8 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   at 36 to 55 % of a 16:9 frame wraps to two lines taller than the frame, and the solver took the minimum of
   no positions (a 500 in three recorded runs). The answer now says the title does not fit and to go smaller,
   and the size search goes past such sizes.
+- [x] **PE38** The agent-run harness records what a run's output tokens were. `--save-prompts` now saves
+  each reply beside its request, and totals the visible text, the tool arguments and the unexplained rest.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

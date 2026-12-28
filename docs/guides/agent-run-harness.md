@@ -59,7 +59,7 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--skip-memory-check` | off | Skips the refusal to start when less than 40% of memory is free. |
 | `--asr-provider` | the provider in Settings → AI | `whisper-cli` forces the engine's local whisper. Any other value is refused. See [Speech-to-text](#speech-to-text). |
 | `--packs-from` | none (empty store) | Run over a copy of an installed Capability Pack store, so masking, background removal, subject detection and the local visual packs work as in the app. See [Installed Capability Packs](#installed-capability-packs). |
-| `--save-prompts` | off | Save the text of every model request to `<out>/prompts/`. See [Outputs](#outputs-in---out). |
+| `--save-prompts` | off | Save the text of every model request and its reply to `<out>/prompts/`. See [Outputs](#outputs-in---out). |
 
 ## Model under test
 
@@ -171,6 +171,17 @@ the copy falls back to a full byte copy of the store.
   schemas are left out. `index.json` lists the sizes per request. `requestId` is the one in the
   `context_usage` events; a call with no such event is `unlabelled`. The text is the user's own
   project and conversation, so treat the folder like the project.
+  - `NNN-<requestId>.response.md` is the reply: the visible text, then each tool call in order with
+    its arguments as compact JSON. A retried request keeps the reply of the attempt that succeeded;
+    a call that failed or was stopped has no reply file.
+  - `index.json` rows also carry the reply's sizes: `textChars`, `reasoningChars` (thinking the
+    provider streamed as text), `toolCalls`, `toolArgChars` (arguments plus tool names, and the
+    same `ByName`), the token counts the provider reported, and `seconds`.
+  - `summary.json`, inside `prompts/`, says what the run's output tokens were. It is rewritten
+    after each call, so a killed run still has it. `argTokensEstimate` and `textTokensEstimate`
+    are character counts divided by 3.2 and 4, not a tokenizer's figures.
+    `unexplainedOutputTokens` is the rest of the output: thinking and wire overhead. It reads too
+    low when `responsesWithoutUsage` is not 0. Prompt cache refreshes are not counted.
 - `harness.log`, `sidecar.log`, `projects/` (the scratch projects root), and `state/` (run
   WAL, revisions, stock quota, and the pack store: empty, or the `--packs-from` clone).
 
