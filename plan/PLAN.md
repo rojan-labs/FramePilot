@@ -12610,6 +12610,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   the capacity manifest; no new tool, operation or schema. Deferred: pictures across a resume, the question
   route. Evidence: replay of the recorded run (266 of the 268 would still have been in the request), a live
   cache check, behaviour tests. Left: the product-ad brief run again.
+- [x] **PE28** The PE8 cache mark survives a step that ends with pictures (Claude-login provider). The CLI
+  drops `cache_control` from an image block, so the whole history was billed again on every later call;
+  a short text block now closes each history message with pictures and carries the mark.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

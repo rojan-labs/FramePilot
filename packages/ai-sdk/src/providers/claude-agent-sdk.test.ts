@@ -22,6 +22,8 @@ import {
   buildToolServer,
   classifyAgentSdkError,
   listClaudeAgentSdkModels,
+  HISTORY_CACHE_CONTROL,
+  HISTORY_PICTURES_END,
   renderMessages,
   stripToolPrefix,
   usageFromModelUsage,
@@ -258,14 +260,62 @@ describe('renderMessages', () => {
       { type: 'text', text: '[user]\nstep 1' },
       { type: 'text', text: '\n\n[user]\nstep 2' },
       image,
-      { type: 'text', text: '[user]\nstep 3', ...mark },
+      { type: 'text', text: HISTORY_PICTURES_END },
+      { type: 'text', text: '\n\n[user]\nstep 3', ...mark },
       { type: 'text', text: '\n\n[user]\nlater' },
     ]);
     expect(renderMessages([head, { ...two, historyBoundary: true }, one]).content).toEqual([
       { type: 'text', text: '[user]\nstep 2' },
-      { ...image, ...mark },
-      { type: 'text', text: '[user]\nstep 1' },
+      image,
+      { type: 'text', text: HISTORY_PICTURES_END, ...mark },
+      { type: 'text', text: '\n\n[user]\nstep 1' },
     ]);
+  });
+
+  describe('a history step that ends with pictures', () => {
+    const frame = { mediaType: 'image/jpeg', base64: 'AAECAw==' } as const;
+    const looked = { role: 'user', content: 'looked', images: [frame, frame] } as const;
+    const turn = { role: 'user', content: 'now' } as const;
+    const blocksOf = (messages: Parameters<typeof renderMessages>[0]) => {
+      const { content } = renderMessages(messages);
+      if (typeof content === 'string') throw new Error('expected content blocks');
+      return content;
+    };
+
+    it('marks a text block after the pictures, because the CLI drops a marker on an image', () => {
+      const blocks = blocksOf([{ ...looked, historyBoundary: true }, turn]);
+      const marked = blocks.filter((block) => block.cache_control !== undefined);
+      expect(marked).toEqual([
+        { type: 'text', text: HISTORY_PICTURES_END, cache_control: HISTORY_CACHE_CONTROL },
+      ]);
+      const lastImage = blocks.map((block) => block.type).lastIndexOf('image');
+      expect(blocks.indexOf(marked[0]!)).toBe(lastImage + 1);
+    });
+
+    it('keeps the cached blocks the same when the history grows', () => {
+      const early = blocksOf([{ ...looked, historyBoundary: true }, turn]);
+      const later = blocksOf([
+        looked,
+        { role: 'user', content: 'next step', historyBoundary: true },
+        turn,
+      ]);
+      const cachedLength = early.findIndex((block) => block.cache_control !== undefined) + 1;
+      const unmarked = early
+        .slice(0, cachedLength)
+        .map(({ cache_control: _marker, ...block }) => block);
+      expect(cachedLength).toBe(4);
+      expect(later.slice(0, cachedLength)).toEqual(unmarked);
+      expect(later[cachedLength]).toEqual({
+        type: 'text',
+        text: '\n\n[user]\nnext step',
+        cache_control: HISTORY_CACHE_CONTROL,
+      });
+    });
+
+    it('leaves pictures in the turn message, after the history, without a closing block', () => {
+      const blocks = blocksOf([{ ...turn, historyBoundary: true }, looked]);
+      expect(blocks.map((block) => block.type)).toEqual(['text', 'text', 'image', 'image']);
+    });
   });
 
   it('never puts an image into the system prompt, which is text', () => {

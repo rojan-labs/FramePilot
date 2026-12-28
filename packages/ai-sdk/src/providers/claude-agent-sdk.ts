@@ -265,6 +265,12 @@ export type AgentSdkContentBlock = (
  */
 export const HISTORY_CACHE_CONTROL = { type: 'ephemeral', ttl: '1h' } as const;
 
+/**
+ * Closes a history message that has pictures, so the breakpoint has a text block to sit on.
+ * It is part of the cached prefix: changing it, or emitting it only sometimes, misses the cache.
+ */
+export const HISTORY_PICTURES_END = '(end of the pictures for this entry)';
+
 /** What the one user message carries: plain text, or text and images in transcript order. */
 export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
 
@@ -290,6 +296,10 @@ export type AgentSdkPromptContent = string | readonly AgentSdkContentBlock[];
  * HISTORY. The CLI's own breakpoints sit on the system prompt, the tools and the end of the one
  * user message, and the end changes every turn, so nothing in the message was ever read back.
  * The last message of the run history (`historyBoundary`) carries a breakpoint of ours.
+ * It must sit on a text block: the CLI drops `cache_control` from an image block, and the whole
+ * history is then billed again on every call. So a history message with pictures is closed by
+ * {@link HISTORY_PICTURES_END}. Every such message gets one, not only the last, because the
+ * blocks already cached must stay the same once a later step takes the breakpoint.
  *
  * Images on a message rendered into the SYSTEM prompt (at or before the cache boundary)
  * cannot travel: a system prompt is text. The orchestrator never puts them there.
@@ -345,6 +355,9 @@ export function renderMessages(messages: readonly AiMessage[]): {
         type: 'image',
         source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
       });
+    }
+    if (images.length > 0 && index <= historyEnd) {
+      blocks.push({ type: 'text', text: HISTORY_PICTURES_END });
     }
     if (index === historyEnd) {
       blocks.push({ ...blocks.pop()!, cache_control: HISTORY_CACHE_CONTROL });
