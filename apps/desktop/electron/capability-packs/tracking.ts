@@ -373,7 +373,7 @@ export class CapabilityPackTrackingService {
       {
         footprintBytes: settings.footprintBytes ?? processGroupFootprint(),
         directoryBytes: stagingBytes,
-        now: settings.now ?? Date.now,
+        now: settings.now,
       },
       {
         stagingDirectory: temporaryDirectory,

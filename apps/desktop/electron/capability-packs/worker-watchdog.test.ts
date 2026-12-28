@@ -93,6 +93,26 @@ describe('worker watchdog limits and sampling', () => {
     expect(stalled.breach).toBe('stalled');
   });
 
+  it('does not call a worker stalled because the computer slept, and still catches one that is', async () => {
+    const minute = 60_000;
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const probes: WatchdogProbes = { footprintBytes: async () => undefined, directoryBytes: async () => 0 };
+      const limits = { memoryBytes: 100, stallMs: 5 * minute, stagingBytes: 50, outputBytes: 50 };
+      const watchdog = new WorkerWatchdog(limits, probes, { stagingDirectory: '/s', onBreach: vi.fn() });
+      vi.setSystemTime(60 * minute);
+      await watchdog.tick();
+      expect(watchdog.breach).toBeUndefined();
+      for (let minutes = 61; minutes <= 66; minutes += 1) {
+        vi.setSystemTime(minutes * minute);
+        await watchdog.tick();
+      }
+      expect(watchdog.breach).toBe('stalled');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('counts staging bytes without following links', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'framepilot-watchdog-'));
     await writeFile(path.join(dir, 'matte.mkv'), Buffer.alloc(1000));

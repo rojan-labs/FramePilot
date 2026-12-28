@@ -980,7 +980,7 @@ export class CapabilityPackMatteService {
         footprintBytes: settings.footprintBytes ?? processGroupFootprint(),
         directoryBytes: stagingBytes,
         outputBytes: (directory) => stagingBytes(directory, { exclude: STAGING_PRIVATE_ENTRIES }),
-        now: settings.now ?? Date.now,
+        now: settings.now,
       },
       {
         stagingDirectory: staging.directory,
