@@ -1279,6 +1279,26 @@ describe('warm process', () => {
     }
   });
 
+  it('does not reuse a process that waited through a sleep, before its timer has run', async () => {
+    vi.useFakeTimers();
+    try {
+      const { module, calls } = warmFakeSdk(textFrames);
+      const p = provider(module);
+      const request = { messages: [{ role: 'user' as const, content: 'step 1' }], tools };
+      await p.complete(request);
+      await vi.advanceTimersByTimeAsync(0);
+      // Moves the clock and fires nothing, like the first moments after a wake.
+      vi.setSystemTime(Date.now() + 60 * PREWARM_IDLE_MS);
+      await p.complete(request);
+      const slept = calls[1]?.options['abortController'] as AbortController;
+      expect(slept.signal.aborted).toBe(true);
+      expect(calls[2]?.prompt).toBe('[user]\nstep 1');
+      p.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads the switch from the environment', () => {
     expect(prewarmEnabled({})).toBe(true);
     expect(prewarmEnabled({ FRAMEPILOT_AGENT_SDK_PREWARM: '0' })).toBe(false);

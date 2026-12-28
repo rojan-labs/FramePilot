@@ -271,6 +271,8 @@ interface WarmProcess {
   /** Resolve the prompt the process is waiting for. */
   readonly feed: (content: AgentSdkPromptContent) => void;
   readonly idleTimer: ReturnType<typeof setTimeout>;
+  /** Wall clock, because the process ages while the computer sleeps too. */
+  readonly spawnedAtMs: number;
 }
 
 /** Strip the `mcp__framepilot__` namespace the Agent SDK adds to every MCP tool name. */
@@ -648,7 +650,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
           if (this.warm?.controller === controller) this.dispose();
         }, PREWARM_IDLE_MS);
         idleTimer.unref?.();
-        this.warm = { key, controller, messages, feed, idleTimer };
+        this.warm = { key, controller, messages, feed, idleTimer, spawnedAtMs: Date.now() };
         log.debug('claude agent sdk warm process spawned');
       },
       (error: unknown) => {
@@ -675,11 +677,15 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
     this.spawnWarm(key, query, buildOptions);
   }
 
-  /** Hand over the waiting process when it matches; abandon it when it does not. */
+  /**
+   * Hand over the waiting process when it matches; abandon it when it does not, or when it is
+   * older than {@link PREWARM_IDLE_MS}. The age is checked here as well as by the timer because
+   * a computer that wakes can start the next call before it runs its overdue timers.
+   */
   private takeWarm(key: string): WarmProcess | undefined {
     const warm = this.warm;
     if (!warm) return undefined;
-    if (warm.key !== key) {
+    if (warm.key !== key || Date.now() - warm.spawnedAtMs >= PREWARM_IDLE_MS) {
       this.dispose();
       return undefined;
     }
