@@ -45,8 +45,11 @@ chip's shape, frosted glass included). A text overlay with it is drawn by the ca
 itself (:func:`~framepilot_engine.render.captions.render_caption_raster`) through
 :func:`text_overlay_caption_style`, so it draws exactly as a caption in the same look does, in the
 export and in the desktop monitor alike. A text overlay without it keeps this module's own
-drawing (and its fixed black stroke), byte for byte. Excluded: everything word-timed or animated
-(highlight, accent, entrances, loops); a text overlay animates through its layer transitions.
+drawing: filled letters and nothing else (and its chip, when it has a ``background``). It used to
+add a black stroke of a twelfth of the size that nobody asked for, 51 px on a 57 % word, which
+also filled the counters of condensed letters; an outline is now only ever ``typography``'s.
+Excluded: everything word-timed or animated (highlight, accent, entrances, loops); a text overlay
+animates through its layer transitions.
 
 WHAT IS NOT HERE YET: ``inAnimation`` / ``outAnimation`` / ``animDurationSeconds``.
 The preview animates those from the playhead; this module does not, so a text
@@ -102,7 +105,10 @@ _DEFAULT_COLOR: tuple[int, int, int, int] = (255, 255, 255, 255)
 _DEFAULT_TITLE_WEIGHT = 700
 _MIN_WEIGHT = 100
 _MAX_WEIGHT = 900
-_OUTLINE_COLOR: tuple[int, int, int, int] = (0, 0, 0, 255)
+#: Room a plain title keeps round its ink on every side, as a multiple of ``size // 12``. Its
+#: chip fills it, and the title fits measure it (``title_metrics``, ``overlay-fit.ts``), so it
+#: holds every existing title's place, line pitch, chip and fitted size.
+_PLAIN_INK_ROOM = 3
 
 _Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 
@@ -712,9 +718,10 @@ def render_text_overlay_image(
     """Rasterize ``text`` into a tight RGBA overlay image (transparent background).
 
     Mirrors :func:`framepilot_engine.render.captions.render_caption_image`'s
-    wrap-and-measure approach, but draws a stroked (outlined) title-style text
-    with no background box — the caption box is a subtitle convention, not
-    appropriate for an arbitrary on-screen text overlay.
+    wrap-and-measure approach, but draws clean filled letters with no box unless
+    ``background`` asks for one — the caption box is a subtitle convention, not
+    appropriate for an arbitrary on-screen text overlay. An outline or a shadow is
+    ``typography``'s, drawn by the caption rasterizer.
 
     :param text: The authored overlay text (must be non-empty).
     :param frame_width: Target frame width in pixels (bounds the wrap width).
@@ -743,27 +750,23 @@ def render_text_overlay_image(
     )
     lines = wrap_lines(text.split(), font, max_text_width, direction)
 
-    stroke_width = max(1, size // 12)
+    room = _PLAIN_INK_ROOM * max(1, size // 12)
     probe = Image.new("RGBA", (1, 1))
     draw = ImageDraw.Draw(probe)
-    line_metrics = [
-        draw.textbbox((0, 0), line, font=font, stroke_width=stroke_width, direction=direction)
-        for line in lines
-    ]
+    line_metrics = [draw.textbbox((0, 0), line, font=font, direction=direction) for line in lines]
     line_widths = [int(bbox[2] - bbox[0]) for bbox in line_metrics]
     line_height = int(max(bbox[3] - bbox[1] for bbox in line_metrics))
-    line_gap = max(1, size // 6)
+    line_gap = max(1, size // 6) + 2 * max(1, size // 12)
 
     text_width = max(line_widths)
     text_height = line_height * len(lines) + line_gap * (len(lines) - 1)
-    pad = stroke_width * 2
-    box_width = text_width + 2 * pad
-    box_height = text_height + 2 * pad
+    box_width = text_width + 2 * room
+    box_height = text_height + 2 * room
 
     image = Image.new("RGBA", (box_width, box_height), background or (0, 0, 0, 0))
     canvas = ImageDraw.Draw(image)
 
-    y = pad
+    y = room
     left = revealed
     for line, width, bbox in zip(lines, line_widths, line_metrics, strict=True):
         shown = line
@@ -773,11 +776,11 @@ def render_text_overlay_image(
         # Alignment places each line within the widest one, which is what the preview's
         # `text-align` does inside its box.
         if align == "left":
-            x = pad
+            x = room
         elif align == "right":
-            x = pad + (text_width - width)
+            x = room + (text_width - width)
         else:
-            x = pad + (text_width - width) // 2
+            x = room + (text_width - width) // 2
         typed_from = 0.0
         if direction == "rtl" and shown != line:
             # A line read right to left types itself in from its right end.
@@ -789,8 +792,6 @@ def render_text_overlay_image(
             shown,
             font=font,
             fill=color,
-            stroke_width=stroke_width,
-            stroke_fill=_OUTLINE_COLOR,
             direction=direction,
         )
         y += line_height + line_gap
@@ -915,8 +916,8 @@ def title_drawn_size(
 ) -> tuple[int, int]:
     """``(width, height)`` in pixels of what a title visibly draws: the box a fit keeps in frame.
 
-    A plain title's raster is tight to what it draws (ink, stroke, padding, chip), so it is its
-    own measure. A typed title's raster is the caption rasterizer's canvas, which keeps
+    A plain title's raster is its ink and the fixed room its chip fills, so it is its own
+    measure. A typed title's raster is the caption rasterizer's canvas, which keeps
     transparent room on every side for motion, glow and shadow (``CaptionRaster.margin``): 36 px
     round a 10 % title, 164 px once it has a drop shadow. The engine's title fit measured that
     canvas and sized a shadowed "MOTION" at 7.8 % where the AI layer's fit

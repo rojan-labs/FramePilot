@@ -112,3 +112,18 @@ picture was fixed for the whole clip, which is why it could be one raster.
 - The monitor uses the caption window route, with no new IPC field.
 
 Left out: word-by-word stagger, blur-to-sharp, and typing out as an Out.
+
+## Amendment (2026-12-29): a plain text overlay has no outline
+
+A text overlay without `typography` was still drawn with the fixed black stroke of a twelfth of its
+size, which nobody had asked for. On a 57 % word that is 51 px: a thick border, and condensed
+capitals (the C, K and E of an Anton "MICKEY") had their counters filled black but for a slit. The
+browser preview never drew it. Now a plain overlay is filled letters and nothing else, in the export
+and both previews, and `PLAIN_TEXT_OVERLAY_TYPOGRAPHY` carries no outline, so the first typography
+edit does not bring the border back. An outline is only ever `typography`'s `outlineColor` with
+`outlineWidth`.
+
+The room the stroke took round the ink stays as empty room (`_PLAIN_INK_ROOM`), so the place, line
+pitch, chip and fitted size of every existing overlay are unchanged; the letters are the same pixels.
+This is not a schema change: no stored project is rewritten, and an overlay that stores an outline
+keeps it. A project whose plain overlay relied on the border now needs an outline set on it.

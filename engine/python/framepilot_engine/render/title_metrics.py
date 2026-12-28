@@ -7,7 +7,7 @@ of the captured 2026-09-23 runs. That fit ran on one font's advances scaled by a
 factor, and against this module's rasterizer it was wrong by -24 % to +33 %: it over-shrank
 condensed capitals (Anton, Bebas Neue) and, in the direction that matters, let short words in
 script faces (Caveat, Pacifico) through at sizes that ran out of the frame. It also ignored
-the stroke and padding the rasterizer adds (``6 * (size // 12)`` pixels per line), which is
+the room the rasterizer keeps round the ink (``6 * (size // 12)`` pixels per line), which is
 most of the error on a short word.
 
 So the fit reads what the export draws: for every bundled family at the three weights a title

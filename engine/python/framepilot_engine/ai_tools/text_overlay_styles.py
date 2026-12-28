@@ -126,13 +126,11 @@ def weight_the_family_has(family: object, weight: object) -> object:
     return min(int(entry["maxWeight"]), max(int(entry["minWeight"]), weight))
 
 
-#: A plain text overlay's look in caption terms (TS ``PLAIN_TEXT_OVERLAY_TYPOGRAPHY``): the fixed
-#: black stroke of a twelfth of the size (16/12 sixteenths) and a square box padded by two
-#: strokes. A typography arg on an overlay with no typography starts from this, as the
-#: Inspector's first edit does, so writing one field does not also drop the stroke.
+#: A plain text overlay's look in caption terms (TS ``PLAIN_TEXT_OVERLAY_TYPOGRAPHY``): filled
+#: letters with no outline, and a square box when it has one. A typography arg on an overlay with
+#: no typography starts from this, as the Inspector's first edit does, so writing one field
+#: changes that field alone.
 PLAIN_TEXT_OVERLAY_TYPOGRAPHY: dict[str, Any] = {
-    "outlineColor": "#000000",
-    "outlineWidth": 16 / 12,
     "background": {"radius": 0, "paddingX": 1 / 6, "paddingY": 1 / 6},
 }
 

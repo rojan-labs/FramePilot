@@ -18,6 +18,31 @@ def _raster(params: dict[str, object]) -> np.ndarray:
     return rasterize_text_overlay("MOTION", {"fontSizePercent": 11, **params}, W, H)
 
 
+def test_a_plain_title_is_filled_letters_and_nothing_else() -> None:
+    # Every plain title used to carry a black stroke of a twelfth of its size that no one had
+    # asked for: a thick border round the word and black bars in the counters of condensed caps.
+    for family in ({}, {"fontFamily": "Anton"}):
+        image = _raster({**family, "color": "#ffe600", "fontSizePercent": 30})
+        solid = image[image[..., 3] == 255]
+        assert len(solid) > 0
+        assert (solid[:, :3] == (255, 230, 0)).all()
+        # The rest is the letters' anti-aliased rim (Pillow stores colour x coverage), no ring.
+        rim = image[(image[..., 3] > 0) & (image[..., 3] < 255)]
+        assert len(rim) < len(solid) * 0.1
+
+
+def test_a_plain_title_keeps_its_box_and_its_ink_centred_in_it() -> None:
+    # The room the stroke took stays: a chip, the line pitch and the fitted size
+    # (`title_metrics`, `overlay-fit.ts`) are what they were when a project was made.
+    image = _raster({"fontFamily": "Anton"})
+    room = 3 * (int(H * 11 / 100) // 12)
+    rows = np.flatnonzero(image[..., 3].any(axis=1))
+    columns = np.flatnonzero(image[..., 3].any(axis=0))
+    assert int(rows[0]) == room and image.shape[0] - 1 - int(rows[-1]) == room
+    # Sideways the box holds the word's advance, so a side bearing may add to the room.
+    assert int(columns[0]) >= room and image.shape[1] - 1 - int(columns[-1]) >= room
+
+
 def test_a_condensed_family_renders_narrower_than_the_default_face() -> None:
     default = _raster({})
     anton = _raster({"fontFamily": "Anton"})

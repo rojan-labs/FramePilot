@@ -587,7 +587,9 @@ def _resolve_style(style: CaptionStyle) -> _ResolvedStyle:
         text_color=_hex_to_rgba(s.text_color) if s.text_color else (255, 255, 255, 255),
         text_opacity=(min(1.0, max(0.0, s.text_opacity)) if s.text_opacity is not None else 1.0),
         outline_color=_hex_to_rgba(s.outline_color) if s.outline_color else None,
-        outline_width=float(s.outline_width) if s.outline_width is not None else 0.0,
+        # A width with no colour is not an outline: the preview draws none, while Pillow would
+        # stroke in the fill's own colour and fatten every letter.
+        outline_width=float(s.outline_width) if s.outline_width and s.outline_color else 0.0,
         box_fill=box_fill,
         box_radius=(
             background.radius if background is not None and background.radius is not None else 0.35
@@ -1684,6 +1686,7 @@ def _render_styled_caption(
         glow=Image.new("RGBA", size, (0, 0, 0, 0)),
         glyphs=Image.new("L", size, 0) if see_through else None,
     )
+    placed: list[tuple[_TokenPlan, float, float]] = []  # each drawn word, its x and baseline
     y_cursor = float(margin + pad_y)
     for line, (line_width, line_ascent, line_descent) in zip(lines, line_dims, strict=True):
         baseline = y_cursor + line_ascent
@@ -1695,21 +1698,34 @@ def _render_styled_caption(
             x_cursor = margin + pad_x + (block_w - line_width) / 2
         for plan in (line[i] for i in visual_order([p.reading for p in line])):
             if plan.index in visible and (typed is None or typed[plan.index]):
-                motion = _word_motion(plan, resolved, frame_time, block_start, font_size)
-                _draw_planned_word(
-                    layers,
-                    # The word keeps the finished word's width, so nothing reflows as it types.
-                    plan if typed is None else replace(plan, text=typed[plan.index]),
-                    x_cursor,
-                    baseline,
-                    resolved,
-                    frame_time,
-                    motion,
-                    spacing_px,
-                    font_size,
-                )
+                # The word keeps the finished word's width, so nothing reflows as it types.
+                shown = plan if typed is None else replace(plan, text=typed[plan.index])
+                placed.append((shown, x_cursor, baseline))
             x_cursor += plan.width + space_width
         y_cursor += line_ascent + line_descent + line_gap
+
+    def draw_words(target: _WordLayers, look: _ResolvedStyle, ink: _RGBA | None = None) -> None:
+        for plan, x, baseline in placed:
+            _draw_planned_word(
+                target,
+                plan if ink is None else replace(plan, fill=ink),
+                x,
+                baseline,
+                look,
+                frame_time,
+                _word_motion(plan, resolved, frame_time, block_start, font_size),
+                spacing_px,
+                font_size,
+            )
+
+    if stroke > 0 and len(placed) > 1 and not caption_style_is_animated(style):
+        # Every word's outline, then every word's letters, as the preview's stroke paints a run.
+        # Word by word, an outline wider than the space cut into the word before it. Words that
+        # move or fade on their own keep their outline with them.
+        draw_words(replace(layers, glyphs=None), resolved, resolved.outline_color)
+        draw_words(layers, replace(resolved, outline_width=0.0))
+    else:
+        draw_words(layers, resolved)
 
     image.alpha_composite(layers.chips)
     glyph_mask = np.asarray(layers.glyphs, dtype=np.uint8) if layers.glyphs is not None else None

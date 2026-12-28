@@ -89,8 +89,8 @@ function without<K extends keyof TextOverlayTypography>(
  *
  * Text overlays take the caption typography (`text-overlay-styles.ts`): the same bundled fonts as captions,
  * and case, italic, tracking, line height, see-through letters, outline, shadow and chip shape.
- * A plain text overlay reads as {@link PLAIN_TEXT_OVERLAY_TYPOGRAPHY} (its fixed black stroke), and its first
- * typography edit starts from that, so converting it keeps the look it had.
+ * A plain text overlay reads as {@link PLAIN_TEXT_OVERLAY_TYPOGRAPHY} (no outline), and its first
+ * typography edit starts from that, so changing one field changes that field alone.
  */
 export function TextOverlayInspector({
   editor,
