@@ -3088,6 +3088,65 @@ describe('streamAgent robustness (parity with agent())', () => {
     });
   });
 
+  describe('a refusal the run made good', () => {
+    // Run `skate-hype-7`: a shot asked for on the empty track "plate", behind the picture, was
+    // placed on a new track in front. The next calls named it by the id it would have had on
+    // "plate", were refused, and were made again with the real id.
+    const base = makeProject();
+    const footage = withAssets(
+      {
+        ...input,
+        project: {
+          ...base,
+          timeline: {
+            ...base.timeline,
+            tracks: [...base.timeline.tracks, { id: 'plate', type: 'video' as const, clips: [] }],
+          },
+        },
+      },
+      'asset_2',
+    );
+    const place = {
+      id: 'place',
+      name: 'add_clip',
+      arguments: { trackId: 'plate', assetId: 'asset_2', start: 2, end: 5, sourceStart: 1 },
+    };
+    const freeze = (id: string, clipId: string): ToolCall => ({
+      id,
+      name: 'set_clip_speed',
+      arguments: { clipId, playback: 'freeze' },
+    });
+    const receiptOf = async (...retries: ToolCall[]) => {
+      const events = await drain(
+        new Orchestrator(
+          new ScriptedProvider([
+            { text: '', toolCalls: [place, freeze('guess', 'clip__plate_asset_2_2000')] },
+            ...retries.map((call) => ({ text: '', toolCalls: [call] })),
+            { text: 'done' },
+          ]),
+        ).streamAgent(footage, opts()),
+      );
+      const cards = events.filter((e) => e.type === 'tool_call' && e.status !== 'running');
+      return {
+        cards: cards.map((e) => (e as { status: string }).status),
+        text: (events.filter((e) => e.type === 'assistant_message').at(-1) as { text: string })
+          .text,
+      };
+    };
+
+    it('is not listed as skipped when the clip was named by the track it was asked for on', async () => {
+      const { cards, text } = await receiptOf(freeze('real', 'clip__cutaway_1_asset_2_2000'));
+      expect(cards).toEqual(['completed', 'failed', 'completed']);
+      expect(text).not.toContain('Skipped');
+    });
+
+    it('stays listed when another clip got the change', async () => {
+      const { cards, text } = await receiptOf(freeze('other', 'clip_b'));
+      expect(cards).toEqual(['completed', 'failed', 'completed']);
+      expect(text).toContain('**Skipped:** 1 proposed change did not go through');
+    });
+  });
+
   describe('the time limit counts time awake', () => {
     const MINUTE = 60_000;
     /** A run limited to 30 minutes whose first model call takes what `during` does. */

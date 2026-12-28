@@ -22,6 +22,8 @@
  *
  * Pure: call arguments in, plain data out, so the reducer can hold it.
  */
+import { addClipId, type AnyOperation } from '@framepilot/editor-core';
+import type { Timeline } from '@framepilot/timeline-schema';
 
 type CallArguments = Readonly<Record<string, unknown>>;
 
@@ -36,6 +38,47 @@ export interface EditTarget {
   readonly span?: readonly [start: number, end: number];
   /** The settings it changes on something that already exists. */
   readonly settings: readonly string[];
+}
+
+const holdsClip = (timeline: Timeline, clipId: string): boolean =>
+  timeline.tracks.some((track) => track.clips.some((clip) => clip.id === clipId));
+
+/**
+ * The clips a run placed on another track than it asked for, by the id it expects them to have.
+ *
+ * A clip's id carries the track it was created on. In run `skate-hype-7` two shots asked for on
+ * "plate" landed on a new track in front, so the next four calls named clips that were never
+ * there. They were made again with the real ids and landed, and the run still reported all four
+ * as skipped. The track is where the shot went, not which shot it is.
+ */
+export class PlacedClipNames {
+  private readonly realIds = new Map<string, string>();
+
+  /**
+   * Remember where a call's clips went.
+   *
+   * @param askedTrackId - The track the call named, if it named one.
+   * @param operations - What the call did.
+   * @param before - The timeline those operations were applied to.
+   */
+  public placed(
+    askedTrackId: unknown,
+    operations: readonly AnyOperation[],
+    before: Timeline,
+  ): void {
+    if (typeof askedTrackId !== 'string') return;
+    for (const op of operations) {
+      if (op.type !== 'add_clip' || op.trackId === askedTrackId) continue;
+      const realId = op.clipId ?? addClipId(before, op.trackId, op.assetId, op.start);
+      this.realIds.set(addClipId(before, askedTrackId, op.assetId, op.start), realId);
+    }
+  }
+
+  /** The clip `clipId` was meant to name: itself, unless no clip has it and a placed one should. */
+  public meant(clipId: string, timeline: Timeline): string {
+    const realId = this.realIds.get(clipId);
+    return realId === undefined || holdsClip(timeline, clipId) ? clipId : realId;
+  }
 }
 
 /** A batch tool and the single one do the same edit, so either can make the other good. */
@@ -87,7 +130,13 @@ const firstNumber = (args: CallArguments, keys: readonly string[]): number | und
 const spokenForm = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The one target a flat argument object names. */
-function targetOf(tool: string, args: CallArguments): EditTarget {
+function targetOf(tool: string, given: CallArguments, meant: (id: string) => string): EditTarget {
+  const args = Object.fromEntries(
+    Object.entries(given).map(([key, value]) => [
+      key,
+      typeof value === 'string' && EXISTING_KEYS.includes(key) ? meant(value) : value,
+    ]),
+  );
   if (WHOLE_EDIT_TOOLS.has(tool)) return { tool, subject: 'the edit', settings: [] };
   const existing = present(args, EXISTING_KEYS);
   const placed = present(args, PLACED_KEYS);
@@ -124,12 +173,13 @@ function targetOf(tool: string, args: CallArguments): EditTarget {
  * Everything one call sets out to edit.
  *
  * @param call - A mutating call as the model wrote it.
+ * @param meant - The real id behind one the call names (see {@link PlacedClipNames.meant}).
  * @returns One target per clip, entry or thing it names.
  */
-export function editTargets(call: {
-  readonly name: string;
-  readonly arguments: unknown;
-}): readonly EditTarget[] {
+export function editTargets(
+  call: { readonly name: string; readonly arguments: unknown },
+  meant: (id: string) => string = (id) => id,
+): readonly EditTarget[] {
   const tool = SINGLE_FORM[call.name] ?? call.name;
   const args = isRecord(call.arguments) ? call.arguments : {};
   for (const key of ENTRY_KEYS) {
@@ -137,7 +187,7 @@ export function editTargets(call: {
     if (Array.isArray(entries) && entries.length > 0) {
       const { [key]: _entries, ...shared } = args;
       return entries.map((entry) =>
-        targetOf(tool, { ...shared, ...(isRecord(entry) ? entry : {}) }),
+        targetOf(tool, { ...shared, ...(isRecord(entry) ? entry : {}) }, meant),
       );
     }
   }
@@ -145,10 +195,10 @@ export function editTargets(call: {
     const ids = args[key];
     if (Array.isArray(ids) && ids.length > 0) {
       const { [key]: _ids, ...shared } = args;
-      return ids.map((id) => targetOf(tool, { ...shared, [single]: id }));
+      return ids.map((id) => targetOf(tool, { ...shared, [single]: id }, meant));
     }
   }
-  return [targetOf(tool, args)];
+  return [targetOf(tool, args, meant)];
 }
 
 /**

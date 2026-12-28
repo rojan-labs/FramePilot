@@ -208,7 +208,7 @@ import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
 import { cacheRefreshRequest } from './providers/cache-refresh.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
-import { editTargets } from './kernel/edit-targets.js';
+import { PlacedClipNames, editTargets } from './kernel/edit-targets.js';
 import { recordHostRefusal } from './kernel/working-state.js';
 import type { CutLooks, RunStage, RunWorkingState } from './kernel/working-state.js';
 import { type ConductorHandlers, runAgentGraph } from './kernel/agent-graph.js';
@@ -7649,6 +7649,8 @@ export class Orchestrator {
      * Absent on a question turn, which edits nothing.
      */
     appliedWork: number | string = 0,
+    /** Where this run's clips went, for matching a refused call to the one that made it good. */
+    placedClips: PlacedClipNames = new PlacedClipNames(),
   ): AsyncGenerator<
     AiEvent,
     {
@@ -8086,7 +8088,7 @@ export class Orchestrator {
           );
           rejectionLabels.push(label);
           callEdits.push({
-            targets: editTargets(call),
+            targets: editTargets(call, (id) => placedClips.meant(id, turnCtx.project.timeline)),
             refusal: { opCount: outcome.rejectedOpCount, label },
           });
         } else if (outcome.ops.length > 0 || outcome.satisfied === true) {
@@ -8094,6 +8096,7 @@ export class Orchestrator {
         }
         if (outcome.derivedOpCount) derivedOpCount += outcome.derivedOpCount;
         if (outcome.project) {
+          placedClips.placed(call.arguments['trackId'], outcome.ops, turnCtx.project.timeline);
           turnCtx = advanceToolContext(turnCtx, outcome.project);
           turnNames = projectNames(outcome.project);
           // The clips this call just made have names now; the cards that follow use them.
@@ -9643,6 +9646,7 @@ export class Orchestrator {
     const evidence = new EvidenceStore();
     // Per-run ledger of mutating calls already applied — see `HostCallContext.appliedCalls`.
     const appliedCalls = new Set<string>();
+    const placedClips = new PlacedClipNames();
     const loadedToolDomains = self.newToolDomainLedger();
     // Said once per run, on the first turn (see `isRouterAlias`).
     let routerAliasWarned = false;
@@ -10562,6 +10566,7 @@ export class Orchestrator {
           effect.modelPlan,
           review.temporalEvidence,
           `${String(revision)}${frameStamp}`,
+          placedClips,
         );
         // Some calls survived the stream and some did not. The survivors already ran, so the
         // turn is usable — but the model must be told which of its asks never arrived, or it
