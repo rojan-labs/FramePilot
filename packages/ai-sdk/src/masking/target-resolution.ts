@@ -27,6 +27,7 @@ import {
   ALL_WORDS,
   COLOUR_ALIASES,
   COLOUR_WORDS,
+  DISTANCE_WORDS,
   EXCEPTION_PHRASES,
   FACE_WORDS,
   GENERIC_OBJECT_WORDS,
@@ -85,6 +86,13 @@ const MAX_CANDIDATES = 12;
 const POSITION_MARGIN = 0.1;
 /** A size selector wins when the winner's area is this many times the runner-up's. */
 const AREA_MARGIN_RATIO = 1.5;
+/**
+ * A person whose best box covers less of the picture than this is a passer-by in the distance, not
+ * a rival to the person filling the shot (the auto main-subject pick uses the same floor)…
+ */
+const BYSTANDER_MAX_AREA = 0.01;
+/** …provided somebody else on screen is at least this many times larger. */
+const BYSTANDER_AREA_RATIO = 10;
 /** A re-ranked winner must beat the runner-up's grounding by this ratio… */
 export const RERANK_MARGIN_RATIO = 1.25;
 /** …and be a plausible match in absolute terms, or "best of a bad lot" would be chosen. */
@@ -468,6 +476,23 @@ function selected(candidates: readonly Ranked[], selector: TargetSelector): Rank
   return metric(winner) - metric(runnerUp) >= POSITION_MARGIN ? winner : undefined;
 }
 
+/**
+ * The people a singular request can mean: everyone, less the distant passers-by.
+ *
+ * WHY: "the skater" with one man filling the frame and one 20-pixel pedestrian behind him was
+ * `ambiguous_target`, and the run stopped to ask which was meant. A request that talks about
+ * distance keeps every candidate, and so does a shot where nobody is clearly the large one.
+ */
+function withoutBystanders(request: TargetRequest, eligible: readonly Ranked[]): readonly Ranked[] {
+  if (request.targetClass !== 'person') return eligible;
+  if (request.appearance.some((word) => DISTANCE_WORDS.has(word))) return eligible;
+  const largest = Math.max(...eligible.map(area));
+  return eligible.filter(
+    (candidate) =>
+      area(candidate) >= BYSTANDER_MAX_AREA || largest < area(candidate) * BYSTANDER_AREA_RATIO,
+  );
+}
+
 interface Decision {
   readonly status: MaskTargetStatus;
   readonly shown: readonly Ranked[];
@@ -551,7 +576,7 @@ function decide(request: TargetRequest, ranked: readonly Ranked[], hasReranker: 
       ? ask('ambiguous_target', eligible)
       : { status: 'resolved', shown: eligible, chosen: [winner] };
   }
-  const [first, second] = eligible;
+  const [first, second] = withoutBystanders(request, eligible);
   if (second === undefined) {
     // One of its class — but "the man in the red coat" with one man on screen is still that man
     // only if nothing contradicts it, and without a re-ranker nothing can. A class match with

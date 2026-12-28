@@ -2,8 +2,8 @@
 
 - **Status:** Accepted. Amended 2026-09-25: the layer compositor is now the default in every
   build, production included (see "Amendment" below). RD3 still deletes the legacy path.
-  Amended 2026-09-27 (playback never waits on text) and 2026-09-29 (the agent's overlay
-  refusal is lifted).
+  Amended 2026-09-27 (playback never waits on text), 2026-09-29 (the agent's overlay
+  refusal is lifted) and 2026-12-28 (a copy behind a cut-out is its background).
 - **Date:** 2026-09-17
 - **Supersedes:** the **gating role** of ADR 0169 (a full-frame cutaway goes in front) and
   ADR 0170 (coverage is a relation between the layers): `canvasPreviewEligible`,
@@ -94,7 +94,6 @@ result and what a user sees:
 The browser build keeps the HTML caption layer when no engine is reachable, and says the text is
 approximate, as decision 4 already allows for titles.
 
-
 ## Amendment (2026-09-27): playback never waits on text; paused frames are exact
 
 The styled-caption amendment above made every caption an engine raster sampled at the frame's
@@ -180,3 +179,18 @@ agent's real tool calls, validates and applies every patch, undoes the chain and
 360x640: the bars are picture (mean 126) and soft (mean horizontal step 0.16, std 2.4; 8.3 without
 the blur), the band is the whole sharp shot (21.9) on rows 219-420, exactly the 202.5-row fit.
 The 3-up puts each shot in its own third, edge to edge.
+
+## Amendment (2026-12-28): a copy behind a cut-out is its background
+
+Decision 4 above refuses the same frames at the same moment through the same crop, because one copy
+hides the other. That is false when the copy in front has its subject cut out: the copy behind shows
+round it. The refusal hit all five skate runs of 2026-12-28 on the brief's own request (the skater in
+colour over a treated background), and run 4's plate of other footage was lifted in front of the
+cut-out it was laid behind.
+
+- `add_clip` and `add_clips` keep a video track the caller names behind picture when everything in
+  front of it there is cut out by an enabled alpha mask (`isSeenBehindCutOuts`). A copy of the
+  cut-out's own shot takes the cut-out's crop, so the two line up.
+- A copy that would land in front of a cut-out is still refused, and the refusal names the track to
+  add. A copy of a shot that is not cut out is still refused, and the refusal gives the order that
+  works: cut it out, then add the copy behind it.

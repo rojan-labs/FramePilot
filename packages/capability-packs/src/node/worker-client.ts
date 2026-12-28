@@ -31,6 +31,17 @@ export type CapabilityPackWorkerLauncher = (
   env: Readonly<Record<string, string>>,
 ) => ChildProcessWithoutNullStreams;
 
+/** The timer functions behind the job's time limit. */
+export interface CapabilityPackWorkerTimers {
+  readonly setTimeout: (handler: () => void, ms: number) => unknown;
+  readonly clearTimeout: (handle: unknown) => void;
+}
+
+const platformTimers: CapabilityPackWorkerTimers = {
+  setTimeout: (handler, ms) => setTimeout(handler, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
 export interface CapabilityPackWorkerRunOptions {
   readonly entrypoint: string;
   /** Project/media sandbox root already selected by the desktop authority. */
@@ -44,6 +55,12 @@ export interface CapabilityPackWorkerRunOptions {
   readonly request: CapabilityPackWorkerRequest;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  /**
+   * Timers for `timeoutMs`, defaulting to the platform's, which keep counting while the computer
+   * sleeps and fire on wake. A host whose jobs run for minutes injects timers that count only
+   * time awake. The short kill and exit grace periods always use the platform's.
+   */
+  readonly timers?: CapabilityPackWorkerTimers;
   /**
    * Additional FRAMEPILOT_-prefixed variables the pack's contract requires,
    * e.g. `FRAMEPILOT_CAPABILITY_PACK_ROOT` for packs that ship model weights
@@ -300,6 +317,7 @@ export async function runCapabilityPackWorker(
     }
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timers = options.timers ?? platformTimers;
   return await new Promise<CapabilityPackWorkerResult>((resolve, reject) => {
     let settled = false;
     let stdout = Buffer.alloc(0);
@@ -311,7 +329,7 @@ export async function runCapabilityPackWorker(
     const finish = (error?: unknown, result?: CapabilityPackWorkerResult): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timeout);
+      timers.clearTimeout(timeout);
       if (abortKillTimer !== undefined) clearTimeout(abortKillTimer);
       options.signal?.removeEventListener('abort', abort);
       if (error !== undefined) reject(error);
@@ -334,7 +352,7 @@ export async function runCapabilityPackWorker(
       }
     };
     options.signal?.addEventListener('abort', abort, { once: true });
-    const timeout = setTimeout(() => {
+    const timeout = timers.setTimeout(() => {
       timedOut = true;
       terminate();
     }, timeoutMs);

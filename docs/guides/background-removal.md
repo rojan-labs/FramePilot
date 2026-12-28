@@ -83,8 +83,13 @@ matte. No new file format and no project-format change.
 
 ## Choosing the subject
 
-- **Auto (main subject)** asks the pack to find it. If it cannot, it asks you to click instead
-  rather than guessing.
+- **Auto (main subject)** looks at up to three frames around the middle of the range and takes the
+  largest person, or the largest object when nobody is there. The range starts up to two seconds
+  before the clip does, so its first frame is one you never see: looking there missed the skater in
+  five of eight real shots and picked a parked car in two. **Best** looks around the middle of the
+  first 300 frames instead when the clip is longer than that: its models follow the subject forward
+  from where it was found, and stop when the start of the clip gives them nothing to follow. If it
+  finds nothing, it asks you to click instead rather than guessing.
 - **Click to pick** uses the monitor's **AI Object** tool: click what to keep, Alt-click what to
   leave out. Clicking the same spot again takes the pick back; clicking it with the other meaning
   flips it. **AI Brush** is the same thing as a stroke, sampled into evenly spaced points.
@@ -122,6 +127,8 @@ On a Mac the row has a **Speed** choice (ADR 0182):
   hand), steadies still edges, checks every frame and cleans edge colour. Measured: a 50-second
   1080p clip in 7.5 minutes on an M1 Pro. It follows the main subject, or the one you clicked or
   boxed. It ignores exclude clicks.
+  Cutting out the same subject again in a range the first cut-out already covers (the clip was
+  trimmed, or the shot placed twice) reuses that cut-out and takes no time.
 - **Best quality (can take hours)** — the pack's models (SAM 2.1 + BiRefNet, cross-checked and
   self-corrected). The same clip takes 8–17 hours on the same Mac. Use it for a hero shot with
   hair against a busy background, not for every clip.

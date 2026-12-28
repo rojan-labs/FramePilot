@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -293,6 +293,28 @@ describe('find_mask_targets', () => {
     expect(result.status).toBe('resolved');
     const chosen = result.candidates.find((c) => c.candidateId === result.chosenCandidateIds[0]);
     expect(chosen).toMatchObject({ label: 'object', objectClass: 'car' });
+  });
+
+  it('measures frames once: a second description of the same clip runs no pack job', async () => {
+    const { project, projectPath } = await openProject();
+    const media = project.assets[0]!.path;
+    await writeFile(media, 'footage');
+    const calls: string[] = [];
+    const run = executor(projectPath, { tracking: tracking(calls) });
+    const ask = (description: string) =>
+      run.run(
+        { name: 'find_mask_targets', arguments: { clipId: 'shot', description } },
+        ctxOf(project),
+      );
+    const first = MaskTargetsResultSchema.parse((await ask('her face')).data);
+    expect(calls).toHaveLength(3);
+    const second = MaskTargetsResultSchema.parse((await ask('the face')).data);
+    expect(calls).toHaveLength(3);
+    expect(second.candidates).toEqual(first.candidates);
+    // Re-exported in place: other bytes, measured again.
+    await writeFile(media, 'other footage');
+    await ask('her face');
+    expect(calls).toHaveLength(6);
   });
 
   it('samples a long clip in windows rather than detecting on every frame', () => {

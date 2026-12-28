@@ -21,6 +21,7 @@ import { runCapabilityPackWorker } from '../../../../packages/capability-packs/d
 import {
   CapabilityPackMatteService,
   SMART_MASK_PACK_ID,
+  type MatteAutoPrompt,
 } from '../../../../apps/desktop/dist/capability-packs/matte.js';
 import type { DesktopMatteMediaInspector } from '../../../../apps/desktop/dist/capability-packs/matte-media-inspector.js';
 import { REPO, type Workspace } from './workspace.js';
@@ -55,11 +56,7 @@ export interface WorkerEvent {
 }
 
 export class ScriptedSmartMaskPack {
-  private crashedResolve: (() => void) | null = null;
-  /** Settles when a scripted crash has happened (the worker died; the run hangs forever). */
-  public readonly crashed: Promise<void> = new Promise((resolve) => {
-    this.crashedResolve = resolve;
-  });
+  private scriptedCrash = false;
   private crashAtWindow: number | undefined;
 
   private constructor(
@@ -67,6 +64,11 @@ export class ScriptedSmartMaskPack {
     public readonly storageRoot: string,
     private readonly installRoot: string,
   ) {}
+
+  /** Whether a scripted crash has happened (the worker died; its run never settles). */
+  public get crashed(): boolean {
+    return this.scriptedCrash;
+  }
 
   /** Lay out an installed pack under `workspace` whose entrypoint runs the scripted worker. */
   public static async install(workspace: Workspace): Promise<ScriptedSmartMaskPack> {
@@ -145,9 +147,14 @@ export class ScriptedSmartMaskPack {
       if (!String(outcome.error).includes(`exited ${String(SCRIPTED_CRASH_EXIT)}`))
         throw outcome.error;
       // The app is gone: nothing after the worker's death runs, so its staging stays on disk.
-      this.crashedResolve?.();
+      this.scriptedCrash = true;
       return new Promise<never>(() => undefined);
     };
+    // Subject Intelligence's pick, stood in: the subject is the sentinel's top-right quadrant, on
+    // the first frame the host offers. Typed on its own because the options below are cast.
+    const autoPrompt: MatteAutoPrompt = async ({ frames }) => [
+      { kind: 'box', pts: frames[0]!.pts, box: { x: 0.5, y: 0, width: 0.5, height: 0.5 } },
+    ];
     return new CapabilityPackMatteService({
       storageRoot: this.storageRoot,
       store: {
@@ -163,10 +170,7 @@ export class ScriptedSmartMaskPack {
       ...(this.crashAtWindow === undefined
         ? {}
         : { watchdog: { killGroup: () => undefined, stallMs: 24 * 60 * 60 * 1000 } }),
-      // Subject Intelligence's pick, stood in: the subject is the sentinel's top-right quadrant.
-      autoPrompt: async ({ frame }: { frame: { pts: number } }) => [
-        { kind: 'box', pts: frame.pts, box: { x: 0.5, y: 0, width: 0.5, height: 0.5 } },
-      ],
+      autoPrompt,
     } as never);
   }
 }

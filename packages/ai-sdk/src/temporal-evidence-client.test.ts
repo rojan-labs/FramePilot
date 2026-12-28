@@ -7,6 +7,8 @@ import {
   TemporalEvidenceClientError,
 } from './temporal-evidence-client.js';
 import type { TemporalEvidenceRequest } from './temporal-review.js';
+import { AwakeClock } from './reliability/awake-clock.js';
+import { SleepyMachine } from './reliability/__fixtures__/sleepy-machine.js';
 
 const request: TemporalEvidenceRequest = {
   schemaVersion: 1,
@@ -155,6 +157,30 @@ describe('createTemporalEvidenceAcquirer', () => {
     });
 
     await expect(acquire(makeProject(), [request])).rejects.toThrow(/timed out after 5ms/i);
+  });
+
+  it('does not time out a batch because the computer slept through its deadline', async () => {
+    const machine = new SleepyMachine();
+    let aborted = false;
+    const hanging = (async (_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        });
+      })) as unknown as typeof fetch;
+    const acquire = createTemporalEvidenceAcquirer({
+      baseUrl: 'http://engine',
+      fetchFn: hanging,
+      timeoutMs: 120_000,
+      timers: new AwakeClock(machine),
+    });
+    const pending = acquire(makeProject(), [request]);
+    machine.sleep(60 * 60_000);
+    expect(aborted).toBe(false);
+    machine.run(120_000);
+    await expect(pending).rejects.toThrow(/timed out/i);
+    expect(machine.pending).toBe(0);
   });
 
   /**

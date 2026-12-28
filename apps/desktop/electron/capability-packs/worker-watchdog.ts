@@ -12,7 +12,7 @@
  *   - Linux: summed RSS of the group (`ps -o rss= -g <pgid>`).
  *   - Windows: working set of the worker process (`tasklist /FI "PID eq <pid>" /FO CSV /NH`);
  *     a Job Object memory limit needs native code (recorded in ADR 0114).
- * - **Stalled progress:** no progress message for 5 minutes.
+ * - **Stalled progress:** no progress message for 5 minutes, time asleep not counted.
  * - **Staging size**, polled while the job runs rather than only checked afterwards:
  *   - the declared outputs (everything but the worker's private `windows/` and `scratch/` and the
  *     host's `inputs/`) ≤ the job's byte ceiling;
@@ -35,6 +35,7 @@
 import { execFile } from 'node:child_process';
 import { lstat, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { awakeClock } from '@framepilot/ai-sdk';
 import { createLogger, maskingEventPayload } from '@framepilot/shared-types';
 
 const log = createLogger('desktop:capability-packs:worker-watchdog');
@@ -71,7 +72,11 @@ export interface WatchdogProbes {
   readonly directoryBytes: (directory: string) => Promise<number>;
   /** Bytes of the declared outputs; absent, the whole directory is held to both limits. */
   readonly outputBytes?: (directory: string) => Promise<number>;
-  readonly now: () => number;
+  /**
+   * Milliseconds, defaulting to {@link awakeClock}: a worker that slept with the computer is not
+   * stalled. The watchdog's own ticks keep that clock's readings close together.
+   */
+  readonly now?: (() => number) | undefined;
 }
 
 export function watchdogLimits(options: {
@@ -100,6 +105,7 @@ export function watchdogLimits(options: {
 
 export class WorkerWatchdog {
   private pid: number | undefined;
+  private readonly now: () => number;
   private lastProgress: number;
   private timer: ReturnType<typeof setInterval> | undefined;
   private ticking = false;
@@ -114,7 +120,8 @@ export class WorkerWatchdog {
       readonly onBreach: (breach: WatchdogBreach) => void;
     },
   ) {
-    this.lastProgress = probes.now();
+    this.now = probes.now ?? awakeClock.now;
+    this.lastProgress = this.now();
   }
 
   public get breach(): WatchdogBreach | undefined {
@@ -131,7 +138,7 @@ export class WorkerWatchdog {
   }
 
   public progress(): void {
-    this.lastProgress = this.probes.now();
+    this.lastProgress = this.now();
   }
 
   public stop(): void {
@@ -144,7 +151,7 @@ export class WorkerWatchdog {
     if (this.ticking || this.breached !== undefined) return;
     this.ticking = true;
     try {
-      if (this.probes.now() - this.lastProgress > this.limits.stallMs) return this.trip('stalled');
+      if (this.now() - this.lastProgress > this.limits.stallMs) return this.trip('stalled');
       const directory = this.options.stagingDirectory;
       const staged = await this.measure(() => this.probes.directoryBytes(directory));
       if (staged === undefined || staged > this.limits.stagingBytes) return this.trip('disk');

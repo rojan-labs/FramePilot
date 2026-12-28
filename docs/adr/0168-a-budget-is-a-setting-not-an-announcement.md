@@ -29,7 +29,7 @@ actually did. Read once it is orientation; read before every run it is noise, an
 noise in the one surface the user scans to find out what changed about their video.
 
 **The control was in the wrong place.** Docked in the composer's options row, the budget
-reads as a property of *this* run — something to reconsider each time — when it is a
+reads as a property of _this_ run — something to reconsider each time — when it is a
 standing preference: how much a person is willing to spend on any one request. It was also
 invisible in chat and edit mode, which ignore `agentOptions` entirely, so the number
 governing every agent run was only visible from one of three modes.
@@ -48,7 +48,7 @@ moment a limit is actually reached — which is when the information is news.
 
 An out-of-range persisted value falls back to the default rather than being clamped: a
 number outside the range was never a choice this UI could have written, so it is not
-trusted as one. A committed value *is* clamped, so a legitimate choice always survives.
+trusted as one. A committed value _is_ clamped, so a legitimate choice always survives.
 
 ## Consequences
 
@@ -56,7 +56,7 @@ trusted as one. A committed value *is* clamped, so a legitimate choice always su
   events must not expect a notification; the frozen corpora were regenerated accordingly.
 - The two ad-hoc `framepilot.ai.maxUsd` / `.maxMinutes` keys are gone. No migration was
   written: they shipped only on this branch and had no users.
-- Desktop and browser share one control, because the desktop renderer *is* the web editor.
+- Desktop and browser share one control, because the desktop renderer _is_ the web editor.
 - **The setting now makes a promise the engine had to be taught to keep.** GOLDEN-D.1's
   budget was read only at turn boundaries, so a step that never returned was unbounded —
   run `369e8c82` was given 37 minutes and hung for 39 of them past its limit. A number in
@@ -65,3 +65,12 @@ trusted as one. A committed value *is* clamped, so a legitimate choice always su
   not a follow-up to it.
 - Reversible: restoring the notice is one line in `onCommand`. It should not be restored
   without the maintainer, and the comment above that line says so.
+
+## Amendment (2026-12-28): the time limit counts time awake
+
+The limit was read off the wall clock, and so was its in-flight timer. Closing the lid on a
+run therefore spent its minutes, and a run left overnight stopped on wake having done nothing.
+The limit bounds how long a run may work, so it now counts only the time the computer is
+awake: both the check between steps and the in-flight deadline use the awake clock
+(`reliability/awake-clock.ts`). The runtime on a tool's card uses the same clock. Sleep is
+recognised by a gap of more than 75 s between clock readings, so a shorter one still counts.

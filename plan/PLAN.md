@@ -12669,6 +12669,30 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE42** A request's manifest records the reasoning effort it was sent at. With the provider fixed at
   `low`, 22 step manifests of a recorded run said `medium`, so latency split by effort was mislabelled. The
   provider now answers which effort it sends (`AiProvider.effortFor`), by the rule it sends by.
+- [x] **PE43** Masking finds the subject and repeats less work. Automatic background removal sampled a frame
+  before the clip starts (5 `no_main_subject`, 2 cut-outs of a parked car); `find_mask_targets` did not know
+  "skateboarder" (13 `needs_click`) and treated a passer-by at 0.1-0.3% of the frame as a rival (6 of 10
+  `ambiguous_target`). All fixed. A finished matte is reused over a shorter range of the same subject;
+  detection runs on three processes (26.6 s -> 9.6 s, same detections); the matte worker is 94.0 s -> 66.3 s on
+  348 frames with byte-identical output (needs the next Smart Mask pack). `measure_subject` follows ramps.
+  Follow-up: a Best run looks inside its first 300-frame window only, because the worker refuses a first
+  window with no prompt (`target_lost`). Open: a click the editor makes past frame 300 is refused the same way.
+- [x] **PE44** The orchestrator stops refusing and misreporting what is true. A treated copy of a shot may sit
+  behind its own cut-out (ADR 0180, amended); `get_clip` shows grade and blur values and a recall of a reading
+  an edit retired returns the current one (all 11 failed recalls); a crop on two clips no longer reports bars
+  on 23-26 of 30 clips; playbooks reach the question route; a mid-tier provider's steps are described by that
+  provider. The closing call after the last `update_plan` stays: it carries the closing report (ADR 0199).
+- [x] **PE45** Time asleep is not time worked. `awake-clock.ts` leaves out sleep (macOS `performance.now()`
+  counts it, measured) for the analysis budget, tool and model-call timeouts, the worker stall check and
+  worker timeout, review renders, colour checks, index uploads, tool runtimes and the run's time limit
+  (ADR 0168, amended). A warm Claude process past its idle age is not reused on wake.
+- [x] **PE46** A run's cost includes calls that were stopped, failed or retried, and cache refreshes cut short.
+  The "Skipped" list drops a change made on the next try under the clip's real track.
+- [x] **PE47** A reopened run keeps its live updates. `run-ipc.ts` dropped a subscription after 60 s without an
+  acknowledgement, and a quiet run has nothing to acknowledge; the limit now runs only while a delivered event
+  is unacknowledged. No new IPC channel.
+- [x] **PE48** The masking playbook states the layered cut-out order (cut out, copy behind, treat the copy);
+  every recorded run got it wrong at least once. Not yet measured on a run.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { editTargets, stillOwed } from './edit-targets.js';
+import type { AnyOperation } from '@framepilot/editor-core';
+import { makeProject } from '../__fixtures__/project.js';
+import { PlacedClipNames, editTargets, stillOwed } from './edit-targets.js';
 
 type Args = Record<string, unknown>;
 /** Does landing `landed` make good a refusal of `refused`? */
@@ -99,5 +101,47 @@ describe('an edit that leaves the refusal standing', () => {
     expect(editTargets({ name: 'trim_clip', arguments: null })).toEqual([
       { tool: 'trim_clip', subject: '', settings: [] },
     ]);
+  });
+});
+
+describe('a clip placed on another track than asked', () => {
+  const project = makeProject();
+  const landed: AnyOperation = {
+    type: 'add_clip',
+    trackId: 'cutaway_1',
+    assetId: 'asset_1',
+    start: 2.8333333333333335,
+    end: 6,
+    sourceStart: 0,
+    sourceEnd: 3.1666666666666665,
+  };
+  const expected = 'clip__plate_asset_1_2833';
+  const names = new PlacedClipNames();
+  names.placed('plate', [landed], project.timeline);
+
+  it('is the clip the run meant by the id it would have had there', () => {
+    const meant = (id: string): string => names.meant(id, project.timeline);
+    expect(meant(expected)).toBe('clip__cutaway_1_asset_1_2833');
+    const speed = (clipId: string) => ({
+      name: 'set_clip_speed',
+      arguments: { clipId, playback: 'freeze' },
+    });
+    const wanted = editTargets(speed(expected), meant);
+    expect(stillOwed(wanted, editTargets(speed('clip__cutaway_1_asset_1_2833')))).toEqual([]);
+    // The shot on the base track starts at the same moment and is another clip.
+    expect(stillOwed(wanted, editTargets(speed('clip__picture_asset_1_2833')))).toHaveLength(1);
+  });
+
+  it('is itself when a clip really has that id, and when nothing was placed elsewhere', () => {
+    const [track, ...rest] = project.timeline.tracks;
+    const real = {
+      ...project.timeline,
+      tracks: [{ ...track!, clips: [{ ...track!.clips[0]!, id: expected }] }, ...rest],
+    };
+    expect(names.meant(expected, real)).toBe(expected);
+    const none = new PlacedClipNames();
+    none.placed('cutaway_1', [landed], project.timeline);
+    none.placed(undefined, [landed], project.timeline);
+    expect(none.meant(expected, project.timeline)).toBe(expected);
   });
 });

@@ -9,7 +9,7 @@
  * Plus the source content fingerprint the cache key is built from.
  */
 import { createHash } from 'node:crypto';
-import { lstat, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   MatteArtifactRecordSchema,
@@ -126,6 +126,19 @@ export async function readMatteRecord(projectDir: string, key: string): Promise<
   } catch {
     return undefined;
   }
+}
+
+/** Every readable record of a verified artifact in this project, in key order. */
+export async function listMatteRecords(projectDir: string): Promise<MatteArtifactRecord[]> {
+  const results = await existingRealDirectory(projectDir, [...MATTES_RELATIVE_DIR, MATTE_RESULTS_DIR]).catch(() => undefined);
+  if (results === undefined) return [];
+  const names = (await readdir(results)).filter((name) => name.endsWith('.json')).sort();
+  const records: MatteArtifactRecord[] = [];
+  for (const name of names) {
+    const record = await readMatteRecord(projectDir, name.slice(0, -'.json'.length));
+    if (record !== undefined) records.push(record);
+  }
+  return records;
 }
 
 /**

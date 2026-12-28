@@ -41,7 +41,7 @@ import numpy as np
 import numpy.typing as npt
 
 from framepilot_engine.render.compiler import picture_placement_at
-from framepilot_engine.render.frame_plan import cropped_size
+from framepilot_engine.render.frame_plan import cropped_size, mask_source_time
 from framepilot_engine.render.mattes import MatteReader, MatteRefusal, prepare_matte
 from framepilot_engine.timeline.models import Clip, Project
 
@@ -647,7 +647,6 @@ def measure_subject_layout(
     )
     exact_size = cropped_size(clip, media.display_size() or (1.0, 1.0))
     raster = (max(1, round(exact_size[0])), max(1, round(exact_size[1])))
-    speed = clip.speed if clip.speed else 1.0
     count = max(1, min(MAX_SAMPLES, int(samples)))
     reader = MatteReader(prepared, want_foreground=False)
     grids: list[npt.NDArray[np.float32]] = []
@@ -656,7 +655,9 @@ def measure_subject_layout(
     try:
         for time in _sample_times(lo, hi, count):
             local = time - clip.start
-            source_seconds = clip.source_start + local * speed
+            # The export's own mask clock: a speed ramp, a freeze and reverse all show other source
+            # frames than `start + local * speed`, and the cut-out was measured on those.
+            source_seconds = mask_source_time(clip, local)
             frame = reader.frame(_nearest_matte_index(reader, source_seconds))
             alpha = frame.alpha.astype(np.float32) / float(frame.maximum)
             placement = picture_placement_at(

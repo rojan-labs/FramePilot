@@ -24,6 +24,8 @@ import { parseLedgerSnapshot, type LedgerSnapshot } from './ledger.js';
 import { EvidenceStore } from './kernel/evidence-store.js';
 import { ProviderError } from './reliability/types.js';
 import type { TimerApi } from './reliability/timeout.js';
+import { AwakeClock, awakeClock } from './reliability/awake-clock.js';
+import { SleepyMachine } from './reliability/__fixtures__/sleepy-machine.js';
 import { MODEL_WAIT_HEARTBEAT_MS } from './reliability/wait-heartbeat.js';
 import { createAskUserGate, createPlanApprovalGate, createSteeringQueue } from './run-controls.js';
 import {
@@ -1728,6 +1730,27 @@ describe('streamAgent', () => {
     expect(third).not.toContain(ninth);
   });
 
+  it('hands a playbook loaded on a question turn to the model, once (ADR 0057)', async () => {
+    // The question route sends no run history, so the note said "its full playbook is above"
+    // about text the model never got.
+    const { BUNDLED_SKILLS } = await import('./skills.js');
+    const skill = BUNDLED_SKILLS.find((s) => s.name === 'keyframe-animation')!;
+    const load = {
+      text: 'Reading up.',
+      toolCalls: [{ id: 's1', name: 'load_skill', arguments: { name: skill.name } }],
+    };
+    const provider = new ScriptedProvider([load, load, { text: 'Ease out into the hold.' }]);
+    await drain(new Orchestrator(provider).streamChat(input, opts()));
+    const sent = provider.requests.map(({ messages }) => messages.map((m) => m.content).join('\n'));
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toContain(skill.body);
+    expect(sent[1]!.indexOf(skill.body)).toBeLessThan(
+      sent[1]!.indexOf('its full playbook is above'),
+    );
+    expect(sent[2]!.split(skill.body)).toHaveLength(2);
+    expect(sent[2]).toContain('already loaded earlier this run');
+  });
+
   it('keeps a loaded playbook, once, to the end of a long run (ADR 0057)', async () => {
     // A playbook that could be cleared for room mid-run would cost a long run the craft it
     // paid a turn for. It is a history entry of its own, which nothing clears.
@@ -3062,6 +3085,171 @@ describe('streamAgent robustness (parity with agent())', () => {
     expect(events.at(-1)).toMatchObject({ status: 'completed' });
     expect(events.filter((e) => e.type === 'assistant_message').at(-1)).toMatchObject({
       text: expect.stringContaining('Applied 1 edit'),
+    });
+  });
+
+  describe('a refusal the run made good', () => {
+    // Run `skate-hype-7`: a shot asked for on the empty track "plate", behind the picture, was
+    // placed on a new track in front. The next calls named it by the id it would have had on
+    // "plate", were refused, and were made again with the real id.
+    const base = makeProject();
+    const footage = withAssets(
+      {
+        ...input,
+        project: {
+          ...base,
+          timeline: {
+            ...base.timeline,
+            tracks: [...base.timeline.tracks, { id: 'plate', type: 'video' as const, clips: [] }],
+          },
+        },
+      },
+      'asset_2',
+    );
+    const place = {
+      id: 'place',
+      name: 'add_clip',
+      arguments: { trackId: 'plate', assetId: 'asset_2', start: 2, end: 5, sourceStart: 1 },
+    };
+    const freeze = (id: string, clipId: string): ToolCall => ({
+      id,
+      name: 'set_clip_speed',
+      arguments: { clipId, playback: 'freeze' },
+    });
+    const receiptOf = async (...retries: ToolCall[]) => {
+      const events = await drain(
+        new Orchestrator(
+          new ScriptedProvider([
+            { text: '', toolCalls: [place, freeze('guess', 'clip__plate_asset_2_2000')] },
+            ...retries.map((call) => ({ text: '', toolCalls: [call] })),
+            { text: 'done' },
+          ]),
+        ).streamAgent(footage, opts()),
+      );
+      const cards = events.filter((e) => e.type === 'tool_call' && e.status !== 'running');
+      return {
+        cards: cards.map((e) => (e as { status: string }).status),
+        text: (events.filter((e) => e.type === 'assistant_message').at(-1) as { text: string })
+          .text,
+      };
+    };
+
+    it('is not listed as skipped when the clip was named by the track it was asked for on', async () => {
+      const { cards, text } = await receiptOf(freeze('real', 'clip__cutaway_1_asset_2_2000'));
+      expect(cards).toEqual(['completed', 'failed', 'completed']);
+      expect(text).not.toContain('Skipped');
+    });
+
+    it('stays listed when another clip got the change', async () => {
+      const { cards, text } = await receiptOf(freeze('other', 'clip_b'));
+      expect(cards).toEqual(['completed', 'failed', 'completed']);
+      expect(text).toContain('**Skipped:** 1 proposed change did not go through');
+    });
+  });
+
+  describe('the time limit counts time awake', () => {
+    const MINUTE = 60_000;
+    /** A run limited to 30 minutes whose first model call takes what `during` does. */
+    const runOn = async (during: (machine: SleepyMachine) => void) => {
+      const machine = new SleepyMachine();
+      const clock = new AwakeClock(machine);
+      let calls = 0;
+      const provider: AiProvider = {
+        name: 'mock',
+        complete: () => {
+          calls += 1;
+          if (calls > 1) return Promise.resolve({ text: 'done' });
+          during(machine);
+          return Promise.resolve({ text: 'edit', toolCalls: [deleteRange('a', 0, 1)] });
+        },
+      };
+      const events = await drain(
+        new Orchestrator(provider).streamAgent(
+          input,
+          { ...opts(), now: clock.now },
+          { maxMinutes: 30, autoRepair: false },
+          { timers: clock },
+        ),
+      );
+      expect(machine.pending).toBe(0);
+      return {
+        stoppedAtTheLimit: events.some(
+          (e) => e.type === 'notification' && e.text.includes('30-minute limit'),
+        ),
+        diffs: events.filter((e) => e.type === 'diff').length,
+        calls,
+      };
+    };
+
+    it('does not stop a run whose computer slept for 50 minutes', async () => {
+      const slept = await runOn((machine) => machine.sleep(50 * MINUTE));
+      expect(slept).toEqual({ stoppedAtTheLimit: false, diffs: 1, calls: 2 });
+    });
+
+    it('stops a run after 31 minutes awake', async () => {
+      const worked = await runOn((machine) => machine.run(31 * MINUTE));
+      expect(worked.stoppedAtTheLimit).toBe(true);
+      expect(worked.calls).toBe(1);
+    });
+
+    it('leaves the sleep out of the runtime a tool card shows', async () => {
+      const analyzeSilence = {
+        id: 'silence',
+        name: 'analyze_silence',
+        arguments: { assetId: 'asset_1' },
+      };
+      const machine = new SleepyMachine();
+      const clock = new AwakeClock(machine);
+      const executor: HostToolExecutor = {
+        run: () => {
+          machine.run(2_000);
+          machine.sleep(50 * MINUTE);
+          return Promise.resolve({ status: 'completed', summary: 'ok', data: {} });
+        },
+      };
+      const provider = new ScriptedProvider([
+        { text: '', toolCalls: [analyzeSilence] },
+        { text: 'done' },
+      ]);
+      const events = await drain(
+        new Orchestrator(provider, { executor }).streamAgent(
+          input,
+          { ...opts(), now: clock.now },
+          {},
+          { timers: clock },
+        ),
+      );
+      const card = events.find((e) => e.type === 'tool_call' && e.status === 'completed');
+      const { runtimeMs } = card as { runtimeMs: number };
+      expect(runtimeMs).toBeGreaterThanOrEqual(2_000);
+      expect(runtimeMs).toBeLessThan(MINUTE);
+    });
+
+    it('reads the shared awake clock when no clock is given, and lets go of it', async () => {
+      let t = 0;
+      const now = vi.spyOn(awakeClock, 'now').mockImplementation(() => (t += 11 * MINUTE));
+      const release = vi.fn();
+      const hold = vi.spyOn(awakeClock, 'hold').mockReturnValue(release);
+      try {
+        const events = await drain(
+          new Orchestrator(
+            new ScriptedProvider([{ text: 'edit', toolCalls: [editCall] }]),
+          ).streamAgent(
+            input,
+            { conversationId: 'c', turnId: 't' },
+            { maxMinutes: 2 },
+            { timers: handFiredTimers().api },
+          ),
+        );
+        expect(
+          events.some((e) => e.type === 'notification' && e.text.includes('2-minute limit')),
+        ).toBe(true);
+        expect(release).toHaveBeenCalledTimes(hold.mock.calls.length);
+        expect(hold).toHaveBeenCalled();
+      } finally {
+        now.mockRestore();
+        hold.mockRestore();
+      }
     });
   });
 
@@ -4880,6 +5068,74 @@ describe('streamAgent usage (C1)', () => {
     // still folds into the terminal usage event rather than vanishing.
     const usage = usageOf(events);
     expect(usage?.tokens).toBe(6);
+  });
+
+  /** A provider whose one call streams `chunks`, then throws `error` if there is one. */
+  class ChunkProvider implements AiProvider {
+    public readonly name = 'mock' as const;
+    public constructor(
+      private readonly chunks: readonly (ProviderChunk | (() => void))[],
+      private readonly error?: Error,
+    ) {}
+    public async complete(): Promise<AiResponse> {
+      return { text: '' };
+    }
+    public async *stream(): AsyncIterable<ProviderChunk> {
+      for (const chunk of this.chunks) {
+        if (typeof chunk === 'function') chunk();
+        else yield chunk;
+      }
+      if (this.error) throw this.error;
+    }
+  }
+  const failedAttempt = { inputTokens: 700, outputTokens: 0 };
+  const answer = { inputTokens: 900, outputTokens: 11 };
+
+  it('bills a failed attempt to the run but keeps it out of the context size of the call', async () => {
+    const events = await drain(
+      new Orchestrator(
+        new ChunkProvider([
+          { type: 'usage', usage: failedAttempt },
+          { type: 'text-delta', text: 'done' },
+          { type: 'usage', usage: answer },
+          { type: 'done', text: 'done' },
+        ]),
+      ).streamAgent(input, opts()),
+    );
+    expect(usageOf(events)).toMatchObject({ tokens: 700 + 911, modelCalls: 1 });
+    const settled = events.filter((e) => e.type === 'context_usage' && !e.estimated);
+    expect(settled.map((e) => (e as { usedTokens: number }).usedTokens)).toEqual([900]);
+  });
+
+  it('bills a stopped call, whose usage is reported after the stop', async () => {
+    const controller = new AbortController();
+    const events = await drain(
+      new Orchestrator(
+        new ChunkProvider([
+          { type: 'text-delta', text: 'Let me' },
+          () => controller.abort(),
+          { type: 'usage', usage: answer },
+        ]),
+      ).streamAgent(input, { ...opts(), signal: controller.signal }),
+    );
+    expect(usageOf(events)?.tokens).toBe(911);
+    expect(events.at(-1)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('bills a call no attempt of which answered, and counts it as a call', async () => {
+    const events = await drain(
+      new Orchestrator(
+        new ChunkProvider(
+          [
+            { type: 'usage', usage: failedAttempt },
+            { type: 'usage', usage: failedAttempt },
+          ],
+          new Error('network exploded'),
+        ),
+      ).streamAgent(input, opts()),
+    );
+    expect(usageOf(events)).toMatchObject({ tokens: 1_400, modelCalls: 1 });
+    expect(events.at(-1)).toMatchObject({ status: 'failed' });
   });
 
   it('settles with the usage accrued before a mid-run throw', async () => {

@@ -18,6 +18,8 @@
  *   for a full-frame cutaway and for a scaled, positioned, cropped, faded, blended or masked
  *   one alike: picture-in-picture, a blurred-fill foreground and a split-screen panel are
  *   ordinary layered edits.
+ * - A lane the caller names BEHIND a cut-out is kept: the backdrop shows round the subject, and
+ *   in front it would hide the very cut-out it is for.
  * - A FRESH placement whose only problem is its shape gets the cover crop that makes it fill
  *   the frame (see {@link PicturePlacement.crop}), unless its caller chose the geometry.
  * - A placement that would hide what it covers is refused when it would swallow another
@@ -42,7 +44,14 @@
  * caller and CAN be replaced — including when the named lane is itself where the
  * picture already is (AL45, below).
  */
-import type { Asset, Clip, CropRect, Project, Track } from '@framepilot/timeline-schema';
+import {
+  masksOf,
+  type Asset,
+  type Clip,
+  type CropRect,
+  type Project,
+  type Track,
+} from '@framepilot/timeline-schema';
 import type { Operation } from '@framepilot/editor-core';
 import {
   assetHasSound,
@@ -224,6 +233,30 @@ function overlapsOnOwnLane(project: Project, candidate: PictureCandidate): (clip
   const end = snapSecondsToFrame(candidate.end, project.fps);
   return (clip) =>
     clip.start < end - LANE_OVERLAP_EPSILON && clip.end > start + LANE_OVERLAP_EPSILON;
+}
+
+/** Does the clip's own mask cut a shape out of it, so that what is behind it shows? */
+export function isCutOut(clip: Pick<Clip, 'masks'>): boolean {
+  return masksOf(clip).some((mask) => mask.enabled && mask.target.kind === 'alpha');
+}
+
+/**
+ * Whether the lane a placement names is seen behind cut-outs: there is a cut-out in front of it
+ * at that moment, nothing there but cut-outs, and room on the lane.
+ *
+ * This is the backdrop of "the subject in colour over a treated background". Lifting it in front,
+ * as every other placement over picture is, buried the subject under its own background.
+ *
+ * @param project - The project as the tool currently holds it.
+ * @param candidate - The placement under test.
+ */
+export function isSeenBehindCutOuts(project: Project, candidate: PictureCandidate): boolean {
+  const depth = project.timeline.tracks.findIndex((track) => track.id === candidate.trackId);
+  const lane = project.timeline.tracks[depth];
+  if (!lane || !carriesPicture(lane) || lane.hidden === true || lane.locked === true) return false;
+  if (!trackHasRoomFor(lane, candidate.start, candidate.end)) return false;
+  const inFront = pictureOverlapAcross(project, candidate).filter((c) => c.depth < depth);
+  return inFront.length > 0 && inFront.every((conflict) => isCutOut(conflict.shaped.clip));
 }
 
 /** A time in the refusal sentence: whole seconds stay whole, the rest keep 2dp. */
@@ -437,6 +470,13 @@ export function createPicturePlacer(
         });
       };
       if (conflicts.length === 0) {
+        take(candidate.trackId, false);
+        return { trackId: candidate.trackId, setupOps: [] };
+      }
+      if (
+        isSeenBehindCutOuts(project, candidate) &&
+        bookedHasRoom(candidate.trackId, candidate.start, candidate.end)
+      ) {
         take(candidate.trackId, false);
         return { trackId: candidate.trackId, setupOps: [] };
       }

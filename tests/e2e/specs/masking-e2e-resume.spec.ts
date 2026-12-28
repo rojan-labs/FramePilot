@@ -27,7 +27,7 @@
  *    so no cleanup runs: the journal and the staging folder are exactly what a killed app leaves.
  *    "Relaunch" is a second host on the same journal file in a fresh browser context.
  *  - **The models** (`smart-mask-pack.ts`): the real Smart Mask pipeline runs with the worker
- *    suite's scripted models, because no weights exist in CI; windows are 16 frames.
+ *    suite's scripted models, because no weights exist in CI; windows are 32 frames.
  *  - The pack install, the auto prompt (a fixed box stands in for Subject Intelligence),
  *    Electron and `fp-media://` (`masking/fake-desktop.ts`).
  *
@@ -169,7 +169,15 @@ test('E2E.6 crash mid-job, relaunch, resume from finished windows, identical out
   await openMaskTab(page, 'clip_subject');
   const row = page.getByLabel('Background removal', { exact: true });
   await clickInInspector(row.getByRole('button', { name: 'Remove background', exact: true }));
-  await pack.crashed;
+  // A run that ends without crashing fails here with its own answer, not at the test's timeout.
+  await expect
+    .poll(
+      () =>
+        first.results.find((entry) => entry.method === 'capabilityPackMatte')?.result ??
+        (pack.crashed ? 'crashed' : 'running'),
+      { timeout: 180_000 },
+    )
+    .toBe('crashed');
   const intent = first.calls.find((call) => call.method === 'capabilityPackMatte')!.args[0] as {
     requestId: string;
   } & Record<string, unknown>;

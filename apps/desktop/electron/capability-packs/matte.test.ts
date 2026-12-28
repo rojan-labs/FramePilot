@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -338,6 +338,38 @@ describe('CapabilityPackMatteService lifecycle', () => {
     );
     expect(moved).toMatchObject({ status: 'completed', cacheHit: false });
     expect(h.worker).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a shorter range with a finished matte that covers it, for the same subject only', async () => {
+    const h = await harness();
+    const box = { x: 0.1, y: 0.1, width: 0.4, height: 0.8 };
+    const prompts = [{ kind: 'box', sourceTime: 1, box }];
+    const whole = await h.service.run(h.intent({ prompts }), h.context());
+    if (whole.status !== 'completed') throw new Error('expected completion');
+    // The clip was trimmed, or the shot was placed again, and cut out a second time.
+    const trimmed = await h.service.run(h.intent({ requestId: 'trimmed', prompts, sourceStart: 0.8, sourceEnd: 1.3 }), h.context());
+    expect(trimmed).toMatchObject({ status: 'completed', cacheHit: true, artifact: { key: whole.artifact.key, coverage: whole.artifact.coverage } });
+    expect(h.worker).toHaveBeenCalledTimes(1);
+
+    // Anything else about the job differs: it is a new matte.
+    const changes = [
+      { requestId: 'other', sourceStart: 0.8, sourceEnd: 1.3, prompts: [{ kind: 'box', sourceTime: 1, box: { ...box, x: 0.5 } }] },
+      { requestId: 'longer', prompts, sourceStart: 0.8, sourceEnd: 1.7 },
+      { requestId: 'coloured', prompts, sourceStart: 0.8, sourceEnd: 1.3, previewHeight: 360 },
+    ];
+    for (const change of changes) {
+      expect(await h.service.run(h.intent(change), h.context()), change.requestId).toMatchObject({ status: 'completed', cacheHit: false });
+    }
+  });
+
+  it('does not answer from a covering matte whose files changed on disk', async () => {
+    const h = await harness();
+    const prompts = [{ kind: 'box', sourceTime: 1, box: { x: 0.1, y: 0.1, width: 0.4, height: 0.8 } }];
+    const whole = await h.service.run(h.intent({ prompts }), h.context());
+    if (whole.status !== 'completed') throw new Error('expected completion');
+    await writeFile(path.join(matteArtifactDirectory(h.projectDir, whole.artifact.key)!, 'matte.mkv'), 'tampered');
+    const trimmed = await h.service.run(h.intent({ requestId: 'trimmed', prompts, sourceStart: 0.8, sourceEnd: 1.3 }), h.context());
+    expect(trimmed).toMatchObject({ status: 'completed', cacheHit: false });
   });
 
   it('does not trust a cached artifact whose files changed on disk', async () => {
@@ -687,21 +719,42 @@ describe('CapabilityPackMatteService lifecycle', () => {
     expect(h.worker).not.toHaveBeenCalled();
   });
 
-  it('uses the auto prompt for the first in-range frame, and still asks for a click when it finds nothing', async () => {
+  it('offers the auto prompt frames from the middle of the range, and still asks for a click when it finds nothing', async () => {
     const seen: unknown[] = [];
     const autoPrompt = vi.fn<MatteAutoPrompt>(async (context) => {
-      seen.push(context.frame);
-      return [{ kind: 'box' as const, pts: context.frame.pts, box: { x: 0.2, y: 0.1, width: 0.5, height: 0.8 } }];
+      seen.push(...context.frames);
+      return [{ kind: 'box' as const, pts: context.frames[0]!.pts, box: { x: 0.2, y: 0.1, width: 0.5, height: 0.8 } }];
     });
     const h = await harness({ autoPrompt });
     const outcome = await h.service.run(h.intent({ prompts: [] }), h.context());
     expect(outcome.status).toBe('completed');
-    expect(seen).toEqual([{ index: 15, seconds: 0.5, pts: TIMING.pts[15] }]);
+    // Frames 15..44 are the range; its first frame is a handle the clip never shows.
+    expect(seen).toEqual(
+      [29, 26, 32].map((index) => ({ index, seconds: expect.closeTo(index / 30, 5) as number, pts: TIMING.pts[index] })),
+    );
     const request = h.requests[0]!;
     if (request.capability !== 'subject.matte') throw new Error('expected a matte request');
-    expect(request.parameters.prompts).toEqual([{ kind: 'box', pts: TIMING.pts[15], box: { x: 0.2, y: 0.1, width: 0.5, height: 0.8 } }]);
+    expect(request.parameters.prompts).toEqual([{ kind: 'box', pts: TIMING.pts[29], box: { x: 0.2, y: 0.1, width: 0.5, height: 0.8 } }]);
     autoPrompt.mockResolvedValueOnce([]);
     expect(await h.service.run(h.intent({ requestId: 'again', prompts: [], sourceStart: 1 }), h.context())).toEqual({ status: 'needs_prompt' });
+  });
+
+  it('keeps the auto prompt inside the first window of a models run, which refuses a window with nothing to follow', async () => {
+    const thirtySeconds = constantRateTiming(900);
+    const framesAsked = async (quality: 'fast' | 'best') => {
+      const autoPrompt = vi.fn<MatteAutoPrompt>(async () => undefined);
+      const base = packRecord();
+      const records = [{ ...base, identity: { ...base.identity, version: '1.1.0' } }];
+      const h = await harness({ timing: thirtySeconds, autoPrompt, records });
+      const outcome = await h.service.run(h.intent({ prompts: [], quality, sourceStart: 0, sourceEnd: 30 }), h.context());
+      expect(outcome).toEqual({ status: 'needs_prompt' });
+      return autoPrompt.mock.calls[0]![0].frames.map(({ index }) => index);
+    };
+    const worker = await readFile(new URL('../../../../workers/smart-mask/src/framepilot_smart_mask/segment.py', import.meta.url), 'utf8');
+    expect(worker).toMatch(/^WINDOW_FRAMES\b.*= 300$/m); // The first window is frames 0..299.
+    expect(await framesAsked('best')).toEqual([149, 119, 179]);
+    // Vision needs no prompt to start from, so it may be asked about the middle of the clip.
+    expect(await framesAsked('fast')).toEqual([449, 359, 539]);
   });
 });
 
@@ -783,7 +836,7 @@ describe('still images (photos and stickers)', () => {
     photo(h);
     const outcome = await h.service.run(h.intent({ sourceStart: 8, sourceEnd: 9, prompts: [] }), h.context());
     expect(outcome.status).toBe('completed');
-    expect(autoPrompt.mock.calls[0]![0]).toMatchObject({ frame: { index: 0, seconds: 0, pts: 0 }, fps: 30 });
+    expect(autoPrompt.mock.calls[0]![0]).toMatchObject({ frames: [{ index: 0, seconds: 0, pts: 0 }], fps: 30 });
   });
 
   it('refines a flagged still as one Best run of its frame', async () => {

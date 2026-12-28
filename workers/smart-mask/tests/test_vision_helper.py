@@ -37,6 +37,19 @@ def test_every_request_gets_one_exactly_sized_answer_and_the_process_survives_em
         assert estimator.estimate(flat).alpha.shape == (HEIGHT, WIDTH)
 
 
+def test_leaving_the_person_matte_out_does_not_change_the_subject_matte() -> None:
+    frame = np.full((HEIGHT, WIDTH, 3), 200, np.uint8)
+    frame[40:160, 120:200] = (180, 40, 30)
+    seed = Seed(0.35, 0.2, 0.65, 0.9)
+    with VisionEstimator(WIDTH, HEIGHT) as asked, VisionEstimator(WIDTH, HEIGHT) as plain:
+        for _ in range(3):
+            with_person = asked.estimate(frame, seed)
+            without = plain.estimate(frame, seed, person=False)
+            assert without.found == with_person.found
+            assert np.array_equal(without.alpha, with_person.alpha)
+            assert without.person.shape == with_person.person.shape and not without.person.any()
+
+
 def test_closing_ends_the_helper_process() -> None:
     estimator = VisionEstimator(WIDTH, HEIGHT)
     process = estimator._process

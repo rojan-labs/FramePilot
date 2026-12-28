@@ -1190,8 +1190,13 @@ function checkReframeCoverage(project: Project): CriticCheck {
   //    source, yet the run itself decided that source needs a crop to fill the frame, so the
   //    clips it skipped will letterbox next to the ones it fixed. This is the captured
   //    failure the check was written for: an agent reframed the opening shots and stopped.
+  //    Measured sources are answered by 1 alone: a punch-in crop on one clip of a source that
+  //    fills the frame says nothing about the others (skate run 8, 23 of 30 clips failed).
+  const unmeasuredIds = unmeasuredAssetIds(project);
   const croppedAssets = new Set(
-    picture.filter((clip) => clip.crop !== undefined).map((clip) => clip.assetId),
+    picture
+      .filter((clip) => clip.crop !== undefined && unmeasuredIds.has(clip.assetId))
+      .map((clip) => clip.assetId),
   );
   const missing = uncropped
     .filter((clip) => needsCrop.has(clip.id) || croppedAssets.has(clip.assetId))

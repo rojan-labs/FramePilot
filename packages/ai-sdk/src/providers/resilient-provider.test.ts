@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ResilientProvider, withResilience } from './resilient-provider.js';
 import type { AiCompletionRequest, AiProvider, AiResponse, ProviderChunk } from './types.js';
 import { ProviderError, type RetryPolicy, type Usage } from '../reliability/types.js';
+import { AwakeClock } from '../reliability/awake-clock.js';
+import { SleepyMachine } from '../reliability/__fixtures__/sleepy-machine.js';
 
 const request: AiCompletionRequest = { messages: [{ role: 'user', content: 'hi' }] };
 // ResilientProvider uses withRetry's default realSleep internally, so keep delays ~0ms.
@@ -225,7 +227,7 @@ describe('ResilientProvider.stream', () => {
     expect(chunks.map((c) => c.type)).toEqual(['usage', 'text-delta', 'done']);
   });
 
-  it('does not report buffered usage from a failed retry attempt', async () => {
+  it('reports what a failed attempt was billed, before the attempt that answered', async () => {
     const usages: Usage[] = [];
     let attempts = 0;
     const inner = makeProvider({
@@ -245,10 +247,27 @@ describe('ResilientProvider.stream', () => {
     const chunks = await collect(provider.stream(request));
 
     expect(attempts).toBe(2);
-    expect(usages).toEqual([{ inputTokens: 3 }]);
+    expect(usages).toEqual([{ inputTokens: 99 }, { inputTokens: 3 }]);
     expect(chunks.filter((chunk) => chunk.type === 'usage')).toEqual([
+      { type: 'usage', usage: { inputTokens: 99 } },
       { type: 'usage', usage: { inputTokens: 3 } },
     ]);
+  });
+
+  it('reports what a call was billed when no attempt answered, then fails', async () => {
+    const usages: Usage[] = [];
+    const inner = makeProvider({
+      stream: async function* () {
+        yield { type: 'usage', usage: { inputTokens: 99, outputTokens: 0 } };
+        throw new ProviderError('bad key', 'auth');
+      },
+    });
+    const provider = new ResilientProvider(inner, {
+      policy: fastPolicy,
+      hooks: { onUsage: (usage) => usages.push(usage) },
+    });
+    await expect(collect(provider.stream(request))).rejects.toMatchObject({ kind: 'auth' });
+    expect(usages).toEqual([{ inputTokens: 99, outputTokens: 0 }]);
   });
 
   it('wraps a non-ProviderError mid-stream drop as a network error', async () => {
@@ -483,5 +502,63 @@ describe('ResilientProvider.refreshPromptCache', () => {
     await expect(provider.refreshPromptCache?.(request, signal)).resolves.toEqual(usage);
     expect(refreshPromptCache).toHaveBeenCalledWith(request, signal);
     expect(onUsage).toHaveBeenCalledWith(usage);
+  });
+});
+
+describe('a computer that sleeps in the middle of a call', () => {
+  const MINUTE = 60_000;
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** A provider whose one call answers when told to, on a machine that can sleep. */
+  function waitingProvider() {
+    const machine = new SleepyMachine();
+    let answer: () => void = () => undefined;
+    const answered = () =>
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+    const inner = makeProvider({
+      complete: async () => {
+        await answered();
+        return { text: 'done' };
+      },
+      stream: async function* () {
+        await answered();
+        yield { type: 'done', text: 'done' };
+      },
+    });
+    const provider = new ResilientProvider(inner, {
+      policy: { maxAttempts: 1, baseDelayMs: 0, maxDelayMs: 0, jitter: 0 },
+      timeouts: { connectMs: 15 * MINUTE, idleMs: 10 * MINUTE },
+      timers: new AwakeClock(machine),
+    });
+    return { machine, provider, answer: () => answer() };
+  }
+
+  it('keeps a healthy completion and a healthy stream that answer after the wake', async () => {
+    for (const read of [
+      (p: ResilientProvider) => p.complete(request),
+      (p: ResilientProvider) => collect(p.stream(request)),
+    ]) {
+      const { machine, provider, answer } = waitingProvider();
+      const pending = read(provider);
+      await flush();
+      machine.run(MINUTE);
+      machine.sleep(60 * MINUTE);
+      machine.run(MINUTE);
+      answer();
+      await expect(pending).resolves.toBeDefined();
+      expect(machine.pending).toBe(0);
+    }
+  });
+
+  it('still fails a dead stream once its silence awake is used up', async () => {
+    const { machine, provider } = waitingProvider();
+    const pending = collect(provider.stream(request));
+    pending.catch(() => undefined);
+    await flush();
+    machine.sleep(60 * MINUTE);
+    machine.run(10 * MINUTE);
+    await expect(pending).rejects.toThrow('idle timed out');
   });
 });

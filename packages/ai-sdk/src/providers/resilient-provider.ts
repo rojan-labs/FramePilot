@@ -20,7 +20,9 @@ import {
   IdleTimeout,
   DEFAULT_TIMEOUTS,
   type TimeoutConfig,
+  type TimerApi,
 } from '../reliability/timeout.js';
+import { awakeClock } from '../reliability/awake-clock.js';
 import { withRetry } from '../reliability/retry.js';
 import { combineSignals } from '../reliability/signals.js';
 import {
@@ -51,6 +53,11 @@ export interface ResilientProviderHooks {
 export interface ResilientProviderOptions {
   readonly policy?: RetryPolicy;
   readonly timeouts?: TimeoutConfig;
+  /**
+   * Timers for the timeouts, defaulting to {@link awakeClock}: a platform timer that was pending
+   * while the computer slept fires on wake, and would cut off a call that can still answer.
+   */
+  readonly timers?: TimerApi;
   readonly hooks?: ResilientProviderHooks;
 }
 
@@ -59,6 +66,7 @@ export class ResilientProvider implements AiProvider {
 
   private readonly policy: RetryPolicy;
   private readonly timeouts: TimeoutConfig;
+  private readonly timers: TimerApi;
   private readonly hooks: ResilientProviderHooks;
 
   /**
@@ -99,6 +107,7 @@ export class ResilientProvider implements AiProvider {
     this.name = inner.name;
     this.policy = options.policy ?? DEFAULT_RETRY_POLICY;
     this.timeouts = options.timeouts ?? DEFAULT_TIMEOUTS;
+    this.timers = options.timers ?? awakeClock;
     this.hooks = options.hooks ?? {};
   }
 
@@ -123,7 +132,7 @@ export class ResilientProvider implements AiProvider {
         if (budget <= 0) return await this.inner.complete(request, signal);
         const deadline = new AbortController();
         const combined = combineSignals(signal, deadline.signal);
-        const handle = setTimeout(() => {
+        const handle = this.timers.setTimeout(() => {
           deadline.abort(timeoutError('connect', budget));
         }, budget);
         try {
@@ -134,9 +143,10 @@ export class ResilientProvider implements AiProvider {
             this.inner.complete(request, combined.signal),
             budget,
             'connect',
+            this.timers,
           );
         } finally {
-          clearTimeout(handle);
+          this.timers.clearTimeout(handle);
           combined.dispose();
         }
       },
@@ -172,26 +182,34 @@ export class ResilientProvider implements AiProvider {
       return;
     }
 
-    // Retry the *connection* until the first forwardable chunk: withRetry can't wrap
-    // a generator, so we open the stream and pull chunks until the first non-usage
-    // one (or done). Usage seen while priming is buffered, so a failed connection never
-    // leaks telemetry from an attempt that will be retried. A failure before the first
-    // content chunk is safely retryable; once we
-    // emit a chunk, a later drop surfaces as a typed retryable error (no replay).
+    // Retry the *connection* until the first forwardable chunk: withRetry can't wrap a
+    // generator, so we open the stream and pull chunks until the first non-usage one (or done).
+    // A failure before the first content chunk is safely retryable; once we emit a chunk, a
+    // later drop surfaces as a typed retryable error (no replay).
+    //
+    // Usage seen while priming is buffered in `billed`, a failed attempt's included: the
+    // provider charged for it. The answering attempt's comes last, so a caller that keeps only
+    // the last usage chunk still reads the size of the call that answered.
     let iterator: AsyncIterator<ProviderChunk> | undefined;
+    const billed: Usage[] = [];
     try {
-      const primed = await withRetry(async () => this.openAndPrime(request, signal), {
-        policy: this.policy,
-        ...(signal ? { signal } : {}),
-        onRetry: (attempt) => {
-          log.warn('stream → retrying before first chunk', { provider: this.name, attempt });
-          this.hooks.onRetry?.(attempt);
-        },
-      });
-      iterator = primed.iterator;
-      for (const usage of primed.earlyUsage) {
-        this.hooks.onUsage?.(usage);
-        yield { type: 'usage', usage };
+      let primed: Awaited<ReturnType<ResilientProvider['openAndPrime']>>;
+      try {
+        primed = await withRetry(async () => this.openAndPrime(request, billed, signal), {
+          policy: this.policy,
+          ...(signal ? { signal } : {}),
+          onRetry: (attempt) => {
+            log.warn('stream → retrying before first chunk', { provider: this.name, attempt });
+            this.hooks.onRetry?.(attempt);
+          },
+        });
+        iterator = primed.iterator;
+      } finally {
+        // Also when no attempt answered: the caller gets the cost, then the error.
+        for (const usage of billed) {
+          this.hooks.onUsage?.(usage);
+          yield { type: 'usage', usage };
+        }
       }
       if (!primed.first.done) yield primed.first.value;
       for (;;) {
@@ -227,32 +245,31 @@ export class ResilientProvider implements AiProvider {
 
   /**
    * Open the underlying stream and pull chunks until the first *forwardable* chunk
-   * (non-usage) or a clean end. Usage chunks arriving before content are reported
-   * here (Anthropic's `message_start` carries input usage early). Any throw during
+   * (non-usage) or a clean end. Usage chunks arriving before content are added to
+   * `billed` (Anthropic's `message_start` carries input usage early). Any throw during
    * priming is retryable because nothing has been emitted downstream yet.
    */
   private async openAndPrime(
     request: AiCompletionRequest,
+    billed: Usage[],
     signal?: AbortSignal,
   ): Promise<{
     iterator: AsyncIterator<ProviderChunk>;
     first: IteratorResult<ProviderChunk>;
-    earlyUsage: readonly Usage[];
   }> {
     const iterator = await this.openStream(request, signal);
-    const earlyUsage: Usage[] = [];
     for (;;) {
       const result = await iterator.next();
-      if (result.done) return { iterator, first: result, earlyUsage };
+      if (result.done) return { iterator, first: result };
       if (result.value.type === 'usage') {
         log.action('stream → early usage reported', {
           provider: this.name,
           usage: result.value.usage,
         });
-        earlyUsage.push(result.value.usage);
+        billed.push(result.value.usage);
         continue;
       }
-      return { iterator, first: result, earlyUsage };
+      return { iterator, first: result };
     }
   }
 
@@ -264,13 +281,15 @@ export class ResilientProvider implements AiProvider {
     request: AiCompletionRequest,
     signal?: AbortSignal,
   ): Promise<AsyncIterator<ProviderChunk>> {
-    const idle = new IdleTimeout(this.timeouts.idleMs, () => {
+    const { timers } = this;
+    const onIdle = (): void => {
       log.warn('stream → idle timeout fired', {
         provider: this.name,
         idleMs: this.timeouts.idleMs,
       });
       this.hooks.onTimeout?.();
-    });
+    };
+    const idle = new IdleTimeout(this.timeouts.idleMs, onIdle, timers);
     const combined = combineSignals(signal, idle.controller.signal);
     const source = this.inner.stream!(request, combined.signal)[Symbol.asyncIterator]();
 
@@ -278,7 +297,12 @@ export class ResilientProvider implements AiProvider {
       next: async () => {
         idle.beat();
         try {
-          const result = await withConnectTimeout(source.next(), this.timeouts.idleMs, 'idle');
+          const result = await withConnectTimeout(
+            source.next(),
+            this.timeouts.idleMs,
+            'idle',
+            timers,
+          );
           if (result.done) {
             idle.stop();
             combined.dispose();

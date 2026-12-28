@@ -10,6 +10,8 @@ import {
   type InstalledCapabilityPack,
 } from '@framepilot/capability-packs';
 import { FileCapabilityPackStore, releaseDigest } from '@framepilot/capability-packs/node';
+import { runWorkerWhileAwake } from './awake-worker.js';
+import type { MatteMediaInspector } from './matte-media-inspector.js';
 import { CapabilityPackDesktopService } from './service.js';
 
 const roots: string[] = [];
@@ -615,6 +617,20 @@ describe('CapabilityPackDesktopService', () => {
           fetch: redirected('http://objects.example/catalog.json'),
         }).listCatalog(),
       ).toMatchObject({ ok: false });
+    });
+
+    it('starts pack workers with a time limit that leaves out sleep', async () => {
+      const inspector: MatteMediaInspector = {
+        probeVideo: vi.fn(),
+        videoTiming: vi.fn(),
+        frameHashesByPts: vi.fn(),
+        compareLockedFrames: vi.fn(),
+      };
+      const subject = service(await createRoot(), { matteMediaInspector: inspector });
+      const usesAwakeTimers = { options: { runWorker: runWorkerWhileAwake } };
+
+      expect(subject.tracking()).toMatchObject(usesAwakeTimers);
+      expect(subject.matte()).toMatchObject(usesAwakeTimers);
     });
   });
 });

@@ -46,6 +46,7 @@ import type {
   CapabilityPackStatusWire,
 } from '@framepilot/shared-types';
 import { createLogger } from '@framepilot/shared-types';
+import { runWorkerWhileAwake } from './awake-worker.js';
 import { resolveCapabilityPackStatus } from './capability-status.js';
 import { CapabilityPackMatteService, type MatteAutoPrompt, type MatteJobReport } from './matte.js';
 import type { MatteMediaInspector } from './matte-media-inspector.js';
@@ -317,6 +318,7 @@ export class CapabilityPackDesktopService {
       store: this.store,
       platform: this.platform,
       propose: (capabilityId) => this.propose(capabilityId),
+      runWorker: runWorkerWhileAwake,
       ...(this.runtimeCacheRoot === undefined ? {} : { cacheRoot: this.runtimeCacheRoot }),
     });
     return this.trackingService;
@@ -346,6 +348,7 @@ export class CapabilityPackDesktopService {
       store: this.store,
       platform: this.platform,
       propose: (capabilityId) => this.propose(capabilityId),
+      runWorker: runWorkerWhileAwake,
       inspector: this.matteMediaInspector,
       ...(this.matteObserver === undefined ? {} : { observer: this.matteObserver }),
       autoPrompt:

@@ -175,7 +175,12 @@ import { gradeNote } from './kernel/grade-note.js';
 import { replaceNote } from './kernel/replace-note.js';
 import { sourceShotNote } from './kernel/source-shot-note.js';
 import { soundNote } from './kernel/sound-note.js';
-import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
+import {
+  gradeParamWords,
+  TREATMENT_SEPARATOR,
+  trackBracket,
+  treatmentSummary,
+} from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
 import { heardWordsNote } from './heard-speech.js';
 import { quotedSpeechNote } from './quoted-speech.js';
@@ -197,13 +202,13 @@ import {
 import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
-import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
+import { EvidenceStore, evidenceScopeFor, type EvidenceEntry } from './kernel/evidence-store.js';
 import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
 import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
 import { cacheRefreshRequest } from './providers/cache-refresh.js';
 import { repaintedWindows } from './kernel/picture-windows.js';
 import { hostRefusalFor, type HostPatchRefusal } from './kernel/commit-ledger.js';
-import { editTargets } from './kernel/edit-targets.js';
+import { PlacedClipNames, editTargets } from './kernel/edit-targets.js';
 import { recordHostRefusal } from './kernel/working-state.js';
 import type { CutLooks, RunStage, RunWorkingState } from './kernel/working-state.js';
 import { type ConductorHandlers, runAgentGraph } from './kernel/agent-graph.js';
@@ -305,6 +310,7 @@ import {
 } from './kernel/picture-verification.js';
 import { createSteeringQueue } from './run-controls.js';
 import { combineSignals } from './reliability/signals.js';
+import { awakeClock } from './reliability/awake-clock.js';
 import { createRunDeadline } from './reliability/deadline.js';
 import { neverSucceededTools } from './reliability/unfinished-work.js';
 import type { NeverSucceededTool, ToolAttempt } from './reliability/unfinished-work.js';
@@ -1671,6 +1677,38 @@ export function callMemoKey(call: ToolCall): string {
 }
 
 /**
+ * Take a retired project read again, for a recall of its handle.
+ *
+ * @returns The current reading's entry, or `undefined` when the handle is not a retired project
+ *   read, or what it asked about is no longer in the project.
+ */
+async function rereadProject(
+  evidence: EvidenceStore,
+  handle: string,
+  ctx: ToolContext,
+): Promise<EvidenceEntry | undefined> {
+  const expired = evidence.expiredHandle(handle);
+  const tool = expired === undefined ? undefined : getTool(expired.source);
+  if (expired?.args === undefined || tool?.kind !== 'read' || !tool.read) return undefined;
+  const key = callMemoKey({ id: handle, name: expired.source, arguments: expired.args });
+  const current = evidence.lookup(key);
+  if (current !== undefined) return current;
+  try {
+    const value = await tool.read(sanitizeToolArgs(tool, expired.args), ctx);
+    return evidence.put({
+      key,
+      source: expired.source,
+      descriptor: expired.descriptor,
+      data: evidencePayload(expired.source, value),
+      args: expired.args,
+    });
+  } catch {
+    // The clip or track it read is gone. The caller's stale notice says what the handle was.
+    return undefined;
+  }
+}
+
+/**
  * The one-phrase answer a VERIFICATION read gives, for its card. `undefined` for every
  * other read, whose card is correctly just the action it performed.
  *
@@ -2507,6 +2545,19 @@ function catalogDigest(
   ].join('\n');
 }
 
+/** The effects read for their numbers: a correction is tuned from the values it has. */
+const VALUED_EFFECTS: ReadonlySet<unknown> = new Set(['color_grade', 'blur']);
+
+/**
+ * One effect of a clip in the `get_clip` digest. The type alone sent skate runs 6 and 8 to
+ * `recall_evidence` for every clip they had just read, to learn the grade they were correcting.
+ */
+function effectDigest(effect: Record<string, unknown>): string {
+  const type = String(effect.type);
+  if (!VALUED_EFFECTS.has(effect.type)) return type;
+  return `${type} (${gradeParamWords({ params: (effect.params ?? {}) as Clip['effects'][number]['params'] })})`;
+}
+
 /** Longest catalogue description a digest line carries; the catalogue's own run ≤ ~90. */
 const MAX_CATALOG_DESCRIPTION_CHARS = 90;
 
@@ -3187,7 +3238,7 @@ export function summarizeReadResult(
         unknown
       >[];
       if (effects.length > 0) {
-        lines.push(`effects: ${effects.map((e) => String(e.type)).join(', ')}`);
+        lines.push(`effects: ${effects.map(effectDigest).join(', ')}`);
       }
       // A title's words and style ARE what a title is read for. Listing only the effect's
       // type ("effects: text") sent run `6cb12e30` to recall_evidence after every one of
@@ -3981,6 +4032,15 @@ export class Orchestrator {
   }
 
   /**
+   * The provider that answers an agent or question step: both run on the `mid` tier through the
+   * run's effect runtime. What a step may be sent (window, output room, pictures) is this
+   * provider's to say, not the host-selected one's.
+   */
+  private stepProvider(): AiProvider {
+    return this.providerForTier('mid');
+  }
+
+  /**
    * What ONE model call may honestly be charged at (TRACKING M5): the price class of the
    * model that ACTUALLY serves `tier` — a configured tier provider, else the run's own — or
    * `undefined` (unpriced) when this SDK cannot price that model.
@@ -4226,7 +4286,10 @@ export class Orchestrator {
 
   /** A new agent run's tool-domain ledger, already full when the provider caches the prefix. */
   private newToolDomainLedger(): Set<ToolDomain> {
-    return initialToolDomains(cachesPromptPrefix(this.provider.name), this.unroutableToolNames());
+    return initialToolDomains(
+      cachesPromptPrefix(this.stepProvider().name),
+      this.unroutableToolNames(),
+    );
   }
 
   /** The mutating tools the single-shot modes (edit, variations, autocomplete) offer. */
@@ -4463,7 +4526,8 @@ export class Orchestrator {
    * sightless run to look at a frame contradicts the tool list the same turn carries.
    */
   public canSeeFrames(): boolean {
-    return supportsVision(this.provider.name, this.provider.modelId);
+    const provider = this.stepProvider();
+    return supportsVision(provider.name, provider.modelId);
   }
 
   /** Whether this run is offered `get_frame` and there is picture in the edit to look at. */
@@ -4492,7 +4556,7 @@ export class Orchestrator {
     // cannot see one: the frame is billed as input tokens and the answer is a confident
     // description of an image the model never received. Withhold the descriptor entirely
     // rather than let it be called and fail (see `supportsVision`).
-    const sighted = supportsVision(this.provider.name, this.provider.modelId);
+    const sighted = this.canSeeFrames();
     // What this HOST cannot fulfil is not offered. Statically known, declared by the
     // executor (`HostToolExecutor.unroutableTools`), and the reason is upstream of every
     // guard: a tool the model can see, it will call. Run 6 of 2026-09-05 called
@@ -4539,14 +4603,20 @@ export class Orchestrator {
    * blind — the same rule that keeps `get_frame` off its tool list (`agentTools`). The
    * measured reference lines still go: they are the text-only model's whole reference.
    */
-  private budgeted(input: ContextInput, reservedPromptTokens: number): ContextInput {
+  private budgeted(
+    input: ContextInput,
+    reservedPromptTokens: number,
+    provider: AiProvider = this.provider,
+  ): ContextInput {
     const { referenceImages, ...rest } = input;
     const sighted =
-      referenceImages !== undefined && referenceImages.length > 0 && this.canSeeFrames();
+      referenceImages !== undefined &&
+      referenceImages.length > 0 &&
+      supportsVision(provider.name, provider.modelId);
     return {
       ...rest,
       ...(sighted ? { referenceImages } : {}),
-      budget: resolveContextBudget(input, this.provider, reservedPromptTokens),
+      budget: resolveContextBudget(input, provider, reservedPromptTokens),
     };
   }
 
@@ -4607,7 +4677,7 @@ export class Orchestrator {
     // the contract, consistent with the tools the same run advertises (`agentTools`); a
     // run that cannot complete it fails those calls gracefully at execution time.
     const instruction = agentModeInstruction({
-      canSeeFrames: supportsVision(this.provider.name, this.provider.modelId),
+      canSeeFrames: this.canSeeFrames(),
     });
     const planBlock = agentPlanBlock(plan);
     const head = {
@@ -4696,7 +4766,7 @@ export class Orchestrator {
     // the committed plan), and every playbook pinned so far. Playbooks arrive mid-run, so a
     // budget that ignored them shrank the room after the trimmer had already decided.
     const assembled = assembleContext({
-      ...this.budgeted(input, reservedTokens),
+      ...this.budgeted(input, reservedTokens, this.stepProvider()),
       project: working,
     });
     const base = assembled.messages;
@@ -4726,7 +4796,7 @@ export class Orchestrator {
     const { stable: stableContext, volatile: volatileContext } = assembled.split;
     // The history may take only room that exists: measured the way the manifest measures it,
     // window − output − headroom − what is already assembled.
-    const budget = resolveContextBudget(input, this.provider, reservedTokens);
+    const budget = resolveContextBudget(input, this.stepProvider(), reservedTokens);
     const assembledTokens = assembled.sections
       .filter((section) => section.included)
       .reduce((sum, section) => sum + section.tokenEstimate, 0);
@@ -5714,7 +5784,26 @@ export class Orchestrator {
             const note = `${desc} → this run keeps no evidence store, so nothing can be recalled; work from what your context already shows.`;
             return { ops: [], note, summary: desc, status: 'warning', data: note };
           }
-          const recalled = host.evidence.recall(args.evidenceId, args.query, args.offset);
+          // An edit retires every reading of the cut, including the ones the same step took
+          // before it. A project read costs nothing to take again, so the answer is the current
+          // reading: refusing it cost a step (skate runs 6 and 8, eleven refused recalls).
+          const reread = await rereadProject(host.evidence, args.evidenceId, ctx);
+          const recalled = host.evidence.recall(
+            reread?.id ?? args.evidenceId,
+            args.query,
+            args.offset,
+          );
+          if (recalled !== undefined && reread !== undefined) {
+            return {
+              ops: [],
+              note:
+                `${desc} → the timeline changed after ${args.evidenceId}, so this is the same ` +
+                `read taken now: ${recalled} [${reread.id}]`,
+              summary: desc,
+              status: 'completed',
+              data: recalled,
+            };
+          }
           if (recalled === undefined) {
             const known = host.evidence
               .entries()
@@ -5932,6 +6021,7 @@ export class Orchestrator {
           source: call.name,
           descriptor: desc,
           data: evidencePayload(call.name, value),
+          args: call.arguments,
         });
         // Card shows the short action label; the model log keeps an id-preserving digest
         // (so it never has to invent asset/clip ids) plus the evidence handle that makes
@@ -6646,7 +6736,7 @@ export class Orchestrator {
     const maxOpsPerTurn = options.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
     const maxOpsPerRun = options.maxOpsPerRun ?? DEFAULT_MAX_OPS_PER_RUN;
     const steps: AgentStep[] = [];
-    const history = new RunHistory(this.canSeeFrames());
+    const history = new RunHistory(this.canSeeFrames(), (handle) => evidence.canOpen(handle));
     const cumulativeOps: AnyOperation[] = [];
     const appliedPatchIds = new Set<string>();
     const noProgressSignatures = new Set<string>();
@@ -7162,6 +7252,7 @@ export class Orchestrator {
    * @param sink - The turn's assistant sink; its id makes the manifest's `requestId`
    *   stable and unique per step, so two manifests can be diffed without ambiguity.
    * @param modelCall - Window, reservation, and any richer context the caller has.
+   * @param provider - The provider that serves this request, not the host-selected one.
    */
   /**
    * The tool-schema cost of the previous request this orchestrator sent (P5.3).
@@ -7178,15 +7269,16 @@ export class Orchestrator {
     request: AiCompletionRequest,
     sink: StreamSink,
     modelCall: ModelCallContext,
+    provider: AiProvider,
   ): ContextManifest {
-    const capabilities = capabilitiesFor(this.provider.name, this.provider.modelId);
+    const capabilities = capabilitiesFor(provider.name, provider.modelId);
     const previous = this.previousToolSchemaTokens;
     this.previousToolSchemaTokens = toolSchemaCost(request.tools);
     return buildRequestManifest({
       ...(previous === undefined ? {} : { previousToolSchemaTokens: previous }),
       /* v8 ignore next -- no caller currently constructs a `{ kind: 'silent' }` sink; the union member exists for a future silent-stream caller. */
       requestId: sink.kind === 'assistant' ? sink.id : 'silent',
-      ...manifestProvider(this.provider),
+      ...manifestProvider(provider),
       contextWindow: modelCall.contextWindow,
       windowSource: modelCall.windowSource ?? capabilities.source,
       /* v8 ignore next -- unreachable: every streamAssistant caller supplies reservedOutputTokens via reservedOutputFor(), which always returns a number, so the capabilities fallback never runs today. */
@@ -7219,6 +7311,12 @@ export class Orchestrator {
      * no timer is armed and the stream is drained exactly as it was before this existed.
      */
     wait?: { readonly timers?: TimerApi; readonly intervalMs?: number },
+    /**
+     * Told of every usage report as it arrives, a failed attempt's included, so what was billed
+     * is metered even when the call is stopped or throws. The returned `usage` is the answering
+     * attempt's alone, which is the size of the context the model read.
+     */
+    onBilled?: (usage: Usage) => void,
   ): AsyncGenerator<
     AiEvent,
     {
@@ -7230,6 +7328,10 @@ export class Orchestrator {
       droppedToolCalls?: readonly string[];
     }
   > {
+    // A run runtime routes by tier; without one the call goes to the host-selected provider.
+    const serving = effectRuntime?.streamModel
+      ? this.providerForTier(modelCall.tier)
+      : this.provider;
     let text = '';
     // The narration boundary (kernel/narration.ts). Assistant text reaches the UI as live
     // deltas, so this has to sit on the delta path rather than on the settled string: a
@@ -7251,9 +7353,10 @@ export class Orchestrator {
       return end ? shown + spokenProse.flush() : shown;
     };
     const calls: ToolCall[] = [];
-    // Real usage this call reported (C1), if any — a caller (e.g. the agent loop's
-    // `runTurn`) folds this into the run's cost accumulator. Never fabricated: stays
-    // `undefined` when no `usage` chunk arrives (see `providerChunks`).
+    // What the attempt that answered reported (C1), if anything. `ResilientProvider` sends the
+    // usage of failed attempts ahead of it, so the last report is the answer's; what all of
+    // them cost goes to `onBilled`. Never fabricated: stays `undefined` when no `usage` chunk
+    // arrives (see `providerChunks`).
     let usage: Usage | undefined;
     // The provider's own "I stopped because I ran out of room" (see `ProviderChunk`'s
     // `done.truncated`). Never inferred from the prose.
@@ -7321,7 +7424,7 @@ export class Orchestrator {
     // OpenAI-compatible path), so a long tool-call batch was cut mid-JSON, classified
     // "truncated", retried once at the same cap, and the run failed — while the window
     // accounting believed 128k of output was available (plan/system-mission P1.1).
-    const outputRoom = request.maxTokens ?? outputRoomFor(this.provider, modelCall);
+    const outputRoom = request.maxTokens ?? outputRoomFor(serving, modelCall);
     const withOutputRoom: AiCompletionRequest =
       outputRoom === undefined ? request : { ...request, maxTokens: outputRoom };
     const modelRequest: AiCompletionRequest = captureReasoning
@@ -7352,7 +7455,7 @@ export class Orchestrator {
       // number always arrives with its cause attached.
       // `modelRequest`, not `request`: the manifest records the effort AS SENT, and the
       // default this method applies to a displayed-reasoning call is part of what is sent.
-      manifest = this.manifestFor(modelRequest, sink, modelCall);
+      manifest = this.manifestFor(modelRequest, sink, modelCall, serving);
       yield emit.contextUsage({
         usedTokens: manifest.usage.estimatedInputTokensBeforeSend,
         contextWindow: manifest.usage.modelContextLimit,
@@ -7363,7 +7466,7 @@ export class Orchestrator {
         effectRuntime?.streamModel?.(
           { kind: 'model_stream', request: modelRequest, tier: modelCall.tier },
           signal,
-        ) ?? providerChunks(this.provider, modelRequest, signal);
+        ) ?? providerChunks(serving, modelRequest, signal);
       // A CALL THAT IS WAITING SAYS IT IS WAITING (run `369e8c82`: a manifest at 15:16:45,
       // then nothing at all until the user force-quit at 15:55:33). Every chunk — text,
       // reasoning, tool-call fragment — resets the silence, so a call that streams says
@@ -7383,6 +7486,12 @@ export class Orchestrator {
           continue;
         }
         const chunk = step.chunk;
+        // Read before the stop below: a provider reports what a stopped call was billed AFTER
+        // the abort, as the last thing it sends.
+        if (chunk.type === 'usage') {
+          usage = chunk.usage;
+          onBilled?.(chunk.usage);
+        }
         if (signal?.aborted) {
           settled = true;
           // A cancelled turn still owns whatever the narration filter was holding: it is a
@@ -7418,8 +7527,6 @@ export class Orchestrator {
           }
         } else if (chunk.type === 'tool-call') {
           calls.push(chunk.call);
-        } else if (chunk.type === 'usage') {
-          usage = chunk.usage;
         } else if (chunk.type === 'done') {
           // The text is already accumulated from the deltas; what only 'done' carries is
           // whether the provider cut the reply off.
@@ -7542,6 +7649,8 @@ export class Orchestrator {
      * Absent on a question turn, which edits nothing.
      */
     appliedWork: number | string = 0,
+    /** Where this run's clips went, for matching a refused call to the one that made it good. */
+    placedClips: PlacedClipNames = new PlacedClipNames(),
   ): AsyncGenerator<
     AiEvent,
     {
@@ -7979,7 +8088,7 @@ export class Orchestrator {
           );
           rejectionLabels.push(label);
           callEdits.push({
-            targets: editTargets(call),
+            targets: editTargets(call, (id) => placedClips.meant(id, turnCtx.project.timeline)),
             refusal: { opCount: outcome.rejectedOpCount, label },
           });
         } else if (outcome.ops.length > 0 || outcome.satisfied === true) {
@@ -7987,6 +8096,7 @@ export class Orchestrator {
         }
         if (outcome.derivedOpCount) derivedOpCount += outcome.derivedOpCount;
         if (outcome.project) {
+          placedClips.placed(call.arguments['trackId'], outcome.ops, turnCtx.project.timeline);
           turnCtx = advanceToolContext(turnCtx, outcome.project);
           turnNames = projectNames(outcome.project);
           // The clips this call just made have names now; the cards that follow use them.
@@ -8346,6 +8456,7 @@ export class Orchestrator {
         input,
         toolSchemaCost(tools) +
           estimateTokens(questionModeInstruction({ canSeeFrames: this.canSeeFrames() })),
+        this.stepProvider(),
       ),
     );
     yield* trimNotices(emit, assembled.trimmed);
@@ -8359,7 +8470,7 @@ export class Orchestrator {
       {
         role: 'user',
         content: questionModeInstruction({
-          canSeeFrames: supportsVision(this.provider.name, this.provider.modelId),
+          canSeeFrames: this.canSeeFrames(),
         }),
       },
     ];
@@ -8369,12 +8480,13 @@ export class Orchestrator {
     let frameMessageIndex: number | undefined;
     // Per-run read memo/budget — same roles as the agent loop's, scoped to this turn.
     const evidence = new EvidenceStore();
-    const history = new RunHistory(this.canSeeFrames());
+    const history = new RunHistory(this.canSeeFrames(), (handle) => evidence.canOpen(handle));
     const loadedToolDomains = new Set<ToolDomain>();
     const analysisBudget = createAnalysisBudget();
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
       this.controlEffectExecutor(chatOptions.controls ?? {}),
     );
+    const releaseClock = awakeClock.hold();
     try {
       for (let turn = 1; turn < QUESTION_ROUTE_TOOL_TURNS; turn += 1) {
         const segmentId = turn === 1 ? emit.assistantId : `${emit.assistantId}:seg-${turn}`;
@@ -8390,8 +8502,8 @@ export class Orchestrator {
           effectRuntime,
           {
             tier: 'mid',
-            contextWindow: contextWindowFor(input, this.provider),
-            reservedOutputTokens: reservedOutputFor(input, this.provider),
+            contextWindow: contextWindowFor(input, this.stepProvider()),
+            reservedOutputTokens: reservedOutputFor(input, this.stepProvider()),
             explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
             assembled,
           },
@@ -8409,6 +8521,7 @@ export class Orchestrator {
         // thread the results into the next turn's messages.
         if (result.text.trim()) yield emit.assistant(segmentId, result.text.trim());
         const notes: string[] = [];
+        const heldPlaybooks = history.playbookCount;
         /** Frames this turn's `get_frame` calls rendered, for the NEXT request's images. */
         let frames: readonly AiImage[] = [];
         const inScope: ToolCall[] = [];
@@ -8442,7 +8555,7 @@ export class Orchestrator {
             loadedToolDomains,
             chatOptions.controls?.askUser,
             options.signal,
-            Date.now,
+            awakeClock.now,
             analysisBudget,
             // A question turn can `ask_user` too, and an answer given there is just as
             // worth keeping as one given mid-edit. It never edits, so it needs no
@@ -8461,7 +8574,12 @@ export class Orchestrator {
         }
         messages.push(
           { role: 'assistant', content: result.text.trim() || '(requested tool calls)' },
-          { role: 'tool', content: notes.join('\n') },
+          // A playbook is pinned in the run history, which this route never sends, so its text
+          // rides ahead of the note that says it is above. Sent once: `messages` keeps it.
+          {
+            role: 'tool',
+            content: [...history.playbooks().slice(heldPlaybooks), ...notes].join('\n'),
+          },
         );
         // The frames this turn rendered ride their own message to the NEXT request as
         // real image content. `get_frame`'s tool note says the frame "is attached as an
@@ -8508,8 +8626,8 @@ export class Orchestrator {
         effectRuntime,
         {
           tier: 'mid',
-          contextWindow: contextWindowFor(input, this.provider),
-          reservedOutputTokens: reservedOutputFor(input, this.provider),
+          contextWindow: contextWindowFor(input, this.stepProvider()),
+          reservedOutputTokens: reservedOutputFor(input, this.stepProvider()),
           explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
           assembled,
         },
@@ -8521,6 +8639,7 @@ export class Orchestrator {
       yield emit.assistant(finalId, final.text);
       yield emit.status('completed');
     } finally {
+      releaseClock();
       finishEffects();
     }
   }
@@ -9407,7 +9526,7 @@ export class Orchestrator {
     review: AgentReviewControls,
   ): AsyncGenerator<AiEvent> {
     orchestratorLog.action('streamAgent start', {
-      provider: this.provider.name,
+      provider: this.stepProvider().name,
       prompt: input.userPrompt?.slice(0, 200),
       planFirst: agentOptions.planFirst ?? false,
       requirePlanApproval: agentOptions.requirePlanApproval ?? false,
@@ -9467,7 +9586,7 @@ export class Orchestrator {
     command: Command;
     handlers: ConductorHandlers;
     settle: (error: unknown) => AsyncGenerator<AiEvent>;
-    /** Clear the run's wall-clock deadline. Idempotent; a leaked timer holds the process open. */
+    /** Clear the run's deadline and let go of its clock. Idempotent; a leaked timer holds the process open. */
     dispose: () => void;
   } {
     // `async function*` handlers below carry their own `this`; capture the instance so
@@ -9477,7 +9596,11 @@ export class Orchestrator {
     const self = this;
     // ADR 0057: agent runs advertise the bundled skills manifest by default.
     input = this.withSkills(input);
-    const now = options.now ?? Date.now;
+    // Time awake, for the run's limit and its tools' runtimes: a closed lid spends neither
+    // (ADR 0168, amended 2026-12-28).
+    const now = options.now ?? awakeClock.now;
+    const timers = controls.timers ?? awakeClock;
+    const releaseClock = awakeClock.hold();
     const runStartedAt = now();
     const signal = options.signal;
     /**
@@ -9496,7 +9619,7 @@ export class Orchestrator {
     const deadline = createRunDeadline(
       maxWallMsFor(agentOptions.maxMinutes),
       options.signal,
-      controls.timers,
+      timers,
     );
     /**
      * The signal for the run's IN-FLIGHT step work — the model stream and the turn's tool
@@ -9523,6 +9646,7 @@ export class Orchestrator {
     const evidence = new EvidenceStore();
     // Per-run ledger of mutating calls already applied — see `HostCallContext.appliedCalls`.
     const appliedCalls = new Set<string>();
+    const placedClips = new PlacedClipNames();
     const loadedToolDomains = self.newToolDomainLedger();
     // Said once per run, on the first turn (see `isRouterAlias`).
     let routerAliasWarned = false;
@@ -9532,7 +9656,7 @@ export class Orchestrator {
     // The same key the conductor files the run's plan under (`runObjectiveText` is shared).
     const planObjectiveKey = modelPlanObjectiveKey(runObjectiveText(agentOptions, input));
     const appliedPatchIds = new Set<string>();
-    const history = new RunHistory(this.canSeeFrames());
+    const history = new RunHistory(this.canSeeFrames(), (handle) => evidence.canOpen(handle));
     let plan: readonly string[] | undefined;
     let working: Project = input.project;
     /**
@@ -9705,7 +9829,7 @@ export class Orchestrator {
       );
     }
     // C1: the run's real, priced cost — accumulated across the classifier call (seeded
-    // via `initialCost`), each turn's `streamAssistant` call (`runTurn`), and the Critic
+    // via `initialCost`), each turn's `streamAssistant` call (`meterSpend`), and the Critic
     // repair pass (`runVerify`/`attemptRepair`'s `onUsage`). Mirrors `editVariations`'s
     // plain-number accumulator (no `CostLedger` needed — the agent loop's direct
     // provider calls have no per-call tier to fold by). Emitted once, in `finalize`/
@@ -9752,6 +9876,14 @@ export class Orchestrator {
     let modelCalls = initialCost.modelCalls ?? 0;
     /** Settled accounts of the refreshes sent since the last model call, for the next one to emit. */
     const refreshManifests: ContextManifest[] = [];
+    /** Add what one model call (or one failed attempt at it) was billed to the run's spend. */
+    const meterSpend = (usage: Usage): void => {
+      const cost = costFromUsage(usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
+      usageTokens += cost.tokens;
+      usageUsd += cost.usd;
+      usageCacheRead += cost.cacheRead;
+      usageCacheWrite += cost.cacheCreation;
+    };
     let refreshCount = 0;
     /** The step whose tools the run is waiting on; names a refresh's manifest. */
     let refreshedStep = 0;
@@ -9764,11 +9896,7 @@ export class Orchestrator {
         modelCalls += 1;
         if (pricing === undefined || usage === undefined) unpricedSpend = true;
         if (usage === undefined) return;
-        const cost = costFromUsage(usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
-        usageTokens += cost.tokens;
-        usageUsd += cost.usd;
-        usageCacheRead += cost.cacheRead;
-        usageCacheWrite += cost.cacheCreation;
+        meterSpend(usage);
         refreshCount += 1;
         const provider = self.providerForTier('mid');
         refreshManifests.push(
@@ -9785,6 +9913,7 @@ export class Orchestrator {
           ),
         );
       },
+      // Not the awake clock: the provider's cache expires while the computer sleeps.
       { signal: runSignal, timers: controls.timers },
     );
     // The emitter of the handler currently executing; `settle` reads its seq so a mid-run
@@ -9864,7 +9993,7 @@ export class Orchestrator {
       if (reviews?.hasPending() || cuts?.busy) yield emit.status('verifying');
       // A second deadline, armed on the wait alone: the same timer-plus-cancel pairing the
       // run's own clock uses, combined with `runSignal` so either end stops it.
-      const budget = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
+      const budget = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, timers);
       try {
         const [steered, wordsLost] = await Promise.all([
           reviews?.settle(budget.signal) ?? false,
@@ -10037,10 +10166,10 @@ export class Orchestrator {
         // `df81d58e` (2026-09-08) shipped a full-frame white caption chip and a
         // letterboxed crop this way — both one frame-grab from obvious — and nothing had
         // told the editor the run was blind by configuration.
-        if (!routerAliasWarned && isRouterAlias(self.provider.modelId)) {
+        if (!routerAliasWarned && isRouterAlias(self.stepProvider().modelId)) {
           routerAliasWarned = true;
           yield emit.warning(
-            `"${self.provider.modelId ?? ''}" is a router alias, not a model id: FramePilot cannot ` +
+            `"${self.stepProvider().modelId ?? ''}" is a router alias, not a model id: FramePilot cannot ` +
               'tell which model will answer, so this run assumes a conservative context window ' +
               'and cannot offer get_frame — it has no way to know the model can see an image. ' +
               'For work that has to be looked at (captions, reframes, colour), choose a ' +
@@ -10130,6 +10259,9 @@ export class Orchestrator {
             tools: self.agentTools('agent', loadedToolDomains),
             reasoningEffort: AGENT_STEP_REASONING_EFFORT,
           };
+          // Counted before the call, so one that throws is not reported as no call at all.
+          modelCalls += 1;
+          if (pricing === undefined) unpricedSpend = true;
           const answer = yield* self.streamAssistant(
             emit,
             request,
@@ -10148,8 +10280,8 @@ export class Orchestrator {
             effectRuntime,
             {
               tier: 'mid',
-              contextWindow: contextWindowFor(input, self.provider),
-              reservedOutputTokens: reservedOutputFor(input, self.provider),
+              contextWindow: contextWindowFor(input, self.stepProvider()),
+              reservedOutputTokens: reservedOutputFor(input, self.stepProvider()),
               explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
               // What the project view actually held, tier by tier — the only way a dropped
               // section reaches the manifest, since a trimmed tier leaves no trace in the
@@ -10164,7 +10296,8 @@ export class Orchestrator {
             // thirty-nine minutes. Same injected timers as the run's deadline — one clock
             // abstraction for the run, not two — and the same `runSignal`, so Stop and the
             // deadline end the beat exactly where they end the call.
-            { ...(controls.timers ? { timers: controls.timers } : {}) },
+            { timers },
+            meterSpend,
           );
           // Only a reply with tool calls is followed by a wait and another call.
           if (!answer.aborted && answer.calls.length > 0) {
@@ -10174,7 +10307,6 @@ export class Orchestrator {
           return answer;
         };
         let turn = yield* streamOnce(0);
-        modelCalls += 1;
         // A DROPPED OR CUT-OFF STEP IS NOT AN ANSWER, so retry it here rather than let the
         // run end on it. `ResilientProvider` cannot help: it retries a stream only before
         // the first chunk, and both failures arrive after a 200 — an empty completion, or a
@@ -10204,32 +10336,8 @@ export class Orchestrator {
                   },
                 ]
               : retryPrompt.messages;
-          // The attempt being replaced was still billed, so fold its usage in before it is
-          // overwritten; the surviving attempt is folded in by the block below, once.
-          if (pricing === undefined) unpricedSpend = true;
-          if (turn.usage) {
-            const supersededCost = costFromUsage(
-              turn.usage,
-              pricing?.primaryTier ?? 'mid',
-              pricing?.prices,
-            );
-            usageTokens += supersededCost.tokens;
-            usageUsd += supersededCost.usd;
-            usageCacheRead += supersededCost.cacheRead;
-            usageCacheWrite += supersededCost.cacheCreation;
-          }
           turn = yield* streamOnce(attempt, { ...retryPrompt, messages: retryMessages });
-          modelCalls += 1;
           unusable = unusableTurnReason(turn, state.cumulativeOps.length, effect.stage);
-        }
-        // C1: fold this turn's real model-call usage into the run's cost accumulator.
-        if (pricing === undefined) unpricedSpend = true;
-        if (turn.usage) {
-          const cost = costFromUsage(turn.usage, pricing?.primaryTier ?? 'mid', pricing?.prices);
-          usageTokens += cost.tokens;
-          usageUsd += cost.usd;
-          usageCacheRead += cost.cacheRead;
-          usageCacheWrite += cost.cacheCreation;
         }
         if (unusable === 'truncated' && !turn.aborted) {
           // Publishing the fragment would make a cut-off sentence the run's last word.
@@ -10281,8 +10389,8 @@ export class Orchestrator {
             // and nothing here is entitled to name one.
             const detail = emptyResponseDetail(
               turn.usage,
-              outputRoomFor(self.provider, {
-                reservedOutputTokens: reservedOutputFor(input, self.provider),
+              outputRoomFor(self.stepProvider(), {
+                reservedOutputTokens: reservedOutputFor(input, self.stepProvider()),
                 explicitOutputCap: input.budget?.maxOutputTokens !== undefined,
               }),
             );
@@ -10458,6 +10566,7 @@ export class Orchestrator {
           effect.modelPlan,
           review.temporalEvidence,
           `${String(revision)}${frameStamp}`,
+          placedClips,
         );
         // Some calls survived the stream and some did not. The survivors already ran, so the
         // turn is usable — but the model must be told which of its asks never arrived, or it
@@ -10747,7 +10856,7 @@ export class Orchestrator {
         // run's private copy and report the verdict as if it were the user's.
         await reconcileHostVerdicts();
         // The last edits may have made cuts nobody has heard yet, and the report says what was.
-        const listening = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, controls?.timers);
+        const listening = createRunDeadline(LATE_REVIEW_WAIT_MS, runSignal, timers);
         try {
           await cuts?.settle(listening.signal);
         } finally {
@@ -10942,7 +11051,7 @@ export class Orchestrator {
     // classification that decides retryability also decides which sentence the
     // editor reads, so the card never shows a raw wire message.
     // `function*` expressions do not inherit `this`, so the provider name is captured here.
-    const providerName = this.provider.name;
+    const providerName = this.stepProvider().name;
     const settle = async function* (error: unknown): AsyncGenerator<AiEvent> {
       const emit = createTurnEmitter(options, seqAtThrow());
       const aborted = options.signal?.aborted ?? false;
@@ -10978,6 +11087,7 @@ export class Orchestrator {
       dispose: () => {
         cacheRefresher?.cancel();
         deadline.dispose();
+        releaseClock();
         if (ownsVoice) self.voices.delete(voiceKey);
       },
     };

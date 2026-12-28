@@ -34,6 +34,8 @@ import { type PacketFactsFilter, applyPacketFacts, filterIsEmpty } from './packe
 import type { AiImage, ToolCall } from './providers/types.js';
 import type { HostExecutionContext, HostToolExecutor, HostToolOutcome } from './tool-executor.js';
 import { outcomeCharge, preflightCharge } from './kernel/cost/analysis-caps.js';
+import { awakeClock } from './reliability/awake-clock.js';
+import type { TimerApi } from './reliability/timeout.js';
 import { createTemporalEvidenceAcquirer } from './temporal-evidence-client.js';
 import { TemporalEvidenceBatchSchema, TEMPORAL_EVIDENCE_VERSION } from './temporal-review.js';
 import { planListening } from './edit-listening.js';
@@ -308,11 +310,14 @@ export interface SidecarExecutorOptions {
   /** Per-call timeout in ms; a hung engine must not hang the agent run. */
   readonly timeoutMs?: number;
   /**
-   * Injectable clock, defaulting to `Date.now`. The run's `ffmpegSeconds` budget is
-   * charged from wall clock measured around the dispatches (see {@link chargeAnalysisBudget}),
-   * and a cap that can only be tested by actually waiting is a cap that goes untested.
+   * Injectable clock, defaulting to {@link awakeClock}. The run's `ffmpegSeconds` budget is
+   * charged from time measured around the dispatches (see {@link chargeAnalysisBudget}), and a
+   * cap that can only be tested by actually waiting is a cap that goes untested. Time asleep
+   * is not work: counted, one closed lid spent the whole budget.
    */
   readonly now?: () => number;
+  /** Injectable timers for the per-call timeout, defaulting to {@link awakeClock}. */
+  readonly timers?: TimerApi;
   /**
    * Resolve the host-owned credentials used by `index_media` at call time. Keeping
    * this a callback means Settings changes take effect without rebuilding the
@@ -2126,8 +2131,8 @@ export function planSidecarCall(
  * the same standard every other honest unavailability on this seam is held to.
  *
  * @param dispatch - The real executor, invoked only when the budget allows the call.
- * @param now - Injected clock; the ffmpeg charge is measured wall clock, so a test must be
- *   able to make time pass deterministically.
+ * @param now - Injected clock in milliseconds. It should stop while the computer sleeps (see
+ *   `awakeClock`), because the difference of two readings is charged as work.
  */
 export async function chargeAnalysisBudget(
   dispatch: HostToolExecutor,
@@ -2183,7 +2188,8 @@ export async function chargeAnalysisBudget(
  */
 export function createSidecarExecutor(options: SidecarExecutorOptions): HostToolExecutor {
   const fetchFn = options.fetchFn ?? fetch;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? awakeClock.now;
+  const timers = options.timers ?? awakeClock;
   const unroutable: ReadonlySet<string> =
     options.unroutableToolNames === undefined || options.unroutableToolNames.length === 0
       ? RENDER_ACTIONS
@@ -2499,7 +2505,7 @@ export function createSidecarExecutor(options: SidecarExecutorOptions): HostTool
     const onAbort = (): void => controller.abort();
     if (signal?.aborted) controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = timers.setTimeout(() => controller.abort(), timeoutMs);
     // postAnalysis settles every path to an outcome (it never throws), so the
     // cleanup below always runs — no try/finally needed.
     const outcome = await postAnalysis({
@@ -2513,7 +2519,7 @@ export function createSidecarExecutor(options: SidecarExecutorOptions): HostTool
       runSignal: signal,
       timeoutMs,
     });
-    clearTimeout(timer);
+    timers.clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
     log.action('run ← sidecar call settled', {
       tool: call.name,
@@ -2526,7 +2532,14 @@ export function createSidecarExecutor(options: SidecarExecutorOptions): HostTool
   // through the budget, because every one of them can be the call that runs a bin's worth
   // of media through the machine.
   return {
-    run: (call, ctx, signal) => chargeAnalysisBudget(dispatch, call, ctx, signal, now),
+    run: async (call, ctx, signal) => {
+      const release = awakeClock.hold();
+      try {
+        return await chargeAnalysisBudget(dispatch, call, ctx, signal, now);
+      } finally {
+        release();
+      }
+    },
     // `planSidecarCall` is a pure function of the tool name and has no route for these, so
     // the answer is knowable before any call — say it where the descriptors are chosen
     // rather than after the model has already spent a turn asking.

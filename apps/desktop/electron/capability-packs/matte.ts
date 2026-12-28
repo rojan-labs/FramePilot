@@ -57,6 +57,7 @@ import {
   type MatteStaging,
 } from './matte-staging.js';
 import {
+  listMatteRecords,
   MatteStoreError,
   readMatteInput,
   readMatteRecord,
@@ -191,12 +192,19 @@ export type MatteRunOutcome =
       readonly freeBytes?: number;
     };
 
+/** One frame of the range: decode-order index, its source seconds and pts. */
+export interface AutoPromptFrame {
+  readonly index: number;
+  readonly seconds: number;
+  readonly pts: number;
+}
+
 /** Host-resolved auto prompt (BR4.5). `undefined` means "ask the editor to click". */
 export type MatteAutoPrompt = (context: {
   readonly requestId: string;
   readonly asset: Project['assets'][number];
-  /** The clip's first in-range frame: decode-order index, its source seconds and pts. */
-  readonly frame: { readonly index: number; readonly seconds: number; readonly pts: number };
+  /** Frames to look for the main subject on, in the order to try them (see `autoPromptFrames`). */
+  readonly frames: readonly AutoPromptFrame[];
   readonly fps: number;
   readonly projectRevision: number;
   readonly mediaRoot: string;
@@ -460,18 +468,20 @@ export class CapabilityPackMatteService {
     } catch (error) {
       return failed('invalid_intent', errorMessage(error), false);
     }
+    let quality = resolveMatteQuality(intent.quality, this.options.platform.os, pack.record.identity.version);
     // A refine is a models run over ranges of the clip: it needs the subject named like any run,
     // and the matte it refines may have been made in Auto mode with no stored prompt.
     if (prompts.length === 0 && (intent.previousArtifactKey === undefined || intent.refineFlagged === true)) {
       const tAuto = Date.now();
+      const usesModels = quality !== 'fast' || intent.refineFlagged === true;
       const auto = await this.options.autoPrompt?.({
         requestId: intent.requestId,
         asset: media.asset,
-        frame: {
-          index: media.firstFrame,
-          seconds: relativeSeconds(media.timing, media.firstFrame),
-          pts: media.timing.pts[media.firstFrame]!,
-        },
+        frames: autoPromptFrames(
+          media.timing,
+          media.firstFrame,
+          usesModels ? Math.min(media.frameCount, MODELS_FIRST_WINDOW_FRAMES) : media.frameCount,
+        ),
         fps: media.fps,
         projectRevision: context.projectRevision,
         mediaRoot: path.dirname(media.asset.path),
@@ -484,7 +494,6 @@ export class CapabilityPackMatteService {
       prompts = [...auto];
     }
 
-    let quality = resolveMatteQuality(intent.quality, this.options.platform.os, pack.record.identity.version);
     let recompute: readonly MatteRecomputeRange[] | undefined;
     if (intent.refineFlagged === true) {
       if (quality === undefined) {
@@ -502,10 +511,10 @@ export class CapabilityPackMatteService {
       }
       log.action('matteRefine', { plan: plan.kind, ranges: plan.kind === 'ranges' ? plan.ranges.length : 0 });
     }
-    const key = matteCacheKey({
+    const keyForRange = (range: FrameSpan): string => matteCacheKey({
       fingerprint: media.fingerprint,
-      firstPts: media.timing.pts[media.firstFrame]!,
-      lastPts: media.timing.pts[media.firstFrame + media.frameCount - 1]!,
+      firstPts: media.timing.pts[range.firstFrame]!,
+      lastPts: media.timing.pts[range.firstFrame + range.frameCount - 1]!,
       prompts: canonicalPrompts(prompts, inputSha),
       packId: pack.record.identity.id,
       packVersion: pack.record.identity.version,
@@ -515,8 +524,15 @@ export class CapabilityPackMatteService {
       ...(quality === 'fast' ? { quality } : {}),
       ...(recompute === undefined ? {} : { refined: { previous: intent.previousArtifactKey!, ranges: recompute } }),
     });
+    const key = keyForRange(media);
     const tCache = Date.now();
-    const hit = await this.cacheHit(context.projectDir, key, signal);
+    const hit =
+      (await this.cacheHit(context.projectDir, key, signal)) ??
+      // An update or a refine is a new matte of its own; only a plain run may answer with one
+      // that covers more than was asked.
+      (intent.previousArtifactKey === undefined && !media.still
+        ? await this.coveringHit(context.projectDir, intent.assetId, media, keyForRange, signal)
+        : undefined);
     addPhase(phases, 'cache', Date.now() - tCache);
     if (hit !== undefined) {
       log.action('matteCacheHit', {});
@@ -980,7 +996,7 @@ export class CapabilityPackMatteService {
         footprintBytes: settings.footprintBytes ?? processGroupFootprint(),
         directoryBytes: stagingBytes,
         outputBytes: (directory) => stagingBytes(directory, { exclude: STAGING_PRIVATE_ENTRIES }),
-        now: settings.now ?? Date.now,
+        now: settings.now,
       },
       {
         stagingDirectory: staging.directory,
@@ -1086,6 +1102,42 @@ export class CapabilityPackMatteService {
     }
   }
 
+  /**
+   * A finished matte of a LONGER range that this run would otherwise compute again: the same
+   * media, prompts, engine, pack and outputs. Cutting a shot out twice, or again after trimming
+   * it, asked for a range inside the first one and cost the whole job a second time.
+   *
+   * The record stores neither its prompts nor its engine, and does not need to: its key is the
+   * digest of all of them, so rebuilding the key for the record's own range proves every one.
+   * Smallest first, so the clip carries as few frames it does not show as possible.
+   */
+  private async coveringHit(
+    projectDir: string,
+    assetId: string,
+    media: ResolvedMedia,
+    keyForRange: (range: FrameSpan) => string,
+    signal: AbortSignal,
+  ): Promise<MatteArtifactRecord | undefined> {
+    const covering = (await listMatteRecords(projectDir))
+      .filter((record) => record.assetId === assetId && record.contentFingerprint === media.fingerprint)
+      .flatMap((record) => {
+        const range = frameRange(media.timing, record.coverage.sourceStart, record.coverage.sourceEnd);
+        const covers =
+          range !== undefined &&
+          range.firstFrame <= media.firstFrame &&
+          range.firstFrame + range.frameCount >= media.firstFrame + media.frameCount;
+        return covers && keyForRange(range) === record.key ? [{ record, frames: range.frameCount }] : [];
+      })
+      .sort((left, right) => left.frames - right.frames);
+    for (const { record, frames } of covering) {
+      const hit = await this.cacheHit(projectDir, record.key, signal);
+      if (hit === undefined) continue;
+      log.action('matteCoveringHit', { asked: media.frameCount, covers: frames });
+      return hit;
+    }
+    return undefined;
+  }
+
   private async cacheHit(projectDir: string, key: string, signal: AbortSignal): Promise<MatteArtifactRecord | undefined> {
     const directory = await existingRealDirectory(projectDir, [...MATTES_RELATIVE_DIR, key]).catch(() => undefined);
     if (directory === undefined) return undefined;
@@ -1093,6 +1145,35 @@ export class CapabilityPackMatteService {
     if (record === undefined) return undefined;
     return (await verifyRecordDigests(directory, record, signal)) ? record : undefined;
   }
+}
+
+/**
+ * The worker's first window with the models engine (`WINDOW_FRAMES` in the pack's `segment.py`).
+ * That engine follows the subject forward from its prompt, window by window, and refuses a first
+ * window that has none (`target_lost`), so an automatic prompt must lie inside it. Vision (Fast)
+ * finds the subject in every frame by itself and has no such limit.
+ */
+const MODELS_FIRST_WINDOW_FRAMES = 300;
+
+/** Where the auto prompt looks for the main subject, as shares of the range, in order. */
+const AUTO_PROMPT_POSITIONS = [0.5, 0.4, 0.6] as const;
+
+/**
+ * The frames the auto prompt may ask about, best first.
+ *
+ * WHY THE MIDDLE: the range carries a handle of up to two seconds each side of the clip, so its
+ * FIRST frame is one the viewer never sees. On a real skate edit the skater was not in the
+ * picture yet there: five of eight clips answered "no main subject", and one cut out a parked car.
+ */
+export function autoPromptFrames(timing: MatteVideoTiming, firstFrame: number, frameCount: number): AutoPromptFrame[] {
+  const indexes = new Set(AUTO_PROMPT_POSITIONS.map((share) => firstFrame + Math.floor((frameCount - 1) * share)));
+  return [...indexes].map((index) => ({ index, seconds: relativeSeconds(timing, index), pts: timing.pts[index]! }));
+}
+
+/** Decode-order frames of the source. */
+interface FrameSpan {
+  readonly firstFrame: number;
+  readonly frameCount: number;
 }
 
 /** The cache key (plan 03): content, coverage, canonical prompts, exact pack, pipeline version. */

@@ -974,7 +974,9 @@ class MatteJob:
                 self._check()
                 if i in seeds:
                     estimator.reset()
-                estimate = estimator.estimate(store[i], seeds.get(i) or self._fast_seed)
+                estimate = estimator.estimate(
+                    store[i], seeds.get(i) or self._fast_seed, person=not twins.empty
+                )
                 if i in seeds:
                     self._fast_seed = seeds[i]
                 alphas[i] = estimate.alpha
@@ -1096,7 +1098,7 @@ class MatteJob:
                 if index % FAST_SURVEY_STEP:
                     continue
                 self._check()
-                estimate = estimator.estimate(frame, seed)
+                estimate = estimator.estimate(frame, seed, person=False)
                 rgb = small_rgb(frame)
                 if evidence is None:
                     evidence = BackgroundTwins(rgb.shape[0], rgb.shape[1])
@@ -1512,15 +1514,20 @@ class MatteJob:
     def _encode_segment(
         self, ctx: JobContext, directory: Path, alphas: list[Any], foregrounds: list[U8]
     ) -> None:
-        for name, kind in SEGMENT_KINDS.items():
-            if name not in ctx.segments:
-                continue
-            target = directory / name
+        """Encode every declared file of one window, all at once.
+
+        Each file is its own ffmpeg over the same finished frames, so running them together
+        changes no byte; one after another, the slowest part (the full-size foreground) left the
+        other encoders and most cores idle.
+        """
+
+        def encode(name: str) -> None:
+            kind = SEGMENT_KINDS[name]
             source = alphas if kind in ("matte", "preview") else foregrounds
             frames: Iterator[bytes] = (np.ascontiguousarray(frame).tobytes() for frame in source)
             written = encode_stream(
                 self.tools.ffmpeg,
-                str(target),
+                str(directory / name),
                 kind,
                 ctx.width,
                 ctx.height,
@@ -1529,7 +1536,13 @@ class MatteJob:
             )
             if written != len(alphas):
                 raise ProtocolError("internal_error", "A matte segment is missing frames.")
-            ctx.segments[name].append(str(target))
+
+        names = [name for name in SEGMENT_KINDS if name in ctx.segments]
+        with ThreadPoolExecutor(max_workers=max(len(names), 1)) as pool:
+            # `list` waits for all of them and raises the first failure in declared order.
+            list(pool.map(encode, names))
+        for name in names:
+            ctx.segments[name].append(str(directory / name))
             self.output.enforce_ceiling(pending_bytes=_bytes_in(ctx.segments))
         self.progress("encode", len(alphas), max(len(alphas), 1))
 

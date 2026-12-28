@@ -198,6 +198,7 @@ personGate.qualityLevel = .balanced
 personGate.outputPixelFormat = kCVPixelFormatType_OneComponent8
 let sequence = VNSequenceRequestHandler()
 let gateSequence = VNSequenceRequestHandler()
+let personQueue = DispatchQueue(label: "framepilot.person-gate", qos: .userInitiated)
 
 func personMatte(accurate: Bool) -> Data {
   do {
@@ -296,6 +297,14 @@ while let magic = readExactly(4) {
     var alpha: Data? = nil
     var count: UInt32 = 0
     var personPlane: Data? = nil
+    // Two separate requests on the same frame: side by side they take the longer one's time, not
+    // both. The queue is serial, so the person request still sees every frame in order.
+    let personDone = DispatchGroup()
+    if flags & 2 == 2 {
+      personQueue.async(group: personDone) {
+        autoreleasepool { personPlane = personMatte(accurate: false) }
+      }
+    }
     do {
       try handler.perform([foreground])
       if let observation = foreground.results?.first {
@@ -306,7 +315,6 @@ while let magic = readExactly(4) {
           count = UInt32(chosen.count)
         }
       }
-      if flags & 2 == 2 { personPlane = personMatte(accurate: false) }
       if alpha == nil && mode == 0 {
         let bytes = personMatte(accurate: true)
         if bytes.contains(where: { $0 > 127 }) { alpha = bytes; count = 1 }
@@ -314,6 +322,7 @@ while let magic = readExactly(4) {
     } catch {
       FileHandle.standardError.write("vision request failed: \(error)\n".data(using: .utf8)!)
     }
+    personDone.wait()
     if let alpha { respond(status: 0, instances: count, alpha: alpha) }
     else { respond(status: 1, instances: 0, alpha: Data(count: width * height)) }
     if flags & 2 == 2 { output.write(personPlane ?? Data(count: width * height)) }

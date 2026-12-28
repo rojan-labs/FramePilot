@@ -78,8 +78,18 @@ import {
 import { scheduleMatteJob } from '../capability-packs/matte-ipc.js';
 import { readTrackArtifact, TrackArtifactReadError } from '../capability-packs/track-job.js';
 import { buildTrackingWorkerRequest } from '../capability-packs/tracking-request.js';
-import { withProjectMediaPaths } from '../capability-packs/pack-paths.js';
+import { projectMediaPath, withProjectMediaPaths } from '../capability-packs/pack-paths.js';
 import type { CapabilityPackTrackingService } from '../capability-packs/tracking.js';
+import {
+  byFrameNumber,
+  DETECT_PROCESSES,
+  DetectionFrames,
+  detectionSourceKey,
+  inParallel,
+  missingSpans,
+  splitForProcesses,
+  type FrameSpan,
+} from './detection-frames.js';
 
 const log = createLogger('desktop:ai:masking');
 
@@ -146,6 +156,7 @@ export function createMaskingExecutor(options: MaskingExecutorOptions): HostTool
   // Candidates this process has measured, by id. A cache, never the authority: an id that is
   // not here is re-resolved by re-detecting the frame it names (`resolveCandidate`).
   const measured = new Map<string, MaskCandidate>();
+  const seen = new DetectionFrames();
   return {
     async run(
       call: ExecutorCall,
@@ -156,7 +167,7 @@ export function createMaskingExecutor(options: MaskingExecutorOptions): HostTool
         return failed(call.name, 'routing_error', 'This call was routed to the wrong executor.');
       }
       try {
-        const run = new MaskingRun(options, ctx, signal, measured, call.name);
+        const run = new MaskingRun(options, ctx, signal, measured, seen, call.name);
         switch (call.name) {
           case FIND_MASK_TARGETS_TOOL_NAME:
             return await run.findTargets(call.arguments);
@@ -205,6 +216,7 @@ class MaskingRun {
     private readonly ctx: HostExecutionContext,
     private readonly signal: AbortSignal | undefined,
     private readonly measured: Map<string, MaskCandidate>,
+    private readonly seen: DetectionFrames,
     private readonly tool: string,
   ) {}
 
@@ -263,6 +275,7 @@ class MaskingRun {
     firstFrame: number,
     lastFrameExclusive: number,
     parameters: Readonly<Record<string, unknown>>,
+    signal: AbortSignal | undefined = this.signal,
   ): Promise<{ result: Record<string, unknown>; engine: string }> {
     const revision = this.project.timeline.revision ?? 0;
     const built = buildTrackingWorkerRequest(
@@ -292,7 +305,7 @@ class MaskingRun {
     ).run(built.request, {
       projectRevision: revision,
       mediaRoot: built.mediaRoot,
-      ...(this.signal === undefined ? {} : { signal: this.signal }),
+      ...(signal === undefined ? {} : { signal }),
     });
     if (outcome.status === 'pack_missing')
       throw new HostRefusal(packMissing(this.tool, outcome.proposal));
@@ -306,18 +319,73 @@ class MaskingRun {
     };
   }
 
+  /**
+   * Every detection on `spans`, in frame order. Frames already measured are not measured again,
+   * and the rest are shared between processes (see `detection-frames.ts`).
+   */
   private async detect(
     resolved: ResolvedClip,
-    firstFrame: number,
-    lastFrameExclusive: number,
+    spans: readonly FrameSpan[],
   ): Promise<{ detections: TargetDetection[]; engine: string }> {
-    const job = await this.packJob(resolved, 'subject.detect', firstFrame, lastFrameExclusive, {
-      labels: ['face', 'person', 'object'],
-      maxDetections: TARGET_MAX_DETECTIONS,
-      // AM2.5: name each object's COCO class. The tracking service drops the flag for a pack
-      // older than 1.1.0, whose detections then carry the label alone (and objects ask).
-      classes: true,
+    const source = await this.detectionSource(resolved);
+    const known = source === undefined ? undefined : this.seen.known(source);
+    const missing = splitForProcesses(missingSpans(spans, known?.frames));
+    const jobs = await inParallel(missing, DETECT_PROCESSES, this.signal, async (span, signal) => ({
+      span,
+      ...(await this.detectSpan(resolved, span, signal)),
+    }));
+    // The pack was updated since those frames were measured: one release answers one question.
+    if (known !== undefined && jobs.some(({ engine }) => engine !== known.engine)) {
+      for (const job of jobs) this.seen.remember(source!, job.engine, job.span, job.detections);
+      return await this.detect(resolved, spans);
+    }
+    const frames = new Map(known?.frames);
+    for (const { span, engine, detections } of jobs) {
+      if (source !== undefined) this.seen.remember(source, engine, span, detections);
+      for (const [frame, hits] of byFrameNumber(detections)) {
+        frames.set(frame, hits);
+      }
+    }
+    log.action('detectionFrames', {
+      asked: spans.reduce((sum, [first, last]) => sum + last - first, 0),
+      measured: missing.reduce((sum, [first, last]) => sum + last - first, 0),
+      processes: missing.length,
     });
+    return {
+      detections: spans.flatMap(([first, last]) =>
+        Array.from({ length: last - first }, (_, index) => frames.get(first + index) ?? []).flat(),
+      ),
+      engine: jobs[0]?.engine ?? known?.engine ?? '',
+    };
+  }
+
+  /** The file those frames come from, or `undefined` when it cannot be identified. */
+  private async detectionSource(resolved: ResolvedClip): Promise<string | undefined> {
+    const directory = await this.projectDir();
+    const asset = this.project.assets.find(({ id }) => id === resolved.assetId);
+    if (directory === undefined || asset === undefined) return undefined;
+    return await detectionSourceKey(projectMediaPath(directory, asset.path), resolved.fps);
+  }
+
+  private async detectSpan(
+    resolved: ResolvedClip,
+    [firstFrame, lastFrameExclusive]: FrameSpan,
+    signal: AbortSignal,
+  ): Promise<{ detections: TargetDetection[]; engine: string }> {
+    const job = await this.packJob(
+      resolved,
+      'subject.detect',
+      firstFrame,
+      lastFrameExclusive,
+      {
+        labels: ['face', 'person', 'object'],
+        maxDetections: TARGET_MAX_DETECTIONS,
+        // AM2.5: name each object's COCO class. The tracking service drops the flag for a pack
+        // older than 1.1.0, whose detections then carry the label alone (and objects ask).
+        classes: true,
+      },
+      signal,
+    );
     if (!Array.isArray(job.result.detections))
       this.fail('worker_failed', 'The worker returned no detection set.');
     return {
@@ -330,15 +398,11 @@ class MaskingRun {
     const args = FindMaskTargetsArgsSchema.parse(rawArgs);
     const resolved = this.resolveClip(args.clipId);
     const range = frameRange(resolved, args.range);
-    const detections: TargetDetection[] = [];
-    const sampledFrames: number[] = [];
-    let engine = '';
-    for (const [first, last] of detectionWindows(range.first, range.lastExclusive)) {
-      const window = await this.detect(resolved, first, last);
-      detections.push(...window.detections);
-      engine = window.engine;
-      for (let frame = first; frame < last; frame += 1) sampledFrames.push(frame);
-    }
+    const windows = detectionWindows(range.first, range.lastExclusive);
+    const sampledFrames = windows.flatMap(([first, last]) =>
+      Array.from({ length: last - first }, (_, index) => first + index),
+    );
+    const { detections, engine } = await this.detect(resolved, windows);
     const base = {
       clipId: resolved.clip.id,
       assetId: resolved.assetId,
@@ -422,7 +486,7 @@ class MaskingRun {
     }
     const cached = this.measured.get(candidateId);
     if (cached !== undefined) return cached;
-    const { detections } = await this.detect(resolved, parsed.frame, parsed.frame + 1);
+    const { detections } = await this.detect(resolved, [[parsed.frame, parsed.frame + 1]]);
     const again = candidatesOnFrame(
       { assetId: resolved.assetId, fps: resolved.fps, detections },
       parsed.frame,

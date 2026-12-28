@@ -22,7 +22,7 @@ function detection(label: Detection['label'], width: number, height: number, con
   return { label, box: { x: 0, y: 0, width, height }, confidence };
 }
 
-function setup(options: { ready?: boolean; detections?: Detection[]; fail?: boolean } = {}) {
+function setup(options: { ready?: boolean; detections?: Detection[]; byFrame?: Record<number, Detection[]>; fail?: boolean } = {}) {
   const requests: CapabilityPackWorkerRequest[] = [];
   const propose = vi.fn();
   const tracking = new CapabilityPackTrackingService({
@@ -42,7 +42,7 @@ function setup(options: { ready?: boolean; detections?: Detection[]; fail?: bool
         capability: 'subject.detect',
         backend: 'fake',
         modelDigests: {},
-        detections: (options.detections ?? []).map((item) => ({ ...item, frame: 30 })),
+        detections: (options.byFrame?.[request.media.firstFrame] ?? options.detections ?? []).map((item) => ({ ...item, frame: request.media.firstFrame })),
       };
     },
   });
@@ -54,7 +54,11 @@ function setup(options: { ready?: boolean; detections?: Detection[]; fail?: bool
   const context = {
     requestId: 'job1',
     asset: { id: 'asset-1', path: '/project/media/shot.mp4', kind: 'video' } as never,
-    frame: { index: 30, seconds: 1, pts: 15360 },
+    frames: [
+      { index: 30, seconds: 1, pts: 15360 },
+      { index: 24, seconds: 0.8, pts: 12288 },
+      { index: 36, seconds: 1.2, pts: 18432 },
+    ],
     fps: 30,
     projectRevision: 3,
     mediaRoot: '/project/media',
@@ -64,13 +68,23 @@ function setup(options: { ready?: boolean; detections?: Detection[]; fail?: bool
 }
 
 describe('matte auto prompt via subject.detect', () => {
-  it('prompts with the largest confident person on the first in-range frame', async () => {
+  it('prompts with the largest confident person on the first frame offered', async () => {
     const h = setup({ detections: [detection('object', 0.9, 0.9), detection('person', 0.2, 0.5), detection('person', 0.3, 0.6)] });
     expect(await h.autoPrompt(h.context)).toEqual([{ kind: 'box', pts: 15360, box: { x: 0, y: 0, width: 0.3, height: 0.6 } }]);
     const request = h.requests[0]!;
     expect(request).toMatchObject({ capability: 'subject.detect', projectRevision: 3, parameters: { labels: ['person', 'object'] } });
     if (request.capability !== 'subject.detect') return;
     expect(request.media).toMatchObject({ firstFrame: 30, lastFrameExclusive: 31, absolutePath: '/project/media/shot.mp4' });
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it('looks at the next frame when the first shows nobody, and prefers a person to an earlier object', async () => {
+    const car = detection('object', 0.4, 0.4);
+    const later = setup({ byFrame: { 30: [car], 24: [], 36: [detection('person', 0.3, 0.6)] } });
+    expect(await later.autoPrompt(later.context)).toEqual([{ kind: 'box', pts: 18432, box: { x: 0, y: 0, width: 0.3, height: 0.6 } }]);
+    expect(new Set(later.requests.map((request) => request.requestId)).size).toBe(3);
+    const onlyCar = setup({ byFrame: { 30: [car], 24: [], 36: [] } });
+    expect(await onlyCar.autoPrompt(onlyCar.context)).toEqual([{ kind: 'box', pts: 15360, box: car.box }]);
   });
 
   it('falls back to the largest object, ignoring faint and tiny detections', async () => {
@@ -95,5 +109,6 @@ describe('matte auto prompt via subject.detect', () => {
     const failing = setup({ fail: true });
     expect(await failing.autoPrompt(failing.context)).toBeUndefined();
     expect(failing.propose).not.toHaveBeenCalled();
+    expect(failing.requests).toHaveLength(1);
   });
 });
