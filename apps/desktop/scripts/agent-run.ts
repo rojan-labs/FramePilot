@@ -68,6 +68,9 @@
  *     `CLAUDE_EFFORT`) are removed from this process before anything spawns, so the
  *     `claude-agent-sdk` provider's `claude` child behaves as it does under the desktop app.
  *
+ * `--save-prompts` writes every model request of the run to `<out>/prompts/` (`harness-prompts.ts`).
+ * It is a debugging aid of this harness only and has no counterpart in main.ts.
+ *
  * A watchdog kills the whole process tree when its RSS passes `--max-rss-gb` (default 10),
  * system swap grows by more than `--max-swap-growth-gb` (default 1.5), or the system's free
  * memory falls under `--min-free-percent` (default 10). Swap growth alone over-reports on a Mac
@@ -93,6 +96,7 @@ import {
   matteReferences,
   resolvePackStoreSource,
 } from './harness-clone.js';
+import { PromptRecorder } from './harness-prompts.js';
 import { startHarnessSidecar, stopHarnessSidecar } from './harness-sidecar.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -136,13 +140,14 @@ const { values: args } = parseArgs({
     'skip-memory-check': { type: 'boolean', default: false },
     'packs-from': { type: 'string' },
     'asr-provider': { type: 'string' },
+    'save-prompts': { type: 'boolean', default: false },
   },
 });
 
 function required(name: string, value: string | undefined): string {
   if (value === undefined || value === '') {
     throw new Error(
-      `--${name} is required. Usage: agent-run.ts --project <p.fp.json> --prompt-file <txt> --out <dir>`,
+      `--${name} is required. Usage: agent-run.ts --project <p.fp.json> --prompt-file <txt> --out <dir> [--save-prompts]`,
     );
   }
   return value;
@@ -969,6 +974,16 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   // main.ts reads this off every health probe; the harness's engine is already up.
   const engineShapesText = await ai.shapesTextFromHealth(await fetchFn(`${ENGINE_BASE_URL}/health`));
 
+  // ---- `--save-prompts` (harness only: nothing here mirrors main.ts) ------------------------
+  const promptRecorder = args['save-prompts']
+    ? new PromptRecorder(path.join(OUT, 'prompts'), (error) => say('prompt not saved', { error: String(error) }))
+    : undefined;
+  /** Wrapped inside the resilience layer, so what is saved is what the provider was handed. */
+  const recorded = (
+    provider: import('@framepilot/ai-sdk').AiProvider,
+    fixedEffort?: string,
+  ): import('@framepilot/ai-sdk').AiProvider => promptRecorder?.wrap(provider, fixedEffort) ?? provider;
+
   // ---- orchestrator (main.ts `getOrchestrator` + `buildTierProviders`) ---------------------
   const buildTierProviders = (name: AiProviderName) => {
     let configs: Partial<Record<import('@framepilot/ai-sdk').ModelTier, import('@framepilot/ai-sdk').ProviderConfig>>;
@@ -982,7 +997,9 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     for (const [tier, config] of Object.entries(configs)) {
       if (!config) continue;
       try {
-        tierProviders[tier] = ai.withResilience(ai.createProviderFromConfig(config));
+        tierProviders[tier] = ai.withResilience(
+          recorded(ai.createProviderFromConfig(config), config.reasoningEffort),
+        );
         say('tier provider selected', { tier, provider: config.name, model: config.model });
       } catch (error) {
         say('tier provider unavailable — falling back', { tier, provider: config.name, error: String(error) });
@@ -1003,9 +1020,12 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
       ...(name === 'mock' ? {} : buildTierProviders(name)),
     };
     if (name !== 'mock') {
-      return new ai.Orchestrator(ai.withResilience(ai.createProviderFromConfig(resolved)), orchestratorOptions);
+      return new ai.Orchestrator(
+        ai.withResilience(recorded(ai.createProviderFromConfig(resolved), resolved.reasoningEffort)),
+        orchestratorOptions,
+      );
     }
-    return new ai.Orchestrator(ai.withResilience(new ai.MockProvider()), orchestratorOptions);
+    return new ai.Orchestrator(ai.withResilience(recorded(new ai.MockProvider())), orchestratorOptions);
   };
 
   // ---- durable run plumbing (main.ts, stored under <out>/state/orchestration) --------------
@@ -1262,6 +1282,7 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
       published.push(event);
       appendFileSync(EVENTS_PATH, `${JSON.stringify(event)}\n`);
       conversation = appendEvents(conversation, [event]);
+      if (event.type === 'context_usage' && event.manifest) promptRecorder?.noteManifest(event.manifest);
       if (event.type === 'status' || event.type === 'diff' || event.type === 'error') {
         say(`event ${event.type}`, {
           ...(event.type === 'status' ? { status: event.status } : {}),

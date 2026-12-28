@@ -12628,6 +12628,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   amended). An hour's write costs 2x input against 1.25x, and 1 of 331 gaps between model calls in 17
   recorded runs was over five minutes. The CLI's marks and the history mark change together, because
   the API refuses mixed lifetimes. Left: a live cost check.
+- [x] **PE33** The headless harness can save the prompts a run sent (`agent-run.ts --save-prompts`): one
+  file per model request with its messages as sent and its tools by size, plus an index of sizes. Before,
+  only sizes were recorded, and the text needed an HTTP proxy.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

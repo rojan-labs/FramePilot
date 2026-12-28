@@ -59,6 +59,7 @@ nohup node "$TSX" apps/desktop/scripts/agent-run.ts \
 | `--skip-memory-check` | off | Skips the refusal to start when less than 40% of memory is free. |
 | `--asr-provider` | the provider in Settings → AI | `whisper-cli` forces the engine's local whisper. Any other value is refused. See [Speech-to-text](#speech-to-text). |
 | `--packs-from` | none (empty store) | Run over a copy of an installed Capability Pack store, so masking, background removal, subject detection and the local visual packs work as in the app. See [Installed Capability Packs](#installed-capability-packs). |
+| `--save-prompts` | off | Save the text of every model request to `<out>/prompts/`. See [Outputs](#outputs-in---out). |
 
 ## Model under test
 
@@ -164,6 +165,12 @@ the copy falls back to a full byte copy of the store.
   by name and status, each diff with its operation types and commit verdict, steps
   (committed patches), operations applied, notices, errors, asks, the last two assistant
   messages, and peak process-tree RSS.
+- `prompts/`, with `--save-prompts` only: `NNN-<requestId>.md` for each model request in call
+  order, written before it is sent. It holds the reasoning effort, the tools with their size, and
+  every message as sent, with its cache marks. Pictures appear as `[image WxH label]` lines and tool
+  schemas are left out. `index.json` lists the sizes per request. `requestId` is the one in the
+  `context_usage` events; a call with no such event is `unlabelled`. The text is the user's own
+  project and conversation, so treat the folder like the project.
 - `harness.log`, `sidecar.log`, `projects/` (the scratch projects root), and `state/` (run
   WAL, revisions, stock quota, and the pack store: empty, or the `--packs-from` clone).
 
