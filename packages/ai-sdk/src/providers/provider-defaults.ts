@@ -16,6 +16,7 @@
  * edit: `model-capabilities.ts` derives the context window from the model id, so a default
  * that names a model with a different window silently changes how much history fits.
  */
+import type { ProviderConfig, ReasoningEffort } from './types.js';
 
 /** Anthropic — the default agent model. */
 export const ANTHROPIC_DEFAULT_MODEL = 'claude-opus-4-8';
@@ -93,3 +94,43 @@ export const NVIDIA_DEFAULT_MODEL = 'meta/llama-3.1-70b-instruct';
  * size context with before the first call. A host that serves anything else sets it.
  */
 export const OPENAI_COMPATIBLE_DEFAULT_MODEL = 'gpt-4o-mini';
+
+/**
+ * The thinking effort a request gets when it names none.
+ *
+ * The SDK's own default is `high` — chosen for an interactive Claude Code session, where
+ * a person waits on one answer. Here every unlabelled request is a harness call that pays
+ * per second of thinking: the classifier, the repair pass, the caption-emphasis and vision
+ * judges, plan generation. The repair pass alone thought for 26 s and 12 s at that default
+ * to propose no change in the two slowest recorded Claude turns (TRACKING.md §X4). The
+ * orchestrator's displayed-reasoning path already treats `medium` as its floor, so the
+ * adapter does the same for the rest rather than inherit a default meant for someone else.
+ */
+export const CLAUDE_AGENT_SDK_DEFAULT_EFFORT = 'medium' as const;
+
+/**
+ * The effort `claude-agent-sdk` sends. Here, not in the adapter, so the lazy wrapper can answer
+ * `effortFor` before the adapter loads with the same rule the adapter sends by.
+ *
+ * @param config - The provider's configuration; its fixed effort wins.
+ * @param requested - The effort the request names, if any.
+ */
+export function resolveClaudeAgentSdkEffort(
+  config: Pick<ProviderConfig, 'reasoningEffort'>,
+  requested: ReasoningEffort | undefined,
+): ReasoningEffort {
+  return config.reasoningEffort ?? requested ?? CLAUDE_AGENT_SDK_DEFAULT_EFFORT;
+}
+
+/**
+ * The effort `openai-codex` sends, or `undefined` when it sends none and the model decides.
+ *
+ * @param config - The provider's configuration; its fixed effort wins.
+ * @param requested - The effort the request names, if any.
+ */
+export function resolveOpenAiCodexEffort(
+  config: Pick<ProviderConfig, 'reasoningEffort'>,
+  requested: ReasoningEffort | undefined,
+): ReasoningEffort | undefined {
+  return config.reasoningEffort ?? requested;
+}

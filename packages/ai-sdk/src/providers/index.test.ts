@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { createProviderFromConfig, resolveTierProviderConfigs } from './index.js';
 import type { ModelTier } from '../kernel/proposers/types.js';
+import type { ProviderName } from './types.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -84,5 +85,23 @@ describe('the provider a host is handed', () => {
     );
     expect(createProviderFromConfig({ name: 'anthropic' }).refreshPromptCache).toBeUndefined();
     expect(createProviderFromConfig({ name: 'mock' }).refreshPromptCache).toBeUndefined();
+  });
+
+  it.each(['claude-agent-sdk', 'openai-codex'] as const)(
+    'knows the effort %s sends before the adapter loads',
+    (name) => {
+      const fixed = createProviderFromConfig({ name, reasoningEffort: 'low' });
+      expect(fixed.effortFor?.('medium')).toBe('low');
+      expect(createProviderFromConfig({ name }).effortFor?.('medium')).toBe('medium');
+    },
+  );
+
+  it('answers with the default of the adapter, and with none where no effort is sent', () => {
+    const effortFor = (name: ProviderName) =>
+      createProviderFromConfig({ name }).effortFor?.(undefined);
+    expect(effortFor('claude-agent-sdk')).toBe('medium');
+    expect(effortFor('openai-codex')).toBeUndefined();
+    const langChain = createProviderFromConfig({ name: 'anthropic', reasoningEffort: 'low' });
+    expect(langChain.effortFor?.('medium')).toBeUndefined();
   });
 });

@@ -267,6 +267,7 @@ import {
   type ContextManifest,
   type DurableMemoryStatus,
   buildRequestManifest,
+  type RequestManifestInput,
   effectiveInputTokens,
   memoryStatusFrom,
   toolSchemaCost,
@@ -461,6 +462,18 @@ export interface ModelCallContext {
 function contextWindowFor(input: ContextInput, provider?: AiProvider): number {
   if (input.budget?.contextWindow !== undefined) return input.budget.contextWindow;
   return capabilitiesFor(provider?.name, provider?.modelId).contextWindow;
+}
+
+/** What a request manifest records about the provider that serves the request. */
+function manifestProvider(
+  provider: AiProvider,
+): Pick<RequestManifestInput, 'provider' | 'model' | 'effortFor'> {
+  return {
+    provider: provider.name,
+    ...(provider.modelId ? { model: provider.modelId } : {}),
+    // Called on the provider: its answer reads the provider's own config.
+    ...(provider.effortFor ? { effortFor: (requested) => provider.effortFor?.(requested) } : {}),
+  };
 }
 
 /** The tokens held back for the model's reply — never available to the prompt. */
@@ -6440,8 +6453,7 @@ export class Orchestrator {
     const repairCapabilities = capabilitiesFor(repairProvider.name, repairProvider.modelId);
     const repairManifest = buildRequestManifest({
       requestId: `repair:${String(args.stepIndex)}`,
-      provider: repairProvider.name,
-      ...(repairProvider.modelId ? { model: repairProvider.modelId } : {}),
+      ...manifestProvider(repairProvider),
       contextWindow: contextWindowFor(args.input, repairProvider),
       windowSource: repairCapabilities.source,
       reservedOutputTokens: reservedOutputFor(args.input, repairProvider),
@@ -7174,8 +7186,7 @@ export class Orchestrator {
       ...(previous === undefined ? {} : { previousToolSchemaTokens: previous }),
       /* v8 ignore next -- no caller currently constructs a `{ kind: 'silent' }` sink; the union member exists for a future silent-stream caller. */
       requestId: sink.kind === 'assistant' ? sink.id : 'silent',
-      provider: this.provider.name,
-      ...(this.provider.modelId ? { model: this.provider.modelId } : {}),
+      ...manifestProvider(this.provider),
       contextWindow: modelCall.contextWindow,
       windowSource: modelCall.windowSource ?? capabilities.source,
       /* v8 ignore next -- unreachable: every streamAssistant caller supplies reservedOutputTokens via reservedOutputFor(), which always returns a number, so the capabilities fallback never runs today. */
@@ -8071,8 +8082,7 @@ export class Orchestrator {
     const classifyRequest: AiCompletionRequest = { messages, reasoningEffort: 'low' };
     const manifest = buildRequestManifest({
       requestId: 'classify',
-      provider: provider.name,
-      ...(provider.modelId ? { model: provider.modelId } : {}),
+      ...manifestProvider(provider),
       contextWindow: contextWindowFor(input, provider),
       windowSource: capabilities.source,
       reservedOutputTokens: reservedOutputFor(input, provider),
@@ -9765,8 +9775,7 @@ export class Orchestrator {
           withProviderUsage(
             buildRequestManifest({
               requestId: `cache-refresh:${String(refreshedStep)}:${String(refreshCount)}`,
-              provider: provider.name,
-              ...(provider.modelId ? { model: provider.modelId } : {}),
+              ...manifestProvider(provider),
               contextWindow: contextWindowFor(input, provider),
               windowSource: capabilitiesFor(provider.name, provider.modelId).source,
               reservedOutputTokens: reservedOutputFor(input, provider),

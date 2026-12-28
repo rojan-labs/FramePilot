@@ -318,6 +318,14 @@ describe('buildRequestManifest', () => {
     expect(lowEffort.reasoningEffort).toBe('low');
   });
 
+  it('records the effort the provider sends over the one the request asked for', () => {
+    const asked = { ...base, request: { ...request, reasoningEffort: 'medium' as const } };
+    expect(buildRequestManifest({ ...asked, effortFor: () => 'low' }).reasoningEffort).toBe('low');
+    expect(buildRequestManifest({ ...asked, effortFor: () => undefined })).not.toHaveProperty(
+      'reasoningEffort',
+    );
+  });
+
   it('itemises a payload the assembler never produced, so agent calls are accounted for', () => {
     const manifest = buildRequestManifest(base);
     expect(manifest.sections.map((s) => ({ label: s.label, type: s.type }))).toEqual([

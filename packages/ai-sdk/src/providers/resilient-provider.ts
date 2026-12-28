@@ -71,6 +71,13 @@ export class ResilientProvider implements AiProvider {
     return this.inner.modelId;
   }
 
+  /** Delegated for the same reason, and absent when the inner provider does not say. */
+  public get effortFor(): AiProvider['effortFor'] {
+    const { inner } = this;
+    if (inner.effortFor === undefined) return undefined;
+    return (requested) => inner.effortFor?.(requested);
+  }
+
   /**
    * Passed through, and absent when the inner provider has none, so the orchestrator still sees
    * which providers can do it. Not retried: a refresh that failed is worth less than the wait.

@@ -115,7 +115,10 @@ import type { AiModelOption } from '@framepilot/shared-types';
 import { ProviderError } from '../reliability/types.js';
 import { cacheRefreshRequest } from './cache-refresh.js';
 import type { Usage } from '../reliability/types.js';
-import { CLAUDE_AGENT_SDK_DEFAULT_MODEL } from './provider-defaults.js';
+import {
+  CLAUDE_AGENT_SDK_DEFAULT_MODEL,
+  resolveClaudeAgentSdkEffort,
+} from './provider-defaults.js';
 import type {
   AiCompletionRequest,
   AiMessage,
@@ -123,6 +126,7 @@ import type {
   AiResponse,
   ProviderChunk,
   ProviderConfig,
+  ReasoningEffort,
   ToolCall,
   ToolDescriptor,
 } from './types.js';
@@ -231,19 +235,6 @@ export function claudeProcessEnv(
 
 /** How long a pre-spawned process may wait for a prompt before it is abandoned. */
 export const PREWARM_IDLE_MS = 60_000;
-
-/**
- * The thinking effort a request gets when it names none.
- *
- * The SDK's own default is `high` — chosen for an interactive Claude Code session, where
- * a person waits on one answer. Here every unlabelled request is a harness call that pays
- * per second of thinking: the classifier, the repair pass, the caption-emphasis and vision
- * judges, plan generation. The repair pass alone thought for 26 s and 12 s at that default
- * to propose no change in the two slowest recorded Claude turns (TRACKING.md §X4). The
- * orchestrator's displayed-reasoning path already treats `medium` as its floor, so the
- * adapter does the same for the rest rather than inherit a default meant for someone else.
- */
-export const CLAUDE_AGENT_SDK_DEFAULT_EFFORT = 'medium' as const;
 
 /** Whether the adapter pre-spawns the next process (see the module header). */
 export function prewarmEnabled(
@@ -709,6 +700,11 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
     return this.config.model ?? CLAUDE_AGENT_SDK_DEFAULT_MODEL;
   }
 
+  /** The effort {@link run} sends; see {@link AiProvider.effortFor}. */
+  public effortFor(requested: ReasoningEffort | undefined): ReasoningEffort {
+    return resolveClaudeAgentSdkEffort(this.config, requested);
+  }
+
   public async complete(request: AiCompletionRequest, signal?: AbortSignal): Promise<AiResponse> {
     const text: string[] = [];
     const reasoning: string[] = [];
@@ -786,8 +782,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
   ): AsyncIterable<ProviderChunk> {
     const { systemPrompt, content } = renderMessages(request.messages);
     const tools = request.tools ?? [];
-    const effort =
-      this.config.reasoningEffort ?? request.reasoningEffort ?? CLAUDE_AGENT_SDK_DEFAULT_EFFORT;
+    const effort = this.effortFor(request.reasoningEffort);
     const key = warmProcessKey(this.modelId, systemPrompt, tools, effort);
     // Everything fixed at spawn, built afresh per process: the MCP server instance is bound
     // to the process it is handed to, so a warm spawn gets its own.

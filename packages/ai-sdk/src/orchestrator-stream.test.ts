@@ -17,6 +17,7 @@ import { INHERITED_PREFIX, critique } from './critic.js';
 import { unusableHostPayload } from './reliability/refusal-notes.js';
 import { applyProjectPatch, invertProjectPatch, type AnyOperation } from '@framepilot/editor-core';
 import { MockProvider } from './providers/mock.js';
+import { ResilientProvider } from './providers/resilient-provider.js';
 import { reduceEvents, type AiEvent } from './events.js';
 import { InMemoryPatchCommitLedger } from './kernel/commit-ledger.js';
 import { parseLedgerSnapshot, type LedgerSnapshot } from './ledger.js';
@@ -401,6 +402,25 @@ describe('streamChat', () => {
     const provider = new ScriptedProvider([{ text: 'done' }]);
     await drain(new Orchestrator(provider).streamChat(input, opts()));
     expect(provider.requests[0]?.reasoningEffort).toBe('medium');
+  });
+
+  it('records the effort a fixed provider sends, not the one the agent step asked for', async () => {
+    class FixedEffortProvider extends ScriptedProvider {
+      private readonly fixed = 'low' as const;
+      public effortFor() {
+        return this.fixed;
+      }
+    }
+    const provider = new FixedEffortProvider([{ text: 'done' }]);
+    const events = await drain(
+      new Orchestrator(new ResilientProvider(provider)).streamAgent(input, opts(), { maxSteps: 1 }),
+    );
+    expect(provider.requests[0]?.reasoningEffort).toBe('medium');
+    const efforts = events.flatMap((e) =>
+      e.type === 'context_usage' ? [e.manifest.reasoningEffort] : [],
+    );
+    expect(efforts.length).toBeGreaterThan(0);
+    expect(new Set(efforts)).toEqual(new Set(['low']));
   });
 
   it('does NOT ask for reasoning on a call with nowhere to show it', async () => {

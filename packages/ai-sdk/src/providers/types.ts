@@ -355,6 +355,15 @@ export interface AiProvider {
    * value degrades to the provider's conservative floor, never to a wrong number.
    */
   readonly modelId?: string | undefined;
+  /**
+   * The effort this instance sends for a request that names `requested`, after the host's fixed
+   * setting and the provider's own default; `undefined` when it sends none. The context manifest
+   * records this, so a provider that sends an effort must send exactly what it answers here.
+   *
+   * Absent means unknown, and the manifest then keeps the request's own value.
+   */
+  readonly effortFor?:
+    ((requested: ReasoningEffort | undefined) => ReasoningEffort | undefined) | undefined;
   complete(request: AiCompletionRequest, signal?: AbortSignal): Promise<AiResponse>;
   stream?(request: AiCompletionRequest, signal?: AbortSignal): AsyncIterable<ProviderChunk>;
   /**
