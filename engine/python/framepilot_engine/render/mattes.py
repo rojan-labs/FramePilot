@@ -53,6 +53,7 @@ from typing import IO, Any
 import numpy as np
 import numpy.typing as npt
 
+from framepilot_engine.effects.speed_curve import has_speed_ramp
 from framepilot_engine.media.ffmpeg import find_export_ffmpeg, find_ffprobe
 from framepilot_engine.media.untrusted import bounded_decode_input_options
 from framepilot_engine.render.pts_reader import VideoTiming
@@ -507,6 +508,8 @@ def prepare_matte(
         tolerance = 0.5 / project_fps if project_fps > 0 else 1e-3
         source_start = float(clip.source_start)
         source_end = float(clip.source_end if clip.source_end is not None else clip.source_start)
+        if clip.speed == 0 and not has_speed_ramp(clip):
+            source_end = source_start  # A freeze plays its first frame for its whole length.
         coverage = artifact.coverage
         if (
             source_start < float(coverage.source_start) - tolerance

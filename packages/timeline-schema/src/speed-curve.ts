@@ -72,6 +72,11 @@ export function hasSpeedRamp(clip: Pick<Clip, 'speedRamp'>): boolean {
   return (clip.speedRamp?.length ?? 0) > 0;
 }
 
+/** Whether the clip holds one source frame, the one at `sourceStart`, for its whole length. */
+export function isFreezeFrame(clip: Pick<Clip, 'speed' | 'speedRamp'>): boolean {
+  return clip.speed === 0 && !hasSpeedRamp(clip);
+}
+
 /**
  * The ramp's points in source-time order, with anything unusable dropped.
  *

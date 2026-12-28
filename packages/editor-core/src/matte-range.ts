@@ -22,6 +22,7 @@ import {
   underlaySourceTime,
   type Underlay,
 } from './frame-plan.js';
+import { isFreezeFrame } from './speed-curve.js';
 
 /**
  * The transition a handle has room for before anyone adds one, seconds of programme time.
@@ -36,6 +37,9 @@ export const HANDLE_TRANSITION_SECONDS = 1.2;
  * sizes a tolerance: the edge frame sits up to a frame outside the window, which is no lag to see.
  */
 const TOLERANCE_FPS = 24;
+
+/** The least source a mask track covers past each end of the clip, for a later trim. */
+const TRACK_HANDLE_SECONDS = 2;
 
 /** A half-open range of an asset, in source seconds. */
 export interface SourceRange {
@@ -64,20 +68,45 @@ function underlaysShowing(project: TimelineAndAssets, clip: Clip): readonly Unde
 const rampSeconds = ({ window }: Underlay): number => window[1] - window[0];
 
 /**
+ * The source range a background removal of `clip` covers.
+ *
+ * A freeze shows one frame for its whole length, so only that frame and {@link
+ * MATTE_HANDLE_SECONDS} each side are made: the neighbours steady its edges, and nudging the freeze
+ * keeps the cut-out. Everything else is the clip and its handles ({@link sourceRangeWithHandles}).
+ */
+export function matteSourceRange(project: TimelineAndAssets, clip: Clip): SourceRange {
+  const asset = project.assets.find(({ id }) => id === clip.assetId);
+  if (asset?.kind === 'image' || !isFreezeFrame(clip)) {
+    return sourceRangeWithHandles(project, clip, MATTE_HANDLE_SECONDS);
+  }
+  return {
+    sourceStart: Math.max(0, clip.sourceStart - MATTE_HANDLE_SECONDS),
+    sourceEnd: Math.min(
+      clip.sourceStart + MATTE_HANDLE_SECONDS,
+      Math.max(clip.sourceEnd, asset?.durationSeconds ?? Number.POSITIVE_INFINITY),
+    ),
+  };
+}
+
+/**
  * The source range a pass over `clip` covers: what the clip shows, and a handle each side.
  *
- * Each handle is the longest of: {@link MATTE_HANDLE_SECONDS}, which a later trim can use; the
+ * Each handle is the longest of: `trimSeconds`, which a later trim can use; the
  * source {@link HANDLE_TRANSITION_SECONDS} of transition would play at the speed the shot has at
  * that cut (never longer than the shot, which no transition is); and the source the transitions it
  * is under now play. Clamped to the ends of the source. A photo is one frame and has no handles.
  */
-export function sourceRangeWithHandles(project: TimelineAndAssets, clip: Clip): SourceRange {
+export function sourceRangeWithHandles(
+  project: TimelineAndAssets,
+  clip: Clip,
+  trimSeconds: number = TRACK_HANDLE_SECONDS,
+): SourceRange {
   const asset = project.assets.find(({ id }) => id === clip.assetId);
   if (asset?.kind === 'image') return { sourceStart: clip.sourceStart, sourceEnd: clip.sourceEnd };
   const underlays = underlaysShowing(project, clip);
   const expected = Math.min(HANDLE_TRANSITION_SECONDS, clip.end - clip.start);
-  let head = MATTE_HANDLE_SECONDS;
-  let tail = MATTE_HANDLE_SECONDS;
+  let head = trimSeconds;
+  let tail = trimSeconds;
   for (const role of ['in', 'out'] as const) {
     const ramps = underlays.filter((underlay) => underlay.role === role).map(rampSeconds);
     const rate = underlayRate(clip, role);

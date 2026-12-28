@@ -533,7 +533,13 @@ describe('cut-outs', () => {
     expect(outcome.summary).not.toMatch(/\d/);
     expect(outcome.data).toMatchObject({
       code: 'needs_editor_start',
-      job: { assetId: 'asset', clipId: 'shot', sourceStart: 0, sourceEnd: 6, prompts: [] },
+      job: {
+        assetId: 'asset',
+        clipId: 'shot',
+        sourceStart: 0,
+        sourceEnd: expect.closeTo(5.26, 6),
+        prompts: [],
+      },
     });
     expect((outcome.data as { estimateSeconds: number }).estimateSeconds).toBeGreaterThan(600);
   });
@@ -566,6 +572,35 @@ describe('cut-outs', () => {
     expect(seen[0]?.intent.sourceStart).toBeCloseTo(14.96, 6);
     expect(seen[0]?.intent.sourceEnd).toBeCloseTo(33.04, 6);
     expect(seen[1]?.intent.sourceEnd).toBe(60);
+  });
+
+  it('looks for a freeze’s subject on the frame it holds, and cuts out only that moment', async () => {
+    const { project, projectPath } = await openProject(4);
+    const shot = project.timeline.tracks[0]!.clips[0]!;
+    const track = {
+      ...project.timeline.tracks[0]!,
+      clips: [{ ...shot, sourceStart: 20, sourceEnd: 24, speed: 0 }],
+    };
+    const freeze: Project = { ...project, timeline: { ...project.timeline, tracks: [track] } };
+    const seen: { intent: { sourceStart: number; sourceEnd: number; prompts: unknown[] } }[] = [];
+    const run = executor(projectPath, { matte: matte(MATTE_DONE, seen, 'fast') });
+    const found = await run.run(
+      { name: 'find_mask_targets', arguments: { clipId: 'shot', description: 'her face' } },
+      ctxOf(freeze),
+    );
+    const targets = MaskTargetsResultSchema.parse(found.data);
+    expect(targets.candidates.map(({ sourceTime }) => sourceTime)).toEqual([20]);
+    const candidateId = targets.candidates[0]!.candidateId;
+    const outcome = await run.run(
+      { name: 'remove_background', arguments: { clipId: 'shot', candidateId } },
+      ctxOf(freeze),
+    );
+    expect(outcome.status, outcome.summary).toBe('completed');
+    expect(seen[0]?.intent).toMatchObject({
+      sourceStart: 19.5,
+      sourceEnd: 20.5,
+      prompts: [{ kind: 'box', sourceTime: 20 }],
+    });
   });
 
   it('judges the cost by the engine that will run: the same clip starts when Fast is available (ADR 0182)', async () => {

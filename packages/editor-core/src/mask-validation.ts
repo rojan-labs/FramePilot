@@ -31,6 +31,7 @@ import {
   type MaskOperation,
 } from './mask-operations.js';
 import type { Operation } from './operations.js';
+import { isFreezeFrame } from './speed-curve.js';
 import {
   PICTURE_LANE_TYPES,
   clipRenderKind,
@@ -606,7 +607,8 @@ function isStillClip(clip: Clip, context: MaskValidationContext): boolean {
  * Run after any operation that can move a clip's source range (trim, slip, split, speed), on
  * the tracks it touched: a trim that extends past the matte's coverage would otherwise export
  * un-matted frames with no warning. A still is exempt: its matte is the photo's one frame, so
- * every moment of the clip is covered however it is trimmed or split.
+ * every moment of the clip is covered however it is trimmed or split. A freeze plays one frame,
+ * its first, so that is all its matte must cover (`matteSourceRange` makes no more).
  */
 export function matteCoverageIssues(
   tracks: readonly Track[],
@@ -619,10 +621,11 @@ export function matteCoverageIssues(
   for (const track of tracks) {
     for (const clip of track.clips) {
       if (isStillClip(clip, context)) continue;
+      const shownEnd = isFreezeFrame(clip) ? clip.sourceStart : clip.sourceEnd;
       for (const mask of masksOf(clip)) {
         if (mask.kind !== 'matte' || !mask.enabled) continue;
         const { sourceStart, sourceEnd } = mask.artifact.coverage;
-        if (clip.sourceStart < sourceStart - tolerance || clip.sourceEnd > sourceEnd + tolerance) {
+        if (clip.sourceStart < sourceStart - tolerance || shownEnd > sourceEnd + tolerance) {
           issues.push(
             error(
               'matte_out_of_coverage',

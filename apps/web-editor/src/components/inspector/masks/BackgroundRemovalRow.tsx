@@ -20,7 +20,7 @@ import { type JSX, useEffect, useState } from 'react';
 import {
   assetDisplaySize,
   cutoutHeldUnderTransition,
-  sourceRangeWithHandles,
+  matteSourceRange,
 } from '@framepilot/editor-core';
 import { masksOf, type Clip } from '@framepilot/timeline-schema';
 import type { MatteValidationIssueWire } from '@framepilot/shared-types';
@@ -152,7 +152,7 @@ export function BackgroundRemovalRow({
   // A photo's matte is one frame, made from the photo itself: no handles to cover, and one
   // frame of work however long the clip plays.
   const isStill = clipAsset?.kind === 'image';
-  const coverage = sourceRangeWithHandles(editor.state, clip);
+  const coverage = matteSourceRange(editor.state, clip);
   // The longer side: the other can be cut short by the end of the file.
   const handleSeconds = Number(
     Math.max(clip.sourceStart - coverage.sourceStart, coverage.sourceEnd - clip.sourceEnd).toFixed(

@@ -48,10 +48,28 @@ The clip, plus a **handle** on each side: extra footage before and after the par
 says how long it is. The handle is there for two reasons:
 
 - **Transitions.** While the next shot arrives, this one keeps playing past its cut. With a handle the
-  cut-out follows the subject there too. A shot that plays fast uses more footage during a
-  transition, so it gets a longer handle.
+  cut-out follows the subject there too. It has room for a 1.2 second transition at the speed the shot
+  has at that cut: about 1.3 seconds of footage at normal speed, more for a fast shot, less for slow
+  motion.
 - **Small trims.** Trimming, slipping or extending the clip inside the handle keeps the cut-out. There
-  is nothing to run again.
+  is nothing to run again. There is always at least half a second.
+
+A trim past the handle is refused with "does not cover the clip's whole source range". Turn the
+background removal off, make the trim, and run it again.
+
+**A freeze frame** shows one moment, so only that moment is cut out, with half a second each side so
+the freeze can be nudged. If you set the clip playing again, the rest of the shot has no cut-out: turn
+the background removal off first, change the speed, and run it again.
+
+Why no longer: footage you never see costs the same time as footage you do, and on Fast it can make
+the cut-out worse. Fast decides what is background by looking at the whole range. On a real freeze
+frame, two seconds of unseen footage each side made it cut holes in the skater's face; half a second
+each side did not, and took a tenth of the time.
+
+**Every source frame in the range is cut out, also on 60 fps footage in a 30 fps project.** Skipping
+the frames the project does not show was measured and rejected: the Fast engine steadies edges and
+follows the subject from frame to frame, so with half the frames the ones you do see change, on some
+frames by a visible piece of the picture. Slow motion and a later slip need the skipped frames too.
 
 The handle stops at the start and end of the file.
 
