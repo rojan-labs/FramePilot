@@ -458,7 +458,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13486,
+      "usedTokens": 13462,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -533,7 +533,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 201,
+            "tokenEstimate": 177,
             "included": true
           },
           {
@@ -562,9 +562,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13486,
+          "estimatedInputTokensBeforeSend": 13462,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178322,
+          "estimatedRemainingCapacity": 178346,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -803,7 +803,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13595,
+      "usedTokens": 13514,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -878,14 +878,14 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 201,
+            "tokenEstimate": 177,
             "included": true
           },
           {
             "id": "s11",
             "type": "conversation",
             "label": "run history",
-            "tokenEstimate": 153,
+            "tokenEstimate": 96,
             "included": true
           },
           {
@@ -907,9 +907,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13595,
+          "estimatedInputTokensBeforeSend": 13514,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178213,
+          "estimatedRemainingCapacity": 178294,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1148,7 +1148,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13704,
+      "usedTokens": 13566,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1223,14 +1223,14 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 201,
+            "tokenEstimate": 177,
             "included": true
           },
           {
             "id": "s11",
             "type": "conversation",
             "label": "run history",
-            "tokenEstimate": 262,
+            "tokenEstimate": 148,
             "included": true
           },
           {
@@ -1252,9 +1252,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13704,
+          "estimatedInputTokensBeforeSend": 13566,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178104,
+          "estimatedRemainingCapacity": 178242,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1493,7 +1493,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13813,
+      "usedTokens": 13618,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1568,14 +1568,14 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 201,
+            "tokenEstimate": 177,
             "included": true
           },
           {
             "id": "s11",
             "type": "conversation",
             "label": "run history",
-            "tokenEstimate": 371,
+            "tokenEstimate": 200,
             "included": true
           },
           {
@@ -1597,9 +1597,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13813,
+          "estimatedInputTokensBeforeSend": 13618,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 177995,
+          "estimatedRemainingCapacity": 178190,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

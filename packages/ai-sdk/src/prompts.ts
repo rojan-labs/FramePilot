@@ -280,8 +280,8 @@ const TALKING_TO_THE_EDITOR = [
  *   typeface on seventeen titles and no transitions.
  */
 const HOW_YOU_WORK = [
-  'The RUN STATE briefing is your memory of this run: what is established, what you decided,',
-  'what has been applied. Trust it, do what DO THIS NOW names, and inspect what you still',
+  'The run history and the RUN STATE briefing are your memory of this run: what you read,',
+  'decided and applied. Trust them, do what DO THIS NOW names, and inspect what you still',
   'need to decide well — not what you already know.',
   "The timeline you were given is the editor's work so far, earlier runs and their own edits",
   'included. Build on it: adjust, extend or fix the specific clips that need it.',

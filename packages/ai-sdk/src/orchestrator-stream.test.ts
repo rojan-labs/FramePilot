@@ -1757,8 +1757,8 @@ describe('streamAgent', () => {
     // Once, not once per turn: a body duplicated into the rolling log would be re-billed
     // every turn and would age out with it.
     expect(last.split(skill.body)).toHaveLength(2);
-    // And the log note points at the pinned copy rather than repeating it.
-    expect(last).toContain('keyframe-animation playbook loaded');
+    // And the step's own note points at the pinned copy rather than repeating it.
+    expect(last).toContain('its full playbook is above, in the run history');
     // The account names it, apart from the history it sits in.
     const usage = events.filter((e) => e.type === 'context_usage').at(-1);
     const rows = usage?.type === 'context_usage' ? usage.manifest.sections : [];

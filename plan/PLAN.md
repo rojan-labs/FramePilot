@@ -12636,6 +12636,11 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   repeated in the caption); a look through the cut groups tiles of one clip; clips that only had a setting
   changed are counted past six; standing advice left the loudness, zoom, silence and look results; a
   repeated read answers with its digest, not JSON. Clips an edit added keep their ids.
+- [x] **PE35** The run briefing no longer repeats the run history (ADR 0213, amended). It is written again on
+  every call, and 7,400 of 27,900 characters in one recorded request were lists of reads and edits the
+  history above already showed; they come back only if the history drops an entry. Edits held back while
+  the assistant asks a question are no longer filed as failed, which had also told the editor "35 proposed
+  changes did not go through" about edits made on the next step. A failure is filed per refused call.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

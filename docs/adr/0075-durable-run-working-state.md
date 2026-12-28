@@ -80,6 +80,10 @@ operations, verifications, operations that must not be repeated, and the one nex
 in that order, so the run-stable head stays prompt-prefix-cache stable (E3.2). The action
 log survives only as a short prose tail for continuity, no longer as the memory channel.
 
+_Amended 2026-12-28 ([ADR 0213](0213-one-run-history-owns-the-words-the-results-and-the-pictures.md)):_
+the run history now carries the established facts and the succeeded operations. The briefing lists them
+only when the history has lost an entry, or for facts the history never showed.
+
 **4. Execution is forward-only across explicit task stages.** Nine stages
 (`interpret`, `inspect`, `analyze`, `plan`, `apply`, `enhance`, `verify`, `repair`,
 `complete`), each with defined entry requirements, permitted information, output,

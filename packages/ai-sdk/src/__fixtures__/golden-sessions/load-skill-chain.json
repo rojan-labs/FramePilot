@@ -454,7 +454,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13618,
+      "usedTokens": 13565,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -529,7 +529,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 232,
+            "tokenEstimate": 179,
             "included": true
           },
           {
@@ -558,9 +558,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13618,
+          "estimatedInputTokensBeforeSend": 13565,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178190,
+          "estimatedRemainingCapacity": 178243,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -917,7 +917,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13885,
+      "usedTokens": 13793,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -992,7 +992,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 479,
+            "tokenEstimate": 387,
             "included": true
           },
           {
@@ -1021,9 +1021,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13885,
+          "estimatedInputTokensBeforeSend": 13793,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 177923,
+          "estimatedRemainingCapacity": 178015,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

@@ -98,3 +98,16 @@ API refuses a 1-hour mark after a 5-minute one with a 400. A gap over five minut
 again, once.
 
 The cost tables above used 2 × written and were not recomputed. The rate is now 1.25 × written.
+
+## Amendment (2026-12-28) — the briefing no longer repeats the history
+
+The message that changes every turn sits after the cache mark, so it is written again on every call.
+In one recorded request 7,400 of its 27,900 characters were the briefing's ESTABLISHED and ALREADY
+APPLIED sections, which list the reads and edits the history above them already shows.
+
+While the history holds the whole run, the briefing leaves ALREADY APPLIED out, keeps in ESTABLISHED
+only the facts the history never showed (what an earlier run established, and what the picture check
+measured), and holds a FAILED row to 400 characters. A cleared result does not change this, because its
+call and its recall handle stay. Once an entry has been dropped whole, both sections come back in full:
+they are then its only record. A resumed run gets them too, because its checkpoint does not say whether
+anything had been dropped.

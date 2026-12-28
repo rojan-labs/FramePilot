@@ -425,7 +425,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13525,
+      "usedTokens": 13528,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -500,7 +500,7 @@
             "id": "s10",
             "type": "system",
             "label": "run briefing",
-            "tokenEstimate": 245,
+            "tokenEstimate": 248,
             "included": true
           },
           {
@@ -529,9 +529,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13525,
+          "estimatedInputTokensBeforeSend": 13528,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178283,
+          "estimatedRemainingCapacity": 178280,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

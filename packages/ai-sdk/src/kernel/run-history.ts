@@ -130,6 +130,7 @@ function withoutHandles(line: string): string {
 export class RunHistory {
   private entries: HistoryEntry[] = [];
   private omitted = 0;
+  private restored = false;
   private latestStep = 0;
   private cutRevision = 0;
   private cutState = 'as this run found it';
@@ -140,6 +141,7 @@ export class RunHistory {
 
   /** Take up a checkpoint's {@link lines}. Its pictures were not kept, and its lines say so. */
   public restore(lines: readonly string[]): void {
+    this.restored = true;
     for (const line of lines) {
       const playbook = PLAYBOOK_ENTRY.exec(line)?.[1];
       if (playbook !== undefined) {
@@ -181,6 +183,15 @@ export class RunHistory {
 
   public get playbookCount(): number {
     return this.pinned.size;
+  }
+
+  /**
+   * Is every step of the run still here? False once {@link fit} has dropped an entry whole, and
+   * for a resumed run, whose checkpoint does not say whether it was cut. A cleared result does
+   * not count: its call and its recall handle stay.
+   */
+  public get holdsWholeRun(): boolean {
+    return this.entries.length > 0 && this.omitted === 0 && !this.restored;
   }
 
   /** Something that happened to the run outside a step's tool results. */

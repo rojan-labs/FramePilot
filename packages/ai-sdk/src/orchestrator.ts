@@ -4704,8 +4704,8 @@ export class Orchestrator {
     const currentCut = history.currentCutLine();
     const steeringBlock = agentSteeringBlock(steeringMessage);
     // The briefing (ADR 0075 §3.3) is the run's present state; the history above it is how the
-    // run got there. A result may be cleared from the history for room, so a fact the run must
-    // hold belongs in the briefing, which is bounded by construction.
+    // run got there. The briefing repeats what the history shows only once an entry has been
+    // dropped from it whole, because this message is written again on every call.
     // WHERE YOU STAND: everything the self-check would say about the working copy as it is
     // now, for the findings this run is answerable for (`critic.ts#standingFindings`). Pure
     // and render-free — the same checks the end of the run reports — and in front of the
@@ -4721,6 +4721,7 @@ export class Orchestrator {
           ),
           modelPlan,
           this.canLookAtCut(working) ? cutCoverage(working, taskMemory.cutLooks.seen) : undefined,
+          history.holdsWholeRun,
         )
       : '';
     const turnMessage: AiMessage = {
@@ -6923,6 +6924,8 @@ export class Orchestrator {
      * has fallen to a new low is credited as progress instead of stall.
      */
     rejectionScale?: number;
+    /** The edits wait for the editor's answer; see `AgentTurnResult.heldForAnswer`. */
+    heldForAnswer?: boolean;
     /** What the record's note adds to the calls' own notes: what became of the whole turn. */
     outcome?: string;
     working: Project;
@@ -6973,6 +6976,7 @@ export class Orchestrator {
         record: { index, rationale, toolCalls, applied: false, note: `${baseNote}; ${outcome}` },
         applied: false,
         outcome,
+        heldForAnswer: true,
         working,
       };
     }
@@ -7500,6 +7504,8 @@ export class Orchestrator {
       rejectedOpCount: number;
       derivedOpCount: number;
       rejectionNotes: string[];
+      /** The refused calls, one per note. */
+      rejectedCalls: ToolCall[];
       /** The same rejections for the editor, one per note. */
       rejectionLabels: string[];
       /** What each editing call set out to change, in call order (see `CallEdit`). */
@@ -7558,6 +7564,7 @@ export class Orchestrator {
     let rejectedOpCount = 0;
     let derivedOpCount = 0;
     const rejectionNotes: string[] = [];
+    const rejectedCalls: ToolCall[] = [];
     /** One per entry of `rejectionNotes`, for the editor — see `AgentTurnResult.rejectionLabels`. */
     const rejectionLabels: string[] = [];
     const callEdits: CallEdit[] = [];
@@ -7904,6 +7911,7 @@ export class Orchestrator {
         if (outcome.rejectedOpCount) {
           rejectedOpCount += outcome.rejectedOpCount;
           rejectionNotes.push(outcome.note);
+          rejectedCalls.push(call);
           // The same refusal for the editor: what was attempted, then why it did not
           // happen. `data` over `note` for the reason `toolAttempts` gives above — it is
           // the original error, where the note may be the repeat guard's wrapper.
@@ -7952,6 +7960,7 @@ export class Orchestrator {
       rejectedOpCount,
       derivedOpCount,
       rejectionNotes,
+      rejectedCalls,
       rejectionLabels,
       callEdits,
       callFacts,
@@ -10302,6 +10311,7 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectedCalls,
           rejectionLabels,
           callEdits,
           callFacts,
@@ -10381,6 +10391,7 @@ export class Orchestrator {
           rejectedOpCount,
           derivedOpCount,
           rejectionNotes,
+          rejectionCalls: rejectedCalls.map((call) => turnSignature([call], revision) + frameStamp),
           rejectionLabels,
           callEdits,
           // E4.1: the turn's real reported usage, so the reducer can measure the
@@ -10608,6 +10619,7 @@ export class Orchestrator {
             ? {}
             : { rejectionScale: applied.rejectionScale }),
           ...(applied.satisfied === true ? { satisfied: true } : {}),
+          ...(applied.heldForAnswer === true ? { heldForAnswer: true } : {}),
           ...(pictureVerification === undefined ? {} : { pictureVerification }),
         });
       },

@@ -256,6 +256,27 @@ describe('RunHistory', () => {
     expect(compactions).toBeLessThanOrEqual(10);
   });
 
+  it('holds the whole run until an entry is dropped, not when a result is only cleared', () => {
+    const history = new RunHistory(true);
+    expect(history.holdsWholeRun).toBe(false);
+    for (let n = 1; n <= 12; n += 1) {
+      history.record(step(n, { notes: [`Read ${n} → ${'data '.repeat(100)}[ev_${n}]`] }));
+    }
+    const cleared = history.textTokens() - 1;
+    history.fit({ ...ROOMY, textTokens: cleared });
+    expect(textOf(history)).toContain(clearedWithHandle('ev_1'));
+    expect(history.holdsWholeRun).toBe(true);
+    history.fit({ ...ROOMY, textTokens: 10 });
+    expect(textOf(history)).toContain('left out for room');
+    expect(history.holdsWholeRun).toBe(false);
+  });
+
+  it('does not claim to hold the whole of a resumed run', () => {
+    const resumed = new RunHistory(true);
+    resumed.restore(['Step 9: Did thing 9']);
+    expect(resumed.holdsWholeRun).toBe(false);
+  });
+
   it('gives a model that cannot see no picture and no claim of one', () => {
     const history = new RunHistory(false);
     history.record(step(1, { pictures: [picture('source')] }));
