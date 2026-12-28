@@ -28,7 +28,9 @@ import {
   type Reference,
   type ToolResultEvent,
   type ViewNode,
+  describeRunContext,
   reduceEvents,
+  summarizeRunContext,
 } from '@framepilot/ai-sdk';
 import type { Conversation } from './conversation.js';
 
@@ -437,6 +439,19 @@ function renderLog(events: readonly AiEvent[]): readonly string[] {
 // ---------------------------------------------------------------------------
 
 /**
+ * What every model call in the log added up to, cache reads and writes included.
+ *
+ * In the header because the per-call `Context` sections already carry each figure, and a
+ * run that keeps rewriting its prompt cache only shows once they are summed.
+ */
+function contextSummary(events: readonly AiEvent[]): string | undefined {
+  const manifests = events.flatMap((event) =>
+    event.type === 'context_usage' && event.manifest ? [event.manifest] : [],
+  );
+  return manifests.length > 0 ? describeRunContext(summarizeRunContext(manifests)) : undefined;
+}
+
+/**
  * Export a conversation as a complete Markdown transcript — every message, thought,
  * tool call with its arguments and raw result, proposed edit with its operations,
  * status change, cost, and checkpoint in the log.
@@ -455,6 +470,7 @@ export function toMarkdown(conversation: Conversation): string {
       ['Updated', formatTs(conversation.updatedAt)],
       ['Final status', view.status],
       ['Events', conversation.events.length],
+      ['Context', contextSummary(conversation.events)],
     ]),
     ...renderLog(conversation.events),
   ].join('\n');

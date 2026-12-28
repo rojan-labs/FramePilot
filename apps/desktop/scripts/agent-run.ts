@@ -1483,6 +1483,12 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
   writeFileSync(path.join(OUT, 'final-project.fp.json'), serializeProject(finalProject));
   writeFileSync(path.join(OUT, 'conversation.json'), JSON.stringify(conversation));
   writeFileSync(path.join(OUT, 'run.md'), toMarkdown(conversation));
+  // One entry per model call: the ledger keeps each request's settled manifest over its estimate.
+  const contextLedger = ai.summarizeRunContext(
+    published.flatMap((event) =>
+      event.type === 'context_usage' && event.manifest ? [event.manifest] : [],
+    ),
+  );
   const summary = summarize(published as unknown as Record<string, unknown>[], {
     settlement,
     terminal,
@@ -1494,6 +1500,8 @@ async function runTurn(scratchProjectPath: string): Promise<void> {
     ...agentProvider,
     agentOptions,
     finalRevision: projectCommands.revision(project.id),
+    contextLedger,
+    contextDescription: ai.describeRunContext(contextLedger),
   });
   writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(summary, null, 2));
   say('run finished', {
@@ -1543,6 +1551,8 @@ interface SummaryContext {
   readonly reasoningEffort: string | null;
   readonly agentOptions: unknown;
   readonly finalRevision: number | undefined;
+  readonly contextLedger: import('@framepilot/ai-sdk').RunContextLedger;
+  readonly contextDescription: string;
 }
 
 /** What happened, counted from the published events (the same stream the sidebar renders). */
@@ -1608,6 +1618,17 @@ function summarize(events: readonly Record<string, unknown>[] & readonly unknown
     usage: lastUsage
       ? { tokens: lastUsage['tokens'], usd: lastUsage['usd'], modelCalls: lastUsage['modelCalls'] }
       : null,
+    // A figure the provider never reported is left out of the JSON, not written as 0.
+    context: {
+      modelCalls: context.contextLedger.modelCalls,
+      reportedInputTokens: context.contextLedger.reportedInputTokens,
+      cacheReadInputTokens: context.contextLedger.cacheReadInputTokens,
+      cacheWriteInputTokens: context.contextLedger.cacheWriteInputTokens,
+      cacheWriteShare: context.contextLedger.cacheWriteShare,
+      outputTokens: context.contextLedger.outputTokens,
+      peakRequestTokens: context.contextLedger.peakRequestTokens,
+      description: context.contextDescription,
+    },
     contextUsageEvents: list.filter((event) => event.type === 'context_usage').length,
     toolCalls: { total: toolCalls.size, byName },
     diffs,

@@ -12621,6 +12621,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   (ADR 0213, amended). It sat in the stable head, in front of the history in the cached prefix, so each
   `load_skill` billed the history again (116k tokens in one recorded run). A resumed run now keeps its
   playbooks too. Left: a live cost check.
+- [x] **PE31** A recorded run says how much input was read from the prompt cache and how much was written
+  to it: in `summary.json` of the headless harness and in the header of every exported transcript.
+  `summarizeRunContext` also kept each request's estimate over its settled figures, which dropped them.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

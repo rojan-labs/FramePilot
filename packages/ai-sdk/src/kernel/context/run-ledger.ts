@@ -47,9 +47,25 @@ export interface RunContextLedger {
   readonly estimatedInputTokens: number;
   /** Sum of provider-reported input, over the requests that reported it. */
   readonly reportedInputTokens?: number;
+  /**
+   * Input read from the prompt cache, and input written to it, across the run. Both absent
+   * when no request reported a cache count, so "cannot report" never reads as zero.
+   *
+   * They are separate because they fail separately: a write is billed ABOVE the uncached
+   * price, so a run that keeps rewriting its prefix is the expensive one, and the read
+   * share alone does not say whether the rest was new input or the same prefix again.
+   */
+  readonly cacheReadInputTokens?: number;
+  readonly cacheWriteInputTokens?: number;
   /** Cached input / reported input, over requests whose provider reported cache counts. */
   readonly cachedInputShare?: number;
-  /** Requests whose provider reported cache counts at all. */
+  /** Cache writes / reported input, over the same requests as {@link cachedInputShare}. */
+  readonly cacheWriteShare?: number;
+  /** Sum of provider-reported output, over the requests that reported it. */
+  readonly outputTokens?: number;
+  /** Largest provider-reported input of any one request. */
+  readonly peakRequestTokens?: number;
+  /** Requests whose provider reported a cache count at all, read or write. */
   readonly cacheReportingRequests: number;
   /** Tool-schema tokens across the run, and their share of everything assembled. */
   readonly toolSchemaTokens: number;
@@ -92,26 +108,46 @@ function tokensOfType(manifest: ContextManifest, type: string): number {
 }
 
 /**
+ * One manifest per request, preferring the settled one.
+ *
+ * A request emits its estimate before the send and the provider's figures after it. Only
+ * the second carries reported input and cache counts, so keeping the first would drop
+ * every reported number in the ledger.
+ */
+function settledManifests(manifests: readonly ContextManifest[]): readonly ContextManifest[] {
+  const byRequest = new Map<string, ContextManifest>();
+  for (const manifest of manifests) {
+    const isSettled = manifest.usage.providerReportedInputTokens !== undefined;
+    if (isSettled || !byRequest.has(manifest.requestId)) {
+      byRequest.set(manifest.requestId, manifest);
+    }
+  }
+  return [...byRequest.values()];
+}
+
+/**
  * Add up what a run spent on context.
  *
  * @param manifests - Every request's manifest, in the order the requests were made.
  *   Duplicates by `requestId` are collapsed (a manifest is emitted both before and after a
- *   send, and counting both would double every figure in this ledger).
+ *   send, and counting both would double every figure in this ledger); the settled one,
+ *   which carries the provider's own figures, wins.
  * @returns The run-level account. An empty input yields a ledger of zeroes rather than
  *   `undefined`, so a caller rendering a summary never has to branch.
  */
 export function summarizeRunContext(manifests: readonly ContextManifest[]): RunContextLedger {
-  const unique = new Map<string, ContextManifest>();
-  for (const manifest of manifests) {
-    if (!unique.has(manifest.requestId)) unique.set(manifest.requestId, manifest);
-  }
-  const requests = [...unique.values()];
+  const requests = settledManifests(manifests);
 
   let estimatedInputTokens = 0;
   let reportedInput = 0;
   let reportedInputRequests = 0;
-  let cachedInput = 0;
+  let peakRequestTokens = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  let cacheReportingInput = 0;
   let cacheReportingRequests = 0;
+  let output = 0;
+  let outputReportingRequests = 0;
   let toolSchemaTokens = 0;
   let toolSchemaTokensRebilled = 0;
   let toolSchemaChanges = 0;
@@ -129,10 +165,19 @@ export function summarizeRunContext(manifests: readonly ContextManifest[]): RunC
     if (usage.providerReportedInputTokens !== undefined) {
       reportedInput += usage.providerReportedInputTokens;
       reportedInputRequests += 1;
-      if (usage.cachedInputTokens !== undefined) {
-        cachedInput += usage.cachedInputTokens;
+      peakRequestTokens = Math.max(peakRequestTokens, usage.providerReportedInputTokens);
+      // Either count is a report. A cold call carries a write and no read, and skipping it
+      // would leave out exactly the calls that wrote the whole prefix.
+      if (usage.cachedInputTokens !== undefined || usage.cacheWriteInputTokens !== undefined) {
+        cacheRead += usage.cachedInputTokens ?? 0;
+        cacheWrite += usage.cacheWriteInputTokens ?? 0;
+        cacheReportingInput += usage.providerReportedInputTokens;
         cacheReportingRequests += 1;
       }
+    }
+    if (usage.providerReportedOutputTokens !== undefined) {
+      output += usage.providerReportedOutputTokens;
+      outputReportingRequests += 1;
     }
     const rebilled = usage.toolSchemaTokensRebilled;
     if (rebilled !== undefined && rebilled > 0) {
@@ -166,12 +211,19 @@ export function summarizeRunContext(manifests: readonly ContextManifest[]): RunC
   return {
     modelCalls: requests.length,
     estimatedInputTokens,
-    ...(reportedInputRequests > 0 ? { reportedInputTokens: reportedInput } : {}),
+    ...(reportedInputRequests > 0 ? { reportedInputTokens: reportedInput, peakRequestTokens } : {}),
+    ...(outputReportingRequests > 0 ? { outputTokens: output } : {}),
+    ...(cacheReportingRequests > 0
+      ? { cacheReadInputTokens: cacheRead, cacheWriteInputTokens: cacheWrite }
+      : {}),
     // Denominator is the reported input of the CACHE-REPORTING requests only. Dividing by
     // every request's input would dilute the rate with requests that could never have
     // contributed a hit — the same conflation `run-metrics.ts` refuses.
-    ...(cacheReportingRequests > 0 && reportedInput > 0
-      ? { cachedInputShare: cachedInput / reportedInput }
+    ...(cacheReportingInput > 0
+      ? {
+          cachedInputShare: cacheRead / cacheReportingInput,
+          cacheWriteShare: cacheWrite / cacheReportingInput,
+        }
       : {}),
     cacheReportingRequests,
     toolSchemaTokens,
@@ -218,7 +270,12 @@ export function describeRunContext(ledger: RunContextLedger): string {
     parts.push(`${pct(cacheable)} of it inside a cache breakpoint`);
   }
   if (ledger.cachedInputShare !== undefined) {
-    parts.push(`${pct(ledger.cachedInputShare)} served from cache`);
+    parts.push(`${pct(ledger.cachedInputShare)} read from cache`);
+    // Left out at zero: some providers report reads and never writes, and "0% written"
+    // would claim a measurement they did not make.
+    if (ledger.cacheWriteShare !== undefined && ledger.cacheWriteShare > 0) {
+      parts.push(`${pct(ledger.cacheWriteShare)} written to it`);
+    }
   } else {
     // Said plainly rather than shown as 0%: an unreported cache is not a cold one, and a
     // provider path that silently ignores the cache breakpoint looks identical to one that

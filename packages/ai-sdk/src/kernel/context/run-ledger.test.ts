@@ -59,6 +59,71 @@ describe('summarizeRunContext', () => {
     expect(summarizeRunContext([one, one]).estimatedInputTokens).toBe(1_000);
   });
 
+  it('keeps the settled manifest, not the estimate emitted before it', () => {
+    const estimated = manifest('r1', [['tool_schemas', 1_000]]);
+    const settled = manifest('r1', [['tool_schemas', 1_000]], {
+      providerReportedInputTokens: 1_200,
+      cachedInputTokens: 900,
+      cacheWriteInputTokens: 300,
+      providerReportedOutputTokens: 50,
+    });
+    for (const order of [
+      [estimated, settled],
+      [settled, estimated],
+    ]) {
+      expect(summarizeRunContext(order)).toMatchObject({
+        modelCalls: 1,
+        estimatedInputTokens: 1_000,
+        reportedInputTokens: 1_200,
+        cacheReadInputTokens: 900,
+        cacheWriteInputTokens: 300,
+        outputTokens: 50,
+      });
+    }
+  });
+
+  it('adds up what was read from the cache and what was written to it', () => {
+    // The first call of a run has a write and no read count at all. It still counts.
+    const ledger = summarizeRunContext([
+      manifest('r1', [['tool_schemas', 1_000]], {
+        providerReportedInputTokens: 1_000,
+        cacheWriteInputTokens: 1_000,
+        providerReportedOutputTokens: 40,
+      }),
+      manifest('r2', [['tool_schemas', 1_000]], {
+        providerReportedInputTokens: 3_000,
+        cachedInputTokens: 2_400,
+        cacheWriteInputTokens: 400,
+        providerReportedOutputTokens: 60,
+      }),
+    ]);
+    expect(ledger).toMatchObject({
+      reportedInputTokens: 4_000,
+      peakRequestTokens: 3_000,
+      cacheReadInputTokens: 2_400,
+      cacheWriteInputTokens: 1_400,
+      outputTokens: 100,
+      cacheReportingRequests: 2,
+    });
+    expect(ledger.cachedInputShare).toBeCloseTo(0.6, 5);
+    expect(ledger.cacheWriteShare).toBeCloseTo(0.35, 5);
+    expect(describeRunContext(ledger)).toContain('60% read from cache · 35% written to it');
+  });
+
+  it('takes both cache shares over the requests that reported a cache count', () => {
+    const ledger = summarizeRunContext([
+      manifest('r1', [['tool_schemas', 1_000]], { providerReportedInputTokens: 9_000 }),
+      manifest('r2', [['tool_schemas', 1_000]], {
+        providerReportedInputTokens: 1_000,
+        cachedInputTokens: 500,
+        cacheWriteInputTokens: 250,
+      }),
+    ]);
+    expect(ledger.reportedInputTokens).toBe(10_000);
+    expect(ledger.cachedInputShare).toBeCloseTo(0.5, 5);
+    expect(ledger.cacheWriteShare).toBeCloseTo(0.25, 5);
+  });
+
   it('sums what every call spent, and names the largest line', () => {
     const ledger = summarizeRunContext([
       manifest('r1', [
@@ -111,6 +176,9 @@ describe('summarizeRunContext', () => {
     ]);
     expect(ledger.cacheReportingRequests).toBe(0);
     expect(ledger.cachedInputShare).toBeUndefined();
+    expect(ledger.cacheReadInputTokens).toBeUndefined();
+    expect(ledger.cacheWriteInputTokens).toBeUndefined();
+    expect(ledger.cacheWriteShare).toBeUndefined();
     expect(describeRunContext(ledger)).toContain('cache not reported');
   });
 
@@ -127,7 +195,8 @@ describe('summarizeRunContext', () => {
     ]);
     expect(ledger.cacheReportingRequests).toBe(2);
     expect(ledger.cachedInputShare).toBeCloseTo(0.7, 5);
-    expect(describeRunContext(ledger)).toContain('70% served from cache');
+    expect(describeRunContext(ledger)).toContain('70% read from cache');
+    expect(describeRunContext(ledger)).not.toContain('written to it');
   });
 
   it('reports the peak window use, not the average', () => {
@@ -237,7 +306,7 @@ describe('the cacheable split (05 Change 4)', () => {
   });
 
   it('reports both figures, so a placed-but-ignored breakpoint is visible', () => {
-    // A wide gap between "inside a breakpoint" and "served from cache" is the signature of
+    // A wide gap between "inside a breakpoint" and "read from cache" is the signature of
     // a marker the provider is not honouring — which is exactly the question the captured
     // run could not answer about its own OpenRouter path.
     const line = describeRunContext(
@@ -253,6 +322,6 @@ describe('the cacheable split (05 Change 4)', () => {
       ]),
     );
     expect(line).toContain('100% of it inside a cache breakpoint');
-    expect(line).toContain('0% served from cache');
+    expect(line).toContain('0% read from cache');
   });
 });
