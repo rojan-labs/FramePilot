@@ -74,6 +74,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Removing a background or making a mask no longer sometimes fails with "The Smart Mask pack stopped unexpectedly" after the work is done. When a pack really does stop, the message says why. Local packs also no longer send ONNX Runtime usage data to Microsoft.
 - Text overlays no longer get a thick black border nobody asked for. Text with no outline is drawn as clean letters in the export and the preview, in the same place and at the same size; add an outline in the Text panel if you want one.
 - On 59.94 fps footage, exports no longer show the wrong source frame on the first frame of a cut or throughout a freeze, and cut-outs line up with their background there. The frames the assistant looks at show the same frame as the export.
 - The outline around a cut-out person is smooth and even, in the preview and the export.

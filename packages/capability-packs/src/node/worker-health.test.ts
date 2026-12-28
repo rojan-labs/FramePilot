@@ -52,6 +52,7 @@ describe('healthCheckCapabilityPackWorker', () => {
       // an inference session before it answers.
       timeoutMs: 180_000,
       env: {
+        ORT_DISABLE_TELEMETRY: '1',
         FRAMEPILOT_CAPABILITY_PACK_HEALTH_CHECK: '1',
         FRAMEPILOT_CAPABILITY_PACK_NETWORK: 'disabled',
         FRAMEPILOT_CAPABILITY_PACK_ID: identity.id,

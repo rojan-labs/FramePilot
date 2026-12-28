@@ -12722,6 +12722,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   rounded rate and MoviePy's 10 microsecond seek margin returned the NEXT frame when a decoder had just started:
   +1 source frame on the first frame of each cut and through a freeze in the export, and on most stills the
   agent looks at, so cut-outs sat off their background. `exact_rate()` and a quarter-frame seek margin fix both.
+- [x] **PE58** A finished masking job is never reported as failed. ONNX Runtime's built-in telemetry upload aborted
+  the worker while it exited, after its result was sent, when the job took about 10 s. The host turns that
+  telemetry off for every pack, keeps a delivered result whatever the exit code, and says why a pack stopped.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

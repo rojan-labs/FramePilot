@@ -589,6 +589,19 @@ describe('CapabilityPackMatteService lifecycle', () => {
     });
   });
 
+  it.each([
+    ['crash', 'The Smart Mask pack stopped unexpectedly: its process exited on SIGABRT before it sent a result. Try again.'],
+    ['internal_error', "The Smart Mask pack stopped unexpectedly: FileNotFoundError: No such file: a file. Try again."],
+  ] as const)('says why the pack stopped, without naming files or varying per attempt (%s)', async (scenario, detail) => {
+    const h = await harness({ scenario });
+    expect(await h.service.run(h.intent(), h.context())).toMatchObject({
+      status: 'failed',
+      code: 'worker_failed',
+      retryable: true,
+      detail,
+    });
+  });
+
   it('passes the pack asking for a box through with the remedy the editor acts on (BR7.5)', async () => {
     const h = await harness({ scenario: 'needs_box' });
     const outcome = await h.service.run(h.intent(), h.context());
