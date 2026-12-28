@@ -39,6 +39,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI: edits through your Claude login cost less, because what the assistant keeps in memory between steps is now stored at a lower rate.
 - AI: the assistant now judges a colour cast by what should be grey in a shot, such as gravel, cloud or snow, instead of the average of the whole picture. Green hills no longer hide a magenta tint, matching two shots no longer tints one with the other's subject when both have something grey in them, and removing a cast leaves the subject its colour.
 - Media: long footage is ready much sooner on a Mac. The preview copy of an H.264 file up to 1080p is made on the processor instead of the video decoder, which was the slow part. 4K clips get their thumbnails sooner too. Preview copies you already have are kept.
 - Media: the waveform and thumbnails of a long clip appear within seconds instead of after its preview copy, and the bin shows how far the preview copies have got. Removing a clip stops the work on it.

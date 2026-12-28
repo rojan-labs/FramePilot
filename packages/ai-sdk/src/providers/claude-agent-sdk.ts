@@ -71,6 +71,13 @@
  *   call of a run to the last. Everything up to and including the last `cacheBoundary`
  *   message is therefore rendered into the system prompt (see {@link renderMessages}),
  *   where the SDK caches it; only what follows is the transcript.
+ * - **The prompt cache lasts five minutes, not the CLI's hour.** Left alone the CLI marks its
+ *   breakpoints `ttl: '1h'`, and a one-hour write is billed at 2x input against 1.25x for a
+ *   five-minute one. Measured over 17 recorded agent runs on 2026-12-28: 1 of 331 gaps between
+ *   consecutive model calls was over 300 s (typical gap 90 s), so the hour bought nothing and
+ *   made every write 60% dearer; one run wrote 355k tokens. {@link claudeProcessEnv} asks the
+ *   CLI for five minutes and {@link HISTORY_CACHE_CONTROL} matches it. A gap longer than five
+ *   minutes writes the prefix again, once.
  * - **Images ride as content blocks, not in the string.** A string prompt cannot carry an
  *   image, so a call whose transcript has pictures (a `get_frame` look, a vision review)
  *   is sent as one `SDKUserMessage` whose `MessageParam` content interleaves text and
@@ -188,6 +195,24 @@ export const SANDBOX_OPTIONS = Object.freeze({
   }),
 });
 
+/** The CLI's own switch that makes every cache breakpoint it places last five minutes. */
+const CLI_FIVE_MINUTE_CACHE_ENV = 'FORCE_PROMPT_CACHING_5M';
+
+/**
+ * The environment every `claude` process is spawned with.
+ *
+ * The parent environment is spread in because the SDK's `Options.env` REPLACES the child's
+ * environment rather than adding to it: without `HOME` and `PATH` the CLI finds no login.
+ *
+ * @param parent - The environment to inherit.
+ * @returns The parent environment with the CLI's prompt cache set to five minutes.
+ */
+export function claudeProcessEnv(
+  parent: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string | undefined> {
+  return { ...parent, [CLI_FIVE_MINUTE_CACHE_ENV]: '1' };
+}
+
 /** How long a pre-spawned process may wait for a prompt before it is abandoned. */
 export const PREWARM_IDLE_MS = 60_000;
 
@@ -261,9 +286,11 @@ export type AgentSdkContentBlock = (
 
 /**
  * The one breakpoint this adapter may send. The CLI already uses three of the four a request
- * is allowed, and places its own at one hour: a five-minute one ahead of those is refused.
+ * is allowed. No `ttl` means five minutes, the lifetime {@link claudeProcessEnv} gives the
+ * CLI's own marks. The two must agree: the API answers 400 to a one-hour mark that comes after
+ * a five-minute one.
  */
-export const HISTORY_CACHE_CONTROL = { type: 'ephemeral', ttl: '1h' } as const;
+export const HISTORY_CACHE_CONTROL = { type: 'ephemeral' } as const;
 
 /**
  * Closes a history message that has pictures, so the breakpoint has a text block to sit on.
@@ -726,6 +753,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         ...SANDBOX_OPTIONS,
         tools: [],
         settingSources: [],
+        env: claudeProcessEnv(),
         model: this.modelId,
         abortController,
         includePartialMessages: true,
@@ -964,6 +992,7 @@ export async function listClaudeAgentSdkModels(
     prompt: waitForModelCatalogOnly(),
     options: {
       ...SANDBOX_OPTIONS,
+      env: claudeProcessEnv(),
       abortController: controller,
       systemPrompt: { type: 'custom', prompt: '' },
     },

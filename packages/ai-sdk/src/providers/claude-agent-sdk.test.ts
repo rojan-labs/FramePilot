@@ -135,6 +135,27 @@ describe('the options actually sent to the SDK', () => {
     expect(options['systemPrompt']).toEqual({ type: 'custom', prompt: '' });
   });
 
+  it('asks the CLI for a five-minute cache and keeps the parent environment', async () => {
+    vi.stubEnv('FRAMEPILOT_TEST_PARENT_ENV', 'kept');
+    try {
+      const { module, calls } = fakeSdk(textFrames);
+      const provider = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
+        Promise.resolve(module),
+      );
+      await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+      const env = calls[0]?.options['env'];
+      expect(env).toEqual({ ...process.env, FORCE_PROMPT_CACHING_5M: '1' });
+      expect(env).toMatchObject({ FRAMEPILOT_TEST_PARENT_ENV: 'kept' });
+      expect(process.env['FORCE_PROMPT_CACHING_5M']).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('marks the history for five minutes too, because the API refuses mixed lifetimes', () => {
+    expect(HISTORY_CACHE_CONTROL).toEqual({ type: 'ephemeral' });
+  });
+
   it('registers a PreToolUse hook that defers rather than executes', async () => {
     const { module, calls } = fakeSdk(textFrames);
     const provider = new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
@@ -239,7 +260,7 @@ describe('renderMessages', () => {
       type: 'image',
       source: { type: 'base64', media_type: 'image/jpeg', data: 'AAECAw==' },
     };
-    const mark = { cache_control: { type: 'ephemeral', ttl: '1h' } };
+    const mark = { cache_control: { type: 'ephemeral' } };
     const early = renderMessages([
       head,
       { ...one, historyBoundary: true },
@@ -939,6 +960,9 @@ describe('warm process', () => {
     await settle();
     expect(calls).toHaveLength(2);
     expect(typeof calls[1]?.prompt).not.toBe('string');
+    // The waiting process must cache like the cold one, or its call is refused.
+    expect(calls[1]?.options['env']).toEqual(calls[0]?.options['env']);
+    expect(calls[1]?.options['env']).toMatchObject({ FORCE_PROMPT_CACHING_5M: '1' });
     expect(fed).toEqual([]);
     p.dispose();
   });

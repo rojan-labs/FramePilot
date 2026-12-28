@@ -83,3 +83,18 @@ loading one changes no byte before it (a recorded run wrote 116,000 tokens again
 four playbooks to seven). A playbook entry is never cleared or dropped and does not count against the
 text budget; its tokens are reserved from the request's room instead. It is written to a checkpoint
 like any other line, so a resumed run keeps its playbooks, which it used to lose.
+
+## Amendment (2026-12-28) — the cache mark lasts five minutes
+
+Decision 5 put a 1-hour breakpoint at the end of the history on the Claude Agent SDK provider, to
+match the marks the CLI places. A 1-hour write is billed at 2x input and a 5-minute one at 1.25x. In
+17 recorded agent runs, 1 of 331 gaps between consecutive model calls was over 300 seconds (typical
+gap 90 s), so the hour bought nothing and made each write 60% dearer. One recorded run wrote 355,000
+tokens.
+
+The provider now starts every `claude` process with `FORCE_PROMPT_CACHING_5M=1`, which gives the CLI's
+marks a 5-minute life, and its own mark has no `ttl`, which means the same. They change together: the
+API refuses a 1-hour mark after a 5-minute one with a 400. A gap over five minutes writes the prefix
+again, once.
+
+The cost tables above used 2 × written and were not recomputed. The rate is now 1.25 × written.
