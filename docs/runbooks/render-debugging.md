@@ -263,6 +263,21 @@ holds its last frame for the overrun (`compiler._hold_past_end`). The frame grid
 placements inside the media, and the validator refuses more than a frame past it
 (`source_past_media_end`), so an overrun in a project is legacy or hand-edited.
 
+## Recurring failure mode: a cut-out sits a frame off its own background
+
+A dark second edge beside a cut-out, in a still (`get_frame`, a sheet) or at a cut or freeze of the
+export, means the picture and the matte came from different source frames. Both are chosen by
+`reader.get_frame_number`, so the number is right and the decoder started somewhere else: compare
+what `ProbedVideoReader` returns for frame `n` with frame `n` read from the start of the file.
+
+It happened on 59.94 fps footage from ten seconds in. ffmpeg's banner prints the rate at two
+decimals, MoviePy restores the exact NTSC rate for 23.98 and 29.97 only, and its seek allows ten
+microseconds, so every newly started decoder gave the next frame. Reads that followed on were right
+again, which is why the export looked fine except on the first frame of each cut and through a
+freeze. `video_reader.exact_rate` restores the rate and the seek now starts a quarter of a frame
+early. `uv run pytest tests/test_render_seek_frames.py` numbers every source and matte frame and
+compares stills, export and frame plan.
+
 ## Recurring failure mode: every export with a loudness preset is ~0.1 s long
 
 `render --loudness …` fails validation with "The export is not the length of the timeline

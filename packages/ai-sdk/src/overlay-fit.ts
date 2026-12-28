@@ -199,9 +199,25 @@ export function wordWidthEm(word: string, font?: TitleFont): number {
 }
 
 /**
+ * What a plain title's room is counted in: a twelfth of its size, at least a pixel. It was the
+ * width of a stroke plain titles no longer have; the engine keeps the room it took as padding.
+ */
+const PLAIN_ROOM_DIVISOR = 12;
+/** The room round the ink on every side, in those units: `text_overlay._PLAIN_INK_ROOM`. */
+const PLAIN_INK_ROOM = 3;
+/** The room added between two lines, in those units (`render_text_overlay_image`). */
+const PLAIN_LINE_ROOM = 2;
+
+const plainRoomUnitPx = (fontPx: number): number =>
+  Math.max(1, Math.floor(fontPx / PLAIN_ROOM_DIVISOR));
+
+/** Empty room a plain title keeps on each side of its ink; a background colour fills it. */
+const plainInkRoomPx = (fontPx: number): number => PLAIN_INK_ROOM * plainRoomUnitPx(fontPx);
+
+/**
  * The drawn width of one line of `word`, in pixels, as `render_text_overlay_image` rasterizes
- * it: the ink from the first glyph's left edge to the last glyph's right edge, plus the stroke
- * and the padding around it (`6 × max(1, size // 12)`). The engine's title fit measures this
+ * it: the ink from the first glyph's left edge to the last glyph's right edge, plus the empty
+ * room kept on both sides of it ({@link plainInkRoomPx}). The engine's title fit measures this
  * same raster, so the two agree to rounding (`tests/test_title_metrics.py` pins the formula).
  */
 export function titleDrawnWidthPx(word: string, fontPx: number, font?: TitleFont): number {
@@ -219,8 +235,7 @@ export function titleDrawnWidthPx(word: string, fontPx: number, font?: TitleFont
     if (position === glyphs.length - 1) inkRight = advance + right;
     advance += glyphAdvance;
   });
-  const stroke = Math.max(1, Math.floor(fontPx / 12));
-  return ((inkRight - inkLeft) / 1000) * fontPx + 6 * stroke;
+  return ((inkRight - inkLeft) / 1000) * fontPx + 2 * plainInkRoomPx(fontPx);
 }
 
 /**
@@ -672,8 +687,6 @@ const PLAIN_DEFAULT_SIZE_FRACTION = 1 / 14;
 const TYPED_DEFAULT_SIZE_PERCENT = 8;
 /** The caption rasterizer's chip padding when no chip names its own (`_resolve_style`). */
 const DEFAULT_CHIP_PADDING_Y_EM = 0.35;
-/** A plain title's stroke is a twelfth of its size, at least a pixel (`render_text_overlay_image`). */
-const PLAIN_STROKE_DIVISOR = 12;
 /** The gap between lines when no `lineHeight` says otherwise: a sixth of the size, both paths. */
 const DEFAULT_LINE_GAP_DIVISOR = 6;
 
@@ -759,8 +772,8 @@ const percentOr = (value: unknown, fallback: number): number =>
  * - A lockup is that, line by line, each in its own look, stacked box on box ({@link drawnLockup}).
  * - A plain title is drawn tight to its ink (`render_text_overlay_image`), and its line height is
  *   the ink's, which the table does not carry: its block is the widest line's inked width by
- *   `lines × (x-height + stroke)` plus the gaps, centred — inside the raster whatever the letters
- *   are, and mostly ink. With a background colour, the raster is filled, padding and all.
+ *   `lines × x-height` plus the gaps, centred — inside the raster whatever the letters are, and
+ *   mostly ink. With a background colour, the raster is filled, the room round the ink and all.
  *
  * Every estimate here errs SMALL, like the rest of this module's reports: a collision it names
  * is on screen; one it misses is the cost of not crying wolf.
@@ -967,7 +980,6 @@ function plainTextRects(
     1,
     Math.floor((frame.width * Math.min(Math.max(boxPercent, 1), 100)) / 100),
   );
-  const stroke = Math.max(1, Math.floor(fontPx / PLAIN_STROKE_DIVISOR));
   // `render_text_overlay_image` wraps `text.split()`: an authored newline is only whitespace here.
   const lineWidths = wrapWidthsPx(
     [text],
@@ -976,11 +988,13 @@ function plainTextRects(
     advancePx(' ', fontPx, font),
   );
   const xHeight = Math.floor((faceLines(font)[2] * fontPx) / 1000);
-  const gap = Math.max(1, Math.floor(fontPx / DEFAULT_LINE_GAP_DIVISOR));
-  const blockW = Math.max(...lineWidths) + 2 * stroke;
-  const blockH = lineWidths.length * (xHeight + 2 * stroke) + gap * (lineWidths.length - 1);
-  // The raster's padding is two strokes each side; filled by a background colour.
-  const pad = chipFilled(input.background) ? 2 * stroke : 0;
+  const gap =
+    Math.max(1, Math.floor(fontPx / DEFAULT_LINE_GAP_DIVISOR)) +
+    PLAIN_LINE_ROOM * plainRoomUnitPx(fontPx);
+  const blockW = Math.max(...lineWidths);
+  const blockH = lineWidths.length * xHeight + gap * (lineWidths.length - 1);
+  // The room round the ink is drawn only where a background colour fills it.
+  const pad = chipFilled(input.background) ? plainInkRoomPx(fontPx) : 0;
   const box = {
     x: centre.x - blockW / 2 - pad,
     y: centre.y - blockH / 2 - pad,

@@ -660,6 +660,13 @@ function operationSubject(
       const count = Array.isArray(words) ? words.length : 0;
       return count === 1 ? '1 word' : `${String(count)} words`;
     }
+    case 'set_clip_edge_style': {
+      const params = record['params'] as Readonly<Record<string, unknown>> | null;
+      const kind = record['kind'] === 'stroke' ? 'outline' : String(record['kind']);
+      if (params === null) return `${kind} removed`;
+      const width = params['widthPx'];
+      return typeof width === 'number' ? `${kind} ${round(width)} px` : kind;
+    }
     case 'move_layer': {
       const index = record['toIndex'];
       return typeof index === 'number' ? `to slot ${String(index)}` : '';

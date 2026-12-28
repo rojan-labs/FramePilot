@@ -73,6 +73,7 @@ import {
   type PictureAreas,
 } from './picture-area.js';
 import { cutSubjectFinding } from './subject-framing.js';
+import { graphicDesignFacts } from './graphic-design-facts.js';
 import type { SubjectTracks } from './subject-position.js';
 import { pauseAt, type SourcePauses } from './pauses.js';
 import { describeQuote, quoteCards } from './quoted-speech.js';
@@ -3322,7 +3323,9 @@ function critiqueBefore(before: Project, options: CritiqueOptions): CritiqueRepo
  * @param project - The working copy after the last applied patch.
  * @param options - The same critique options the final self-check uses.
  * @param before - The project the run started from.
- * @returns Failures first, then advisories; empty when the checks have nothing to say.
+ * @returns Failures first, then advisories, then what the run's graphics add up to
+ *   (`graphic-design-facts.ts`: model-only measurements, so they sit outside the checks and
+ *   their cap); empty when there is nothing to say.
  */
 export function standingFindings(
   project: Project,
@@ -3333,9 +3336,20 @@ export function standingFindings(
   // over whatever project state the run holds, so a check that throws on some shape of data
   // costs the turn its findings — said in the log — not the run its edit.
   try {
-    return standingFindingsOf(project, options, before);
+    return [...standingFindingsOf(project, options, before), ...graphicFactLines(project, before)];
   } catch (error) {
     criticLog.warn('standing findings unavailable this turn', { error: String(error) });
+    return [];
+  }
+}
+
+/** The run's graphics summed up, as a note. On its own, so a throw here costs only this line. */
+function graphicFactLines(project: Project, before: Project | undefined): readonly string[] {
+  try {
+    const facts = graphicDesignFacts(project, before, SAFE_AREA_INSET);
+    return facts === undefined ? [] : [`[note] ${facts}`];
+  } catch (error) {
+    criticLog.warn('graphic design facts unavailable this turn', { error: String(error) });
     return [];
   }
 }

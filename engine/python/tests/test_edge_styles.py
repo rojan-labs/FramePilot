@@ -13,8 +13,10 @@ from framepilot_engine.render.edge_styles import (
     EdgeStyleRefusal,
     apply_edge_styles,
     clip_edge_styles,
+    contour_smoothing,
     distance_field,
     shifted,
+    smoothed_cut,
     style_alpha,
 )
 from framepilot_engine.render.effect_catalog import clamp_edge_style_params
@@ -52,6 +54,65 @@ def test_shifted_moves_right_and_down_and_drops_what_leaves() -> None:
     moved = shifted(inside, 1, 2)
     assert moved[2, 1]
     assert moved.sum() == 1
+
+
+def _brute_force_majority(inside: np.ndarray, radius: int) -> np.ndarray:
+    height, width = inside.shape
+    out = np.zeros_like(inside)
+    for y in range(height):
+        for x in range(width):
+            total = sum(
+                (radius + 1 - abs(dy))
+                * (radius + 1 - abs(dx))
+                * int(inside[min(max(y + dy, 0), height - 1), min(max(x + dx, 0), width - 1)])
+                for dy in range(-radius, radius + 1)
+                for dx in range(-radius, radius + 1)
+            )
+            out[y, x] = 2 * total >= (radius + 1) ** 4
+    return out
+
+
+@pytest.mark.parametrize("radius", [1, 4])
+def test_smoothed_cut_is_the_tent_weighted_majority(radius: int) -> None:
+    rng = np.random.default_rng(11)
+    inside = np.zeros((26, 30), dtype=bool)
+    inside[8:, 5:22] = rng.random((18, 17)) > 0.3
+    np.testing.assert_array_equal(
+        smoothed_cut(inside, radius), _brute_force_majority(inside, radius)
+    )
+
+
+def test_smoothed_cut_drops_a_spur_and_keeps_the_body_to_the_frame_edge() -> None:
+    inside = np.zeros((60, 60), dtype=bool)
+    inside[20:, 10:50] = True
+    inside[5:20, 30] = True
+    smooth = smoothed_cut(inside, 4)
+    assert not smooth[:18].any()
+    assert smooth[59, 20:40].all()
+    assert smooth[40, 10] and not smooth[40, 9]
+
+
+def test_only_a_measured_contour_is_smoothed_and_by_a_share_of_the_picture() -> None:
+    assert contour_smoothing(("ellipse", "path", "layer"), 1080.0, 1.0) == 0
+    assert contour_smoothing((), 1080.0, 1.0) == 0
+    assert contour_smoothing(("matte",), 1080.0, 1.0) == 10
+    assert contour_smoothing(("ellipse", "key"), 1080.0, 2.0 / 3.0) == 6
+    assert contour_smoothing(("matte",), 90.0, 1.0) == 1
+
+
+def test_a_smoothed_outline_holds_an_even_width_along_a_ragged_edge() -> None:
+    """The defect behind the wobbly border: teeth in the matte became teeth in the line."""
+    inside = np.zeros((80, 120), dtype=np.float64)
+    inside[40:] = 1.0
+    inside[37:40, ::7] = 1.0
+    rgb = np.zeros((80, 120, 3), dtype=np.uint8)
+    styles = (_style("stroke", widthPx=4.0),)
+
+    def top_of_line(smoothing: int) -> np.ndarray:
+        _, alpha = apply_edge_styles(rgb, inside, inside, styles, 1.0, 1.0, smoothing)
+        return np.asarray(alpha[:40, 10:110].sum(axis=0))
+
+    assert np.ptp(top_of_line(6)) < 0.25 < np.ptp(top_of_line(0))
 
 
 def _style(kind: str, **params: float) -> EdgeStyle:

@@ -1313,6 +1313,17 @@ EDGE_CASES: list[dict[str, Any]] = [
             ("stroke", {"widthPx": 1.5}),
         ],
     },
+    # A measured cut-out (a matte or a key): the contour is smoothed and the stroke anti-aliased.
+    {
+        "id": "measured-stroke-over-shadow",
+        "scale": 1.0,
+        "opacity": 0.9,
+        "smoothing": 2,
+        "styles": [
+            ("shadow", {"offsetXPx": 2, "offsetYPx": 3, "softnessPx": 4}),
+            ("stroke", {"widthPx": 2.5}),
+        ],
+    },
 ]
 
 
@@ -1340,13 +1351,20 @@ def _edge_document() -> dict[str, Any]:
             for kind, params in case["styles"]
         )
         rgb, out_alpha = apply_edge_styles(
-            picture, alpha, stack, styles, case["scale"], case["opacity"]
+            picture,
+            alpha,
+            stack,
+            styles,
+            case["scale"],
+            case["opacity"],
+            case.get("smoothing", 0),
         )
         cases.append(
             {
                 "id": case["id"],
                 "scale": case["scale"],
                 "opacity": case["opacity"],
+                "smoothing": case.get("smoothing", 0),
                 "styles": [{"kind": style.kind, "params": style.params} for style in styles],
                 "expected": {
                     "rgb": hashlib.sha256(np.ascontiguousarray(rgb).tobytes()).hexdigest(),

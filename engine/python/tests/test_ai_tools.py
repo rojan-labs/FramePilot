@@ -1093,7 +1093,9 @@ def test_add_text_layer_typography_args_override_one_field_of_the_style(
     _assert_patch_ok(result, project)
 
 
-def test_add_text_layer_typography_on_a_plain_overlay_keeps_its_stroke(ctx: ToolContext) -> None:
+def test_add_text_layer_typography_on_a_plain_overlay_changes_that_field_alone(
+    ctx: ToolContext,
+) -> None:
     result = run_tool(
         "add_text_layer",
         {
@@ -1112,6 +1114,30 @@ def test_add_text_layer_typography_on_a_plain_overlay_keeps_its_stroke(ctx: Tool
         "fontStyle": "italic",
         "shadow": {"color": "#000000b3", "blur": 0.2, "offsetX": 0.0, "offsetY": 0.06},
     }
+
+
+# TS twin: title-typography.test.ts "completes half an outline".
+@pytest.mark.parametrize(
+    ("args", "outline"),
+    [
+        ({"outlineColor": "#ff2e4d"}, ("#ff2e4d", 1)),
+        ({"outlineWidth": 2}, ("#000000", 2)),
+        ({"style": "outline-caps", "outlineWidth": 1}, ("#0b0b0f", 1)),
+        ({"style": "outline-caps", "outlineColor": "#ff2e4d"}, ("#ff2e4d", 2)),
+        ({"outlineColor": "#ff2e4d", "outlineWidth": 0}, ("#ff2e4d", 0)),
+        ({"outlineWidth": 0}, (None, 0)),
+    ],
+)
+def test_add_text_layer_completes_half_an_outline(
+    ctx: ToolContext, args: dict[str, Any], outline: tuple[str | None, float]
+) -> None:
+    result = run_tool(
+        "add_text_layer",
+        {"trackId": "ov", "text": "Weekend", "start": 0.0, "end": 3.0, **args},
+        ctx,
+    )
+    typography = _text_params(result)["typography"]
+    assert (typography.get("outlineColor"), typography["outlineWidth"]) == outline
 
 
 def test_add_text_layer_refuses_italic_in_a_family_without_one(ctx: ToolContext) -> None:

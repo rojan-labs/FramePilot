@@ -2108,7 +2108,7 @@ export interface TextOverlayParams {
   /**
    * The caption typography the text overlay is drawn in (`text-overlay-styles.ts`). Present, the text overlay is
    * drawn by the caption rasterizer in the export and the monitor; absent, it keeps the plain
-   * text overlay drawing (a fixed black stroke).
+   * text overlay drawing (filled letters, no outline).
    */
   readonly typography?: TextOverlayTypography;
   /** The text overlay template this look came from, for the Text panel to show it as applied. */

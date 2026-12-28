@@ -63,7 +63,7 @@ import { sourceSheetReading, type SheetTileFact } from './source-sheet.js';
 import { emphasisCoverageNote, trackStyleNote } from './caption-style-facts.js';
 import { spokenFillerNote } from './filler-words.js';
 import { fontCoverageNote } from './font-coverage.js';
-import { lockupLineNote, lockupShapeNote } from './lockup-lines.js';
+import { lockupLineNote, lockupShapeNote, outlineNote } from './lockup-lines.js';
 import { keepTogetherNote } from './domain-tools/captions.js';
 import { transitionsNote } from './domain-tools/transition-planning.js';
 import { tracksCoveredByPictureInFront } from './domain-tools/picture-layers.js';
@@ -2473,13 +2473,14 @@ function elementSearchDigest(obj: Record<string, unknown>): string | undefined {
   const rows = obj.results as Record<string, unknown>[];
   if (rows.length === 0) {
     return (
+      (typeof obj.note === 'string' ? `${obj.note} ` : '') +
       `nothing matches "${String(obj.query ?? '')}" — try a plainer word (fire, party, check, ` +
       'box, arrow, star, bubble) or list a collection or category with an empty query'
     );
   }
   const lines = rows.map((row) => {
     if (row.kind === 'sticker') {
-      return `- ${String(row.elementId)} ${String(row.glyph ?? '')} "${String(row.name)}" (sticker, ${String(row.category)})`;
+      return `- ${String(row.elementId)} ${String(row.glyph ?? '')} "${String(row.name)}" (sticker, ${String(row.look)}, ${String(row.category)})`;
     }
     const knobs = Array.isArray(row.knobs)
       ? (row.knobs as Record<string, unknown>[])
@@ -2489,7 +2490,8 @@ function elementSearchDigest(obj: Record<string, unknown>): string | undefined {
     const styles = Array.isArray(row.styles)
       ? (row.styles as Record<string, unknown>[]).map((style) => String(style.id)).join(', ')
       : '';
-    return `- ${String(row.elementId)} "${String(row.name)}" (${String(row.category)}, ${String(
+    const look = typeof row.look === 'string' ? `${row.look}, ` : '';
+    return `- ${String(row.elementId)} "${String(row.name)}" (${look}${String(row.category)}, ${String(
       row.frame,
     )}${knobs ? `; knobs ${knobs}` : ''}${row.labelled === true ? '; takes a label' : ''})${
       styles ? ` styles: ${styles}` : ''
@@ -2499,6 +2501,7 @@ function elementSearchDigest(obj: Record<string, unknown>): string | undefined {
     `${String(obj.returned ?? rows.length)} of ${String(obj.total ?? rows.length)} ${
       obj.kind === 'shape' ? 'shapes' : obj.kind === 'sticker' ? 'stickers' : 'elements'
     }`,
+    ...(typeof obj.note === 'string' ? [obj.note] : []),
     ...lines,
   ].join('\n');
 }
@@ -6335,6 +6338,8 @@ export class Orchestrator {
             spokenFillerNote(call.name, applied, call.arguments) +
             // What a line of a title still keeps after the whole of it was restyled.
             lockupLineNote(call.name, applied, call.arguments) +
+            // The outline half the call left out and the tool filled in.
+            outlineNote(call.name, applied, call.arguments) +
             // How wide its lines are and how far apart.
             lockupShapeNote(call.name, applied, call.arguments) +
             // How far the cuts sit from the beat of music this run has mapped (`beat-note.ts`).

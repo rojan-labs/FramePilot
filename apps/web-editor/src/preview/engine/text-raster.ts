@@ -2,7 +2,7 @@
  * Text overlays rasterised the way the export rasterises them (PX2.3).
  *
  * The export draws a text clip with `render/text_overlay.py`: at a frame-relative size, words
- * wrapped greedily at the box width, a black stroke under the fill, the lines stacked into a tight
+ * wrapped greedily at the box width, clean filled letters, the lines stacked into a tight
  * RGBA image that is then placed like any other layer (centre at `xPercent`/`yPercent`, the clip's
  * transform keyframes and In/Out envelope applied). The monitor used to paint the editor's
  * styling on top of every picture instead, so text looked different and sat in front of layers
@@ -37,6 +37,8 @@ const FONT_URL = '/fonts/Aileron-Regular.ttf';
 const METRICS_URL = '/fonts/Aileron-Regular.pillow-metrics.json';
 const FONT_HEIGHT_FRACTION = 1 / 14;
 const DEFAULT_BOX_WIDTH_PERCENT = 80;
+/** `text_overlay._PLAIN_INK_ROOM`: room round the ink, in twelfths of the size. */
+const PLAIN_INK_ROOM = 3;
 const ALIGNMENTS = new Set(['left', 'center', 'right']);
 type Rgba = readonly [number, number, number, number];
 const DEFAULT_COLOR: Rgba = [255, 255, 255, 255];
@@ -221,21 +223,18 @@ function measureFor(size: number, probe: Context2D, metrics: PillowFontMetrics |
   return new PillowTextMeasure(size, metrics, probe);
 }
 
-/** Draw `line` glyph by glyph at Pillow's integer pens, with the text origin at (x, y) "la". */
+/** Fill `line` glyph by glyph at Pillow's integer pens, with the text origin at (x, y) "la". */
 function drawLine(
   ctx: Context2D,
   measure: PillowTextMeasure,
   line: string,
   x: number,
   y: number,
-  paint: 'fill' | 'stroke',
 ): void {
   const pens = measure.pens(line);
   let index = 0;
   for (const char of line) {
-    const pen = x + pens[index++]!;
-    if (paint === 'fill') ctx.fillText(char, pen, y + measure.ascent);
-    else ctx.strokeText(char, pen, y + measure.ascent);
+    ctx.fillText(char, x + pens[index++]!, y + measure.ascent);
   }
 }
 
@@ -352,14 +351,14 @@ export function rasterizeTextOverlay(
   const lines = measure.wrap(text, layout.boxWidth);
   if (lines.length === 0) return null;
 
-  const stroke = Math.max(1, Math.trunc(size / 12));
-  const boxes = lines.map((line) => measure.bbox(line, stroke));
+  const unit = Math.max(1, Math.trunc(size / 12));
+  const boxes = lines.map((line) => measure.bbox(line));
   const lineWidths = boxes.map((b) => Math.trunc(b[2] - b[0]));
   const lineHeight = Math.trunc(Math.max(...boxes.map((b) => b[3] - b[1])));
-  const lineGap = Math.max(1, Math.trunc(size / 6));
+  const lineGap = Math.max(1, Math.trunc(size / 6)) + 2 * unit;
   const textWidth = Math.max(...lineWidths);
   const textHeight = lineHeight * lines.length + lineGap * (lines.length - 1);
-  const pad = stroke * 2;
+  const pad = PLAIN_INK_ROOM * unit;
   const width = textWidth + 2 * pad;
   const height = textHeight + 2 * pad;
   if (width <= 0 || height <= 0) return null;
@@ -375,11 +374,8 @@ export function rasterizeTextOverlay(
   ctx.fontKerning = 'none';
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = stroke * 2;
-  ctx.strokeStyle = 'rgb(0, 0, 0)';
   ctx.fillStyle = css(layout.color);
-  // `canvas.text((x - bbox[0], y - bbox[1]), …)`: Pillow strokes the whole line, then fills it.
+  // `canvas.text((x - bbox[0], y - bbox[1]), …)`.
   const origins = lines.map((_, index) => {
     const lineWidth = lineWidths[index]!;
     const x =
@@ -392,10 +388,7 @@ export function rasterizeTextOverlay(
     return [x - boxes[index]![0], y - boxes[index]![1]] as const;
   });
   const shown = revealed === null ? lines : typedLines(lines, revealed);
-  shown.forEach((line, i) =>
-    drawLine(ctx, measure, line, origins[i]![0], origins[i]![1], 'stroke'),
-  );
-  shown.forEach((line, i) => drawLine(ctx, measure, line, origins[i]![0], origins[i]![1], 'fill'));
+  shown.forEach((line, i) => drawLine(ctx, measure, line, origins[i]![0], origins[i]![1]));
 
   const image = ctx.getImageData(0, 0, width, height);
   const data = image.data;
@@ -520,7 +513,7 @@ export function rasterizeBaselineCaption(
     const b = boxes[index]!;
     const x = Math.floor((width - lineWidths[index]!) / 2);
     const y = pad + index * (lineHeight + lineGap);
-    drawLine(ctx, measure, line, x - b[0], y - b[1], 'fill');
+    drawLine(ctx, measure, line, x - b[0], y - b[1]);
   });
   const image = ctx.getImageData(0, 0, width, height);
   const data = image.data;

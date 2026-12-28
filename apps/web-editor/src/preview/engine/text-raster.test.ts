@@ -6,6 +6,7 @@ import {
   PillowTextMeasure,
   exportText,
   parsePillowMetrics,
+  rasterizeTextOverlay,
   rotationSafe,
   textOverlayLayout,
   typedLines,
@@ -42,6 +43,31 @@ describe('Pillow text metrics (values from Pillow 12.3 textbbox/getlength/getmet
     expect(measure.bbox('Caption text here')).toEqual([0, 7, 207, 31]);
     expect(measure.wrap('Caption text here', 207)).toEqual(['Caption text here']);
     expect(measure.wrap('Caption text here', 206)).toEqual(['Caption text', 'here']);
+  });
+});
+
+describe('a plain text overlay', () => {
+  it('is filled and never stroked, in the box the engine draws it in', () => {
+    const calls: string[] = [];
+    const makeCanvas = (width: number, height: number): OffscreenCanvas => {
+      const context = {
+        fillText: () => calls.push('fill'),
+        strokeText: () => calls.push('stroke'),
+        getImageData: () => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      };
+      return { width, height, getContext: () => context } as unknown as OffscreenCanvas;
+    };
+    const raster = rasterizeTextOverlay(
+      { text: 'Hello World' },
+      1280,
+      720,
+      null,
+      makeCanvas,
+      metrics,
+    )!;
+    expect(new Set(calls)).toEqual(new Set(['fill']));
+    // render_text_overlay_image("Hello World", 1280, 720).shape
+    expect([raster.width, raster.height]).toEqual([298, 63]);
   });
 });
 

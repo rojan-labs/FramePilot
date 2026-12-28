@@ -2235,14 +2235,14 @@ def test_compile_burns_in_text_overlay(
         text_frame = np.asarray(text_comp.get_frame(0.5), dtype=np.int64)
         h, w, _ = plain_frame.shape
         # A generous window around the centre — "HELLO" is centered on the frame,
-        # so its glyphs (and their black outline) land inside this region.
+        # so its glyphs land inside this region.
         region = np.s_[h // 2 - 120 : h // 2 + 120, w // 2 - 240 : w // 2 + 240]
         plain_region = plain_frame[region]
         text_region = text_frame[region]
         # Dark-blue background: no near-white pixel in the region without the overlay.
         plain_max = int(plain_region.max())
         assert plain_max < 160, f"background unexpectedly bright: {plain_max}"
-        # With the overlay, white text + its black outline diverge sharply from the
+        # With the overlay, white text diverges sharply from the
         # uniform dark-blue background across many pixels in the region.
         mean_abs_diff = float(np.abs(text_region - plain_region).mean())
         assert mean_abs_diff > 2.0, f"text overlay not visible near frame centre ({mean_abs_diff=})"

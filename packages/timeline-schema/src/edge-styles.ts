@@ -17,7 +17,9 @@
  *
  * The render rule, identical on both sides (`render/edge_styles.py`, the compositor's edge pass):
  *
- * - the cut-out is the stack alpha at or above one half, per pixel of the clip's raster;
+ * - the cut-out is the stack alpha at or above one half, per pixel of the clip's raster; one
+ *   measured from the picture (a matte, a key) has its contour smoothed first and its stroke
+ *   anti-aliased, so the line does not carry the matte's stair-steps and hair spurs;
  * - `d` is the exact Euclidean distance, in raster pixels between pixel centres, to the nearest
  *   pixel of it (0 inside), found by a separable search bounded by the style's reach;
  * - stroke alpha `clamp(w + 0.5 − d, 0, 1)`; glow and shadow `(1 − t)²` for `t = d / (r + 1) < 1`,

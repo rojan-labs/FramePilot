@@ -223,6 +223,27 @@ def test_a_tracked_outline_never_cuts_through_the_neighbouring_letter() -> None:
         assert _white_pixels(outlined) >= _white_pixels(filled) * 0.97, spacing
 
 
+def test_a_wide_outline_never_cuts_into_the_word_before_it() -> None:
+    # Words were drawn one after another, each with its outline: one wider than the space
+    # painted over the last letter of the word before ("SEND IT" read "SENC IT").
+    for typography in ({}, {"textOpacity": 0.5}):
+        look = {"boxWidthPercent": 100, "typography": typography}
+        ring = {**typography, "outlineColor": "#ff0000", "outlineWidth": 8}
+        filled = _raster(look, text="SEND IT NOW")
+        outlined = _raster({**look, "typography": ring}, text="SEND IT NOW")
+        letters = (outlined[..., :3] >= 250).all(axis=-1) & (outlined[..., 3] > 100)
+        expected = (filled[..., :3] >= 250).all(axis=-1) & (filled[..., 3] > 100)
+        # Only the anti-aliased rim is lost; the cut took a tenth of the letters.
+        assert letters.sum() >= expected.sum() * 0.95, typography
+
+
+def test_an_outline_width_with_no_colour_draws_no_outline() -> None:
+    # As the preview reads it. Pillow, given no stroke colour, strokes in the fill's own and
+    # fattens every letter.
+    bare = _raster({"typography": {}})
+    assert np.array_equal(_raster({"typography": {"outlineWidth": 3}}), bare)
+
+
 def _ink_runs(image: np.ndarray) -> list[tuple[int, int]]:
     """``[start, end)`` of each run of columns holding ink, left to right."""
     inked = np.concatenate(([False], image[..., 3].max(axis=0) > 0, [False]))

@@ -155,7 +155,9 @@ leaves an element off the frame for its whole span is refused (`element_off_fram
 adds `element_faces`, `element_safe_area`, `element_busy_frame` and `sticker_sharp`
 (advisories). Whether the request asked for a sticker or a callout is the model's own plan to
 carry, not a check read out of the request's words (ADR 0196 amendment, issue #136). Where the host cannot place stickers (`placesStickers: false`, the MCP server),
-`search_elements` returns shapes only with a `note`.
+`search_elements` returns shapes only with a `note`. Every row names its `look` (hand-drawn, flat
+vector, line icon, 3D emoji); a query that names one keeps to it, and a search over both kinds
+lets the looks take turns.
 
 Placement and loops (issue #150). `add_shape` and `set_shape_style` move a box shape just far
 enough that what it draws (outline and stroke, by `shapeBounds`) is inside the frame; an axis the
@@ -399,8 +401,9 @@ synthesises a slant), `lineHeight` (0.7–3), `textTransform`, `textOpacity`
 (0–1), `outlineColor`, `outlineWidth` (sixteenths of the size, 0–8; 0 is no outline) and
 `shadow` (`{color, blur, offsetX, offsetY}` in em, or `"none"` to drop the style's). An overlay
 with no typography yet starts from `PLAIN_TEXT_OVERLAY_TYPOGRAPHY`, as the Inspector's first
-edit does, so one field does not also drop the plain overlay's black stroke. The chip's shape
-comes with a style.
+edit does: letters with no outline, so an outline is drawn only when one is asked for. Half of one is
+completed where the look has no other half: `outlineColor` alone is drawn 1 wide, `outlineWidth`
+alone is drawn black, and the tool result names both. The chip's shape comes with a style.
 
 Words that would run out of the frame are fitted, not refused: the box is widened first (up to
 92% of the width, recentred so it stays inside the frame), then the size comes down. The fit

@@ -7795,6 +7795,13 @@
               "outline",
               "shadow"
             ]
+          },
+          "width": {
+            "type": [
+              "number"
+            ],
+            "maximum": 10,
+            "exclusiveMinimum": 0
           }
         }
       }

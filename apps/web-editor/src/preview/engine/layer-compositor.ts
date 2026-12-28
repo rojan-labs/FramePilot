@@ -54,6 +54,9 @@ import {
   EDGE_MAX_STYLES,
   EDGE_PREVIEW_MAX_REACH,
   EDGE_ROW_FRAGMENT,
+  SMOOTH_COLUMN_FRAGMENT,
+  SMOOTH_ROW_FRAGMENT,
+  contourSmoothing,
   edgeOwnAlphaFragment,
   edgeDistanceScale,
   edgeReach,
@@ -1240,6 +1243,31 @@ export class LayerCompositor {
     return { texture: cut.texture, scale: 1 };
   }
 
+  /** A measured cut-out with its contour smoothed (`smoothed_cut`), as binary R8UI coverage. */
+  private smoothedCut(
+    coverage: { texture: WebGLTexture; scale: number },
+    width: number,
+    height: number,
+    radius: number,
+  ): { texture: WebGLTexture; scale: number } {
+    const r = this.resources;
+    const gl = this.gl;
+    const row = r.target(width, height, 'r32f');
+    const rowProgram = r.program('edge-smooth-row', SMOOTH_ROW_FRAGMENT);
+    gl.useProgram(rowProgram.handle);
+    r.bind(rowProgram, 'u_mask', 0, coverage.texture);
+    gl.uniform1f(rowProgram.location('u_maskScale'), coverage.scale);
+    rowProgram.int('u_radius', radius);
+    r.draw(row, width, height);
+    const cut = r.target(width, height, 'r8ui');
+    const columnProgram = r.program('edge-smooth-column', SMOOTH_COLUMN_FRAGMENT);
+    gl.useProgram(columnProgram.handle);
+    r.bind(columnProgram, 'u_row', 0, row.texture);
+    columnProgram.int('u_radius', radius);
+    r.draw(cut, width, height);
+    return { texture: cut.texture, scale: 1 };
+  }
+
   /**
    * The clip's cut-out edge styles under its picture (MK9.2, `render/edge_styles.py`): per style a
    * row and a column distance pass over the cut-out, then one composite. The cut-out is the alpha
@@ -1275,6 +1303,15 @@ export class LayerCompositor {
     const scale =
       step.ownAlphaEdges?.scale ?? edgeDistanceScale(stack!.clip.crop, stack!.size!, width, height);
     const clipId = stack?.clip.id ?? step.assetId;
+    const smoothing =
+      stack?.size == null
+        ? 0
+        : contourSmoothing(
+            stack.alpha.map((mask) => mask.kind),
+            stack.size.height,
+            scale,
+          );
+    if (smoothing > 0) coverage = this.smoothedCut(coverage, width, height, smoothing);
     const r = this.resources;
     const gl = this.gl;
     const drawn: { style: FramePlanEdgeStyle; distance: RenderTarget }[] = [];
@@ -1329,6 +1366,7 @@ export class LayerCompositor {
       r.bind(program, `u_distance${String(index)}`, 1 + index, drawn[0]!.distance.texture);
     }
     program.int('u_count', drawn.length);
+    program.int('u_antialias', smoothing > 0 ? 1 : 0);
     gl.uniform3i(program.location('u_kind'), kinds[0]!, kinds[1]!, kinds[2]!);
     gl.uniform3f(program.location('u_size'), sizes[0]!, sizes[1]!, sizes[2]!);
     gl.uniform3f(program.location('u_opacity'), opacities[0]!, opacities[1]!, opacities[2]!);

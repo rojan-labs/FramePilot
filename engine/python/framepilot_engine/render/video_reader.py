@@ -66,6 +66,15 @@ _SKIP_WINDOW_FRAMES = 100
 #: Probes remembered per process. A probe is a few hundred bytes; a project has tens of sources.
 _PROBE_CACHE_LIMIT = 512
 
+#: NTSC rates are a whole rate slowed by this much: 59.94 is 60000/1001.
+_NTSC_SLOWDOWN = 1000.0 / 1001.0
+
+#: How much of a frame before the wanted one ffmpeg is told to start at. It drops every frame that
+#: starts before its seek point, so the point has to clear any error in the rate and any
+#: rounding in the file's clock. Under half a frame, or ffmpeg's constant-rate output would
+#: count the wanted frame as the second one and send it twice.
+_SEEK_LEAD_FRAMES = 0.25
+
 _PROBES: dict[tuple[str, int, int], dict[str, Any]] = {}
 _PROBES_LOCK = threading.Lock()
 
@@ -76,8 +85,8 @@ def probe_video(path: str | Path) -> dict[str, Any]:
     The reader's frame arithmetic (fps, duration, frame count) must be MoviePy's, parsed from
     ffmpeg's banner exactly as ``VideoFileClip`` parses it, so this is MoviePy's
     ``ffmpeg_parse_infos`` with ``VideoFileClip``'s arguments rather than the asset's ffprobe
-    metadata (whose fps is the exact rational, not MoviePy's rounded one). Cached by path, size
-    and modification time, like :func:`~framepilot_engine.render.pts_reader.video_timing`.
+    metadata, with the one rate it leaves rounded put right (:func:`exact_rate`). Cached by path,
+    size and modification time, like :func:`~framepilot_engine.render.pts_reader.video_timing`.
 
     :returns: A private copy of the probe; the caller may keep it.
     :raises OSError: ffmpeg cannot read the file (MoviePy's own error).
@@ -91,11 +100,26 @@ def probe_video(path: str | Path) -> dict[str, Any]:
         cached = ffmpeg_parse_infos(
             str(resolved), check_duration=True, fps_source="fps", decode_file=False
         )
+        if "video_fps" in cached:
+            cached["video_fps"] = exact_rate(cached["video_fps"])
         with _PROBES_LOCK:
             if len(_PROBES) >= _PROBE_CACHE_LIMIT:
                 _PROBES.pop(next(iter(_PROBES)))
             _PROBES[key] = cached
     return copy.deepcopy(cached)
+
+
+def exact_rate(banner_fps: float) -> float:
+    """The rate ffmpeg's banner means by ``banner_fps``, which it prints at two decimals.
+
+    WHY: MoviePy undoes that rounding for 23.98 and 29.97 only. 59.94 stayed 59.94, a millionth
+    slow, and ten seconds into a file that is already longer than the seek allowed for: every
+    decoder started later than that began on the frame after the one asked for.
+    """
+    whole = round(banner_fps)
+    ntsc = whole * _NTSC_SLOWDOWN
+    is_ntsc = banner_fps != whole and round(ntsc, 2) == round(banner_fps, 2)
+    return ntsc if is_ntsc else banner_fps
 
 
 def stored_size(infos: dict[str, Any]) -> tuple[int, int]:
@@ -114,9 +138,9 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
     """MoviePy's reader, built from a probe already made, that starts ffmpeg at the first frame.
 
     ``decoder_threads`` puts ``-threads`` on the input (preview and evidence readers); ``None``
-    runs MoviePy's command unchanged (the export). Kept in step with upstream by
-    ``test_the_probed_reader_is_moviepys_reader`` and ``test_the_capped_command_is_moviepys_plus
-    _threads``.
+    leaves it out (the export). The rest is MoviePy's command, but for where it seeks.
+    Kept in step with upstream by ``test_the_probed_reader_is_moviepys_reader`` and
+    ``test_the_capped_command_is_moviepys_plus_threads``.
     """
 
     def __init__(
@@ -177,7 +201,7 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
         return frame if frame < self.n_frames else int(self.fps * t + 0.00001)
 
     def initialize(self, start_time: float = 0) -> None:
-        """MoviePy 2.1's ``FFMPEG_VideoReader.initialize``, with ``-threads`` when capped."""
+        """MoviePy 2.1's ``initialize``, with our seek and, when capped, ``-threads``."""
         self._start_decoder(start_time)
         self.last_read = self.read_frame()
 
@@ -185,8 +209,9 @@ class ProbedVideoReader(FFMPEG_VideoReader):  # type: ignore[misc]
         """MoviePy's ``initialize`` up to its first read: ffmpeg is started, not waited for."""
         self.close(delete_lastread=False)
         self.pos = self.get_frame_number(start_time)
-        # MoviePy's seek rule, unchanged: the frame displayed at t, not the first after it.
-        start_time = self.pos * (1 / self.fps) - 0.00001 if self.pos != 0 else 0.0
+        # MoviePy seeks ten microseconds before the frame, less than a file's own clock can round
+        # by, and then shows the next frame (once: the reads after it are right again).
+        start_time = (self.pos - _SEEK_LEAD_FRAMES) / self.fps if self.pos != 0 else 0.0
         if start_time != 0:
             offset = min(1, start_time)
             i_arg = [
