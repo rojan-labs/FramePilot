@@ -2,8 +2,8 @@
  * Auto prompt for background removal (plan 03, BR4.5): "Auto (main subject)".
  *
  * When the editor gives no click or box, the host asks the Subject Intelligence pack's
- * `subject.detect` about the clip's first in-range frame and turns the largest confident
- * person (else object) box into a box prompt. When that pack is not installed and healthy, or
+ * `subject.detect` about up to three frames around the middle of the range and turns the largest
+ * confident person (else object) box into a box prompt. When that pack is not installed and healthy, or
  * it finds nothing, the answer is `undefined` and the UI asks for a click.
  *
  * It never proposes a download: a missing Subject Intelligence pack is checked against the
@@ -13,7 +13,7 @@
  */
 import type { CapabilityPackWorkerRequest, MattePrompt } from '@framepilot/capability-packs';
 import { createLogger } from '@framepilot/shared-types';
-import type { MatteAutoPrompt } from './matte.js';
+import type { AutoPromptFrame, MatteAutoPrompt } from './matte.js';
 import type { CapabilityPackTrackingService } from './tracking.js';
 
 const log = createLogger('desktop:capability-packs:matte-auto-prompt');
@@ -30,23 +30,23 @@ export interface SubjectDetectAutoPromptDependencies {
 }
 
 export function createSubjectDetectAutoPrompt(dependencies: SubjectDetectAutoPromptDependencies): MatteAutoPrompt {
-  return async (context) => {
-    if (!(await dependencies.subjectPackReady())) return undefined;
+  const detect = async (context: AutoPromptContext, frame: AutoPromptFrame): Promise<readonly Detection[] | undefined> => {
+    const requestId = `${context.requestId}-detect-${String(frame.index)}`;
     const request: CapabilityPackWorkerRequest = {
       type: 'request',
       protocolVersion: 1,
-      requestId: `${context.requestId}-detect`,
+      requestId,
       projectRevision: context.projectRevision,
       capability: 'subject.detect',
       media: {
-        handleId: `media:${context.requestId}-detect`,
+        handleId: `media:${requestId}`,
         assetId: context.asset.id,
         absolutePath: context.asset.path,
-        sourceStartSeconds: context.frame.seconds,
-        sourceEndSeconds: context.frame.seconds + 1 / context.fps,
+        sourceStartSeconds: frame.seconds,
+        sourceEndSeconds: frame.seconds + 1 / context.fps,
         fps: context.fps,
-        firstFrame: context.frame.index,
-        lastFrameExclusive: context.frame.index + 1,
+        firstFrame: frame.index,
+        lastFrameExclusive: frame.index + 1,
       },
       parameters: { labels: ['person', 'object'], maxDetections: 20 },
     };
@@ -59,11 +59,28 @@ export function createSubjectDetectAutoPrompt(dependencies: SubjectDetectAutoPro
       log.debug('autoPromptUnavailable', { status: outcome.status, ...(outcome.status === 'failed' ? { code: outcome.code } : {}) });
       return undefined;
     }
-    const box = mainSubjectBox(outcome.result.detections);
-    return box === undefined ? undefined : [{ kind: 'box', pts: context.frame.pts, box } satisfies MattePrompt];
+    return outcome.result.detections;
+  };
+
+  return async (context) => {
+    if (!(await dependencies.subjectPackReady())) return undefined;
+    let object: MattePrompt | undefined;
+    for (const frame of context.frames) {
+      const detections = await detect(context, frame);
+      // A pack that failed once fails again: ask the editor now rather than after three tries.
+      if (detections === undefined) break;
+      const prompt = (box: Detection['box']): MattePrompt => ({ kind: 'box', pts: frame.pts, box });
+      const person = mainSubjectBox(detections.filter(({ label }) => label === 'person'));
+      if (person !== undefined) return [prompt(person)];
+      // Somebody a moment later beats a parked car now: an object waits until every frame is asked.
+      const box = mainSubjectBox(detections);
+      if (object === undefined && box !== undefined) object = prompt(box);
+    }
+    return object === undefined ? undefined : [object];
   };
 }
 
+type AutoPromptContext = Parameters<MatteAutoPrompt>[0];
 type Detection = { readonly label: 'face' | 'person' | 'object'; readonly box: { x: number; y: number; width: number; height: number }; readonly confidence: number };
 
 /** The largest confident person box, else the largest confident object box. */
