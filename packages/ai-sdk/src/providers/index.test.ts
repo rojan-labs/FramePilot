@@ -8,7 +8,7 @@
  * unconfigured install behaves byte-identically.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveTierProviderConfigs } from './index.js';
+import { createProviderFromConfig, resolveTierProviderConfigs } from './index.js';
 import type { ModelTier } from '../kernel/proposers/types.js';
 
 type Env = Record<string, string | undefined>;
@@ -72,5 +72,17 @@ describe('resolveTierProviderConfigs', () => {
     expect(() =>
       resolveTierProviderConfigs('anthropic', { FRAMEPILOT_TIER_MID_PROVIDER: 'gpt-9' }),
     ).toThrow(/FRAMEPILOT_TIER_MID_PROVIDER="gpt-9" is not a known provider/);
+  });
+});
+
+describe('the provider a host is handed', () => {
+  // The host never holds the adapter itself, only this lazy wrapper: a capability the
+  // wrapper does not pass on does not exist for the desktop app.
+  it('can refresh the prompt cache when its adapter can, and only then', () => {
+    expect(createProviderFromConfig({ name: 'claude-agent-sdk' }).refreshPromptCache).toBeTypeOf(
+      'function',
+    );
+    expect(createProviderFromConfig({ name: 'anthropic' }).refreshPromptCache).toBeUndefined();
+    expect(createProviderFromConfig({ name: 'mock' }).refreshPromptCache).toBeUndefined();
   });
 });
