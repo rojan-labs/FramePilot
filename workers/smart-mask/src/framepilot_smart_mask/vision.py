@@ -21,6 +21,7 @@ a pack built without the helper) says the Fast engine is unavailable.
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import struct
@@ -28,7 +29,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -106,6 +107,11 @@ class Seed:
     y0: float
     x1: float
     y1: float
+
+
+def _small_size(height: int, width: int) -> tuple[int, int]:
+    """``(rows, columns)`` of a frame at :data:`ANCHOR_HEIGHT`."""
+    return ANCHOR_HEIGHT, max(1, round(width * ANCHOR_HEIGHT / height))
 
 
 def small_mask(plane: U8) -> npt.NDArray[np.bool_]:
@@ -316,7 +322,7 @@ def apply_gate(alpha: U8, gate: npt.NDArray[np.bool_] | None) -> U8:
 @dataclass(frozen=True, slots=True)
 class Estimate:
     alpha: U8
-    #: The person in the frame at vote resolution (all False when there is none).
+    #: The person in the frame at vote resolution (all False when there is none, or not asked).
     person: npt.NDArray[np.bool_]
     found: bool
 
@@ -351,12 +357,17 @@ class VisionEstimator:
         """Forget the followed subject (a new window, or a new seed)."""
         self._fresh = True
 
-    def estimate(self, rgb: U8, seed: Seed | None = None) -> Estimate:
-        """The subject's matte for one RGB frame."""
+    def estimate(self, rgb: U8, seed: Seed | None = None, *, person: bool = True) -> Estimate:
+        """The subject's matte for one RGB frame.
+
+        ``person`` also asks for the person matte, which only :meth:`TwinModel.gate` reads and
+        only when there is something to gate. It is a second Vision request, 40% of the frame's
+        time, and never touches the matte itself.
+        """
         process = self._process
         if process is None or process.stdin is None or process.stdout is None:
             raise ProtocolError("internal_error", "The Fast engine is not running.")
-        flags = FLAG_PERSON | (FLAG_RESET if self._fresh else 0)
+        flags = (FLAG_PERSON if person else 0) | (FLAG_RESET if self._fresh else 0)
         self._fresh = False
         box = seed or Seed(0.0, 0.0, 1.0, 1.0)
         mode = MODE_MAIN_SUBJECT if seed is None else MODE_SEEDED
@@ -364,30 +375,37 @@ class VisionEstimator:
             process.stdin.write(
                 MAGIC + struct.pack("<II4f", mode, flags, box.x0, box.y0, box.x1, box.y1)
             )
-            process.stdin.write(np.ascontiguousarray(rgb).tobytes())
+            process.stdin.write(memoryview(np.ascontiguousarray(rgb)).cast("B"))
             process.stdin.flush()
             status, _instances = struct.unpack("<II", self._read(8))
             plane = self.width * self.height
             alpha = np.frombuffer(self._read(plane), np.uint8).reshape(self.height, self.width)
-            person = np.frombuffer(self._read(plane), np.uint8).reshape(self.height, self.width)
+            people = np.frombuffer(self._read(plane), np.uint8) if person else None
         except (BrokenPipeError, EOFError) as error:
             raise ProtocolError(
                 "internal_error", "The Fast engine stopped unexpectedly.", retryable=True
             ) from error
-        small_person = small_mask(person)
+        small_person = (
+            np.zeros(_small_size(self.height, self.width), np.bool_)
+            if people is None
+            else small_mask(people.reshape(self.height, self.width))
+        )
         if status != 0:
             return Estimate(np.zeros((self.height, self.width), np.uint8), small_person, False)
-        return Estimate(alpha.copy(), small_person, True)
+        return Estimate(alpha, small_person, True)
 
-    def _read(self, count: int) -> bytes:
+    def _read(self, count: int) -> bytearray:
         assert self._process is not None and self._process.stdout is not None
-        chunks = bytearray()
-        while len(chunks) < count:
-            chunk = self._process.stdout.read(count - len(chunks))
-            if not chunk:
+        reader = cast(io.BufferedReader, self._process.stdout)
+        data = bytearray(count)
+        view = memoryview(data)
+        filled = 0
+        while filled < count:
+            got = reader.readinto(view[filled:])
+            if not got:
                 raise EOFError
-            chunks += chunk
-        return bytes(chunks)
+            filled += got
+        return data
 
     def close(self) -> None:
         process, self._process = self._process, None

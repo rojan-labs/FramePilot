@@ -49,6 +49,8 @@ class RedEstimator:
     """Stands in for the Vision helper: the subject is whatever is red."""
 
     opened = 0
+    #: Whether each estimate also asked for the person matte.
+    asked_person: list[bool] = []  # noqa: RUF012
 
     def __init__(self, width: int, height: int, helper: Path | None = None) -> None:
         type(self).opened += 1
@@ -62,7 +64,8 @@ class RedEstimator:
     def reset(self) -> None:
         pass
 
-    def estimate(self, rgb: Any, seed: Any = None) -> Estimate:
+    def estimate(self, rgb: Any, seed: Any = None, *, person: bool = True) -> Estimate:
+        type(self).asked_person.append(person)
         red = rgb[..., 0].astype(np.int16) - rgb[..., 1].astype(np.int16)
         alpha = np.where(red > 100, 255, 0).astype(np.uint8)
         return Estimate(alpha, np.zeros(vision.small_mask(alpha).shape, bool), bool(alpha.any()))
@@ -71,6 +74,7 @@ class RedEstimator:
 @pytest.fixture
 def scripted(monkeypatch: pytest.MonkeyPatch) -> type[RedEstimator]:
     RedEstimator.opened = 0
+    RedEstimator.asked_person = []
     monkeypatch.setattr(pipeline, "VisionEstimator", RedEstimator)
     return RedEstimator
 
@@ -216,6 +220,37 @@ def test_a_host_that_did_not_ask_gets_no_overall_fields(
 
 
 @needs_ffmpeg
+def test_the_person_matte_is_asked_for_only_when_there_is_background_to_gate(
+    tmp_path: Path, scripted: type[RedEstimator], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = tmp_path / "clip.mkv"
+    make_clip(clip, square_frames(COUNT))
+
+    def run(name: str) -> tuple[bytes, list[bool]]:
+        scripted.asked_person = []
+        staging = staging_dir(tmp_path, name)
+        prompts = [{"kind": "box", "pts": 0, "box": BOX}]
+        run_job(request_for(clip, staging, COUNT, prompts, quality="fast"), config=FAST)
+        return (staging / "matte.mkv").read_bytes(), scripted.asked_person
+
+    plain, asked = run("plain")
+    assert asked and not any(asked)
+
+    real_model = BackgroundTwins.model
+
+    def with_region(self: BackgroundTwins) -> vision.TwinModel:
+        model = real_model(self)
+        region = np.zeros_like(model.region)
+        region[0, 0] = True
+        return vision.TwinModel(region, model.colour)
+
+    monkeypatch.setattr(BackgroundTwins, "model", with_region)
+    gated, asked = run("gated")
+    # The survey never reads it; every window frame does. The corner region gates nothing here.
+    assert True in asked and False in asked
+    assert gated == plain
+
+
 def test_a_resumed_fast_job_skips_finished_windows_and_the_survey(
     tmp_path: Path, scripted: type[RedEstimator]
 ) -> None:
