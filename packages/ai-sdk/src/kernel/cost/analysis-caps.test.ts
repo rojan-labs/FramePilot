@@ -48,6 +48,15 @@ describe('decideCharge', () => {
     if (!decision.allowed) expect(decision.reason).not.toContain('needs');
   });
 
+  it('prints the spent figure as a whole number', () => {
+    const spend = { ffmpegSeconds: 1143.3090000000002, transcriptionMinutes: 0 };
+    const decision = decideCharge(CAPS, spend, { resource: 'ffmpegSeconds', amount: 0 });
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.reason).toContain('cap reached — 1143/100 s ffmpeg used this run');
+    }
+  });
+
   it('covers each resource axis with its own unit label', () => {
     const spend = { ffmpegSeconds: 200, transcriptionMinutes: 10 };
     const ff = decideCharge(CAPS, spend, { resource: 'ffmpegSeconds', amount: 1 });
@@ -118,6 +127,61 @@ describe('createAnalysisBudget', () => {
     const budget = createAnalysisBudget();
     budget.record({ resource: 'ffmpegSeconds', amount: -5 });
     expect(budget.spend()).toEqual(emptyAnalysisSpend());
+  });
+});
+
+describe('enterFfmpegCall', () => {
+  /** Total added by calls given as `[start, end]`, entered and settled in clock order. */
+  function busyMs(intervals: readonly (readonly [number, number])[]): number {
+    const budget = createAnalysisBudget();
+    const settlers = new Map<number, (at: number) => number>();
+    const events = intervals
+      .flatMap(([start, end], index) => [
+        { at: start, index, opens: true },
+        { at: end, index, opens: false },
+      ])
+      .sort((a, b) => a.at - b.at);
+    let total = 0;
+    for (const { at, index, opens } of events) {
+      if (opens) settlers.set(index, budget.enterFfmpegCall(at));
+      else total += settlers.get(index)?.(at) ?? Number.NaN;
+    }
+    return total;
+  }
+
+  it.each([
+    [
+      'calls that partly overlap',
+      [
+        [0, 5],
+        [3, 9],
+        [8, 10],
+      ],
+      10,
+    ],
+    [
+      'a call inside a longer one',
+      [
+        [0, 10],
+        [2, 4],
+      ],
+      10,
+    ],
+    [
+      'calls with idle time between them',
+      [
+        [0, 5],
+        [100, 105],
+      ],
+      10,
+    ],
+  ] as const)('adds up to the union of %s', (_what, intervals, expected) => {
+    expect(busyMs(intervals)).toBe(expected);
+  });
+
+  it('adds nothing when the clock steps back', () => {
+    const settle = createAnalysisBudget().enterFfmpegCall(1_000);
+    expect(settle(400)).toBe(0);
   });
 });
 

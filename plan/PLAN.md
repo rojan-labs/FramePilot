@@ -12648,6 +12648,12 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   background removal let the five-minute cache lapse, and the next call wrote 106,630 tokens again. While
   a run waits on its tools or on the editor's answer, the cached prompt is read again 240 s after the
   last call started, at most three times per wait. Left: a live check that the refresh reads the cache.
+- [x] **PE38** The run's allowance for looking and measuring counts time once (B5.4, amended). Looks asked
+  for together wait behind each other in the engine, and each was charged its whole wait: 8 looks done in
+  8 s cost 52 s, and two recorded edits hit the 900 s cap and could not check their film. The charge is now
+  the time at least one such call was in flight; by the logs those runs come to 445 s (was 1,143) and
+  1,033 s (was 2,158), 952 s of it one step that ran while the Mac was asleep. Left: time asleep still
+  counts, and the cap is unchanged.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

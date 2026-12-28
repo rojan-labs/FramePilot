@@ -136,6 +136,115 @@ describe('the analysis budget is charged by the host seam, not merely threaded t
     expect(budget.spend().ffmpegSeconds).toBe(120);
   });
 
+  /** Runs calls through the seam on a scripted clock, in the order their events happen. */
+  async function runOnTimeline(
+    budget: ReturnType<typeof createAnalysisBudget>,
+    intervals: readonly (readonly [number, number])[],
+  ): Promise<void> {
+    const clock = { ms: 0 };
+    const finishers: (() => void)[] = [];
+    const executor: HostToolExecutor = {
+      run: () =>
+        new Promise((resolve) => {
+          finishers.push(() => resolve({ status: 'completed', summary: 'Rendered frame' }));
+        }),
+    };
+    const pending: Promise<HostToolOutcome>[] = [];
+    const events = intervals
+      .flatMap(([start, end], index) => [
+        { at: start, index, opens: true },
+        { at: end, index, opens: false },
+      ])
+      .sort((a, b) => a.at - b.at);
+    for (const { at, index, opens } of events) {
+      clock.ms = at * 1_000;
+      if (opens) {
+        const ctx = { project, analysisBudget: budget };
+        pending[index] = chargeAnalysisBudget(
+          executor,
+          call('get_frame'),
+          ctx,
+          undefined,
+          () => clock.ms,
+        );
+      } else {
+        finishers[index]?.();
+        await pending[index];
+      }
+    }
+  }
+
+  it.each([
+    ['eight looks made together once', Array.from({ length: 8 }, () => [0, 8] as const), 8],
+    [
+      'two looks made back to back in full',
+      [
+        [0, 5],
+        [5, 10],
+      ] as const,
+      10,
+    ],
+    [
+      'partly overlapping looks for the time they cover',
+      [
+        [0, 5],
+        [3, 9],
+        [20, 21],
+      ] as const,
+      10,
+    ],
+  ])('charges %s', async (_what, intervals, expected) => {
+    const budget = createAnalysisBudget();
+    await runOnTimeline(budget, intervals);
+    expect(budget.spend().ffmpegSeconds).toBe(expected);
+    expect(describeAnalysisSpend(budget.spend())).toBe(`${String(expected)}s ffmpeg`);
+  });
+
+  it('closes the interval of a dispatch that throws, so idle time is never charged', async () => {
+    const clock = { ms: 0 };
+    const budget = createAnalysisBudget();
+    const ctx = { project, analysisBudget: budget };
+    const throwing: HostToolExecutor = {
+      run: async () => {
+        clock.ms += 2_000;
+        throw new Error('dropped');
+      },
+    };
+    await expect(
+      chargeAnalysisBudget(throwing, call('get_frame'), ctx, undefined, () => clock.ms),
+    ).rejects.toThrow('dropped');
+
+    clock.ms += 60_000;
+    const next = recordingExecutor(
+      { status: 'completed', summary: 'Rendered frame' },
+      clock,
+      3_000,
+    );
+    await chargeAnalysisBudget(next, call('get_frame'), ctx, undefined, () => clock.ms);
+
+    expect(budget.spend().ffmpegSeconds).toBe(5);
+  });
+
+  it('charges nothing for a refused call and refuses in the same words each time', async () => {
+    const clock = { ms: 0 };
+    const budget = createAnalysisBudget({ maxFfmpegSeconds: 900 });
+    budget.record({ resource: 'ffmpegSeconds', amount: 1143.3090000000002 });
+    const before = budget.spend();
+    const executor = recordingExecutor({ status: 'completed', summary: 'never' }, clock, 5_000);
+    const ctx = { project, analysisBudget: budget };
+    const look = () =>
+      chargeAnalysisBudget(executor, call('get_frame'), ctx, undefined, () => clock.ms);
+
+    const first = await look();
+    clock.ms += 7_000;
+    const second = await look();
+
+    expect(first.summary).toContain('1143/900 s ffmpeg');
+    expect(second.summary).toBe(first.summary);
+    expect(budget.spend()).toEqual(before);
+    expect(executor.seen).toEqual([]);
+  });
+
   it('stops a runaway frame-rendering loop once the ffmpeg ceiling is spent', async () => {
     // `get_frame` is exempt from the execution-stage withholding (`kernel/stage-policy.ts`),
     // and this is the ceiling that docstring now names as what bounds it.

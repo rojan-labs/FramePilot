@@ -54,7 +54,9 @@ Beyond the schema, every tool resolves a typed **execution contract**
   (`kernel/cost/analysis-caps.ts`): `maxTranscriptionMinutes` (default 60) over minutes of
   audio actually transcribed, and `maxFfmpegSeconds` (default 900) over wall-clock seconds
   of ffmpeg-backed analysis — the silence/scene/beat analyzers, `get_frame`,
-  `measure_color`, `measure_loudness`. The host seam checks the budget before dispatch and records the real
+  `measure_color`, `measure_loudness`. Those seconds are counted once: while several such
+  calls are in flight together, the run is charged for the time that passed, not for each
+  call's own wait. The host seam checks the budget before dispatch and records the real
   consumption after, so a call over the ceiling **fails honestly and never runs**; its
   summary names the resource and the totals. Callers that thread no budget (a one-off MCP
   call) are uncapped, as before.
