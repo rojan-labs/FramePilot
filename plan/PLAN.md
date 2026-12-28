@@ -12648,6 +12648,24 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   background removal let the five-minute cache lapse, and the next call wrote 106,630 tokens again. While
   a run waits on its tools or on the editor's answer, the cached prompt is read again 240 s after the
   last call started, at most three times per wait. Left: a live check that the refresh reads the cache.
+- [x] **PE38** A loudness check takes seconds, not a minute. Each one prepared the whole picture and mixed the
+  sound twice over, and most of that was one ramped clip after another working out its speed
+  curve a millisecond at a time (14 of 20 s). The curve is now read once, the sound is composed without the
+  picture, and the mix, its roles, the voices and a cut's sound come from that one compile: on a recorded
+  48 s edit, mix, dialogue, music and effects went from 70 s to 9 s with every figure the same. Left: a
+  recorded run to confirm the wait; keeping processed clips between mix changes, if 7 s is still too long.
+- [x] **PE39** The run's allowance for looking and measuring counts time once (B5.4, amended). Looks asked
+  for together wait behind each other in the engine, and each was charged its whole wait: 8 looks done in
+  8 s cost 52 s, and two recorded edits hit the 900 s cap and could not check their film. The charge is now
+  the time at least one such call was in flight; by the logs those runs come to 445 s (was 1,143) and
+  1,033 s (was 2,158), 952 s of it one step that ran while the Mac was asleep. Left: time asleep still
+  counts, and the cap is unchanged.
+- [x] **PE40** Measuring a subject for a title taller than the frame answers instead of crashing. "SEND IT"
+  at 36 to 55 % of a 16:9 frame wraps to two lines taller than the frame, and the solver took the minimum of
+  no positions (a 500 in three recorded runs). The answer now says the title does not fit and to go smaller,
+  and the size search goes past such sizes.
+- [x] **PE41** The agent-run harness records what a run's output tokens were. `--save-prompts` now saves
+  each reply beside its request, and totals the visible text, the tool arguments and the unexplained rest.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

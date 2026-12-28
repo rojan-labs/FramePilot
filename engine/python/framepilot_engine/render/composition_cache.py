@@ -138,6 +138,7 @@ def composition_key(
     burn_captions: bool,
     max_decode_dimension: int | None = None,
     window: frozenset[str] | None = None,
+    sound_only: bool = False,
 ) -> str:
     """The identity of one compiled composition.
 
@@ -145,6 +146,8 @@ def composition_key(
         A windowed composite holds a subset of the full one's layers, so it is keyed by that
         subset: every instant whose window names the same clips reuses it, and it can never
         answer for the full composition, whose payload has no ``window`` entry at all.
+    :param sound_only: A composition with no picture (``compile_timeline(sound_only=True)``),
+        which must never answer for one that has it.
     """
     fields: dict[str, Any] = {
         "project": project.model_dump(mode="json"),
@@ -155,6 +158,8 @@ def composition_key(
     }
     if window is not None:
         fields["window"] = sorted(window)
+    if sound_only:
+        fields["sound"] = True
     payload = json.dumps(fields, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 

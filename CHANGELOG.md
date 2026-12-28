@@ -39,6 +39,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI: checking how loud an edit is takes a few seconds instead of up to a minute, and checking the voice, music and effects after the mix takes under a second each. Clips with a speed ramp also get ready faster in frame checks and exports.
 - AI: with your Claude login, a step that takes several minutes, such as removing a background, no longer makes the next step pay for the whole edit so far again.
 - AI: edits through your Claude login cost less, because what the assistant keeps in memory between steps is now stored at a lower rate.
 - AI: the assistant now judges a colour cast by what should be grey in a shot, such as gravel, cloud or snow, instead of the average of the whole picture. Green hills no longer hide a magenta tint, matching two shots no longer tints one with the other's subject when both have something grey in them, and removing a cast leaves the subject its colour.
@@ -65,6 +66,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- AI: asking where a very large title fits behind a person no longer fails with an error. When the title is taller than the frame, the assistant is told so and asked for a smaller size.
+- AI: the assistant no longer runs out of its allowance for looking at and measuring your film part-way through a long edit. Looks it asked for together were each counted in full.
 - AI: an edit through your Claude login no longer sometimes reads the whole project a second time in one step, which made that step slow and cost twice as much.
 - AI edits cost less with Claude: when the assistant reads one of its editing guides partway through an edit, the whole edit so far is no longer billed again.
 - AI edits cost less with Claude: the assistant has all its tools from the first step, so picking up new ones no longer bills the whole edit so far again.

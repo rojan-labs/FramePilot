@@ -11,8 +11,11 @@ the whole timeline for them opened a reader for every clip — 32.8s of a 36.2s 
 29-clip, 60-second edit, which is how a desktop run's (``d8d2e445``) review of its last edit
 arrived after the run had ended. Each sampled instant is composited from the clips that can be
 playing there (:mod:`framepilot_engine.render.picture_window`, the single-frame grab's window),
-which is the full compile's frame to the pixel; instants the window cannot reproduce, and every
-batch that needs the programme's sound anyway, keep the whole-timeline composition.
+which is the full compile's frame to the pixel; instants the window cannot reproduce keep the
+whole-timeline composition.
+
+WHY sound is composed without the picture: a loudness reading asks for no frame, and preparing
+every cut-out, mask, title and caption for it was most of what a call waited for.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ import logging
 import math
 import tempfile
 import wave
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass
 from itertools import chain, pairwise
@@ -54,6 +57,7 @@ from framepilot_engine.render.compiler import (
     PREVIEW_DECODER_THREADS,
     PictureWindowMiss,
     compile_timeline,
+    sound_of_tracks,
     timeline_duration,
     window_answers,
 )
@@ -583,6 +587,18 @@ class _AudioLike(Protocol):
     def get_frame(self, time: npt.NDArray[np.float64]) -> object: ...
 
 
+class _SoundLike(Protocol):
+    @property
+    def audio(self) -> _AudioLike | None: ...
+
+
+@dataclass(frozen=True)
+class _TracksSound:
+    """Some tracks' share of a mix (``compiler.sound_of_tracks``)."""
+
+    audio: _AudioLike | None
+
+
 class _CompositionLike(Protocol):
     audio: _AudioLike | None
     #: Where the composition's picture ends; a windowed one is the full frame only before it.
@@ -841,28 +857,30 @@ def _representative_frames(start: int, end: int) -> list[int]:
     return sorted({start, (start + end - 1) // 2, end - 1})
 
 
-def _role_isolated_project(project: Project, role: str) -> Project:
-    isolated = project.model_copy(deep=True)
-    labelled = 0
-    for track in isolated.timeline.tracks:
-        # A video track carries its clips' own sound and may be labelled like an audio
-        # track (mirrors `set_track_flags` / `resolveDuckRoles` in ai-sdk): the GoPro's
-        # wind IS the "sfx" bed when the brief says "duck the wind under the music".
-        carries_sound = track.type in (TrackType.AUDIO, TrackType.VIDEO)
-        if carries_sound and track.role is not None and track.role.value == role:
-            labelled += 1
-        else:
-            track.muted = True
-    if labelled == 0:
+def _role_tracks(project: Project, role: str) -> frozenset[str]:
+    """The tracks labelled ``role``.
+
+    A video track carries its clips' own sound and may be labelled like an audio track (mirrors
+    `set_track_flags` / `resolveDuckRoles` in ai-sdk): the GoPro's wind IS the "sfx" bed when the
+    brief says "duck the wind under the music".
+    """
+    labelled = frozenset(
+        track.id
+        for track in project.timeline.tracks
+        if track.type in (TrackType.AUDIO, TrackType.VIDEO)
+        and track.role is not None
+        and track.role.value == role
+    )
+    if not labelled:
         raise TemporalEvidenceError(
             f"No track is labelled {role!r}, so that role cannot be measured. Roles are authored, "
             "never inferred from track names; label the track or request mix evidence instead."
         )
-    return isolated
+    return labelled
 
 
 def _audio_frames(
-    composition: _CompositionLike,
+    composition: _SoundLike,
     start_seconds: float,
     end_seconds: float,
     cancelled: CancelCheck | None,
@@ -886,7 +904,7 @@ def _audio_frames(
 
 
 def _window_wav(
-    composition: _CompositionLike,
+    composition: _SoundLike,
     start_frame: int,
     end_frame: int,
     fps: int,
@@ -942,12 +960,11 @@ def _voices_play_alone(
 ) -> bool:
     """Whether the measured mix (or stem) holds the voices' tracks and nothing else."""
     measured = (
-        project if request.channels == "mix" else _role_isolated_project(project, request.channels)
+        {track.id for track in project.timeline.tracks}
+        if request.channels == "mix"
+        else _role_tracks(project, request.channels)
     )
-    others = [
-        track.id for track in measured.timeline.tracks if track.id not in set(voices.track_ids)
-    ]
-    return not _splice_is_heard(measured, others, asset_kinds)
+    return not _makes_sound(project, measured - set(voices.track_ids), asset_kinds)
 
 
 def _voice_levels(
@@ -972,11 +989,11 @@ def _voice_levels(
 
 
 def _loudness_sample(
-    composition: _CompositionLike,
+    composition: _SoundLike,
     request: LoudnessEvidenceRequest,
     fps: int,
     cancelled: CancelCheck | None,
-    voice_composition: _CompositionLike | None = None,
+    voice_composition: _SoundLike | None = None,
 ) -> LoudnessSample:
     """Meter the window, and the voices in it.
 
@@ -1013,16 +1030,16 @@ def _loudness_sample(
 
 
 def _audio_sample(
-    composition: _CompositionLike,
+    composition: _SoundLike,
     request: AudioEvidenceRequest,
     fps: int,
     cancelled: CancelCheck | None,
-    spliced: _CompositionLike | None = None,
+    spliced: _SoundLike | None = None,
 ) -> AudioSample:
     """Peak and RMS of the mix over the window, and the jump across its boundary, if named.
 
-    ``spliced`` is the composition of the request's splice tracks alone
-    (:func:`_track_isolated_project`). The boundary is judged on that source, heard over
+    ``spliced`` is the splice tracks' share of the mix (``compiler.sound_of_tracks``). The
+    boundary is judged on that source, heard over
     everything else the programme plays there (:func:`_boundary_levels`). Without it (a request
     from before the splice was named) the boundary is measured on the mix, as it always was.
     The peak stays the mix's either way: a sum over full scale is what that ceiling catches.
@@ -1030,10 +1047,8 @@ def _audio_sample(
     The background is ``mix - source``, sample by sample, and that is exact, not an estimate.
     MoviePy's ``CompositeAudioClip`` is a plain broadcast sum of its layers, with no limiter
     and no clip (an over-full-scale mix is what ``LoudnessSample.sample_peak_dbfs`` reports).
-    Every clip's chain (normalize, EQ, dynamics, gain, fades) is its own. Ducking reads the
-    duck track's clip POSITIONS (``compiler._duck_intervals``), so muting the other tracks for
-    the isolated compile leaves the source's samples identical to its share of the mix. It costs
-    no compile beyond the isolated one.
+    Every clip's chain (normalize, EQ, dynamics, gain, fades) is its own, and ducking reads the
+    duck track's clip POSITIONS (``compiler._duck_intervals``).
     """
     start_seconds, end_seconds = request.start_frame / fps, request.end_frame / fps
     samples = _audio_frames(composition, start_seconds, end_seconds, cancelled)
@@ -1122,90 +1137,58 @@ def _boundary_jump_db(
     return None if levels is None else abs(levels[1] - levels[0])
 
 
-def _track_isolated_project(project: Project, track_ids: Sequence[str]) -> Project:
-    """``project`` with every track but ``track_ids`` muted and hidden, for its sound alone.
-
-    Hidden as well as muted so the compile opens no reader for a track it would only draw:
-    this composition is read for the splice's sound, never for a frame. Ducking still follows
-    the other tracks' clips (``compiler._duck_intervals`` reads positions, not levels), so the
-    spliced track sounds exactly as it does in the mix.
-    """
-    wanted = set(track_ids)
-    unknown = wanted - {track.id for track in project.timeline.tracks}
+def _known_tracks(project: Project, track_ids: Sequence[str]) -> frozenset[str]:
+    """``track_ids``, refused when the project has no such track."""
+    unknown = set(track_ids) - {track.id for track in project.timeline.tracks}
     if unknown:
         raise TemporalEvidenceError(
             f"Splice names track(s) {sorted(unknown)!r} that this project does not have."
         )
-    isolated = project.model_copy(deep=True)
-    for track in isolated.timeline.tracks:
-        if track.id not in wanted:
-            track.muted = True
-            track.hidden = True
-    return isolated
+    return frozenset(track_ids)
 
 
-def _splice_is_heard(
-    project: Project, track_ids: Sequence[str], asset_kinds: Mapping[str, str | None]
+def _makes_sound(
+    project: Project, track_ids: Collection[str], asset_kinds: Mapping[str, str | None]
 ) -> bool:
-    """Whether any splice track can put sound in the mix: unmuted, with an audio or video clip.
-
-    Asked before compiling the isolated composition because one with no sound and no picture
-    is a compile error, not silence. A muted track, or one of only titles and stills, is heard
-    as nothing, so its boundary steps from silence to silence.
-    """
-    wanted = set(track_ids)
+    """Whether any of ``track_ids`` can put sound in the mix: unmuted, with audio or video."""
     return any(
         clip_kind(clip, track, asset_kinds) in ("audio", "video")
         for track in project.timeline.tracks
-        if track.id in wanted and not track.muted
+        if track.id in track_ids and not track.muted
         for clip in track.clips
     )
 
 
-class _UnheardSplice:
-    """The composition of a splice no one hears: no sound, nothing compiled, nothing to close."""
-
-    audio: _AudioLike | None = None
-    duration: float | None = None
-
-    def get_frame(self, time: float) -> object:
-        raise TemporalEvidenceError(f"An unheard splice has no picture to read at {time:.3f}s.")
-
-    def close(self) -> None:
-        return None
-
-
-def _compile_splice(
+def _borrow_mix(
+    stack: ExitStack,
     project: Project,
-    track_ids: frozenset[str],
+    base_dir: Path,
     assets: AssetIndex,
     preset: ExportPreset,
     cancelled: CancelCheck | None,
 ) -> _CompositionLike:
-    """The splice tracks' own sound, compiled uncached under a slot of the heavy-build gate.
+    """The timeline's sound as the export mixes it, with no picture to get a frame from.
 
-    Uncached like the role compositions: it is read for a few boundaries and its key is this
-    edit's. The other tracks are hidden, so it opens readers for the splice's clips only.
+    Kept for the next reading of the same project: the mix, a role, the voices and a splice are
+    all heard in this one compile (``compiler.sound_of_tracks``).
     """
-    isolated = _track_isolated_project(project, sorted(track_ids))
-    kinds = {entry.asset_id: entry.kind for entry in assets.entries}
-    if not _splice_is_heard(isolated, sorted(track_ids), kinds):
-        return _UnheardSplice()
-    try:
-        with HEAVY_BUILD_GATE.slot(cancelled):
-            return cast(
-                _CompositionLike,
-                compile_timeline(
-                    isolated,
-                    assets,
-                    preset,
-                    burn_captions=False,
-                    max_decode_dimension=REVIEW_MAX_DIMENSION,
-                    decoder_threads=PREVIEW_DECODER_THREADS,
-                ),
+
+    def build() -> _CompositionLike:
+        return cast(
+            _CompositionLike,
+            compile_timeline(project, assets, preset, burn_captions=False, sound_only=True),
+        )
+
+    return cast(
+        _CompositionLike,
+        stack.enter_context(
+            COMPOSITION_CACHE.borrow(
+                composition_key(project, base_dir, preset, burn_captions=False, sound_only=True),
+                build,
+                cancelled=cancelled,
             )
-    except CompositionBuildCancelled as exc:
-        raise TemporalEvidenceCancelled("Temporal evidence acquisition was cancelled.") from exc
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -1309,7 +1292,7 @@ def _speech_failures() -> Iterator[None]:
 
 
 def _mix_words(
-    composition: _CompositionLike,
+    composition: _SoundLike,
     request: SpeechEvidenceRequest,
     fps: int,
     cancelled: CancelCheck | None,
@@ -1522,7 +1505,6 @@ class _ReviewFrames:
         burn_captions: bool,
         max_decode_dimension: int | None,
         whole: Callable[[], _CompositionLike],
-        use_windows: bool,
         windows: Mapping[int, PictureWindow] | None = None,
         cancelled: CancelCheck | None = None,
         cached: bool = True,
@@ -1536,13 +1518,10 @@ class _ReviewFrames:
         self._max_decode_dimension = max_decode_dimension
         self._whole = whole
         self._cancelled = cancelled
-        if not use_windows:
-            self._windows: Mapping[int, PictureWindow] = {}
-        elif windows is not None:
-            self._windows = windows
-        else:
+        if windows is None:
             kinds = {entry.asset_id: entry.kind for entry in assets.entries}
-            self._windows = _review_windows(project, frames, kinds)
+            windows = _review_windows(project, frames, kinds)
+        self._windows = windows
         self._held = ExitStack()
         self._held_ids: frozenset[str] | None = None
         self._held_composition: _CompositionLike | None = None
@@ -1678,10 +1657,8 @@ def acquire_temporal_evidence(
 
     assets: AssetIndex | None = None
     programme: _CompositionLike | None = None
+    mix: _CompositionLike | None = None
     scope_composition: _CompositionLike | None = None
-    role_compositions: dict[str, _CompositionLike] = {}
-    #: One sound-only composition per distinct splice track set, shared by every boundary on it.
-    splice_compositions: dict[frozenset[str], _CompositionLike] = {}
     frame_cache: dict[int, npt.NDArray[np.uint8]] = {}
     frame_samples: dict[int, FrameSample] = {}
     scope_cache: dict[tuple[int, tuple[str, ...]], list[ScopeSample]] = {}
@@ -1727,20 +1704,11 @@ def acquire_temporal_evidence(
             )
         return scope_composition
 
-    def isolated_tracks(track_ids: Sequence[str]) -> _CompositionLike:
-        if assets is None:
-            raise TemporalEvidenceError("Track evidence requires indexed assets.")
-        tracks = frozenset(track_ids)
-        if tracks not in splice_compositions:
-            _check_cancelled(cancelled)
-            splice_compositions[tracks] = _compile_splice(
-                project, tracks, assets, ordinary_preset, cancelled
-            )
-        return splice_compositions[tracks]
+    def heard_on(track_ids: Collection[str]) -> _SoundLike:
+        assert mix is not None
+        return _TracksSound(sound_of_tracks(mix, track_ids))
 
     try:
-        # The programme's sound is the whole timeline's, so audio evidence compiles it all;
-        # a batch that pays for that reads its frames from the same composition.
         needs_audio = any(isinstance(request, _MixRequest) for request in requests)
         needs_edges = any(isinstance(request, SpeechEdgesEvidenceRequest) for request in requests)
         if ordinary_frames or needs_audio or needs_edges or scope_frames or shot_color_frames:
@@ -1754,7 +1722,9 @@ def acquire_temporal_evidence(
             _check_cancelled(cancelled)
             try:
                 if needs_audio:
-                    whole_programme()
+                    mix = _borrow_mix(
+                        borrowed, project, base_dir, assets, ordinary_preset, cancelled
+                    )
                 ordinary_source = _ReviewFrames(
                     project,
                     base_dir,
@@ -1764,7 +1734,6 @@ def acquire_temporal_evidence(
                     burn_captions=True,
                     max_decode_dimension=REVIEW_MAX_DIMENSION,
                     whole=whole_programme,
-                    use_windows=not needs_audio,
                     cancelled=cancelled,
                 )
                 for frame_index in sorted(ordinary_frames):
@@ -1801,7 +1770,6 @@ def acquire_temporal_evidence(
                     burn_captions=False,
                     max_decode_dimension=None,
                     whole=whole_scope,
-                    use_windows=True,
                     windows=_shot_windows(
                         project,
                         [r for r in requests if isinstance(r, ScopeEvidenceRequest)],
@@ -1847,7 +1815,6 @@ def acquire_temporal_evidence(
                     burn_captions=False,
                     max_decode_dimension=max(review_width, review_height),
                     whole=whole_programme,
-                    use_windows=True,
                     windows=_shot_windows(
                         project,
                         shot_requests,
@@ -1951,45 +1918,20 @@ def acquire_temporal_evidence(
                     )
                 )
             elif isinstance(request, SpeechEvidenceRequest):
-                assert programme is not None
+                assert mix is not None
                 results.append(
                     SpeechEvidenceResult(
                         **common,
                         render_settings=ordinary_settings,
-                        words=_mix_words(programme, request, project.fps, cancelled),
+                        words=_mix_words(mix, request, project.fps, cancelled),
                     )
                 )
             else:
-                if programme is None:
-                    raise TemporalEvidenceError("Audio evidence requires a compiled timeline.")
-                if request.channels == "mix":
-                    source = programme
-                    audio_settings = ordinary_settings
-                else:
-                    if request.channels not in role_compositions:
-                        _check_cancelled(cancelled)
-                        if assets is None:
-                            raise TemporalEvidenceError("Role evidence requires indexed assets.")
-                        # Uncached, but a whole-timeline compile all the same: it takes a
-                        # slot of the process-wide gate like every cached build.
-                        try:
-                            with HEAVY_BUILD_GATE.slot(cancelled):
-                                role_compositions[request.channels] = cast(
-                                    _CompositionLike,
-                                    compile_timeline(
-                                        _role_isolated_project(project, request.channels),
-                                        assets,
-                                        ordinary_preset,
-                                        burn_captions=False,
-                                        max_decode_dimension=REVIEW_MAX_DIMENSION,
-                                        decoder_threads=PREVIEW_DECODER_THREADS,
-                                    ),
-                                )
-                        except CompositionBuildCancelled as exc:
-                            raise TemporalEvidenceCancelled(
-                                "Temporal evidence acquisition was cancelled."
-                            ) from exc
-                    source = role_compositions[request.channels]
+                assert mix is not None
+                source: _SoundLike = mix
+                audio_settings = ordinary_settings
+                if request.channels != "mix":
+                    source = heard_on(_role_tracks(project, request.channels))
                     audio_settings = role_settings
                 if isinstance(request, LoudnessEvidenceRequest):
                     assert assets is not None
@@ -2007,14 +1949,14 @@ def acquire_temporal_evidence(
                                 cancelled,
                                 None
                                 if voices is None or alone
-                                else isolated_tracks(voices.track_ids),
+                                else heard_on(_known_tracks(project, voices.track_ids)),
                             ),
                         )
                     )
                 else:
-                    spliced: _CompositionLike | None = None
+                    spliced: _SoundLike | None = None
                     if request.splice is not None:
-                        spliced = isolated_tracks(request.splice.track_ids)
+                        spliced = heard_on(_known_tracks(project, request.splice.track_ids))
                     results.append(
                         AudioEvidenceResult(
                             **common,
@@ -2025,17 +1967,13 @@ def acquire_temporal_evidence(
                         )
                     )
     finally:
-        for isolated in role_compositions.values():
-            close_clip_tree(isolated)
-        for spliced_composition in splice_compositions.values():
-            if not isinstance(spliced_composition, _UnheardSplice):
-                close_clip_tree(spliced_composition)
         scope_borrowed.close()
         borrowed.close()
 
     _log.info(
         "ACT temporal evidence acquired: revision=%d requests=%d review_frames=%d "
-        "scope_frames=%d shot_color_frames=%d windowed_frames=%d whole_timeline=%s",
+        "scope_frames=%d shot_color_frames=%d windowed_frames=%d whole_timeline=%s "
+        "mix=%s",
         project_revision,
         len(requests),
         len(ordinary_frames),
@@ -2047,5 +1985,6 @@ def acquire_temporal_evidence(
             if source is not None
         ),
         programme is not None or scope_composition is not None,
+        mix is not None,
     )
     return TemporalEvidenceBatch(render_settings=render_settings, results=results)

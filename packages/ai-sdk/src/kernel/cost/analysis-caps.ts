@@ -12,7 +12,8 @@
  * Like `cost-meter.ts` this module is **pure and total** — the caps table, the charge
  * arithmetic, and the per-call charge derivation are all deterministic and 100%-covered.
  * The one stateful piece, {@link createAnalysisBudget}, is a thin mutable wrapper the host
- * executor threads through a run; it holds no I/O.
+ * executor threads through a run; it holds no I/O and reads no clock (the caller passes the
+ * time in).
  *
  * Enforcement lives in `sidecar-executor.ts#chargeAnalysisBudget` (the host seam that
  * actually runs these calls): it PRE-checks a call's charge before dispatch and RECORDS
@@ -35,7 +36,10 @@ export type AnalysisResource = 'ffmpegSeconds' | 'transcriptionMinutes';
 
 /** Per-run ceilings, one per {@link AnalysisResource}. */
 export interface AnalysisCaps {
-  /** Max wall-clock seconds of ffmpeg-backed analysis across the run. */
+  /**
+   * Max wall-clock seconds of ffmpeg-backed analysis across the run: the time during which
+   * at least one such call was in flight. Calls that overlap are not added together.
+   */
   readonly maxFfmpegSeconds: number;
   /** Max minutes of audio transcribed (Whisper) across the run. */
   readonly maxTranscriptionMinutes: number;
@@ -108,7 +112,7 @@ export function decideCharge(
     return {
       allowed: false,
       reason:
-        `analysis cap reached — ${String(already)}/${String(cap)} ${meta.unit} used this run` +
+        `analysis cap reached — ${String(Math.round(already))}/${String(cap)} ${meta.unit} used this run` +
         (charge.amount > 0 ? `, this call needs ${String(charge.amount)} more` : '') +
         ' (per-run budget, plan B5.4)',
     };
@@ -200,11 +204,11 @@ export function preflightCharge(call: ChargeableCall): AnalysisCharge | null {
  *    how much audio the recognizer actually got through. A call that returned no words
  *    transcribed nothing and is charged nothing.
  *  - `ffmpegSeconds` comes from `elapsedMs`, the wall clock the HOST measured around the
- *    dispatch. The engine does not report its internal ffmpeg time, so this is the only
- *    measurement available; it is an upper bound (it includes the HTTP round trip and any
- *    queueing), and for a ceiling whose job is to stop a runaway run, overestimating is
- *    the safe direction. {@link AnalysisCaps.maxFfmpegSeconds} is defined in exactly these
- *    terms: wall-clock seconds of ffmpeg-backed analysis.
+ *    dispatch, less any part another ffmpeg-backed call was already charged for (see
+ *    {@link AnalysisBudget.enterFfmpegCall}). The engine does not report its internal ffmpeg
+ *    time, so this is the only measurement available; it still includes the HTTP round trip,
+ *    and for a ceiling whose job is to stop a runaway run, overestimating is the safe
+ *    direction. {@link AnalysisCaps.maxFfmpegSeconds} is defined in exactly these terms.
  *
  * Callers charge every SETTLED outcome, including failures: a decode that ran for two
  * minutes and then timed out still burned two minutes of the machine, and not charging it
@@ -243,6 +247,19 @@ export interface AnalysisBudget {
   check(charge: AnalysisCharge): CapDecision;
   /** Record real consumption after a call ran. */
   record(charge: AnalysisCharge): void;
+  /**
+   * Mark an ffmpeg-backed call as in flight from `startedAtMs`.
+   *
+   * WHY the budget and not the caller measures it: the model asks for looks in parallel and
+   * the engine works through them largely one at a time, so each call's own elapsed time is
+   * mostly waiting behind the others. Eight looks that finished together after 8 s were
+   * charged 52 s, and rich edits ran out of budget before they could check their work.
+   *
+   * @returns Call once when the call settles, with the time it settled. Answers the
+   *   milliseconds this call adds to the run's busy time: what no earlier settled call was
+   *   already charged for. Summed over the run, that is the union of the calls' intervals.
+   */
+  enterFfmpegCall(startedAtMs: number): (settledAtMs: number) => number;
 }
 
 /**
@@ -252,6 +269,9 @@ export interface AnalysisBudget {
 export function createAnalysisBudget(caps?: Partial<AnalysisCaps>): AnalysisBudget {
   const resolved: AnalysisCaps = { ...DEFAULT_ANALYSIS_CAPS, ...caps };
   let spend = emptyAnalysisSpend();
+  let ffmpegCallsInFlight = 0;
+  /** The instant up to which the current busy stretch has been charged. */
+  let chargedUpToMs = 0;
   return {
     caps: resolved,
     spend: () => spend,
@@ -264,6 +284,17 @@ export function createAnalysisBudget(caps?: Partial<AnalysisCaps>): AnalysisBudg
         amount: charge.amount,
         spend,
       });
+    },
+    enterFfmpegCall: (startedAtMs) => {
+      // Idle time before a new stretch is nobody's; inside a stretch the mark already stands.
+      if (ffmpegCallsInFlight === 0) chargedUpToMs = startedAtMs;
+      ffmpegCallsInFlight += 1;
+      return (settledAtMs) => {
+        ffmpegCallsInFlight -= 1;
+        const addedMs = Math.max(0, settledAtMs - chargedUpToMs);
+        chargedUpToMs += addedMs;
+        return addedMs;
+      };
     },
   };
 }

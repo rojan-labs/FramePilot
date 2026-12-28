@@ -235,7 +235,9 @@ of the token cost meter: a per-run budget for frames extracted, ffmpeg seconds,
 and transcription minutes. The host executor (`sidecar-executor.ts`) pre-checks
 a capped call before dispatch (over-budget → honest `failed`, engine never
 called) and records the real consumption after, so a runaway run hits an honest
-ceiling. `AgentOptions.analysisCaps` overrides `DEFAULT_ANALYSIS_CAPS`.
+ceiling. ffmpeg seconds are the wall clock during which at least one ffmpeg-backed
+call was in flight: looks issued together wait behind each other in the engine, and
+charging each its own wait refused checks part-way through ordinary edits. `AgentOptions.analysisCaps` overrides `DEFAULT_ANALYSIS_CAPS`.
 
 ### Run grouping & recovery (B5.3 / B5.5)
 

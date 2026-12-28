@@ -12,7 +12,7 @@ background the other tracks play, held at its quieter side.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -179,11 +179,11 @@ def _heard_jump(source: Signal, background: Signal | None, **request: Any) -> fl
     """
     mix = _Composition(source if background is None else (lambda t: source(t) + background(t)))
     sample = _audio_sample(
-        mix,  # type: ignore[arg-type]
+        mix,
         _request(splice=MUSIC_SPLICE, **request),
         FPS,
         None,
-        _Composition(source),  # type: ignore[arg-type]
+        _Composition(source),
     )
     assert sample.boundary_jump_db is not None
     return sample.boundary_jump_db
@@ -220,11 +220,11 @@ class TestTheSourceIsJudgedOverWhatElsePlays:
     def test_the_peak_is_still_the_mixs(self) -> None:
         mix = _Composition(lambda t: RADIO_CALL(t) + MUSIC_FADE(t))
         sample = _audio_sample(
-            mix,  # type: ignore[arg-type]
+            mix,
             _request(splice=MUSIC_SPLICE),
             FPS,
             None,
-            _Composition(MUSIC_FADE),  # type: ignore[arg-type]
+            _Composition(MUSIC_FADE),
         )
         # The radio call plus the fade's last sample, not the music's -55 dBFS.
         assert sample.peak_dbfs == pytest.approx(-19.86, abs=0.01)
@@ -232,17 +232,17 @@ class TestTheSourceIsJudgedOverWhatElsePlays:
     def test_without_a_splice_the_mix_is_measured_as_before(self) -> None:
         # A request from before the splice was named: the radio call reads as the jump.
         mix = _Composition(lambda t: RADIO_CALL(t) + MUSIC_FADE(t))
-        sample = _audio_sample(mix, _request(), FPS, None)  # type: ignore[arg-type]
+        sample = _audio_sample(mix, _request(), FPS, None)
         assert sample.boundary_jump_db is not None and sample.boundary_jump_db > 30
 
     def test_a_splice_with_no_sound_steps_from_silence_to_silence(self) -> None:
         mix = _Composition(RADIO_CALL)
         sample = _audio_sample(
-            mix,  # type: ignore[arg-type]
+            mix,
             _request(splice=MUSIC_SPLICE),
             FPS,
             None,
-            _Composition(None),  # type: ignore[arg-type]
+            _Composition(None),
         )
         assert sample.boundary_jump_db == 0.0
 
@@ -323,26 +323,29 @@ def _no_assets(*_args: object, **_kwargs: object) -> AssetIndex:
     return AssetIndex(base_dir="/nonexistent")
 
 
-class _CompileByIsolation:
-    """Answers the whole programme with the mix, and the isolated music track with the music."""
+class _MixOfTwoTracks:
+    """Compiles to the whole mix; the music track's share of it is the music alone."""
 
     def __init__(self) -> None:
-        self.projects: list[Project] = []
+        self.compiles = 0
+        self.shares: list[set[str]] = []
 
-    def __call__(self, project: Project, *_args: object, **_kwargs: object) -> _Composition:
-        self.projects.append(project)
-        picture = next(track for track in project.timeline.tracks if track.id == "picture")
-        if picture.muted:
-            return _Composition(MUSIC_FADE)
+    def __call__(self, *_args: object, **_kwargs: object) -> _Composition:
+        self.compiles += 1
         return _Composition(lambda t: RADIO_CALL(t) + MUSIC_FADE(t))
+
+    def share(self, _composition: object, track_ids: Collection[str]) -> object:
+        self.shares.append(set(track_ids))
+        return _Composition(MUSIC_FADE).audio
 
 
 class TestAcquisition:
-    def test_measures_the_splice_tracks_alone_and_compiles_them_once(
+    def test_measures_the_splice_tracks_alone_from_one_compile(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        compile_spy = _CompileByIsolation()
+        compile_spy = _MixOfTwoTracks()
         monkeypatch.setattr(evidence_module, "compile_timeline", compile_spy)
+        monkeypatch.setattr(evidence_module, "sound_of_tracks", compile_spy.share)
         monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
 
         results = acquire_temporal_evidence(
@@ -360,18 +363,15 @@ class TestAcquisition:
         assert jumps[1] == jumps[0]
         # The old-shaped request in the same batch still reads the mix.
         assert jumps[2] is not None and jumps[2] > 30
-        # The programme once, the music track alone once, shared by both splice requests.
-        assert len(compile_spy.projects) == 2
-        isolated = compile_spy.projects[1]
-        tracks = {track.id: track for track in isolated.timeline.tracks}
-        assert tracks["picture"].muted and tracks["picture"].hidden
-        assert not tracks["music"].muted and not tracks["music"].hidden
+        assert compile_spy.compiles == 1
+        assert compile_spy.shares == [{"music"}, {"music"}]
 
-    def test_an_unheard_splice_is_not_compiled(
+    def test_an_unheard_splice_steps_from_silence_to_silence(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        compile_spy = _CompileByIsolation()
-        monkeypatch.setattr(evidence_module, "compile_timeline", compile_spy)
+        monkeypatch.setattr(evidence_module, "compile_timeline", _MixOfTwoTracks())
+        # A muted track has no layer in the mix.
+        monkeypatch.setattr(evidence_module, "sound_of_tracks", lambda *_args: None)
         monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
 
         [result] = acquire_temporal_evidence(
@@ -379,12 +379,11 @@ class TestAcquisition:
         ).results
 
         assert result.samples[0].boundary_jump_db == 0.0  # type: ignore[union-attr]
-        assert len(compile_spy.projects) == 1
 
     def test_a_splice_on_a_track_the_project_lacks_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(evidence_module, "compile_timeline", _CompileByIsolation())
+        monkeypatch.setattr(evidence_module, "compile_timeline", _MixOfTwoTracks())
         monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
 
         with pytest.raises(TemporalEvidenceError, match="does not have"):

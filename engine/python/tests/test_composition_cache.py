@@ -107,6 +107,8 @@ def test_a_changed_project_is_a_different_composition() -> None:
     assert composition_key(_project(clip_end=3.0), base, preset, burn_captions=False) != same
     # Everything else that can change a pixel.
     assert composition_key(_project(), base, preset, burn_captions=True) != same
+    # A composition with no picture never answers for one that has it.
+    assert composition_key(_project(), base, preset, burn_captions=False, sound_only=True) != same
     assert composition_key(_project(), Path("/tmp/other"), preset, burn_captions=False) != same
     assert (
         composition_key(

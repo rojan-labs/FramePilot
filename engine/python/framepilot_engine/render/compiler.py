@@ -64,7 +64,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -2536,6 +2536,29 @@ def _apply_audio_effects(source: Any, clip: Clip, timeline: Timeline) -> Any:
     return _carry_owned_resources(source, source.transform(gained, keep_duration=True))
 
 
+def _placed_sound(sound: Any, clip: Clip, track_id: str) -> Any:
+    """``sound`` at the clip's place on the timeline, marked with the track it plays on."""
+    placed = sound.with_start(clip.start)
+    placed._framepilot_track = track_id
+    return placed
+
+
+def sound_of_tracks(composition: Any, track_ids: Collection[str]) -> Any | None:
+    """What ``track_ids`` alone put in ``composition``'s mix, or ``None`` when that is nothing.
+
+    The same samples a compile with every other track muted gives: the mix is a plain sum of its
+    layers, each layer's chain is its own, and ducking follows the other tracks' clip positions,
+    never their level. It reads through the composition's own readers, so it lives as long as
+    the composition and must not be closed.
+    """
+    if composition.audio is None:
+        return None
+    from moviepy import CompositeAudioClip
+
+    layers = [layer for layer in composition.audio.clips if layer._framepilot_track in track_ids]
+    return CompositeAudioClip(layers) if layers else None
+
+
 class PictureWindowMiss(CompileError):
     """A windowed compile built no picture layer; the caller composites the whole timeline."""
 
@@ -2563,6 +2586,7 @@ def compile_timeline(
     on_progress: Callable[[float], None] | None = None,
     window: PictureWindow | None = None,
     decoder_threads: int | None = None,
+    sound_only: bool = False,
 ) -> VideoClip:
     """Build the MoviePy composition for ``project``.
 
@@ -2582,6 +2606,10 @@ def compile_timeline(
     ``decoder_threads`` caps each source reader's ffmpeg decoder threads
     (:mod:`framepilot_engine.render.video_reader`); the preview and evidence composites pass
     ``PREVIEW_DECODER_THREADS``, the export leaves ffmpeg's default.
+
+    ``sound_only`` (a loudness reading, a boundary's level, listening to the mix) builds the
+    same sound as the full compile and no picture: a clip that makes no sound opens nothing, no
+    mask, matte, title or caption is prepared, and the returned clip is black.
     """
     from moviepy import (
         ColorClip,
@@ -2610,7 +2638,9 @@ def compile_timeline(
     lut_base_dir = Path(asset_index.base_dir)
     total_clips = sum(len(track.clips) for track in project.timeline.tracks)
     prepared = 0
-    prepared_mattes, prepared_tracks = _refuse_unrenderable_masks(project, lut_base_dir)
+    prepared_mattes, prepared_tracks = (
+        ({}, {}) if sound_only else _refuse_unrenderable_masks(project, lut_base_dir)
+    )
     # MK8.2: clips and tracks another clip reads as its track matte are rendered for the matte
     # and never composited (the frame plan marks them `matteOnly`).
     matte_sources = layer_matte_sources(project, asset_kinds)
@@ -2639,6 +2669,8 @@ def compile_timeline(
                     # Still in `ordered`, so a windowed clip's transition finds this one as
                     # its neighbour and borrows its handle exactly as the full compile does.
                     _refuse_like_the_full_compile(clip, kind, track, asset_index)
+                    continue
+                if sound_only and (track.muted or kind not in ("video", "audio")):
                     continue
                 if kind in _PICTURE_KINDS:
                     if track.hidden:
@@ -2701,7 +2733,9 @@ def compile_timeline(
                         read = source.get_frame
                         if not track.muted and source.audio is not None:
                             footage = _apply_audio_effects(source.audio, clip, project.timeline)
-                            audio_layers.append(footage.with_start(clip.start))
+                            audio_layers.append(_placed_sound(footage, clip, track.id))
+                        if sound_only:
+                            continue
                         source = source.without_audio()
                         stacks = _clip_mask_stacks(
                             clip,
@@ -2807,7 +2841,7 @@ def compile_timeline(
                     source = _subclipped_source(reader, clip)
                     source = _apply_speed(source, clip)
                     source = _apply_audio_effects(source, clip, project.timeline)
-                    audio_layers.append(source.with_start(clip.start))
+                    audio_layers.append(_placed_sound(source, clip, track.id))
                 elif kind in ("text", "shape"):
                     if track.hidden:
                         continue
@@ -2833,7 +2867,7 @@ def compile_timeline(
         video_layers: list[_PictureLayer] = []
         for track_pictures in back_to_front(picture_by_track):
             video_layers.extend(track_pictures)
-        if not video_layers and audio_layers:
+        if not video_layers and (audio_layers or sound_only):
             video_layers.append(
                 _PictureLayer(
                     ColorClip(
