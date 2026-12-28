@@ -39,6 +39,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed
 
+- AI masking: cutting out the same subject again after trimming the clip or placing the shot twice reuses the finished cut-out.
+- AI masking: finding mask targets is about three times faster, and fast background removal takes about a quarter less time with identical results (the latter needs the next Smart Mask pack).
 - AI: checking how loud an edit is takes a few seconds instead of up to a minute, and checking the voice, music and effects after the mix takes under a second each. Clips with a speed ramp also get ready faster in frame checks and exports.
 - AI: with your Claude login, a step that takes several minutes, such as removing a background, no longer makes the next step pay for the whole edit so far again.
 - AI: edits through your Claude login cost less, because what the assistant keeps in memory between steps is now stored at a lower rate.
@@ -65,6 +67,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - Every dependency to its latest release: React 19, TypeScript 6, Vite 8, Vitest 5, ESLint 10, jsdom 31, framer-motion 15, lucide-react 1, Next 16 and shiki 4 for the website, numpy 2.5 and mypy 2.5 in the engine. TypeScript stays on 6: TypeScript 7 ships no JavaScript API, so the lint and Next toolchains cannot load it.
 
 ### Fixed
+
+- AI masking: automatic background removal looks for the subject in the middle of the shot, so it no longer reports "no main subject" or cuts out a parked car when someone is plainly in view.
+- AI masking: finding what to mask understands "skateboarder" and other words for people, and no longer asks which person you meant because of a distant passer-by.
+- AI masking: measuring where a subject sits reads the right frames on speed-ramped and frozen shots.
+- AI: the assistant can put a treated copy of a shot behind its own cut-out, for example the subject in colour over a blurred black and white background.
+- AI: recalling a reading that an edit made out of date returns the current one, and reading a clip shows its grade and blur values.
+- AI: the assistant no longer reports black bars on footage that fills the frame when only some clips have a punch-in crop.
+- AI: playbooks loaded while answering a question now reach the model.
+- AI: closing the laptop during an edit no longer uses up the run's checking allowance or time limit, fails looks that were still working, or stops background removal and tracking as stalled.
+- AI: a run's cost includes model calls that were stopped, failed or retried.
+- AI: the "Skipped" list no longer names a change that was made on the next try.
+- Desktop: a run reopened from the sidebar keeps showing live updates when nothing happens for more than a minute, for example during a long background removal.
 
 - AI: asking where a very large title fits behind a person no longer fails with an error. When the title is taller than the frame, the assistant is told so and asked for a smaller size.
 - AI: the assistant no longer runs out of its allowance for looking at and measuring your film part-way through a long edit. Looks it asked for together were each counted in full.
