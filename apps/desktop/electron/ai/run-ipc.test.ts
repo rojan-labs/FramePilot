@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DurableRunEventMessage } from '../ipc/contract.js';
 import { RunCoordinator, RunGateway } from './run-coordinator.js';
 import { RunIpcHub, type RunIpcSender } from './run-ipc.js';
@@ -151,5 +151,169 @@ describe('RunIpcHub', () => {
     } finally {
       hub.close();
     }
+  });
+});
+
+class RecordingSender implements RunIpcSender {
+  public readonly id = 8;
+  public readonly messages: DurableRunEventMessage[] = [];
+  public destroyed = false;
+  public onMessage: ((message: DurableRunEventMessage) => void) | undefined;
+
+  public isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  public send(_channel: string, message: DurableRunEventMessage): void {
+    this.messages.push(message);
+    this.onMessage?.(message);
+  }
+
+  public once(): void {}
+
+  public removeListener(): void {}
+}
+
+describe('RunIpcHub subscription lifetime', () => {
+  const projectId = 'project';
+  const LONG_QUIET_MS = 4 * 60_000;
+  const PAST_ACK_LEASE_MS = 80_000;
+  let coordinator: RunCoordinator;
+  let hub: RunIpcHub;
+  let sender: RecordingSender;
+  let runId: string;
+  let cursor: number;
+  let liveSubscribers: number;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    coordinator = new RunCoordinator(new RunStore(new MemoryRunStoreIO()));
+    liveSubscribers = 0;
+    const subscribe = coordinator.subscribe.bind(coordinator);
+    vi.spyOn(coordinator, 'subscribe').mockImplementation(async (...args) => {
+      const subscription = await subscribe(...args);
+      liveSubscribers += 1;
+      return {
+        ...subscription,
+        unsubscribe: () => {
+          liveSubscribers -= 1;
+          subscription.unsubscribe();
+        },
+      };
+    });
+    hub = new RunIpcHub(new RunGateway(coordinator), 'run-event');
+    sender = new RecordingSender();
+    const started = await hub.start(sender, {
+      projectId,
+      projectRevision: 0,
+      userPrompt: 'remove the background',
+      mode: 'agent',
+    });
+    runId = started.snapshot.runId;
+    cursor = started.snapshot.lastSequence;
+  });
+
+  afterEach(() => {
+    hub.close();
+    vi.useRealTimers();
+  });
+
+  const subscribeAt = (afterSequence: number) =>
+    hub.subscribe(sender, { runId, projectId, afterSequence });
+
+  const record = (text: string) =>
+    coordinator.recordStreamEvent({
+      runId,
+      projectId,
+      event: { id: text, conversationId: 'c', turnId: 't', ts: 1, type: 'notification', text },
+    });
+
+  const finish = () =>
+    coordinator.complete({
+      runId,
+      projectId,
+      status: 'completed',
+      outcome: {
+        kind: 'completed_no_changes',
+        source: 'run_completed',
+        changed: false,
+        warnings: [],
+        reason: 'Done.',
+      },
+    });
+
+  const acknowledgeEverything = (): void => {
+    sender.onMessage = ({ subscriptionId, event }) => {
+      if (event !== undefined)
+        hub.acknowledge(sender, { subscriptionId, sequence: event.sequence });
+    };
+  };
+
+  it('keeps a live run subscribed through minutes without an event', async () => {
+    acknowledgeEverything();
+    await subscribeAt(cursor);
+    vi.advanceTimersByTime(LONG_QUIET_MS);
+    const first = await record('background removed');
+    vi.advanceTimersByTime(LONG_QUIET_MS);
+    const second = await record('clip placed');
+
+    expect(sender.messages.map((message) => message.event?.sequence)).toEqual([
+      first.sequence,
+      second.sequence,
+    ]);
+    expect(liveSubscribers).toBe(1);
+  });
+
+  it('gives the renderer the full time to acknowledge an event that ends a quiet stretch', async () => {
+    const { subscriptionId } = await subscribeAt(cursor);
+    vi.advanceTimersByTime(LONG_QUIET_MS);
+    const event = await record('late');
+    vi.advanceTimersByTime(30_000);
+    hub.acknowledge(sender, { subscriptionId, sequence: event.sequence });
+    vi.advanceTimersByTime(LONG_QUIET_MS);
+
+    expect(sender.messages).toHaveLength(1);
+    expect(liveSubscribers).toBe(1);
+  });
+
+  it('releases a subscriber that stopped acknowledging and tells it to subscribe again', async () => {
+    const { subscriptionId } = await subscribeAt(cursor);
+    await record('unread');
+    vi.advanceTimersByTime(PAST_ACK_LEASE_MS);
+
+    expect(sender.messages.at(-1)).toEqual({
+      subscriptionId,
+      resyncRequired: { afterSequence: cursor },
+    });
+    expect(liveSubscribers).toBe(0);
+
+    const resumed = await subscribeAt(cursor);
+    expect(resumed.events).toHaveLength(1);
+  });
+
+  it('releases the subscription once the run ends, after sending the ending', async () => {
+    acknowledgeEverything();
+    await subscribeAt(cursor);
+    await finish();
+
+    expect(sender.messages.map((message) => message.event?.kind)).toEqual(['run.terminal']);
+    expect(liveSubscribers).toBe(0);
+  });
+
+  it('keeps nothing for a run that had already ended', async () => {
+    await finish();
+    const replay = await subscribeAt(cursor);
+
+    expect(replay.events.at(-1)?.kind).toBe('run.terminal');
+    expect(liveSubscribers).toBe(0);
+  });
+
+  it('releases the subscription of a destroyed window even when the run is quiet', async () => {
+    await subscribeAt(cursor);
+    sender.destroyed = true;
+    vi.advanceTimersByTime(PAST_ACK_LEASE_MS);
+
+    expect(liveSubscribers).toBe(0);
+    expect(sender.messages).toEqual([]);
   });
 });

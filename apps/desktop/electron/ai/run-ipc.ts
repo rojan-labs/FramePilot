@@ -43,17 +43,27 @@ interface OwnedRun {
 }
 
 interface LiveSubscription {
-  readonly senderId: number;
+  readonly sender: RunIpcSender;
   readonly runId: string;
   readonly subscription: RunSubscription;
   lastAcknowledged: number;
   lastSent: number;
-  lastActivityAt: number;
+  /** Since when a delivered event has gone unacknowledged (each ack restarts it); `null` if none. */
+  awaitingAckSince: number | null;
 }
 
 const MAX_UNACKNOWLEDGED_EVENTS = 256;
-const SUBSCRIPTION_LEASE_MS = 60_000;
+/**
+ * How long a renderer may leave a delivered event unacknowledged. It is not an idle limit: a run
+ * can be quiet for minutes (background removal) and its subscriber has nothing to acknowledge.
+ */
+const ACK_LEASE_MS = 60_000;
 const LEASE_SWEEP_MS = 15_000;
+const ENDED_RUN_STATUSES: ReadonlySet<DurableRunSnapshot['status']> = new Set([
+  'completed',
+  'failed',
+  'cancelled',
+]);
 
 function requireObject(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -211,7 +221,7 @@ export class RunIpcHub {
     private readonly gateway: RunGateway,
     private readonly eventChannel: string,
   ) {
-    this.leaseTimer = setInterval(() => this.expireInactiveSubscriptions(), LEASE_SWEEP_MS);
+    this.leaseTimer = setInterval(() => this.releaseUnresponsiveSubscribers(), LEASE_SWEEP_MS);
     this.leaseTimer.unref();
   }
 
@@ -248,28 +258,27 @@ export class RunIpcHub {
       }
       const active = this.subscriptions.get(subscriptionId);
       if (active === undefined) return;
-      if (transportEvent.sequence - active.lastAcknowledged > MAX_UNACKNOWLEDGED_EVENTS) {
-        this.sendToRenderer(sender, subscriptionId, {
-          subscriptionId,
-          resyncRequired: { afterSequence: active.lastAcknowledged },
-        });
-        this.detachSubscription(subscriptionId, active);
-        return;
-      }
-      active.lastSent = transportEvent.sequence;
-      this.sendToRenderer(sender, subscriptionId, { subscriptionId, event: transportEvent });
+      this.deliver(subscriptionId, active, transportEvent);
     });
-    this.subscriptions.set(subscriptionId, {
-      senderId: sender.id,
+    const lastReplayed = subscription.events.at(-1)?.sequence ?? input.afterSequence;
+    const active: LiveSubscription = {
+      sender,
       runId: input.runId,
       subscription,
       lastAcknowledged: input.afterSequence,
-      lastSent: subscription.events.at(-1)?.sequence ?? input.afterSequence,
-      lastActivityAt: Date.now(),
-    });
+      lastSent: lastReplayed,
+      awaitingAckSince: lastReplayed > input.afterSequence ? Date.now() : null,
+    };
+    this.subscriptions.set(subscriptionId, active);
     armed = true;
     for (const event of pendingEvents) {
-      if (!this.sendToRenderer(sender, subscriptionId, { subscriptionId, event })) break;
+      if (!this.subscriptions.has(subscriptionId)) break;
+      this.deliver(subscriptionId, active, event);
+    }
+    // The reply already carries the ending, so there is nothing left to stream.
+    const status = subscription.snapshot?.status;
+    if (!subscription.hasMore && status !== undefined && ENDED_RUN_STATUSES.has(status)) {
+      this.detachSubscription(subscriptionId, active);
     }
     this.trackSender(sender);
     log.action('renderer subscribed to durable run', {
@@ -294,7 +303,7 @@ export class RunIpcHub {
     const active = this.subscriptions.get(subscriptionId);
     if (
       active === undefined ||
-      active.senderId !== sender.id ||
+      active.sender.id !== sender.id ||
       !Number.isInteger(sequence) ||
       sequence < active.lastAcknowledged ||
       sequence > active.lastSent
@@ -302,13 +311,13 @@ export class RunIpcHub {
       return;
     }
     active.lastAcknowledged = sequence;
-    active.lastActivityAt = Date.now();
+    active.awaitingAckSince = sequence < active.lastSent ? Date.now() : null;
   }
 
   public unsubscribe(sender: RunIpcSender, subscriptionId: unknown): void {
     if (typeof subscriptionId !== 'string') return;
     const active = this.subscriptions.get(subscriptionId);
-    if (active === undefined || active.senderId !== sender.id) return;
+    if (active === undefined || active.sender.id !== sender.id) return;
     active.subscription.unsubscribe();
     this.subscriptions.delete(subscriptionId);
     log.debug('renderer unsubscribed from durable run', {
@@ -326,18 +335,47 @@ export class RunIpcHub {
     this.senderCleanup.clear();
   }
 
-  private expireInactiveSubscriptions(): void {
-    const cutoff = Date.now() - SUBSCRIPTION_LEASE_MS;
+  /** Send one live event, ending the subscription with the run or when the renderer lags. */
+  private deliver(subscriptionId: string, active: LiveSubscription, event: DurableRunEvent): void {
+    if (event.sequence - active.lastAcknowledged > MAX_UNACKNOWLEDGED_EVENTS) {
+      this.requireResync(subscriptionId, active);
+      return;
+    }
+    active.lastSent = event.sequence;
+    active.awaitingAckSince ??= Date.now();
+    this.sendToRenderer(active.sender, subscriptionId, { subscriptionId, event });
+    if (event.kind === 'run.terminal') this.detachSubscription(subscriptionId, active);
+  }
+
+  /**
+   * Release the subscriptions nobody is reading: a destroyed window, or a page that was reloaded
+   * and left its old subscription behind. A renderer that is only slow is told to subscribe
+   * again, so it never waits on a stream that has stopped.
+   */
+  private releaseUnresponsiveSubscribers(): void {
+    const cutoff = Date.now() - ACK_LEASE_MS;
     for (const [subscriptionId, active] of this.subscriptions) {
-      if (active.lastActivityAt >= cutoff) continue;
-      active.subscription.unsubscribe();
-      this.subscriptions.delete(subscriptionId);
-      log.warn('durable run subscription lease expired', {
+      if (active.sender.isDestroyed()) {
+        this.detachSubscription(subscriptionId, active);
+        continue;
+      }
+      if (active.awaitingAckSince === null || active.awaitingAckSince >= cutoff) continue;
+      log.warn('durable run subscriber stopped acknowledging; resync requested', {
         subscriptionId,
         runId: active.runId,
         lastAcknowledged: active.lastAcknowledged,
+        lastSent: active.lastSent,
       });
+      this.requireResync(subscriptionId, active);
     }
+  }
+
+  private requireResync(subscriptionId: string, active: LiveSubscription): void {
+    this.sendToRenderer(active.sender, subscriptionId, {
+      subscriptionId,
+      resyncRequired: { afterSequence: active.lastAcknowledged },
+    });
+    this.detachSubscription(subscriptionId, active);
   }
 
   private sendToRenderer(
@@ -406,7 +444,7 @@ export class RunIpcHub {
     if (this.senderCleanup.has(sender.id)) return;
     const onDestroyed = (): void => {
       for (const [subscriptionId, active] of this.subscriptions) {
-        if (active.senderId !== sender.id) continue;
+        if (active.sender.id !== sender.id) continue;
         active.subscription.unsubscribe();
         this.subscriptions.delete(subscriptionId);
       }
