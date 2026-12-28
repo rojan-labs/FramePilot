@@ -200,6 +200,11 @@ export class RunHistory {
     return this.pinned.size;
   }
 
+  /** The playbooks as pinned, oldest first, for a route that sends no {@link messages}. */
+  public playbooks(): readonly string[] {
+    return this.entries.filter((entry) => entry.kind === 'playbook').map(entryText);
+  }
+
   /**
    * Is every step of the run still here? False once {@link fit} has dropped an entry whole, and
    * for a resumed run, whose checkpoint does not say whether it was cut. A cleared result does

@@ -8479,6 +8479,7 @@ export class Orchestrator {
         // thread the results into the next turn's messages.
         if (result.text.trim()) yield emit.assistant(segmentId, result.text.trim());
         const notes: string[] = [];
+        const heldPlaybooks = history.playbookCount;
         /** Frames this turn's `get_frame` calls rendered, for the NEXT request's images. */
         let frames: readonly AiImage[] = [];
         const inScope: ToolCall[] = [];
@@ -8531,7 +8532,12 @@ export class Orchestrator {
         }
         messages.push(
           { role: 'assistant', content: result.text.trim() || '(requested tool calls)' },
-          { role: 'tool', content: notes.join('\n') },
+          // A playbook is pinned in the run history, which this route never sends, so its text
+          // rides ahead of the note that says it is above. Sent once: `messages` keeps it.
+          {
+            role: 'tool',
+            content: [...history.playbooks().slice(heldPlaybooks), ...notes].join('\n'),
+          },
         );
         // The frames this turn rendered ride their own message to the NEXT request as
         // real image content. `get_frame`'s tool note says the frame "is attached as an

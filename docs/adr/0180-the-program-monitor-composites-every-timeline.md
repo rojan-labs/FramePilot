@@ -2,8 +2,8 @@
 
 - **Status:** Accepted. Amended 2026-09-25: the layer compositor is now the default in every
   build, production included (see "Amendment" below). RD3 still deletes the legacy path.
-  Amended 2026-09-27 (playback never waits on text) and 2026-09-29 (the agent's overlay
-  refusal is lifted).
+  Amended 2026-09-27 (playback never waits on text), 2026-09-29 (the agent's overlay
+  refusal is lifted) and 2026-12-28 (a copy behind a cut-out is its background).
 - **Date:** 2026-09-17
 - **Supersedes:** the **gating role** of ADR 0169 (a full-frame cutaway goes in front) and
   ADR 0170 (coverage is a relation between the layers): `canvasPreviewEligible`,
@@ -93,7 +93,6 @@ result and what a user sees:
 
 The browser build keeps the HTML caption layer when no engine is reachable, and says the text is
 approximate, as decision 4 already allows for titles.
-
 
 ## Amendment (2026-09-27): playback never waits on text; paused frames are exact
 

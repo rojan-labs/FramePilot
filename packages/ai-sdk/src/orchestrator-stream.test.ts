@@ -1728,6 +1728,27 @@ describe('streamAgent', () => {
     expect(third).not.toContain(ninth);
   });
 
+  it('hands a playbook loaded on a question turn to the model, once (ADR 0057)', async () => {
+    // The question route sends no run history, so the note said "its full playbook is above"
+    // about text the model never got.
+    const { BUNDLED_SKILLS } = await import('./skills.js');
+    const skill = BUNDLED_SKILLS.find((s) => s.name === 'keyframe-animation')!;
+    const load = {
+      text: 'Reading up.',
+      toolCalls: [{ id: 's1', name: 'load_skill', arguments: { name: skill.name } }],
+    };
+    const provider = new ScriptedProvider([load, load, { text: 'Ease out into the hold.' }]);
+    await drain(new Orchestrator(provider).streamChat(input, opts()));
+    const sent = provider.requests.map(({ messages }) => messages.map((m) => m.content).join('\n'));
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toContain(skill.body);
+    expect(sent[1]!.indexOf(skill.body)).toBeLessThan(
+      sent[1]!.indexOf('its full playbook is above'),
+    );
+    expect(sent[2]!.split(skill.body)).toHaveLength(2);
+    expect(sent[2]).toContain('already loaded earlier this run');
+  });
+
   it('keeps a loaded playbook, once, to the end of a long run (ADR 0057)', async () => {
     // A playbook that could be cleared for room mid-run would cost a long run the craft it
     // paid a turn for. It is a history entry of its own, which nothing clears.
