@@ -427,10 +427,10 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'search_elements',
       description:
-        'Find stickers for add_sticker and shapes for add_shape by what they are or are for. ' +
-        'Stickers are glossy 3D emoji — 🔥, 👍, 🎉, "party", "money", "thumbs up"; shapes are ' +
-        'callouts — "box", "curved arrow", "speech bubble", "numbered badge", "check", and every ' +
-        'Lucide icon (icon/<name>). kind narrows it to sticker or shape; without it you get both. ' +
+        'Find shapes for add_shape and stickers for add_sticker by what they are or are for. ' +
+        'Shapes are callouts — "box", "curved arrow", "speech bubble", "numbered badge", "check", ' +
+        'and every Lucide icon (icon/<name>); stickers are glossy 3D emoji, a chat reaction — ' +
+        '"thumbs up", "party". kind narrows it to sticker or shape; without it you get both. ' +
         'Each row names its look: hand-drawn, flat vector, line icon or 3D emoji; put one in the ' +
         'query ("hand-drawn arrow", "line icon flame") for only that look. Each row has the elementId to pass on, and for a shape its styles (preset ' +
         'ids, also valid as shape), whether it is placed by a box or two ends, its knobs with ' +
@@ -508,13 +508,13 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_sticker',
       description:
-        'Put a sticker — a glossy 3D emoji such as 🔥, 👍 or 🎉 — over the picture ' +
+        'Put a sticker (a glossy 3D emoji, like a chat reaction) over the picture ' +
         'for a timeline range. elementId comes from search_elements (kind: ' +
         'sticker). start and end are timeline seconds (end defaults to 3 s after ' +
         'start). xPercent/yPercent place its centre in percent of the frame (50/50 ' +
         'is the middle); sizePercent is its height in percent of the frame height ' +
         '(30 by default; less on a tall or 4K frame so it stays sharp). It is ' +
-        'copied into the project and lands on an overlay track with room. Keep it ' +
+        'copied into the project and lands on an overlay track. Keep it ' +
         'off faces and the caption area — look with get_frame.',
       // The file is copied by the desktop app's main process; the standalone MCP server has no
       // materialiser (plan/elements 06 §5), so it neither advertises nor accepts this.
@@ -546,9 +546,9 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
         '(50/50 is the middle) and the size in percent of the frame height, like ' +
         'add_text_layer. Lines and arrows take ends {x1, y1, x2, y2} in percent of the ' +
         'frame; the arrow head is at x2/y2, so point it at the target from empty space. ' +
-        'Without a box or ends the shape lands centred. fill/stroke take a colour or none; ' +
+        'Without a box or ends the shape lands centred. fill/stroke recolour any style (or none); ' +
         'strokeWidth is a percent of the frame height. It goes on an overlay track with ' +
-        'room (a new one if needed). Look with get_frame to place it on what is on screen.',
+        'room (a new one if needed). Place it by what get_frame shows.',
     },
     z
       .object({

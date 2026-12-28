@@ -1257,10 +1257,11 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
         'Outline, glow or drop shadow around a clip’s cut-out (a removed background or a mask ' +
         'that keeps part of the clip), or around a sticker, photo or text overlay as it is. A clean ' +
         'cut-out often needs none. The quiet way to lift a subject off the background is shadow ' +
-        '(drop-shadow, soft) or glow (soft-halo). An outline is a thin white line; width sets it ' +
-        'in percent of the frame height (0.3 unless given). preset sticker-outline is a thick ' +
-        'die-cut border: only for a sticker or collage look. color only if the editor named one; ' +
-        'remove:true takes that style off. One of each style per clip.',
+        '(drop-shadow, soft) or glow (soft-halo). An outline is thin ' +
+        '(width: percent of frame height, 0.3 unless given) and white unless color gives the ' +
+        'film’s accent or what the editor named. preset sticker-outline is a thick die-cut ' +
+        'border, only for a sticker look; remove:true takes that style off. ' +
+        'One of each style per clip.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },
