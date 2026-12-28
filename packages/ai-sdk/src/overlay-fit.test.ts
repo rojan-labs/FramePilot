@@ -376,7 +376,10 @@ describe('drawnTextRects', () => {
       { text: 'Hello there', fontSizePercent: 5, background: '#000000' },
       VERTICAL,
     )!;
-    expect(filled.box.width).toBeGreaterThan(bare.box.width);
+    // 5 % of 1920 is 96 px, and the engine keeps 3 × (96 // 12) of room on every side: empty round
+    // bare letters, which have no stroke, and filled by the box.
+    expect(filled.box.width - bare.box.width).toBeCloseTo(48, 6);
+    expect(filled.box.height - bare.box.height).toBeCloseTo(48, 6);
     // A narrow box wraps it onto two lines: taller, no wider than the widest word.
     const wrapped = drawnTextRects(
       { text: 'Hello there', fontSizePercent: 5, boxWidthPercent: 20 },
@@ -384,6 +387,8 @@ describe('drawnTextRects', () => {
     )!;
     expect(wrapped.box.height).toBeGreaterThan(bare.box.height);
     expect(wrapped.box.width).toBeLessThan(bare.box.width);
+    // One more line is one x-height and the engine's gap, 96 // 6 + 2 × (96 // 12).
+    expect(wrapped.box.height).toBeCloseTo(2 * bare.box.height + 32, 6);
   });
 
   it('has no opinion without words or a frame', () => {

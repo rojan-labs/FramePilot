@@ -43,7 +43,7 @@ describe('graphicDesignFacts', () => {
   it('sums up the recorded skate film', () => {
     const block = factsOf(skateGraphics());
     expect(block).toMatchInlineSnapshot(
-      `"Graphics as built: 5 text overlays, one face throughout: Anton; the type is a fully saturated yellow (#ffe600, #ffe100) on 5 of 5; all 5 text overlays fill the frame (over 85% of the width or 35% of the height); text edges: outline on 1 of 5, up to 16% of the type size; outline on 4 of 4 cut-outs, 8, 20 px wide; 10 drawn shapes (11.4 a minute), 5 stroke weights: 1, 1.2, 1.3, 1.4, 1.6; 2 3D emoji stickers (2.3 a minute); 5 colours across type and shapes: #ffe600, #ffe100, #fff4d6, #ffffff, #ffd400; 2 of 5 text overlays reach the 10% safe margin."`,
+      `"Graphics as built: 5 text overlays, one face throughout: Anton; the type is a fully saturated yellow (#ffe600, #ffe100) on 5 of 5; 4 of 5 text overlays fill the frame (over 85% of the width or 35% of the height); text edges: outline on 1 of 5, up to 16% of the type size; outline on 4 of 4 cut-outs, 8, 20 px wide; 10 drawn shapes (11.4 a minute), 5 stroke weights: 1, 1.2, 1.3, 1.4, 1.6; 2 3D emoji stickers (2.3 a minute); 5 colours across type and shapes: #ffe600, #ffe100, #fff4d6, #ffffff, #ffd400; 1 of 5 text overlays reach the 10% safe margin."`,
     );
     expect(block.length).toBeLessThanOrEqual(GRAPHIC_FACTS_MAX_CHARS);
   });
