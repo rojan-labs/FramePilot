@@ -112,6 +112,9 @@ The request's head noun maps to COCO classes through `OBJECT_CLASS_SYNONYMS`
   plausibly meant and not clearly meant: `ambiguous_target`.
 - Two plausible candidates still ask ("the pet" with a cat and a dog), unless a selector or the
   colour re-ranker separates them decisively.
+- A person covering less than 1% of the picture is not a rival to one at least ten times larger:
+  "the skater" with a pedestrian in the distance resolves. Words about distance ("the man in the
+  background"), a size or position selector, and "everyone" keep every candidate.
 - A noun outside the table and the person/face words is `needs_click`.
 - A pack that reports no classes (1.0) leaves every object in and marks the class unverified, so
   a described object asks exactly as before. A re-ranker never vouches for a class.
