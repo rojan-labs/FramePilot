@@ -173,3 +173,39 @@ def test_a_word_too_narrow_for_the_head_comes_back_at_a_size_that_reads_behind(
     assert placed["resizedFrom"] == 6.0
     assert placed["sizePercent"] > 6.0
     assert placed["width"] <= service.TITLE_SAFE_WIDTH_FRACTION + 0.001
+
+
+@pytest.mark.parametrize("size", [36, 44, 55])
+def test_a_title_taller_than_a_wide_frame_is_answered_not_a_500(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    # The recorded requests: "SEND IT" in a 16:9 frame. 44 and 55 % wrap past the frame's
+    # height at once; 36 % does when the size search for a wider word gets there.
+    import numpy as np
+
+    from framepilot_engine.masking import subject_layout as sl
+
+    grid = np.zeros((sl.GRID_ROWS, 171), dtype=np.float32)
+    grid[int(0.1 * sl.GRID_ROWS) :, 10:161] = 1.0
+
+    def fake_measure(project: Any, base: Path, clip_id: str, **kwargs: Any) -> SubjectLayout:
+        width, height = kwargs["text_box"]
+        layout = _layout(sl.solve_text_behind([grid], width, height))
+        return SubjectLayout(**{**layout.__dict__, "grids": (grid,)})
+
+    monkeypatch.setattr(service, "measure_subject_layout", fake_measure)
+    client = TestClient(create_app(Settings(projects_root=tmp_path)))
+    response = client.post(
+        "/analyze/subject-layout",
+        json={
+            "project": {**_project(), "resolution": {"width": 1920, "height": 1080}},
+            "clipId": "talk",
+            "text": "SEND IT",
+            "textStyle": {"fontSizePercent": size, "fontFamily": "Knewave", "fontWeight": 400},
+        },
+    )
+    assert response.status_code == 200, response.text
+    placed = response.json()["textBehind"]
+    assert placed["readsBehind"] is False
+    if size > 36:
+        assert "does not fit in the frame" in placed["note"]

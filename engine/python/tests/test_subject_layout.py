@@ -208,6 +208,27 @@ def test_an_under_covered_title_asks_for_a_shorter_word() -> None:
     assert "shorter word" in placement.note
 
 
+def test_a_title_taller_than_the_frame_is_an_answer_not_a_crash() -> None:
+    # Three recorded runs asked for "SEND IT" at 36-55 % of a 16:9 frame: it wraps to two lines
+    # taller than the frame, no height fits, and the solver took the minimum of nothing.
+    grid = np.zeros((sl.GRID_ROWS, 171), dtype=np.float32)
+    grid[int(0.3 * sl.GRID_ROWS) :, 70:100] = 1.0
+    placement = sl.solve_text_behind([grid], text_width=0.71, text_height=1.13)
+    assert not placement.reads_behind
+    assert not placement.ends_visible
+    assert placement.wants == "narrower"
+    assert "113% of the frame's height" in placement.note
+    assert "smaller size" in placement.note
+
+
+@pytest.mark.parametrize(("width", "height"), [(0.0, 0.1), (0.5, 1.0), (1.4, 0.1), (0.9, 5.0)])
+def test_every_title_box_gets_an_answer(width: float, height: float) -> None:
+    grid = np.zeros((sl.GRID_ROWS, 54), dtype=np.float32)
+    placement = sl.solve_text_behind([grid], text_width=width, text_height=height)
+    assert not placement.reads_behind
+    assert placement.note
+
+
 class _FakeReader:
     """Stands in for the export's ``MatteReader`` over a synthetic matte (no ffmpeg)."""
 

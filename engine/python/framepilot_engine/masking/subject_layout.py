@@ -143,7 +143,8 @@ class TextBehindPlacement:
     reads_behind: bool = False
     #: Which way the title's width would have to go for a placement to exist: ``"wider"``
     #: (its ends meet the subject, or it is buried) or ``"narrower"`` (the subject is too
-    #: small to cover enough of it). ``None`` when it already reads as behind.
+    #: small to cover enough of it, or the title is taller than the frame).
+    #: ``None`` when it already reads as behind.
     wants: str | None = None
 
 
@@ -443,7 +444,8 @@ def solve_text_behind(
     centre wins, then the occlusion nearest :data:`BEHIND_TARGET_OCCLUSION`, then the higher one
     (titles live in the upper part of a talking-head shot). A word moves off-centre only as far
     as the subject makes it. When nothing qualifies, the readable position nearest that band
-    is returned — whichever side it misses on — and the note says what to change.
+    is returned — whichever side it misses on — and the note says what to change. A title taller
+    than the frame fits at no height: that answer says so and asks for a smaller one.
 
     :param grids: Per-sample coverage grids over the output frame.
     :param text_width: Title box width, fraction of the frame width.
@@ -462,13 +464,25 @@ def solve_text_behind(
     while centre <= min(SOLVER_BOTTOM, 1.0 - half) + 1e-9:
         heights.append(centre)
         centre += SOLVER_STEP
+    if not heights:
+        # Titles are fitted by the width of their words, so a large one in a wide frame wraps
+        # to more lines than the frame is tall ("SEND IT" at 44 % of a 16:9 frame).
+        return TextBehindPlacement(
+            y_percent=50.0,
+            occluded=0.0,
+            ends_visible=False,
+            wants="narrower",
+            note=(
+                f"The title is {text_height * 100:.0f}% of the frame's height at this size, so it "
+                "does not fit in the frame at any position. Use a smaller size, or fewer words "
+                "so it wraps to fewer lines."
+            ),
+        )
     # (x centre, y centre, worst occlusion, ends clear)
     candidates: list[tuple[float, float, float, bool]] = []
     for x_centre in _x_centres(text_width):
         x0 = max(0, math.floor((x_centre - text_width / 2) * cols))
-        x1 = min(cols, math.ceil((x_centre + text_width / 2) * cols))
-        if x1 <= x0:
-            continue
+        x1 = min(cols, max(x0 + 1, math.ceil((x_centre + text_width / 2) * cols)))
         end_cols = max(1, round(TITLE_END_FRACTION * (x1 - x0)))
         for y_centre in heights:
             y0 = max(0, math.floor((y_centre - half) * rows))
