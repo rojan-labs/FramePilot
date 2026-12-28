@@ -2,6 +2,8 @@
 import { createLogger } from '@framepilot/shared-types';
 import type { Project } from '@framepilot/timeline-schema';
 import { toEngineProject } from './engine-view.js';
+import { awakeClock } from './reliability/awake-clock.js';
+import type { TimerApi } from './reliability/timeout.js';
 import {
   TemporalEvidenceBatchSchema,
   type TemporalEvidenceBatch,
@@ -173,6 +175,11 @@ export interface TemporalEvidenceClientOptions {
    * deadline grows with the frames the batch asks for.
    */
   readonly timeoutMs?: number;
+  /**
+   * Injectable timers for the deadline, defaulting to {@link awakeClock}: the engine and the
+   * call to it both survive the computer sleeping, so waking up must not end a healthy batch.
+   */
+  readonly timers?: TimerApi;
 }
 
 /**
@@ -272,6 +279,7 @@ export function createTemporalEvidenceAcquirer(
   options: TemporalEvidenceClientOptions,
 ): TemporalEvidenceAcquirer {
   const fetchFn = options.fetchFn ?? fetch;
+  const timers = options.timers ?? awakeClock;
   return async (project, requests, signal) => {
     if (requests.length === 0) {
       throw new TemporalEvidenceClientError(
@@ -287,7 +295,7 @@ export function createTemporalEvidenceAcquirer(
     const onAbort = (): void => controller.abort(signal?.reason);
     if (signal?.aborted) controller.abort(signal.reason);
     signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => {
+    const timer = timers.setTimeout(() => {
       timedOut = true;
       controller.abort(new Error('Temporal evidence timed out.'));
     }, timeoutMs);
@@ -321,7 +329,7 @@ export function createTemporalEvidenceAcquirer(
         }
       }
     } finally {
-      clearTimeout(timer);
+      timers.clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
     }
 

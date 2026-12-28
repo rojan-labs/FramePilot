@@ -21,6 +21,8 @@
 import { createLogger, type VisualIndexResult } from '@framepilot/shared-types';
 import { z } from 'zod/v4';
 import { type FootageMap, footageMapSchema } from './footage-map.js';
+import { awakeClock } from './reliability/awake-clock.js';
+import type { TimerApi } from './reliability/timeout.js';
 
 const log = createLogger('ai-sdk:visual-index-client');
 
@@ -329,6 +331,11 @@ export interface VisualIndexClientOptions {
    * may upload a whole video. Status/cancel keep the short {@link timeoutMs}.
    */
   readonly indexTimeoutMs?: number;
+  /**
+   * Injectable timers for both timeouts, defaulting to {@link awakeClock}: a slice in flight
+   * when the computer sleeps must not be aborted on wake.
+   */
+  readonly timers?: TimerApi;
   /** Desktop-only index transport; it receives no provider credentials. */
   readonly indexFn?: (
     input: Omit<VisualIndexRequestInput, 'captionProvider'>,
@@ -346,6 +353,7 @@ export class VisualIndexClient {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private readonly indexTimeoutMs: number;
+  private readonly timers: TimerApi;
   private readonly indexFn: VisualIndexClientOptions['indexFn'];
 
   public constructor(options: VisualIndexClientOptions) {
@@ -356,6 +364,7 @@ export class VisualIndexClient {
     this.fetchFn = options.fetchFn ?? (globalThis.fetch.bind(globalThis) as typeof fetch);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.indexTimeoutMs = options.indexTimeoutMs ?? DEFAULT_INDEX_TIMEOUT_MS;
+    this.timers = options.timers ?? awakeClock;
     this.indexFn = options.indexFn;
   }
 
@@ -459,7 +468,7 @@ export class VisualIndexClient {
     timeoutMs: number = this.timeoutMs,
   ): Promise<z.output<S> | undefined> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = this.timers.setTimeout(() => controller.abort(), timeoutMs);
     // Chain the caller's signal into ours so an external abort cancels the fetch.
     const onExternalAbort = (): void => controller.abort();
     signal?.addEventListener('abort', onExternalAbort);
@@ -489,7 +498,7 @@ export class VisualIndexClient {
       // untested code path).
       /* v8 ignore next */
     } finally {
-      clearTimeout(timer);
+      this.timers.clearTimeout(timer);
       signal?.removeEventListener('abort', onExternalAbort);
     }
   }

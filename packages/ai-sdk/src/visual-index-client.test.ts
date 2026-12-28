@@ -13,6 +13,8 @@ import {
   type VisualIndexRequestInput,
   type VisualIndexResponse,
 } from './visual-index-client.js';
+import { AwakeClock } from './reliability/awake-clock.js';
+import { SleepyMachine } from './reliability/__fixtures__/sleepy-machine.js';
 
 const BASE = 'http://127.0.0.1:8765';
 
@@ -294,6 +296,24 @@ describe('VisualIndexClient', () => {
     await vi.advanceTimersByTimeAsync(9_000);
     expect(await indexP).toBeUndefined();
     vi.useRealTimers();
+  });
+
+  it('keeps an index slice in flight through an hour asleep', async () => {
+    const machine = new SleepyMachine();
+    const signals: AbortSignal[] = [];
+    const client = new VisualIndexClient({
+      baseUrl: BASE,
+      fetchFn: ((_url: unknown, init: RequestInit) => {
+        signals.push(init.signal!);
+        return new Promise<Response>(() => undefined);
+      }) as unknown as typeof fetch,
+      timers: new AwakeClock(machine),
+    });
+    void client.index({ projectId: 'p1' });
+    machine.sleep(60 * 60_000);
+    expect(signals[0]!.aborted).toBe(false);
+    machine.run(15 * 60_000);
+    expect(signals[0]!.aborted).toBe(true);
   });
 });
 

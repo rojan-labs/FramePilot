@@ -43,6 +43,8 @@ import {
   measurementMovedByStops,
   pairedGreys,
 } from '@framepilot/editor-core';
+import { awakeClock } from '../reliability/awake-clock.js';
+import { createRunDeadline } from '../reliability/deadline.js';
 import type { TemporalEvidenceAcquirer } from '../temporal-evidence-client.js';
 import {
   TEMPORAL_EVIDENCE_VERSION,
@@ -243,24 +245,32 @@ async function measureShots(
     if (group === undefined) groups.set(key, { resolution, shots: [shot] });
     else group.shots.push(shot);
   }
-  const deadline = AbortSignal.timeout(CHECK_BASE_WAIT_MS + CHECK_WAIT_PER_SHOT_MS * shots.length);
-  const stop = signal === undefined ? deadline : AbortSignal.any([signal, deadline]);
-  for (const group of groups.values()) {
-    if (stop.aborted) break;
-    const scratch = scratchTimeline(project, group.resolution, group.shots);
-    try {
-      const batch = await acquire(scratch.project, scratch.requests, stop);
-      for (const result of batch.results) {
-        if (result.kind === 'shot_color') {
-          measured.set(result.requestId, readingOf(result.sample));
+  // Time awake: a lid closed on a healthy render must not lose every shot on wake.
+  const deadline = createRunDeadline(
+    CHECK_BASE_WAIT_MS + CHECK_WAIT_PER_SHOT_MS * shots.length,
+    signal,
+    awakeClock,
+  );
+  try {
+    for (const group of groups.values()) {
+      if (deadline.signal.aborted) break;
+      const scratch = scratchTimeline(project, group.resolution, group.shots);
+      try {
+        const batch = await acquire(scratch.project, scratch.requests, deadline.signal);
+        for (const result of batch.results) {
+          if (result.kind === 'shot_color') {
+            measured.set(result.requestId, readingOf(result.sample));
+          }
         }
+      } catch (error) {
+        log.warn('shots could not be measured on a render', {
+          shots: group.shots.length,
+          reason: error instanceof Error ? error.message : String(error),
+        });
       }
-    } catch (error) {
-      log.warn('shots could not be measured on a render', {
-        shots: group.shots.length,
-        reason: error instanceof Error ? error.message : String(error),
-      });
     }
+  } finally {
+    deadline.dispose();
   }
   return measured;
 }

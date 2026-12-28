@@ -5,7 +5,7 @@
  * and all, and answers in the ledger's units, so the clipping and white-balance chroma the
  * solver's model leaves out are in what it measures.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   applyPatch,
   colorMiss,
@@ -27,6 +27,8 @@ import { Orchestrator } from '../orchestrator.js';
 import type { AiCompletionRequest, AiProvider, AiResponse } from '../providers/types.js';
 import type { TemporalEvidenceAcquirer } from '../temporal-evidence-client.js';
 import type { TemporalEvidenceRequest } from '../temporal-review.js';
+import { awakeClock } from '../reliability/awake-clock.js';
+import { measureOnScreen } from './color-check.js';
 
 // --- pixels -----------------------------------------------------------------
 
@@ -505,6 +507,30 @@ describe('shots cut from one file, one of them graded (product-ad run)', () => {
     expect(told).toContain('could not be rendered, so nothing could be measured');
     expect(told).not.toContain('measures the same');
     expect(grade('shot_haze')).toBeUndefined();
+  });
+});
+
+describe('the wait for a render', () => {
+  it('is timed on the clock that stops while the computer sleeps', async () => {
+    const arm = vi.spyOn(awakeClock, 'setTimeout').mockReturnValue(undefined);
+    try {
+      let waiting: AbortSignal | undefined;
+      const readings = await measureOnScreen(
+        project(),
+        ['shot_day'],
+        async (_project, _requests, signal) => {
+          waiting = signal;
+          const [expire, ms] = arm.mock.calls[0]!;
+          expect(ms).toBe(64_000);
+          expire();
+          throw new Error('the render was given up on');
+        },
+      );
+      expect(waiting?.aborted).toBe(true);
+      expect(readings.size).toBe(0);
+    } finally {
+      arm.mockRestore();
+    }
   });
 });
 
