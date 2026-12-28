@@ -12641,6 +12641,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   history above already showed; they come back only if the history drops an entry. Edits held back while
   the assistant asks a question are no longer filed as failed, which had also told the editor "35 proposed
   changes did not go through" about edits made on the next step. A failure is filed per refused call.
+- [x] **PE36** The Claude login provider never offers the CLI's advisor. The CLI added a server tool of its
+  own to every request, and consulting it made a second model read the whole context: 3 of 27 calls in a
+  recorded run, each at about double the input and 186 to 279 s. An environment switch takes it out.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

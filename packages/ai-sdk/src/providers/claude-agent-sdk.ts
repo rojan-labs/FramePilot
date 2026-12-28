@@ -78,6 +78,9 @@
  *   made every write 60% dearer; one run wrote 355k tokens. {@link claudeProcessEnv} asks the
  *   CLI for five minutes and {@link HISTORY_CACHE_CONTROL} matches it. A gap longer than five
  *   minutes writes the prefix again, once.
+ * - **The CLI's advisor is switched off.** `tools: []` does not remove it: CLI 0.3.353 added an
+ *   `advisor` server tool (a second model, `claude-opus-5-5`) to every request.
+ *   {@link claudeProcessEnv} turns it off with {@link CLI_NO_ADVISOR_ENV}, which has the numbers.
  * - **Images ride as content blocks, not in the string.** A string prompt cannot carry an
  *   image, so a call whose transcript has pictures (a `get_frame` look, a vision review)
  *   is sent as one `SDKUserMessage` whose `MessageParam` content interleaves text and
@@ -199,18 +202,29 @@ export const SANDBOX_OPTIONS = Object.freeze({
 const CLI_FIVE_MINUTE_CACHE_ENV = 'FORCE_PROMPT_CACHING_5M';
 
 /**
+ * The CLI's own switch that keeps its `advisor` server tool out of the request.
+ *
+ * When the model consults the advisor, a second model reads the whole context. In a recorded
+ * run on 2026-12-28, 3 of 27 calls did: they reported 275k to 335k input tokens where their
+ * neighbours reported 126k to 171k, and took 186 to 279 s. It is also a second model acting in
+ * a run where only FramePilot's registered tools may take part (see {@link SANDBOX_OPTIONS}).
+ */
+const CLI_NO_ADVISOR_ENV = 'CLAUDE_CODE_DISABLE_ADVISOR_TOOL';
+
+/**
  * The environment every `claude` process is spawned with.
  *
  * The parent environment is spread in because the SDK's `Options.env` REPLACES the child's
  * environment rather than adding to it: without `HOME` and `PATH` the CLI finds no login.
  *
  * @param parent - The environment to inherit.
- * @returns The parent environment with the CLI's prompt cache set to five minutes.
+ * @returns The parent environment with the CLI's prompt cache set to five minutes and its
+ *   advisor tool off.
  */
 export function claudeProcessEnv(
   parent: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string | undefined> {
-  return { ...parent, [CLI_FIVE_MINUTE_CACHE_ENV]: '1' };
+  return { ...parent, [CLI_FIVE_MINUTE_CACHE_ENV]: '1', [CLI_NO_ADVISOR_ENV]: '1' };
 }
 
 /** How long a pre-spawned process may wait for a prompt before it is abandoned. */

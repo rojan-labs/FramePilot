@@ -144,7 +144,11 @@ describe('the options actually sent to the SDK', () => {
       );
       await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
       const env = calls[0]?.options['env'];
-      expect(env).toEqual({ ...process.env, FORCE_PROMPT_CACHING_5M: '1' });
+      expect(env).toEqual({
+        ...process.env,
+        FORCE_PROMPT_CACHING_5M: '1',
+        CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '1',
+      });
       expect(env).toMatchObject({ FRAMEPILOT_TEST_PARENT_ENV: 'kept' });
       expect(process.env['FORCE_PROMPT_CACHING_5M']).toBeUndefined();
     } finally {
@@ -962,7 +966,10 @@ describe('warm process', () => {
     expect(typeof calls[1]?.prompt).not.toBe('string');
     // The waiting process must cache like the cold one, or its call is refused.
     expect(calls[1]?.options['env']).toEqual(calls[0]?.options['env']);
-    expect(calls[1]?.options['env']).toMatchObject({ FORCE_PROMPT_CACHING_5M: '1' });
+    expect(calls[1]?.options['env']).toMatchObject({
+      FORCE_PROMPT_CACHING_5M: '1',
+      CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '1',
+    });
     expect(fed).toEqual([]);
     p.dispose();
   });
