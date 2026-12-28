@@ -1,22 +1,43 @@
 /**
- * `--save-prompts`: the exact text of every model request a harness run sends.
+ * `--save-prompts`: the exact text of every model request a harness run sends, and of its reply.
  *
  * A debugging aid of the headless harness only. The desktop app has no counterpart, so the
  * rule that `agent-run.ts` mirrors `electron/main.ts` does not cover this file.
  */
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   buildRequestManifest,
   type AiCompletionRequest,
   type AiImage,
   type AiProvider,
+  type AiResponse,
   type ContextManifest,
+  type ProviderChunk,
+  type ToolCall,
   type ToolDescriptor,
 } from '@framepilot/ai-sdk';
 
-/** One line of `index.json`. */
-export interface SavedPrompt {
+/** The sizes of one reply. The token counts are absent when the provider reported none. */
+export interface ResponseSizes {
+  readonly textChars: number;
+  /** Thinking the provider streamed as text. 0 does not mean the model did not think. */
+  readonly reasoningChars: number;
+  readonly toolCalls: number;
+  /** Compact JSON arguments plus the tool names. */
+  readonly toolArgChars: number;
+  readonly toolArgCharsByName: Readonly<Record<string, number>>;
+  readonly toolCallsByName: Readonly<Record<string, number>>;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
+  /** Wall time of the attempt that succeeded. */
+  readonly seconds: number;
+}
+
+/** One line of `index.json`. The reply's sizes are absent until the call succeeds. */
+export interface SavedPrompt extends Partial<ResponseSizes> {
   readonly n: number;
   readonly requestId: string;
   readonly messages: number;
@@ -30,6 +51,12 @@ export interface SavedPrompt {
 export const UNLABELLED_REQUEST = 'unlabelled';
 
 const CALL_NUMBER_DIGITS = 3;
+/** An estimate for JSON, which splits into more tokens than prose does. Not a tokenizer. */
+const CHARS_PER_JSON_TOKEN = 3.2;
+/** The usual estimate for English prose. */
+const CHARS_PER_TEXT_TOKEN = 4;
+const TOP_TOOLS = 10;
+const MS_PER_SECOND = 1000;
 
 const toolChars = (tool: ToolDescriptor): number => JSON.stringify(tool).length;
 
@@ -89,10 +116,126 @@ export function formatPrompt(request: AiCompletionRequest, fixedEffort?: string)
   return `${[head, ...messages].join('\n\n')}\n`;
 }
 
+/** One reply as the provider gave it, with the time it took. */
+interface CapturedResponse extends AiResponse {
+  readonly seconds: number;
+}
+
+const argumentsText = (call: ToolCall): string => JSON.stringify(call.arguments);
+
+const secondsSince = (startedAt: number): number =>
+  Math.round(performance.now() - startedAt) / MS_PER_SECOND;
+
+/** The sizes of one reply, as `index.json` lists them. */
+export function describeResponse(response: CapturedResponse): ResponseSizes {
+  const { text, reasoning = '', toolCalls = [], usage = {}, seconds } = response;
+  const charsByName: Record<string, number> = {};
+  const callsByName: Record<string, number> = {};
+  for (const call of toolCalls) {
+    const chars = call.name.length + argumentsText(call).length;
+    charsByName[call.name] = (charsByName[call.name] ?? 0) + chars;
+    callsByName[call.name] = (callsByName[call.name] ?? 0) + 1;
+  }
+  const { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens } = usage;
+  return {
+    textChars: text.length,
+    reasoningChars: reasoning.length,
+    toolCalls: toolCalls.length,
+    toolArgChars: Object.values(charsByName).reduce((sum, chars) => sum + chars, 0),
+    toolArgCharsByName: charsByName,
+    toolCallsByName: callsByName,
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(cacheReadInputTokens === undefined ? {} : { cacheReadTokens: cacheReadInputTokens }),
+    ...(cacheCreationInputTokens === undefined
+      ? {}
+      : { cacheWriteTokens: cacheCreationInputTokens }),
+    seconds,
+  };
+}
+
+/** One reply as a readable file: the visible text verbatim, then every tool call in order. */
+export function formatResponse(response: Pick<AiResponse, 'text' | 'toolCalls'>): string {
+  const calls = (response.toolCalls ?? []).map(
+    (call, index) => `## Tool call ${String(index + 1)}: ${call.name}\n\n${argumentsText(call)}`,
+  );
+  return `${[response.text, ...calls].join('\n\n')}\n`;
+}
+
+/** What a run's output tokens were spent on, as far as the replies can say. */
+export interface ResponseSummary {
+  readonly requests: number;
+  /** Requests whose reply was saved. The rest failed, were stopped, or were still running. */
+  readonly responses: number;
+  /** Replies with no usage. Any of these make `unexplainedOutputTokens` too low. */
+  readonly responsesWithoutUsage: number;
+  readonly textChars: number;
+  readonly reasoningChars: number;
+  readonly toolCalls: number;
+  readonly toolArgChars: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly seconds: number;
+  readonly argTokensEstimate: number;
+  readonly textTokensEstimate: number;
+  /** Output that is neither text nor arguments: thinking and wire overhead. */
+  readonly unexplainedOutputTokens: number;
+  readonly topTools: readonly {
+    readonly name: string;
+    readonly calls: number;
+    readonly argChars: number;
+  }[];
+}
+
+/** The totals over `index.json`, as `summary.json` lists them. */
+export function summarizeResponses(rows: readonly SavedPrompt[]): ResponseSummary {
+  const responses = rows.filter((row) => row.seconds !== undefined);
+  const total = (sizeOf: (row: SavedPrompt) => number | undefined): number =>
+    responses.reduce((sum, row) => sum + (sizeOf(row) ?? 0), 0);
+  const textChars = total((row) => row.textChars);
+  const toolArgChars = total((row) => row.toolArgChars);
+  const outputTokens = total((row) => row.outputTokens);
+  const argTokensEstimate = Math.round(toolArgChars / CHARS_PER_JSON_TOKEN);
+  const textTokensEstimate = Math.round(textChars / CHARS_PER_TEXT_TOKEN);
+  const names = new Set(responses.flatMap((row) => Object.keys(row.toolArgCharsByName ?? {})));
+  return {
+    requests: rows.length,
+    responses: responses.length,
+    responsesWithoutUsage: responses.filter((row) => row.outputTokens === undefined).length,
+    textChars,
+    reasoningChars: total((row) => row.reasoningChars),
+    toolCalls: total((row) => row.toolCalls),
+    toolArgChars,
+    inputTokens: total((row) => row.inputTokens),
+    outputTokens,
+    cacheReadTokens: total((row) => row.cacheReadTokens),
+    cacheWriteTokens: total((row) => row.cacheWriteTokens),
+    seconds: Math.round(total((row) => row.seconds) * MS_PER_SECOND) / MS_PER_SECOND,
+    argTokensEstimate,
+    textTokensEstimate,
+    unexplainedOutputTokens: outputTokens - argTokensEstimate - textTokensEstimate,
+    topTools: [...names]
+      .map((name) => ({
+        name,
+        calls: total((row) => row.toolCallsByName?.[name]),
+        argChars: total((row) => row.toolArgCharsByName?.[name]),
+      }))
+      .sort((a, b) => b.argChars - a.argChars)
+      .slice(0, TOP_TOOLS),
+  };
+}
+
 /** `007-turn_1_assistant_seg-2.md`: call order first, then the id made safe for a file name. */
 export function promptFileName(n: number, requestId: string): string {
   const safeId = requestId.replace(/[^A-Za-z0-9._-]+/g, '_');
   return `${String(n).padStart(CALL_NUMBER_DIGITS, '0')}-${safeId}.md`;
+}
+
+/** The reply's file, beside its request's: `007-turn_1_assistant_seg-2.response.md`. */
+export function responseFileName(n: number, requestId: string): string {
+  return promptFileName(n, requestId).replace(/\.md$/, '.response.md');
 }
 
 /** The part of a `context_usage` manifest that says which request it describes. */
@@ -113,7 +256,51 @@ function estimatedInputOf(request: AiCompletionRequest): number {
 }
 
 /**
- * Writes each request as it is sent, so a run the watchdog kills still leaves its prompts.
+ * `source`, every chunk passed on as it arrives. The reply is handed to `save` once the consumer
+ * has taken the last chunk, so writing it holds nothing up. A stream with no `done` has no reply.
+ */
+async function* observeStream(
+  source: AsyncIterable<ProviderChunk>,
+  startedAt: number,
+  save: (response: CapturedResponse) => void,
+): AsyncIterable<ProviderChunk> {
+  let text = '';
+  let reasoning = '';
+  const toolCalls: ToolCall[] = [];
+  let usage: AiResponse['usage'];
+  let response: CapturedResponse | undefined;
+  try {
+    for await (const chunk of source) {
+      if (chunk.type === 'text-delta') text += chunk.text;
+      else if (chunk.type === 'reasoning-delta') reasoning += chunk.text;
+      else if (chunk.type === 'tool-call') toolCalls.push(chunk.call);
+      else if (chunk.type === 'usage') usage = { ...usage, ...chunk.usage };
+      else {
+        response = {
+          // A provider may stream no deltas and carry the whole text here.
+          text: chunk.text || text,
+          reasoning,
+          toolCalls,
+          ...(usage === undefined ? {} : { usage }),
+          seconds: secondsSince(startedAt),
+        };
+      }
+      yield chunk;
+    }
+  } finally {
+    if (response !== undefined) save(response);
+  }
+}
+
+/** Where a request's row is, and how many times it has been sent. */
+interface SentRequest {
+  readonly index: number;
+  attempts: number;
+}
+
+/**
+ * Writes each request as it is sent and each reply as it ends, with the totals so far, so a run
+ * the watchdog kills still leaves them.
  *
  * A provider is not told the request id; only the run's `context_usage` manifests carry it, and
  * they reach the host before, during or after the call. Order therefore cannot pair them. The
@@ -123,7 +310,7 @@ function estimatedInputOf(request: AiCompletionRequest): number {
 export class PromptRecorder {
   private readonly saved: SavedPrompt[] = [];
   private readonly estimates: number[] = [];
-  private readonly sent = new WeakSet<AiCompletionRequest>();
+  private readonly sent = new WeakMap<AiCompletionRequest, SentRequest>();
   private readonly seenIds = new Set<string>();
   /** Manifests that arrived before their call, in order. */
   private readonly early: RequestIdentity[] = [];
@@ -155,13 +342,17 @@ export class PromptRecorder {
         path.join(this.dir, promptFileName(call.n, UNLABELLED_REQUEST)),
         path.join(this.dir, promptFileName(call.n, requestId)),
       );
+      const response = path.join(this.dir, responseFileName(call.n, UNLABELLED_REQUEST));
+      if (existsSync(response)) {
+        renameSync(response, path.join(this.dir, responseFileName(call.n, requestId)));
+      }
       this.saved[index] = { ...call, requestId };
       this.writeIndex();
     });
   }
 
   /**
-   * `provider` with every request saved before it is sent. A proxy, so its name, model and any
+   * `provider` with every request saved before it is sent and every reply after it. A proxy, so its name, model and any
    * other member still read as the provider's own, and a missing `stream` stays missing.
    */
   public wrap(provider: AiProvider, fixedEffort?: string): AiProvider {
@@ -171,26 +362,65 @@ export class PromptRecorder {
         if (typeof member !== 'function') return member;
         if (property !== 'complete' && property !== 'stream') return member.bind(target) as unknown;
         return (request: AiCompletionRequest, signal?: AbortSignal): unknown => {
-          this.record(request, fixedEffort);
-          return member.call(target, request, signal) as unknown;
+          const save = this.record(request, fixedEffort);
+          const startedAt = performance.now();
+          const reply = member.call(target, request, signal) as unknown;
+          if (property === 'stream') {
+            return observeStream(reply as AsyncIterable<ProviderChunk>, startedAt, save);
+          }
+          // Watched on the side: the caller gets the provider's own promise, and its failure.
+          (reply as Promise<AiResponse>).then(
+            (response) => save({ ...response, seconds: secondsSince(startedAt) }),
+            () => undefined,
+          );
+          return reply;
         };
       },
     });
   }
 
-  private record(request: AiCompletionRequest, fixedEffort: string | undefined): void {
+  /** Save the request, and return what saves the reply of this attempt at it. */
+  private record(
+    request: AiCompletionRequest,
+    fixedEffort: string | undefined,
+  ): (response: CapturedResponse) => void {
     // The resilience wrapper retries with the same request object: one request, one file.
-    if (this.sent.has(request)) return;
-    const n = this.saved.length + 1;
+    const sent = this.sent.get(request) ?? this.recordFirst(request, fixedEffort);
+    sent.attempts += 1;
+    const attempt = sent.attempts;
+    return (response) => {
+      // An attempt that timed out can still answer later, after its retry took over.
+      if (attempt === sent.attempts) this.recordResponse(sent.index, response);
+    };
+  }
+
+  private recordFirst(request: AiCompletionRequest, fixedEffort: string | undefined): SentRequest {
+    const index = this.saved.length;
+    const n = index + 1;
     const estimate = estimatedInputOf(request);
     const requestId = this.takeEarlyId(estimate) ?? UNLABELLED_REQUEST;
-    this.sent.add(request);
+    const sent: SentRequest = { index, attempts: 0 };
+    this.sent.set(request, sent);
     this.estimates.push(estimate);
     this.saved.push(describePrompt(n, requestId, request));
     this.guard(() => {
       writeFileSync(
         path.join(this.dir, promptFileName(n, requestId)),
         formatPrompt(request, fixedEffort),
+      );
+      this.writeIndex();
+    });
+    return sent;
+  }
+
+  private recordResponse(index: number, response: CapturedResponse): void {
+    this.guard(() => {
+      const row = this.saved[index];
+      if (row === undefined) return;
+      this.saved[index] = { ...row, ...describeResponse(response) };
+      writeFileSync(
+        path.join(this.dir, responseFileName(row.n, row.requestId)),
+        formatResponse(response),
       );
       this.writeIndex();
     });
@@ -204,7 +434,12 @@ export class PromptRecorder {
   }
 
   private writeIndex(): void {
-    writeFileSync(path.join(this.dir, 'index.json'), `${JSON.stringify(this.saved, null, 2)}\n`);
+    this.writeJson('index.json', this.saved);
+    this.writeJson('summary.json', summarizeResponses(this.saved));
+  }
+
+  private writeJson(name: string, value: unknown): void {
+    writeFileSync(path.join(this.dir, name), `${JSON.stringify(value, null, 2)}\n`);
   }
 
   /** Losing a debugging file must not fail the model call being recorded. */

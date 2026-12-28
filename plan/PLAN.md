@@ -12648,6 +12648,8 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   background removal let the five-minute cache lapse, and the next call wrote 106,630 tokens again. While
   a run waits on its tools or on the editor's answer, the cached prompt is read again 240 s after the
   last call started, at most three times per wait. Left: a live check that the refresh reads the cache.
+- [x] **PE38** The agent-run harness records what a run's output tokens were. `--save-prompts` now saves
+  each reply beside its request, and totals the visible text, the tool arguments and the unexplained rest.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools
