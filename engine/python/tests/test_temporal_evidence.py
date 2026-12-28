@@ -144,7 +144,7 @@ class _FakeComposition:
         self.closed = True
 
 
-def test_acquires_pixels_scopes_comparison_and_audio_from_one_compilation(
+def test_acquires_pixels_scopes_comparison_and_audio_from_one_batch(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -209,25 +209,22 @@ def test_acquires_pixels_scopes_comparison_and_audio_from_one_compilation(
     batch = acquire_temporal_evidence(_project(), tmp_path, requests)
     results = batch.results
 
-    # Two compiles, not one: scope evidence needs true, unscaled pixels to measure
-    # legal range/color accurately, so it compiles at full project resolution with
-    # captions off, separately from the review-resolution, captions-on composition
-    # the frame/range/comparison checks share.
-    assert compile_calls == 2
+    # Three compiles: the mix, which has no picture; the review-resolution, captions-on
+    # composite the frame/range/comparison checks share; and the scopes', which needs true,
+    # unscaled pixels to measure legal range/color, so it is full resolution, captions off.
+    assert compile_calls == 3
     assert batch.render_settings.identity == "temporal-evidence:4x4@30:captions=true"
-    # The audio request needs the whole programme, so the frames read it too (the first
-    # compile). It is borrowed from the cache, so it is deliberately still open here —
-    # closing it would tear down readers the cache owns and another borrower may be waiting
-    # on; the cache closes on eviction and holds at most MAX_CACHED_COMPOSITIONS. The scope
-    # frames need no sound, so they composite the one clip on screen there, at full
-    # resolution, and that composite is the batch's own: closed before it returns rather
-    # than left in a cache with full-resolution readers (run-3).
-    assert [composition.closed for composition in compositions] == [False, True]
+    # The mix and the review composite are borrowed from their caches, so they are deliberately
+    # still open here — closing them would tear down readers the caches own and another borrower
+    # may be waiting on. The scope frames' composite is the batch's own: closed before it
+    # returns rather than left in a cache with full-resolution readers (run-3).
+    assert [composition.closed for composition in compositions] == [False, False, True]
     evidence_module.COMPOSITION_CACHE.clear()
+    evidence_module.REVIEW_WINDOW_CACHE.clear()
     assert all(composition.closed is True for composition in compositions)
     # Frame cache de-duplicates overlap among frame/range/comparison requests, on
-    # the ordinary (first-compiled) composition they share.
-    ordinary = compositions[0]
+    # the ordinary composition they share.
+    ordinary = compositions[1]
     assert sorted(round(time * 30) for time in ordinary.frame_calls) == [0, 1, 2]
     frame = results[0]
     assert frame.kind == "frame"
@@ -407,6 +404,7 @@ class _CompileSpy:
 
     def __init__(self, windowed_duration: float | None = None, miss: bool = False) -> None:
         self.windows: list[frozenset[str] | None] = []
+        self.sound_only: list[bool] = []
         self.compositions: list[_FakeComposition] = []
         self._windowed_duration = windowed_duration
         self._miss = miss
@@ -414,6 +412,7 @@ class _CompileSpy:
     def __call__(self, *_args: object, **kwargs: Any) -> _FakeComposition:
         window = kwargs.get("window")
         self.windows.append(None if window is None else window.clip_ids)
+        self.sound_only.append(kwargs.get("sound_only", False))
         if window is not None and self._miss:
             raise PictureWindowMiss("no picture layer near the instant")
         composition = _FakeComposition()
@@ -471,10 +470,10 @@ class TestReviewFramesCompositeOnlyTheClipsOnScreen:
             40,
         ]
 
-    def test_a_batch_that_measures_sound_reads_its_frames_from_the_whole_programme(
+    def test_a_batch_that_measures_sound_composes_no_picture_for_it(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The mix is the whole timeline's, so it is compiled anyway; a window would be extra."""
+        """The mix is the whole timeline's sound; the frames still come from the clips on screen."""
         spy = _CompileSpy()
         monkeypatch.setattr(evidence_module, "compile_timeline", spy)
         monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
@@ -484,8 +483,9 @@ class TestReviewFramesCompositeOnlyTheClipsOnScreen:
 
         acquire_temporal_evidence(_project(), tmp_path, [_frame_request("frame", 1), audio])
 
-        assert spy.windows == [None]
-        assert [round(t * 30) for t in spy.compositions[0].frame_calls] == [1]
+        assert spy.windows == [None, frozenset({"clip"})]
+        assert spy.sound_only == [True, False]
+        assert [round(t * 30) for t in spy.compositions[1].frame_calls] == [1]
 
     def test_an_instant_past_the_windowed_picture_reads_the_whole_timeline(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -585,18 +585,16 @@ def test_refuses_to_measure_a_role_no_track_is_labelled_with(
     composition = _FakeComposition()
     monkeypatch.setattr(evidence_module, "compile_timeline", lambda *_args, **_kwargs: composition)
     monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
-    request = AudioEvidenceRequest.model_validate(
-        {
-            **_base("audio", "dialogue"),
-            "startFrame": 0,
-            "endFrame": 3,
-            "channels": "dialogue",
-        }
+    mix, dialogue = (
+        AudioEvidenceRequest.model_validate(
+            {**_base("audio", role), "startFrame": 0, "endFrame": 3, "channels": role}
+        )
+        for role in ("mix", "dialogue")
     )
 
     with pytest.raises(TemporalEvidenceError, match="No track is labelled"):
-        acquire_temporal_evidence(_project(), tmp_path, [request])
-    # Borrowed, so the failure path releases the borrow rather than closing it;
+        acquire_temporal_evidence(_project(), tmp_path, [mix, dialogue])
+    # The mix is borrowed, so the failure path releases the borrow rather than closing it;
     # the cache still owns the teardown. What must NOT happen is the borrow
     # outliving the call — a stuck borrow would deadlock the next request for
     # this revision, so clearing (which waits on the entry lock) must complete.
@@ -1280,12 +1278,10 @@ def test_reads_the_voices_without_the_music_under_them(
     voices, mix = _FakeComposition(), _FakeComposition()
     voices.audio, mix.audio = _TwoVoices(10 ** (-20 / 20)), _SineAudio(0.5)
 
-    def compile_either(project: Project, *_args: Any, **_kwargs: Any) -> _FakeComposition:
-        return voices if any(track.muted for track in project.timeline.tracks) else mix
-
-    monkeypatch.setattr(evidence_module, "compile_timeline", compile_either)
+    monkeypatch.setattr(evidence_module, "compile_timeline", lambda *_args, **_kwargs: mix)
+    monkeypatch.setattr(evidence_module, "sound_of_tracks", lambda *_args: voices.audio)
     monkeypatch.setattr(evidence_module, "index_assets", _no_assets)
-    monkeypatch.setattr(evidence_module, "_splice_is_heard", lambda *_args: True)
+    monkeypatch.setattr(evidence_module, "_makes_sound", lambda *_args: True)
 
     project = _long_project(8)
     speaking = project.timeline.tracks[0]

@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from framepilot_engine.effects import speed_curve
 from framepilot_engine.effects.speed_curve import (
     clip_timeline_duration,
     has_speed_ramp,
@@ -91,6 +92,29 @@ def test_additive_across_a_split_point_within_the_enforced_tolerance() -> None:
     whole = integrate_rate(ramp, 0.0, 4.0)
     halves = integrate_rate(ramp, 0.0, 1.7) + integrate_rate(ramp, 1.7, 4.0)
     assert abs(halves - whole) < 1e-7
+
+
+def test_repeated_integrals_do_only_the_work_that_differs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A clip's sound integrates its ramp once per millisecond of source. Sorting the ramp again
+    # for every sample of every integral, and re-integrating the pieces before the last control
+    # point, made preparing nine short ramped clips take about 14 s of a loudness reading.
+    sorts = 0
+
+    def counting(points: Any) -> list[Any]:
+        nonlocal sorts
+        sorts += 1
+        return normalize_ramp(points)
+
+    monkeypatch.setattr(speed_curve, "normalize_ramp", counting)
+    ramp = [_point("a", 0.0, 1.0), _point("b", 1.0, 3.0, "ease-in"), _point("c", 2.0, 0.5)]
+    speed_curve._whole_piece.cache_clear()
+    for i in range(100):
+        integrate_rate(ramp, 0.0, 2.5 + i / 100)
+
+    assert sorts == 100
+    assert speed_curve._whole_piece.cache_info().misses == 2
 
 
 # ---------------------------------------------------------------------------

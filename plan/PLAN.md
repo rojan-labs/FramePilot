@@ -12648,6 +12648,12 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   background removal let the five-minute cache lapse, and the next call wrote 106,630 tokens again. While
   a run waits on its tools or on the editor's answer, the cached prompt is read again 240 s after the
   last call started, at most three times per wait. Left: a live check that the refresh reads the cache.
+- [x] **PE38** A loudness check takes seconds, not a minute. Each one prepared the whole picture and mixed the
+  sound twice over, and most of that was one ramped clip after another working out its speed
+  curve a millisecond at a time (14 of 20 s). The curve is now read once, the sound is composed without the
+  picture, and the mix, its roles, the voices and a cut's sound come from that one compile: on a recorded
+  48 s edit, mix, dialogue, music and effects went from 70 s to 9 s with every figure the same. Left: a
+  recorded run to confirm the wait; keeping processed clips between mix changes, if 7 s is still too long.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

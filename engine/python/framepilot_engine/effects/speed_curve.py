@@ -40,6 +40,7 @@ accuracy, not the step count.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
@@ -114,6 +115,31 @@ def normalize_ramp(points: Sequence[Any]) -> list[Any]:
     return result
 
 
+#: A ramp's :func:`normalize_ramp` points as plain ``(source_time, rate, easing)`` values.
+_Curve = tuple[tuple[float, float, str], ...]
+
+
+def _curve_of(points: Sequence[Any]) -> _Curve:
+    return tuple((_source_time(p), _rate(p), _easing(p)) for p in normalize_ramp(points))
+
+
+def _curve_rate(curve: _Curve, s: float) -> float:
+    first, last = curve[0], curve[-1]
+    if s <= first[0]:
+        return first[1]
+    if s >= last[0]:
+        return last[1]
+    for (a_time, a_rate, a_easing), (b_time, b_rate, _) in pairwise(curve):
+        if s > b_time:
+            continue
+        span = b_time - a_time
+        if span <= 0.0:
+            return b_rate
+        eased = apply_easing(a_easing, (s - a_time) / span)
+        return a_rate + (b_rate - a_rate) * eased
+    return last[1]
+
+
 def rate_at(points: Sequence[Any], s: float) -> float:
     """The playback rate at clip-relative source time ``s``.
 
@@ -122,36 +148,27 @@ def rate_at(points: Sequence[Any], s: float) -> float:
     would keep accelerating past the end of the footage and could cross zero, which
     the schema forbids for good reason — a held rate cannot.
     """
-    ramp = normalize_ramp(points)
-    if not ramp:
-        return 1.0
-    first, last = ramp[0], ramp[-1]
-    if s <= _source_time(first):
-        return _rate(first)
-    if s >= _source_time(last):
-        return _rate(last)
-    for a, b in pairwise(ramp):
-        if s > _source_time(b):
-            continue
-        span = _source_time(b) - _source_time(a)
-        if span <= 0.0:
-            return _rate(b)
-        eased = apply_easing(_easing(a), (s - _source_time(a)) / span)
-        return _rate(a) + (_rate(b) - _rate(a)) * eased
-    return _rate(last)
+    curve = _curve_of(points)
+    return _curve_rate(curve, s) if curve else 1.0
 
 
-def _integrate_piece(points: Sequence[Any], start: float, end: float) -> float:
+def _integrate_piece(curve: _Curve, start: float, end: float) -> float:
     """Simpson's rule for ``1 / rate(s)`` over one smooth piece ``[start, end]``."""
     width = end - start
     if width <= 0.0:
         return 0.0
     h = width / SIMPSON_INTERVALS
-    total = 1.0 / rate_at(points, start) + 1.0 / rate_at(points, end)
+    total = 1.0 / _curve_rate(curve, start) + 1.0 / _curve_rate(curve, end)
     for i in range(1, SIMPSON_INTERVALS):
         weight = 2.0 if i % 2 == 0 else 4.0
-        total += weight * (1.0 / rate_at(points, start + i * h))
+        total += weight * (1.0 / _curve_rate(curve, start + i * h))
     return total * h / 3.0
+
+
+#: The pieces between control points, which every integral past them adds up again. A mix
+#: integrates one ramp thousands of times (``compiler.ramped_time_map``) and a frame 60 times
+#: (:func:`source_time_at`); only the piece holding the end point differs between them.
+_whole_piece = lru_cache(maxsize=1024)(_integrate_piece)
 
 
 def integrate_rate(points: Sequence[Any], start: float, end: float) -> float:
@@ -161,14 +178,18 @@ def integrate_rate(points: Sequence[Any], start: float, end: float) -> float:
     """
     if end <= start:
         return 0.0
-    ramp = normalize_ramp(points)
-    if not ramp:
+    curve = _curve_of(points)
+    if not curve:
         return end - start
     # Split at every control point inside the range: the curve has a kink at each,
     # and Simpson is exact on a smooth piece but badly wrong across a corner.
-    interior = [_source_time(p) for p in ramp if start < _source_time(p) < end]
-    cuts = [start, *interior, end]
-    return sum(_integrate_piece(ramp, a, b) for a, b in pairwise(cuts))
+    cuts = [start, *(time for time, _, _ in curve if start < time < end)]
+    return sum(
+        [
+            *(_whole_piece(curve, a, b) for a, b in pairwise(cuts)),
+            _integrate_piece(curve, cuts[-1], end),
+        ]
+    )
 
 
 def source_time_at(
