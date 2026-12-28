@@ -4952,7 +4952,7 @@ g.mask-canvas-draft circle {
   color: var(--text-primary);
 }
 
-.transport-play[aria-pressed='true'],
+/* Not the play button: it is filled with the accent, so accent on it hides the pause icon. */
 .transport-btn.is-active {
   color: var(--accent);
 }
