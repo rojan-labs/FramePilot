@@ -429,7 +429,7 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
     family: 'Anton',
     category: 'display',
     character:
-      'Heavy condensed impact sans; loud, compressed, thumbnail energy. Hooks, shouted titles, stats.',
+      'Heavy condensed impact sans; loud, compressed, thumbnail energy. Hooks, shouted titles, stats. Common, so pick it on purpose.',
     pairsWith: ['Inter', 'Great Vibes'],
     file: 'Anton-Regular.ttf',
     variable: false,
@@ -688,7 +688,7 @@ export const CAPTION_FONT_CATALOG: readonly CaptionFontFamily[] = [
     family: 'Knewave',
     category: 'display',
     character:
-      'Bold brush-painted italic; graffiti, surf and skate energy. Action sports, streetwear.',
+      'Bold brush-painted italic; graffiti, surf and skate energy. Action sports, streetwear. Common, so pick it on purpose.',
     pairsWith: ['Montserrat', 'Oswald'],
     file: 'Knewave-Regular.ttf',
     variable: false,
