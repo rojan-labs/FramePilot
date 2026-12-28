@@ -865,6 +865,112 @@ describe('cancellation', () => {
   });
 });
 
+describe('a call that ends without its result is still billed', () => {
+  const started = {
+    type: 'stream_event',
+    event: {
+      type: 'message_start',
+      message: {
+        id: 'm1',
+        usage: { input_tokens: 40, cache_creation_input_tokens: 9_000, output_tokens: 1 },
+      },
+    },
+  };
+  const billed = { inputTokens: 40, outputTokens: 1, cacheCreationInputTokens: 9_000 };
+
+  /** Replays `frames`, then waits to be aborted, or fails at once when `failure` is given. */
+  function interruptedSdk(frames: readonly unknown[], failure?: Error): AgentSdkModule {
+    return {
+      query({ options }: { options: Record<string, unknown> }) {
+        const { signal } = options['abortController'] as AbortController;
+        return (async function* () {
+          for (const frame of frames) yield frame as never;
+          if (failure) throw failure;
+          await new Promise<never>((_resolve, reject) => {
+            const abort = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            if (signal.aborted) abort();
+            else signal.addEventListener('abort', abort, { once: true });
+          });
+        })();
+      },
+    } as unknown as AgentSdkModule;
+  }
+
+  const provider = (module: AgentSdkModule) =>
+    new ConcreteClaudeAgentSdkProvider({ name: 'claude-agent-sdk' }, async () =>
+      Promise.resolve(module),
+    );
+
+  /** The chunks of a call that throws, and what it threw. */
+  async function drainFailure(stream: AsyncIterable<ProviderChunk>) {
+    const chunks: ProviderChunk[] = [];
+    try {
+      for await (const chunk of stream) chunks.push(chunk);
+    } catch (error) {
+      return { chunks, error };
+    }
+    throw new Error('The call was expected to fail.');
+  }
+
+  const request = { messages: [{ role: 'user' as const, content: 'hi', cacheBoundary: true }] };
+
+  it('reports a call cancelled before the model answered, and stays a cancel', async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 0);
+    const { chunks, error } = await drainFailure(
+      provider(interruptedSdk([started])).stream(request, stop.signal),
+    );
+    expect(chunks).toEqual([{ type: 'usage', usage: billed }]);
+    expect(error).toMatchObject({ name: 'AbortError' });
+  });
+
+  it('reports a call that failed midway, with the output counted so far', async () => {
+    const delta = {
+      type: 'stream_event',
+      event: { type: 'message_delta', usage: { input_tokens: null, output_tokens: 250 } },
+    };
+    const { chunks, error } = await drainFailure(
+      provider(interruptedSdk([started, delta], new Error('overloaded'))).stream(request),
+    );
+    expect(chunks).toEqual([{ type: 'usage', usage: { ...billed, outputTokens: 250 } }]);
+    expect(error).toMatchObject({ kind: 'overloaded' });
+  });
+
+  it('reports an errored result once, from its own total', async () => {
+    const failed = {
+      type: 'result',
+      subtype: 'error_during_execution',
+      errors: ['overloaded'],
+      modelUsage: { 'claude-opus-5': { inputTokens: 41, outputTokens: 2 } },
+    };
+    const { chunks } = await drainFailure(
+      provider(interruptedSdk([started, failed])).stream(request),
+    );
+    expect(chunks).toEqual([{ type: 'usage', usage: { inputTokens: 41, outputTokens: 2 } }]);
+  });
+
+  it('reports nothing when the API had reported nothing', async () => {
+    const { chunks } = await drainFailure(
+      provider(interruptedSdk([], new Error('overloaded'))).stream(request),
+    );
+    expect(chunks).toEqual([]);
+  });
+
+  it('answers a refresh the next step cancelled with what it had cost', async () => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 0);
+    await expect(
+      provider(interruptedSdk([started])).refreshPromptCache(request, stop.signal),
+    ).resolves.toEqual(billed);
+  });
+
+  it('rejects a refresh that failed with no cost reported', async () => {
+    await expect(
+      provider(interruptedSdk([], new Error('overloaded'))).refreshPromptCache(request),
+    ).rejects.toMatchObject({ kind: 'overloaded' });
+  });
+});
+
 describe('tool declaration', () => {
   it('registers no MCP server at all for a plain chat turn', async () => {
     const { module, calls } = fakeSdk(textFrames);

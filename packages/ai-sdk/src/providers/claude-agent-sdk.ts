@@ -562,17 +562,17 @@ interface ModelUsageEntry {
 
 /** Anthropic's native per-message usage, as an `assistant` frame carries it. */
 interface AssistantUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
 }
 
 /**
- * The usage of the API calls a turn made, read from its `assistant` frames.
+ * The usage of the API calls a turn made, read from its `assistant` frames and stream events.
  *
- * Only for a turn that never reaches its `result` (the turn-budget throw, see `run`):
- * that is the one place `modelUsage` is missing. The SDK sends one `assistant` frame per
+ * Only for a turn that never reaches its `result` (the turn-budget throw, a cancel, a failure;
+ * see `run`): that is where `modelUsage` is missing. The SDK sends one `assistant` frame per
  * content block, each repeating its message's usage, so frames are keyed by message id
  * and the last one per id wins. Returns `undefined` when no frame carried usage: a turn
  * whose usage was not reported must not read as a measured zero.
@@ -591,6 +591,39 @@ export function usageFromAssistantFrames(
     };
   }
   return usageFromModelUsage(entries);
+}
+
+/**
+ * Collects what the API calls of one turn were billed, for a turn that ends without a `result`.
+ *
+ * `message_start` arrives before the first token and already says what the prompt cost, so a call
+ * cancelled while the model is still thinking, before any `assistant` frame, is counted too.
+ */
+class TurnUsageMeter {
+  private readonly byMessage = new Map<string, AssistantUsage>();
+  private streamingId: string | undefined;
+
+  /** Fold in what a stream event reports: the prompt's cost, then the output so far. */
+  public observeEvent(event: AgentSdkMessage['event']): void {
+    if (event?.type === 'message_start' && event.message?.id !== undefined) {
+      this.streamingId = event.message.id;
+      this.observe(this.streamingId, event.message.usage);
+    } else if (event?.type === 'message_delta' && this.streamingId !== undefined) {
+      this.observe(this.streamingId, event.usage);
+    }
+  }
+
+  /** Fold in one report about message `id`. A count it does not give keeps its last value. */
+  public observe(id: string | undefined, usage: AssistantUsage | undefined): void {
+    if (id === undefined || usage === undefined) return;
+    const given = Object.entries(usage).filter(([, count]) => typeof count === 'number');
+    this.byMessage.set(id, { ...this.byMessage.get(id), ...Object.fromEntries(given) });
+  }
+
+  /** What was billed so far, or `undefined` when nothing was reported. */
+  public total(): Usage | undefined {
+    return usageFromAssistantFrames(this.byMessage);
+  }
 }
 
 /**
@@ -751,7 +784,9 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
    * The process is its own; the one pre-spawned for the next step is left alone. A tool the
    * model asks for is deferred like any other and dropped here with the reply.
    *
-   * @returns What the call was billed, or `undefined` when nothing was sent or reported.
+   * @returns What the call was billed, or `undefined` when nothing was sent or reported. A
+   *   refresh that was cancelled or failed after the API reported its cost answers with that
+   *   cost instead of rejecting: the next step usually cancels one, and it was still billed.
    */
   public async refreshPromptCache(
     request: AiCompletionRequest,
@@ -760,8 +795,18 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
     const refresh = cacheRefreshRequest(request);
     if (refresh === undefined) return undefined;
     let usage: Usage | undefined;
-    for await (const chunk of this.run(refresh, signal, { standalone: true })) {
-      if (chunk.type === 'usage') usage = chunk.usage;
+    try {
+      for await (const chunk of this.run(refresh, signal, { standalone: true })) {
+        if (chunk.type === 'usage') usage = chunk.usage;
+      }
+    } catch (error) {
+      if (usage === undefined) throw error;
+      log.warn('claude agent sdk prompt cache refresh ended early', {
+        usage,
+        cancelled: signal?.aborted === true,
+        error: String(error),
+      });
+      return usage;
     }
     log.action('claude agent sdk prompt cache refreshed', { usage });
     return usage;
@@ -831,7 +876,13 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
     let truncated = false;
     let yieldedToolCall = false;
     let finished = false;
-    const assistantUsage = new Map<string, AssistantUsage>();
+    const meter = new TurnUsageMeter();
+    let usageReported = false;
+    /** What a turn that never reached its `result` was billed. Nothing when nobody said. */
+    const unreportedUsage = (): ProviderChunk[] => {
+      const measured = usageReported ? undefined : meter.total();
+      return measured === undefined ? [] : [{ type: 'usage', usage: measured }];
+    };
 
     try {
       const { query } = await this.loadAgentSdk();
@@ -854,6 +905,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         // Incremental deltas, so the editor renders as the model writes rather than in
         // one lump at the end.
         if (message.type === 'stream_event') {
+          meter.observeEvent(message.event);
           const delta = message.event?.delta;
           if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
             text.push(delta.text);
@@ -865,8 +917,7 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
           continue;
         }
         if (message.type === 'assistant') {
-          const { id, usage } = message.message;
-          if (id !== undefined && usage !== undefined) assistantUsage.set(id, usage);
+          meter.observe(message.message.id, message.message.usage);
           // Tool calls come from the content blocks, not the result's singular
           // `deferred_tool_use` — see the module header on parallel calls.
           for (const block of message.message.content) {
@@ -891,11 +942,16 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
           // deferred — never executed, see the module header — by the time this result
           // arrives. See the `catch` block for why the SDK usually does not take this path.
           if (message.subtype !== 'success' && message.subtype !== 'error_max_turns') {
+            if (Object.keys(message.modelUsage ?? {}).length > 0) {
+              usageReported = true;
+              yield { type: 'usage', usage: usageFromModelUsage(message.modelUsage ?? {}) };
+            }
             throw classifyAgentSdkError(
               new Error(message.errors?.join('; ') ?? `Claude Code ended: ${message.subtype}`),
             );
           }
           truncated = message.stop_reason === 'max_tokens';
+          usageReported = true;
           yield { type: 'usage', usage: usageFromModelUsage(message.modelUsage ?? {}) };
           log.debug('claude agent sdk turn finished', {
             terminalReason: message.terminal_reason,
@@ -906,11 +962,15 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
       }
       finished = true;
       if (!standalone) this.prewarmAfter(key, query, buildOptions, tools, signal);
+      yield* unreportedUsage();
       yield { type: 'done', text: text.join(''), ...(truncated ? { truncated } : {}) };
     } catch (error) {
       // A genuine user cancel must stay an AbortError so the retry loop and the
       // orchestrator report "cancelled" rather than retrying a stopped run.
-      if (signal?.aborted === true) throw error;
+      if (signal?.aborted === true) {
+        yield* unreportedUsage();
+        throw error;
+      }
       // Measured against the real SDK (0.3.259): a turn-budget exhaustion does NOT reach
       // the `message.type === 'result'` handling above — the SDK's own query reader
       // catches its process-exit error internally and re-throws a wrapped "Claude Code
@@ -938,11 +998,11 @@ export class ConcreteClaudeAgentSdkProvider implements AiProvider {
         // No `result` arrived, so no `modelUsage`: report what the assistant frames
         // measured. A fabricated zero here read as a free call in the cost meter and an
         // empty context in the meter.
-        const measured = usageFromAssistantFrames(assistantUsage);
-        if (measured !== undefined) yield { type: 'usage', usage: measured };
+        yield* unreportedUsage();
         yield { type: 'done', text: text.join('') };
         return;
       }
+      yield* unreportedUsage();
       throw classifyAgentSdkError(error);
     } finally {
       signal?.removeEventListener('abort', forwardAbort);
@@ -1137,7 +1197,14 @@ async function* singleMessage(content: AgentSdkPromptContent): AsyncGenerator<Ag
 interface AgentSdkMessage {
   type: string;
   subtype?: string;
-  event?: { delta?: { type?: string; text?: string; thinking?: string } };
+  event?: {
+    type?: string;
+    /** On `message_start`. */
+    message?: { id?: string; usage?: AssistantUsage };
+    /** On `message_delta`. */
+    usage?: AssistantUsage;
+    delta?: { type?: string; text?: string; thinking?: string };
+  };
   message: {
     id?: string;
     content: { type: string; id: string; name: string; input: Record<string, unknown> }[];

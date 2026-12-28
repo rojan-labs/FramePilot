@@ -227,7 +227,7 @@ describe('ResilientProvider.stream', () => {
     expect(chunks.map((c) => c.type)).toEqual(['usage', 'text-delta', 'done']);
   });
 
-  it('does not report buffered usage from a failed retry attempt', async () => {
+  it('reports what a failed attempt was billed, before the attempt that answered', async () => {
     const usages: Usage[] = [];
     let attempts = 0;
     const inner = makeProvider({
@@ -247,10 +247,27 @@ describe('ResilientProvider.stream', () => {
     const chunks = await collect(provider.stream(request));
 
     expect(attempts).toBe(2);
-    expect(usages).toEqual([{ inputTokens: 3 }]);
+    expect(usages).toEqual([{ inputTokens: 99 }, { inputTokens: 3 }]);
     expect(chunks.filter((chunk) => chunk.type === 'usage')).toEqual([
+      { type: 'usage', usage: { inputTokens: 99 } },
       { type: 'usage', usage: { inputTokens: 3 } },
     ]);
+  });
+
+  it('reports what a call was billed when no attempt answered, then fails', async () => {
+    const usages: Usage[] = [];
+    const inner = makeProvider({
+      stream: async function* () {
+        yield { type: 'usage', usage: { inputTokens: 99, outputTokens: 0 } };
+        throw new ProviderError('bad key', 'auth');
+      },
+    });
+    const provider = new ResilientProvider(inner, {
+      policy: fastPolicy,
+      hooks: { onUsage: (usage) => usages.push(usage) },
+    });
+    await expect(collect(provider.stream(request))).rejects.toMatchObject({ kind: 'auth' });
+    expect(usages).toEqual([{ inputTokens: 99, outputTokens: 0 }]);
   });
 
   it('wraps a non-ProviderError mid-stream drop as a network error', async () => {
