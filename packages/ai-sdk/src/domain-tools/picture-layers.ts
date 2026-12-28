@@ -19,7 +19,8 @@
  *   one alike: picture-in-picture, a blurred-fill foreground and a split-screen panel are
  *   ordinary layered edits.
  * - A lane the caller names BEHIND a cut-out is kept: the backdrop shows round the subject, and
- *   in front it would hide the very cut-out it is for.
+ *   in front it would hide the very cut-out it is for. A copy of the cut-out's own shot goes
+ *   behind it whatever lane is named ({@link PictureCandidate.behindDepth}).
  * - A FRESH placement whose only problem is its shape gets the cover crop that makes it fill
  *   the frame (see {@link PicturePlacement.crop}), unless its caller chose the geometry.
  * - A placement that would hide what it covers is refused when it would swallow another
@@ -106,6 +107,12 @@ export interface PictureCandidate {
    * clip that already exists and may carry any compositing, so it passes the real one.
    */
   readonly compositing?: FullFrameOpaqueFields;
+  /**
+   * The slot of the cut-out this placement is the background of. It then lands behind that
+   * track, on the lane named when that is behind it and nothing uncut lies between, and
+   * otherwise on the nearest one that is, or on a new one directly behind the cut-out.
+   */
+  readonly behindDepth?: number;
 }
 
 /** One existing picture clip the candidate would sit on top of. */
@@ -161,9 +168,11 @@ function carriesPicture(track: Track): boolean {
  * leave the overlap to the validator, and only a same-shot copy (a blurred-fill foreground,
  * AL39) was let through. Harness run 18 named `V1` for three split-screen panels over the
  * two V1 clips at 18.4–20.3s, nothing else was on screen there, so the placer found no
- * conflict, kept `V1`, and the validator refused all three. On the named lane the overlap is
- * judged on the frame grid the patch is snapped to ({@link overlapsOnOwnLane}), so a
- * placement that will butt against its neighbour once snapped stays on the lane it named.
+ * conflict, kept `V1`, and the validator refused all three.
+ *
+ * On every lane the overlap is judged on the frame grid the patch is snapped to
+ * ({@link overlapsOnceSnapped}), so a placement that will butt against its neighbour once
+ * snapped does not cover it.
  *
  * A non-picture candidate — a text overlay, a caption, an audio bed —
  * conflicts with nothing here by construction,
@@ -192,10 +201,9 @@ export function pictureOverlapAcross(
   if (!PICTURE_KINDS.has(candidateKind)) return [];
 
   const conflicts: PictureConflict[] = [];
-  const ownLane = overlapsOnOwnLane(project, candidate);
+  const overlaps = overlapsOnceSnapped(project, candidate);
   project.timeline.tracks.forEach((track, depth) => {
     if (!carriesPicture(track)) return;
-    const overlaps = track.id === candidate.trackId ? ownLane : overlapsInTime(candidate);
     for (const clip of track.clips) {
       if (clip.id === candidate.ignoreClipId) continue;
       if (!PICTURE_KINDS.has(clipKindOf(clip, track, assetById))) continue;
@@ -214,23 +222,33 @@ export function pictureOverlapAcross(
   return conflicts.sort((a, b) => a.start - b.start);
 }
 
-/** Does a clip share time with the candidate? Touching edges do not. */
-function overlapsInTime(candidate: PictureCandidate): (clip: Clip) => boolean {
-  return (clip) => clip.end > candidate.start && clip.start < candidate.end;
+/** The candidate's span on the frame grid the patch is snapped to. */
+function snappedSpan(
+  project: Project,
+  candidate: PictureCandidate,
+): { readonly start: number; readonly end: number } {
+  return {
+    start: snapSecondsToFrame(candidate.start, project.fps),
+    end: snapSecondsToFrame(candidate.end, project.fps),
+  };
 }
 
 /**
- * Does a clip on the candidate's own lane share time with it once the patch is snapped?
+ * Does a clip share time with the candidate once the patch is snapped? Touching edges do not.
  *
- * The lane's clips already sit on the frame grid; the candidate's times are the model's and
- * are snapped when the patch is assembled (`quantizePatch`). Comparing the raw times would
- * lift a placement that ends 3 ms inside its neighbour and butts against it once snapped —
- * a sequence edit, not a layered one. The slack is the lane pickers' own
+ * The clips already sit on the frame grid; the candidate's times are the model's, written to
+ * three decimals, and are snapped when the patch is assembled (`quantizePatch`). Comparing the
+ * raw times would lift a placement that ends 3 ms inside its neighbour and butts against it once
+ * snapped. It did so against other lanes until run `skate-hype-10`: a background asked for up to
+ * 32.767s ran 0.3 ms past the cut at 32.7667s, the uncut next shot counted as picture in front of
+ * it, and five correct calls were refused. The slack is the lane pickers' own
  * ({@link LANE_OVERLAP_EPSILON}), so the two agree about what "room" means.
  */
-function overlapsOnOwnLane(project: Project, candidate: PictureCandidate): (clip: Clip) => boolean {
-  const start = snapSecondsToFrame(candidate.start, project.fps);
-  const end = snapSecondsToFrame(candidate.end, project.fps);
+function overlapsOnceSnapped(
+  project: Project,
+  candidate: PictureCandidate,
+): (clip: Clip) => boolean {
+  const { start, end } = snappedSpan(project, candidate);
   return (clip) =>
     clip.start < end - LANE_OVERLAP_EPSILON && clip.end > start + LANE_OVERLAP_EPSILON;
 }
@@ -238,6 +256,15 @@ function overlapsOnOwnLane(project: Project, candidate: PictureCandidate): (clip
 /** Does the clip's own mask cut a shape out of it, so that what is behind it shows? */
 export function isCutOut(clip: Pick<Clip, 'masks'>): boolean {
   return masksOf(clip).some((mask) => mask.enabled && mask.target.kind === 'alpha');
+}
+
+/** Can the candidate go on this lane: a picture lane that renders, takes edits and has room? */
+function laneTakes(project: Project, lane: Track, candidate: PictureCandidate): boolean {
+  if (!carriesPicture(lane) || lane.hidden === true || lane.locked === true) return false;
+  const { start, end } = snappedSpan(project, candidate);
+  // A clip being moved along its own lane is not in its own way.
+  const others = lane.clips.filter((clip) => clip.id !== candidate.ignoreClipId);
+  return trackHasRoomFor({ ...lane, clips: others }, start, end);
 }
 
 /**
@@ -253,8 +280,7 @@ export function isCutOut(clip: Pick<Clip, 'masks'>): boolean {
 export function isSeenBehindCutOuts(project: Project, candidate: PictureCandidate): boolean {
   const depth = project.timeline.tracks.findIndex((track) => track.id === candidate.trackId);
   const lane = project.timeline.tracks[depth];
-  if (!lane || !carriesPicture(lane) || lane.hidden === true || lane.locked === true) return false;
-  if (!trackHasRoomFor(lane, candidate.start, candidate.end)) return false;
+  if (!lane || !laneTakes(project, lane, candidate)) return false;
   const inFront = pictureOverlapAcross(project, candidate).filter((c) => c.depth < depth);
   return inFront.length > 0 && inFront.every((conflict) => isCutOut(conflict.shaped.clip));
 }
@@ -387,14 +413,18 @@ export interface PicturePlacement {
 }
 
 /**
- * A non-colliding, self-describing id for an auto-opened cutaway layer.
+ * A non-colliding, self-describing id for an auto-opened layer.
  *
  * Deterministic so the same placement produces the same patch twice — the
  * property the patch/undo contract and the golden tests both rely on.
  */
-function nextCutawayLayerId(project: Project, opened: readonly string[]): string {
+function nextOpenedLayerId(
+  project: Project,
+  opened: readonly string[],
+  holds: 'cutaway' | 'background',
+): string {
   const lanes = [...project.timeline.tracks, ...opened.map((id) => ({ id }) as Track)];
-  return nextNamedLaneId({ tracks: lanes }, 'cutaway');
+  return nextNamedLaneId({ tracks: lanes }, holds);
 }
 
 /**
@@ -423,6 +453,8 @@ export function createPicturePlacer(
   const booked = new Map<string, { start: number; end: number }[]>();
   /** Front layers opened during this call, newest first (each went in at `frontPictureIndex`). */
   const opened: string[] = [];
+  /** Lanes opened during this call directly behind the track at `behind` (a pre-call slot). */
+  const openedBehind: { readonly id: string; readonly behind: number }[] = [];
   /** Where a new front layer opens: just in front of the front-most picture lane. */
   const frontPictureIndex = Math.max(0, project.timeline.tracks.findIndex(carriesPicture));
   /**
@@ -455,9 +487,43 @@ export function createPicturePlacer(
     return trackHasRoomFor(track, start, end) && bookedHasRoom(track.id, start, end);
   };
 
+  /** The lane for the background of the cut-out at `cutOut`: see {@link PictureCandidate.behindDepth}. */
+  const laneBehind = (candidate: PictureCandidate, cutOut: number): PicturePlacement => {
+    const { tracks } = project.timeline;
+    // Uncut picture between the cut-out and a lane would hide the background there.
+    const hiding = pictureOverlapAcross(project, candidate)
+      .filter((conflict) => conflict.depth > cutOut && !isCutOut(conflict.shaped.clip))
+      .reduce((nearest, conflict) => Math.min(nearest, conflict.depth), Infinity);
+    const usable = tracks.filter(
+      (track, depth) =>
+        depth > cutOut &&
+        depth < hiding &&
+        laneTakes(project, track, candidate) &&
+        bookedHasRoom(track.id, candidate.start, candidate.end),
+    );
+    const lane =
+      usable.find((track) => track.id === candidate.trackId) ??
+      openedBehind.find(
+        ({ id, behind }) => behind === cutOut && bookedHasRoom(id, candidate.start, candidate.end),
+      ) ??
+      usable[0];
+    if (lane) return { trackId: lane.id, setupOps: [] };
+    const layerId = nextOpenedLayerId(
+      project,
+      openedBehind.map(({ id }) => id),
+      'background',
+    );
+    // Lanes this call already opened nearer the viewer have pushed the cut-out back a slot each.
+    const pushed = opened.length + openedBehind.filter(({ behind }) => behind < cutOut).length;
+    openedBehind.push({ id: layerId, behind: cutOut });
+    return {
+      trackId: layerId,
+      setupOps: [{ type: 'add_layer', layerId, layerType: 'video', atIndex: cutOut + pushed + 1 }],
+    };
+  };
+
   return {
     place(candidate) {
-      const conflicts = pictureOverlapAcross(project, candidate);
       /** Book the span AND remember it, so a later entry in the same call can see it. */
       const take = (trackId: string, isCutaway: boolean): void => {
         book(trackId, candidate.start, candidate.end);
@@ -469,6 +535,12 @@ export function createPicturePlacer(
           isCutaway,
         });
       };
+      if (candidate.behindDepth !== undefined) {
+        const placement = laneBehind(candidate, candidate.behindDepth);
+        take(placement.trackId, false);
+        return placement;
+      }
+      const conflicts = pictureOverlapAcross(project, candidate);
       if (conflicts.length === 0) {
         take(candidate.trackId, false);
         return { trackId: candidate.trackId, setupOps: [] };
@@ -581,7 +653,7 @@ export function createPicturePlacer(
       // over them, and the export and the preview both stack by index (plan/elements 12 F).
       // Every conflict is on a picture lane, so this index is still in front of them all,
       // and each layer opened later in the call goes in front of the one before, as before.
-      const layerId = nextCutawayLayerId(project, opened);
+      const layerId = nextOpenedLayerId(project, opened, 'cutaway');
       opened.unshift(layerId);
       take(layerId, true);
       return withCrop({

@@ -173,6 +173,7 @@ import { beatNote } from './kernel/beat-note.js';
 import { currentPlacement, placementNote, unchangedNote } from './kernel/placement-note.js';
 import { gradeNote } from './kernel/grade-note.js';
 import { replaceNote } from './kernel/replace-note.js';
+import { backgroundNote } from './kernel/background-note.js';
 import { sourceShotNote } from './kernel/source-shot-note.js';
 import { soundNote } from './kernel/sound-note.js';
 import {
@@ -6310,6 +6311,8 @@ export class Orchestrator {
         outcomeFor('model') +
         (changed
           ? placementNote(normalized, ctx.project, applied) +
+            // A copy of a cut-out's shot that went behind it, not where the call said.
+            backgroundNote(call, normalized, ctx.project) +
             // A clip that now begins or ends a few frames into another shot of its source.
             sourceShotNote(ctx.project, applied, knownSourceCuts(toolCtx.ledger)) +
             // What the shot kept from the footage it replaced (`kernel/replace-note.ts`).

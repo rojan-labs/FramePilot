@@ -12693,6 +12693,8 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   is unacknowledged. No new IPC channel.
 - [x] **PE48** The masking playbook states the layered cut-out order (cut out, copy behind, treat the copy);
   every recorded run got it wrong at least once. Not yet measured on a run.
+- [x] **PE49** A copy of a cut-out's shot lands behind it whatever track is named, and the result says
+  where. Run `skate-hype-10` was refused five times over 0.3 ms of rounding. Not yet measured on a run.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

@@ -191,6 +191,13 @@ cut-out it was laid behind.
 - `add_clip` and `add_clips` keep a video track the caller names behind picture when everything in
   front of it there is cut out by an enabled alpha mask (`isSeenBehindCutOuts`). A copy of the
   cut-out's own shot takes the cut-out's crop, so the two line up.
-- A copy that would land in front of a cut-out is still refused, and the refusal names the track to
-  add. A copy of a shot that is not cut out is still refused, and the refusal gives the order that
+- A copy of a cut-out's own shot over the same moment can only be meant as its background, so it is
+  placed behind the cut-out whatever track the call names: on that track when it is behind, else on
+  the nearest free one that is, else on a new `background_N` directly behind. The result says where
+  it went and under which id (`kernel/background-note.ts`). This replaces a refusal that named the
+  track to add: run `skate-hype-10` did what it said three steps running and was refused each time.
+- What is in front of a placement is judged on the frame grid the patch is snapped to, on every
+  track. Those refusals came from comparing raw times: a copy asked for up to 32.767s ran 0.3 ms
+  past the cut at 32.7667s, so the uncut next shot counted as picture in front of it.
+- A copy of a shot that is not cut out is still refused, and the refusal gives the order that
   works: cut it out, then add the copy behind it.
