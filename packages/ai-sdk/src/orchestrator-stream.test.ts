@@ -6235,6 +6235,37 @@ describe('load_tools changes what the next turn is offered', () => {
     expect(second.length).toBeGreaterThan(first.length);
   });
 
+  // A cached prompt prefix starts with the tool block, so one changed tool re-bills the whole
+  // run: there every domain is offered from the first call and the block never moves.
+  describe.each(['anthropic', 'claude-agent-sdk'] as const)('on %s, which caches', (name) => {
+    const cachingProvider = () =>
+      new ScriptedProvider(
+        [
+          { text: 'getting the caption tools', toolCalls: [loadCall] },
+          { text: 'done', toolCalls: [] },
+        ],
+        { name, modelId: 'claude-sonnet-5' },
+      );
+    const expectStableTools = (provider: ScriptedProvider) => {
+      const [first, second] = provider.requests;
+      expect(first?.tools?.map((t) => t.name)).toContain('apply_color_grade');
+      expect(JSON.stringify(second?.tools)).toBe(JSON.stringify(first?.tools));
+      expect(toolNote(provider, 1)).toContain('these tools are already available to you');
+    };
+
+    it('sends the streaming run an identical tool block after load_tools', async () => {
+      const provider = cachingProvider();
+      await drain(new Orchestrator(provider).streamAgent(input, opts()));
+      expectStableTools(provider);
+    });
+
+    it('sends the non-streaming run an identical tool block after load_tools', async () => {
+      const provider = cachingProvider();
+      await new Orchestrator(provider).agent(input);
+      expectStableTools(provider);
+    });
+  });
+
   // Run 001be135: one skill loaded in 31 calls. load_tools is the call every run makes
   // before specialised work, so its answer names the playbooks for that work.
   const captionSkills = [

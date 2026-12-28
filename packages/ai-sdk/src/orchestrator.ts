@@ -145,6 +145,7 @@ import {
   DOMAIN_INDEX,
   domainIndexFor,
   domainMembers,
+  initialToolDomains,
   toolDomain,
   toolIsAdvertised,
 } from './tool-domains.js';
@@ -253,6 +254,7 @@ import type {
   ToolCall,
 } from './providers/types.js';
 import {
+  cachesPromptPrefix,
   capabilitiesFor,
   isRouterAlias,
   supportsVision,
@@ -1965,7 +1967,8 @@ interface HostCallContext {
   readonly loadedSkills: Map<string, string>;
   /**
    * Per-run ledger of the tool domains this run has pinned (progressive disclosure —
-   * see `tool-domains.ts`). Only the core set is advertised up front; `load_tools` adds
+   * see `tool-domains.ts`). Only the core set is advertised up front, unless the provider
+   * caches the prompt prefix (`initialToolDomains`); `load_tools` adds
    * a domain here and it stays for the rest of the run, exactly as a loaded skill does.
    * Non-optional for the same reason as {@link loadedSkills}: every `HostCallContext`
    * this file constructs threads the run's ledger.
@@ -4183,6 +4186,11 @@ export class Orchestrator {
     const disabled = [...(this.disabledTools?.() ?? [])];
     if (disabled.length === 0) return fromExecutor;
     return new Set([...fromExecutor, ...disabled]);
+  }
+
+  /** A new agent run's tool-domain ledger, already full when the provider caches the prefix. */
+  private newToolDomainLedger(): Set<ToolDomain> {
+    return initialToolDomains(cachesPromptPrefix(this.provider.name), this.unroutableToolNames());
   }
 
   /** The mutating tools the single-shot modes (edit, variations, autocomplete) offer. */
@@ -6653,7 +6661,7 @@ export class Orchestrator {
     const appliedCalls = new Set<string>();
     // ADR 0057: per-run skill ledger — see the streaming loop's identical comment.
     const loadedSkills = new Map<string, string>();
-    const loadedToolDomains = new Set<ToolDomain>();
+    const loadedToolDomains = this.newToolDomainLedger();
     // Per-run analysis budget (B5.4): caps frames/ffmpeg-seconds/transcription across
     // the whole run so a spinning loop hits an honest ceiling, not the compute wall.
     const analysisBudget = createAnalysisBudget(options.analysisCaps);
@@ -9515,7 +9523,7 @@ export class Orchestrator {
     // pass, so a playbook is fetched once and stays pinned in context for the rest of
     // the run (see `HostCallContext.loadedSkills` / `agentSkillsBlock`).
     const loadedSkills = new Map<string, string>();
-    const loadedToolDomains = new Set<ToolDomain>();
+    const loadedToolDomains = self.newToolDomainLedger();
     // Said once per run, on the first turn (see `isRouterAlias`).
     let routerAliasWarned = false;
     // Per-run analysis budget (B5.4) — same role as the non-streaming loop's; shared

@@ -37,6 +37,9 @@
  *     failing as an unknown tool. A run that guesses right is not punished for it.
  *  3. Loading a skill pins the domains that skill's work needs (see `SKILL_DOMAINS`), so
  *     the caption playbook and the caption tools arrive together.
+ *
+ * On a provider that caches the prompt prefix a run starts with every domain pinned instead,
+ * because there a change to the block costs more than its size (see {@link initialToolDomains}).
  */
 
 /** A group of tools a run pins in one call. `core` is never pinned — it is always on. */
@@ -380,6 +383,36 @@ export function skillsForDomains(
  */
 const MASKING_SUMMARY_TRACKING_ONLY = 'make a mask the editor drew follow its subject';
 
+/** The tools of a domain this host can run. */
+function offeredMembers(
+  domain: Exclude<ToolDomain, 'core'>,
+  unroutable: ReadonlySet<string>,
+): readonly string[] {
+  return DOMAIN_MEMBERS[domain].filter((name) => !unroutable.has(name));
+}
+
+/**
+ * The domains an agent run starts with.
+ *
+ * Progressive disclosure pays on a provider that re-reads the whole prompt at full price. On
+ * one that caches the prefix it costs more than it saves: the tool block is first in that
+ * prefix, so each `load_tools` re-bills the system prompt and the whole history behind it.
+ * Such a run starts with every domain this host can offer, and its tool block never changes.
+ *
+ * @param cachesPrefix - Whether the run's provider caches the prompt prefix.
+ * @param unroutable - The tools this host cannot offer.
+ * @returns A fresh ledger, which the run then owns and adds to.
+ */
+export function initialToolDomains(
+  cachesPrefix: boolean,
+  unroutable: ReadonlySet<string>,
+): Set<ToolDomain> {
+  if (!cachesPrefix) return new Set();
+  return new Set(
+    LOADABLE_DOMAINS.filter((domain) => offeredMembers(domain, unroutable).length > 0),
+  );
+}
+
 /**
  * The domain index a run is shown, given the tools this host cannot offer.
  *
@@ -390,7 +423,7 @@ const MASKING_SUMMARY_TRACKING_ONLY = 'make a mask the editor drew follow its su
  */
 export function domainIndexFor(unroutable: ReadonlySet<string>): string {
   return LOADABLE_DOMAINS.flatMap((domain) => {
-    const offered = DOMAIN_MEMBERS[domain].filter((name) => !unroutable.has(name));
+    const offered = offeredMembers(domain, unroutable);
     if (offered.length === 0) return [];
     const reduced = domain === 'masking' && !offered.includes('create_mask');
     return [`${domain}: ${reduced ? MASKING_SUMMARY_TRACKING_ONLY : DOMAIN_SUMMARY[domain]}`];

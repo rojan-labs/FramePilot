@@ -12613,6 +12613,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE28** The PE8 cache mark survives a step that ends with pictures (Claude-login provider). The CLI
   drops `cache_control` from an image block, so the whole history was billed again on every later call;
   a short text block now closes each history message with pictures and carries the mark.
+- [x] **PE29** The tool block stays the same for a whole agent run on a provider that caches the prompt
+  prefix (Anthropic, Claude login). It is first in that prefix, so each `load_tools` billed the system
+  prompt and the run history again (116k tokens in one recorded run); such a run now starts with every
+  domain the host can offer. Other providers keep progressive disclosure. Left: a live cost check.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

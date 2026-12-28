@@ -128,6 +128,10 @@ the property rather than the exemption:
   room stays stable for a whole run even as domains are pinned. This over-reserves by
   design; the saving that matters is in what is actually sent. Tightening it is a
   follow-up, not a prerequisite.
+- **Amended 2026-12-28.** On a provider that caches the prompt prefix (Anthropic, Claude
+  login) an agent run starts with every domain pinned. The tool block is first in that
+  prefix, so growing it mid-run re-billed the whole context behind it (116k tokens in one
+  recorded run), which costs more than sending the full block at the cache rate.
 - `load_tools` is `hostUiOnly`. Its ledger belongs to one TS orchestrator run and decides
   what that run's next request advertises; the Python sidecar holds no such ledger and does
   not assemble the request, and an external MCP client brings its own agent and its own
