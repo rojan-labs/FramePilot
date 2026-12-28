@@ -30,6 +30,7 @@ import { createLogger } from '@framepilot/shared-types';
 import { ColorMeasurementSchema } from '../color-evidence.js';
 import type { TimeWindow } from './picture-windows.js';
 import type { FactScope } from './working-state.js';
+import type { ToolCall } from '../providers/types.js';
 import { type ToolEvidenceScope, classifyTool, factScopeOf } from '../tool-classification.js';
 import { getTool } from '../tool-registry.js';
 
@@ -258,6 +259,8 @@ export interface EvidenceEntry {
   readonly scope: FactScope;
   /** The full, untruncated result. */
   readonly data: unknown;
+  /** What the call asked, for a reading the run can take again by itself. */
+  readonly args?: ToolCall['arguments'];
 }
 
 /**
@@ -274,6 +277,11 @@ export interface ExpiredEvidence {
   readonly clipId?: string;
   /** What retired it: the tool whose applied edit did, else the applied operation types. */
   readonly staledBy: string;
+  /**
+   * What the call asked, when it was a project read. Such a read costs nothing and needs no
+   * host, so a recall of it is answered with the current reading instead of a refusal.
+   */
+  readonly args?: ToolCall['arguments'];
 }
 
 /** The clip a payload is about, when it carries a top-level `clipId` string. */
@@ -437,6 +445,11 @@ export class EvidenceStore {
     return this.expired.get(id);
   }
 
+  /** Whether a recall of this handle returns a reading: it is held, or can be taken again. */
+  public canOpen(id: string): boolean {
+    return this.byId.has(id) || this.expired.get(id)?.args !== undefined;
+  }
+
   /**
    * Store a fresh result. Re-storing the same key returns the existing entry unchanged,
    * so a handle the model has already been given never silently changes meaning.
@@ -446,6 +459,8 @@ export class EvidenceStore {
     readonly source: string;
     readonly descriptor: string;
     readonly data: unknown;
+    /** Pass for a project read only; see {@link ExpiredEvidence.args}. */
+    readonly args?: ToolCall['arguments'];
   }): EvidenceEntry {
     const existing = this.byKey.get(args.key);
     if (existing) return existing;
@@ -457,6 +472,7 @@ export class EvidenceStore {
       descriptor: args.descriptor,
       scope: evidenceScopeFor(args.source),
       data: args.data,
+      ...(args.args === undefined ? {} : { args: args.args }),
     };
     this.byKey.set(entry.key, entry);
     this.byId.set(entry.id, entry);
@@ -599,6 +615,7 @@ export class EvidenceStore {
       source: entry.source,
       ...(clipId === undefined ? {} : { clipId }),
       staledBy,
+      ...(entry.args === undefined ? {} : { args: entry.args }),
     });
   }
 }

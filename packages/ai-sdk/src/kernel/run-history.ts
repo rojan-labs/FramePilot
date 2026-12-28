@@ -21,7 +21,8 @@ export const clearedWithHandle = (handle: string): string =>
 const MIN_CLEARABLE_RESULT_CHARS = 160;
 /** What separates the call from its result in a tool note. */
 const RESULT_MARKER = ' → ';
-const TRAILING_HANDLE = /\s\[(ev_\d+)\]$/;
+/** The handle a result ends with; a repeated read's says so inside the same brackets. */
+const TRAILING_HANDLE = /\s\[(ev_\d+)(?:, unchanged since you last read it)?\]$/;
 const CLEARED_WITH_HANDLE =
   /\[old result cleared — call recall_evidence\("ev_\d+"\) to see it again\]$/;
 /** An `ask_user` answer is the editor's, not data the run can read again. */
@@ -109,14 +110,22 @@ interface HistoryEntry {
 /** A picture of a cut that never stood on the timeline is never the current one. */
 const NEVER_THE_CUT = -1;
 
-/** Replace a tool note's result with a marker, keeping the call and the result's handle. */
-export function clearResult(note: string): string {
+/** Whether a recall of this evidence handle would return something. */
+export type OpensHandle = (handle: string) => boolean;
+
+/**
+ * Replace a tool note's result with a marker, keeping the call and the result's handle.
+ *
+ * @param opens - Decides whether the marker offers the handle: an edit retires readings of the
+ *   cut, and an offer to reopen one costs the run a call that returns nothing.
+ */
+export function clearResult(note: string, opens: OpensHandle = () => true): string {
   const markerAt = note.indexOf(RESULT_MARKER);
   if (markerAt === -1) return note;
   const result = note.slice(markerAt + RESULT_MARKER.length);
   if (result.length < MIN_CLEARABLE_RESULT_CHARS || result.startsWith(EDITOR_ANSWER)) return note;
   const handle = TRAILING_HANDLE.exec(result)?.[1];
-  return `${note.slice(0, markerAt)}${RESULT_MARKER}${handle ? clearedWithHandle(handle) : CLEARED_RESULT_MARKER}`;
+  return `${note.slice(0, markerAt)}${RESULT_MARKER}${handle && opens(handle) ? clearedWithHandle(handle) : CLEARED_RESULT_MARKER}`;
 }
 
 /** A resumed run keeps a new evidence store, where an old handle would open another result. */
@@ -136,8 +145,14 @@ export class RunHistory {
   private cutState = 'as this run found it';
   private readonly pinned = new Set<string>();
 
-  /** @param sighted - Whether the run's model can read a picture; one that cannot gets none. */
-  public constructor(private readonly sighted: boolean) {}
+  /**
+   * @param sighted - Whether the run's model can read a picture; one that cannot gets none.
+   * @param opens - Whether the run's evidence store still answers a handle; see {@link clearResult}.
+   */
+  public constructor(
+    private readonly sighted: boolean,
+    private readonly opens?: OpensHandle,
+  ) {}
 
   /** Take up a checkpoint's {@link lines}. Its pictures were not kept, and its lines say so. */
   public restore(lines: readonly string[]): void {
@@ -354,7 +369,7 @@ export class RunHistory {
       if (total <= target) return;
       if (entry.kind !== 'result' || entry.step === this.latestStep) continue;
       const before = estimateTokens(entryText(entry));
-      entry.lines = entry.lines.map(clearResult);
+      entry.lines = entry.lines.map((line) => clearResult(line, this.opens));
       total -= before - estimateTokens(entryText(entry));
     }
     this.dropOldest('result', total - target);

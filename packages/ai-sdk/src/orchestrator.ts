@@ -175,7 +175,12 @@ import { gradeNote } from './kernel/grade-note.js';
 import { replaceNote } from './kernel/replace-note.js';
 import { sourceShotNote } from './kernel/source-shot-note.js';
 import { soundNote } from './kernel/sound-note.js';
-import { TREATMENT_SEPARATOR, trackBracket, treatmentSummary } from './clip-treatments.js';
+import {
+  gradeParamWords,
+  TREATMENT_SEPARATOR,
+  trackBracket,
+  treatmentSummary,
+} from './clip-treatments.js';
 import { verificationNote } from './kernel/verification-note.js';
 import { heardWordsNote } from './heard-speech.js';
 import { quotedSpeechNote } from './quoted-speech.js';
@@ -197,7 +202,7 @@ import {
 import { createNarrationFilter } from './kernel/narration.js';
 import { withResolvedAssetId } from './catalogue-asset-id.js';
 import { describeUnrecovered, ensureContextInvariants } from './kernel/context/invariants.js';
-import { EvidenceStore, evidenceScopeFor } from './kernel/evidence-store.js';
+import { EvidenceStore, evidenceScopeFor, type EvidenceEntry } from './kernel/evidence-store.js';
 import { RunHistory, historyBudget, type TurnPicture } from './kernel/run-history.js';
 import { PromptCacheRefresher } from './kernel/prompt-cache-refresh.js';
 import { cacheRefreshRequest } from './providers/cache-refresh.js';
@@ -1671,6 +1676,38 @@ export function callMemoKey(call: ToolCall): string {
 }
 
 /**
+ * Take a retired project read again, for a recall of its handle.
+ *
+ * @returns The current reading's entry, or `undefined` when the handle is not a retired project
+ *   read, or what it asked about is no longer in the project.
+ */
+async function rereadProject(
+  evidence: EvidenceStore,
+  handle: string,
+  ctx: ToolContext,
+): Promise<EvidenceEntry | undefined> {
+  const expired = evidence.expiredHandle(handle);
+  const tool = expired === undefined ? undefined : getTool(expired.source);
+  if (expired?.args === undefined || tool?.kind !== 'read' || !tool.read) return undefined;
+  const key = callMemoKey({ id: handle, name: expired.source, arguments: expired.args });
+  const current = evidence.lookup(key);
+  if (current !== undefined) return current;
+  try {
+    const value = await tool.read(sanitizeToolArgs(tool, expired.args), ctx);
+    return evidence.put({
+      key,
+      source: expired.source,
+      descriptor: expired.descriptor,
+      data: evidencePayload(expired.source, value),
+      args: expired.args,
+    });
+  } catch {
+    // The clip or track it read is gone. The caller's stale notice says what the handle was.
+    return undefined;
+  }
+}
+
+/**
  * The one-phrase answer a VERIFICATION read gives, for its card. `undefined` for every
  * other read, whose card is correctly just the action it performed.
  *
@@ -2507,6 +2544,19 @@ function catalogDigest(
   ].join('\n');
 }
 
+/** The effects read for their numbers: a correction is tuned from the values it has. */
+const VALUED_EFFECTS: ReadonlySet<unknown> = new Set(['color_grade', 'blur']);
+
+/**
+ * One effect of a clip in the `get_clip` digest. The type alone sent skate runs 6 and 8 to
+ * `recall_evidence` for every clip they had just read, to learn the grade they were correcting.
+ */
+function effectDigest(effect: Record<string, unknown>): string {
+  const type = String(effect.type);
+  if (!VALUED_EFFECTS.has(effect.type)) return type;
+  return `${type} (${gradeParamWords({ params: (effect.params ?? {}) as Clip['effects'][number]['params'] })})`;
+}
+
 /** Longest catalogue description a digest line carries; the catalogue's own run ≤ ~90. */
 const MAX_CATALOG_DESCRIPTION_CHARS = 90;
 
@@ -3187,7 +3237,7 @@ export function summarizeReadResult(
         unknown
       >[];
       if (effects.length > 0) {
-        lines.push(`effects: ${effects.map((e) => String(e.type)).join(', ')}`);
+        lines.push(`effects: ${effects.map(effectDigest).join(', ')}`);
       }
       // A title's words and style ARE what a title is read for. Listing only the effect's
       // type ("effects: text") sent run `6cb12e30` to recall_evidence after every one of
@@ -5714,7 +5764,26 @@ export class Orchestrator {
             const note = `${desc} → this run keeps no evidence store, so nothing can be recalled; work from what your context already shows.`;
             return { ops: [], note, summary: desc, status: 'warning', data: note };
           }
-          const recalled = host.evidence.recall(args.evidenceId, args.query, args.offset);
+          // An edit retires every reading of the cut, including the ones the same step took
+          // before it. A project read costs nothing to take again, so the answer is the current
+          // reading: refusing it cost a step (skate runs 6 and 8, eleven refused recalls).
+          const reread = await rereadProject(host.evidence, args.evidenceId, ctx);
+          const recalled = host.evidence.recall(
+            reread?.id ?? args.evidenceId,
+            args.query,
+            args.offset,
+          );
+          if (recalled !== undefined && reread !== undefined) {
+            return {
+              ops: [],
+              note:
+                `${desc} → the timeline changed after ${args.evidenceId}, so this is the same ` +
+                `read taken now: ${recalled} [${reread.id}]`,
+              summary: desc,
+              status: 'completed',
+              data: recalled,
+            };
+          }
           if (recalled === undefined) {
             const known = host.evidence
               .entries()
@@ -5932,6 +6001,7 @@ export class Orchestrator {
           source: call.name,
           descriptor: desc,
           data: evidencePayload(call.name, value),
+          args: call.arguments,
         });
         // Card shows the short action label; the model log keeps an id-preserving digest
         // (so it never has to invent asset/clip ids) plus the evidence handle that makes
@@ -6646,7 +6716,7 @@ export class Orchestrator {
     const maxOpsPerTurn = options.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
     const maxOpsPerRun = options.maxOpsPerRun ?? DEFAULT_MAX_OPS_PER_RUN;
     const steps: AgentStep[] = [];
-    const history = new RunHistory(this.canSeeFrames());
+    const history = new RunHistory(this.canSeeFrames(), (handle) => evidence.canOpen(handle));
     const cumulativeOps: AnyOperation[] = [];
     const appliedPatchIds = new Set<string>();
     const noProgressSignatures = new Set<string>();
@@ -8369,7 +8439,7 @@ export class Orchestrator {
     let frameMessageIndex: number | undefined;
     // Per-run read memo/budget — same roles as the agent loop's, scoped to this turn.
     const evidence = new EvidenceStore();
-    const history = new RunHistory(this.canSeeFrames());
+    const history = new RunHistory(this.canSeeFrames(), (handle) => evidence.canOpen(handle));
     const loadedToolDomains = new Set<ToolDomain>();
     const analysisBudget = createAnalysisBudget();
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
@@ -9532,7 +9602,7 @@ export class Orchestrator {
     // The same key the conductor files the run's plan under (`runObjectiveText` is shared).
     const planObjectiveKey = modelPlanObjectiveKey(runObjectiveText(agentOptions, input));
     const appliedPatchIds = new Set<string>();
-    const history = new RunHistory(this.canSeeFrames());
+    const history = new RunHistory(this.canSeeFrames(), (handle) => evidence.canOpen(handle));
     let plan: readonly string[] | undefined;
     let working: Project = input.project;
     /**

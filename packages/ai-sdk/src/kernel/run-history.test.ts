@@ -46,6 +46,24 @@ const textOf = (history: RunHistory): string =>
     .map((m) => m.content)
     .join('\n');
 
+describe('clearResult and a handle an edit retired', () => {
+  const words = 'clip_a on main '.repeat(20);
+
+  it('offers a recall only of a handle that still opens', () => {
+    const opens = (handle: string) => handle === 'ev_1';
+    expect(clearResult(`Read → ${words} [ev_1]`, opens)).toBe(
+      `Read → ${clearedWithHandle('ev_1')}`,
+    );
+    expect(clearResult(`Read → ${words} [ev_2]`, opens)).toBe(`Read → ${CLEARED_RESULT_MARKER}`);
+  });
+
+  it('keeps the handle of a repeated read', () => {
+    expect(clearResult(`Read → ${words} [ev_3, unchanged since you last read it]`)).toBe(
+      `Read → ${clearedWithHandle('ev_3')}`,
+    );
+  });
+});
+
 describe('clearResult', () => {
   const candidates = '8474600 · Video · 0:08 · 1080×1920 · by RDNE; '.repeat(10);
 
@@ -67,7 +85,7 @@ describe('clearResult', () => {
       'Read the selected range → {"start":1,"end":2}',
       `Asked "Which take?" → they answered: "${'the second one. '.repeat(20)}"`,
     ];
-    expect(notes.map(clearResult)).toEqual(notes);
+    expect(notes.map((note) => clearResult(note))).toEqual(notes);
   });
 });
 

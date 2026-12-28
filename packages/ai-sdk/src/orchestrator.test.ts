@@ -868,7 +868,7 @@ describe('agent auto-repair (C3) and plan ledger (C4)', () => {
    * "no such handle" sent it back to reconnaissance rather than to the one tool that
    * would refresh it.
    */
-  it('tells recall_evidence that a handle EXPIRED, and what would refresh it', async () => {
+  it('answers a recall of an EXPIRED project read with the reading as it is now', async () => {
     const provider = new ScriptedProvider([
       { text: 'read the timeline', toolCalls: [call('get_timeline', {})] },
       // An applied cut invalidates the arrangement this handle described.
@@ -881,9 +881,49 @@ describe('agent auto-repair (C3) and plan ledger (C4)', () => {
     ]);
     const run = await new Orchestrator(provider).agent(input);
     const recallStep = run.steps.find((s) => s.toolCalls.includes('recall_evidence'));
-    expect(recallStep?.note).toContain('went stale when the timeline changed');
-    expect(recallStep?.note).toContain('Run get_timeline again');
+    expect(recallStep?.note).toContain('the timeline changed after ev_1');
+    // The reading is the current one: the trim that retired the handle is in it.
+    expect(recallStep?.note).toContain('"end":4');
+    expect(recallStep?.note).toMatch(/\[ev_\d+\]$/);
     expect(recallStep?.note).not.toContain('no such handle');
+  });
+
+  it('says what a retired reading was about has left the project', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'read a clip', toolCalls: [call('get_clip', { clipId: 'clip_a' })] },
+      { text: 'delete it', toolCalls: [call('delete_clip', { clipId: 'clip_a' })] },
+      { text: 'recall it', toolCalls: [call('recall_evidence', { evidenceId: 'ev_1' })] },
+      { text: 'done', toolCalls: [] },
+    ]);
+    const run = await new Orchestrator(provider).agent(input);
+    const recallStep = run.steps.find((s) => s.toolCalls.includes('recall_evidence'));
+    expect(recallStep?.note).toContain('the timeline changed after ev_1');
+    expect(recallStep?.note).toContain('Unknown clip');
+    expect(recallStep?.note).toContain('clip_b');
+  });
+
+  it('reads the values of a correction out with the clip', () => {
+    // Skate run 8 read eight clips to tune their grades, was told only "effects: color_grade",
+    // and spent its next step recalling all eight.
+    const digest = summarizeReadResult('get_clip', {
+      trackId: 'v1',
+      clip: {
+        id: 'c1',
+        assetId: 'a',
+        start: 0,
+        end: 2,
+        sourceStart: 0,
+        sourceEnd: 2,
+        effects: [
+          { id: 'g', type: 'color_grade', params: { exposure: -0.1, highlights: -0.25, tint: 0 } },
+          { id: 'b', type: 'blur', params: { amount: 0.02 } },
+          { id: 'e', type: 'edge_style', params: { kind: 'stroke' } },
+        ],
+      },
+    });
+    expect(digest).toContain(
+      'effects: color_grade (exposure -0.1, highlights -0.25), blur (amount +0.02), edge_style',
+    );
   });
 
   it('says plainly that nothing has been read yet when recall_evidence is the very first call', async () => {
