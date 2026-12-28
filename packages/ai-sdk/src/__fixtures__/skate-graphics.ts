@@ -2,6 +2,7 @@
  * The graphics of the recorded skate film (run `skate-hype-11`), by hand: the look params as the
  * run left them, on a timeline with no footage but the cut-outs. Ids and media are invented.
  */
+import { SHAPE_ASSET_ID, TEXT_OVERLAY_ASSET_ID } from '@framepilot/editor-core';
 import type { Asset, Clip, Project } from '@framepilot/timeline-schema';
 import { makeProject } from './project.js';
 
@@ -27,7 +28,7 @@ export const textClip = (
   end: number,
   look: Readonly<Record<string, unknown>> = {},
 ): Clip =>
-  clip(id, '__text__', start, end, {
+  clip(id, TEXT_OVERLAY_ASSET_ID, start, end, {
     effects: [{ id: `${id}__text`, type: 'text', params: { text, ...look }, keyframes: [] }],
   });
 
@@ -37,7 +38,7 @@ export const shapeClip = (
   start: number,
   params: Readonly<Record<string, unknown>>,
 ): Clip =>
-  clip(id, '__shape__', start, start + 1, {
+  clip(id, SHAPE_ASSET_ID, start, start + 1, {
     effects: [
       {
         id: `${id}__shape`,
