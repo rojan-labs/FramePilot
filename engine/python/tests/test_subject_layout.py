@@ -331,6 +331,39 @@ def test_measures_a_range_through_the_real_placement(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize(
+    ("speed", "frames"),
+    [
+        # 0.5x for the whole shot: timeline 0-2 s of the clip is source 0-1 s.
+        (
+            {
+                "speedRamp": [
+                    {"id": "r0", "sourceTime": 0.0, "rate": 0.5},
+                    {"id": "r1", "sourceTime": 5.0, "rate": 0.5},
+                ]
+            },
+            (0, 30),
+        ),
+        # A freeze holds the in-point.
+        ({"speed": 0.0}, (0, 0)),
+    ],
+)
+def test_reads_the_frames_a_ramped_or_frozen_shot_shows(
+    monkeypatch: pytest.MonkeyPatch, speed: dict[str, Any], frames: tuple[int, int]
+) -> None:
+    reader = _FakeReader(_head_and_shoulders(), count=300)
+    monkeypatch.setattr(sl, "prepare_matte", lambda *args, **kwargs: object())
+    monkeypatch.setattr(sl, "MatteReader", lambda *args, **kwargs: reader)
+    project = _project(None, [_MATTE])
+    clip = project.timeline.tracks[0].clips[0]
+    project.timeline.tracks[0].clips[0] = type(clip).model_validate(
+        {**clip.model_dump(by_alias=True), **speed}
+    )
+    sl.measure_subject_layout(project, Path("/nowhere"), "talk", start=2.0, end=4.0, samples=4)
+    assert len(reader.read) == 4
+    assert min(reader.read) >= frames[0] and max(reader.read) <= frames[1]
+
+
+@pytest.mark.parametrize(
     ("changes", "why"),
     [({"mode": "subtract"}, "is set to subtract"), ({"invert": True}, "is inverted")],
 )
