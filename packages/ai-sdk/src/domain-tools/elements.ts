@@ -263,6 +263,63 @@ const FEATURED_IDS = FEATURED_SHAPE_PRESET_IDS.join(', ');
 const SEARCH_LIMIT_MAX = 30;
 const SEARCH_LIMIT_DEFAULT = 12;
 
+/**
+ * How an element is drawn, which is what makes two of them sit together in one film. The catalogue
+ * records it as the pack: the sticker library is Fluent Emoji 3D, the icons are Lucide's strokes,
+ * and the shapes are flat vectors but for the ones drawn by hand.
+ */
+const LOOKS = {
+  'hand-drawn': 'hand-drawn',
+  flat: 'flat vector',
+  line: 'line icon',
+  'emoji-3d': '3D emoji',
+} as const;
+type Look = keyof typeof LOOKS;
+
+/** What the shape catalogue's hand-drawn shapes are called; their style is only in the id. */
+const HAND_DRAWN_SHAPE = /^hand-drawn-/u;
+
+/**
+ * The words that name a look. "line" alone and "outline" are not here: a line and an outlined box
+ * are things to find.
+ */
+const LOOK_WORDS: readonly (readonly [Look, RegExp])[] = [
+  [
+    'hand-drawn',
+    /\b(?:hand[- ]?drawn|hand[- ]?made|doodles?|scribbl(?:es?|ed)|sketch(?:es|ed|y)?)\b/giu,
+  ],
+  ['line', /\b(?:line[- ](?:icons?|art|drawings?|drawn)|lucide)\b/giu],
+  ['emoji-3d', /\b(?:3d|emojis?)\b/giu],
+  ['flat', /\bflat(?:[- ]vectors?)?\b/giu],
+];
+
+/** What a query asks for: the look it names, if any, and the thing itself. */
+interface AskedElement {
+  readonly look?: Look;
+  readonly subject: string;
+}
+
+/** Splits a query's look from its subject: "hand drawn arrow" is an arrow, drawn by hand. */
+function readLook(query: string): AskedElement {
+  for (const [look, wording] of LOOK_WORDS) {
+    const subject = query.replace(wording, ' ');
+    if (subject !== query) return { look, subject: subject.replace(/\s+/gu, ' ').trim() };
+  }
+  return { subject: query };
+}
+
+/** Said with every search that offers a sticker, because a glyph in the answer hides it. */
+const STICKERS_ARE_3D =
+  'Every sticker is a glossy 3D emoji (one pack, Microsoft Fluent). It reads as a chat reaction; ' +
+  'for a drawn or graphic mark use a shape: hand-drawn, flat vector or line icon.';
+
+const ONLY_3D_STICKERS =
+  'There are no stickers in that look: every sticker is a glossy 3D emoji. Search without kind for ' +
+  'shapes in it.';
+
+const NOTHING_IN_THAT_LOOK =
+  'Nothing in that look matches the rest of the query, so these are all the elements in it.';
+
 /** Every shape `query` finds, one row per shape with the styles it comes in. */
 function shapeRows(
   query: string,
@@ -284,11 +341,43 @@ function shapeRows(
   };
 }
 
+type ElementRow = ReturnType<typeof elementRow> | ReturnType<typeof stickerRow>;
+
+/** The shapes in the look a query names; the whole look when nothing in it is the subject. */
+function shapesInLook(
+  asked: AskedElement,
+  category: (typeof SHAPE_CATEGORIES)[number] | 'icons' | undefined,
+): { readonly rows: readonly ElementRow[]; readonly total: number; readonly missed: boolean } {
+  const { look, subject } = asked;
+  if (look === undefined) return { ...shapeRows(subject, category), missed: false };
+  // Icons are listed for an empty query only when they are the scope.
+  const scope = category ?? (look === 'line' ? 'icons' : undefined);
+  const inLook = (query: string) =>
+    shapeRows(query, scope).rows.filter((row) => row.look === LOOKS[look]);
+  const rows = inLook(subject);
+  if (rows.length > 0) return { rows, total: rows.length, missed: false };
+  const all = look === 'hand-drawn' ? inLook('') : [];
+  return { rows: all, total: all.length, missed: all.length > 0 };
+}
+
+/**
+ * The rows with the looks taking turns, each look best first. Stickers used to lead every search,
+ * so "star" or "fire" put a run of 3D emoji in front of everything else that is one.
+ */
+function eachLookInTurn(rows: readonly ElementRow[]): readonly ElementRow[] {
+  const byLook = Object.values(LOOKS).map((look) => rows.filter((row) => row.look === look));
+  const deepest = Math.max(0, ...byLook.map((group) => group.length));
+  return Array.from({ length: deepest }, (_, index) =>
+    byLook.flatMap((group) => group.slice(index, index + 1)),
+  ).flat();
+}
+
 /** One search_elements row for a sticker: the elementId add_sticker takes, and what it is. */
 function stickerRow(item: StickerItem) {
   return {
     elementId: item.id,
     kind: 'sticker' as const,
+    look: LOOKS['emoji-3d'] as string,
     name: item.name,
     glyph: item.glyph,
     category: item.collections[0] ?? item.group,
@@ -310,6 +399,7 @@ function elementRow(shape: ShapeDescriptor, styles: readonly { id: string; name:
   return {
     elementId: shape.id,
     kind: 'shape' as const,
+    look: LOOKS[icon ? 'line' : HAND_DRAWN_SHAPE.test(shape.id) ? 'hand-drawn' : 'flat'] as string,
     name: shape.name,
     category: icon ? 'icons' : shape.category,
     tags: shape.tags,
@@ -338,10 +428,11 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
       name: 'search_elements',
       description:
         'Find stickers for add_sticker and shapes for add_shape by what they are or are for. ' +
-        'Stickers are emoji-style images — 🔥, 👍, 🎉, "party", "money", "thumbs up"; shapes are ' +
+        'Stickers are glossy 3D emoji — 🔥, 👍, 🎉, "party", "money", "thumbs up"; shapes are ' +
         'callouts — "box", "curved arrow", "speech bubble", "numbered badge", "check", and every ' +
-        'Lucide icon (icon/<name>). kind narrows it to sticker or shape; without it you get the ' +
-        'best of both. Each row has the elementId to pass on, and for a shape its styles (preset ' +
+        'Lucide icon (icon/<name>). kind narrows it to sticker or shape; without it you get both. ' +
+        'Each row names its look: hand-drawn, flat vector, line icon or 3D emoji; put one in the ' +
+        'query ("hand-drawn arrow", "line icon flame") for only that look. Each row has the elementId to pass on, and for a shape its styles (preset ' +
         'ids, also valid as shape), whether it is placed by a box or two ends, its knobs with ' +
         'their ranges, and whether it takes a label. category narrows shapes: ' +
         `${SHAPE_CATEGORIES.join(', ')}, or icons; collection narrows stickers: reactions, ` +
@@ -359,43 +450,57 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
       .strict(),
     (a, ctx) => {
       const limit = a.limit ?? SEARCH_LIMIT_DEFAULT;
-      const shapes = shapeRows(a.query, a.category);
+      const asked = readLook(a.query);
       const head = {
         query: a.query,
         ...(a.kind !== undefined ? { kind: a.kind } : {}),
         ...(a.category !== undefined ? { category: a.category } : {}),
         ...(a.collection !== undefined ? { collection: a.collection } : {}),
       };
-      if (a.kind === 'shape') {
-        const results = shapes.rows.slice(0, limit);
-        return { ...head, results, returned: results.length, total: shapes.total };
-      }
-      if (ctx.placesStickers === false) {
-        const results = a.kind === 'sticker' ? [] : shapes.rows.slice(0, limit);
-        const total = a.kind === 'sticker' ? 0 : shapes.total;
-        return { ...head, results, returned: results.length, total, note: NO_STICKERS_HERE };
+      const answer = (rows: readonly ElementRow[], total: number, ...notes: readonly string[]) => {
+        const results = rows.slice(0, limit);
+        const said = notes.filter((text) => text !== '');
+        return {
+          ...head,
+          results,
+          returned: results.length,
+          total,
+          ...(said.length === 0 ? {} : { note: said.join(' ') }),
+        };
+      };
+      const stickersHere = ctx.placesStickers !== false;
+      const wantsShapes =
+        a.kind === 'shape' || (a.kind === undefined && asked.look !== 'emoji-3d') || !stickersHere;
+      // Stickers come in one look, so naming another one rules them all out.
+      const wantsStickers =
+        a.kind !== 'shape' &&
+        stickersHere &&
+        (asked.look === undefined || asked.look === 'emoji-3d');
+
+      if (a.kind === 'sticker' && !stickersHere) return answer([], 0, NO_STICKERS_HERE);
+      if (a.kind === 'sticker' && !wantsStickers) return answer([], 0, ONLY_3D_STICKERS);
+      const found = wantsShapes
+        ? shapesInLook(asked, a.category)
+        : { rows: [], total: 0, missed: false };
+      const missed = found.missed ? NOTHING_IN_THAT_LOOK : '';
+      if (!wantsStickers) {
+        const absent = a.kind === undefined && !stickersHere ? NO_STICKERS_HERE : '';
+        return answer(found.rows, found.total, missed, absent);
       }
       // The sticker catalogue is loaded on first use; a shape-only search never pays for it.
       return loadStickerCatalog().then((catalog) => {
-        const found = searchStickers(catalog, a.query, {
+        const stickers = searchStickers(catalog, asked.subject, {
           ...(a.collection !== undefined ? { collection: a.collection } : {}),
           // Only a host that ships the packaged set can place a packaged sticker (EL6b).
           ...(ctx.packagedStickers === true ? { includePackaged: true } : {}),
         });
-        const stickers = found.items.map(stickerRow);
-        if (a.kind === 'sticker') {
-          const results = stickers.slice(0, limit);
-          return { ...head, results, returned: results.length, total: found.total };
-        }
-        // Both kinds: stickers lead (a word like "fire" means the emoji), and whichever kind
-        // has fewer matches leaves its room to the other.
-        const shapeShare = Math.min(shapes.total, Math.floor(limit / 2));
-        const stickerShare = Math.min(stickers.length, limit - shapeShare);
-        const results = [
-          ...stickers.slice(0, stickerShare),
-          ...shapes.rows.slice(0, limit - stickerShare),
-        ];
-        return { ...head, results, returned: results.length, total: found.total + shapes.total };
+        const rows = eachLookInTurn([...found.rows, ...stickers.items.map(stickerRow)]);
+        return answer(
+          rows,
+          found.total + stickers.total,
+          missed,
+          stickers.total > 0 ? STICKERS_ARE_3D : '',
+        );
       });
     },
   ),
@@ -403,7 +508,7 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_sticker',
       description:
-        'Put a sticker — an emoji-style image such as 🔥, 👍 or 🎉 — over the picture ' +
+        'Put a sticker — a glossy 3D emoji such as 🔥, 👍 or 🎉 — over the picture ' +
         'for a timeline range. elementId comes from search_elements (kind: ' +
         'sticker). start and end are timeline seconds (end defaults to 3 s after ' +
         'start). xPercent/yPercent place its centre in percent of the frame (50/50 ' +

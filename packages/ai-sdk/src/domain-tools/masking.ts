@@ -17,6 +17,7 @@ import { z } from 'zod/v4';
 import {
   EDGE_STYLE_CATALOG,
   EDGE_STYLE_EFFECT_TYPE,
+  EDGE_STYLE_PARAMS,
   masksOf,
   resolveEdgeStyleParams,
   type Clip,
@@ -27,8 +28,10 @@ import {
 import {
   CLIP_BLUR_EFFECT_TYPE,
   COLOR_GRADE_EFFECT_TYPE,
+  assetDisplaySize,
   correctionLimitReason,
   cutoutHeldUnderTransition,
+  framePlanAt,
   maskedCorrections,
   syntheticClipKind,
   type Operation,
@@ -929,6 +932,16 @@ function maskWithLayerOps(
 }
 
 /** The editor's words for the three edge style kinds (MK9.2). */
+/**
+ * An outline's width when the call gives none, percent of the frame height: a hairline that parts
+ * the subject from the background (about 3 px at 1080p). The catalog's own 8 px and 20 px, traced
+ * around a moving person, read as a cheap sticker, so the thick border is only ever asked for.
+ */
+const DEFAULT_OUTLINE_WIDTH_PERCENT = 0.3;
+
+/** The look whose thickness IS the look: named, it keeps the catalog's width. */
+const THICK_OUTLINE_PRESET = 'sticker-outline';
+
 const EDGE_STYLE_WORDS = { outline: 'stroke', glow: 'glow', shadow: 'shadow' } as const;
 
 export const StyleCutoutEdgeArgsSchema = z
@@ -937,6 +950,8 @@ export const StyleCutoutEdgeArgsSchema = z
     style: z.enum(['outline', 'glow', 'shadow']),
     /** A catalog look of that style; absent = its first (White Outline, Neon Glow, Drop Shadow). */
     preset: z.enum(EDGE_STYLE_CATALOG.map((entry) => entry.id) as [string, ...string[]]).optional(),
+    /** An outline's width, percent of the frame height; absent = thin. */
+    width: numeric(z.number().positive().max(10)).optional(),
     /** Only a colour the editor named, as #rrggbb. */
     color: z
       .string()
@@ -947,9 +962,34 @@ export const StyleCutoutEdgeArgsSchema = z
   .strict();
 
 /**
+ * Frame pixels per source pixel of a clip's picture: edge lengths are stored in source pixels, and
+ * a width is asked for on the frame. Read mid-clip, where an entrance is over. A text overlay's
+ * lengths are frame pixels already, and so is anything the plan cannot measure.
+ */
+function framePixelsPerSourcePixel(project: Project, clip: Clip): number {
+  const size = assetDisplaySize(project.assets.find((asset) => asset.id === clip.assetId)?.media);
+  if (size === null) return 1;
+  const middle = (clip.start + clip.end) / 2;
+  const plan = framePlanAt(project.timeline, project.assets, middle, project.resolution);
+  const width = plan.layers.find((layer) => layer.clipId === clip.id && layer.role === 'clip')
+    ?.geometry?.width;
+  if (width == null || width <= 0) return 1;
+  return width / (size.width * (clip.crop?.width ?? 1));
+}
+
+/** `percent` of the frame height as an outline's stored `widthPx`, inside its declared range. */
+function outlineWidthPx(project: Project, clip: Clip, percent: number): number {
+  const framePx = (percent / 100) * project.resolution.height;
+  const sourcePx = framePx / framePixelsPerSourcePixel(project, clip);
+  const { min, max, step } = EDGE_STYLE_PARAMS.stroke.find(({ name }) => name === 'widthPx')!;
+  return Math.min(max, Math.max(min, Math.round(sourcePx / step) * step));
+}
+
+/**
  * `style_cutout_edge` (MK9.2): the outline, glow or shadow around what a clip's mask stack keeps,
  * as ONE `set_clip_edge_style`, the operation the Mask tab's Edge style section commits. The
- * model picks the look by name; the numbers come from the catalog.
+ * model picks the look by name; the numbers come from the catalog, except an outline's width, which
+ * is thin on the frame unless the call sets it or names the sticker look.
  */
 function styleCutoutEdgeOps(
   args: z.infer<typeof StyleCutoutEdgeArgsSchema>,
@@ -987,7 +1027,13 @@ function styleCutoutEdgeOps(
       `Preset "${entry.id}" is not a ${args.style}. Pick a ${args.style} preset or leave it out.`,
     );
   }
+  if (args.width !== undefined && kind !== 'stroke') {
+    throw new ToolRefusalError('width is for an outline. Leave it out, or use style outline.');
+  }
   const params = resolveEdgeStyleParams(entry);
+  if (kind === 'stroke' && (args.width !== undefined || entry.id !== THICK_OUTLINE_PRESET)) {
+    params.widthPx = outlineWidthPx(ctx.project, clip, args.width ?? DEFAULT_OUTLINE_WIDTH_PERCENT);
+  }
   if (args.color !== undefined) {
     params.red = Number.parseInt(args.color.slice(1, 3), 16);
     params.green = Number.parseInt(args.color.slice(3, 5), 16);
@@ -1209,9 +1255,12 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
       name: 'style_cutout_edge',
       description:
         'Outline, glow or drop shadow around a clip’s cut-out (a removed background or a mask ' +
-        'that keeps part of the clip), or around a sticker, photo or text overlay as it is. preset ' +
-        'picks the look; color only if the editor named one; remove:true takes that style off. ' +
-        'One of each style per clip.',
+        'that keeps part of the clip), or around a sticker, photo or text overlay as it is. A clean ' +
+        'cut-out often needs none. The quiet way to lift a subject off the background is shadow ' +
+        '(drop-shadow, soft) or glow (soft-halo). An outline is a thin white line; width sets it ' +
+        'in percent of the frame height (0.3 unless given). preset sticker-outline is a thick ' +
+        'die-cut border: only for a sticker or collage look. color only if the editor named one; ' +
+        'remove:true takes that style off. One of each style per clip.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },

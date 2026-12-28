@@ -228,24 +228,54 @@ describe('search_elements for stickers, and add_sticker', () => {
     const tool = getTool('search_elements');
     if (!tool || tool.kind !== 'read') throw new Error('search_elements is not a read tool');
     return (await tool.read(args, { project: project() })) as {
-      results: { elementId: string; kind: string; glyph?: string }[];
+      results: { elementId: string; kind: string; look: string; glyph?: string }[];
       total: number;
+      note?: string;
     };
   }
 
-  it('finds a sticker by word or by its emoji, and leads with stickers when no kind is given', async () => {
+  it('finds a sticker by word or by its emoji, and lets every look take its turn', async () => {
     const byWord = await search({ query: 'fire', kind: 'sticker' });
     expect(byWord.results[0]).toMatchObject({ elementId: 'fire', kind: 'sticker', glyph: '🔥' });
     expect((await search({ query: '🔥', kind: 'sticker' })).results[0]?.elementId).toBe('fire');
     const both = await search({ query: 'heart' });
-    expect(both.results[0]?.kind).toBe('sticker');
-    expect(both.results.some((row) => row.kind === 'shape')).toBe(true);
+    expect(both.results.slice(0, 3).map((row) => [row.elementId, row.look])).toEqual([
+      ['heart', 'flat vector'],
+      ['icon/heart', 'line icon'],
+      ['heart_hands', '3D emoji'],
+    ]);
     const hearts = await search({ query: '', kind: 'sticker', collection: 'hearts', limit: 3 });
     expect(hearts.results.map((row) => row.elementId)).toEqual([
       'red_heart',
       'orange_heart',
       'yellow_heart',
     ]);
+  });
+
+  it('keeps to the look a query names', async () => {
+    const drawn = await search({ query: 'hand drawn arrow scribble' });
+    expect(drawn.results.map((row) => row.elementId)).toEqual(['hand-drawn-arrow']);
+    const allDrawn = await search({ query: 'hand-drawn' });
+    expect(allDrawn.results.length).toBeGreaterThan(1);
+    expect(new Set(allDrawn.results.map((row) => row.look))).toEqual(new Set(['hand-drawn']));
+    const flame = await search({ query: 'line icon flame' });
+    expect(flame.results.map((row) => row.look)).toContain('line icon');
+    expect(new Set(flame.results.map((row) => row.look)).size).toBe(1);
+    const flat = await search({ query: 'flat star' });
+    expect(flat.results[0]).toMatchObject({ elementId: 'star-5', look: 'flat vector' });
+    expect((await search({ query: '3d star' })).results[0]).toMatchObject({ look: '3D emoji' });
+    // A line is a thing to find, not a look.
+    expect((await search({ query: 'line', kind: 'shape' })).results[0]?.elementId).toBe('line');
+  });
+
+  it('says plainly when a look has nothing to offer', async () => {
+    const fire = await search({ query: 'hand-drawn fire' });
+    expect(fire.note).toMatch(/Nothing in that look matches/u);
+    expect(fire.results.every((row) => row.look === 'hand-drawn')).toBe(true);
+    const stickers = await search({ query: 'hand-drawn star', kind: 'sticker' });
+    expect(stickers.results).toEqual([]);
+    expect(stickers.note).toMatch(/no stickers in that look/u);
+    expect((await search({ query: 'fire', kind: 'sticker' })).note).toMatch(/glossy 3D emoji/u);
   });
 
   it('reaches the whole library only where the host ships it (EL6b)', async () => {

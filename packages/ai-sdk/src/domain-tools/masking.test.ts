@@ -25,6 +25,7 @@ import {
   unsourcedMaskGeometry,
 } from '../masking/geometry-provenance.js';
 import type { ToolContext } from '../tool-context.js';
+import { describeOperation } from '../describe.js';
 import { overflowingWords } from '../overlay-fit.js';
 
 const SHA = (seed: string): string => seed.repeat(64).slice(0, 64);
@@ -1205,6 +1206,52 @@ describe('style_cutout_edge (MK9.2)', () => {
       kind: 'stroke',
       widthPx: 20,
     });
+  });
+
+  it('draws a thin white line unless a width or the sticker look is asked for', () => {
+    const width = (args: Record<string, unknown>, p = project(cut)) => {
+      const [op] = tool('style_cutout_edge').buildOps!(
+        { clipId: 'shot', style: 'outline', ...args },
+        ctxOf(p),
+      );
+      return (op as { params: Record<string, number> }).params;
+    };
+    expect(width({})).toEqual({ widthPx: 3, red: 255, green: 255, blue: 255, opacity: 1 });
+    expect(width({ preset: 'white-outline' }).widthPx).toBe(3);
+    expect(width({ preset: 'black-outline' })).toMatchObject({ widthPx: 3, red: 0 });
+    expect(width({ width: 2 }).widthPx).toBe(21.5);
+    expect(width({ width: 0.5, preset: 'sticker-outline' }).widthPx).toBe(5.5);
+    // Stored in source pixels: a 4K source shown on a 1080p frame needs twice as many.
+    const base = project(cut);
+    const uhd = {
+      ...base,
+      assets: base.assets.map((asset) =>
+        asset.id === 'asset'
+          ? { ...asset, media: { ...asset.media, width: 3840, height: 2160 } }
+          : asset,
+      ),
+    } as Project;
+    expect(width({}, uhd).widthPx).toBe(6.5);
+    expect(() =>
+      tool('style_cutout_edge').buildOps!({ clipId: 'shot', style: 'glow', width: 1 }, ctxOf(base)),
+    ).toThrow(/width is for an outline/);
+  });
+
+  it('says what it drew, and what it took off', () => {
+    const p = project(cut);
+    const [op] = tool('style_cutout_edge').buildOps!(
+      { clipId: 'shot', style: 'outline' },
+      ctxOf(p),
+    );
+    expect(describeOperation(op!)).toMatchObject({ detail: 'outline 3 px' });
+    expect(
+      describeOperation({
+        type: 'set_clip_edge_style',
+        clipId: 'shot',
+        kind: 'shadow',
+        params: null,
+      }),
+    ).toMatchObject({ detail: 'shadow removed' });
   });
 
   it('defaults to the first look of the style and removes one that is there', () => {

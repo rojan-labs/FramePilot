@@ -1876,6 +1876,7 @@ describe('summarizeReadResult carries a verification report the run can act on',
         {
           elementId: 'star-5',
           name: 'Star',
+          look: 'flat vector',
           category: 'stars',
           frame: 'box',
           knobs: [
@@ -1888,6 +1889,7 @@ describe('summarizeReadResult carries a verification report the run can act on',
         {
           elementId: 'numbered-circle',
           name: 'Numbered circle',
+          look: 'flat vector',
           category: 'numbers',
           frame: 'box',
           knobs: [],
@@ -1899,8 +1901,8 @@ describe('summarizeReadResult carries a verification report the run can act on',
     expect(note).toBe(
       [
         '2 of 9 shapes',
-        '- star-5 "Star" (stars, box; knobs points 3–24, innerRadius 10–95) styles: star-5/white, star-5/outline',
-        '- numbered-circle "Numbered circle" (numbers, box; takes a label) styles: numbered-circle/red-1',
+        '- star-5 "Star" (flat vector, stars, box; knobs points 3–24, innerRadius 10–95) styles: star-5/white, star-5/outline',
+        '- numbered-circle "Numbered circle" (flat vector, numbers, box; takes a label) styles: numbered-circle/red-1',
       ].join('\n'),
     );
     expect(
@@ -1911,11 +1913,21 @@ describe('summarizeReadResult carries a verification report the run can act on',
         query: 'fire',
         returned: 1,
         total: 1,
+        note: 'Every sticker is a glossy 3D emoji.',
         results: [
-          { elementId: 'fire', kind: 'sticker', glyph: '🔥', name: 'Fire', category: 'reactions' },
+          {
+            elementId: 'fire',
+            kind: 'sticker',
+            look: '3D emoji',
+            glyph: '🔥',
+            name: 'Fire',
+            category: 'reactions',
+          },
         ],
       }),
-    ).toBe('1 of 1 elements\n- fire 🔥 "Fire" (sticker, reactions)');
+    ).toBe(
+      '1 of 1 elements\nEvery sticker is a glossy 3D emoji.\n- fire 🔥 "Fire" (sticker, 3D emoji, reactions)',
+    );
   });
 
   it('lists every effect id, grouped, because the ids ARE the deliverable', () => {

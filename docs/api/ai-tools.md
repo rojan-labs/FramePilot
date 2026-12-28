@@ -155,7 +155,9 @@ leaves an element off the frame for its whole span is refused (`element_off_fram
 adds `element_faces`, `element_safe_area`, `element_busy_frame` and `sticker_sharp`
 (advisories). Whether the request asked for a sticker or a callout is the model's own plan to
 carry, not a check read out of the request's words (ADR 0196 amendment, issue #136). Where the host cannot place stickers (`placesStickers: false`, the MCP server),
-`search_elements` returns shapes only with a `note`.
+`search_elements` returns shapes only with a `note`. Every row names its `look` (hand-drawn, flat
+vector, line icon, 3D emoji); a query that names one keeps to it, and a search over both kinds
+lets the looks take turns.
 
 Placement and loops (issue #150). `add_shape` and `set_shape_style` move a box shape just far
 enough that what it draws (outline and stroke, by `shapeBounds`) is inside the frame; an axis the

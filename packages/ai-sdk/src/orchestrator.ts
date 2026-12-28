@@ -2473,13 +2473,14 @@ function elementSearchDigest(obj: Record<string, unknown>): string | undefined {
   const rows = obj.results as Record<string, unknown>[];
   if (rows.length === 0) {
     return (
+      (typeof obj.note === 'string' ? `${obj.note} ` : '') +
       `nothing matches "${String(obj.query ?? '')}" — try a plainer word (fire, party, check, ` +
       'box, arrow, star, bubble) or list a collection or category with an empty query'
     );
   }
   const lines = rows.map((row) => {
     if (row.kind === 'sticker') {
-      return `- ${String(row.elementId)} ${String(row.glyph ?? '')} "${String(row.name)}" (sticker, ${String(row.category)})`;
+      return `- ${String(row.elementId)} ${String(row.glyph ?? '')} "${String(row.name)}" (sticker, ${String(row.look)}, ${String(row.category)})`;
     }
     const knobs = Array.isArray(row.knobs)
       ? (row.knobs as Record<string, unknown>[])
@@ -2489,7 +2490,8 @@ function elementSearchDigest(obj: Record<string, unknown>): string | undefined {
     const styles = Array.isArray(row.styles)
       ? (row.styles as Record<string, unknown>[]).map((style) => String(style.id)).join(', ')
       : '';
-    return `- ${String(row.elementId)} "${String(row.name)}" (${String(row.category)}, ${String(
+    const look = typeof row.look === 'string' ? `${row.look}, ` : '';
+    return `- ${String(row.elementId)} "${String(row.name)}" (${look}${String(row.category)}, ${String(
       row.frame,
     )}${knobs ? `; knobs ${knobs}` : ''}${row.labelled === true ? '; takes a label' : ''})${
       styles ? ` styles: ${styles}` : ''
@@ -2499,6 +2501,7 @@ function elementSearchDigest(obj: Record<string, unknown>): string | undefined {
     `${String(obj.returned ?? rows.length)} of ${String(obj.total ?? rows.length)} ${
       obj.kind === 'shape' ? 'shapes' : obj.kind === 'sticker' ? 'stickers' : 'elements'
     }`,
+    ...(typeof obj.note === 'string' ? [obj.note] : []),
     ...lines,
   ].join('\n');
 }
