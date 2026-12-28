@@ -3,12 +3,13 @@ import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CapabilityPackWorkerRequest } from '../worker-protocol.js';
 import {
   CapabilityPackWorkerRuntimeError,
   runCapabilityPackWorker,
   type CapabilityPackWorkerLauncher,
+  type CapabilityPackWorkerTimers,
 } from './worker-client.js';
 
 const fixture = fileURLToPath(new URL('./__fixtures__/worker-runtime.mjs', import.meta.url));
@@ -333,6 +334,40 @@ describe('runCapabilityPackWorker', () => {
     ).rejects.toEqual(
       expect.objectContaining<Partial<CapabilityPackWorkerRuntimeError>>({ code: 'timed_out' }),
     );
+  });
+
+  it('measures the time limit with the injected timers, and clears it when the job ends', async () => {
+    const { root, media } = await sandbox();
+    const armed = new Map<number, { readonly handler: () => void; readonly ms: number }>();
+    let nextHandle = 0;
+    const timers: CapabilityPackWorkerTimers = {
+      setTimeout: (handler, ms) => {
+        nextHandle += 1;
+        armed.set(nextHandle, { handler, ms });
+        return nextHandle;
+      },
+      clearTimeout: (handle) => void armed.delete(handle as number),
+    };
+    const run = (scenario: string) =>
+      runCapabilityPackWorker({
+        entrypoint: '/signed/worker',
+        mediaRoot: root,
+        request: request(media),
+        launch: launcher(scenario),
+        timeoutMs: 1,
+        timers,
+      });
+
+    await expect(run('success')).resolves.toMatchObject({ type: 'result' });
+    expect(armed.size).toBe(0);
+
+    const hung = run('hang');
+    await vi.waitFor(() => expect(armed.size).toBe(1));
+    const [limit] = armed.values();
+    expect(limit?.ms).toBe(1);
+    limit?.handler();
+    await expect(hung).rejects.toMatchObject({ code: 'timed_out' });
+    expect(armed.size).toBe(0);
   });
 });
 
