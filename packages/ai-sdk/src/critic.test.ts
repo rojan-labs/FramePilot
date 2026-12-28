@@ -1193,6 +1193,16 @@ describe('reframe_coverage with measured sources', () => {
     expect(found?.detail).toContain('every picture source is measured');
   });
 
+  it('does not ask for a crop on the clips beside a cropped one when the source fits', () => {
+    // Skate run 8: a 6% punch-in crop on two clips of a 1920x1080 source in a 1920x1080 frame
+    // told the model, on ten turns, that the other 23 rendered with bars, then told the editor.
+    const project = portraitProjectOf({ width: 1080, height: 1920 });
+    project.timeline.tracks[0]!.clips[0]!.crop = { x: 0.03, y: 0.03, width: 0.94, height: 0.94 };
+    expect(idOf(critique(project, ASKED_FOR_A_FILM), 'reframe_coverage')).toMatchObject({
+      status: 'pass',
+    });
+  });
+
   it('warns when a measured source is portrait but a DIFFERENT portrait aspect', () => {
     // 4:5 in 9:16 still letterboxes — the renderer fits whatever aspect it is given. Not a
     // failure (padding a 4:5 still is a real choice), but not a clean pass either.
