@@ -80,6 +80,29 @@ describe('maskTargetsForRecall', () => {
   });
 });
 
+describe('a needs_click the model can act on', () => {
+  const digest = (description: string): string | undefined =>
+    maskTargetsDigest({
+      kind: 'mask_targets',
+      clipId: 'shot',
+      description,
+      status: 'needs_click',
+      candidates: [],
+      chosenCandidateIds: [],
+      reranker: 'none',
+      engine: 'pack@1',
+    });
+
+  it('offers the plain word for a word FramePilot does not know', () => {
+    expect(digest('the grommet')).toContain('"the person"');
+  });
+
+  it('only waits for the click when the target is known to be outside detection', () => {
+    expect(digest('the sky')).toContain('Wait for their click');
+    expect(digest('the sky')).not.toContain('"the person"');
+  });
+});
+
 describe('maskReviewSentence', () => {
   it('always states the flagged count and never says the mask is verified', () => {
     for (const flaggedCount of [0, 1, 7]) {

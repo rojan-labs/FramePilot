@@ -8,6 +8,7 @@
  * that the editor has reviewed anything.
  */
 import { MaskTargetsResultSchema, type MaskReviewReport } from './contracts.js';
+import { parseTargetRequest } from './target-resolution.js';
 
 /** Where the editor reviews flagged moments. Named in every sentence that reports some. */
 export const MASK_REVIEW_LOCATION = 'the Inspector review list';
@@ -74,6 +75,24 @@ const TARGET_STATUS_GUIDANCE: Readonly<Record<string, string>> = {
 };
 
 /**
+ * `needs_click` for a word FramePilot does not know, as opposed to one it knows it cannot box
+ * ("the sky"). The model does know the word, and a plainer one is answered from the same
+ * detections; told only to wait, it asked again with the same word and got the same answer.
+ */
+const UNKNOWN_WORD_GUIDANCE =
+  'FramePilot does not know this word. If it means a person, an animal, a vehicle or an everyday ' +
+  'object, call find_mask_targets once more with that plain word ("the person", "the dog", "the ' +
+  'car"). If it means a part of something, or none of these, the editor has been asked to click ' +
+  'it on the monitor: wait for their click, and do not substitute another candidate.';
+
+function targetStatusGuidance(status: string, description: string): string {
+  if (status === 'needs_click' && parseTargetRequest(description).targetClass === 'unknown') {
+    return UNKNOWN_WORD_GUIDANCE;
+  }
+  return TARGET_STATUS_GUIDANCE[status] ?? '';
+}
+
+/**
  * `find_mask_targets` as the model reads it.
  *
  * The FIRST line is written to stand alone: the state briefing keeps a result's head as the
@@ -92,7 +111,7 @@ export function maskTargetsDigest(value: unknown): string | undefined {
   const head =
     status === 'resolved'
       ? `"${description}" on ${clipId} resolved to ${chosenCandidateIds.join(', ')}. ${TARGET_STATUS_GUIDANCE.resolved}`
-      : `"${description}" on ${clipId}: ${status}. ${TARGET_STATUS_GUIDANCE[status] ?? ''}`.trim();
+      : `"${description}" on ${clipId}: ${status}. ${targetStatusGuidance(status, description)}`.trim();
   const rows = candidates.map(
     (candidate) =>
       `${candidate.candidateId} · ${candidate.label} · score ${candidate.score.toFixed(2)} · on ` +

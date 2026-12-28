@@ -895,12 +895,24 @@ const REFUSE_LAYER_SOURCE =
   'sourceTrackId (a whole track). Call get_clips for real ids.';
 
 /** `mask_with_layer`: one `add_track_matte`, the command the Mask tab's Track matte row runs. */
+/**
+ * A title is drawn, not footage: it has no picture size to store a mask in. "Measure this media
+ * first" sent the model to measure something that can never be measured.
+ */
+const REFUSE_TITLE_AS_MASKED =
+  'clipId is a text or shape overlay, and an overlay cannot be masked by another layer. To show ' +
+  'footage inside the text, pass the FOOTAGE as clipId and this overlay as sourceClipId. To put ' +
+  'the text behind a person, use put_text_behind_subject on the footage clip.';
+
 function maskWithLayerOps(
   args: z.infer<typeof MaskWithLayerArgsSchema>,
   ctx: ToolContext,
 ): Operation[] {
   if ((args.sourceClipId === undefined) === (args.sourceTrackId === undefined)) {
     throw new ToolRefusalError(REFUSE_LAYER_SOURCE);
+  }
+  if (syntheticClipKind(clipOnTimeline(ctx.project, args.clipId).assetId) !== null) {
+    throw new ToolRefusalError(REFUSE_TITLE_AS_MASKED);
   }
   const { clip } = clipWithSize(ctx.project, args.clipId);
   const chain = new MaskCommandChain(ctx.project);

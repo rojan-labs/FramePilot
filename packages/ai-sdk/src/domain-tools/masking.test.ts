@@ -673,12 +673,7 @@ describe('in-process masking tools', () => {
         [PRIMARY, SKY, FACE_FIX],
       );
     const call = (name: string, args: Record<string, unknown>, p: Project) =>
-      clipOf(
-        land(
-          p,
-          tool(name).buildOps!({ clipId: 'shot', ...args }, ctxOf(p)) as Operation[],
-        ),
-      );
+      clipOf(land(p, tool(name).buildOps!({ clipId: 'shot', ...args }, ctxOf(p)) as Operation[]));
     const paramsOf = (p: Project, clip: ReturnType<typeof clipOf>) =>
       framePlanAt(
         { ...p.timeline, tracks: [{ ...p.timeline.tracks[0]!, clips: [clip] }] },
@@ -1165,6 +1160,13 @@ describe('mask_with_layer (MK8.2)', () => {
       source: { kind: 'clip', clipId: 'title' },
       channel: 'luma',
     });
+  });
+
+  it('says a title cannot be the masked clip, instead of asking to measure it', () => {
+    const p = withTitle();
+    expect(() =>
+      tool('mask_with_layer').buildOps!({ clipId: 'title', sourceClipId: 'shot' }, ctxOf(p)),
+    ).toThrow(/overlay cannot be masked.*FOOTAGE as clipId.*put_text_behind_subject/);
   });
 
   it('refuses no source, two sources, itself and a loop', () => {

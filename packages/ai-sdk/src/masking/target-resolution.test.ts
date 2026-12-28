@@ -465,3 +465,50 @@ describe('AM2.5: object classes filter the candidates', () => {
     expect(result.chosenCandidateIds).toHaveLength(2);
   });
 });
+
+describe('the skate-hype runs: one person filling the shot', () => {
+  // Boxes as the detector measured them on the real clip.
+  const person = (box: TargetDetection['box'], frames = FRAMES): TargetDetection[] =>
+    as(
+      'person',
+      frames.map((frame) => ({ frame, label: 'person' as const, box, confidence: 0.9 })),
+    );
+  const skater = person({ x: 0.372, y: 0.001, width: 0.381, height: 0.921 });
+  const pedestrian = person({ x: 0.968, y: 0.514, width: 0.016, height: 0.08 });
+
+  it.each(['the skateboarder', 'the skateboarder in the yellow shirt', 'the snowboarder'])(
+    'knows "%s" is a person',
+    (description) => {
+      expect(resolve(description, skater).status).toBe('resolved');
+    },
+  );
+
+  it('does not ask about a pedestrian in the distance', () => {
+    const result = resolve('the skater in the air', [...skater, ...pedestrian]);
+    expect(result.status).toBe('resolved');
+    expect(result.candidates.find((c) => c.box.width > 0.3)?.candidateId).toBe(
+      result.chosenCandidateIds[0],
+    );
+    // The pedestrian is still listed, and still needs the editor's pick.
+    expect(result.candidates).toHaveLength(2);
+  });
+
+  it('still asks when the words may mean the distant one, or nobody dominates', () => {
+    expect(resolve('the man in the background', [...skater, ...pedestrian]).status).toBe(
+      'ambiguous_target',
+    );
+    const second = person({ x: 0, y: 0.01, width: 0.222, height: 0.98 });
+    expect(resolve('the skater', [...skater, ...second]).status).toBe('ambiguous_target');
+    const alsoSmall = person({ x: 0.2, y: 0.5, width: 0.05, height: 0.12 });
+    expect(resolve('the skater', [...alsoSmall, ...pedestrian]).status).toBe('ambiguous_target');
+  });
+
+  it('keeps the distant one for "everyone" and for a size selector', () => {
+    expect(resolve('everyone', [...skater, ...pedestrian]).chosenCandidateIds).toHaveLength(2);
+    const smallest = resolve('the smallest person', [...skater, ...pedestrian]);
+    expect(smallest.status).toBe('resolved');
+    expect(smallest.candidates.find((c) => c.box.width < 0.1)?.candidateId).toBe(
+      smallest.chosenCandidateIds[0],
+    );
+  });
+});
