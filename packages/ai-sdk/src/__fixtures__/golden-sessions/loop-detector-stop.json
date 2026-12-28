@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13376,
+      "usedTokens": 13379,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -176,7 +176,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1891,
+            "tokenEstimate": 1894,
             "included": true
           },
           {
@@ -219,9 +219,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13376,
+          "estimatedInputTokensBeforeSend": 13379,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178432,
+          "estimatedRemainingCapacity": 178429,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -458,7 +458,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13462,
+      "usedTokens": 13465,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -512,7 +512,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1891,
+            "tokenEstimate": 1894,
             "included": true
           },
           {
@@ -562,9 +562,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13462,
+          "estimatedInputTokensBeforeSend": 13465,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178346,
+          "estimatedRemainingCapacity": 178343,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -803,7 +803,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13514,
+      "usedTokens": 13517,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -857,7 +857,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1891,
+            "tokenEstimate": 1894,
             "included": true
           },
           {
@@ -907,9 +907,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13514,
+          "estimatedInputTokensBeforeSend": 13517,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178294,
+          "estimatedRemainingCapacity": 178291,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1148,7 +1148,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13566,
+      "usedTokens": 13569,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1202,7 +1202,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1891,
+            "tokenEstimate": 1894,
             "included": true
           },
           {
@@ -1252,9 +1252,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13566,
+          "estimatedInputTokensBeforeSend": 13569,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178242,
+          "estimatedRemainingCapacity": 178239,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },
@@ -1493,7 +1493,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13618,
+      "usedTokens": 13621,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -1547,7 +1547,7 @@
             "id": "s7",
             "type": "skill",
             "label": "skills manifest",
-            "tokenEstimate": 1891,
+            "tokenEstimate": 1894,
             "included": true
           },
           {
@@ -1597,9 +1597,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13618,
+          "estimatedInputTokensBeforeSend": 13621,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178190,
+          "estimatedRemainingCapacity": 178187,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

@@ -1,22 +1,22 @@
 ---
 name: stickers-and-callouts
-description: Stickers, emoji (🔥 👍) and callouts — highlight boxes, arrows, circles, underlines, numbered badges — on the word and the thing on screen; animate, restyle, move or remove them. The guide to search_elements, add_sticker, add_shape, set_shape_style, set_element_animation.
+description: Stickers, emoji and callouts — highlight boxes, arrows, hand-drawn circles, stars, underlines, numbered badges: whether one earns its place, one drawn style, on the word or action; animate, restyle, remove. The guide to search_elements, add_sticker, add_shape, set_shape_style.
 tools: [get_mapped_transcript, get_frame, get_timeline, get_clips, measure_subject, search_elements, add_sticker, add_shape, set_shape_style, set_element_animation, move_clip, trim_clip, delete_clip]
 ---
 
 # Stickers and callouts
 
-A callout is a finger pointing at the screen (a box, ring, arrow, underline or badge that lands on the right thing at the right word, then gets out of the way); a sticker punctuates one moment, like a 🔥 on "this is fire". Text the viewer should read is `text-overlays`; zooming and pacing a whole screen recording is `screen-recording-demos`. A style, count, size or timing the request sets for its elements replaces the defaults here; the limits on where an element may sit still hold. These are defaults for what the request leaves open; what the editor specifies wins.
+A callout is a finger pointing at the screen (a box, ring, arrow, underline or badge that lands on the right thing at the right word, then gets out of the way); a sticker punctuates one moment. Text the viewer should read, and the film's accent colour, is `text-overlays`: load it before choosing either; zooming and pacing a whole screen recording is `screen-recording-demos`. A style, count, size or timing the request sets for its elements replaces the defaults here; the limits on where an element may sit still hold. These are defaults for what the request leaves open; what the editor specifies wins.
 
 ## Decide
 
-- **Only what is not obvious.** Mark what the viewer would not find alone, not every sentence, because decoration pulls the eye off the content.
+- **Only what is not obvious.** Mark what the viewer would not find alone, not every sentence, because decoration pulls the eye off the content. In a film, a mark answers something the subject does: an arrow along the path they will take, a ring where they land, a line under a name. A shape that would mean the same on any other shot is filler; three or four that react beat ten that decorate.
 - **Land on the word.** Start when the thing is named, hold to the next beat, end before the next callout; 1.5–3 s is typical.
 - **One at a time.** Sequence callouts about different moments. Two that belong to one beat (a name and its button) may share the screen, staggered; never more than three elements at once.
 - **Pad the target.** A box is 10–20% bigger than what it frames; a marker covers the line's height, not more.
 - **Point, don't cover.** An arrow starts in empty space and its tip stops at the target's near edge, just short of the content; on the middle, the head hides it.
-- **One style per video.** Same preset, colour and stroke for every callout: yellow on dark interfaces, red on light ones. A tutorial's steps are numbered badges in order.
-- **Stickers punctuate.** One on the beat it answers (the joke, the reveal, the win), held 1–2 s, in empty space beside the subject; two at once is one too many.
+- **One hand per video.** One family of shapes, one `strokeWidth` and one colour throughout, so they look drawn by the same person. Pass `stroke` yourself: the film's accent or white, since the yellow and red the presets come in are for marking up a screen (yellow on dark interfaces, red on light ones). A tutorial's steps are numbered badges in order.
+- **Stickers are emoji art.** They belong where people talk in emoji: a reaction, a chat, a vlog joke. On filmed action a glossy flame or burst looks pasted on, so there use drawn shapes (`hand-drawn-arrow`, `hand-drawn-circle`, `underline-swoosh`, `zigzag-line`). If the brief asks for stickers too, place one or two that name the subject, on the beat they answer, held 1–2 s in empty space, never two at once.
 - **Animate the one that should catch the eye.** A 0.3–0.5 s entrance (a sticker pops, a box fades or pops in on the word) and at most one loop on screen, on a sticker, slow (a pulse of a second or more). A looping box or arrow pulls the eye off what it points at. Leave the way you came in, or fade.
 - **Where it may sit.** These limits are for stickers and badges, which choose their own spot; a callout stays on its target, even at an edge or as a ring around a face.
   - Inside the frame, the whole element 10% in from every edge.
@@ -28,7 +28,7 @@ A callout is a finger pointing at the screen (a box, ring, arrow, underline or b
 
 - No tool finds a button or a headline. Take the word's time from `get_mapped_transcript`, look with `get_frame` there, and place by what you see, in percent of the frame.
 - `add_shape` places a preset. The staples: `rounded-rect/highlight` (yellow outline box), `rounded-rect/filled` (solid box), `ellipse/outline` (red ring), `marker-highlight/yellow` (translucent marker), `line-arrow/red` (arrow), `underline-marker/yellow` (underline).
-- `search_elements` finds the rest (curved arrows, speech bubbles, stars, badges, icons) and every sticker ("fire" or 🔥). A badge takes a `label`: `numbered-circle/red-1` with `label: "2"` is step two.
+- `search_elements` finds the rest (curved arrows, speech bubbles, stars, badges, icons) and every sticker. A badge takes a `label`: `numbered-circle/red-1` with `label: "2"` is step two.
 - Boxes take `box {x, y, width, height}`: the centre in percent of the frame, the size in percent of the frame height. A 16:9 frame is 177.8 of those units wide (9:16 is 56.25), so on 16:9 a button a tenth of the frame wide is `width: 18`. Lines and arrows take `ends {x1, y1, x2, y2}` in percent of each axis; the head is at `x2, y2`.
 - `add_sticker` takes `xPercent` and `yPercent` for its centre and `sizePercent` for its height in percent of the frame height (30 unless given; it ends 3 s after `start` unless given). The position is its centre: a 30%-high sticker at `yPercent` 95 hangs off the picture, and one wholly outside the frame for its span is refused. Sticker art is 256 px and exports soft past about 1.5× that: keep `sizePercent` to about 35 on a 1080-high frame, 20 on a 1080×1920 vertical, 17 at 4K.
 - `set_shape_style` changes only what you pass, on one shape: colours, `strokeWidth` (the staples draw 0.8), `box` or `ends`. A sticker has no restyle tool.
@@ -48,7 +48,7 @@ A callout is a finger pointing at the screen (a box, ring, arrow, underline or b
 - `get_frame` at each element's midpoint shows it whole and on (or pointing at) the named thing.
 - It starts within a fraction of a second of the word and is gone before the next callout.
 - Nothing covers a face, a caption or the app's buttons. Judge faces on `get_frame`; on a clip with a cut-out (background removed), `measure_subject` over the element's span gives the head top and shoulder line, and the face is between.
-- No frame holds more than three elements.
+- No frame holds more than three elements. Across the film, one stroke colour and width, and each mark has something it reacts to; delete those that do not.
 
 ## Avoid
 
@@ -56,5 +56,6 @@ A callout is a finger pointing at the screen (a box, ring, arrow, underline or b
 - An arrow head on the target's centre.
 - Callouts that outlast the sentence, or one on every sentence.
 - A sticker blown past its sharp size.
+- Stock flames, bursts and stars standing in for energy the cut should have.
 - Looping boxes and arrows.
 - Re-adding a shape to restyle it.

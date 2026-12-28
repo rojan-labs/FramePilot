@@ -10,10 +10,10 @@ The motion language of a piece (which elements move, how they enter, hold and le
 
 ## Decide
 
-- **Choose a motion language for this piece.** The register sets it, read from the brief and the footage: quick pops and slides landing on the beat for energetic social and sport, slow fades and drifts for documentary, luxury and anything contemplative, hard cuts in and out for brutalist or glitch work, a bounce for kids and comedy. Decide it before the first element, say it in your plan, and give it to every element. A brief that asks for something animated, dynamic or kinetic is asking you to commit to a language and carry it through; leaving everything still does not answer it.
+- **Choose a motion language for this piece.** The register sets it, read from the brief and the footage: hard cuts and short slides landing on the beat for energetic sport and action, pops for social and chat, slow fades and drifts for documentary, luxury and anything contemplative, abrupt cuts and flicker for brutalist or glitch work, a bounce for kids and comedy. Decide it before the first element, say it in your plan, and give it to every element. A brief that asks for something animated, dynamic or kinetic is asking you to commit to a language and carry it through; leaving everything still does not answer it.
 - **Presets or keyframes.** `set_element_animation` presets are a fast, consistent language and suit most pieces. Hand keyframes (`add_keyframes`) are for what the presets do not have: a specific easing or travel, a scale-and-settle on a hero title, a move timed across several beats. One hero moment built by hand inside a preset language is a choice, not an inconsistency.
 - **Every move points at something.** A move lands the eye on a word, a product, a face or a new piece of information. When nothing new is being said or shown the move is noise, and leaving the frame still is a design decision.
-- **One language per video.** One entrance, one exit and one emphasis behaviour per role (every lower third alike, every callout alike), because consistency is what makes simple animation look designed. A different entrance on each title reads as templates stacked together.
+- **One language per video.** One or two entrances for the whole film, one exit, one emphasis, the same for every element of a role, because consistency is what makes simple animation look designed. A different entrance on each title reads as templates stacked together.
 - **Durations.** Quick moves take about 0.3–0.5 s: entrances, exits, a punch on a word. Deliberate moves take about 0.8–1.5 s: a push that settles. A slow push, or a drift on a still, spans the whole shot instead of moving and then sitting. An exit is no longer than its entrance, and a move never eats the reading time: the hold in `text-overlays` starts when the entrance ends.
 - **Ease every move.** Start slow, move fast, settle; constant-speed motion reads as mechanical. Ease-out for something arriving, ease-in for something leaving, ease-in-out for camera-like pushes and drifts.
 - **Hierarchy.** The hero element may travel further and take longer; supporting elements travel less and settle sooner. Related elements enter in sequence with small offsets, not all at once.
@@ -34,7 +34,7 @@ The motion language of a piece (which elements move, how they enter, hold and le
 
 ## Check
 
-- Repeated roles carry identical values: stickers and shapes show their in, out and loop on their timeline rows.
+- Count the entrances across the film (two at most). Repeated roles carry identical values: stickers and shapes show their in, out and loop on their timeline rows.
 - `get_frame` just after an entrance ends and again mid-hold: the element has settled inside the frame, is readable, and collides with nothing. Text stays readable for its whole hold.
 - No element is still animating in when its words are spoken or its target is named.
 - A still shows one instant. Smoothness, and how a move feels at speed, cannot be judged from frames: say so and leave that judgment to the editor's preview.
@@ -42,7 +42,7 @@ The motion language of a piece (which elements move, how they enter, hold and le
 ## Avoid
 
 - Motion as filler: zooms, shakes and bounces on everything.
-- The same `fade` on every piece by habit, or a still frame when the brief asked for motion.
+- The same `fade` or `pop` on every piece by habit, or a still frame when the brief asked for motion.
 - A different entrance, easing or duration for each element of one role.
 - Constant-speed moves.
 - Entrances longer than the text can afford, or text read while it is still moving.
