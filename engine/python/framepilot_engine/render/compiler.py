@@ -227,8 +227,10 @@ from framepilot_engine.render.transition_passes import NO_ROOM, Room
 from framepilot_engine.safety import PathTraversalError, resolve_within
 from framepilot_engine.timeline.models import (
     Clip,
+    Effect,
     Project,
     Timeline,
+    Track,
     TrackType,
     TranscriptWord,
 )
@@ -2338,8 +2340,13 @@ def _masked_effect(
     return same_size_transform(source, masked)
 
 
+def _sound_effect(clip: Clip) -> Effect | None:
+    """The one effect the mix reads: every audio processor and the fader's keyframes are on it."""
+    return next((e for e in clip.effects if e.type == "audio_gain"), None)
+
+
 def _audio_settings(clip: Clip) -> dict[str, Any]:
-    effect = next((e for e in clip.effects if e.type == "audio_gain"), None)
+    effect = _sound_effect(clip)
     return dict(effect.params) if effect is not None else {}
 
 
@@ -2466,7 +2473,7 @@ def _stream_audio_processors(source: Any, clip: Clip, params: Mapping[str, Any])
 def _gain_varies(clip: Clip, timeline: Timeline) -> bool:
     """Whether the clip's fader moves: a fade, a duck with something to duck under, or keyframes."""
     params = _audio_settings(clip)
-    effect = next((e for e in clip.effects if e.type == "audio_gain"), None)
+    effect = _sound_effect(clip)
     return (
         float(params.get("fadeInSeconds", 0.0) or 0.0) > 0.0
         or float(params.get("fadeOutSeconds", 0.0) or 0.0) > 0.0
@@ -2481,7 +2488,7 @@ def _authored_gain(
     """The clip's linear gain over clip-local seconds: fader or its keyframes, fades, ducking."""
     params = _audio_settings(clip)
     static = _audio_gain_factor(clip)
-    effect = next((e for e in clip.effects if e.type == "audio_gain"), None)
+    effect = _sound_effect(clip)
     # A mute wins over the keyframes.
     lane = (
         None
@@ -2541,6 +2548,99 @@ def _placed_sound(sound: Any, clip: Clip, track_id: str) -> Any:
     placed = sound.with_start(clip.start)
     placed._framepilot_track = track_id
     return placed
+
+
+def _is_heard(track: Track, kind: str) -> bool:
+    """Whether a clip of ``kind`` on ``track`` puts sound in the mix.
+
+    Hiding a track drops its footage, sound included; a sound clip has no picture to hide.
+    """
+    return not track.muted and (kind == "audio" or (kind == "video" and not track.hidden))
+
+
+def sound_project(project: Project, asset_kinds: Mapping[str, str | None]) -> Project:
+    """``project`` without what the mix never reads: equal for two edits that sound the same.
+
+    A sound-only compile is built from this and cached by it, so what is left out here cannot
+    reach a cached mix. Fields are therefore dropped by name and everything else is kept: a new
+    schema field makes the sound compile once too often until it is listed, never gives a stale
+    reading. Effects alone are kept by name, by the reader the mix itself uses
+    (:func:`_sound_effect`).
+
+    A silent track stays only while a duck follows it (:func:`_duck_intervals` reads where its
+    clips are, whatever they show).
+    """
+    heard = {
+        clip.id
+        for track in project.timeline.tracks
+        for clip in track.clips
+        if _is_heard(track, clip_kind(clip, track, asset_kinds))
+    }
+    followed = {
+        track_id
+        for track in project.timeline.tracks
+        for clip in track.clips
+        if clip.id in heard
+        for track_id in _duck_track_ids(_audio_settings(clip))
+    }
+
+    def without_picture(clip: Clip) -> Clip:
+        effect = _sound_effect(clip)
+        return clip.model_copy(
+            update={
+                "effects": [] if effect is None else [effect],
+                # The clip's own keyframes move its picture; the fader's are on its effect.
+                "keyframes": [],
+                "caption_style": None,
+                "caption_cue": None,
+                "crop": None,
+                "blend_mode": None,
+                "masks": None,
+            }
+        )
+
+    tracks = []
+    for track in project.timeline.tracks:
+        clips = [
+            without_picture(clip)
+            for clip in track.clips
+            if track.id in followed or clip.id in heard
+        ]
+        if clips:
+            tracks.append(
+                track.model_copy(
+                    update={
+                        "clips": clips,
+                        "locked": False,
+                        "caption_style": None,
+                        "effect_layers": [],
+                    }
+                )
+            )
+    # A followed track's silent clips keep their assets too: they say which clips are silent.
+    played = {clip.asset_id for track in tracks for clip in track.clips}
+    return project.model_copy(
+        update={
+            "name": "",
+            "assets": [
+                asset.model_copy(
+                    update={"original_name": None, "media": None, "folder_id": None, "source": None}
+                )
+                for asset in project.assets
+                if asset.id in played
+            ],
+            "folders": [],
+            "timeline": project.timeline.model_copy(
+                update={"tracks": tracks, "revision": None, "mask_presets": None}
+            ),
+            "transcript": [],
+            "markers": [],
+            "angle_groups": [],
+            "capability_packs": None,
+            "ai_memory": {},
+            "history": [],
+        }
+    )
 
 
 def sound_of_tracks(composition: Any, track_ids: Collection[str]) -> Any | None:
@@ -2670,7 +2770,7 @@ def compile_timeline(
                     # its neighbour and borrows its handle exactly as the full compile does.
                     _refuse_like_the_full_compile(clip, kind, track, asset_index)
                     continue
-                if sound_only and (track.muted or kind not in ("video", "audio")):
+                if sound_only and not _is_heard(track, kind):
                     continue
                 if kind in _PICTURE_KINDS:
                     if track.hidden:
