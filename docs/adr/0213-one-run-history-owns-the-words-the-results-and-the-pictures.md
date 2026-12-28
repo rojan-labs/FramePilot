@@ -125,8 +125,15 @@ prompt, tools and history, cut after the history mark, plus one line asking for 
 is dropped. It keeps the run's reasoning effort, because a different effort is a different cached prompt.
 Its cost counts towards the run.
 
-- **Limit.** Three refreshes per wait, which covers about 17 minutes. After that the cache lapses: an
-  editor who walked away from a question is not billed for as long as they are gone.
+- **Limit while tools work.** Twelve refreshes per wait, which covers about 53 minutes. A refresh costs a
+  tenth of the prompt's input price and writing it again costs 1.25 times it, so about twelve is where
+  refreshing stops paying. The limit was three for every wait at first. In a later run three background
+  removals took 24 minutes, the cache lapsed after the third refresh, and the next call wrote 161,484
+  tokens again. Six refreshes, at about 15,000 each, would have kept it.
+- **Limit while a question is open.** Three refreshes, which covers about 17 minutes. After that the
+  cache lapses: an editor who walked away is not billed for as long as they are gone. Only the time the
+  question is open counts here, so tools the same step runs before or after it have the longer limit.
+  Both limits start again at the next model call.
 - **It gives way.** The next real call aborts a refresh in flight and never waits for it. Stop, the end
   of the run and a failed refresh all end it. Nothing is sent once the cache has lapsed, for example
   after the machine slept, because that would only pay for writing it.

@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TimerApi } from '../reliability/timeout.js';
 import {
+  PROMPT_CACHE_EDITOR_REFRESH_LIMIT,
   PROMPT_CACHE_REFRESH_LIMIT,
   PROMPT_CACHE_REFRESH_MS,
   PromptCacheRefresher,
@@ -75,13 +76,58 @@ describe('PromptCacheRefresher', () => {
     expect(spy.mock.calls.map(([request]) => request)).toEqual(['step 1']);
   });
 
+  it('keeps a 24-minute step cached to its end', async () => {
+    const { clock, spy, refresher } = setup();
+    refresher.callStarted();
+    refresher.callEnded('step 10');
+    await clock.advance(24 * 60_000);
+    expect(spy).toHaveBeenCalledTimes(6);
+    expect(clock.pending()).toBe(1);
+  });
+
+  it('stops much sooner while the editor has not answered', async () => {
+    const { clock, spy, refresher } = setup();
+    refresher.callStarted();
+    refresher.callEnded('step 1');
+    await refresher.whileEditorAnswers(() => clock.advance(20 * PROMPT_CACHE_REFRESH_MS));
+    expect(spy).toHaveBeenCalledTimes(PROMPT_CACHE_EDITOR_REFRESH_LIMIT);
+    // The prompt lapsed long before the answer, so nothing pays to write it.
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('counts the question on its own in a step that also runs tools', async () => {
+    const { clock, spy, refresher } = setup();
+    refresher.callStarted();
+    refresher.callEnded('step 1');
+    await clock.advance(5 * PROMPT_CACHE_REFRESH_MS);
+    // Answered in the minute after the question's last refresh, with the prompt still cached.
+    await refresher.whileEditorAnswers(() => clock.advance(3 * PROMPT_CACHE_REFRESH_MS + 60_000));
+    expect(spy).toHaveBeenCalledTimes(5 + PROMPT_CACHE_EDITOR_REFRESH_LIMIT);
+    await clock.advance(20 * PROMPT_CACHE_REFRESH_MS);
+    // The tools after the answer go on, up to the limit of the whole wait.
+    expect(spy).toHaveBeenCalledTimes(PROMPT_CACHE_REFRESH_LIMIT);
+  });
+
+  it('does not start again when an answer arrives after the wait ended', async () => {
+    const { clock, refresher } = setup();
+    refresher.callStarted();
+    refresher.callEnded('step 1');
+    await expect(
+      refresher.whileEditorAnswers(async () => {
+        refresher.cancel();
+        throw new Error('stopped');
+      }),
+    ).rejects.toThrow('stopped');
+    expect(clock.pending()).toBe(0);
+  });
+
   it('re-arms, and lets the cache lapse after the limit', async () => {
     const { clock, spy, refresher } = setup();
     refresher.callStarted();
     refresher.callEnded('step 1');
     await clock.advance(2 * PROMPT_CACHE_REFRESH_MS);
     expect(spy).toHaveBeenCalledTimes(2);
-    await clock.advance(10 * PROMPT_CACHE_REFRESH_MS);
+    await clock.advance(20 * PROMPT_CACHE_REFRESH_MS);
     expect(spy).toHaveBeenCalledTimes(PROMPT_CACHE_REFRESH_LIMIT);
     expect(clock.pending()).toBe(0);
   });
@@ -91,7 +137,7 @@ describe('PromptCacheRefresher', () => {
     for (const step of ['step 1', 'step 2']) {
       refresher.callStarted();
       refresher.callEnded(step);
-      await clock.advance(10 * PROMPT_CACHE_REFRESH_MS);
+      await clock.advance(20 * PROMPT_CACHE_REFRESH_MS);
     }
     expect(spy).toHaveBeenCalledTimes(2 * PROMPT_CACHE_REFRESH_LIMIT);
   });
@@ -143,7 +189,7 @@ describe('PromptCacheRefresher', () => {
     });
     refresher.callStarted();
     refresher.callEnded('step 1');
-    await clock.advance(10 * PROMPT_CACHE_REFRESH_MS);
+    await clock.advance(20 * PROMPT_CACHE_REFRESH_MS);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(clock.pending()).toBe(0);
   });

@@ -9640,8 +9640,16 @@ export class Orchestrator {
     const deadlineStopped = (): boolean =>
       deadline.expired() && !(options.signal?.aborted ?? false);
     const maxOpsPerTurn = agentOptions.maxOpsPerTurn ?? DEFAULT_MAX_OPS_PER_TURN;
+    // Every effect this executor runs waits on the editor, which is when the cached prompt gets
+    // the lower refresh limit.
+    const editorWaits = this.controlEffectExecutor(controls);
     const { runtime: effectRuntime, finish: finishEffects } = this.createRunRuntime(
-      this.controlEffectExecutor(controls),
+      editorWaits && {
+        run: (effect, waitSignal) => {
+          const answer = () => editorWaits.run(effect, waitSignal);
+          return cacheRefresher ? cacheRefresher.whileEditorAnswers(answer) : answer();
+        },
+      },
     );
     // Per-run evidence store (see `HostCallContext.evidence`): a repeat read on an
     // unchanged working copy is served from here and marked non-novel, so re-reading is
@@ -9887,6 +9895,7 @@ export class Orchestrator {
       usageCacheRead += cost.cacheRead;
       usageCacheWrite += cost.cacheCreation;
     };
+    /** Refreshes sent in the present wait. */
     let refreshCount = 0;
     /** The step whose tools the run is waiting on; names a refresh's manifest. */
     let refreshedStep = 0;
@@ -10305,6 +10314,7 @@ export class Orchestrator {
           // Only a reply with tool calls is followed by a wait and another call.
           if (!answer.aborted && answer.calls.length > 0) {
             refreshedStep = index;
+            refreshCount = 0;
             cacheRefresher?.callEnded(request);
           }
           return answer;
