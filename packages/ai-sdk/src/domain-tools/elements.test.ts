@@ -444,6 +444,24 @@ describe('set_shape_style', () => {
     expect(shapeParamsOf(apply(on, ops))).toMatchObject({ stroke: '#0a84ff', x: 50 });
   });
 
+  it('restyles the right half of a split shape and leaves the left alone', () => {
+    const on = withShape();
+    const split = apply(on, [{ type: 'split_clip', clipId: shapeId(on), at: 1.5 }]);
+    const halves = split.timeline.tracks
+      .flatMap((track) => track.clips)
+      .filter((clip) => clip.assetId === '__shape__');
+    const [left, right] = halves;
+    const after = apply(
+      split,
+      run('set_shape_style', { clipId: right!.id, stroke: '#0a84ff' }, split),
+    );
+    const strokeOf = (id: string) =>
+      after.timeline.tracks.flatMap((track) => track.clips).find((clip) => clip.id === id)!
+        .effects[0]!.params.stroke;
+    expect(strokeOf(right!.id)).toBe('#0a84ff');
+    expect(strokeOf(left!.id)).toBe(left!.effects[0]!.params.stroke);
+  });
+
   it('refuses a clip that is not a shape, and a change that leaves nothing drawn', () => {
     const on = withShape();
     expect(() => run('set_shape_style', { clipId: 'nope', stroke: 'red' }, on)).toThrow(
@@ -623,7 +641,13 @@ describe('shapeColour', () => {
 // entrance (a layer transition that names no clip), and an entrance on a clip that now starts on
 // a cut must name the clip before it — so the placement broke its neighbour.
 describe('add_shape keeps its neighbours valid (AL43, run 17)', () => {
-  const plain = (id: string, trackId: string, start: number, end: number, assetId = '__text__') => ({
+  const plain = (
+    id: string,
+    trackId: string,
+    start: number,
+    end: number,
+    assetId = '__text__',
+  ) => ({
     id,
     assetId,
     trackId,
@@ -706,7 +730,11 @@ describe('add_shape keeps its neighbours valid (AL43, run 17)', () => {
     const on = turn35();
     const result = landed(
       on,
-      run('add_shape', { shape: 'location-pin/yellow', trackId: 'STK', start: 16.1, end: 17.5 }, on),
+      run(
+        'add_shape',
+        { shape: 'location-pin/yellow', trackId: 'STK', start: 16.1, end: 17.5 },
+        on,
+      ),
     );
     expect(result.issues).toEqual([]);
     expect(result.valid).toBe(true);
@@ -734,7 +762,11 @@ describe('add_shape keeps its neighbours valid (AL43, run 17)', () => {
 
   it('refuses a trackId that names a picture or locked lane', () => {
     expect(() =>
-      run('add_shape', { shape: 'ellipse/outline', trackId: 'video_1', start: 1, end: 2 }, turn34()),
+      run(
+        'add_shape',
+        { shape: 'ellipse/outline', trackId: 'video_1', start: 1, end: 2 },
+        turn34(),
+      ),
     ).toThrow(
       'Shapes go on a graphics lane, and trackId names a picture or audio lane. Leave trackId ' +
         'out, or name a graphics lane from get_timeline.',

@@ -10,8 +10,10 @@
  * cutaway placer, which would cover-crop it to the full frame.
  */
 import {
+  SHAPE_EFFECT_TYPE,
   shapeDescriptor,
   type Asset,
+  type Clip,
   type Folder,
   type Timeline,
 } from '@framepilot/timeline-schema';
@@ -85,14 +87,21 @@ export function buildAddShapeOps(
  * The operation that changes some of a shape's params. The engine re-validates the merged
  * params, so a change that would leave the shape undrawable is refused before it lands.
  *
- * @param clipId - The shape clip.
+ * @param clip - The shape clip, whose own effect is addressed: the right half of a split clip has
+ *   a new clip id but keeps the effect id of the clip it was cut from.
  * @param changes - Only the keys that change; `undefined` removes a key.
  */
 export function setShapeParamsOp(
-  clipId: string,
+  clip: Pick<Clip, 'id' | 'effects'>,
   changes: Readonly<Record<string, unknown>>,
 ): Operation {
-  return { type: 'set_effect_params', clipId, effectId: shapeEffectId(clipId), params: changes };
+  const effect = clip.effects.find((candidate) => candidate.type === SHAPE_EFFECT_TYPE);
+  return {
+    type: 'set_effect_params',
+    clipId: clip.id,
+    effectId: effect?.id ?? shapeEffectId(clip.id),
+    params: changes,
+  };
 }
 
 /**
