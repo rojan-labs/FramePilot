@@ -1031,7 +1031,10 @@ export class LayerPreviewEngine {
     const source = this.sources.get(assetId);
     const proxyPath = this.assetsById.get(assetId)?.media?.proxyPath;
     if (!source || !proxyPath || source.url !== mediaSrc(proxyPath)) return frame;
-    return { endsBeforeSeconds: (frame + 0.5) / source.frameRate };
+    // The copy's own timestamps, not `frame / frameRate`: they hold for uneven frames as well.
+    const shownUs = source.timestampsUs[frame] ?? (frame * 1_000_000) / source.frameRate;
+    const nextUs = source.timestampsUs[frame + 1] ?? shownUs + 1_000_000 / source.frameRate;
+    return { endsBeforeSeconds: (shownUs + nextUs) / 2_000_000 };
   }
 
   /** The matte layers the plan's pictures draw, each at its picture's decoded source frame. */
