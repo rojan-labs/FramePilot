@@ -6,6 +6,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- Background removal shows in the preview for footage that is not 30 fps. The preview plays a 30 fps copy of the
+  video and looked each cut-out up by that copy's frame number, so a finished cut-out of 60 fps footage was left
+  out and the monitor said "Processing background removal". Exports were always right.
+- When a cut-out really has nothing for a moment, the monitor says "Background not removed at this moment".
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

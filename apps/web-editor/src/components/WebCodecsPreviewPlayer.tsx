@@ -804,7 +804,7 @@ export function WebCodecsPreviewPlayer({
   const [previewReduced, setPreviewReduced] = useState(false);
   const [textApproximate, setTextApproximate] = useState(false);
   const [maskRefusal, setMaskRefusal] = useState<MaskPreviewRefusal | null>(null);
-  /** BR5.1: a presented clip's background removal is still processing at this frame. */
+  /** BR5.1: a presented clip's background removal holds no frame for this moment. */
   const [matteProcessing, setMatteProcessing] = useState(false);
   const [maskView, setMaskView] = useState<MaskDebugView>('off');
   // The review list switches the monitor to Overlay when the editor opens a flagged moment
@@ -1251,7 +1251,7 @@ export function WebCodecsPreviewPlayer({
                     {[
                       previewReduced ? 'Preview reduced' : null,
                       textApproximate ? 'Preview text approximate' : null,
-                      matteProcessing ? 'Processing background removal' : null,
+                      matteProcessing ? 'Background not removed at this moment' : null,
                       maskRefusal === null
                         ? null
                         : maskRefusal.task !== null

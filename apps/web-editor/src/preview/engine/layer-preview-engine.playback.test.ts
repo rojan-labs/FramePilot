@@ -357,17 +357,12 @@ describe('LayerPreviewEngine mattes', () => {
     delete (window as unknown as { __fpMatteArtifactUrl?: unknown }).__fpMatteArtifactUrl;
   });
 
-  it('keeps an outgoing shot cut out through its transition, on the last matte frame (#161)', async () => {
-    // The matte covers the 60 source frames the shot shows; the ramp shows frame 60 on.
-    mattes.frameCount = 60;
+  /** A background removal of `count` source frames from `firstFrame`, served to the engine. */
+  function matteOf(timeBase: readonly [number, number], firstFrame: number, count: number) {
+    mattes.frameCount = count;
+    const pts = Array.from({ length: count }, (_, i) => (firstFrame + i) * timeBase[0]);
     const framesJson = new TextEncoder().encode(
-      JSON.stringify({
-        version: 1,
-        timeBase: [1, 30],
-        originPts: 0,
-        firstFrame: 0,
-        pts: Array.from({ length: 60 }, (_, i) => i),
-      }),
+      JSON.stringify({ version: 1, timeBase: [1, timeBase[1]], originPts: 0, firstFrame, pts }),
     );
     (window as unknown as { __fpMatteArtifactUrl: unknown }).__fpMatteArtifactUrl = (
       key: string,
@@ -398,6 +393,50 @@ describe('LayerPreviewEngine mattes', () => {
         modelDigests: [],
       },
     });
+    return { matte, fetched };
+  }
+
+  it('cuts out a shot played from a proxy that runs at another frame rate', async () => {
+    // 59.94 fps footage cut out from source frame 60; the 30 fps proxy shows it from frame 30.
+    const { matte, fetched } = matteOf([1001, 60000], 60, 60);
+    const asset = videoAsset({ fps: 59.94, proxyPath: 'proxy.mp4' });
+    const processing: boolean[] = [];
+    const engine = new LayerPreviewEngine(canvas(), {
+      onMatteProcessingChange: (value) => processing.push(value),
+    });
+    await engine.setProject(
+      project({
+        asset,
+        url: mediaSrc('proxy.mp4'),
+        timeline: {
+          tracks: [
+            {
+              id: 'v1',
+              type: 'video',
+              // A freeze, as the shot this was found on.
+              clips: [clip('c1', 0, 1, { sourceStart: 1.5, speed: 0, masks: [matte] })],
+            },
+          ],
+        } as unknown as Timeline,
+      }),
+    );
+    await settle();
+    await engine.seek(0.5);
+    const layers = compositor.renders.at(-1)!.layers as {
+      step: { frame: number };
+      mattes?: { frames: Map<string, { alpha: Uint8Array } | null> };
+    }[];
+    expect(layers[0]!.step.frame).toBe(45);
+    // Proxy frame 45 is source frame 90, the artifact's 30th.
+    expect(layers[0]!.mattes?.frames.get('cut')?.alpha[0]).toBe(30);
+    expect(processing).toEqual([]);
+    fetched.mockRestore();
+    engine.dispose();
+  });
+
+  it('keeps an outgoing shot cut out through its transition, on the last matte frame (#161)', async () => {
+    // The matte covers the 60 source frames the shot shows; the ramp shows frame 60 on.
+    const { matte, fetched } = matteOf([1, 30], 0, 60);
     const transition = {
       id: 'c2__transition',
       type: 'transition',

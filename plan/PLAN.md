@@ -12725,6 +12725,10 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE58** A finished masking job is never reported as failed. ONNX Runtime's built-in telemetry upload aborted
   the worker while it exited, after its result was sent, when the job took about 10 s. The host turns that
   telemetry off for every pack, keeps a delivered result whatever the exit code, and says why a pack stopped.
+- [x] **PE59** Cut-outs show in the preview on proxies. A proxy is 30 fps, and the monitor looked mattes up by its
+  frame number, so mattes of 59.94 fps footage were "unprocessed". A proxy picture is now matched by its time.
+  Evidence: the rule named the right source frame for 24 of 24 proxy frames compared by pixels, and the four
+  cut-out shots of the skate edit draw in the desktop app where the old lookup drew none.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools
