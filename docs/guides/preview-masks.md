@@ -297,9 +297,12 @@ read over `fp-media` on the desktop) in the same pass as every other kind:
 
 - **Frame identity.** The matte frame is the one whose source frame is the picture's decoded
   source frame (`frames.json` `firstFrame` + index), exactly as `render/mattes.py` binds it; a
-  speed ramp, reverse or VFR source changes the picture's frame and the matte follows. A frame
+  speed ramp, reverse or VFR source changes the picture's frame and the matte follows. A proxy is
+  re-timed to 30 fps, so its frame numbers are not the source's: a proxy picture is matched by time
+  instead (`ProxyPicture`), as the last source frame before the midpoint to the next proxy frame,
+  which is the frame ffmpeg's `fps` filter kept. A frame
   outside the artifact is _unprocessed_: the layer is left out (as if disabled), the monitor says
-  "Processing background removal", and no neighbouring frame is ever used. A frame whose pts does
+  "Background not removed at this moment", and no neighbouring frame is ever used. A frame whose pts does
   not belong to the picture's timestamp is refused as misaligned.
 - **Under a transition (#161).** The shot on the other side of the cut is drawn past its own frames.
   Its matte was made with a handle for that, so each picture reads its own matte frame, checked

@@ -75,7 +75,10 @@ function artifactFiles(extra: Record<string, unknown> = {}): {
   return { mask, files };
 }
 
-function harness(files: Map<string, Uint8Array>, info = { width: 8, height: 4 }) {
+function harness(
+  files: Map<string, Uint8Array>,
+  info: { width: number; height: number; frameCount?: number } = { width: 8, height: 4 },
+) {
   const store = new Map<string, MatteFrameData>();
   const cache: MatteFrameCache = {
     get: (key) => store.get(key),
@@ -86,9 +89,9 @@ function harness(files: Map<string, Uint8Array>, info = { width: 8, height: 4 })
       type: 'matteLoaded' as const,
       requestId: 0,
       sourceId: '',
+      frameCount: FRAMES.pts.length,
       ...info,
       format: 'gray8' as const,
-      frameCount: FRAMES.pts.length,
       intraOnly: true,
     })),
     decodeMatte: vi.fn(async (_id: string, frame: number) => ({
@@ -132,7 +135,7 @@ describe('MatteSource', () => {
     const { mask, files } = artifactFiles();
     const { source, client } = harness(files);
     expect(source.lookup(mask, 11, null).state).toBe('pending');
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 11 }]);
     const ready = source.lookup(mask, 11, 5632 / 15360);
     expect(ready.state).toBe('ready');
     expect(ready.state === 'ready' && ready.frame.alpha?.[0]).toBe(1);
@@ -145,13 +148,42 @@ describe('MatteSource', () => {
     expect(source.lookup(mask, 14, null).state).toBe('unprocessed');
   });
 
+  it('reads a proxy picture by its time, since a proxy numbers its own frames', async () => {
+    // 59.94 fps footage from frame 794 (13.2465 s): the clip that showed no cut-out at 0:05.
+    const pts = Array.from({ length: 61 }, (_, i) => (794 + i) * 1001);
+    const frames = { version: 1, timeBase: [1, 60000], originPts: 0, firstFrame: 794, pts };
+    const bytes = encoder.encode(JSON.stringify(frames));
+    const { mask, files } = artifactFiles();
+    files.set('frames.json', bytes);
+    const pinned = mask.artifact.files.map((file) =>
+      file.name === 'frames.json' ? { ...file, sha256: sha(bytes) } : file,
+    );
+    const own = { ...mask, artifact: { ...mask.artifact, files: pinned } } as MatteMask;
+    const { source } = harness(files, { width: 8, height: 4, frameCount: pts.length });
+    /** Frame `n` of a 30 fps proxy. */
+    const proxy = (n: number) => ({ endsBeforeSeconds: (n + 0.5) / 30 });
+    await source.ensure([{ mask: own, picture: proxy(412) }]);
+
+    // Measured against the real proxy: its frame 412 is source frame 824, and 413 is 826.
+    expect(source.frameIndexFor(own, proxy(412))).toBe(824 - 794);
+    expect(source.frameIndexFor(own, proxy(413))).toBe(826 - 794);
+    expect(source.lookup(own, proxy(412), 412 / 30).state).toBe('ready');
+    // By its number, frame 412 is before the artifact.
+    expect(source.lookup(own, 412, 412 / 30).state).toBe('unprocessed');
+    // The artifact ends at source frame 854: proxy 427 is 854, 428 is past it, 396 before it.
+    expect(source.frameIndexFor(own, proxy(427))).toBe(60);
+    expect(source.frameIndexFor(own, proxy(428))).toBeNull();
+    expect(source.frameIndexFor(own, proxy(396))).toBeNull();
+    expect(source.frameIndexFor(own, proxy(428), true)).toBe(60);
+  });
+
   it('holds the nearest frame for a request that asks for it, and only for that one', async () => {
     const { mask, files } = artifactFiles();
     const { source, client } = harness(files);
     // The artifact holds source frames 10 to 13.
     await source.ensure([
-      { mask, sourceFrame: 40, hold: true },
-      { mask, sourceFrame: 2, hold: true },
+      { mask, picture: 40, hold: true },
+      { mask, picture: 2, hold: true },
     ]);
     expect(client.decodeMatte.mock.calls.map((call) => call[1]).sort()).toEqual([0, 3]);
     const alphaOf = (sourceFrame: number, pictureSeconds: number) => {
@@ -171,7 +203,7 @@ describe('MatteSource', () => {
   it('still refuses a misaligned frame inside the artifact when holding', async () => {
     const { mask, files } = artifactFiles();
     const { source } = harness(files);
-    await source.ensure([{ mask, sourceFrame: 11, hold: true }]);
+    await source.ensure([{ mask, picture: 11, hold: true }]);
     expect(source.lookup(mask, 11, 5632 / 15360, null, true).state).toBe('ready');
     expect(source.lookup(mask, 11, 6144 / 15360, null, true)).toMatchObject({
       state: 'refused',
@@ -182,10 +214,10 @@ describe('MatteSource', () => {
   it('ranks wanted frames nearest first, and a dropped request is not a failed frame', async () => {
     const { mask, files } = artifactFiles();
     const { source, client } = harness(files);
-    await source.ensure([{ mask, sourceFrame: 10 }]);
+    await source.ensure([{ mask, picture: 10 }]);
     source.want([
-      { mask, sourceFrame: 12 },
-      { mask, sourceFrame: 11 },
+      { mask, picture: 12 },
+      { mask, picture: 11 },
     ]);
     const ranks: (number | null)[] = [];
     let lastRank: () => number | null = () => 0;
@@ -206,22 +238,22 @@ describe('MatteSource', () => {
         data: new Uint8Array(32).fill(frame).buffer,
       };
     });
-    await source.ensure([{ mask, sourceFrame: 12 }]);
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 12 }]);
+    await source.ensure([{ mask, picture: 11 }]);
     expect(ranks).toEqual([0, 1]);
     // Asked for outside the wanted set: ranked after it, never refused.
-    await source.ensure([{ mask, sourceFrame: 13 }]);
+    await source.ensure([{ mask, picture: 13 }]);
     expect(ranks[2]).toBe(2);
     expect(source.lookup(mask, 13, null).state).toBe('pending');
     // A later `want` without it: waiting requests for it would be dropped.
-    source.want([{ mask, sourceFrame: 11 }]);
+    source.want([{ mask, picture: 11 }]);
     expect(lastRank()).toBeNull();
   });
 
   it('refuses a misaligned frame, a digest mismatch and a size mismatch with the export remedy', async () => {
     const { mask, files } = artifactFiles();
     const aligned = harness(files);
-    await aligned.source.ensure([{ mask, sourceFrame: 11 }]);
+    await aligned.source.ensure([{ mask, picture: 11 }]);
     expect(aligned.source.lookup(mask, 11, 0.9)).toMatchObject({
       state: 'refused',
       code: 'matte_frame_misaligned',
@@ -230,11 +262,11 @@ describe('MatteSource', () => {
     const tampered = new Map(files);
     tampered.set('frames.json', encoder.encode(JSON.stringify({ ...FRAMES, firstFrame: 11 })));
     const digest = harness(tampered);
-    await digest.source.ensure([{ mask, sourceFrame: 11 }]);
+    await digest.source.ensure([{ mask, picture: 11 }]);
     expect(digest.source.lookup(mask, 11, null)).toMatchObject({ code: 'matte_digest_mismatch' });
 
     const resized = harness(files, { width: 16, height: 4 });
-    await resized.source.ensure([{ mask, sourceFrame: 11 }]);
+    await resized.source.ensure([{ mask, picture: 11 }]);
     expect(resized.source.lookup(mask, 11, null)).toMatchObject({ code: 'matte_size_mismatch' });
   });
 
@@ -358,12 +390,12 @@ describe('the monitor tier (PX5.3)', () => {
 
   it('decontaminates from the tier where the picture was decoded at its size', async () => {
     const { mask, source, decoded } = tiered();
-    await source.ensure([{ mask, sourceFrame: 10 }]);
+    await source.ensure([{ mask, picture: 10 }]);
     // The first ask of a clip knows no decode size yet: the foreground master, as before.
     expect(decoded).toEqual(['matte@0', 'foreground@0']);
     expect(source.lookup(mask, 11, null, { width: 4, height: 2 }).state).toBe('pending');
     await settle();
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 11 }]);
     expect(decoded.slice(2)).toEqual(['matte@1', 'planes@1']);
     const ready = source.lookup(mask, 11, null, { width: 4, height: 2 });
     expect(ready.state === 'ready' && ready.frame.planes?.width).toBe(4);
@@ -384,14 +416,14 @@ describe('the monitor tier (PX5.3)', () => {
   it('decodes the foreground master for a picture decoded at another size', async () => {
     const { mask, source, decoded } = tiered();
     expect(source.lookup(mask, 10, null, { width: 4, height: 2 }).state).toBe('pending');
-    await source.ensure([{ mask, sourceFrame: 10 }]);
+    await source.ensure([{ mask, picture: 10 }]);
     await settle();
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 11 }]);
     expect(decoded).toContain('planes@1');
     expect(decoded).not.toContain('foreground@1');
     // The same clip decoded larger (say, shown bigger): the tier does not fit it.
     expect(source.lookup(mask, 11, null, { width: 8, height: 4 }).state).toBe('pending');
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 11 }]);
     expect(decoded).toContain('foreground@1');
     const ready = source.lookup(mask, 11, null, { width: 8, height: 4 });
     expect(ready.state === 'ready' && ready.frame.foreground).not.toBeNull();
@@ -405,7 +437,7 @@ describe('the monitor tier (PX5.3)', () => {
     const { mask, source, decoded } = tiered(changes);
     source.lookup(mask, 10, null, { width: 4, height: 2 });
     await settle();
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 11 }]);
     expect(source.debugState(mask).tier).toBeNull();
     expect(decoded).not.toContain('planes@1');
     expect(decoded).toContain('foreground@1');
@@ -503,11 +535,11 @@ describe('the tier alpha plane (PX5.8)', () => {
 
   /** Report the tier's size for the clip, then prefetch frame 11 (index 1). */
   async function prefetch(source: MatteSource, mask: MatteMask): Promise<void> {
-    await source.ensure([{ mask, sourceFrame: 10 }]);
+    await source.ensure([{ mask, picture: 10 }]);
     source.lookup(mask, 10, null, TIER_SIZE);
     // The manifest, then planes.mkv, then alpha.mkv open one after the other.
     for (let step = 0; step < 5; step += 1) await settle();
-    await source.ensure([{ mask, sourceFrame: 11 }]);
+    await source.ensure([{ mask, picture: 11 }]);
   }
 
   it('reads a default soft matte from the planes and the alpha plane, never its samples', async () => {
@@ -566,7 +598,7 @@ describe('the tier alpha plane (PX5.8)', () => {
     const soft = mask();
     await prefetch(source, soft);
     expect(source.lookup(soft, 11, null, { width: 8, height: 4 }).state).toBe('pending');
-    await source.ensure([{ mask: soft, sourceFrame: 11 }]);
+    await source.ensure([{ mask: soft, picture: 11 }]);
     expect(decoded).toContain('matte@1');
     const ready = source.lookup(soft, 11, null, { width: 8, height: 4 });
     expect(ready.state === 'ready' && ready.frame.alpha).not.toBeNull();

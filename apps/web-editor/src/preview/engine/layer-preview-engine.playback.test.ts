@@ -28,6 +28,8 @@ const decoder = vi.hoisted(() => ({
   immediate: true,
   /** The size the fake decoder hands frames back at (a proxy of a portrait clip is upright). */
   size: { width: 64, height: 36 },
+  /** When frame `n` of a source is shown, in microseconds. */
+  timeUs: (n: number): number => Math.round(n * 33_333),
   /** Each source load and the quarter turns it asked the worker for. */
   loads: [] as { url: string; rotation: number }[],
   restarts: 0,
@@ -49,7 +51,7 @@ vi.mock('../decode/worker-client.js', () => {
         frameRate: 30,
         frameDurationUs: 33_333,
         frameTimesSec: null,
-        presentationTimestampsUs: Array.from({ length: 300 }, (_, i) => Math.round(i * 33_333)),
+        presentationTimestampsUs: Array.from({ length: 300 }, (_, i) => decoder.timeUs(i)),
         fileBytes: new ArrayBuffer(0),
         streamed: false,
         soundReadable: true,
@@ -65,7 +67,7 @@ vi.mock('../decode/worker-client.js', () => {
       const answer = {
         pictures: Array.from({ length: to - from + 1 }, (_, i) => ({
           chunkIndex: from + i,
-          timestampUs: Math.round((from + i) * 33_333),
+          timestampUs: decoder.timeUs(from + i),
           picture: {
             kind: 'i420' as const,
             width,
@@ -339,6 +341,7 @@ beforeEach(() => {
   decoder.released = 0;
   decoder.immediate = true;
   decoder.size = { width: 64, height: 36 };
+  decoder.timeUs = (n) => Math.round(n * 33_333);
   compositor.renders = [];
   clock.nowUs = 0;
   clock.scheduled = [];
@@ -357,17 +360,17 @@ describe('LayerPreviewEngine mattes', () => {
     delete (window as unknown as { __fpMatteArtifactUrl?: unknown }).__fpMatteArtifactUrl;
   });
 
-  it('keeps an outgoing shot cut out through its transition, on the last matte frame (#161)', async () => {
-    // The matte covers the 60 source frames the shot shows; the ramp shows frame 60 on.
-    mattes.frameCount = 60;
+  /** A background removal of `count` source frames from `firstFrame`, served to the engine. */
+  function matteOf(
+    timeBase: readonly [number, number],
+    firstFrame: number,
+    count: number,
+    ptsOf = (frame: number): number => frame * timeBase[0],
+  ) {
+    mattes.frameCount = count;
+    const pts = Array.from({ length: count }, (_, i) => ptsOf(firstFrame + i));
     const framesJson = new TextEncoder().encode(
-      JSON.stringify({
-        version: 1,
-        timeBase: [1, 30],
-        originPts: 0,
-        firstFrame: 0,
-        pts: Array.from({ length: 60 }, (_, i) => i),
-      }),
+      JSON.stringify({ version: 1, timeBase: [1, timeBase[1]], originPts: 0, firstFrame, pts }),
     );
     (window as unknown as { __fpMatteArtifactUrl: unknown }).__fpMatteArtifactUrl = (
       key: string,
@@ -398,6 +401,60 @@ describe('LayerPreviewEngine mattes', () => {
         modelDigests: [],
       },
     });
+    return { matte, fetched };
+  }
+
+  /** The alpha drawn for proxy frame 45 of a shot frozen there, and any "not removed" reports. */
+  async function frozenOnProxyFrame45({ matte, fetched }: ReturnType<typeof matteOf>) {
+    const processing: boolean[] = [];
+    const engine = new LayerPreviewEngine(canvas(), {
+      onMatteProcessingChange: (value) => processing.push(value),
+    });
+    await engine.setProject(
+      project({
+        asset: videoAsset({ proxyPath: 'proxy.mp4' }),
+        url: mediaSrc('proxy.mp4'),
+        timeline: {
+          tracks: [
+            {
+              id: 'v1',
+              type: 'video',
+              clips: [clip('c1', 0, 1, { sourceStart: 1.5, speed: 0, masks: [matte] })],
+            },
+          ],
+        } as unknown as Timeline,
+      }),
+    );
+    await settle();
+    await engine.seek(0.5);
+    const layers = compositor.renders.at(-1)!.layers as {
+      step: { frame: number };
+      mattes?: { frames: Map<string, { alpha: Uint8Array } | null> };
+    }[];
+    expect(layers[0]!.step.frame).toBe(45);
+    fetched.mockRestore();
+    engine.dispose();
+    return { alpha: layers[0]!.mattes?.frames.get('cut')?.alpha[0], processing };
+  }
+
+  it('cuts out a shot played from a proxy that runs at another frame rate', async () => {
+    // 59.94 fps footage cut out from source frame 60. Proxy frame 45 is source frame 90.
+    const drawn = await frozenOnProxyFrame45(matteOf([1001, 60000], 60, 60));
+    expect(drawn).toEqual({ alpha: 30, processing: [] });
+  });
+
+  it('reads the times of a proxy whose frames are uneven, not its average rate', async () => {
+    // Shown at 1.75 s although 45 frames at 30 fps are 1.5 s; the source has the same frames.
+    decoder.timeUs = (n) => (n <= 30 ? n * 33_333 : 30 * 33_333 + (n - 30) * 50_000);
+    const drawn = await frozenOnProxyFrame45(
+      matteOf([1, 1_000_000], 20, 60, (frame) => decoder.timeUs(frame)),
+    );
+    expect(drawn).toEqual({ alpha: 25, processing: [] });
+  });
+
+  it('keeps an outgoing shot cut out through its transition, on the last matte frame (#161)', async () => {
+    // The matte covers the 60 source frames the shot shows; the ramp shows frame 60 on.
+    const { matte, fetched } = matteOf([1, 30], 0, 60);
     const transition = {
       id: 'c2__transition',
       type: 'transition',

@@ -85,7 +85,7 @@ import {
   type MatteMask,
   type MatteStackInputs,
 } from '../masks/mask-stack.js';
-import { MatteSource, type MatteFrameRequest } from '../masks/matte-source.js';
+import { MatteSource, type MatteFrameRequest, type MattePicture } from '../masks/matte-source.js';
 import { STILL_MATTE_SOURCE_FRAME, STILL_MATTE_SOURCE_SECONDS } from '../masks/still-matte.js';
 import { TrackSource } from '../masks/track-source.js';
 import { resolveTrackArtifactLocator } from '../masks/track-location.js';
@@ -1017,11 +1017,24 @@ export class LayerPreviewEngine {
     return Math.min(Math.max(0, source.frame), Math.max(0, info.frameCount - 1));
   }
 
-  /** The source frame a picture's matte is read at: the decoded frame, or a still's one frame. */
-  private matteSourceFrameFor(layer: FramePlanLayer): number | null {
-    return layer.source?.assetKind === 'image'
-      ? STILL_MATTE_SOURCE_FRAME
-      : this.frameIndexFor(layer);
+  /** What a picture's matte is read by: the decoded frame, or a still's one frame. */
+  private mattePictureFor(layer: FramePlanLayer): MattePicture | null {
+    if (layer.source?.assetKind === 'image') return STILL_MATTE_SOURCE_FRAME;
+    const frame = this.frameIndexFor(layer);
+    return frame === null || !layer.source
+      ? null
+      : this.mattePictureAt(layer.source.assetId, frame);
+  }
+
+  /** Decoded frame `frame` of an asset, as its mattes know it: a proxy counts its own frames. */
+  private mattePictureAt(assetId: string, frame: number): MattePicture {
+    const source = this.sources.get(assetId);
+    const proxyPath = this.assetsById.get(assetId)?.media?.proxyPath;
+    if (!source || !proxyPath || source.url !== mediaSrc(proxyPath)) return frame;
+    // The copy's own timestamps, not `frame / frameRate`: they hold for uneven frames as well.
+    const shownUs = source.timestampsUs[frame] ?? (frame * 1_000_000) / source.frameRate;
+    const nextUs = source.timestampsUs[frame + 1] ?? shownUs + 1_000_000 / source.frameRate;
+    return { endsBeforeSeconds: (shownUs + nextUs) / 2_000_000 };
   }
 
   /** The matte layers the plan's pictures draw, each at its picture's decoded source frame. */
@@ -1030,12 +1043,12 @@ export class LayerPreviewEngine {
     for (const layer of plan.layers) {
       if (layer.kind !== 'picture' || layer.clipId === null) continue;
       if (!layer.mask?.layers.some((planned) => planned.kind === 'matte')) continue;
-      const frame = this.matteSourceFrameFor(layer);
+      const picture = this.mattePictureFor(layer);
       const clip = this.clipsById.get(layer.clipId);
-      if (frame === null || clip === undefined) continue;
+      if (picture === null || clip === undefined) continue;
       const hold = holdsNearestMatte(layer);
       for (const mask of clip.masks ?? []) {
-        if (mask.enabled && mask.kind === 'matte') needs.push({ mask, sourceFrame: frame, hold });
+        if (mask.enabled && mask.kind === 'matte') needs.push({ mask, picture, hold });
       }
     }
     return needs;
@@ -1578,6 +1591,7 @@ export class LayerPreviewEngine {
           clip,
           placed,
           STILL_MATTE_SOURCE_FRAME,
+          STILL_MATTE_SOURCE_FRAME,
           null,
           decoded,
           matteStates,
@@ -1645,10 +1659,12 @@ export class LayerPreviewEngine {
         tracks,
       );
       if (!placed) continue;
+      const mattePicture = this.mattePictureAt(asset.id, frame);
       const resolved = this.resolveMattes(
         clip,
         placed,
         frame,
+        mattePicture,
         cached.timestampUs / 1_000_000,
         placed.decode.kind === 'scaled'
           ? placed.decode
@@ -1663,7 +1679,7 @@ export class LayerPreviewEngine {
         layer.role === 'clip' && layer.clipId === this.maskViewClipId && step.mask !== null;
       const flagged =
         viewed && this.maskView === 'flagged' && step.mask !== null
-          ? this.isFlagged(step.mask.stack.mattes, frame, layer.mask?.sourceTime ?? null)
+          ? this.isFlagged(step.mask.stack.mattes, mattePicture, layer.mask?.sourceTime ?? null)
           : false;
       layers.push({
         kind: 'picture',
@@ -1687,7 +1703,7 @@ export class LayerPreviewEngine {
   }
 
   /**
-   * The matte frames `placed`'s mask stack draws with, looked up at `sourceFrame`, each lookup
+   * The matte frames `placed`'s mask stack draws with, looked up by `picture`, each lookup
    * recorded in `matteStates`. `'pending'` means a matte frame is still loading and the paused
    * frame must wait for it. A refused matte returns the step unmasked, carrying why: the export
    * refuses that clip, so the monitor draws it unmasked and says so.
@@ -1701,6 +1717,7 @@ export class LayerPreviewEngine {
     clip: Clip,
     placed: PictureRasterStep,
     sourceFrame: number,
+    picture: MattePicture,
     pictureSeconds: number | null,
     decoded: PixelSize,
     matteStates: MatteDebugState[],
@@ -1719,7 +1736,7 @@ export class LayerPreviewEngine {
     let processing = false;
     const frames = new Map<string, MatteFrameData | null>();
     for (const mask of step.mask.stack.mattes) {
-      const found = this.mattes.lookup(mask, sourceFrame, pictureSeconds, decoded, hold);
+      const found = this.mattes.lookup(mask, picture, pictureSeconds, decoded, hold);
       matteStates.push({
         clipId: clip.id,
         maskId: mask.id,
@@ -1728,7 +1745,7 @@ export class LayerPreviewEngine {
         pictureSeconds,
         state: found.state,
         code: found.state === 'refused' ? found.code : null,
-        frameIndex: this.mattes.frameIndexFor(mask, sourceFrame, hold),
+        frameIndex: this.mattes.frameIndexFor(mask, picture, hold),
         // The compositor takes the tier's planes whenever they fit, foreground or not, so
         // one frame is always drawn one way.
         fromTier:
@@ -1763,14 +1780,14 @@ export class LayerPreviewEngine {
   }
 
   /**
-   * BR5.2: whether a matte frame at source frame `sourceFrame` needs review: in the pack's
+   * BR5.2: whether the matte frame of `picture` needs review: in the pack's
    * `report.json` flags (read once per artifact, digest-verified) or the mask's own review
    * ranges, and not approved. The report arrives asynchronously; the paused frame is presented
    * again when it does.
    */
   private isFlagged(
     mattes: readonly MatteMask[],
-    sourceFrame: number,
+    picture: MattePicture,
     sourceTime: number | null,
   ): boolean {
     for (const mask of mattes) {
@@ -1795,7 +1812,7 @@ export class LayerPreviewEngine {
         });
       }
       const ranges = this.flaggedRanges.get(key);
-      const index = this.mattes.frameIndexFor(mask, sourceFrame);
+      const index = this.mattes.frameIndexFor(mask, picture);
       if (ranges && index !== null && isFlaggedFrame(ranges, index)) return true;
     }
     return false;
@@ -2491,7 +2508,7 @@ export class LayerPreviewEngine {
 
   /** The cache key a matte need occupies, once its artifact's index is known. */
   private matteKeysOf(need: MatteFrameRequest): string[] {
-    const key = this.mattes.cacheKeyFor(need.mask, need.sourceFrame, need.hold);
+    const key = this.mattes.cacheKeyFor(need.mask, need.picture, need.hold);
     return key === null ? [] : [key];
   }
 

@@ -239,10 +239,27 @@ export function matteFrameAligned(
   return Math.abs(at - pictureSeconds) < half;
 }
 
-/** One matte frame asked for, by the decode-order source frame of the picture it cuts out. */
+/**
+ * A picture decoded from the asset's proxy. A proxy is re-timed to a constant rate
+ * (`media/derive.py`, ffmpeg's `fps` filter), so its frame numbers are not the source's: a 30 fps
+ * proxy of 59.94 fps footage counts half as fast, and a matte looked up by that number is missed
+ * or is another moment's.
+ */
+export interface ProxyPicture {
+  /**
+   * Seconds halfway from this proxy frame to the next. The filter keeps the last source frame that
+   * rounds to a proxy frame, so the picture is the last source frame before this.
+   */
+  readonly endsBeforeSeconds: number;
+}
+
+/** Which source picture a matte cuts out: its decode-order frame, or the proxy frame shown. */
+export type MattePicture = number | ProxyPicture;
+
+/** One matte frame asked for, by the picture it cuts out. */
 export interface MatteFrameRequest {
   readonly mask: MatteMask;
-  readonly sourceFrame: number;
+  readonly picture: MattePicture;
   /**
    * The plan's `outsideArtifact: 'hold-nearest'`, which only an under-layer has (#161): a source
    * frame the artifact does not hold is read at the nearest one it does. A matte is made with a
@@ -252,9 +269,29 @@ export interface MatteFrameRequest {
   readonly hold?: boolean;
 }
 
-/** The matte frame index that answers `sourceFrame`, or `null` when the artifact holds none. */
-function matteIndexOf(frames: MatteFrames, sourceFrame: number, hold: boolean): number | null {
-  const index = sourceFrame - frames.firstFrame;
+/** The matte frame before `endsBeforeSeconds`; `-1` or `pts.length` when the artifact has none. */
+function matteIndexBefore(frames: MatteFrames, endsBeforeSeconds: number): number {
+  const count = frames.pts.length;
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (matteFrameSeconds(frames, middle) < endsBeforeSeconds) low = middle + 1;
+    else high = middle;
+  }
+  if (low < count || count < 2) return low - 1;
+  // Past the last frame: that frame's picture only until the source's next frame is due.
+  const end = matteFrameSeconds(frames, count - 1);
+  const interval = end - matteFrameSeconds(frames, count - 2);
+  return end + interval < endsBeforeSeconds ? count : count - 1;
+}
+
+/** The matte frame index that answers `picture`, or `null` when the artifact holds none. */
+function matteIndexOf(frames: MatteFrames, picture: MattePicture, hold: boolean): number | null {
+  const index =
+    typeof picture === 'number'
+      ? picture - frames.firstFrame
+      : matteIndexBefore(frames, picture.endsBeforeSeconds);
   const last = frames.pts.length - 1;
   if (index >= 0 && index <= last) return index;
   return hold ? Math.min(Math.max(index, 0), last) : null;
@@ -407,11 +444,11 @@ export class MatteSource {
   ) {}
 
   /**
-   * The matte frame for `mask` at decode-order source frame `sourceFrame`, as far as it is known
-   * now. `pending` starts the work; {@link ensure} awaits it.
+   * The matte frame for `mask` that cuts out `picture`, as far as it is known now. `pending` starts the work; {@link ensure} awaits it.
    *
    * @param pictureSeconds - The presented picture's timestamp (seconds from the source's first
-   *   frame), for the alignment check; `null` skips it.
+   *   frame), for the alignment check; `null` skips it. A proxy picture is matched by its time, so
+   *   it has nothing further to check.
    * @param decoded - PX5.3: the size the picture was decoded at. A decontaminating mask is
    *   ready with the monitor tier's planes only at that size; without it, only the foreground
    *   master will do. Remembered, so a prefetch fetches what the next lookups will want.
@@ -419,7 +456,7 @@ export class MatteSource {
    */
   lookup(
     mask: MatteMask,
-    sourceFrame: number,
+    picture: MattePicture,
     pictureSeconds: number | null,
     decoded: { readonly width: number; readonly height: number } | null = null,
     hold = false,
@@ -430,11 +467,11 @@ export class MatteSource {
     if (decoded !== null) this.rememberSize(artifact, decoded.width, decoded.height);
     const frames = artifact.frames;
     if (frames === null) return { state: 'pending' };
-    const index = matteIndexOf(frames, sourceFrame, hold);
+    const index = matteIndexOf(frames, picture, hold);
     if (index === null) return { state: 'unprocessed' };
     // A held frame belongs to another picture by definition; every other one must be this one's.
-    const held = index !== sourceFrame - frames.firstFrame;
-    if (!held && pictureSeconds !== null && !matteFrameAligned(frames, index, pictureSeconds)) {
+    const numbered = typeof picture === 'number' && index === picture - frames.firstFrame;
+    if (numbered && pictureSeconds !== null && !matteFrameAligned(frames, index, pictureSeconds)) {
       return refused('matte_frame_misaligned');
     }
     const failed = this.failedFrames.get(`${mask.artifact.key}@${index}`);
@@ -503,26 +540,26 @@ export class MatteSource {
   }
 
   /** The matte frame index that answers a request, when the artifact is loaded and has one. */
-  frameIndexFor(mask: MatteMask, sourceFrame: number, hold = false): number | null {
+  frameIndexFor(mask: MatteMask, picture: MattePicture, hold = false): number | null {
     const frames = this.artifacts.get(mask.artifact.key)?.frames ?? null;
-    return frames === null ? null : matteIndexOf(frames, sourceFrame, hold);
+    return frames === null ? null : matteIndexOf(frames, picture, hold);
   }
 
   /** The shared-cache key of the frame {@link frameIndexFor} names. */
-  cacheKeyFor(mask: MatteMask, sourceFrame: number, hold = false): string | null {
-    const index = this.frameIndexFor(mask, sourceFrame, hold);
+  cacheKeyFor(mask: MatteMask, picture: MattePicture, hold = false): string | null {
+    const index = this.frameIndexFor(mask, picture, hold);
     return index === null ? null : matteCacheKey(mask.artifact.key, index);
   }
 
   /** Wait until every `lookup` of these requests is no longer `pending`. */
   async ensure(requests: readonly MatteFrameRequest[]): Promise<void> {
     await Promise.all(
-      requests.map(async ({ mask, sourceFrame, hold }) => {
+      requests.map(async ({ mask, picture, hold }) => {
         const artifact = this.artifact(mask);
         await artifact.ready;
         const frames = artifact.frames;
         if (artifact.refusal !== null || frames === null) return;
-        const index = matteIndexOf(frames, sourceFrame, hold === true);
+        const index = matteIndexOf(frames, picture, hold === true);
         if (index === null) return;
         if (mask.decontaminate || matteAlphaTierable(mask)) this.loadTier(artifact);
         const wants = this.prefetchWants(artifact, mask);
@@ -551,8 +588,8 @@ export class MatteSource {
    */
   want(requests: readonly MatteFrameRequest[]): void {
     const wanted = new Map<string, number>();
-    requests.forEach(({ mask, sourceFrame, hold }, position) => {
-      const index = this.frameIndexFor(mask, sourceFrame, hold);
+    requests.forEach(({ mask, picture, hold }, position) => {
+      const index = this.frameIndexFor(mask, picture, hold);
       if (index === null) return;
       const key = `${mask.artifact.key}@${index}`;
       if (!wanted.has(key)) wanted.set(key, position);
