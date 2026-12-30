@@ -9,6 +9,7 @@
 import { estimateTokens } from '../context-builder.js';
 import { estimateImageTokens } from '../references/images.js';
 import type { AiImage, AiMessage } from '../providers/types.js';
+import { renderChanges, renderFull, type ProjectState } from './project-state-log.js';
 
 /** A result that left the request and is not held in the evidence store. */
 export const CLEARED_RESULT_MARKER = '[old result cleared — re-read if needed]';
@@ -42,6 +43,8 @@ const TEXT_SHARE = 0.35;
 const PICTURE_SHARE = 0.25;
 /** How far a compaction goes, as a share of the budget it broke. */
 const COMPACT_TO = 0.5;
+/** From this share of a full copy up, a list of changes is no cheaper to read than the copy. */
+const CHANGES_WORTH_A_FULL_COPY = 0.5;
 /** Steps whose entries are never dropped whole, however small the window. */
 const KEPT_STEPS = 6;
 
@@ -107,12 +110,20 @@ interface HistoryPicture {
 interface HistoryEntry {
   /**
    * Words are the model's or the editor's own and are the last thing to go. A playbook never
-   * goes, and is charged to the request beside the budget rather than to it.
+   * goes, and is charged to the request beside the budget rather than to it. So is a state
+   * entry: a copy of the project, or what changed in it since the entry before.
    */
-  readonly kind: 'words' | 'result' | 'playbook';
+  readonly kind: 'words' | 'result' | 'playbook' | 'state';
   readonly step: number;
   lines: string[];
   readonly pictures: HistoryPicture[];
+}
+
+/** The project as the history has told it so far. */
+interface ShownProject {
+  readonly state: ProjectState;
+  /** What the changes since the last full copy add up to, in estimated tokens. */
+  readonly changeTokens: number;
 }
 
 /** A picture of a cut that never stood on the timeline is never the current one. */
@@ -151,6 +162,7 @@ export class RunHistory {
   private latestStep = 0;
   private cutRevision = 0;
   private cutState = 'as this run found it';
+  private shownProject: ShownProject | undefined;
   private readonly pinned = new Set<string>();
 
   /**
@@ -219,7 +231,49 @@ export class RunHistory {
    * not count: its call and its recall handle stay.
    */
   public get holdsWholeRun(): boolean {
-    return this.entries.length > 0 && this.omitted === 0 && !this.restored;
+    return this.hasEntries && this.omitted === 0 && !this.restored;
+  }
+
+  /** Has anything happened yet? A copy of the project is not something the run did. */
+  public get hasEntries(): boolean {
+    return this.entries.some((entry) => entry.kind !== 'state');
+  }
+
+  /**
+   * Tell the run how the project stands: whole the first time, then only what changed, and
+   * nothing when nothing did. It is here because the end of the request is billed in full on
+   * every step, and most of the project is the same as the step before.
+   */
+  public showProject(state: ProjectState): void {
+    const shown = this.shownProject;
+    const changes = shown === undefined ? '' : renderChanges(shown.state, state);
+    if (shown !== undefined && changes === '') return;
+    const full = renderFull(state);
+    const fullTokens = estimateTokens(full);
+    const tokens = estimateTokens(changes);
+    const changeTokens = (shown?.changeTokens ?? 0) + tokens;
+    const when =
+      this.latestStep === 0 ? 'as this run begins' : `after step ${String(this.latestStep)}`;
+    if (
+      shown === undefined ||
+      tokens >= fullTokens * CHANGES_WORTH_A_FULL_COPY ||
+      changeTokens > fullTokens
+    ) {
+      this.shownProject = { state, changeTokens: 0 };
+      this.append('state', [`The project ${when}. This replaces every earlier copy:\n\n${full}`]);
+      return;
+    }
+    this.shownProject = { state, changeTokens };
+    this.append('state', [
+      `What changed in the project ${when}. Each row below is the whole row now, and everything ` +
+        `else is as last listed:\n\n${changes}`,
+    ]);
+  }
+
+  /** Take every copy of the project out, so the next one is sent whole. */
+  public forgetProject(): void {
+    this.shownProject = undefined;
+    this.entries = this.entries.filter((entry) => entry.kind !== 'state');
   }
 
   /** Something that happened to the run outside a step's tool results. */
@@ -284,6 +338,8 @@ export class RunHistory {
       { section: 'run history', tokens: text - this.textTokens() },
       { section: 'run history pictures', tokens: pictures - this.shownPictureTokens() },
     ].filter(({ tokens }) => tokens > 0);
+    // The provider writes everything again after a compaction, so the superseded copies go now.
+    if (removed.length > 0) this.forgetProject();
     return {
       removedTokenEstimate: removed.reduce((sum, { tokens }) => sum + tokens, 0),
       removedSections: removed.map(({ section }) => section),
@@ -317,20 +373,29 @@ export class RunHistory {
       : '';
   }
 
-  /** The history as plain lines, for a checkpoint. */
+  /**
+   * The history as plain lines, for a checkpoint. The project is left out: the editor may
+   * change it before the run is resumed, and a resumed run starts with a full copy.
+   */
   public lines(): string[] {
-    return this.entries.flatMap((entry) => [
-      ...entry.lines,
-      ...entry.pictures.map(
-        (picture) => `Step ${entry.step}: seen then, no longer shown: ${picture.caption}`,
-      ),
-    ]);
+    return this.entries
+      .filter((entry) => entry.kind !== 'state')
+      .flatMap((entry) => [
+        ...entry.lines,
+        ...entry.pictures.map(
+          (picture) => `Step ${entry.step}: seen then, no longer shown: ${picture.caption}`,
+        ),
+      ]);
   }
 
   /** Estimated tokens of the text the budget governs, or of one kind of entry. */
   public textTokens(kind?: HistoryEntry['kind']): number {
     return this.entries
-      .filter((entry) => (kind === undefined ? entry.kind !== 'playbook' : entry.kind === kind))
+      .filter((entry) =>
+        kind === undefined
+          ? entry.kind === 'words' || entry.kind === 'result'
+          : entry.kind === kind,
+      )
       .reduce((sum, entry) => sum + estimateTokens(entryText(entry)), 0);
   }
 

@@ -121,9 +121,9 @@ export interface AiMessage {
    *
    * Set by `orchestrator.ts#agentMessages` on the message carrying the agent contract
    * and the committed plan — content that is byte-identical on every turn of a run. After it
-   * come the run history, loaded playbooks included, which has its own mark
-   * ({@link historyBoundary}), and content that changes turn to turn (the project
-   * snapshot, the state briefing), which must stay outside the cached prefix.
+   * come the run history, loaded playbooks and the project included, which has its own mark
+   * ({@link historyBoundary}), and content that changes turn to turn (the STATE header, the
+   * state briefing), which must stay outside the cached prefix.
    *
    * Advisory: providers without prompt caching ignore it, and a wrong value costs cache
    * efficiency, never correctness.

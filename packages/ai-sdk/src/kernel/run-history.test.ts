@@ -13,6 +13,8 @@ import {
   type TurnPicture,
 } from './run-history.js';
 import { estimateImageTokens } from '../references/images.js';
+import { renderFull, type ProjectState } from './project-state-log.js';
+import { estimateTokens } from '../context-builder.js';
 
 const ROOMY = { textTokens: 1_000_000, pictureTokens: 1_000_000 };
 const NO_EDITS = { count: 0, landed: false };
@@ -354,5 +356,110 @@ describe('RunHistory', () => {
     resumed.record(step(20, { notes: [`Read → ${'x'.repeat(2_000)}`] }));
     resumed.fit({ textTokens: 200, pictureTokens: 0 });
     expect(textOf(resumed)).toContain('The swoosh at 0:17.8');
+  });
+});
+
+describe('the project in the history', () => {
+  /** A layer of `count` clips, the ones in `moved` starting a tenth of a second later. */
+  const project = (count: number, ...moved: readonly number[]): ProjectState => [
+    {
+      kind: 'layers',
+      label: 'timeline summary',
+      heading: 'Timeline:',
+      layers: [
+        {
+          trackId: 'v1',
+          facts: 'video',
+          head: 'Layer 1/1 (front, video) "v1"',
+          tail: [],
+          rows: Array.from({ length: count }, (_, i) => {
+            const text = `clip_${i}[${i}${moved.includes(i) ? '.1' : ''}s]`;
+            return { key: `clip_${i}`, text, listed: text };
+          }),
+        },
+      ],
+    },
+  ];
+  const CLIPS = 60;
+  const copies = (history: RunHistory): string[] =>
+    history
+      .messages()
+      .map((m) => m.content)
+      .filter((content) => content.includes('This replaces every earlier copy'));
+
+  it('is sent whole, then as what changed, then not at all', () => {
+    const history = new RunHistory(true);
+    history.showProject(project(CLIPS));
+    history.record(step(1, { edits: ONE_EDIT }));
+    const before = history.messages().map((m) => m.content);
+    expect(before[0]).toContain(
+      `The project as this run begins. This replaces every earlier copy:\n\n${renderFull(project(CLIPS))}`,
+    );
+    history.showProject(project(CLIPS, 3));
+    const after = history.messages();
+    expect(after.map((m) => m.content).slice(0, before.length)).toEqual(before);
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.at(-1)).toMatchObject({ historyBoundary: true });
+    expect(after.at(-1)!.content).toMatch(/^What changed in the project after step 1\./);
+    expect(after.at(-1)!.content).toContain('- "v1" (video): clip_3[3.1s]');
+    history.showProject(project(CLIPS, 3));
+    expect(history.messages()).toEqual(after);
+  });
+
+  it('is sent whole again when the changes are half of it, or have added up to all of it', () => {
+    const large = new RunHistory(true);
+    large.showProject(project(CLIPS));
+    large.showProject(project(CLIPS, ...Array.from({ length: CLIPS / 2 }, (_, i) => i)));
+    expect(copies(large)).toHaveLength(2);
+
+    const small = new RunHistory(true);
+    small.showProject(project(CLIPS));
+    let steps = 0;
+    for (; copies(small).length === 1; steps += 1) small.showProject(project(CLIPS, steps));
+    expect(steps).toBeGreaterThan(5);
+    const changes = small.messages().filter((m) => m.content.startsWith('What changed'));
+    expect(changes.length).toBe(steps - 1);
+    // Every copy stays until a compaction: taking one out would bill what follows it again.
+    expect(small.messages()).toHaveLength(steps + 1);
+  });
+
+  it('leaves one full copy after a compaction, at the end', () => {
+    const history = new RunHistory(true);
+    history.showProject(project(CLIPS));
+    for (let n = 1; n <= 12; n += 1) {
+      history.record(step(n, { notes: [`Read → ${'x'.repeat(2_000)}`] }));
+      history.showProject(project(CLIPS, n));
+    }
+    history.fit({ ...ROOMY, textTokens: 2_000 });
+    expect(history.textTokens('state')).toBe(0);
+    history.showProject(project(CLIPS, 12));
+    expect(history.messages().filter((m) => /project (after|as)/.test(m.content))).toHaveLength(1);
+    expect(copies(history)).toEqual([history.messages().at(-1)!.content]);
+  });
+
+  it('is charged beside the text budget and is not something the run did', () => {
+    const history = new RunHistory(true);
+    history.showProject(project(CLIPS));
+    expect(history.textTokens()).toBe(0);
+    expect(history.textTokens('state')).toBeGreaterThan(estimateTokens(renderFull(project(CLIPS))));
+    expect(history.hasEntries).toBe(false);
+    expect(history.holdsWholeRun).toBe(false);
+    expect(history.fit({ textTokens: 0, pictureTokens: 0 }).removedSections).toEqual([]);
+    expect(copies(history)).toHaveLength(1);
+    history.record(step(1));
+    expect(history.holdsWholeRun).toBe(true);
+  });
+
+  it('is not saved, so a resumed run gets a full copy', () => {
+    const history = new RunHistory(true);
+    history.showProject(project(CLIPS));
+    history.record(step(1));
+    history.showProject(project(CLIPS, 1));
+    expect(history.lines()).toEqual(['Step 1: Did thing 1']);
+    const resumed = new RunHistory(true);
+    resumed.restore(history.lines());
+    resumed.showProject(project(CLIPS, 1));
+    expect(copies(resumed)).toHaveLength(1);
+    expect(resumed.messages().at(-1)!.content).toContain(renderFull(project(CLIPS, 1)));
   });
 });

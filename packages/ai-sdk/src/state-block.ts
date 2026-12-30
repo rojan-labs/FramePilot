@@ -80,15 +80,20 @@ function trackEntry(track: Track): string {
   return `{ id: ${track.id}, kind: ${track.type}, clips: ${String(track.clips.length)} }`;
 }
 
+/** The facts of the `project { … }` line that come before its tracks. */
+function projectFacts(project: Project): string {
+  const { width, height } = project.resolution;
+  return (
+    `id: ${project.id}, aspect: ${aspectLabel(width, height)}, fps: ${String(project.fps)}, ` +
+    `duration: ${seconds(timelineDurationSeconds(project.timeline))}, ` +
+    `resolution: ${String(width)}x${String(height)}`
+  );
+}
+
 /** The `project { … }` line. Pure. */
 export function renderProjectState(project: Project): string {
-  const { width, height } = project.resolution;
   const tracks = project.timeline.tracks.map(trackEntry).join(', ');
-  return (
-    `project  { id: ${project.id}, aspect: ${aspectLabel(width, height)}, fps: ${String(project.fps)}, ` +
-    `duration: ${seconds(timelineDurationSeconds(project.timeline))}, ` +
-    `resolution: ${String(width)}x${String(height)}, tracks: [${tracks}] }`
-  );
+  return `project  { ${projectFacts(project)}, tracks: [${tracks}] }`;
 }
 
 /** The `timeline { … }` line. Pure. */
@@ -106,4 +111,14 @@ export function renderTimelineState(input: StateBlockInput): string {
  */
 export function renderStateBlock(input: StateBlockInput): string {
   return ['STATE', renderProjectState(input.project), renderTimelineState(input)].join('\n');
+}
+
+/**
+ * The block an edit run writes again on every step. Its layers are in the run history's copy of
+ * the project (ADR 0213), so listing them here would bill them twice.
+ */
+export function renderRunStateBlock(input: StateBlockInput): string {
+  return ['STATE', `project  { ${projectFacts(input.project)} }`, renderTimelineState(input)].join(
+    '\n',
+  );
 }

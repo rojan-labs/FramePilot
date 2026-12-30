@@ -4,6 +4,7 @@
  * A travel run told its client that every hiker shot was already used when it had shown 3 s of
  * clips that run 15 s, because the bin said only "placed".
  */
+import { renderFull } from './kernel/project-state-log.js';
 import { describe, expect, it } from 'vitest';
 import type { Clip, Project, Track } from '@framepilot/timeline-schema';
 import { makeProject } from './__fixtures__/project.js';
@@ -152,12 +153,12 @@ describe('the shots of a source that holds several', () => {
 });
 
 describe('where the run reads it', () => {
-  it('rides on the bin row, below the part of the prompt that is cached', () => {
+  it('rides on the bin row, outside the part of the prompt that is fixed for the run', () => {
     const { split } = assembleContext({
       project: film([track([clip(0, 3, 6.4)])]),
       userPrompt: 'more of the hiker',
     });
-    expect(split.volatile).toContain('- hike [video] 15s · in the film 3–6.4');
+    expect(renderFull(split.project!)).toContain('- hike [video] 15s · in the film 3–6.4');
     expect(split.stable).not.toContain('in the film');
   });
 

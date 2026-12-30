@@ -88,6 +88,7 @@ import {
   resolveToolConcurrency,
 } from './concurrency.js';
 import {
+  PROJECT_HEADER_LABEL,
   type AssembledSection,
   type ContextInput,
   assembleContext,
@@ -255,6 +256,7 @@ import {
   framesBlock,
   agentModeInstruction,
   agentPlanBlock,
+  PROJECT_IS_IN_THE_HISTORY,
   agentSteeringBlock,
   repairPassInstruction,
 } from './prompts.js';
@@ -378,6 +380,40 @@ import { editorVoiceFor } from './editor-voice-registry.js';
 import { skippedChange, tallied, whyNotApplied } from './editor-reason.js';
 import { recordToolRun, recordedToolInput } from './run-log.js';
 import { IMPLICIT_ONLY_TOOL_NAMES, QUESTION_ROUTE_PERMISSIONS, selectTools } from './tool-scope.js';
+
+/**
+ * The tier account of a request whose project is told by the run history: the timeline-tier rows
+ * become one row for what the history holds of them, and the header row counts the shorter header
+ * an edit run sends. A tier dropped for room keeps its own rows, which say what is missing.
+ */
+function agentSections(
+  assembled: readonly AssembledSection[],
+  headerTokens: number,
+  projectTokens: number,
+): AssembledSection[] {
+  const moved = assembled.filter(({ tier, included }) => tier === 'timeline' && included);
+  return [
+    ...assembled
+      .filter((section) => !moved.includes(section))
+      .map((section) =>
+        section.label === PROJECT_HEADER_LABEL
+          ? { ...section, tokenEstimate: headerTokens }
+          : section,
+      ),
+    ...(moved.length === 0
+      ? []
+      : [
+          {
+            tier: 'timeline' as const,
+            // The parts are named so a run's own record still says whether, for one, a footage
+            // map was in the request (GAP-020).
+            label: `project state (${moved.map(({ label }) => label).join(', ')})`,
+            tokenEstimate: projectTokens,
+            included: true,
+          },
+        ]),
+  ];
+}
 
 /**
  * The tool context for the next call in the same step, once a call has advanced the working
@@ -4789,8 +4825,8 @@ export class Orchestrator {
     //
     // The head therefore now sits in its own message directly after the system + history
     // prefix, flagged `cacheBoundary` so the Anthropic provider can put a breakpoint at
-    // its end. Everything genuinely turn-varying — the project snapshot, the request, the
-    // briefing, steering — follows the run history, in the final message.
+    // its end. Everything genuinely turn-varying — the STATE header, the briefing,
+    // steering — follows the run history, in the final message.
     // `assembleContext` returns [system, ...history, project+request] — always at least
     // two messages, and the last is always the project block, so the split is total.
     const stablePrefix = base.slice(0, -1);
@@ -4799,12 +4835,16 @@ export class Orchestrator {
     // prefix share fell from 85% to 45% — coverage bought with cache, which is not a
     // trade the phase is allowed to make.
     //
-    // Only the TIMELINE summary actually varies per turn: it is rendered from the
-    // mutating working copy. The transcript, the footage map, the memory tiers and the
-    // skills manifest are fixed for the run, so they belong ABOVE the cache boundary with
-    // the stable head rather than below it. `AssembledContext.split` draws that line;
-    // `messages` is unchanged, so every non-agent route keeps the prompt it had.
-    const { stable: stableContext, volatile: volatileContext } = assembled.split;
+    // The transcript, the memory tiers and the skills manifest are fixed for the run, so they
+    // belong ABOVE the cache boundary with the stable head rather than below it. The project
+    // is told through the run history, whole once and then only what changed (ADR 0213).
+    // `AssembledContext.split` draws those lines; `messages` is unchanged, so every
+    // non-agent route keeps the prompt it had.
+    const {
+      stable: stableContext,
+      volatile: volatileContext,
+      project: projectState,
+    } = assembled.split;
     // The history may take only room that exists: measured the way the manifest measures it,
     // window − output − headroom − what is already assembled.
     const budget = resolveContextBudget(input, this.stepProvider(), reservedTokens);
@@ -4817,7 +4857,15 @@ export class Orchestrator {
       budget.headroom -
       (budget.reservedPromptTokens ?? 0) -
       assembledTokens;
-    const historyCompaction = history.fit(historyBudget(remainingCapacity));
+    // `assembledTokens` prices one full copy of the project, which this request may add. What
+    // the history already holds of it comes on top.
+    const historyRoom = (): number => remainingCapacity - history.textTokens('state');
+    // No copy stays when the tier was dropped, because the turn message says it is not here;
+    // nor when the older copies no longer fit, because the newest one alone does.
+    if (projectState === undefined || historyRoom() < 0) history.forgetProject();
+    const historyCompaction = history.fit(historyBudget(historyRoom()));
+    if (projectState !== undefined) history.showProject(projectState);
+    const projectTokens = history.textTokens('state');
     const historyMessages = history.messages();
     const currentCut = history.currentCutLine();
     const steeringBlock = agentSteeringBlock(steeringMessage);
@@ -4844,8 +4892,10 @@ export class Orchestrator {
       : '';
     const turnMessage: AiMessage = {
       role: 'user',
-      content: `${volatileContext}${briefing}${steeringBlock}${
-        historyMessages.length === 0 ? '\n\nNo actions taken yet.' : ''
+      content: `${volatileContext}${
+        projectState === undefined ? '' : `\n\n${PROJECT_IS_IN_THE_HISTORY}`
+      }${briefing}${steeringBlock}${
+        !history.hasEntries ? '\n\nNo actions taken yet.' : ''
       }${currentCut === '' ? '' : `\n\n${currentCut}`}`,
     };
     // The editor's reference pictures (EQ18) ride BELOW the cache boundary, in a message of
@@ -4878,7 +4928,7 @@ export class Orchestrator {
         // The stable head is not assembled by `assembleContext`, so it has to be added
         // here or `withRemainder` buckets it.
         sections: [
-          ...assembled.sections,
+          ...agentSections(assembled.sections, estimateTokens(volatileContext), projectTokens),
           ...stableHead.sections,
           // The briefing and the per-turn steering are built HERE, not by `assembleContext`,
           // so without rows of their own they fall into `withRemainder`'s "additional
@@ -4894,7 +4944,7 @@ export class Orchestrator {
                   included: true,
                 },
               ]),
-          ...(historyMessages.length === 0
+          ...(!history.hasEntries
             ? []
             : [
                 {

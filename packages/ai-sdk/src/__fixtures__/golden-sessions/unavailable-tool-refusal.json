@@ -122,7 +122,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13377,
+      "usedTokens": 13416,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -141,74 +141,60 @@
             "id": "s2",
             "type": "system",
             "label": "project header",
-            "tokenEstimate": 59,
+            "tokenEstimate": 37,
             "included": true
           },
           {
             "id": "s3",
-            "type": "retrieved_evidence",
-            "label": "timeline summary",
-            "tokenEstimate": 46,
-            "included": true
-          },
-          {
-            "id": "s4",
-            "type": "retrieved_evidence",
-            "label": "media bin",
-            "tokenEstimate": 40,
-            "included": true
-          },
-          {
-            "id": "s5",
-            "type": "retrieved_evidence",
-            "label": "source media",
-            "tokenEstimate": 23,
-            "included": true
-          },
-          {
-            "id": "s6",
             "type": "retrieved_evidence",
             "label": "transcript slice",
             "tokenEstimate": 11,
             "included": true
           },
           {
-            "id": "s7",
+            "id": "s4",
             "type": "skill",
             "label": "skills manifest",
             "tokenEstimate": 1894,
             "included": true
           },
           {
-            "id": "s8",
+            "id": "s5",
             "type": "latest_user_message",
             "label": "user request",
             "tokenEstimate": 8,
             "included": true
           },
           {
-            "id": "s9",
+            "id": "s6",
+            "type": "retrieved_evidence",
+            "label": "project state (timeline summary, media bin, source media)",
+            "tokenEstimate": 126,
+            "included": true
+          },
+          {
+            "id": "s7",
             "type": "system",
             "label": "agent contract",
             "tokenEstimate": 2607,
             "included": true
           },
           {
-            "id": "s10",
+            "id": "s8",
             "type": "system",
             "label": "run briefing",
             "tokenEstimate": 151,
             "included": true
           },
           {
-            "id": "s11",
+            "id": "s9",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 6,
+            "tokenEstimate": 50,
             "included": true
           },
           {
-            "id": "s12",
+            "id": "s10",
             "type": "tool_schemas",
             "label": "tool definitions",
             "tokenEstimate": 8339,
@@ -219,9 +205,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13377,
+          "estimatedInputTokensBeforeSend": 13416,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178431,
+          "estimatedRemainingCapacity": 178392,
           "calculationSource": "local_estimate"
         },
         "compaction": {
@@ -405,7 +391,7 @@
       "ts": 1000,
       "turnId": "turn_golden",
       "type": "context_usage",
-      "usedTokens": 13477,
+      "usedTokens": 13494,
       "contextWindow": 200000,
       "estimated": true,
       "manifest": {
@@ -424,81 +410,67 @@
             "id": "s2",
             "type": "system",
             "label": "project header",
-            "tokenEstimate": 59,
+            "tokenEstimate": 37,
             "included": true
           },
           {
             "id": "s3",
-            "type": "retrieved_evidence",
-            "label": "timeline summary",
-            "tokenEstimate": 46,
-            "included": true
-          },
-          {
-            "id": "s4",
-            "type": "retrieved_evidence",
-            "label": "media bin",
-            "tokenEstimate": 40,
-            "included": true
-          },
-          {
-            "id": "s5",
-            "type": "retrieved_evidence",
-            "label": "source media",
-            "tokenEstimate": 23,
-            "included": true
-          },
-          {
-            "id": "s6",
             "type": "retrieved_evidence",
             "label": "transcript slice",
             "tokenEstimate": 11,
             "included": true
           },
           {
-            "id": "s7",
+            "id": "s4",
             "type": "skill",
             "label": "skills manifest",
             "tokenEstimate": 1894,
             "included": true
           },
           {
-            "id": "s8",
+            "id": "s5",
             "type": "latest_user_message",
             "label": "user request",
             "tokenEstimate": 8,
             "included": true
           },
           {
-            "id": "s9",
+            "id": "s6",
+            "type": "retrieved_evidence",
+            "label": "project state (timeline summary, media bin, source media)",
+            "tokenEstimate": 126,
+            "included": true
+          },
+          {
+            "id": "s7",
             "type": "system",
             "label": "agent contract",
             "tokenEstimate": 2607,
             "included": true
           },
           {
-            "id": "s10",
+            "id": "s8",
             "type": "system",
             "label": "run briefing",
             "tokenEstimate": 182,
             "included": true
           },
           {
-            "id": "s11",
+            "id": "s9",
             "type": "conversation",
             "label": "run history",
             "tokenEstimate": 53,
             "included": true
           },
           {
-            "id": "s12",
+            "id": "s10",
             "type": "system",
             "label": "additional request content",
-            "tokenEstimate": 22,
+            "tokenEstimate": 44,
             "included": true
           },
           {
-            "id": "s13",
+            "id": "s11",
             "type": "tool_schemas",
             "label": "tool definitions",
             "tokenEstimate": 8339,
@@ -509,9 +481,9 @@
         "usage": {
           "modelContextLimit": 200000,
           "limitAssumed": true,
-          "estimatedInputTokensBeforeSend": 13477,
+          "estimatedInputTokensBeforeSend": 13494,
           "reservedOutputTokens": 8192,
-          "estimatedRemainingCapacity": 178331,
+          "estimatedRemainingCapacity": 178314,
           "toolSchemaTokensRebilled": 0,
           "calculationSource": "local_estimate"
         },

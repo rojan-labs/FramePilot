@@ -33,7 +33,14 @@ import type { ContextBudget, ContextTier } from './reliability/types.js';
 import { readMemory } from './memory-store.js';
 import { SYSTEM_PROMPT } from './prompts.js';
 import { summarizeScopedMemory } from './scoped-memory.js';
-import { renderStateBlock } from './state-block.js';
+import {
+  renderSection,
+  type ProjectState,
+  type StateLayer,
+  type StateRow,
+  type StateSection,
+} from './kernel/project-state-log.js';
+import { renderRunStateBlock, renderStateBlock, type StateBlockInput } from './state-block.js';
 import { type Skill, summarizeSkillsManifest } from './skills.js';
 import type { UserMemory } from './user-memory.js';
 import { indexFor } from './project-index.js';
@@ -330,77 +337,51 @@ function clipsSpan(clips: readonly Clip[]): { start: number; end: number } {
   );
 }
 
+/** The clips a layer lists, and what the listing says about the ones it leaves out. */
+interface LayerListing {
+  readonly listed: readonly Clip[];
+  readonly tail: readonly string[];
+}
+
 /**
- * Render a track's clip list, scoping to `focus` when given (B3) and otherwise bounding
- * the listing to `maxClips` (K2.2): a huge unfocused layer shows its first `maxClips`
+ * Choose which of a track's clips are listed, scoping to `focus` when given (B3) and otherwise
+ * bounding the listing to `maxClips` (K2.2): a huge unfocused layer shows its first `maxClips`
  * clips and collapses the rest to a count/span, so the context slice stays bounded
  * (O(slice) tokens) instead of growing with the whole timeline.
- *
- * What was done to a clip rides on its row in `clip-treatments.ts`'s words, with whatever every
- * clip of the layer carries returned apart as `shared`, for the layer's head to say once.
  */
-function renderTrackClips(
+function listClips(
   clips: readonly Clip[],
   focus?: FocusRange,
   maxClips: number = Infinity,
   retrieval?: RetrievalQuery,
-  facts?: ReadonlyMap<string, string>,
-): { readonly rows: string; readonly shared: readonly string[] } {
-  // The row is geometry plus, when the ledger knows the picture, the words for it (ADR
-  // 0175 / VU2.3), then what was done to the clip. A clip with neither renders byte-for-byte
-  // as it always has, so an unindexed, untreated project's prompt does not move at all.
-  const render = (
-    listed: readonly Clip[],
-    tail?: string,
-  ): { readonly rows: string; readonly shared: readonly string[] } => {
-    const treatments = collapseTreatments(clips, listed);
-    const rows = listed.map((c) =>
-      [`${c.id}[${round(c.start)}–${round(c.end)}s]`, facts?.get(c.id), treatments.rows.get(c.id)]
-        .filter((part) => part !== undefined && part !== '')
-        .join(TREATMENT_SEPARATOR),
-    );
+): LayerListing {
+  const listing = (listed: readonly Clip[], omitted: readonly Clip[], why = ''): LayerListing => {
+    if (omitted.length === 0) return { listed, tail: [] };
+    const span = clipsSpan(omitted);
     return {
-      rows: [...rows, ...(tail === undefined ? [] : [tail])].join(', '),
-      shared: treatments.shared,
+      listed,
+      tail: [
+        `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s${why}; get_clips lists them)`,
+      ],
     };
   };
+  const keeping = (keep: ReadonlySet<string>, why?: string): LayerListing =>
+    listing(
+      clips.filter((c) => keep.has(c.id)),
+      clips.filter((c) => !keep.has(c.id)),
+      why,
+    );
   // P2.1/P2.2: ranked selection. The clips the request is about are chosen first, then the
   // room left over is filled — evenly across the whole timeline for a global request,
   // outward from the selection for a local one. Rendering stays in TIME order whatever the
   // rank, because a timeline read out of order is harder to reason about than one with
   // declared gaps in it.
   if (retrieval) {
-    if (clips.length <= maxClips) return render(clips);
-    const keep = rankedClipIds(clips, retrieval, maxClips);
-    const shown = clips.filter((c) => keep.has(c.id));
-    const omitted = clips.filter((c) => !keep.has(c.id));
-    if (omitted.length === 0) return render(shown);
-    const span = clipsSpan(omitted);
-    return render(
-      shown,
-      `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s; get_clips lists them)`,
-    );
+    if (clips.length <= maxClips) return listing(clips, []);
+    return keeping(rankedClipIds(clips, retrieval, maxClips));
   }
-  if (!focus) {
-    if (clips.length <= maxClips) return render(clips);
-    const shown = clips.slice(0, maxClips);
-    const omitted = clips.slice(maxClips);
-    const span = clipsSpan(omitted);
-    return render(
-      shown,
-      `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s; get_clips lists them)`,
-    );
-  }
-  const focusIds = focusedClipIds(clips, focus);
-  const shown = clips.filter((c) => focusIds.has(c.id));
-  const omitted = clips.filter((c) => !focusIds.has(c.id));
-  if (omitted.length === 0) return render(shown);
-  const span = clipsSpan(omitted);
-  const more = `…(+${omitted.length} more clip(s) over ${round(span.start)}–${round(span.end)}s, outside the focus; get_clips lists them)`;
-  // When any clip is omitted, at least one is always shown (focusedClipIds returns an
-  // overlapping clip or a bounding neighbour whenever clips exist), so there is always a
-  // row before the tail — no empty-prefix case to guard.
-  return render(shown, more);
+  if (!focus) return listing(clips.slice(0, maxClips), clips.slice(maxClips));
+  return keeping(focusedClipIds(clips, focus), ', outside the focus');
 }
 
 /**
@@ -455,6 +436,109 @@ export function withRepeatedSourceFacts(
   return merged;
 }
 
+/** What a layer is, apart from its number and what is on it. */
+function layerFacts(track: Track, assetKinds: ReadonlyMap<string, string | undefined>): string {
+  // The authored mix role rides on the line the model plans from. Without it a run that
+  // had labelled its music track kept re-labelling it — twenty-two turns of "labelling
+  // the music track so the duck has a target" in run `cc907070` — and later reported
+  // that "no track carries a role label" over a timeline where one did.
+  const role = track.role === undefined ? '' : `, role: ${track.role}`;
+  // The flags too: a muted camera track under a voiceover read exactly like one that is
+  // heard, and the run ducked and captioned against it.
+  const flags = trackFlags(track)
+    .map((flag) => `, ${flag}`)
+    .join('');
+  return `${layerKindLabel(track, assetKinds)}${role}${flags}`;
+}
+
+/** The parts of a row, without the ones that say nothing. */
+const joinRow = (...parts: readonly (string | undefined)[]): string =>
+  parts.filter((part) => part !== undefined && part !== '').join(TREATMENT_SEPARATOR);
+
+/** The heads and rows of the timeline, and how much of it to list. */
+interface TimelineListing {
+  readonly assetKinds: ReadonlyMap<string, string | undefined>;
+  readonly focus?: FocusRange | undefined;
+  readonly maxClipsPerLayer: number;
+  readonly retrieval?: RetrievalQuery | undefined;
+  readonly facts?: ReadonlyMap<string, string> | undefined;
+}
+
+/** @param place - Where the layer sits, as its printed head says it: `Layer 1/3 (front`. */
+function layerState(
+  track: Track,
+  place: string,
+  { assetKinds, focus, maxClipsPerLayer, retrieval, facts }: TimelineListing,
+): StateLayer {
+  const layer = layerFacts(track, assetKinds);
+  const head = `${place}, ${layer}) "${track.id}"`;
+  // An effect lane holds effect layers, not clips; read by its clips it looked empty, and a
+  // full-length grade over the film was reported as a lane with nothing on it.
+  const effects = effectLayersOf(track);
+  if (effects.length > 0) {
+    const rows = effects.map(({ id, start, end, effectId }) => {
+      const text = `${id}[${round(start)}–${round(end)}s] ${effectId}`;
+      return { key: id, text, listed: text };
+    });
+    return { trackId: track.id, facts: layer, head, rows, tail: [] };
+  }
+  const { clips } = track;
+  if (clips.length === 0) {
+    return { trackId: track.id, facts: layer, head, rows: [], tail: ['empty'] };
+  }
+  const { listed, tail } = listClips(clips, focus, maxClipsPerLayer, retrieval);
+  const listedClips = new Set(listed);
+  // What was done to a clip rides on its row in `clip-treatments.ts`'s words, with whatever
+  // every clip of the layer carries said once in the layer's head.
+  const treatments = collapseTreatments(clips, listed);
+  // The row is geometry plus, when the ledger knows the picture, the words for it (ADR
+  // 0175 / VU2.3), then what was done to the clip. A clip with neither renders byte-for-byte
+  // as it always has, so an unindexed, untreated project's prompt does not move at all.
+  const rows = clips.map((clip): StateRow => {
+    const known = joinRow(
+      `${clip.id}[${round(clip.start)}–${round(clip.end)}s]`,
+      facts?.get(clip.id),
+    );
+    return {
+      key: clip.id,
+      text: joinRow(known, treatments.own.get(clip.id)),
+      ...(listedClips.has(clip) ? { listed: joinRow(known, treatments.rows.get(clip.id)) } : {}),
+    };
+  });
+  const span = clipsSpan(clips);
+  const extent = `${clips.length} clip(s), ${round(span.start)}–${round(span.end)}s`;
+  const every =
+    treatments.shared.length === 0
+      ? ''
+      : `; every clip: ${treatments.shared.join(TREATMENT_SEPARATOR)}`;
+  return {
+    trackId: track.id,
+    facts: `${layer}, ${extent}`,
+    head: `${head} (${extent}${every})`,
+    rows,
+    tail,
+  };
+}
+
+/** The timeline as sections of the project state; {@link summarizeTimeline} is its text. */
+function timelineState(timeline: Timeline, listing: TimelineListing): StateSection {
+  const label = 'timeline summary';
+  const count = timeline.tracks.length;
+  if (count === 0) return { kind: 'layers', label, heading: 'Timeline: (empty)', layers: [] };
+  const { focus } = listing;
+  return {
+    kind: 'layers',
+    label,
+    heading: focus
+      ? `Timeline (focused on ${round(focus.start)}–${round(focus.end)}s; layers front→back):`
+      : 'Timeline (layers front→back; index 0 renders on top):',
+    layers: timeline.tracks.map((track, i) => {
+      const z = i === 0 ? 'front' : i === count - 1 ? 'back' : 'mid';
+      return layerState(track, `Layer ${i + 1}/${count} (${z}`, listing);
+    }),
+  };
+}
+
 /**
  * One-line-per-layer summary of the timeline (counts + spans, not full JSON).
  *
@@ -483,47 +567,9 @@ export function summarizeTimeline(
   retrieval?: RetrievalQuery,
   facts?: ReadonlyMap<string, string>,
 ): string {
-  if (timeline.tracks.length === 0) return 'Timeline: (empty)';
-  const count = timeline.tracks.length;
-  const lines = timeline.tracks.map((track, i) => {
-    const z = i === 0 ? 'front' : i === count - 1 ? 'back' : 'mid';
-    const kind = layerKindLabel(track, assetKinds);
-    // The authored mix role rides on the line the model plans from. Without it a run that
-    // had labelled its music track kept re-labelling it — twenty-two turns of "labelling
-    // the music track so the duck has a target" in run `cc907070` — and later reported
-    // that "no track carries a role label" over a timeline where one did.
-    const role = track.role === undefined ? '' : `, role: ${track.role}`;
-    // The flags too: a muted camera track under a voiceover read exactly like one that is
-    // heard, and the run ducked and captioned against it.
-    const flags = trackFlags(track)
-      .map((flag) => `, ${flag}`)
-      .join('');
-    const head = `- Layer ${i + 1}/${count} (${z}, ${kind}${role}${flags}) "${track.id}"`;
-    // An effect lane holds effect layers, not clips; read by its clips it looked empty, and a
-    // full-length grade over the film was reported as a lane with nothing on it.
-    const effects = effectLayersOf(track);
-    if (effects.length > 0) {
-      const rows = effects.map(
-        (layer) => `${layer.id}[${round(layer.start)}–${round(layer.end)}s] ${layer.effectId}`,
-      );
-      return `${head}: ${rows.join(', ')}`;
-    }
-    if (track.clips.length === 0) return `${head}: empty`;
-    const span = clipsSpan(track.clips);
-    const { rows, shared } = renderTrackClips(
-      track.clips,
-      focus,
-      maxClipsPerLayer,
-      retrieval,
-      facts,
-    );
-    const every = shared.length === 0 ? '' : `; every clip: ${shared.join(TREATMENT_SEPARATOR)}`;
-    return `${head} (${track.clips.length} clip(s), ${round(span.start)}–${round(span.end)}s${every}): ${rows}`;
-  });
-  const heading = focus
-    ? `Timeline (focused on ${round(focus.start)}–${round(focus.end)}s; layers front→back):`
-    : 'Timeline (layers front→back; index 0 renders on top):';
-  return [heading, ...lines].join('\n');
+  return renderSection(
+    timelineState(timeline, { assetKinds, focus, maxClipsPerLayer, retrieval, facts }),
+  );
 }
 
 /**
@@ -666,6 +712,9 @@ const MEDIA_BIN_CHARS = 4000;
  */
 const SOURCE_USE_CHARS = 4000;
 
+/** The `- ` in front of a listed asset, which counts towards the character budgets. */
+const BULLET_CHARS = 2;
+
 /**
  * The media bin, and which of it is already on the timeline.
  *
@@ -766,8 +815,14 @@ function summarizeEstimatedWordTimes(project: Project): string {
  * @param ledger - The run's shot ledger, which names the unused shots of a multi-shot source.
  */
 export function summarizeMediaBin(project: Project, ledger?: LedgerSnapshot | null): string {
+  const section = mediaBinState(project, ledger);
+  return section === undefined ? '' : renderSection(section);
+}
+
+/** The bin as a section of the project state; absent when there is nothing in it. */
+function mediaBinState(project: Project, ledger?: LedgerSnapshot | null): StateSection | undefined {
   const assets = project.assets;
-  if (assets.length === 0) return '';
+  if (assets.length === 0) return undefined;
   const placed = new Set(
     project.timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.assetId)),
   );
@@ -778,47 +833,65 @@ export function summarizeMediaBin(project: Project, ledger?: LedgerSnapshot | nu
   // context carries that — `summarizeTimeline` describes the trimmed clip, not the material
   // — so a captioning/pacing run bought the same one-asset bin back with `list_assets` five
   // times in one three-minute run. A digest line costs ~15 tokens; the re-read costs a turn.
-  const head =
+  const heading =
     unplaced === 0
       ? `Media bin — ${String(assets.length)} asset(s), all placed:`
       : `Media bin — ${String(assets.length)} asset(s), ` +
         `${String(assets.length - unplaced)} placed, ${String(unplaced)} not yet used:`;
   const use = sourceUse(project, ledger);
-  const lines: string[] = [];
-  let used = head.length;
+  const rows: StateRow[] = [];
+  const tail: string[] = [];
+  let used = heading.length;
   let useChars = 0;
   let useOmitted = 0;
   for (const [index, asset] of assets.entries()) {
     const duration =
       typeof asset.durationSeconds === 'number' ? ` ${round(asset.durationSeconds)}s` : '';
-    // The per-line "· placed" marks the minority case. With nothing left to place the
-    // header has already said so for every line, and repeating it is pure per-turn weight.
     // A sticker is an image the agent must never treat as footage (plan/elements G9).
     const kind = isElementAsset(asset) ? 'sticker' : asset.kind;
     const words = use.get(asset.id) ?? '';
+    const base = `${asset.id} [${kind}]${duration}`;
+    const whole = joinRow(base, words !== '' ? words : placed.has(asset.id) ? 'placed' : '');
+    if (tail.length > 0) {
+      rows.push({ key: asset.id, text: whole });
+      continue;
+    }
     const showUse = words !== '' && useChars + words.length <= SOURCE_USE_CHARS;
     if (words !== '' && !showUse) useOmitted += 1;
-    const line = `- ${asset.id} [${kind}]${duration}${!showUse && unplaced > 0 && placed.has(asset.id) ? ' · placed' : ''}`;
-    if (used + line.length > MEDIA_BIN_CHARS) {
+    // The per-line "· placed" marks the minority case. With nothing left to place the
+    // header has already said so for every line, and repeating it is pure per-turn weight.
+    const row = joinRow(base, !showUse && unplaced > 0 && placed.has(asset.id) ? 'placed' : '');
+    const lineChars = row.length + BULLET_CHARS;
+    if (used + lineChars > MEDIA_BIN_CHARS) {
       // Say what was left out and how to get it, never trail off. A run told "+37 more"
       // with no route to them is a run that invents ids.
-      lines.push(
-        `- …and ${String(assets.length - index)} more — call list_assets to read them all`,
-      );
-      break;
+      tail.push(`…and ${String(assets.length - index)} more — call list_assets to read them all`);
+      rows.push({ key: asset.id, text: whole });
+      continue;
     }
-    lines.push(showUse ? `${line} · ${words}` : line);
-    used += line.length + 1;
+    rows.push({ key: asset.id, text: whole, listed: showUse ? joinRow(row, words) : row });
+    used += lineChars + 1;
     if (showUse) useChars += words.length;
   }
   if (useOmitted > 0) {
-    lines.push(
-      `- What is left of ${String(useOmitted)} more placed source(s) did not fit here; ` +
+    tail.push(
+      `What is left of ${String(useOmitted)} more placed source(s) did not fit here; ` +
         'get_clips gives the source range of every clip.',
     );
   }
-  const clock = useChars > 0 ? ["Ranges are seconds of each source's own footage."] : [];
-  return [head, ...clock, ...lines].join('\n');
+  return {
+    kind: 'rows',
+    label: 'media bin',
+    heading,
+    ...(useChars > 0 ? { note: "Ranges are seconds of each source's own footage." } : {}),
+    rows,
+    tail,
+  };
+}
+
+/** A block with no rows to compare as a section of the project state; absent when empty. */
+function textState(label: string, text: string): StateSection | undefined {
+  return text === '' ? undefined : { kind: 'text', label, text };
 }
 
 /** Orientation of a frame from its pixel dimensions. */
@@ -849,10 +922,21 @@ export function summarizeSourceMedia(
   areas: PictureAreas = {},
   subjects?: SubjectTracks,
 ): string {
-  if (project.assets.length === 0) return '';
+  const section = sourceMediaState(project, areas, subjects);
+  return section === undefined ? '' : renderSection(section);
+}
+
+/** The source facts as a section of the project state; absent when the bin is empty. */
+function sourceMediaState(
+  project: Project,
+  areas: PictureAreas = {},
+  subjects?: SubjectTracks,
+): StateSection | undefined {
+  if (project.assets.length === 0) return undefined;
   const sequence = orientationOf(project.resolution.width, project.resolution.height);
   const names = projectNames(project);
-  const lines: string[] = [];
+  const rows: StateRow[] = [];
+  const tail: string[] = [];
   let used = 0;
   for (const [index, asset] of project.assets.entries()) {
     const name = names.asset(asset.id);
@@ -881,19 +965,24 @@ export function summarizeSourceMedia(
     const bars = area === undefined ? '' : ` · ${pictureAreaWords(area)}`;
     const seen = subjectSourceWords(subjects, asset.id);
     const subject = seen === undefined ? '' : ` · ${seen}`;
-    const line = `- ${asset.id} ${name}${duration}${shape}${bars}${subject}`;
-    if (used + line.length > SOURCE_MEDIA_CHARS) {
-      lines.push(
-        `- …and ${String(project.assets.length - index)} more — call list_assets for their dimensions`,
+    const text = `${asset.id} ${name}${duration}${shape}${bars}${subject}`;
+    const lineChars = text.length + BULLET_CHARS;
+    const fits = tail.length === 0 && used + lineChars <= SOURCE_MEDIA_CHARS;
+    if (!fits && tail.length === 0) {
+      tail.push(
+        `…and ${String(project.assets.length - index)} more — call list_assets for their dimensions`,
       );
-      break;
     }
-    lines.push(line);
-    used += line.length + 1;
+    rows.push({ key: asset.id, text, ...(fits ? { listed: text } : {}) });
+    used += lineChars + 1;
   }
-  return ['Source media (file · duration · dimensions · fit in this sequence):', ...lines].join(
-    '\n',
-  );
+  return {
+    kind: 'rows',
+    label: 'source media',
+    heading: 'Source media (file · duration · dimensions · fit in this sequence):',
+    rows,
+    tail,
+  };
 }
 
 /**
@@ -945,8 +1034,15 @@ interface TieredBlock {
   readonly tier: ContextTier;
   readonly label: string;
   readonly text: string;
+  /** The structure `text` was rendered from, for a block that is project state. */
+  readonly state?: StateSection;
   /** What the block costs beyond its text — the images that travel with it. */
   readonly extraTokens?: number;
+}
+
+/** Everything about the project that an edit can change rides one tier, so it drops together. */
+function stateBlock(state: StateSection): TieredBlock {
+  return { tier: 'timeline', label: state.label, text: renderSection(state), state };
 }
 
 /** A block's whole cost: its text plus anything that rides with it. */
@@ -984,6 +1080,9 @@ export interface AssembledSection {
   readonly included: boolean;
 }
 
+/** The manifest's name for the STATE header, which an edit run sends in a shorter form. */
+export const PROJECT_HEADER_LABEL = 'project header';
+
 /** The messages plus a full account of what went in, what did not, and what it cost. */
 export interface AssembledContext {
   readonly messages: AiMessage[];
@@ -1009,7 +1108,8 @@ export interface AssembledContext {
    * turn. Growing the grounding slice (P1.3) put ~9,000 more tokens into the prompt, and
    * with the whole block in the volatile tail the cacheable share fell from 85% to 45%
    * — the phase's own risk table says that must not happen. The agent loop reads this
-   * split and puts `stable` above its cache boundary.
+   * split, puts `stable` above its cache boundary and hands `project` to the run history,
+   * which sends one full copy and then only what changed (ADR 0213).
    *
    * `messages` is UNCHANGED and still carries the whole block in its historical order:
    * every non-agent route keeps exactly the prompt it had.
@@ -1024,14 +1124,16 @@ export interface AssembledContext {
   readonly referenceImages: readonly AiImage[];
 }
 
-/** The run-stable and per-turn halves of the assembled user content (P1.3). */
+/** The assembled user content, apart by how often each part changes in a run (P1.3). */
 export interface ContextSplit {
   /**
    * Fixed for the run: header, transcript, memory, skills, the request — everything but
    * the timeline.
    */
   readonly stable: string;
-  /** Re-rendered every turn from the working copy: the timeline tier and any omissions. */
+  /** The timeline tier, as it stands this turn; absent when the tier was dropped for room. */
+  readonly project?: ProjectState;
+  /** Written again every turn: the STATE header, without its layers, and any omissions. */
   readonly volatile: string;
 }
 
@@ -1246,12 +1348,13 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // Mandatory blocks (never dropped): the structured STATE block (P1.3 — project facts,
   // selection, playhead, revision in a fixed key order) + platform. The user request is
   // appended last, always.
-  const header = renderStateBlock({
+  const headerInput: StateBlockInput = {
     project,
     ...(input.projectRevision === undefined ? {} : { projectRevision: input.projectRevision }),
     ...(selection ? { selection } : {}),
     ...(input.interaction ? { interaction: input.interaction } : {}),
-  });
+  };
+  const header = renderStateBlock(headerInput);
   const mandatory: string[] = [header];
   if (targetPlatform) mandatory.push(`Target platform: ${targetPlatform}`);
 
@@ -1360,25 +1463,43 @@ export function assembleContext(input: ContextInput): AssembledContext {
   const pictureDigest = summarizePictureDigest(input.ledger) ?? '';
   // Priced here for the same reason: it rides the timeline tier and must not eat the
   // grounding slice that the transcript and clip retrievals are sized from.
-  const sourceMedia = summarizeSourceMedia(project, bakedPictureAreas(input.ledger), subjects);
+  const sourceMedia = sourceMediaState(project, bakedPictureAreas(input.ledger), subjects);
   // The bin is priced here for the same reason, and it was not. Unpriced, it was spent
   // twice: the grounding slice was sized as though the block were free, the assembled
   // prompt then overshot the budget by exactly the bin's size, and DROP_ORDER answered a
   // ~15-token overshoot by dropping the WHOLE transcript tier. Counting it costs the
   // transcript slice a few words instead of all of them.
-  const mediaBin = summarizeMediaBin(project, input.ledger);
+  const mediaBin = mediaBinState(project, input.ledger);
   const offlineMedia = summarizeOfflineMedia(project, input.offlineMedia);
   const estimatedWordTimes = summarizeEstimatedWordTimes(project);
+  // Everything known about the project besides the timeline, in display order.
+  const besideTimeline: readonly StateSection[] = [
+    // The bin sits directly under the timeline summary: together they are "what has been
+    // placed" and "what there is to place", which is the pair a montage reasons over.
+    mediaBin,
+    // Offline media qualifies the bin, so it reads directly under it (ADR 0201).
+    textState('media offline', offlineMedia),
+    // Source facts (file, dimensions, orientation vs the sequence) ride with the bin: they
+    // are what the model otherwise re-derives with recall/describe calls (P1.3a).
+    sourceMedia,
+    // The visual-index status line (MI6.2) sits with the timeline it describes, so the
+    // model reads "what it can see" right next to "what is on the timeline".
+    textState('visual index status', visualStatus),
+    // The footage map (FI3.3) sits right after the visual status: it is the time-ordered
+    // structural digest of what is IN the footage, the map the model consults before
+    // planning cuts/zooms/reframes on long or unfamiliar material.
+    textState('footage map', footageMap),
+    // The PICTURE digest (VU2.4) closes the group: the map says what happens in the footage
+    // over time, this says what it LOOKS like — people, settings, framing, motion, exposure,
+    // and how much of it has actually been read. It sits after the map so the two "what is in
+    // the footage" blocks read together, and it drops with them under budget pressure.
+    textState('picture digest', pictureDigest),
+  ].filter((section) => section !== undefined);
   const spentElsewhere = [
     SYSTEM_PROMPT,
     ...mandatory,
     ...fixed.map((b) => b.text),
-    visualStatus,
-    footageMap,
-    pictureDigest,
-    sourceMedia,
-    mediaBin,
-    offlineMedia,
+    ...besideTimeline.map(renderSection),
     estimatedWordTimes,
     promptBlock,
     ...history.map((m) => m.content),
@@ -1400,51 +1521,15 @@ export function assembleContext(input: ContextInput): AssembledContext {
   );
 
   const tiered: TieredBlock[] = [
-    {
-      tier: 'timeline',
-      label: 'timeline summary',
-      text: summarizeTimeline(
-        project.timeline,
-        assetKinds,
-        selection,
-        allocation.maxClipsPerLayer,
-        retrieval,
-        rowFacts,
-      ),
-    },
-  ];
-  // The bin sits directly under the timeline summary: together they are "what has been
-  // placed" and "what there is to place", which is the pair a montage reasons over.
-  if (mediaBin !== '') {
-    tiered.push({ tier: 'timeline', label: 'media bin', text: mediaBin });
-  }
-  // Offline media qualifies the bin, so it reads directly under it (ADR 0201).
-  if (offlineMedia !== '') {
-    tiered.push({ tier: 'timeline', label: 'media offline', text: offlineMedia });
-  }
-  // Source facts (file, dimensions, orientation vs the sequence) ride with the bin: they
-  // are what the model otherwise re-derives with recall/describe calls (P1.3a).
-  if (sourceMedia !== '') {
-    tiered.push({ tier: 'timeline', label: 'source media', text: sourceMedia });
-  }
-  // The visual-index status line (MI6.2) sits with the timeline it describes, so the
-  // model reads "what it can see" right next to "what is on the timeline".
-  if (visualStatus !== '') {
-    tiered.push({ tier: 'timeline', label: 'visual index status', text: visualStatus });
-  }
-  // The footage map (FI3.3) sits right after the visual status: it is the time-ordered
-  // structural digest of what is IN the footage, the map the model consults before
-  // planning cuts/zooms/reframes on long or unfamiliar material.
-  if (footageMap !== '') {
-    tiered.push({ tier: 'timeline', label: 'footage map', text: footageMap });
-  }
-  // The PICTURE digest (VU2.4) closes the group: the map says what happens in the footage
-  // over time, this says what it LOOKS like — people, settings, framing, motion, exposure,
-  // and how much of it has actually been read. It sits after the map so the two "what is in
-  // the footage" blocks read together, and it drops with them under budget pressure.
-  if (pictureDigest !== '') {
-    tiered.push({ tier: 'timeline', label: 'picture digest', text: pictureDigest });
-  }
+    timelineState(project.timeline, {
+      assetKinds,
+      focus: selection,
+      maxClipsPerLayer: allocation.maxClipsPerLayer,
+      retrieval,
+      facts: rowFacts,
+    }),
+    ...besideTimeline,
+  ].map(stateBlock);
   if (project.transcript.length > 0) {
     tiered.push({
       tier: 'transcript',
@@ -1526,13 +1611,18 @@ export function assembleContext(input: ContextInput): AssembledContext {
   // here, because this line is the rule. Moved into `volatile` the block costs ~40-60
   // tokens re-billed per turn instead of the whole stable body, and it still reads before
   // the briefing.
-  const volatileBlocks = keptTiers.filter((b) => b.tier === 'timeline').map((b) => b.text);
-  const stableBlocks = keptTiers.filter((b) => b.tier !== 'timeline').map((b) => b.text);
+  //
+  // The timeline tier went further (ADR 0213, amended 2026-12-30): most of it does not change
+  // from one step to the next either, so the run is handed its structure and sends the changes.
+  const projectState = keptTiers.flatMap((b) => (b.state === undefined ? [] : [b.state]));
+  const stableBlocks = keptTiers.filter((b) => b.state === undefined).map((b) => b.text);
   const split: ContextSplit = {
     stable: [...stableBlocks, ...mandatory.filter((m) => m !== header), promptBlock].join('\n\n'),
-    volatile: [header, ...volatileBlocks, ...(omissionBlock === '' ? [] : [omissionBlock])].join(
-      '\n\n',
-    ),
+    ...(projectState.length === 0 ? {} : { project: projectState }),
+    volatile: [
+      renderRunStateBlock(headerInput),
+      ...(omissionBlock === '' ? [] : [omissionBlock]),
+    ].join('\n\n'),
   };
 
   // The per-section account (ADR 0080). Mandatory blocks are reported too, so the
@@ -1546,7 +1636,7 @@ export function assembleContext(input: ContextInput): AssembledContext {
     },
     {
       tier: 'prompt',
-      label: 'project header',
+      label: PROJECT_HEADER_LABEL,
       tokenEstimate: estimateTokens(header),
       included: true,
     },

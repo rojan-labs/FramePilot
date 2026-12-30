@@ -125,10 +125,14 @@ budget alone would have.
 ### Prompt-cache stability
 
 `AssembledContext.split` divides the assembled user content where it stops being stable for
-the run. **Only the timeline summary varies per turn** — it renders from the mutating
-working copy. The transcript, footage map, visual status, memory tiers and skills manifest
-are fixed for the run's duration, so the agent loop puts them ABOVE its cache boundary.
-Anything stable that sits after something volatile is re-billed at full price every turn.
+the run. The transcript, memory tiers and skills manifest are fixed for the run's duration,
+so the agent loop puts them ABOVE its cache boundary. Anything stable that sits after
+something volatile is re-billed at full price every turn.
+
+The project itself (timeline, media bin, source media, visual status, footage map, picture
+digest) is told through the run history: one full copy, then only what an edit changed
+(`kernel/project-state-log.ts`, ADR 0213). Only the STATE header, the omission block and the
+briefing are written again on every step.
 
 The summary also words what was done to each layer and clip (level, fades, mutes, speed, crop,
 grade, transitions), because a run that cannot see its own settings reports them wrongly. Only

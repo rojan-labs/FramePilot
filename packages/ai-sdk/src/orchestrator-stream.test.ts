@@ -2660,7 +2660,7 @@ describe('streamAgent', () => {
     const usage = events.find((e) => e.type === 'context_usage');
     const labels =
       usage?.type === 'context_usage' ? usage.manifest.sections.map((s) => s.label) : [];
-    expect(labels).toContain('timeline summary');
+    expect(labels).toContain('project state (timeline summary, media bin, source media)');
     expect(labels).toContain('project header');
     expect(labels).toContain('tool definitions');
     // The briefing and steering ride in the same message as the tiers, so the
@@ -5479,9 +5479,12 @@ describe('streamAgent prompt-prefix stability (E3)', () => {
     // What the run said and what its read returned, and nothing else.
     expect(turn2!.messages.length).toBe(turn1!.messages.length + 2);
     expect(turn2!.messages.at(-2)!.historyBoundary).toBe(true);
-    // Every message before the trailing (turn-varying) one is byte-identical.
+    // Every message before the trailing (turn-varying) one is byte-identical. Only the mark of
+    // where the history ends moves.
     for (let i = 0; i < turn1!.messages.length - 1; i += 1) {
-      expect(turn2!.messages[i]).toEqual(turn1!.messages[i]);
+      const { historyBoundary: _then, ...before } = turn1!.messages[i]!;
+      const { historyBoundary: _now, ...after } = turn2!.messages[i]!;
+      expect(after).toEqual(before);
     }
     expect(headMessageOf(turn2!.messages)).toEqual(headMessageOf(turn1!.messages));
     // The serialized tool block is byte-identical across turns (E3.3).
@@ -5603,6 +5606,64 @@ describe('streamAgent prompt-prefix stability (E3)', () => {
     const STATE_BLOCK_HEAD = 'STATE\nproject';
     expect(first).not.toContain(STATE_BLOCK_HEAD);
     expect(provider.requests.at(-1)!.messages.at(-1)!.content).toContain(STATE_BLOCK_HEAD);
+  });
+
+  const PROJECT_COPY = /^(?:This run so far[^\n]*\n\n)?The project /;
+  const historyOf = (messages: readonly AiMessage[]): readonly string[] =>
+    messages
+      .slice(messages.findIndex((m) => m.cacheBoundary === true) + 1, -1)
+      .map((m) => m.content);
+
+  it.each(['streaming', 'legacy'] as const)(
+    'sends the project once, then nothing for a step that changed nothing (%s loop)',
+    async (loop) => {
+      const provider = new ScriptedProvider([
+        { text: 'read', toolCalls: [{ id: 'r1', name: 'get_timeline', arguments: {} }] },
+        { text: 'cut', toolCalls: [deleteRange('a', 0, 1)] },
+        { text: 'done', toolCalls: [] },
+      ]);
+      const orchestrator = new Orchestrator(provider);
+      if (loop === 'streaming') await drain(orchestrator.streamAgent(input, opts()));
+      else await orchestrator.agent(input);
+      const [first, unchanged, edited] = provider.requests.map((r) => r.messages);
+      const before = first!.at(-1)!.content;
+      expect(before).toContain('No actions taken yet.');
+      expect(before).toContain('the last full copy of it above');
+      expect(before).not.toMatch(/tracks: \[|Timeline \(layers|Media bin/);
+      expect(historyOf(first!)).toHaveLength(1);
+      expect(historyOf(first!)[0]).toMatch(PROJECT_COPY);
+      expect(historyOf(first!)[0]).toContain('Media bin');
+      expect(first!.at(-2)!.historyBoundary).toBe(true);
+
+      expect(unchanged!.at(-1)!.content).not.toContain('No actions taken yet.');
+      expect(historyOf(unchanged!).filter((text) => PROJECT_COPY.test(text))).toHaveLength(1);
+
+      // The edit is told after the step that made it, and is the end of what is cached.
+      expect(historyOf(edited!).slice(0, historyOf(unchanged!).length)).toEqual(
+        historyOf(unchanged!),
+      );
+      expect(historyOf(edited!).at(-1)).toMatch(
+        /^(?:The|What changed in the) project after step 2/,
+      );
+      expect(edited!.at(-2)!.historyBoundary).toBe(true);
+    },
+  );
+
+  it('sends no copy of the project when it was dropped for room, and says it is missing', async () => {
+    const roomFor = (contextWindow: number): ContextInput => ({
+      ...input,
+      budget: { contextWindow, maxOutputTokens: 10, headroom: 0 },
+    });
+    const provider = new ScriptedProvider([{ text: 'done', toolCalls: [] }]);
+    const events = await drain(new Orchestrator(provider).streamAgent(roomFor(500), opts()));
+    const { messages } = provider.requests[0]!;
+    expect(messages.at(-1)!.content).toContain('- the timeline arrangement');
+    expect(messages.at(-1)!.content).not.toContain('full copy');
+    expect(historyOf(messages)).toEqual([]);
+    const usage = events.find((e) => e.type === 'context_usage');
+    const rows = usage?.type === 'context_usage' ? usage.manifest.sections : [];
+    expect(rows.find((row) => row.label === 'timeline summary')?.included).toBe(false);
+    expect(rows.some((row) => row.label.startsWith('project state'))).toBe(false);
   });
 
   it('keeps the mutating project snapshot out of the cached head', async () => {
@@ -6703,7 +6764,7 @@ describe('update_plan keeps a run going while its plan has open items (run d8d2e
     expect(briefed).toContain('[>] Tighten the intro');
     expect(briefed).toContain('DO THIS NOW\nTighten the intro');
     // The tool's answer is the counts and the next item, never the list back.
-    expect(provider.requests[1]!.messages.at(-2)!.content).toContain(
+    expect(provider.requests[1]!.messages.map((m) => m.content).join('\n')).toContain(
       'Plan saved (1 pending, 1 in progress). Next: “Tighten the intro”.',
     );
     // Blocking an item is answered with what the run has not tried: harness run 8 blocked

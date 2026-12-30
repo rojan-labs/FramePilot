@@ -251,6 +251,8 @@ export interface CollapsedTreatments {
   readonly shared: readonly string[];
   /** Per clip id, the suffix its row gets; absent when the row needs none. */
   readonly rows: ReadonlyMap<string, string>;
+  /** Per clip id, everything done to it, with nothing lifted out or said on another row. */
+  readonly own: ReadonlyMap<string, string>;
 }
 
 /**
@@ -290,7 +292,11 @@ export function collapseTreatments(
     }
     at = end;
   }
-  return { shared, rows };
+  return {
+    shared,
+    rows,
+    own: new Map([...words].map(([id, phrases]) => [id, phrases.join(TREATMENT_SEPARATOR)])),
+  };
 }
 
 /** The flags set on a track, in a fixed order: `locked`, `hidden`, `muted`. */
