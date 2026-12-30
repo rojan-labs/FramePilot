@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-30
+
 ### Fixed
 
 - Background removal shows in the preview for footage that is not 30 fps. The preview plays a 30 fps copy of the
