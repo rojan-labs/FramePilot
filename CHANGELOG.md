@@ -6,6 +6,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed
+
+- AI: corrections and later steps of an edit cost less. The assistant is sent the whole project once and then only
+  what changed, instead of the whole project again on every step.
+
 ## [0.1.1] - 2026-12-30
 
 ### Fixed

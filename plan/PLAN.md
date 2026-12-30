@@ -12729,6 +12729,9 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
   frame number, so mattes of 59.94 fps footage were "unprocessed". A proxy picture is now matched by its time.
   Evidence: the rule named the right source frame for 24 of 24 proxy frames compared by pixels, and the four
   cut-out shots of the skate edit draw in the desktop app where the old lookup drew none.
+- [~] **PE60** The project is told through the cached run history. An edit run sends one full copy of the project,
+  then only what changed, instead of all of it at full price on every step (63% of that text in a full edit and
+  82% in a correction was unchanged). ADR 0213, amendment 2026-12-30. Left: measure the saving on a live run.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

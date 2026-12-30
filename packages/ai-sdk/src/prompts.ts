@@ -541,6 +541,10 @@ export function agentPlanBlock(plan: readonly string[] | undefined): string {
   return `\n\nYour plan (follow it, adapting as needed):\n${steps}`;
 }
 
+/** Where an edit run finds the project, in the message that is written again every step. */
+export const PROJECT_IS_IN_THE_HISTORY =
+  'The project as it stands is the last full copy of it above, with the changes listed since.';
+
 /**
  * Mid-run steering (P11.4): a message the editor typed while the run was in
  * flight, folded in at a turn boundary. Framed as explicit human guidance,

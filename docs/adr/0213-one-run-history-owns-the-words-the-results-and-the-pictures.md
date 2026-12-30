@@ -140,3 +140,30 @@ Its cost counts towards the run.
 - **Nothing outlives the run.** A resumed run starts without one, and a chat question does not get one.
 - **Only the Claude login provider** has it. A direct API key does not, although its cache has the same
   lifetime.
+
+## Amendment (2026-12-30) — the project is history too
+
+The message that changes every step still carried the whole project: timeline, media bin, source media,
+visual index status, footage map and picture digest. Of that message's text, 63% in a full edit and 82% in
+a correction was the same as the step before, and all of it was billed in full each time.
+
+The project now goes into the history: a full copy once, then an entry only when something changed.
+
+- **What a change says.** Each changed or added row whole, what moved, what is gone, and the new layer order
+  when layers changed. Numbering ("Layer 3/13") is not compared, because adding a layer renumbers the rest.
+- **The listing is not the project.** A long layer lists only part of its clips. Changes are compared over
+  everything in the project, so a clip that leaves the listing is never called gone, and an edit to a clip
+  that is not listed is still told.
+- **When a full copy goes again.** When the changes are at least half a full copy, when the changes since the
+  last copy add up to more than one, and after a compaction. A compaction takes every older copy out.
+- **Room.** Copies do not count against the text budget. Their tokens, and room for one more full copy, are
+  taken from the request's room first. When the older copies no longer fit, they go. When the project does
+  not fit at all, no copy is sent and the request says so, as before.
+- **Resume.** Copies are not saved in a checkpoint. The project may have changed, so a resumed run starts with
+  a full copy.
+
+The message that changes every step keeps the STATE header without its track list, the note of what did not
+fit, the briefing, steering and which cut is current. Routes that are not an edit run send the same bytes as
+before.
+
+The saving is not measured on a live run yet.
