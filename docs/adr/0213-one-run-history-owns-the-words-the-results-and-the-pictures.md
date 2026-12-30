@@ -166,4 +166,14 @@ The message that changes every step keeps the STATE header without its track lis
 fit, the briefing, steering and which cut is current. Routes that are not an edit run send the same bytes as
 before.
 
-The saving is not measured on a live run yet.
+Measured on one skate edit with `claude-opus-5-6` at low effort, one run each, at list prices:
+
+| Run         | Cost before | Cost after | Tokens written before |   after | Total tokens before |     after |
+| ----------- | ----------: | ---------: | --------------------: | ------: | ------------------: | --------: |
+| One fix     |       $0.86 |      $0.56 |               143,964 |  86,152 |             595,693 |   538,724 |
+| Three fixes |       $1.39 |      $0.99 |               174,679 |  83,366 |           1,241,328 | 1,351,169 |
+| Full edit   |       $4.63 |      $3.36 |               367,806 | 210,814 |           3,871,021 | 3,420,989 |
+
+Both corrections changed the same things as before. The price falls, not the token count: every copy stays
+in the history and is read on each later call, at a twentieth of the input price. $0.43 of the full edit's
+saving is shorter output, which varies from run to run.
