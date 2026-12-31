@@ -80,6 +80,7 @@ import {
   ICON_SIZE,
   Keyboard,
   HardDrive,
+  Info,
   Receipt,
   Monitor,
   Play,
@@ -94,6 +95,8 @@ import { useModalFocusTrap } from './ai/useModalFocusTrap.js';
 import { CapabilityPackCatalogSettings } from './CapabilityPackCatalogSettings.js';
 import { CapabilityPackStorageSettings } from './CapabilityPackStorageSettings.js';
 import { UsageAndSpend } from './UsageAndSpend.js';
+import { AboutSettings } from './app-update/AboutSettings.js';
+import { useAppUpdate } from '../editor/useAppUpdate.js';
 import { getBridge } from '../editor/bridge.js';
 
 export type SettingsSection =
@@ -105,7 +108,8 @@ export type SettingsSection =
   | 'storage'
   | 'memory'
   | 'privacy'
-  | 'shortcuts';
+  | 'shortcuts'
+  | 'about';
 
 /**
  * A control a deep link opens Settings on, scrolled into view and focused — "Add Pexels key" in
@@ -199,7 +203,17 @@ const SECTIONS: readonly SectionMeta[] = [
     icon: Keyboard,
     description: 'Find every keyboard command',
   },
+  {
+    id: 'about',
+    label: 'About',
+    group: 'Reference',
+    icon: Info,
+    description: 'Version and updates',
+  },
 ];
+
+/** The browser build has no version to update, so it has no About section. */
+const SECTIONS_WITHOUT_UPDATES = SECTIONS.filter(({ id }) => id !== 'about');
 
 function SettingGroup({
   title,
@@ -2114,7 +2128,9 @@ function SettingsDialogContent({
 }): JSX.Element {
   const { settings, update, reset, persistenceError } = useSettings();
   const { config } = useAiConfig();
-  const [section, setSection] = useState<Section>(initialSection);
+  const sections = useAppUpdate() === null ? SECTIONS_WITHOUT_UPDATES : SECTIONS;
+  const [requestedSection, setSection] = useState<Section>(initialSection);
+  const section = sections.some(({ id }) => id === requestedSection) ? requestedSection : 'display';
   const dialogRef = useModalFocusTrap<HTMLDivElement>();
   // After the trap's own first focus (effects run in order): the control the deep link named.
   useEffect(() => {
@@ -2129,6 +2145,12 @@ function SettingsDialogContent({
     // Once per open: the dialog remounts for the next one.
   }, []);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  // A deep link can open on a section below the fold of the menu: show which one it is.
+  useEffect(() => {
+    dialogRef.current
+      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [dialogRef]);
   const activeProvider = config.providers.find(({ name }) => name === config.activeProvider);
   // Re-read on every open: a run in the sidebar can prove the provider between opens.
   const answeredAt = activeProvider ? lastProviderSuccess(activeProvider.name) : undefined;
@@ -2155,14 +2177,14 @@ function SettingsDialogContent({
   const moveTabFocus = (currentIndex: number, event: ReactKeyboardEvent): void => {
     let nextIndex: number;
     if (event.key === 'ArrowDown' || event.key === 'ArrowRight')
-      nextIndex = (currentIndex + 1) % SECTIONS.length;
+      nextIndex = (currentIndex + 1) % sections.length;
     else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft')
-      nextIndex = (currentIndex - 1 + SECTIONS.length) % SECTIONS.length;
+      nextIndex = (currentIndex - 1 + sections.length) % sections.length;
     else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = SECTIONS.length - 1;
+    else if (event.key === 'End') nextIndex = sections.length - 1;
     else return;
     event.preventDefault();
-    const next = SECTIONS[nextIndex];
+    const next = sections[nextIndex];
     if (next) setSection(next.id);
     tabRefs.current[nextIndex]?.focus();
   };
@@ -2203,8 +2225,8 @@ function SettingsDialogContent({
             aria-orientation="vertical"
           >
             <div className="settings-nav-scroll">
-              {SECTIONS.map(({ id, label, description, icon: Icon, group }, index) => {
-                const previousGroup = SECTIONS[index - 1]?.group;
+              {sections.map(({ id, label, description, icon: Icon, group }, index) => {
+                const previousGroup = sections[index - 1]?.group;
                 return (
                   <div key={id} className="settings-nav-entry" role="presentation">
                     {group !== previousGroup ? (
@@ -2416,6 +2438,7 @@ function SettingsDialogContent({
               ) : null}
               {section === 'privacy' ? <PrivacySettings /> : null}
               {section === 'shortcuts' ? <ShortcutList /> : null}
+              {section === 'about' ? <AboutSettings /> : null}
             </div>
           </div>
         </div>

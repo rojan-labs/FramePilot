@@ -109,11 +109,20 @@ export const IpcChannels = {
   stockQuotaChanged: 'framepilot:stock:quota-changed',
   elementsMaterialize: 'framepilot:elements:materialize',
   elementsThumbnail: 'framepilot:elements:thumbnail',
+  updatesGetState: 'framepilot:updates:get-state',
+  updatesCheck: 'framepilot:updates:check',
+  updatesDownload: 'framepilot:updates:download',
+  updatesRestart: 'framepilot:updates:restart',
+  updatesOpenReleasePage: 'framepilot:updates:open-release-page',
+  updatesAcknowledge: 'framepilot:updates:acknowledge',
+  updatesState: 'framepilot:updates:state',
 } as const;
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels];
 
 export type {
+  AppUpdateBridge,
+  AppUpdateState,
   AiLoginProviderName,
   TelemetryPreferenceWire,
   AiModelOption,

@@ -52,6 +52,7 @@ import {
 import { SettingsProvider } from './editor/useSettings.js';
 import { OpenedMatteIssuesProvider } from './editor/openedMattes.js';
 import { AiConfigProvider } from './editor/useAiConfig.js';
+import { AppUpdateProvider } from './editor/useAppUpdate.js';
 import { Editor } from './components/Editor.js';
 import { HomeScreen } from './components/HomeScreen.js';
 import { Topbar, type SaveState } from './components/Topbar.js';
@@ -64,6 +65,9 @@ import {
 import type { NewProjectStart } from './components/HomeStart.js';
 import { NewProjectDialog, type NewProjectSetup } from './components/NewProjectDialog.js';
 import { CapabilityPackDependencyDialog } from './components/CapabilityPackDependencyDialog.js';
+import { ToastQueueProvider } from './components/Toasts.js';
+import { HomeUpdateToasts } from './components/app-update/HomeUpdateToasts.js';
+import { RestartConfirm } from './components/app-update/RestartConfirm.js';
 
 const log = createLogger('web-editor:app');
 
@@ -93,6 +97,8 @@ export function App(): JSX.Element {
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('display');
+  /** Bumped to start Settings again on another section while it is already open. */
+  const [settingsVisit, setSettingsVisit] = useState(0);
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusField | undefined>(undefined);
   /** Non-null while the New project dialog is open: what was chosen on the way to it. */
   const [newProjectStart, setNewProjectStart] = useState<NewProjectStart | null>(null);
@@ -626,6 +632,24 @@ export function App(): JSX.Element {
 
   const toggleHelp = useCallback(() => setHelpOpen((o) => !o), []);
 
+  const openUpdateSettings = useCallback(() => {
+    setSettingsSection('about');
+    setSettingsFocus(undefined);
+    setSettingsVisit((visit) => visit + 1);
+    setSettingsOpen(true);
+  }, []);
+
+  /** Before the app closes to install an update: put on disk whatever is not there yet. */
+  const saveBeforeRestart = useCallback(async (): Promise<boolean> => {
+    if (project === null) return true;
+    await manualCommitLane.current.catch(() => undefined);
+    const nothingOwed =
+      saveState === 'saved' && !fullSnapshotOwed.current && !patchLaneDiverged.current;
+    if (nothingOwed) return true;
+    const outcome = await persistRef.current();
+    return outcome.ok;
+  }, [project, saveState]);
+
   const goHome = useCallback(async () => {
     if (project && saveState !== 'saved') {
       const outcome = await persist();
@@ -646,120 +670,133 @@ export function App(): JSX.Element {
   return (
     <SettingsProvider>
       <AiConfigProvider>
-        <div className="framepilot-shell">
-          {project === null ? (
-            <HomeScreen
-              onNew={openNewProject}
-              onOpen={() => void open()}
-              onOpenRecent={(p) => void openRecent(p)}
-              openError={openError}
-              onDismissOpenError={() => setOpenError(null)}
-            />
-          ) : (
-            <OpenedMatteIssuesProvider issues={openedMattes}>
-              <Topbar
-                projectName={project.name}
-                path={path}
-                saveState={saveState}
-                saveCount={saveCount}
-                saveErrorDetail={saveError ?? undefined}
-                onHome={() => void goHome()}
-                onNew={() => openNewProject()}
-                onOpen={() => void open()}
-                onSave={() => void persist()}
-                onReveal={() => void reveal()}
-                onRename={rename}
-                ensureSavedForExport={ensureSavedForExport}
-                onRevealExport={revealPath}
-                assets={project.assets}
-                exportTimeline={project.timeline}
-                exportFrame={{
-                  width: project.resolution.width,
-                  height: project.resolution.height,
-                  fps: project.fps,
-                }}
-                exportDurationSeconds={project.timeline.tracks.reduce(
-                  (max, track) => track.clips.reduce((m, clip) => Math.max(m, clip.end), max),
-                  0,
-                )}
-                projectId={project.id}
-                onOpenHistory={() => setHistoryOpen((v) => !v)}
-                historyOpen={historyOpen}
-                onOpenUnderstanding={() => {
-                  setTranscriptionOpen(false);
-                  setUnderstandingOpen((v) => !v);
-                }}
-                understandingOpen={understandingOpen}
-                onOpenTranscription={() => {
-                  setUnderstandingOpen(false);
-                  setTranscriptionOpen((v) => !v);
-                }}
-                transcriptionOpen={transcriptionOpen}
-                onOpenShortcuts={() => setHelpOpen(true)}
-                onOpenSettings={() => {
-                  setSettingsSection('display');
-                  setSettingsFocus(undefined);
-                  setSettingsOpen(true);
-                }}
-                onMonitorSlotRef={setTopbarMonitorSlot}
-              />
+        <ToastQueueProvider>
+          <AppUpdateProvider
+            projectOpen={project !== null}
+            saveProject={saveBeforeRestart}
+            onOpenSettings={openUpdateSettings}
+          >
+            <div className="framepilot-shell">
+              {project === null ? (
+                <>
+                  <HomeScreen
+                    onNew={openNewProject}
+                    onOpen={() => void open()}
+                    onOpenRecent={(p) => void openRecent(p)}
+                    openError={openError}
+                    onDismissOpenError={() => setOpenError(null)}
+                  />
+                  <HomeUpdateToasts />
+                </>
+              ) : (
+                <OpenedMatteIssuesProvider issues={openedMattes}>
+                  <Topbar
+                    projectName={project.name}
+                    path={path}
+                    saveState={saveState}
+                    saveCount={saveCount}
+                    saveErrorDetail={saveError ?? undefined}
+                    onHome={() => void goHome()}
+                    onNew={() => openNewProject()}
+                    onOpen={() => void open()}
+                    onSave={() => void persist()}
+                    onReveal={() => void reveal()}
+                    onRename={rename}
+                    ensureSavedForExport={ensureSavedForExport}
+                    onRevealExport={revealPath}
+                    assets={project.assets}
+                    exportTimeline={project.timeline}
+                    exportFrame={{
+                      width: project.resolution.width,
+                      height: project.resolution.height,
+                      fps: project.fps,
+                    }}
+                    exportDurationSeconds={project.timeline.tracks.reduce(
+                      (max, track) => track.clips.reduce((m, clip) => Math.max(m, clip.end), max),
+                      0,
+                    )}
+                    projectId={project.id}
+                    onOpenHistory={() => setHistoryOpen((v) => !v)}
+                    historyOpen={historyOpen}
+                    onOpenUnderstanding={() => {
+                      setTranscriptionOpen(false);
+                      setUnderstandingOpen((v) => !v);
+                    }}
+                    understandingOpen={understandingOpen}
+                    onOpenTranscription={() => {
+                      setUnderstandingOpen(false);
+                      setTranscriptionOpen((v) => !v);
+                    }}
+                    transcriptionOpen={transcriptionOpen}
+                    onOpenShortcuts={() => setHelpOpen(true)}
+                    onOpenSettings={() => {
+                      setSettingsSection('display');
+                      setSettingsFocus(undefined);
+                      setSettingsOpen(true);
+                    }}
+                    onMonitorSlotRef={setTopbarMonitorSlot}
+                  />
 
-              <Editor
-                monitorHeaderSlot={topbarMonitorSlot}
-                key={project.id}
-                project={project}
-                projectRevision={projectRevision}
-                projectSyncNonce={projectSyncNonce}
-                onProjectCommit={commitAuthoritativeProject}
-                onProjectChange={handleEditorProjectChange}
-                ensureSavedForTranscription={ensureSavedForExport}
-                {...(startingFootage?.projectId === project.id
-                  ? { startingFootage: startingFootage.files }
+                  <Editor
+                    monitorHeaderSlot={topbarMonitorSlot}
+                    key={project.id}
+                    project={project}
+                    projectRevision={projectRevision}
+                    projectSyncNonce={projectSyncNonce}
+                    onProjectCommit={commitAuthoritativeProject}
+                    onProjectChange={handleEditorProjectChange}
+                    ensureSavedForTranscription={ensureSavedForExport}
+                    {...(startingFootage?.projectId === project.id
+                      ? { startingFootage: startingFootage.files }
+                      : {})}
+                    onStartingFootageTaken={clearStartingFootage}
+                    helpOpen={helpOpen}
+                    onToggleHelp={toggleHelp}
+                    historyOpen={historyOpen}
+                    onToggleHistory={() => setHistoryOpen((v) => !v)}
+                    onCloseHistory={() => setHistoryOpen(false)}
+                    understandingOpen={understandingOpen}
+                    onCloseUnderstanding={() => setUnderstandingOpen(false)}
+                    transcriptionOpen={transcriptionOpen}
+                    onCloseTranscription={() => setTranscriptionOpen(false)}
+                    onOpenSettings={(section, focusField) => {
+                      setSettingsSection(section ?? 'display');
+                      setSettingsFocus(focusField);
+                      setSettingsOpen(true);
+                    }}
+                  />
+                </OpenedMatteIssuesProvider>
+              )}
+
+              <NewProjectDialog
+                open={newProjectStart !== null}
+                start={newProjectStart ?? undefined}
+                onConfirm={createNew}
+                onClose={() => setNewProjectStart(null)}
+              />
+              <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
+              <SettingsDialog
+                key={settingsVisit}
+                open={settingsOpen}
+                initialSection={settingsSection}
+                {...(settingsFocus ? { focusField: settingsFocus } : {})}
+                onClose={() => setSettingsOpen(false)}
+                {...(project
+                  ? { projectId: project.id, project, onApplyPatch: applySettingsPatch }
                   : {})}
-                onStartingFootageTaken={clearStartingFootage}
-                helpOpen={helpOpen}
-                onToggleHelp={toggleHelp}
-                historyOpen={historyOpen}
-                onToggleHistory={() => setHistoryOpen((v) => !v)}
-                onCloseHistory={() => setHistoryOpen(false)}
-                understandingOpen={understandingOpen}
-                onCloseUnderstanding={() => setUnderstandingOpen(false)}
-                transcriptionOpen={transcriptionOpen}
-                onCloseTranscription={() => setTranscriptionOpen(false)}
-                onOpenSettings={(section, focusField) => {
-                  setSettingsSection(section ?? 'display');
-                  setSettingsFocus(focusField);
-                  setSettingsOpen(true);
-                }}
               />
-            </OpenedMatteIssuesProvider>
-          )}
-
-          <NewProjectDialog
-            open={newProjectStart !== null}
-            start={newProjectStart ?? undefined}
-            onConfirm={createNew}
-            onClose={() => setNewProjectStart(null)}
-          />
-          <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
-          <SettingsDialog
-            open={settingsOpen}
-            initialSection={settingsSection}
-            {...(settingsFocus ? { focusField: settingsFocus } : {})}
-            onClose={() => setSettingsOpen(false)}
-            {...(project
-              ? { projectId: project.id, project, onApplyPatch: applySettingsPatch }
-              : {})}
-          />
-          {project !== null && !capabilityGateDismissed ? (
-            <CapabilityPackDependencyDialog
-              projectId={project.id}
-              resolution={capabilityPacks}
-              onResolutionChange={setCapabilityPacks}
-              onOpenDegraded={() => setCapabilityGateDismissed(true)}
-            />
-          ) : null}
-        </div>
+              {project !== null && !capabilityGateDismissed ? (
+                <CapabilityPackDependencyDialog
+                  projectId={project.id}
+                  resolution={capabilityPacks}
+                  onResolutionChange={setCapabilityPacks}
+                  onOpenDegraded={() => setCapabilityGateDismissed(true)}
+                />
+              ) : null}
+              <RestartConfirm />
+            </div>
+          </AppUpdateProvider>
+        </ToastQueueProvider>
       </AiConfigProvider>
     </SettingsProvider>
   );

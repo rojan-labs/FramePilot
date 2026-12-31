@@ -16,6 +16,7 @@
  * against the Zod schema at each boundary (AGENTS.md invariant 3), so this package
  * needs no dependency on `@framepilot/timeline-schema`.
  */
+import type { AppUpdateBridge } from './app-update.js';
 
 /** Lifecycle states of the Python render sidecar (mirrors PRD §9.2 split). */
 export type SidecarPhase = 'stopped' | 'starting' | 'ready' | 'failed';
@@ -2761,6 +2762,11 @@ export interface FramePilotBridge {
    * return the new config. Keys flow renderer→main only; the file stays in main.
    */
   aiConfigSet(update: AiConfigUpdate): Promise<AiConfig>;
+  /**
+   * In-app updates (ADR 0222). Absent in the browser build and in a desktop build older than
+   * the feature, so the editor hides its update UI when this is missing.
+   */
+  updates?: AppUpdateBridge;
   /** Load the selectable account-specific models for a desktop login provider. */
   aiModelCatalog?(provider: AiLoginProviderName): Promise<readonly AiModelOption[]>;
   /** Open ChatGPT authorization in the system browser; tokens remain in desktop main. */

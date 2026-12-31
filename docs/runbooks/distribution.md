@@ -31,8 +31,9 @@ catalog outage must never turn into an editor outage.
 repository is public, so a client reads it anonymously and there is no second repository to keep
 in step. `RELEASE_REPO` defaults to the repository the workflow runs in. The app reads
 `https://github.com/<RELEASE_REPO>/releases/latest/download/stable*.yml`, which GitHub resolves to
-the newest **published** release; drafts and pre-releases are invisible to it. The app does not
-install updates (builds are unsigned); it offers to open the release page.
+the newest **published** release; drafts and pre-releases are invisible to it. The app downloads and
+installs an update when the user asks (ADR 0222). On macOS it takes only the version from the feed and
+checks the zip against the release's `SHA256SUMS-macOS-*.txt`.
 
 ---
 
@@ -217,8 +218,8 @@ projects, editing and rendering are untouched.
 ## 7. Preconditions this runbook assumes
 
 - **Code signing is optional** (ADR 0204, ADR 0206). The app ships unsigned until
-  certificates exist; users clear Gatekeeper/SmartScreen once, and updates are a
-  manual reinstall from the release page. Packs need no certificate: a pack's
+  certificates exist; users clear Gatekeeper/SmartScreen once, and later versions
+  install from inside the app (ADR 0222). Packs need no certificate: a pack's
   program is pinned by sha256 in the signed catalog (`executableTrust:
 catalog_digest`), and macOS payloads are ad-hoc signed so Apple Silicon runs them.
 - **Pack hosting is this repository's GitHub Releases** (ADR 0206): one prerelease
