@@ -14,6 +14,7 @@ import {
 } from '../../editor/appUpdate.js';
 import { useAppUpdate } from '../../editor/useAppUpdate.js';
 import { ArrowUpRight, Check, Copy } from '../icons.js';
+import { ReleaseNotes } from './ReleaseNotes.js';
 import { UpdateProgressBar } from './UpdateProgressBar.js';
 
 const log = createLogger('web-editor:about');
@@ -75,6 +76,7 @@ function statusHint(state: AppUpdateState, now: number): string | null {
 
 export interface AboutSettingsViewProps {
   readonly state: AppUpdateState;
+  readonly notesPending: boolean;
   readonly now: number;
   readonly onAction: (kind: UpdateActionKind) => void;
   readonly onOpenNotes: () => void;
@@ -83,6 +85,7 @@ export interface AboutSettingsViewProps {
 /** Presentational, so every update state can be rendered without a desktop build. */
 export function AboutSettingsView({
   state,
+  notesPending,
   now,
   onAction,
   onOpenNotes,
@@ -139,6 +142,9 @@ export function AboutSettingsView({
             </Button>
           )}
         </div>
+        {state.version !== null && (
+          <ReleaseNotes notes={state.releaseNotes} pending={notesPending} titleAs="h5" />
+        )}
       </div>
     </section>
   );
@@ -157,6 +163,7 @@ export function AboutSettings(): JSX.Element | null {
   return (
     <AboutSettingsView
       state={update.state}
+      notesPending={update.notesPending}
       now={now}
       onAction={update.run}
       onOpenNotes={update.openReleasePage}

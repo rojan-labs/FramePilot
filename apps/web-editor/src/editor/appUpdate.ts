@@ -16,6 +16,8 @@ export const RESTART_LABEL = 'Restart to update';
 
 /** The last step of a download: everything has arrived and is being unpacked and checked. */
 export const CHECKING_DOWNLOAD_LABEL = 'Checking the download…';
+/** The same step where there is room for one word: the top bar and a button. */
+const CHECKING_LABEL = 'Checking…';
 
 const BYTES_PER_MB = 1_000_000;
 const BYTES_PER_GB = 1_000_000_000;
@@ -123,8 +125,8 @@ export function updatePill(state: AppUpdateState): UpdatePill | null {
       if (isCheckingDownload(state)) {
         return {
           tone: 'verifying',
-          label: CHECKING_DOWNLOAD_LABEL,
-          accessibleName: CHECKING_DOWNLOAD_LABEL,
+          label: CHECKING_LABEL,
+          accessibleName: `${CHECKING_LABEL} FramePilot ${version}`,
         };
       }
       const label = `${String(wholePercent(state.progress))}%`;
@@ -175,7 +177,7 @@ export function settingsAction(state: AppUpdateState): UpdateAction | null {
     case 'idle':
       return { kind: 'check', label: 'Check for updates' };
     case 'checking':
-      return { kind: 'busy', label: 'Checking…' };
+      return { kind: 'busy', label: CHECKING_LABEL };
     case 'up-to-date':
       return { kind: 'check', label: 'Check again' };
     case 'available':
@@ -183,7 +185,7 @@ export function settingsAction(state: AppUpdateState): UpdateAction | null {
         ? { kind: 'download', label: `Download ${state.version ?? ''}`.trim() }
         : { kind: 'open-page', label: 'Open download page' };
     case 'downloading':
-      return { kind: 'busy', label: isCheckingDownload(state) ? 'Checking…' : 'Downloading…' };
+      return { kind: 'busy', label: isCheckingDownload(state) ? CHECKING_LABEL : 'Downloading…' };
     case 'ready':
       return { kind: 'restart', label: RESTART_LABEL };
     case 'installing':

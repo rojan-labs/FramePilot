@@ -9,7 +9,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Added
 
 - FramePilot updates itself. When a new version is out, an Update button appears in the top bar: download it, then
-  restart when you are ready. Settings has a new About section with your version and a check for updates.
+  restart when you are ready. What is new in that version is right there, before you download it. Settings has a new
+  About section with your version, a check for updates and the same notes.
+
 ### Fixed
 
 - The installed app shows its logo again, and the effect and transition thumbnails and the export text font load: the app asked for these files by a path that only the development server answers.

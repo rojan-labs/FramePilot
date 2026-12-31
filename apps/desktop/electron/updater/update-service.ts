@@ -38,6 +38,8 @@ export interface UpdateServiceOptions {
   readonly unsupported: AppUpdateUnsupportedReason | null;
   readonly backend: UpdateBackend;
   readonly records: InstallRecordStore;
+  /** The notes of a version on offer; null when it has none. May reject. */
+  readonly loadReleaseNotes: (version: string) => Promise<string | null>;
   /** Ask the app to quit the normal way. The user may still refuse. */
   readonly quit: () => void;
   readonly broadcast: (state: AppUpdateState) => void;
@@ -49,6 +51,8 @@ export class UpdateService {
   private state: AppUpdateState;
   /** The version downloaded and verified, whatever the phase shows. */
   private downloaded: string | null = null;
+  /** The version whose notes are being fetched. */
+  private loadingNotesFor: string | null = null;
   private runningCheck: Promise<void> | null = null;
   private checkIsManual = false;
   private restoring: Promise<void> = Promise.resolve();
@@ -61,6 +65,7 @@ export class UpdateService {
       currentVersion: options.currentVersion,
       version: null,
       releasePageUrl: options.releasePageUrl,
+      releaseNotes: null,
       manual: options.manual,
       unsupported: options.unsupported,
       progress: null,
@@ -181,8 +186,29 @@ export class UpdateService {
   }
 
   private set(change: Partial<AppUpdateState>): void {
-    this.state = { ...this.state, ...change };
+    const next = { ...this.state, ...change };
+    // Notes belong to one version, so they never outlive its offer.
+    const isSameOffer = next.version === this.state.version;
+    this.state = isSameOffer ? next : { ...next, releaseNotes: null };
     this.options.broadcast(this.state);
+  }
+
+  /**
+   * Fetch the notes of the version on offer, unless they are here or on their way. The offer never
+   * waits for them and a failure is never shown; the next check that finds the version tries again.
+   */
+  private async loadNotes(): Promise<void> {
+    const { version, releaseNotes } = this.state;
+    if (version === null || releaseNotes !== null || this.loadingNotesFor === version) return;
+    this.loadingNotesFor = version;
+    try {
+      const loaded = await this.options.loadReleaseNotes(version);
+      if (loaded !== null && this.state.version === version) this.set({ releaseNotes: loaded });
+    } catch (error) {
+      log.debug('releaseNotesUnavailable', { version, error: String(error) });
+    } finally {
+      if (this.loadingNotesFor === version) this.loadingNotesFor = null;
+    }
   }
 
   private reportLastInstall(): void {
@@ -222,6 +248,7 @@ export class UpdateService {
       if (version === null) return;
       this.downloaded = version;
       this.set({ phase: 'ready', version });
+      void this.loadNotes();
     } catch (error) {
       log.warn('restoreFailed', { error: String(error) });
       this.switchToManual(error);
@@ -273,6 +300,7 @@ export class UpdateService {
     }
     if (newer !== null && newer === this.downloaded) {
       this.set({ phase: 'ready', version: newer, error: null, lastCheckedAt });
+      void this.loadNotes();
       return;
     }
     // Superseded by a newer release, or withdrawn: either way not the one to install any more.
@@ -282,6 +310,7 @@ export class UpdateService {
     }
     const phase = newer === null ? 'up-to-date' : 'available';
     this.set({ phase, version: newer, error: null, lastCheckedAt });
+    void this.loadNotes();
   }
 
   private async runDownload(version: string): Promise<void> {

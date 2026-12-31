@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { AppUpdateState } from '@framepilot/shared-types';
+import { RELEASE_NOTES_TIME_LIMIT_MS, type AppUpdateState } from '@framepilot/shared-types';
 import type { ExportProgressMessage } from '../../editor/bridge.js';
 import { clearAgentActivity, publishAgentActivity } from '../../editor/agent-activity.js';
 import { AppUpdateProvider } from '../../editor/useAppUpdate.js';
@@ -76,7 +76,7 @@ describe('the top bar', () => {
   it.each([
     ['available', 'Update to FramePilot 0.1.2', 'Update'],
     ['downloading', 'Downloading FramePilot 0.1.2, 42%', '42%'],
-    ['checkingDownload', 'Checking the download…', 'Checking the download…'],
+    ['checkingDownload', 'Checking… FramePilot 0.1.2', 'Checking…'],
     ['ready', 'Restart to update', 'Restart to update'],
     ['installing', 'Restarting…', 'Restarting…'],
     ['downloadFailed', 'Update to FramePilot 0.1.2, needs attention', 'Update'],
@@ -91,7 +91,7 @@ describe('the top bar', () => {
     const popover = within(screen.getByRole('dialog', { name: 'FramePilot 0.1.2 is available' }));
     expect(popover.getByText('You have 0.1.1')).toBeDefined();
     expect(document.activeElement).toBe(popover.getByRole('button', { name: 'Download' }));
-    fireEvent.click(popover.getByRole('button', { name: 'What’s new' }));
+    fireEvent.click(popover.getByRole('button', { name: 'Full release notes' }));
     expect(updates.openReleasePage).toHaveBeenCalledOnce();
     fireEvent.click(popover.getByRole('button', { name: 'Download' }));
     expect(updates.download).toHaveBeenCalledOnce();
@@ -221,6 +221,67 @@ describe('Settings → About', () => {
     await waitFor(() => about().getByRole('button', { name: 'Version copied' }));
     expect(writeText).toHaveBeenCalledWith('0.1.1');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('release notes', () => {
+  const NOTES = 'Small fixes.\n\n- **Faster exports.** Up to twice as fast.';
+  const heading = { name: 'What’s new' };
+  const openPopover = () => {
+    fireEvent.click(bar().getAllByRole('button')[0]!);
+    return within(screen.getByRole('dialog'));
+  };
+
+  it.each(['available', 'downloading', 'checkingDownload', 'downloadFailed'] as const)(
+    'shows them in the popover and in Settings: %s',
+    async (name) => {
+      await mountWith({ ...STATES[name], releaseNotes: NOTES });
+      const popover = openPopover();
+      expect(popover.getByRole('heading', heading)).toBeDefined();
+      expect(popover.getByText('Faster exports.').tagName).toBe('STRONG');
+      expect(about().getByText('Faster exports.')).toBeDefined();
+    },
+  );
+
+  it('keeps them when the download finishes with the popover open', async () => {
+    const { push } = await mountWith({ ...STATES.downloading, releaseNotes: NOTES });
+    openPopover();
+    push({ ...STATES.ready, releaseNotes: NOTES });
+    const popover = within(screen.getByRole('dialog', { name: /ready to install/ }));
+    expect(popover.getByText('Faster exports.')).toBeDefined();
+  });
+
+  it('holds their place for a moment, then says nothing about their absence', async () => {
+    vi.useFakeTimers();
+    try {
+      await mountWith(STATES.available);
+      const popover = openPopover();
+      expect(popover.getByRole('heading', heading)).toBeDefined();
+      act(() => void vi.advanceTimersByTime(RELEASE_NOTES_TIME_LIMIT_MS));
+      expect(popover.queryByRole('heading', heading)).toBeNull();
+      expect(about().queryByRole('heading', heading)).toBeNull();
+      expect(popover.getByRole('button', { name: 'Download' })).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is a keyboard stop only while there is something to scroll', async () => {
+    const host = await mountWith({ ...STATES.available, releaseNotes: NOTES });
+    const popover = openPopover();
+    expect(popover.queryByRole('region')).toBeNull();
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    host.push({ ...STATES.available, releaseNotes: `${NOTES}\n- More.` });
+    const scroller = popover.getByRole('region', heading);
+    expect(scroller.tabIndex).toBe(0);
+    const playheadShortcut = vi.fn();
+    window.addEventListener('keydown', playheadShortcut);
+    fireEvent.keyDown(scroller, { key: 'ArrowDown' });
+    window.removeEventListener('keydown', playheadShortcut);
+    expect(playheadShortcut).not.toHaveBeenCalled();
+    fireEvent.keyDown(scroller, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    height.mockRestore();
   });
 });
 

@@ -5,6 +5,8 @@
  * disagree, and no address ever comes from the feed's contents or the editor window.
  */
 
+import { isReleaseVersion } from './version.js';
+
 /**
  * Read the feed URL from the text of electron-builder's `app-update.yml`.
  *
@@ -34,6 +36,22 @@ export function releasePageFromFeedUrl(feedUrl: string): string | null {
   const pathname = url.pathname.replace(/\/+$/u, '');
   if (!/^\/[\w.-]+\/[\w.-]+\/releases\/latest\/download$/u.test(pathname)) return null;
   return `https://github.com${pathname.slice(0, -'/download'.length)}`;
+}
+
+/**
+ * The hand-written notes of one release, as committed at its tag. Not the GitHub API, which limits
+ * anonymous requests, and not the release body, which also carries the install steps.
+ *
+ * @param feedUrl - The packaged feed URL.
+ * @param version - The offered version.
+ * @returns The address, or null when the feed or the version is not one we recognise.
+ */
+export function releaseNotesUrl(feedUrl: string, version: string): string | null {
+  const releasePage = releasePageFromFeedUrl(feedUrl);
+  if (releasePage === null || !isReleaseVersion(version)) return null;
+  const repository = new URL(releasePage).pathname.slice(1, -'/releases/latest'.length);
+  const file = `.github/release-notes/v${version}.md`;
+  return `https://raw.githubusercontent.com/${repository}/v${version}/${file}`;
 }
 
 /** The two architectures macOS releases are built for, as `process.arch` names them. */

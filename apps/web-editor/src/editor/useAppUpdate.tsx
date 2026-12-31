@@ -17,6 +17,7 @@ import {
   useState,
 } from 'react';
 import {
+  RELEASE_NOTES_TIME_LIMIT_MS,
   createLogger,
   type AppUpdateBridge,
   type AppUpdatePhase,
@@ -52,6 +53,8 @@ const NO_RESTART: RestartRequest = { open: false, busy: false, error: null };
 
 export interface AppUpdateController {
   readonly state: AppUpdateState;
+  /** The notes of the version on offer may still arrive. */
+  readonly notesPending: boolean;
   readonly restart: RestartRequest;
   readonly projectOpen: boolean;
   readonly exportRunning: boolean;
@@ -117,6 +120,21 @@ function useUpdateState(updates: MenuAwareUpdateBridge | undefined): AppUpdateSt
   return state;
 }
 
+/**
+ * Whether the notes of the version on offer may still be on their way. Timed from when the
+ * version was first seen, not from opening a popover, so nobody waits for notes that failed.
+ */
+function useNotesPending(state: AppUpdateState | null): boolean {
+  const version = state?.version ?? null;
+  const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
+  useEffect(() => {
+    if (version === null) return;
+    const timer = setTimeout(() => setGaveUpOn(version), RELEASE_NOTES_TIME_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [version]);
+  return version !== null && !state?.releaseNotes && gaveUpOn !== version;
+}
+
 export interface AppUpdateProviderProps {
   readonly children: ReactNode;
   readonly projectOpen: boolean;
@@ -135,6 +153,7 @@ export function AppUpdateProvider({
   const [bridge] = useState(() => getBridge());
   const updates: MenuAwareUpdateBridge | undefined = bridge?.updates;
   const state = useUpdateState(updates);
+  const notesPending = useNotesPending(state);
   const exportRunning = useExportRunning(bridge);
   const [restart, setRestart] = useState<RestartRequest>(NO_RESTART);
   const toasts = useToastQueue();
@@ -251,6 +270,7 @@ export function AppUpdateProvider({
         ? null
         : {
             state,
+            notesPending,
             restart,
             projectOpen,
             exportRunning,
@@ -261,6 +281,7 @@ export function AppUpdateProvider({
           },
     [
       state,
+      notesPending,
       restart,
       projectOpen,
       exportRunning,

@@ -64,6 +64,12 @@ export interface AppUpdateInstallResult {
   readonly to: string;
 }
 
+/**
+ * How long the desktop app waits for the notes of a version it offers. The editor shows a
+ * placeholder for exactly as long, so notes never arrive after it has given up on them.
+ */
+export const RELEASE_NOTES_TIME_LIMIT_MS = 4_000;
+
 /** Everything the editor needs to draw the update UI. */
 export interface AppUpdateState {
   readonly phase: AppUpdatePhase;
@@ -73,6 +79,11 @@ export interface AppUpdateState {
   readonly version: string | null;
   /** The page with this release's notes and installers; null when the feed names none. */
   readonly releasePageUrl: string | null;
+  /**
+   * What is new in `version`, as Markdown without a title; null while the notes are on their way
+   * and when there are none to show. Text from the network: draw it, never run it.
+   */
+  readonly releaseNotes: string | null;
   /**
    * Set when a newer version can be found but not installed in place. The editor then offers
    * the release page instead of Download and Restart.

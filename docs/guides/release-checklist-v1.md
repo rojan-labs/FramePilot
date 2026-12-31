@@ -188,6 +188,8 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 
 - [ ] **`CHANGELOG.md` finalized**: the `[Unreleased]` section is promoted to a
       dated `[1.0.0] - YYYY-MM-DD` section (Keep a Changelog).
+- [ ] **`.github/release-notes/v<version>.md` is on the tagged commit**, written for users: the app shows
+      this file to everyone it offers the update to, and reads it at the tag (ADR 0222).
 - [ ] **Version bumped** to `1.0.0` (SemVer; package version(s) updated).
 - [ ] [`../../plan/PLAN.md`](../../plan/PLAN.md) and
       [`../reports/STATUS.md`](../reports/STATUS.md) updated; Phase 8 release

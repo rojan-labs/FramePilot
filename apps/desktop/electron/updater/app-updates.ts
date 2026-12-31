@@ -21,9 +21,11 @@ import { MacUpdateBackend, runCommand } from './mac-backend.js';
 import { STAGED_RECEIPT_FILE, fileStagedReceiptStore } from './mac-receipt.js';
 import { startMacSwap } from './mac-swap.js';
 import { appBundlePath, detectManualReason } from './manual-mode.js';
-import { readFeedUrl, releasePageFromFeedUrl } from './release-feed.js';
+import { readFeedUrl, releaseNotesUrl, releasePageFromFeedUrl } from './release-feed.js';
+import { fetchReleaseNotes } from './release-notes.js';
 import {
   createSimulatedBackend,
+  loadSimulatedNotes,
   readUpdateSimulation,
   type UpdateSimulation,
 } from './simulated-update.js';
@@ -137,6 +139,10 @@ function createPackagedService(): UpdateService {
     manual: unsupported === null ? manual : null,
     unsupported,
     backend: feedUrl === null ? unavailableBackend : lazyBackend(() => packagedBackend(feedUrl)),
+    loadReleaseNotes: async (version) => {
+      const url = feedUrl === null ? null : releaseNotesUrl(feedUrl, version);
+      return url === null ? null : fetchReleaseNotes(url, fetch);
+    },
     records: fileInstallRecordStore(path.join(app.getPath('userData'), INSTALL_RECORD_FILE)),
     quit: () => app.quit(),
     broadcast,
@@ -151,6 +157,7 @@ function createSimulatedService(simulation: UpdateSimulation): UpdateService {
     manual: simulation.scenario === 'manual' ? 'not-in-applications' : null,
     unsupported: null,
     backend: createSimulatedBackend(simulation),
+    loadReleaseNotes: loadSimulatedNotes,
     records: { read: () => null, write: () => undefined, clear: () => undefined },
     quit: () => {
       setTimeout(() => service.finishSimulatedInstall(), SIMULATED_RESTART_MS);

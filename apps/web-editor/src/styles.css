@@ -856,9 +856,9 @@ input[type='checkbox']:focus-visible {
   top: calc(100% + var(--space-3));
   left: auto;
   right: 0;
-  width: 304px;
+  width: min(368px, calc(100vw - 24px));
   gap: 14px;
-  padding: 14px;
+  padding: 16px;
   transform-origin: top right;
   cursor: default;
 }
@@ -886,6 +886,10 @@ input[type='checkbox']:focus-visible {
   text-wrap: balance;
 }
 
+.update-popover h2 {
+  font-size: 14px;
+}
+
 .update-popover p,
 .update-confirm p {
   margin: 0;
@@ -898,6 +902,135 @@ input[type='checkbox']:focus-visible {
 .update-popover .update-popover-error,
 .update-confirm .update-confirm-error {
   color: var(--danger);
+}
+
+.update-popover p {
+  font-size: 13px;
+}
+
+.update-popover .update-popover-error {
+  margin-top: 6px;
+}
+
+/* What is new in the version on offer. The notes scroll; everything around them stays put. */
+.update-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.update-notes .update-notes-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.update-notes-scroll {
+  max-height: min(260px, 45vh);
+  /* A gutter of its own, or the scrollbar lies over the ends of the lines. */
+  margin-right: -8px;
+  padding-right: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.update-notes-scroll[data-more] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+
+/* A mask would cut the ring off, so the focused notes show whole. */
+.update-notes-scroll:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  mask-image: none;
+}
+
+.update-notes-scroll :is(p, ul, ol, h4, h6) {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.update-notes-scroll > * + :is(p, ul, ol) {
+  margin-top: 8px;
+}
+
+.update-notes-scroll :is(h4, h6) {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.update-notes-scroll > * + :is(h4, h6) {
+  margin-top: 16px;
+}
+
+.update-notes-scroll > :is(h4, h6) + * {
+  margin-top: 4px;
+}
+
+.update-notes-scroll :is(ul, ol) {
+  padding-left: 16px;
+  list-style: disc;
+}
+
+/* Nested bullets line up with their parents: there is no room for a second indent. */
+.update-notes-scroll li :is(ul, ol) {
+  margin-top: 6px;
+  padding-left: 0;
+}
+
+.update-notes-scroll li + li {
+  margin-top: 6px;
+}
+
+.update-notes-scroll li::marker {
+  color: var(--text-tertiary);
+}
+
+.update-notes-scroll strong {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.update-notes-scroll :is(h4, h6) strong {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.update-notes-scroll code {
+  font-size: 0.92em;
+}
+
+.update-notes-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 5px 0;
+  animation: home-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.update-notes-skeleton span {
+  height: 8px;
+  background: var(--border-default);
+  border-radius: 4px;
+}
+
+.update-notes-skeleton span:nth-child(2) {
+  width: 88%;
+}
+
+.update-notes-skeleton span:nth-child(3) {
+  width: 54%;
 }
 
 .update-popover-foot {
@@ -964,6 +1097,10 @@ input[type='checkbox']:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .update-notes-skeleton {
+    animation: none;
+  }
+
   .update-pill[data-tone='verifying'] .update-pill-ring {
     animation: none;
   }

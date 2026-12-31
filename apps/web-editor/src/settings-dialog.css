@@ -1334,6 +1334,18 @@
   overflow-wrap: anywhere;
 }
 
+/* One soft container belonging to the status above it, so the rule between them goes. */
+.settings-dialog .about-status:has(+ .update-notes) {
+  border-bottom: 0;
+}
+
+.settings-dialog .update-notes {
+  margin: 4px 0 12px;
+  padding: 14px 16px;
+  background: var(--bg-hover);
+  border-radius: 8px;
+}
+
 .settings-dialog .about-action {
   flex: none;
   min-width: 128px;

@@ -3,6 +3,7 @@ import {
   findSha256,
   macReleaseFiles,
   readFeedUrl,
+  releaseNotesUrl,
   releasePageFromFeedUrl,
 } from './release-feed.js';
 
@@ -39,6 +40,22 @@ describe('releasePageFromFeedUrl', () => {
 
   it.each(REFUSED_FEEDS)('refuses %s', (feed) => {
     expect(releasePageFromFeedUrl(feed)).toBeNull();
+  });
+});
+
+describe('releaseNotesUrl', () => {
+  it('names the notes file at the release tag', () => {
+    expect(releaseNotesUrl(FEED, '1.2.3')).toBe(
+      'https://raw.githubusercontent.com/owner/repo/v1.2.3/.github/release-notes/v1.2.3.md',
+    );
+  });
+
+  it.each(REFUSED_FEEDS)('refuses %s', (feed) => {
+    expect(releaseNotesUrl(feed, '1.2.3')).toBeNull();
+  });
+
+  it('refuses a version that is not one', () => {
+    expect(releaseNotesUrl(FEED, '../../main')).toBeNull();
   });
 });
 

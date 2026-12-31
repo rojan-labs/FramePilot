@@ -23,10 +23,20 @@ export interface UpdateSimulation {
 }
 
 const CHECK_MS = 800;
+/** Long enough to open the popover and see it waiting; shorter than the real time limit. */
+const NOTES_MS = 2_500;
 const STEP_MS = 100;
 const STEPS = 60;
 const FAILING_STEP = 20;
 const TOTAL_BYTES = 425_000_000;
+
+const SAMPLE_NOTES = `Longer projects open faster, and captions are easier to get right. Your projects and settings carry over.
+
+- **Captions follow your cut.** Move or trim a clip and its words move with it, so you no longer have to transcribe again after a late change to the edit.
+- **Quieter music under speech.** Pick a music track, choose "Lower under speech", and FramePilot finds the lines for you.
+- **Faster to open.** A project with an hour of footage is ready to edit in a few seconds.
+- **Snap to the beat.** Hold Shift while you drag a clip to line it up with the music.
+- Exporting to a full disk now stops with a clear message instead of leaving a broken file.`;
 
 /** Read {@link UPDATE_SIMULATE_ENV}; null when unset, malformed, or the app is packaged. */
 export function readUpdateSimulation(
@@ -42,6 +52,9 @@ export function readUpdateSimulation(
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Sample notes, after a wait that shows the loading state. */
+export const loadSimulatedNotes = (): Promise<string> => wait(NOTES_MS).then(() => SAMPLE_NOTES);
 
 /** The backend that pretends. It touches neither the network nor the disk. */
 export function createSimulatedBackend({ scenario, version }: UpdateSimulation): UpdateBackend {

@@ -45,6 +45,18 @@ into an app signed with a Developer ID. That is why ADR 0204 linked to the relea
    window cannot name a version, file or address. Requests are taken only from the window's main frame, and
    the release page opened is the one main derived from its own feed.
 
+## Release notes
+
+The offer shows what is new in it, read from `.github/release-notes/v<version>.md` at the release's tag
+(`raw.githubusercontent.com`, repository taken from the packaged feed URL). Not the GitHub API, which limits
+anonymous requests per address, and not the release body, which also carries the install steps.
+
+- The offer never waits. The notes arrive in the same state as `releaseNotes`, within 4 s, 20 KB at most. A
+  failure is logged at debug level, never shown, and tried again at the next check that finds the version.
+- The title and the closing changelog link are dropped in the main process; the app has its own.
+- The text is fetched, so the editor draws a fixed subset and nothing in it can act: HTML appears as text, images
+  are dropped, and **links keep only their words**. "Full release notes" opens the page main derived itself.
+
 ## What is trusted
 
 HTTPS to GitHub and the checksums in the same release. That is the trust a download by hand has, no more: someone
