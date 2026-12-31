@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TOOL_REGISTRY, type ToolSpec } from './tool-registry.js';
 import { UNBUILT_TOOL, UNBUILT_TOOL_NAME } from './__fixtures__/unbuilt-tool.js';
 import { MockProvider } from './providers/mock.js';
-import type { ToolDomain } from './tool-domains.js';
+import { LOADABLE_DOMAINS, type ToolDomain } from './tool-domains.js';
 import { Orchestrator } from './orchestrator.js';
 import {
   IMPLICIT_ONLY_TOOL_NAMES,
@@ -127,6 +127,31 @@ describe('selectTools', () => {
         expect(surface.map((tool) => tool.name)).not.toContain(implicit);
       }
     }
+  });
+
+  describe('load_tools, on a run that starts with every domain', () => {
+    const everything = new Set<ToolDomain>(LOADABLE_DOMAINS);
+    const names = (provider: string, scope: 'agent' | 'question', loaded?: Set<ToolDomain>) =>
+      new Orchestrator(Object.assign(new MockProvider(), { name: provider }))
+        .agentTools(scope, loaded)
+        .map((tool) => tool.name);
+
+    it('is not offered where the prompt prefix is cached: there is nothing to load', () => {
+      expect(names('claude-agent-sdk', 'agent', everything)).not.toContain('load_tools');
+      expect(names('anthropic', 'question')).not.toContain('load_tools');
+      expect(names('anthropic', 'agent', everything)).toContain('caption_the_edit');
+    });
+
+    it('returns if a domain on offer is not in the ledger', () => {
+      const partial = new Set(everything);
+      partial.delete('sourcing');
+      expect(names('anthropic', 'agent', partial)).toContain('load_tools');
+    });
+
+    it('stays on every other provider, even after a run has loaded everything', () => {
+      expect(names('openai', 'agent', everything)).toContain('load_tools');
+      expect(names('openai', 'question')).toContain('load_tools');
+    });
   });
 
   it('advertises exactly what the run has loaded — nothing narrows it further (ADR 0199)', () => {

@@ -147,6 +147,7 @@ import {
   domainsForSkill,
   DOMAIN_INDEX,
   domainIndexFor,
+  everyDomainLoaded,
   domainMembers,
   initialToolDomains,
   toolDomain,
@@ -4332,10 +4333,12 @@ export class Orchestrator {
 
   /** A new agent run's tool-domain ledger, already full when the provider caches the prefix. */
   private newToolDomainLedger(): Set<ToolDomain> {
-    return initialToolDomains(
-      cachesPromptPrefix(this.stepProvider().name),
-      this.unroutableToolNames(),
-    );
+    return initialToolDomains(this.startsWithEveryTool(), this.unroutableToolNames());
+  }
+
+  /** Does an agent run here start with every tool domain, leaving nothing to load? */
+  private startsWithEveryTool(): boolean {
+    return cachesPromptPrefix(this.stepProvider().name);
   }
 
   /** The mutating tools the single-shot modes (edit, variations, autocomplete) offer. */
@@ -4609,8 +4612,17 @@ export class Orchestrator {
     // `render_preview` eight times on a surface with no route for it, and paid the two
     // render descriptors' schema on every one of its 308 requests besides.
     const unroutable = this.unroutableToolNames();
+    // A run that started with every domain has nothing to load, and a question turn there
+    // is offered its whole surface anyway. If the host switches a domain ON mid-run the
+    // ledger no longer covers it, and `load_tools` returns.
+    const nothingToLoad =
+      this.startsWithEveryTool() &&
+      (loadedDomains === undefined
+        ? questionScope !== undefined
+        : everyDomainLoaded(loadedDomains, unroutable));
     const offered = toolDescriptors((tool) => {
       if (unroutable.has(tool.name)) return false;
+      if (nothingToLoad && tool.name === 'load_tools') return false;
       // Lifecycle work the orchestrator owns is never model-selectable. `tool-scope.ts`
       // declares this and `autonomous-tool-contract.ts` throws over it, but the filter lived
       // only in `selectTools` — so the ONE surface with a live editor in front of it offered
@@ -4677,7 +4689,9 @@ export class Orchestrator {
    */
   private agentToolCostMemo: number | undefined;
   private agentToolCost(): number {
-    this.agentToolCostMemo ??= toolSchemaCost(this.agentTools());
+    this.agentToolCostMemo ??= toolSchemaCost(
+      this.agentTools('agent', this.startsWithEveryTool() ? this.newToolDomainLedger() : undefined),
+    );
     return this.agentToolCostMemo;
   }
 
@@ -4724,6 +4738,7 @@ export class Orchestrator {
     // run that cannot complete it fails those calls gracefully at execution time.
     const instruction = agentModeInstruction({
       canSeeFrames: this.canSeeFrames(),
+      everyToolLoaded: this.startsWithEveryTool(),
     });
     const planBlock = agentPlanBlock(plan);
     const head = {
@@ -6042,7 +6057,9 @@ export class Orchestrator {
           if (host.modelPlan) host.modelPlan.items = items;
           const echo =
             modelPlanEcho(items, merged.carried) +
-            unloadedDomainsNote(items, host.loadedToolDomains);
+            // On a run that started with everything, a domain missing from the ledger is one
+            // this host cannot offer: naming it would send the model to load nothing.
+            (this.startsWithEveryTool() ? '' : unloadedDomainsNote(items, host.loadedToolDomains));
           return {
             ops: [],
             note: `${desc} → ${echo}`,
@@ -7828,6 +7845,9 @@ export class Orchestrator {
      */
     const admitCall = (call: ToolCall): boolean => {
       if (allowedToolNames === undefined || allowedToolNames.has(call.name)) return true;
+      // Not advertised to a run that starts with every tool, but a call to it is answered
+      // with "already loaded" rather than refused.
+      if (call.name === 'load_tools') return true;
       if (domainGatedToolNames?.has(call.name) !== true) return false;
       const domain = toolDomain(call.name);
       if (domain === undefined || domain === 'core') return false;

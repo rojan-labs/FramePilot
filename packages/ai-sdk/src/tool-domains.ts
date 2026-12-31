@@ -40,6 +40,7 @@
  *
  * On a provider that caches the prompt prefix a run starts with every domain pinned instead,
  * because there a change to the block costs more than its size (see {@link initialToolDomains}).
+ * Nothing is left to load, so `load_tools` and every sentence about loading leave its prompt.
  */
 
 /** A group of tools a run pins in one call. `core` is never pinned — it is always on. */
@@ -410,6 +411,22 @@ export function initialToolDomains(
   if (!cachesPrefix) return new Set();
   return new Set(
     LOADABLE_DOMAINS.filter((domain) => offeredMembers(domain, unroutable).length > 0),
+  );
+}
+
+/**
+ * Is there nothing left for this run to load: does its ledger hold every domain this host
+ * can offer?
+ *
+ * @param loaded - The run's ledger.
+ * @param unroutable - The tools this host cannot offer.
+ */
+export function everyDomainLoaded(
+  loaded: ReadonlySet<ToolDomain>,
+  unroutable: ReadonlySet<string>,
+): boolean {
+  return LOADABLE_DOMAINS.every(
+    (domain) => loaded.has(domain) || offeredMembers(domain, unroutable).length === 0,
   );
 }
 
