@@ -29,6 +29,8 @@ describe('update copy', () => {
   it('keeps the percent whole and inside 0 to 100', () => {
     expect(wholePercent(progress(0, 0, 42.6))).toBe(43);
     expect(wholePercent(progress(0, 0, 100.4))).toBe(100);
+    // 100 switches every surface to "Checking the download…", so it must mean all of it.
+    expect(wholePercent(progress(0, 0, 99.7))).toBe(99);
     expect(wholePercent(progress(0, 0, Number.NaN))).toBe(0);
     expect(wholePercent(null)).toBe(0);
   });

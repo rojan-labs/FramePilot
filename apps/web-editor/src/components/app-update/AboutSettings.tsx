@@ -5,6 +5,7 @@ import { createLogger, type AppUpdateState } from '@framepilot/shared-types';
 import {
   formatDownloaded,
   formatLastChecked,
+  isCheckingDownload,
   manualReasonCopy,
   settingsAction,
   statusCopy,
@@ -66,7 +67,7 @@ function statusHint(state: AppUpdateState, now: number): string | null {
     return formatLastChecked(state.lastCheckedAt, now);
   }
   if (state.phase === 'available') return manualReasonCopy(state);
-  if (state.phase === 'downloading' && state.progress !== null) {
+  if (state.phase === 'downloading' && state.progress !== null && !isCheckingDownload(state)) {
     return formatDownloaded(state.progress);
   }
   return null;
@@ -101,7 +102,7 @@ export function AboutSettingsView({
           <div className="setting-text">
             <span className="setting-label" aria-live="polite">
               {statusCopy(state)}
-              {state.phase === 'downloading' && (
+              {state.phase === 'downloading' && !isCheckingDownload(state) && (
                 // Hidden from the live region, or every percent would be read aloud; the
                 // progress bar carries the number for assistive technology.
                 <span aria-hidden="true" data-tabular="">
@@ -115,7 +116,7 @@ export function AboutSettingsView({
                 {hint}
               </span>
             )}
-            {state.phase === 'downloading' && <UpdateProgressBar progress={state.progress} />}
+            {state.phase === 'downloading' && <UpdateProgressBar state={state} />}
           </div>
           {state.releasePageUrl !== null && (
             <button type="button" className="update-link" onClick={onOpenNotes}>

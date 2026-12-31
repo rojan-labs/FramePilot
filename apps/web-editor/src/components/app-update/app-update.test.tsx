@@ -76,6 +76,7 @@ describe('the top bar', () => {
   it.each([
     ['available', 'Update to FramePilot 0.1.2', 'Update'],
     ['downloading', 'Downloading FramePilot 0.1.2, 42%', '42%'],
+    ['checkingDownload', 'Checking the download…', 'Checking the download…'],
     ['ready', 'Restart to update', 'Restart to update'],
     ['installing', 'Restarting…', 'Restarting…'],
     ['downloadFailed', 'Update to FramePilot 0.1.2, needs attention', 'Update'],
@@ -104,6 +105,16 @@ describe('the top bar', () => {
     expect(within(popover).getByText('180 of 425 MB')).toBeDefined();
     expect(within(popover).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
     expect(document.activeElement).toBe(popover);
+  });
+
+  it('drops the figures once everything has arrived and is being checked', async () => {
+    const { push } = await mountWith(STATES.downloading);
+    fireEvent.click(bar().getByRole('button', { name: /^Downloading/ }));
+    push(STATES.checkingDownload);
+    const popover = within(screen.getByRole('dialog', { name: 'FramePilot 0.1.2' }));
+    expect(popover.getByText('Checking the download…')).toBeDefined();
+    expect(popover.getByRole('progressbar').hasAttribute('aria-valuenow')).toBe(false);
+    expect(screen.queryByText(/425 MB|100%/)).toBeNull();
   });
 
   it.each([
@@ -176,6 +187,7 @@ describe('Settings → About', () => {
   it.each([
     ['checking', 'Checking for updates…', 'Checking…'],
     ['downloading', 'Downloading 0.1.2 · 42%', 'Downloading…'],
+    ['checkingDownload', 'Checking the download…', 'Checking…'],
     ['installing', 'Restarting…', 'Restarting…'],
   ] as const)('%s: the button waits', async (name, status, button) => {
     const { updates } = await mountWith(STATES[name]);

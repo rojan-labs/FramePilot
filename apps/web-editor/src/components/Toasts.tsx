@@ -24,7 +24,7 @@ import {
   useState,
 } from 'react';
 import type { UseEditor } from '../editor/useEditor.js';
-import { ICON_SIZE, X } from './icons.js';
+import { AlertTriangle, Check, ICON_SIZE, X } from './icons.js';
 
 /** Visual tone of a toast. */
 export type ToastTone = 'info' | 'success' | 'error';
@@ -39,6 +39,16 @@ export interface Toast {
   readonly durationMs?: number;
   /** Optional inline action (e.g. "Undo"). */
   readonly action?: { readonly label: string; readonly run: () => void };
+}
+
+/** Fits the message's cap height; `ICON_SIZE.sm` is drawn for icon-only buttons. */
+const MARK_ICON_SIZE = 14;
+
+/** What tells a failure from a success before a word is read; plain news has no mark. */
+function ToastMark({ tone }: { readonly tone: ToastTone }): JSX.Element | null {
+  if (tone === 'info') return null;
+  const Icon = tone === 'error' ? AlertTriangle : Check;
+  return <Icon className="toast-mark" size={MARK_ICON_SIZE} aria-hidden="true" />;
 }
 
 /** How long a toast stays before auto-dismissing, by tone (ms). */
@@ -141,6 +151,7 @@ export function Toasts({ editor, notice = null }: ToastsProps): JSX.Element {
     <div className="toast-host" role="status" aria-live="polite" aria-label="notifications">
       {toasts.map((toast) => (
         <div key={toast.id} className={`toast is-${toast.tone}`}>
+          <ToastMark tone={toast.tone} />
           <span className="toast-message">
             {toast.title !== undefined && <strong className="toast-title">{toast.title}</strong>}
             {toast.message}

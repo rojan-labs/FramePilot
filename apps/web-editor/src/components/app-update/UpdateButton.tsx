@@ -1,5 +1,5 @@
 /**
- * The top bar's update button and its popover.
+ * The update button and its popover, in the top bar and in the home screen's header.
  *
  * Absent until there is something to act on. A downloaded update skips the popover: the button
  * already says "Restart to update", and the confirmation that follows says the rest.
@@ -8,7 +8,9 @@ import { type JSX, type FocusEvent, useCallback, useEffect, useId, useRef, useSt
 import { Button } from '@framepilot/ui';
 import type { AppUpdateState } from '@framepilot/shared-types';
 import {
+  CHECKING_DOWNLOAD_LABEL,
   formatDownloaded,
+  isCheckingDownload,
   manualReasonCopy,
   popoverAction,
   updatePill,
@@ -37,7 +39,7 @@ export function UpdatePillMark({
       <AlertTriangle className="update-pill-warning" size={PILL_ICON_SIZE} aria-hidden="true" />
     );
   }
-  if (pill.tone !== 'downloading') return null;
+  if (pill.tone !== 'downloading' && pill.tone !== 'verifying') return null;
   return (
     <svg className="update-pill-ring" viewBox="0 0 14 14" aria-hidden="true">
       <circle cx="7" cy="7" r="5.75" />
@@ -55,6 +57,8 @@ export function UpdatePillMark({
 
 function popoverTitle(state: AppUpdateState): string {
   const version = state.version ?? '';
+  // Named by the version alone: the line under it says the download is being checked.
+  if (isCheckingDownload(state)) return `FramePilot ${version}`;
   if (state.phase === 'downloading') return `Downloading ${version}`;
   if (state.phase === 'ready') return `FramePilot ${version} is ready to install`;
   return `FramePilot ${version} is available`;
@@ -83,12 +87,14 @@ export function UpdatePopoverContent({
     <>
       <div className="update-popover-text">
         <h2 id={titleId}>{popoverTitle(state)}</h2>
-        {downloading ? (
+        {isCheckingDownload(state) ? (
+          <p>{CHECKING_DOWNLOAD_LABEL}</p>
+        ) : downloading ? (
           state.progress && <p data-tabular="">{formatDownloaded(state.progress)}</p>
         ) : (
           <p>You have {state.currentVersion}</p>
         )}
-        {downloading && <UpdateProgressBar progress={state.progress} />}
+        {downloading && <UpdateProgressBar state={state} />}
         {manualReason !== null && <p>{manualReason}</p>}
         {state.phase === 'error' && state.error !== null && (
           <p className="update-popover-error" role="alert">

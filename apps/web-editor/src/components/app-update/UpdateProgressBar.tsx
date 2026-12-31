@@ -1,13 +1,29 @@
 import type { JSX } from 'react';
-import type { AppUpdateProgress } from '@framepilot/shared-types';
-import { formatDownloaded, wholePercent } from '../../editor/appUpdate.js';
+import type { AppUpdateState } from '@framepilot/shared-types';
+import {
+  CHECKING_DOWNLOAD_LABEL,
+  formatDownloaded,
+  isCheckingDownload,
+  wholePercent,
+} from '../../editor/appUpdate.js';
 
 /** The download bar, the same in the popover and in Settings. */
-export function UpdateProgressBar({
-  progress,
-}: {
-  readonly progress: AppUpdateProgress | null;
-}): JSX.Element {
+export function UpdateProgressBar({ state }: { readonly state: AppUpdateState }): JSX.Element {
+  if (isCheckingDownload(state)) {
+    // No `aria-valuenow`: how far the check has got is not known.
+    return (
+      <div
+        className="update-progress"
+        data-indeterminate=""
+        role="progressbar"
+        aria-label="Update download"
+        aria-valuetext={CHECKING_DOWNLOAD_LABEL}
+      >
+        <div className="update-progress-fill" />
+      </div>
+    );
+  }
+  const { progress } = state;
   const percent = wholePercent(progress);
   return (
     <div

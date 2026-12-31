@@ -42,6 +42,7 @@ import {
   relativeMoment,
   sizeLabel,
 } from './homeProjectFormat.js';
+import { UpdateButton } from './app-update/UpdateButton.js';
 import { HomeStart, type NewProjectStart } from './HomeStart.js';
 import { Tooltip } from './Tooltip.js';
 import { useFileDrop } from './useFileDrop.js';
@@ -568,6 +569,8 @@ export function HomeScreen({
             </span>
           </div>
           <div className="home-header-actions">
+            {/* First, so the buttons after it keep their place when an update arrives. */}
+            <UpdateButton />
             {/* On a first run the start panel carries it, so the page offers one of each. */}
             {!firstRun && openButton}
             <Tooltip

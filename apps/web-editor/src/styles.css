@@ -756,7 +756,7 @@ input[type='checkbox']:focus-visible {
   border-radius: var(--radius-md);
 }
 
-/* In-app updates (ADR 0222): the top bar's button, its popover and the restart question.
+/* In-app updates (ADR 0222): the button in the top bar and the home header, its popover and the restart question.
    Orange marks the two states worth a glance, as it does for state everywhere else in the
    app; the filled ink key in this bar stays Export's. */
 .update-menu {
@@ -772,11 +772,11 @@ input[type='checkbox']:focus-visible {
   }
 }
 
-.topbar .update-pill {
+.update-menu .update-pill {
   gap: 6px;
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--fp-control-radius);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -794,11 +794,11 @@ input[type='checkbox']:focus-visible {
   color: var(--warning);
 }
 
-/* Wide enough for "100%", so the bar holds still while the number climbs. */
+/* Wide enough for "99%", the most it shows, so the bar holds still while the number climbs. */
 .update-pill[data-tone='downloading'] .update-pill-label {
-  min-width: 4ch;
+  min-width: 3.4ch;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align: left;
 }
 
 .update-pill-ring {
@@ -816,8 +816,20 @@ input[type='checkbox']:focus-visible {
   transition: stroke-dashoffset var(--dur) linear;
 }
 
-.topbar .update-pill[data-tone='ready'],
-.topbar .update-pill[data-tone='ready']:hover {
+/* Everything has arrived and is being checked, with no figure to show for it: a quarter arc
+   goes round. With reduced motion both this and the bar below rest full instead. */
+.update-pill[data-tone='verifying'] .update-pill-ring {
+  transform: none;
+  animation: btn-spin 1.1s linear infinite;
+}
+
+.update-pill[data-tone='verifying'] .update-pill-ring circle + circle {
+  stroke-dashoffset: 72;
+  transition: none;
+}
+
+.update-menu .update-pill[data-tone='ready'],
+.update-menu .update-pill[data-tone='ready']:hover {
   color: var(--fp-orange-text);
   background: var(--fp-orange-soft);
   border-color: var(--fp-orange-border);
@@ -840,6 +852,8 @@ input[type='checkbox']:focus-visible {
 
 /* Two classes: the shared `.menu-popover` box is declared further down this sheet. */
 .update-menu .update-popover {
+  /* Clears the bar's bottom edge, which a smaller gap would land on. */
+  top: calc(100% + var(--space-3));
   left: auto;
   right: 0;
   width: 304px;
@@ -941,6 +955,27 @@ input[type='checkbox']:focus-visible {
   background: var(--fp-orange);
   transform-origin: left center;
   transition: transform var(--dur) linear;
+}
+
+.update-progress[data-indeterminate] .update-progress-fill {
+  width: 35%;
+  border-radius: 2px;
+  animation: jobs-progress-sweep 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-pill[data-tone='verifying'] .update-pill-ring {
+    animation: none;
+  }
+
+  .update-pill[data-tone='verifying'] .update-pill-ring circle + circle {
+    stroke-dashoffset: 0;
+  }
+
+  .update-progress[data-indeterminate] .update-progress-fill {
+    width: 100%;
+    animation: none;
+  }
 }
 
 .update-confirm {
@@ -5516,7 +5551,6 @@ g.mask-canvas-draft circle {
   padding: 0.6rem 0.75rem;
   background: var(--panel-2);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--muted-2);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-1);
   color: var(--text);
@@ -5525,32 +5559,41 @@ g.mask-canvas-draft circle {
   animation: toast-in var(--dur) var(--ease);
 }
 
-.toast.is-error {
-  border-left-color: var(--danger);
+/* The tone is a mark beside the first line. News that is neither good nor bad has none. */
+.toast-mark {
+  flex: none;
+  height: 1.4rem;
+  margin-right: calc(var(--space-1) * -1);
 }
-.toast.is-success {
-  border-left-color: var(--good);
+
+.toast.is-error .toast-mark {
+  color: var(--danger);
 }
-.toast.is-info {
-  border-left-color: var(--accent);
+.toast.is-success .toast-mark {
+  color: var(--good);
 }
 
 .toast-message {
   flex: 1;
-  /* Optical: the buttons are 20px boxes whose glyphs sit centred; text cap-height starts
-     a little lower. One pixel puts the first line on the same axis as the X. */
-  padding-top: 1px;
+  /* The mark and the buttons are 1.4rem boxes; this puts the first line on their axis. */
+  padding-top: 2px;
   line-height: 1.4;
 }
 
 .toast-title {
   display: block;
+  color: var(--text);
   font-weight: 600;
+}
+
+.toast-message:has(.toast-title) {
+  color: var(--text-secondary);
 }
 
 .toast-action {
   flex-shrink: 0;
-  padding: 0.2rem 0.5rem;
+  height: 1.4rem;
+  padding: 0 0.5rem;
   background: transparent;
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);

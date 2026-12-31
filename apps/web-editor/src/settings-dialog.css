@@ -1314,12 +1314,19 @@
 
 .settings-dialog .about-version {
   transition: background-color var(--dur) var(--ease);
-  border-radius: 6px;
+  /* Square below, or the row's rule curls up at both ends. */
+  border-radius: 6px 6px 0 0;
 }
 
 /* The whole row tints, so a copy reads as done without looking at the button. */
 .settings-dialog .about-version[data-copied] {
   background: var(--bg-hover);
+}
+
+/* As tall as its fullest state (a line, the sizes and the bar), so the panel holds still while
+   an update moves from one step to the next. */
+.settings-dialog .about-status {
+  min-height: 58px;
 }
 
 .settings-dialog .about-status .setting-label,

@@ -4,6 +4,8 @@ import type { ProjectListEntry, ProjectListRequest } from '@framepilot/shared-ty
 import type { RendererBridge } from '../editor/bridge.js';
 import { ORIENTATION_PRESETS } from '../editor/orientation.js';
 import { SettingsProvider } from '../editor/useSettings.js';
+import { AppUpdateProvider } from '../editor/useAppUpdate.js';
+import { STATES, installUpdateBridge } from './app-update/update-test-kit.js';
 import { HomeScreen } from './HomeScreen.js';
 import { HOME_PROJECT_PAGE_SIZE } from './useHomeProjects.js';
 
@@ -498,5 +500,25 @@ describe('HomeScreen project list (desktop)', () => {
     expect(
       (screen.getByRole('button', { name: 'Open project' }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+});
+
+describe('an available update', () => {
+  it('is offered in the header, before any project is open', async () => {
+    installUpdateBridge(STATES.available);
+    render(
+      <SettingsProvider>
+        <AppUpdateProvider
+          projectOpen={false}
+          saveProject={async () => true}
+          onOpenSettings={() => {}}
+        >
+          <HomeScreen onNew={() => {}} onOpen={() => {}} onOpenRecent={() => {}} />
+        </AppUpdateProvider>
+      </SettingsProvider>,
+    );
+    const header = within(screen.getByRole('banner'));
+    fireEvent.click(await header.findByRole('button', { name: 'Update to FramePilot 0.1.2' }));
+    expect(header.getByRole('dialog', { name: 'FramePilot 0.1.2 is available' })).toBeDefined();
   });
 });

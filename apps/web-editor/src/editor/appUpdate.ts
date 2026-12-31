@@ -14,6 +14,9 @@ import type {
 /** The verb for installing a downloaded update, on every surface. */
 export const RESTART_LABEL = 'Restart to update';
 
+/** The last step of a download: everything has arrived and is being unpacked and checked. */
+export const CHECKING_DOWNLOAD_LABEL = 'Checking the download…';
+
 const BYTES_PER_MB = 1_000_000;
 const BYTES_PER_GB = 1_000_000_000;
 /** Below this many units a decimal still says something ("4.2 MB"); above it, it is noise. */
@@ -41,16 +44,28 @@ export interface UpdateAction {
 
 /** The compact top-bar button for a state. */
 export interface UpdatePill {
-  readonly tone: 'available' | 'downloading' | 'ready' | 'error' | 'installing';
+  readonly tone: 'available' | 'downloading' | 'verifying' | 'ready' | 'error' | 'installing';
   readonly label: string;
   /** Contains the visible label, so voice control can press what it reads. */
   readonly accessibleName: string;
 }
 
-/** Whole percent, held inside 0 to 100 whatever the downloader reports. */
+/**
+ * Whole percent, held inside 0 to 100 whatever the downloader reports. 100 means everything has
+ * arrived, so 99.6 stays 99.
+ */
 export function wholePercent(progress: AppUpdateProgress | null): number {
   if (progress === null || !Number.isFinite(progress.percent)) return 0;
-  return Math.min(100, Math.max(0, Math.round(progress.percent)));
+  if (progress.percent >= 100) return 100;
+  return Math.min(99, Math.max(0, Math.round(progress.percent)));
+}
+
+/**
+ * Whether the download has arrived and the host is unpacking and checking it. That takes several
+ * seconds on macOS and reports no progress, so a bar resting at 100% would look stuck.
+ */
+export function isCheckingDownload(state: AppUpdateState): boolean {
+  return state.phase === 'downloading' && wholePercent(state.progress) === 100;
 }
 
 function formatUnits(bytes: number, bytesPerUnit: number): string {
@@ -105,6 +120,13 @@ export function updatePill(state: AppUpdateState): UpdatePill | null {
         accessibleName: `Update to FramePilot ${version}`,
       };
     case 'downloading': {
+      if (isCheckingDownload(state)) {
+        return {
+          tone: 'verifying',
+          label: CHECKING_DOWNLOAD_LABEL,
+          accessibleName: CHECKING_DOWNLOAD_LABEL,
+        };
+      }
       const label = `${String(wholePercent(state.progress))}%`;
       return {
         tone: 'downloading',
@@ -161,7 +183,7 @@ export function settingsAction(state: AppUpdateState): UpdateAction | null {
         ? { kind: 'download', label: `Download ${state.version ?? ''}`.trim() }
         : { kind: 'open-page', label: 'Open download page' };
     case 'downloading':
-      return { kind: 'busy', label: 'Downloading…' };
+      return { kind: 'busy', label: isCheckingDownload(state) ? 'Checking…' : 'Downloading…' };
     case 'ready':
       return { kind: 'restart', label: RESTART_LABEL };
     case 'installing':
@@ -186,7 +208,7 @@ export function statusCopy(state: AppUpdateState): string {
     case 'available':
       return `Version ${version} is available`;
     case 'downloading':
-      return `Downloading ${version}`;
+      return isCheckingDownload(state) ? CHECKING_DOWNLOAD_LABEL : `Downloading ${version}`;
     case 'ready':
       return `Version ${version} is ready to install`;
     case 'installing':

@@ -42,6 +42,17 @@ export const STATES = {
       bytesPerSecond: 5_000_000,
     },
   }),
+  /** Everything has arrived; the host is unpacking and checking it. */
+  checkingDownload: updateState({
+    phase: 'downloading',
+    ...OFFER,
+    progress: {
+      percent: 100,
+      transferredBytes: 425_000_000,
+      totalBytes: 425_000_000,
+      bytesPerSecond: 0,
+    },
+  }),
   ready: updateState({ phase: 'ready', ...OFFER }),
   installing: updateState({ phase: 'installing', ...OFFER }),
   downloadFailed: updateState({
