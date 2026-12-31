@@ -130,13 +130,14 @@ safely re-queued rather than corrupting output.
 
 ---
 
-## 6. Auto-update (scaffolded)
+## 6. In-app updates
 
-`apps/desktop/electron/updater/channel.ts` provides **channel resolution and a provider
-seam** — the structure an auto-updater plugs into — without yet pulling in an updater
-dependency (deferred per CLAUDE.md §5 until it is actually used). An auto-update channel
-and **signed builds** (macOS/Windows/Linux) complete in Phase 8 hardening. See
-[../runbooks/release.md](../runbooks/release.md).
+`apps/desktop/electron/updater/` checks the release feed, downloads an update when the user asks and
+installs it on restart (ADR 0222). `update-service.ts` is the state machine and owns the one
+`AppUpdateState` the editor draws. `UpdateBackend` hides the platform: `auto-updater.ts`
+(electron-updater, Windows and AppImage) or `mac-backend.ts` with `mac-swap.ts` (our own download, checks
+and swap, because unsigned macOS builds cannot use Squirrel). `app-updates.ts` wires them to Electron and
+IPC. `FRAMEPILOT_UPDATE_SIMULATE=available:9.9.9 pnpm desktop:dev` shows the whole flow without a release.
 
 ---
 

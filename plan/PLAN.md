@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-27
+**Last updated:** 2026-12-31
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -12930,7 +12930,24 @@ like that … Let the user choose the presets, the vertical, the horizontal … 
   - Deferred: dropping a folder; fractional frame rates such as 23.976 and 29.97.
   - Evidence: component and format tests, screenshots in both themes from 320 to 1440 wide.
 
-**Last updated:** 2026-12-27
+## In-app updates — `[~]` in progress (2026-12-31)
+
+Asked for by the maintainer: download, install and restart inside the app, reversing point 3 of ADR 0204.
+
+- [~] **UP1** Update without leaving the app (ADR 0222).
+  - Outcome: an editor sees a new version, downloads it when it suits them, and restarts into it.
+  - Gap: a dialog at launch that opened a browser, a 400 MB download and a reinstall by hand.
+  - Slice: one update state in main, six requests and one push over IPC, checksum and seal checks, the
+    macOS swap for unsigned builds, manual mode for copies that cannot be replaced, the outcome shown after the
+    restart, and the editor's button, Settings section and toasts.
+  - Reused: the release feed, `electron-updater`, the release's own `SHA256SUMS` files, the normal quit path.
+  - Deferred: automatic downloads, partial downloads, a channel switch, Developer ID signing.
+  - Evidence: updater unit tests; the swap script run by `/bin/sh` over paths with quotes and spaces; the macOS
+    download, checks and swap run against the published 0.1.1 release on a copy of the app.
+  - Left: one real update on an installed macOS (arm64, x64), Windows and AppImage build, which needs two
+    releases that carry this code.
+
+**Last updated:** 2026-12-31
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)

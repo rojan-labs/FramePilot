@@ -116,8 +116,14 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > - [ ] Same on Windows (SmartScreen → Run anyway) and Linux (AppImage).
 > - [ ] Publish the draft. Publishing is what moves installed apps' update
 >       prompt onto it; `releases/latest` ignores drafts and pre-releases.
-> - [ ] On a previous install, relaunch and confirm the "FramePilot X is
->       available" prompt opens the new release page.
+> - [ ] On a previous install of each platform (ADR 0222), check for updates, download, restart, and
+>       confirm the app comes back on the new version and says so. On macOS do it on Apple Silicon
+>       and on Intel, and confirm no `.FramePilot-update` folder or "FramePilot (previous)" app is
+>       left beside it. (Installs of 0.1.1 and older only open the release page.)
+> - [ ] The published release still holds the names installed apps ask for:
+>       `FramePilot-<version>-arm64-mac.zip`, `FramePilot-<version>-mac.zip`,
+>       `SHA256SUMS-macOS-ARM64.txt`, `SHA256SUMS-macOS-X64.txt`, and the `.exe` and `.AppImage`
+>       exactly as `stable.yml` and `stable-linux.yml` spell them (GitHub renames spaces).
 
 - [ ] **The notices the installer ships are current**: `pnpm notices:check` passes (it runs in
       CI's license-scan job too). Regenerate with `pnpm notices:generate` after any change to a
