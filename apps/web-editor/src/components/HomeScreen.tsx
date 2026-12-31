@@ -47,6 +47,7 @@ import { Tooltip } from './Tooltip.js';
 import { useFileDrop } from './useFileDrop.js';
 import { Contrast, Film, FolderOpen, Search, X } from './icons.js';
 import './HomeScreen.css';
+import { LOGO_URL } from '../public-asset.js';
 
 export interface HomeScreenProps {
   /** Open the New project dialog, with a shape or footage already chosen if there is one. */
@@ -562,7 +563,7 @@ export function HomeScreen({
       <header className="home-header">
         <div className="home-header-column">
           <div className="home-brand">
-            <img className="home-logo" src="/logo.png" alt="" width={22} height={22} />
+            <img className="home-logo" src={LOGO_URL} alt="" width={22} height={22} />
             <span className="home-brand-name" translate="no">
               FramePilot
             </span>

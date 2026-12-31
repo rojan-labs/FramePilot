@@ -13,9 +13,11 @@
  * there is no need to rasterise these into a canvas first.
  */
 
+import { publicAsset } from '../public-asset.js';
+
 const FRAME_URLS = {
-  a: '/preview-media/preview-frame-a.jpg',
-  b: '/preview-media/preview-frame-b.jpg',
+  a: publicAsset('preview-media/preview-frame-a.jpg'),
+  b: publicAsset('preview-media/preview-frame-b.jpg'),
 } as const;
 
 export type PhotoFrameId = keyof typeof FRAME_URLS;

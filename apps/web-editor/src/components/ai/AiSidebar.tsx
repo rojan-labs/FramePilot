@@ -163,6 +163,7 @@ import {
 } from '../../ai/conversation.js';
 import { contextPhase, latestContextWindow } from './ContextWindowIndicator.js';
 import { type ContextDebugInfo, recentManifests } from './ContextDebugger.js';
+import { LOGO_URL } from '../../public-asset.js';
 
 /** The three modes the sidebar exposes (assignable to both AiSessionMode + ConversationMode). */
 type SidebarMode = 'agent' | 'chat' | 'edit';
@@ -2666,7 +2667,7 @@ export const AiSidebar = forwardRef<AiSidebarHandle, AiSidebarProps>(function Ai
                 {/* The product's own mark, not a generic sparkle: this is FramePilot
                     speaking, and the mark is what the topbar already calls it. */}
                 <span className="ai-empty-badge" aria-hidden="true">
-                  <img className="ai-empty-mark" src="/logo.png" alt="" />
+                  <img className="ai-empty-mark" src={LOGO_URL} alt="" />
                 </span>
                 <p className="ai-empty-title">Edit your video with AI</p>
                 <p className="ai-empty-sub">
