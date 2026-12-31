@@ -1511,7 +1511,8 @@ export const GRAPHICS_TOOLS: readonly ToolSpec[] = [
       description:
         'Apply a catalog effect as its own layer over a time range, affecting every visible ' +
         'clip beneath it. Get the effectId and its parameter ranges from discover_effects ' +
-        "first. Without endTime it runs for the effect's default length. Finishing and " +
+        "first. Leave trackId out unless you have an effect track's id: one is made if " +
+        "needed. Without endTime it runs for the effect's default length. Finishing and " +
         'texture layers (grain, print emulation, vignette) may run the whole video; light, ' +
         'glow, leak and flash accents belong on a moment.',
       capabilities: ['edit', 'effects'],
