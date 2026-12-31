@@ -91,11 +91,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'adjust_audio',
       description:
-        'Set the gain in dB (absolute: 0 is unchanged, -18 is a quiet bed) of one ' +
-        'clip by clipId, of every clip on a track by trackId (a tiled music bed is one ' +
-        'call), or of several clips at once with a gain each in clips, which levels one ' +
-        'voice against another. Give exactly one of the three. To lower a bed only ' +
-        'while someone speaks, use professional_audio duck_roles.',
+        'Set the gain in dB (absolute: 0 is unchanged, -18 is a quiet bed) of one clip, of ' +
+        'every clip on a track, or of several clips with a gain each in clips. Give exactly ' +
+        'one of clipId, trackId and clips. To lower a bed only while someone speaks, use ' +
+        'professional_audio duck_roles.',
       // NOT `derivedFanOut`: that flag is per tool, and it would exempt a one-clip call
       // from the per-turn blast-radius cap too (a repair turn of 200 single adjustments
       // sailed through it). A track-wide call counts one op per clip against the cap,
@@ -150,17 +149,11 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_filler_words',
       description:
-        'Cut the "um"s and "uh"s out of a recording in one call: every hesitation ' +
-        'word in the transcript (um, uh, er, hmm and the like — pass words to use ' +
-        'your own list) is ripple-deleted from the clips that play it, with ' +
-        'padSeconds (default 0.04) of breath kept on each side so the neighbouring ' +
-        'words are not touched. It leaves spoken filler in ("you know", "kind of", an ' +
-        'opening "so") and lists each with the words around it: pass spokenFillers ' +
-        'with the listed seconds of the ones to cut as well, or "all". Needs a ' +
-        'transcript: run transcribe first. assetId limits it to one recording, ' +
-        'trackId to one track. Reports how many fillers were cut and the seconds ' +
-        'removed, or that the transcript holds none. Use remove_silences for dead ' +
-        'air, this for spoken filler.',
+        'Cut every "um", "uh", "er" and the like out of a recording and close the gaps; words ' +
+        'replaces that list. padSeconds (default 0.04) is the breath kept on each side. ' +
+        'Spoken filler ("you know", "kind of", an opening "so") stays, and the result lists ' +
+        'each: pass spokenFillers with the listed seconds of the ones to cut, or "all". Needs ' +
+        'a transcript: run transcribe first.',
       // One ripple_delete per filler word: the count is a fact about the transcript, not
       // the model's choice — the same reasoning as remove_silences and caption_the_edit.
       derivedFanOut: true,
@@ -202,10 +195,9 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'transcribe',
       description:
-        'Transcribe an audio or video asset. Takes minutes on a long recording, is ' +
-        'paid per audio-minute on hosted providers, and is cached per file. The ' +
-        'words and their timestamps are written to the project for you; never ' +
-        'supply transcript words yourself.',
+        'Transcribe an audio or video asset. It takes minutes on a long recording and hosted ' +
+        'providers charge per audio-minute; each file is cached. The words and their times ' +
+        'are written to the project for you.',
     },
     transcribeSchema,
   ),
@@ -213,12 +205,10 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'analyze_silence',
       description:
-        "Find the silent ranges in an asset's audio: below noiseFloorDb (default " +
-        '-30 dB) for at least minSilenceSeconds (default 0.5). On audio with no ' +
-        'speech, quiet ambience counts, so answer "is there real silence" from the ' +
-        'level, not the count. Takes seconds, is free, and is cached per file at ' +
-        'the default settings. Returns the start, end and duration of each gap in ' +
-        'source seconds. Does not edit the timeline.',
+        "Find the silent ranges in an asset's audio, in source seconds: below noiseFloorDb " +
+        '(default -30 dB) for at least minSilenceSeconds (default 0.5). On audio with no ' +
+        'speech, quiet ambience counts, so judge "is there real silence" by the level. To cut ' +
+        'pauses, use remove_silences.',
     },
     analyzeSilenceSchema,
   ),
@@ -226,14 +216,11 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_loudness',
       description:
-        'Measure loudness the way a delivery spec states it: integrated LUFS, ' +
-        'loudness range, true peak (dBTP) and sample peak — of the whole mix or of ' +
-        'one role (dialogue, music or sfx, as labelled with set_track_flags), over ' +
-        'the whole timeline or startSeconds–endSeconds. Where several clips speak it ' +
-        'also reads the level of each voice and names the clips louder or quieter than ' +
-        'the rest. Pass the targetLufs and maxTruePeakDbtp you are mixing to and it ' +
-        'reports how far off each is and the move that closes the gap. Run it after mixing and again after each ' +
-        'change; takes seconds to minutes. Measures; never edits.',
+        'Measure loudness: integrated LUFS, loudness range, true peak and sample peak, of the ' +
+        'whole mix or one role (set with set_track_flags), over the whole timeline or a ' +
+        'stretch. It also names clips louder or quieter than the rest. Pass the targetLufs ' +
+        'and maxTruePeakDbtp the request asks for and it says how far off each is and the ' +
+        'move that closes the gap. Run it after mixing and after each change.',
       capabilities: ['audio'],
       // Composes the working project's sound through the engine, like `measure_color`; the
       // standalone MCP surface has no route for it.
@@ -246,11 +233,9 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
       name: 'listen_to_edit',
       description:
         'Play the edit back and hear what it says: the words of the finished mix with their ' +
-        'timeline times, for the whole timeline or startSeconds–endSeconds. At each place ' +
-        'speech starts or stops it says whether the words there are whole, and when a cut ' +
-        'loses one, how far to move that edge to keep it. It hears the recording itself, so ' +
-        'it catches what the word times of a transcript miss. Runs on this computer, about ' +
-        'ten seconds a minute; sound that has not changed is not heard again. Never edits.',
+        'timeline times, over the whole timeline or a stretch. At each place speech starts or ' +
+        'stops it says whether the words are whole, and how far to move a cut that loses one. ' +
+        'Takes about ten seconds a minute.',
       capabilities: ['audio'],
       // Composes and hears the working project through the engine, like `measure_loudness`.
       hostUiOnly: true,
@@ -261,13 +246,11 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'detect_beats',
       description:
-        'Map a piece of music: its tempo and whether the beat is steady, where bars ' +
-        'start, its sections and how loud each is, the strongest hits, and where it ' +
-        "ends. Pass the music asset's id. Times are timeline seconds once the music " +
-        "is on the timeline, and the track's own seconds before that. start and end, " +
-        'on that same clock, list every beat of a stretch. Free, takes seconds, ' +
-        'measured once per file. Nothing snaps a cut: use the times as given. Does ' +
-        'not edit the timeline.',
+        'Map a piece of music: tempo and whether the beat is steady, where bars start, its ' +
+        'sections and how loud each is, the strongest hits, and where it ends. Pass the music ' +
+        "asset's id. Times are timeline seconds once the music is on the timeline, and the " +
+        "track's own seconds before that. start and end, on the same clock, list every beat " +
+        'of a stretch. Nothing snaps a cut to a beat: use the times as given.',
     },
     detectBeatsSchema,
   ),
@@ -275,16 +258,11 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_music',
       description:
-        'Put a track from search_music under the edit. Pass its remoteId; it lands ' +
-        "on its own music track from atSeconds (default the start) for the track's " +
-        'full length — so a sound effect lands at its moment for its own short ' +
-        'length. duckUnderTrackId is the track carrying the sound the music must ' +
-        'stay out of the way of: narration usually, but a video track counts when ' +
-        'its own audio is what you mean. That track must have clips on it; a ' +
-        'refusal names the tracks that do. The file is downloaded into the project, ' +
-        'so it keeps working offline. If the track requires crediting, the project ' +
-        'records the credit and says so. Undoing removes the track, its layer and ' +
-        'the file reference in one step.',
+        'Put a track or sound effect from search_music under the edit, on its own track from ' +
+        'atSeconds (default the start) for its full length. duckUnderTrackId is the track the ' +
+        'music must stay out of the way of: usually narration, or a video track when its own ' +
+        'audio is what you mean. That track must have clips on it. Any credit the track ' +
+        'requires is recorded in the project.',
       // Main-process only, like `search_music` — see the note there.
       hostUiOnly: true,
     },
@@ -294,20 +272,14 @@ export const AUDIO_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_silences',
       description:
-        'Cut the dead air out of a recording in one call: measures the silences in ' +
-        'the asset that plays on the timeline and ripple-deletes them where that ' +
-        'asset is placed, keeping keepSeconds of breath on each side so words never ' +
-        'touch. Use it instead of analyze_silence followed by many delete_range ' +
-        'calls. Takes seconds, is free, and the measurement is cached per file. ' +
-        'assetId names the recording (default: the asset under the first picture ' +
-        'clip). minSilenceSeconds (default 0.5) is the shortest pause that counts ' +
-        'as dead air: 0.25–0.35 for short-form, 0.8–1.0 to leave long-form room to ' +
-        'breathe. noiseFloorDb (default -30) is the level below which audio counts ' +
-        'as silent: raise it (towards -25) when room tone or breath is loud enough ' +
-        'to hide the gaps. trackId limits the cuts to one track. Returns how many ' +
-        'cuts were made and the seconds removed. If nothing was long enough to cut ' +
-        'it reports how many silences it measured and the longest one, so lower ' +
-        'minSilenceSeconds towards that number rather than raising it.',
+        'Cut the dead air out of a recording in one call: it finds the silences and removes ' +
+        'them where the recording is placed, closing the gaps and keeping keepSeconds of ' +
+        'breath on each side. assetId names the recording (default: the one under the first ' +
+        'picture clip); trackId limits the cuts to one track. minSilenceSeconds (default 0.5) ' +
+        'is the shortest pause that counts: 0.25–0.35 for short-form, 0.8–1.0 for long-form. ' +
+        'noiseFloorDb (default -30) is the level that counts as silent: raise it towards -25 ' +
+        'when room tone hides the gaps. If nothing was long enough it reports the longest ' +
+        'silence, so lower minSilenceSeconds towards that.',
       // Runs in the TS executor (measure via the sidecar, cut in ai-sdk); it never reaches the
       // Python dispatcher, exactly like `add_music`.
       hostUiOnly: true,

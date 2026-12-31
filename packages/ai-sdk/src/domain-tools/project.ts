@@ -242,13 +242,10 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'list_assets',
       description:
-        'List the assets and folders in the media bin, optionally by kind (video, ' +
-        'audio, image) and/or folderId; leave out a filter you do not need. Returns ' +
-        '{ assets, folders }, each asset as { id, path, kind, durationSeconds, ' +
-        'folderId } plus orientation and aspect for picture the engine has ' +
-        'measured, or shape: "unmeasured" for picture nobody has probed (do not ' +
-        'assume its shape). A letterbox note names every landscape source in a ' +
-        'portrait project and every unmeasured one.',
+        "List the media bin's assets and folders, optionally by kind or folder. Each asset " +
+        'has its id, path, kind, length and folder, plus orientation and aspect for measured ' +
+        'picture, or shape: "unmeasured" (do not assume its shape). A letterbox note names ' +
+        'every landscape source in a portrait project.',
     },
     listAssetsSchema,
     (a, ctx) => {
@@ -290,11 +287,9 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_asset',
       description:
-        'Register a media file that already exists on disk in the media bin. It ' +
-        'downloads and creates nothing: stock comes through add_stock and music ' +
-        'through add_music, which fetch the file and supply its real path. A path ' +
-        'you were not given is refused. It does not place the file on the timeline; ' +
-        'add_clip does.',
+        'Register a media file that already exists on disk in the media bin; add_clip places ' +
+        'it. It downloads nothing: use add_stock for stock and add_music for music. A path ' +
+        'you were not given is refused.',
     },
     addAssetSchema,
     (a) => {
@@ -312,14 +307,12 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'manage_assets',
       description:
-        'Organize the media bin into folders. Provide an explicit semantic plan ' +
-        `(folders + assignments, at most ${String(MAX_ASSET_PLAN_ENTRIES)} of each) to group ` +
-        'assets by meaning (e.g. "B-roll", "Music"), or pass strategy="by-kind" to ' +
         // Lived in the agent contract until ADR 0200, paid for on every turn of every run
         // that never touched the bin. It is this tool's rule, so it is this tool's text.
-        'auto-group into Video/Audio/Images. Use it only when the bin is actually ' +
-        'disorganized, and in the same step as a timeline edit — tidying alone is not the ' +
-        'edit the editor asked for.',
+        'Organise the media bin into folders: give folders and assignments to group by ' +
+        'meaning ("B-roll", "Music"; at most 200 of each), or strategy "by-kind" for Video, ' +
+        'Audio and Images. Use it only when the bin is disorganised, alongside an edit, never ' +
+        'instead of one.',
       // by-kind emits one `move_asset` per asset in the bin, so a 300-photo montage is
       // 301 operations and the whole "organize my bin" turn was discarded by the
       // blast-radius bound. That count is a fact about the project, not a choice the
@@ -398,13 +391,10 @@ export const PROJECT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remember_preference',
       description:
-        'Remember how this editor likes their videos, so the next session starts ' +
-        'knowing it. Use it when they state a lasting preference ("punchier cuts ' +
-        'than that", "always big yellow captions", "this is for founders"), not for ' +
-        'an instruction about the edit in front of you. Keys: preferredPacing, ' +
-        'captionStyle, brandStyle, targetAudience; exportPlatforms for where this ' +
-        'project is published. Writing a key replaces what was there. Stored in the ' +
-        'project file.',
+        'Remember how this editor likes their videos, for later sessions. Use it when they ' +
+        'state a lasting preference ("always big yellow captions", "this is for founders"), ' +
+        'not for an instruction about this edit. exportPlatforms is where this project is ' +
+        'published. Writing a key replaces what was there.',
       capabilities: ['memory'],
     },
     z

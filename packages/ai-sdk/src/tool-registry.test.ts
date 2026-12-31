@@ -340,7 +340,7 @@ describe('read tools', () => {
       // into one Masking item and blocked all four on segmentation, which only one needs.
       // The contract said so; the description is what the model reads when it writes the list.
       expect(plan.description).toContain(
-        'A section that names several treatments is one item per treatment, so blocking one never hides the rest.',
+        'a section that names several treatments is one item per treatment.',
       );
     });
 
@@ -403,7 +403,7 @@ describe('read tools', () => {
 
     it('tells the model a list that leaves items out keeps them (AL44)', () => {
       expect(plan.description).toContain(
-        'an earlier item you leave out is kept as it was — an item leaves the plan only as done or blocked',
+        'an item you leave out is kept as it was, until it is marked done or blocked',
       );
       expect(plan.description).not.toContain('it replaces the last one');
     });
@@ -1461,7 +1461,7 @@ describe('mutating tools — build valid operations', () => {
     expect(description).toMatch(/no tempo, key, energy or section structure/);
     expect(description).toContain('detect_beats');
     // And that changing your mind is cheap, so the honest route is not the expensive one.
-    expect(description).toMatch(/undo removes the track/);
+    expect(description).toMatch(/undo removes it/);
   });
 
   // GAP-017 (run `fc10301a`). Every grade parameter name and bound was enforced on both

@@ -190,6 +190,19 @@ describe('agentModeInstruction', () => {
     expect(tools).toContain('never something FramePilot cannot do');
   });
 
+  it('says nothing about loading tools to a run that starts with all of them', () => {
+    const ready = agentModeInstruction({ canSeeFrames: true, everyToolLoaded: true });
+    const tools = section('tools_and_skills', ready);
+    expect(ready).not.toContain('load_tools');
+    expect(section('plan', ready)).toContain('only when nothing you have could do it');
+    expect(tools).toContain('Your tool list holds every tool there is');
+    // Everything else in the contract is the same text.
+    expect(tools.slice(tools.indexOf('Skills are'))).toBe(
+      section('tools_and_skills').slice(section('tools_and_skills').indexOf('Skills are')),
+    );
+    expect(ready).toContain(section('finishing'));
+  });
+
   it('frames skills as reference, never as the plan or a template', () => {
     const tools = section('tools_and_skills');
     expect(tools).toContain("an experienced editor's notes");

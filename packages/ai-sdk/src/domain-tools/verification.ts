@@ -14,8 +14,8 @@ export const VERIFICATION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'render_preview',
       description:
-        'Render a fast low-resolution preview of the whole edit. Takes tens of ' +
-        'seconds and is not cached, so run it once the edit is settled.',
+        'Render a fast low-resolution preview of the whole edit. It takes tens of seconds, so ' +
+        'run it once the edit is settled.',
     },
     noArgs,
   ),

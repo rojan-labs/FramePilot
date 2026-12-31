@@ -74,6 +74,7 @@ import {
 import { analysisTool, askTool, noArgs, readTool } from './domain-tools/tool-factories.js';
 // `tool-input-contract.ts` only imports the `ToolSpec`/`ToolParameterSchema` *types* from
 // this module (also erased at runtime), so importing its runtime export here is safe.
+import { advertisedParameters, shareFontList } from './tool-advertisement.js';
 import { withToolInputContract } from './tool-input-contract.js';
 import {
   DOMAIN_INDEX,
@@ -365,11 +366,9 @@ const readTools: ToolSpec[] = [
     {
       name: 'get_project_state',
       description:
-        'The live project: settings, timeline, markers and memory. Read it here, ' +
-        'not from the project file on disk. The media bin and the transcript come ' +
-        'back as counts only — list_assets has the asset ids, get_mapped_transcript ' +
-        'the words as they play after your edits. On a long project prefer ' +
-        'get_timeline_summary or get_clips.',
+        'The live project: settings, timeline, markers and memory. The media bin and the ' +
+        'transcript come back as counts only; read those with list_assets and ' +
+        'get_mapped_transcript. On a long project prefer get_timeline_summary or get_clips.',
     },
     noArgs,
     // The bin is summarised rather than listed, and the reason is measured. `list_assets`
@@ -393,12 +392,10 @@ const readTools: ToolSpec[] = [
     {
       name: 'recall_evidence',
       description:
-        'Re-open something you already read this run. Every read is filed under a ' +
-        'handle like [ev_3], shown beside it in the run so far; pass the handle to ' +
-        'get the full result back — more than the preview there shows, at no cost, ' +
-        'and unchanged since you read it. query narrows it to the parts matching ' +
-        'any of its words. When a result says it was truncated at N characters, ' +
-        'call again with offset N to read on.',
+        'Re-open something you read earlier in this run. Pass the handle shown beside it ' +
+        '(like [ev_3]) to get the full result back. query narrows it to the parts matching ' +
+        'any of its words. When a result says it was truncated at N characters, call again ' +
+        'with offset N.',
     },
     recallEvidenceSchema,
     // The store lives on the run's HostCallContext, not the ToolContext, so the agent
@@ -425,9 +422,8 @@ const readTools: ToolSpec[] = [
     {
       name: 'load_skill',
       description:
-        "Load a skill named in the skills manifest: an experienced editor's notes " +
-        'on a kind of work. Load it before that work. Returns { name, description, ' +
-        'tools, body }, or the valid names when the name is unknown.',
+        "Load a skill named in the skills manifest: an experienced editor's notes on a kind " +
+        'of work. Load it before that work.',
       capabilities: ['skills'],
       // E1: pins into the run's ordered, bounded skill ledger — see ToolSpec.serialOnly.
       serialOnly: true,
@@ -492,15 +488,12 @@ const readTools: ToolSpec[] = [
     {
       name: 'update_plan',
       description:
-        'Write your plan for this request and keep it current. Send the full list ' +
-        'every call (an earlier item you leave out is kept as it was — an item ' +
-        'leaves the plan only as done or blocked): one item per deliverable the ' +
-        "request asks for, in the request's own terms and order. A section that " +
-        'names several treatments is one item per treatment, so blocking one never ' +
-        'hides the rest. Status is pending, in_progress, done or blocked. done ' +
-        'needs a note naming the edit that delivered it (a part you skipped is not ' +
-        'done); blocked needs a note saying why no tool can do it. Returns the ' +
-        'counts and the next open item. Does not edit the timeline.',
+        'Write your plan for this request and keep it current. One item per deliverable the ' +
+        'request asks for, in its own terms and order; a section that names several ' +
+        'treatments is one item per treatment. Send the full list every call: an item you ' +
+        'leave out is kept as it was, until it is marked done or blocked. done needs a note ' +
+        'naming the edit that delivered it (a part you skipped is not done); blocked needs a ' +
+        'note saying why no tool can do it.',
       capabilities: ['planning'],
       // The plan is run-scoped state whose order matters (the last list wins), so two
       // calls in one turn must land in the order the model wrote them.
@@ -549,21 +542,15 @@ const getFrameSchema = z
   .object({
     // Timeline time, not source time: the model reasons about the edit, and every other
     // timing tool in this registry is timeline-relative too.
-    timeSeconds: seconds
-      .optional()
-      .describe('A moment of the EDIT, in timeline seconds. Omit when you pass assetId.'),
+    timeSeconds: seconds.optional().describe('A moment of the edit, in timeline seconds.'),
     // A source file as shot — the whole uncropped frame, before it is placed or cropped.
     // Run `6cb12e30` could only see clips through the timeline (after placing them, through
     // their crop), put 26 of them on a blind centre crop, and re-cropped the passenger shot
     // the wrong way because the passenger sat in the part of the 16:9 frame it never saw.
-    assetId: z
-      .string()
-      .min(1)
-      .optional()
-      .describe('Look at this media file as shot instead of the edit. Omit timeSeconds.'),
+    assetId: z.string().min(1).optional().describe('A media file as shot.'),
     sourceSeconds: seconds
       .optional()
-      .describe('With assetId: the moment in the SOURCE file (default its start).'),
+      .describe('With assetId: seconds into the file (default its start).'),
     // Many sources as shot on ONE labelled sheet. Run `d8d2e445` was told to look at every
     // clip before cutting, had 20 sources, looked at 3 (one picture per call) and put 29
     // clips on blind centre crops. The engine tiles each source view into one grid
@@ -575,34 +562,27 @@ const getFrameSchema = z
             assetId: z.string().min(1),
             sourceSeconds: seconds
               .optional()
-              .describe('The moment in this source (default: its middle).'),
+              .describe('Seconds into this file (default its middle).'),
           })
           .strict(),
       )
       .min(1)
       .max(GET_FRAME_MAX_SOURCES)
       .optional()
-      .describe(
-        `Up to ${String(GET_FRAME_MAX_SOURCES)} media files as shot, tiled into ONE ` +
-          'labelled image (tile 1 = the first entry). Omit timeSeconds and assetId.',
-      ),
+      .describe('Media files as shot, on one numbered sheet.'),
     // The cut itself, shot by shot. Two runs on 2026-12-24 delivered cuts nobody had looked
     // through ("I haven't watched the cut through"), because a timeline look was one frame per
     // call. The model names a range, never the moments: which picture is on screen when is
     // the timeline's to know (`domain-tools/picture-layers.ts#pictureChanges`).
     shots: editShotsSchema
       .optional()
-      .describe(
-        'The EDIT shot by shot on numbered sheets, in timeline seconds. {} is the whole edit.',
-      ),
+      .describe('A stretch of the edit in timeline seconds; {} is all of it.'),
     times: z
       .array(seconds)
       .min(1)
       .max(EDIT_SHEET_MAX_TILES)
       .optional()
-      .describe(
-        `Up to ${String(EDIT_SHEET_MAX_TILES)} moments of the EDIT you name, on one numbered sheet.`,
-      ),
+      .describe('Moments of the edit, in timeline seconds.'),
     // Small default (see the engine's DEFAULT_MAX_DIMENSION): an image costs input
     // tokens in proportion to its pixels, and most framing/legibility questions are
     // answered at 512px. Raised only when the question is genuinely about fine detail.
@@ -635,21 +615,14 @@ const analysisTools: ToolSpec[] = [
     {
       name: 'get_frame',
       description:
-        'Look at the picture. The edit is rendered by the export engine, so what ' +
-        'you see is what will be delivered. With timeSeconds: one frame of the ' +
-        'timeline, to check one change — caption placement and legibility, framing ' +
-        'after a punch-in or reframe, a text overlay against the footage, a grade. ' +
-        'With shots: the cut on numbered sheets, a tile for every picture the ' +
-        'viewer sees plus the first and last frame, for looking through a piece ' +
-        'before you hand it over; { shots: {} } is the whole edit, ' +
-        '{ shots: { start, end } } a stretch of it. One call shows up to 34 shots; ' +
-        'the result names the clip on each tile and any shots left out. With times: up to 12 ' +
-        'moments you name on one sheet, to compare them. With assetId (and ' +
-        'sourceSeconds): a media file as shot, whole and uncropped — look before you ' +
-        'choose a shot or set a crop. With sources: [{ assetId, sourceSeconds? }] ' +
-        '(up to 12): one numbered sheet of sources as shot, for surveying footage or ' +
-        'choosing between takes. Follow a sheet with a single look at a tile that ' +
-        'needs detail.',
+        'Look at the picture, rendered as it will be exported. Pass one of these. ' +
+        'timeSeconds: one frame, to check one change such as a caption, a reframe, a text ' +
+        'overlay or a grade. shots: the cut on numbered sheets, a tile per picture plus the ' +
+        'first and last frame, up to 34 shots a call, for looking through a piece before you ' +
+        'hand it over. times: moments you name on one sheet, to compare them. assetId: a ' +
+        'media file as shot, whole and uncropped, before you choose a shot or set a crop. ' +
+        'sources: many files as shot on one sheet, to survey footage or choose between takes. ' +
+        'Follow a sheet with a single look at a tile that needs detail.',
       capabilities: ['vision'],
     },
     getFrameSchema,
@@ -658,12 +631,10 @@ const analysisTools: ToolSpec[] = [
     {
       name: 'session_context',
       description:
-        'What is already known about this project and editor: the media bin digest, ' +
-        'what happened last session, the edits they accepted and the ones they ' +
-        'rejected (do not repeat those), and their working style across projects. ' +
-        'Read it at the start of a session. A remembered decision answers only the ' +
-        'question asked then, with the tools of that day; the current request ' +
-        'outranks it.',
+        'What is already known about this project and editor: the media bin digest, last ' +
+        'session, the edits they accepted and rejected (do not repeat those), and their ' +
+        'working style. Read it at the start of a session. The current request outranks a ' +
+        'remembered decision.',
     },
     sessionContextSchema,
   ),
@@ -701,15 +672,11 @@ const askTools: ToolSpec[] = [
     {
       name: 'ask_user',
       description:
-        'Ask the editor a question and wait for the answer, when only they can ' +
-        'settle it: the request is ambiguous, what they want cannot be done and you ' +
-        'are offering alternatives, or it turns on taste or on what they know about ' +
-        'the footage. Write the question and, when it is a choice, 2–5 concrete ' +
-        'options (a short label each, plus a description when the consequence is ' +
-        'not obvious); leave options out to invite a typed answer. The run pauses, ' +
-        'the options are shown as choices, and their answer comes back as the ' +
-        'result. This is the only way to ask: a question written in your reply ' +
-        'cannot be answered. Does not edit the timeline.',
+        'Ask the editor a question and wait for the answer, when only they can settle it: the ' +
+        'request is ambiguous, what they want cannot be done and you have alternatives, or it ' +
+        'turns on taste. For a choice give 2–5 short options, each with a description when ' +
+        'the consequence is not obvious; leave options out to invite a typed answer. This is ' +
+        'the only way to ask: a question written in your reply cannot be answered.',
     },
     askUserSchema,
   ),
@@ -797,6 +764,10 @@ export function concurrencySafe(tool: ToolSpec, args: unknown): boolean {
  * `discover_transitions` wording) instead of the raw registry entry. `TOOL_REGISTRY`
  * itself is never mutated; wrapping happens fresh on every call.
  *
+ * What only a validator reads is then dropped and the font list is said once
+ * (`tool-advertisement.ts`). Only providers see that step: the MCP server and the Python
+ * mirror build from the contract itself.
+ *
  * Sorted by name — a deterministic byte order, not `localeCompare` (locale-dependent) —
  * so the serialized tool block is byte-identical across turns, runs, and registry
  * insertion-order refactors. Prompt-cache stability is an explicit invariant (E3.3,
@@ -806,12 +777,14 @@ export function concurrencySafe(tool: ToolSpec, args: unknown): boolean {
 export const toolDescriptors = (
   filter?: (tool: ToolSpec) => boolean,
 ): { name: string; description: string; parameters: ToolParameterSchema }[] =>
-  TOOL_REGISTRY.filter((t) => t.available && (filter ? filter(t) : true))
-    .map(withToolInputContract)
-    .map((t) => ({
-      name: t.name,
-      description: t.description,
-      parameters: t.parameters,
-    }))
-    // Tool names are unique (registry shape test), so a two-way comparison suffices.
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  shareFontList(
+    TOOL_REGISTRY.filter((t) => t.available && (filter ? filter(t) : true))
+      .map(withToolInputContract)
+      .map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: advertisedParameters(t.parameters),
+      }))
+      // Tool names are unique (registry shape test), so a two-way comparison suffices.
+      .sort((a, b) => (a.name < b.name ? -1 : 1)),
+  );

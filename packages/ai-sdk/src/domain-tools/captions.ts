@@ -407,15 +407,11 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'check_caption_legibility',
       description:
-        'Measure whether the captions read against the footage they are burned ' +
-        'over: for cues spread across the edit (or at the times you give), the ' +
-        'contrast of the letters against what immediately surrounds them — outline, ' +
-        'box, shadow or bare picture — in the delivered frame. Under 3:1 does not ' +
-        'read at a glance. It also lays out every cue as the export draws it and ' +
-        'reports how many rows each wraps to and any wider than the frame: the ' +
-        'check for a "no more than two lines" request. Run it after styling ' +
-        'captions and again after a fix; takes up to a minute. Measures; never ' +
-        'edits.',
+        'Measure whether the captions read against the footage: the contrast of the letters ' +
+        'against what surrounds them in the delivered frame, for cues spread across the edit ' +
+        'or at the times you give. Under 3:1 does not read at a glance. It also reports how ' +
+        'many rows each cue wraps to and any wider than the frame, for a "no more than two ' +
+        'lines" request. Run it after styling captions and after a fix. Takes up to a minute.',
       capabilities: ['captions'],
       hostUiOnly: true,
     },
@@ -425,21 +421,12 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'verify_captions',
       description:
-        'Check the caption track against the edited timeline and report what is ' +
-        'wrong: cues outside the sequence, over deleted speech or a gap, out of ' +
-        'sync with the mapped word timings, holding words a later edit replaced, or ' +
-        'bridging a break in the speech (two stretches never spoken in one breath), ' +
-        'and speech left with no caption. A cue over several picture cuts is fine; ' +
-        'only a break in the audio is reported. Returns { ok, cueCount, issues[] }. ' +
-        'Every caption result already carries this check as "verified: …", so call ' +
-        'it only after other edits have moved the speech. Repair what it reports by ' +
-        're-running caption_the_edit, not by deleting and re-adding cues one at a ' +
-        'time. It also checks what can be computed about the look: a box or blur ' +
-        'whose numbers are in the wrong unit (caption_chip_oversize), a shadow ' +
-        'offset or letter spacing out of range (caption_style_out_of_range) and a ' +
-        'cue too short to read (caption_too_short). Whether a cue reads against the ' +
-        'footage is check_caption_legibility; whether it is clipped by the frame ' +
-        'edge or sits on a face is a look with get_frame.',
+        'Check the caption track against the edit: timing, words, speech left with no ' +
+        'caption, cues bridging a break in the speech or too short to read, and styling ' +
+        'numbers in the wrong unit. Every caption result already carries this check, so call ' +
+        'it only after other edits have moved the speech. Repair with caption_the_edit, not ' +
+        'cue by cue. check_caption_legibility says whether cues read against the footage, and ' +
+        'get_frame shows whether one is cut off or sits on a face.',
       capabilities: ['captions'],
     },
     z.object({ toleranceSeconds: seconds.optional() }).strict(),
@@ -450,10 +437,9 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'discover_caption_styles',
       description:
-        'Browse the caption design system before styling: the bundled fonts (with ' +
-        'weight ranges) and the caption templates, filtered by category or by a ' +
-        'search over label, category and font. Use only the font families and ' +
-        'template ids it returns, so preview and export match.',
+        'Browse the caption templates and bundled fonts (with their weights) before styling, ' +
+        'by category or by a search over label, category and font. Only the template ids and ' +
+        'font families it returns are accepted.',
       capabilities: ['inspect', 'captions'],
     },
     discoverCaptionStylesSchema,
@@ -546,19 +532,14 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'caption_the_edit',
       description:
-        'Caption the whole edit in one call: reads the mapped transcript, segments ' +
-        'the speech that remains into readable phrase cues at linguistic breaks, ' +
-        'and writes every cue on the track, replacing the cues already there. Use ' +
-        'it for "add captions", and to repair captions verify_captions reports as ' +
-        'stale or out of sync after a cut: re-running it re-derives every cue from ' +
-        'the current timeline, locally and free. Words in deleted footage are ' +
-        'dropped and no cue can span a cut, so it cannot make the errors ' +
-        'hand-placed cues do. preset sets the register: short-form (default, punchy ' +
-        '1–2 lines), subtitle (longer reading lines), one-word (one word per cue, ' +
-        'for the one-word templates). keepTogether lists phrases that must stay on ' +
-        'one cue — pass the words you are going to emphasise so the accent can land ' +
-        'on them. Then style the track with set_track_caption_style and emphasise ' +
-        'with auto_emphasize_captions. Needs a transcript: run transcribe first.',
+        'Caption the whole edit in one call: it splits the speech that remains into readable ' +
+        'phrase cues and writes them on the track, replacing the cues there. Use it for "add ' +
+        'captions", and again to repair captions that a later cut left stale or out of sync. ' +
+        'preset: short-form (default, 1–2 punchy lines), subtitle (longer reading lines) or ' +
+        'one-word (for the one-word templates). keepTogether lists phrases that must stay on ' +
+        'one cue, such as the words you will emphasise. Then style with ' +
+        'set_track_caption_style and emphasise with auto_emphasize_captions. Needs a ' +
+        'transcript: run transcribe first.',
       capabilities: ['edit', 'captions'],
       // Not mirrored into the Python sidecar registry. Where a caption cue breaks
       // is a linguistic decision and `segmentCaptions` is deliberately its single
@@ -691,13 +672,11 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_caption_layer',
       description:
-        'Add one short caption cue on a track over a timeline range (start/end ' +
-        'seconds), to patch a specific gap by hand. To caption a recording use ' +
-        'caption_the_edit, which segments and writes every cue in one call. Read ' +
-        'get_mapped_transcript first; a range longer than one readable phrase (3–7 ' +
-        'words, never more than 14) is rejected. If the track is busy over that ' +
-        'range the cue goes on another free caption track, or a new one carrying ' +
-        'the same style. Style the finished set per track, not per cue.',
+        'Add one short caption cue over a timeline range, to patch a specific gap by hand. To ' +
+        'caption a recording use caption_the_edit. Read get_mapped_transcript first: a range ' +
+        'longer than one readable phrase (3–7 words, never more than 14) is refused. If the ' +
+        'track is busy then, the cue goes on another caption track. Style the track, not each ' +
+        'cue.',
     },
     z.object({ trackId: z.string(), start: seconds, end: seconds }).strict(),
     (a, ctx) => {
@@ -797,19 +776,13 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_track_caption_style',
       description:
-        'Set the shared caption design for one caption track — what the Captions ' +
-        'panel controls. Call discover_caption_styles first: a template or font it ' +
-        'did not return is rejected. Covers font weight, style and scale; colours ' +
-        'and outline; xPercent/yPercent placement, rotation, maximum width, ' +
-        'alignment, line height and safe area; spacing; a background box with ' +
-        'padding; shadow; animation; accent behaviour; see-through letters ' +
-        '(textOpacity 0–1; the outline and shadow stay solid outside them); and a ' +
-        'frosted-glass box (background.blur, a low-alpha tint, a ' +
-        'borderColor/borderWidth rim). background.paddingX/paddingY/radius, ' +
-        'shadow.blur, shadow.offsetX/offsetY and letterSpacing are fractions of the ' +
-        'font size (em), never pixels. An accent in keywords mode with no keywords ' +
-        "keeps the keywords the track already has. A cue's own set_caption_style " +
-        'still wins. captionStyle: null clears the track default.',
+        'Set the shared design of one caption track. Call discover_caption_styles first: a ' +
+        'template or font it did not return is refused. background.paddingX, paddingY and ' +
+        'radius, shadow.blur, offsetX and offsetY, and letterSpacing are fractions of the ' +
+        'font size (em), never pixels. textOpacity makes only the letters see-through. A ' +
+        'frosted-glass box is background.blur with a low-alpha colour and a border. An accent ' +
+        "in keywords mode with no keywords keeps the ones the track has. A cue's own " +
+        "set_caption_style still wins. captionStyle: null clears the track's design.",
       capabilities: ['edit', 'captions'],
     },
     z
@@ -839,13 +812,10 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'auto_emphasize_captions',
       description:
-        'Emphasise the words that matter on a caption track, in one edit. Read ' +
-        'get_mapped_transcript, weigh meaning, emotion, contrast, numbers, delivery ' +
-        'and payoff, then pass 1–12 keywords exactly as spoken — few, not many. A ' +
-        'keyword may be a phrase ("stop scrolling"), spoken as consecutive words, ' +
-        'which emphasises the whole run. Every keyword is checked against the ' +
-        "captions and transcript, and invented text is rejected. The track's " +
-        'styling is kept; change the design with set_track_caption_style.',
+        'Emphasise the words that matter on a caption track. Read get_mapped_transcript, then ' +
+        'pass 1–12 keywords exactly as spoken, few rather than many. A keyword may be a ' +
+        "phrase of consecutive words. Words that were not spoken are refused. The track's " +
+        'styling is kept.',
       capabilities: ['edit', 'captions', 'ai'],
     },
     autoEmphasizeCaptionsSchema,
@@ -877,11 +847,9 @@ export const CAPTION_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_caption_style',
       description:
-        'Override one caption cue, after the track-wide design is set. captionStyle ' +
-        'takes the same fields as set_track_caption_style, and any field you send ' +
-        'overrides the template. Prefer captionStyle: { templateId } naming a ' +
-        'template from discover_caption_styles; unbundled fonts and unknown ' +
-        "templates are rejected. captionStyle: null clears the cue's own styling.",
+        "Override one caption cue, after the track's design is set. Prefer captionStyle: { " +
+        'templateId }, a template from discover_caption_styles; any other field you send ' +
+        "overrides it. captionStyle: null clears the cue's own styling.",
       capabilities: ['edit', 'captions'],
     },
     z.object({ clipId: z.string(), captionStyle: CaptionStyleSchema.nullable() }).strict(),

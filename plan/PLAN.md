@@ -12732,6 +12732,17 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE60** The project is told through the cached run history. An edit run sends one full copy of the project,
   then only what changed, instead of all of it at full price on every step (63% of that text in a full edit and
   82% in a correction was unchanged). Measured: 27% to 35% cheaper (ADR 0213, amendment 2026-12-30).
+- [x] **PE61** Smaller tool instructions. Outcome: the same edit for less. Gap: every model call carries all 124 tool
+  definitions, 119,500 characters, which is 70% of what a small correction sends. Slice: drop schema keywords only a
+  validator reads, list the fonts once, stop explaining tool loading to a run that starts with every tool, and say each
+  tool's rules in fewer words (ADR 0167, amendment 2026-12-31). No tool does or accepts anything different. Now 87,900
+  characters, 85,400 on a run that starts with every tool; the 25 playbooks went from 184,600 to 132,900 characters.
+  Measured on three live edits (2026-12-31, Opus 5.6 low effort, one run each): tool definitions 31,423 to 22,949
+  estimated tokens on every call; a one-line correction 538,724 to 447,026 tokens ($0.56 to $0.48). The three-fix and
+  full edits made more model calls than their earlier runs (19 against 15, 23 against 22) and did more work, so their
+  totals rose (1.35M to 1.49M, 3.42M to 3.75M) while each call carried about 9,000 fewer instruction tokens. The
+  corrections changed the same clips as before and the full edit's export held up on review. One rule the trim had
+  dropped (an effect goes on an effect track) was put back after the full edit sent one to an overlay track.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

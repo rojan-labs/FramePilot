@@ -201,14 +201,21 @@ export const AGENT_PLAN_DRAFT_INSTRUCTION =
  * @param options.canSeeFrames - The run's model can read an image (`supportsVision`). Only
  *   then does the contract tell it to look — a text-only model told to look at a frame
  *   invents the call or apologises for lacking it.
+ * @param options.everyToolLoaded - The run starts with every tool domain, so there is
+ *   nothing to load and `load_tools` is not in its tool list.
  */
-export function agentModeInstruction(options: { canSeeFrames?: boolean } = {}): string {
+export function agentModeInstruction(
+  options: { canSeeFrames?: boolean; everyToolLoaded?: boolean } = {},
+): string {
   return [
     AGENT_MODE_OPENING,
     section('talking_to_the_editor', TALKING_TO_THE_EDITOR),
     section('how_you_work', HOW_YOU_WORK),
-    section('plan', PLAN),
-    section('tools_and_skills', TOOLS_AND_SKILLS),
+    section('plan', planSection(options.everyToolLoaded === true)),
+    section('tools_and_skills', [
+      ...(options.everyToolLoaded === true ? EVERY_TOOL_IS_HERE : LOADING_TOOLS),
+      ...SKILLS_AND_REFUSALS,
+    ]),
     section('the_timeline', THE_TIMELINE),
     section('editing_judgment', EDITING_JUDGMENT),
     section('seeing_and_checking', [
@@ -311,13 +318,13 @@ const HOW_YOU_WORK = [
  * `blocked` status and a "Not done: Export" line on every run — honest, and noise: the
  * agent cannot export on any surface, so it is the editor's step, said once at the end.
  */
-const PLAN = [
+const planSection = (everyToolLoaded: boolean): readonly string[] => [
   'For a request with more than one part, call update_plan before your first edit: one item',
   'per thing the request asks for, in its own words and order — its sections, its shot list,',
   'each treatment it names — never a generic recipe. If the message holds a draft and then a',
   'fuller brief, plan the fullest; what only the draft says still applies.',
   'Keep it current. An item is done once the edit that delivers it has landed, and blocked',
-  'only when nothing you can load could do it. The editor chose something only if their own',
+  `only when nothing you ${everyToolLoaded ? 'have' : 'can load'} could do it. The editor chose something only if their own`,
   'message or their answer to a question says so — never write a choice they did not make.',
   'The run continues while any item is pending or in progress. It ends when you reply',
   'without calling a tool and none is.',
@@ -339,11 +346,20 @@ const PLAN = [
  * Choices of look (ADR 0202): the catalogues describe what each font, style, look and
  * transition is for, but a model that never opens them picks what it already knows.
  */
-const TOOLS_AND_SKILLS = [
+const LOADING_TOOLS = [
   'Your tool list starts with what every edit needs. The rest arrive by kind of work —',
   `${LOADABLE_DOMAINS.join(', ')} — and load_tools says what each holds. Load every kind the`,
   'request needs before that work, in the same step as your first reads; they stay for the',
   'run. A tool you do not see is one you have not loaded, never something FramePilot cannot do.',
+];
+
+/** The same section on a run that starts with every tool (`initialToolDomains`). */
+const EVERY_TOOL_IS_HERE = [
+  'Your tool list holds every tool there is, from the first step. Look through it for the',
+  'work in front of you before you decide something cannot be done.',
+];
+
+const SKILLS_AND_REFUSALS = [
   "Skills are an experienced editor's notes on a kind of work. Load the relevant one once,",
   'before that work, and use it to do the part well. The request decides what you build; a',
   'skill is never the plan or a template to fill.',

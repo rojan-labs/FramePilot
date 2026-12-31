@@ -1045,33 +1045,30 @@ function styleCutoutEdgeOps(
 export const MASKING_TOOLS: readonly ToolSpec[] = [
   hostMeasured(
     FIND_MASK_TARGETS_TOOL_NAME,
-    'Find what a mask request means on ONE clip: "the presenter", "everyone\'s faces", "the ' +
-      'car". Returns ranked candidates (candidateId, label, score, how long each stays on ' +
-      'screen) measured by the installed detection pack. status "resolved" names the ' +
-      'candidate(s) to pass to create_mask. "ambiguous_target", "needs_click" and ' +
-      '"needs_face_selection" mean the EDITOR must choose — FramePilot has already shown them ' +
-      'the picker, so wait for their answer and never pick for them. A candidateId stays ' +
-      'valid for the whole run.',
+    'Find what a mask request means on ONE clip: "the presenter", "everyone\'s faces", ' +
+      '"the car". Returns ranked candidates; "resolved" names the candidateId to pass to ' +
+      'create_mask, valid for the whole run. "ambiguous_target", "needs_click" and ' +
+      '"needs_face_selection" mean the EDITOR must choose: they are already shown the ' +
+      'picker, so wait for their answer and never pick for them.',
     FindMaskTargetsArgsSchema,
     ['analysis'],
   ),
   hostMeasured(
     CREATE_MASK_TOOL_NAME,
-    'Mask one candidate from find_mask_targets. precision "cutout" is an exact AI matte; ' +
-      '"shape" fits an ellipse, rectangle or path to the measurement. purpose: "cutout" keeps ' +
-      'only the subject, "hide" removes it, "effect" limits an effect (brighten, darken, ' +
-      'desaturate, blur_to_hide) to it. edge is exact, soft or very_soft. track:true makes a shape follow ' +
-      'the subject. You never give coordinates; userShape is ONLY for numbers the editor ' +
-      'typed. The result lists moments that need a look — report that count, and never say ' +
-      'the mask is verified.',
+    'Mask one candidate from find_mask_targets. precision "cutout" is an exact AI ' +
+      'cut-out; "shape" fits an ellipse, rectangle or path. purpose: "cutout" keeps only ' +
+      'the subject, "hide" removes it, "effect" limits an effect to it. track: true makes a ' +
+      'shape follow the subject. You never give coordinates; userShape is ONLY for numbers ' +
+      'the editor typed. The result lists the moments that need a look: report how many, ' +
+      'and never say the mask is verified.',
     CreateMaskArgsSchema,
     ['analysis', 'write'],
   ),
   hostMeasured(
     REMOVE_BACKGROUND_TOOL_NAME,
-    'Remove the background of ONE clip: an exact AI cut-out of the main subject, or of the ' +
-      'candidateId you pass. The result lists moments that need a look — report that count, ' +
-      'and never say it is verified.',
+    'Remove the background of ONE clip: an exact AI cut-out of the main subject, or of ' +
+      'the candidateId you pass. The result lists the moments that need a look: report how ' +
+      'many, and never say it is verified.',
     RemoveBackgroundArgsSchema,
     ['analysis', 'write'],
   ),
@@ -1084,11 +1081,10 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
   ),
   hostMeasured(
     REFRAME_TO_SUBJECT_TOOL_NAME,
-    'Reframe a clip whose shape differs from the frame (16:9 into 9:16) so the window FOLLOWS a ' +
-      'moving subject: reads the measured track of a tracked mask on that clip (maskId from ' +
-      'get_masks; track it first with create_mask track:true or track_mask) and writes smooth ' +
-      'x/y/scale keyframes at the zoom that fills the frame. Replaces the clip crop and any ' +
-      'x/y/scale keyframes; a punch_in afterwards zooms on top. Run it again after re-tracking.',
+    'Reframe a clip whose shape differs from the frame (16:9 into 9:16) so the window ' +
+      'FOLLOWS a moving subject. Needs a tracked mask on that clip (create_mask track: ' +
+      "true, or track_mask). It replaces the clip's crop and any x, y and scale keyframes; " +
+      'a punch_in afterwards zooms on top. Run it again after re-tracking.',
     ReframeToSubjectArgsSchema,
     ['analysis', 'write'],
   ),
@@ -1096,12 +1092,11 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'refine_mask',
       description:
-        'Adjust an existing mask by intent: edge (exact, soft, very_soft), grow (tighter, ' +
-        'looser — one step per call), mode (add, subtract, intersect), invert, or space ' +
-        '(frame: a shape stays still on the frame while the picture moves; source: it moves ' +
-        'with the picture). For a mask that limits a grade or a blur: strength (weaker, ' +
-        'stronger — one step per call). order (first, last) sets when a masked grade draws ' +
-        "among the clip's masked grades. FramePilot picks the numbers.",
+        'Adjust an existing mask. grow (tighter, looser) and strength (weaker, stronger, for ' +
+        'a mask that limits a grade or blur) move one step per call. mode combines it with ' +
+        'the clip\'s other masks. space: "frame" keeps a shape still while the picture moves, ' +
+        '"source" moves it with the picture. order sets when a masked grade draws among the ' +
+        "clip's masked grades.",
       capabilities: ['masking'],
       hostUiOnly: true,
     },
@@ -1112,11 +1107,10 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'put_text_behind_subject',
       description:
-        'Put a text overlay between the subject and the background of ONE clip, for start–end seconds ' +
-        '(a moment, not the whole shot). The clip needs its background removed first ' +
-        '(remove_background); a second text overlay on the same shot goes on the same layer. Call ' +
-        'measure_subject with the same text and style first and use its xPercent, yPercent and ' +
-        'sizePercent: it knows where the head is. A word too wide for the frame is fitted.',
+        'Put a text overlay between the subject and the background of ONE clip, for start–end ' +
+        'seconds. The clip needs its background removed first (remove_background). Call ' +
+        'measure_subject with the same text and style first and use its xPercent, yPercent ' +
+        'and sizePercent. A word too wide for the frame is fitted.',
       capabilities: ['masking', 'text'],
       hostUiOnly: true,
     },
@@ -1150,13 +1144,11 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_subject',
       description:
-        'Measure where the cut-out subject of one clip (background removed) sits on ' +
-        'the frame over start–end: its box, the top of the head, the shoulder line, ' +
-        "and how much of the frame's width it covers in each tenth of the height. " +
-        'Give the text and style you plan for put_text_behind_subject and it ' +
-        'returns the xPercent and yPercent where the text reads as behind them and ' +
-        'the size that fits the frame, or why nothing works. Also use it to keep ' +
-        'captions and text overlays off the face. Measures; never edits.',
+        'Measure where the cut-out subject of a clip (background removed) sits on the frame ' +
+        'over start–end: its box, head and shoulder line, and how much width it covers at ' +
+        'each height. Give the text and style you plan for put_text_behind_subject and it ' +
+        'returns the xPercent, yPercent and size that read as behind them, or why nothing ' +
+        'works. Also use it to keep captions and text overlays off the face.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },
@@ -1166,8 +1158,8 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_masks',
       description:
-        'List the masks on ONE clip: id, kind, what each limits and does, the order masked ' +
-        'grades draw in, whether it is tracked, and how many moments still need a look.',
+        'List the masks on ONE clip: id, kind, what each limits, the order masked grades draw ' +
+        'in, whether it is tracked, and how many moments still need a look.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },
@@ -1207,10 +1199,9 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'follow_subject',
       description:
-        'Make a mask follow a subject that is ALREADY tracked: the target mask reuses the ' +
-        'measured track of another mask (on the same clip or another one over the same ' +
-        'picture). The source mask must be tracked first (track_mask, or create_mask with ' +
-        'track:true). A text overlay or other overlay cannot follow a track yet.',
+        'Make a mask reuse the track of another mask, on the same clip or another over the ' +
+        'same picture. The source mask (maskId) must be tracked first, with track_mask or ' +
+        'create_mask track: true. A text overlay cannot follow a track yet.',
       capabilities: ['masking', 'tracking'],
       hostUiOnly: true,
     },
@@ -1222,15 +1213,13 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
   // re-resolves the candidate where the detector runs.
   hostMeasured(
     CREATE_SHAPE_MASK_TOOL_NAME,
-    'Split screen, mirror band, gradient and shape-preset masks (heart, star, polygon, speech ' +
-      'bubble, arrow, rounded frame — a rounded frame keeps only a BORDER band around the ' +
-      'picture, so as a cutout it blacks out the middle; to show the picture inside a rounded ' +
-      'or shaped window use a shape preset with purpose cutout). Placed on a candidateId from ' +
-      'find_mask_targets, on the frame (pass neither: the part of the clip on screen, its crop), ' +
-      'or in a userBox ONLY with numbers the editor typed. side: which ' +
-      'half a split keeps, or where a gradient is opaque; direction: a mirror band runs ' +
-      'horizontal or vertical; count: star points or polygon sides. purpose, effect and edge ' +
-      'as in create_mask. You never give coordinates.',
+    'Mask a clip with a split screen, mirror band, gradient or shape. The shape goes on a ' +
+      'candidateId from find_mask_targets, on the whole visible picture (pass neither), or ' +
+      'in a userBox ONLY with numbers the editor typed. side is which half a split keeps, ' +
+      'or where a gradient is opaque; direction is how a mirror band runs; count is star ' +
+      'points or polygon sides. A rounded frame keeps only a BORDER band, so to show the ' +
+      'picture inside a shaped window use another shape with purpose cutout. purpose, ' +
+      'effect and edge are as in create_mask.',
     CreateShapeMaskArgsSchema,
     ['analysis', 'write'],
   ),
@@ -1238,12 +1227,11 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'mask_with_layer',
       description:
-        'Track matte and text-as-mask: use another clip (sourceClipId, e.g. a text overlay for video ' +
-        'inside text) or a whole track (sourceTrackId) as this clip’s mask. channel: alpha (its ' +
-        'shape), luma (its brightness) or either inverted. The source is then no longer drawn ' +
-        'on its own. The matte is the source as drawn at each instant, so its keyframes and ' +
-        'animation move the matte: a rounded rectangle from add_shape that scales up opens the ' +
-        'clip through a growing window. Undo removes it.',
+        'Use another clip (sourceClipId, such as a text overlay for video inside text) or a ' +
+        "whole track (sourceTrackId) as this clip's mask. channel is the source's shape " +
+        '(alpha) or brightness (luma), or either inverted. The source is then not drawn on ' +
+        'its own. Its keyframes and animation move the mask, so a rounded rectangle from ' +
+        'add_shape that scales up opens the clip through a growing window.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },
@@ -1254,14 +1242,12 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
     {
       name: 'style_cutout_edge',
       description:
-        'Outline, glow or drop shadow around a clip’s cut-out (a removed background or a mask ' +
-        'that keeps part of the clip), or around a sticker, photo or text overlay as it is. A clean ' +
-        'cut-out often needs none. The quiet way to lift a subject off the background is shadow ' +
-        '(drop-shadow, soft) or glow (soft-halo). An outline is thin ' +
-        '(width: percent of frame height, 0.3 unless given) and white unless color gives the ' +
-        'film’s accent or what the editor named. preset sticker-outline is a thick die-cut ' +
-        'border, only for a sticker look; remove:true takes that style off. ' +
-        'One of each style per clip.',
+        "Put an outline, glow or drop shadow around a clip's cut-out, or around a sticker, " +
+        'photo or text overlay. A clean cut-out often needs none; shadow and glow are the ' +
+        'quiet ways to lift a subject. An outline is thin and white unless color gives the ' +
+        "film's accent or what the editor named; width is percent of the frame height (0.3 " +
+        'unless given). preset sticker-outline is a thick die-cut border, only for a sticker ' +
+        'look. remove: true takes that style off.',
       capabilities: ['masking'],
       hostUiOnly: true,
     },

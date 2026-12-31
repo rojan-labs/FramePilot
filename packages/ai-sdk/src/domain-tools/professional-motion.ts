@@ -48,14 +48,12 @@ function buildProfessionalMotion(rawArgs: unknown, ctx: ToolContext) {
 export const PROFESSIONAL_MOTION_TOOL: ToolSpec = {
   name: 'professional_motion',
   description:
-    'Animate a clip property to a target value, or continue the move it is already ' +
-    'making, with timing in frames and a named easing. Name the clip in clipIds ' +
-    '(get_clips lists them); without it the selected clip, or the clip under the ' +
-    'playhead, is used. animate_to starts at the playhead; continue extends from ' +
-    'the selected keyframe or the playhead, or from the latest keyframes of a named ' +
-    'clip the playhead is not over. A property the clip cannot animate, or a move ' +
-    'that would uncover the frame, is refused. Give a duration in frames, not ' +
-    'keyframe arrays.',
+        'Animate a clip property to a target value over a number of frames, or continue the ' +
+        'move it is already making. Name the clip in clipIds; without it the selected clip, ' +
+        'or the one under the playhead, is used. animate_to starts at the playhead; continue ' +
+        "extends from the selected keyframe or the playhead, or from a named clip's latest " +
+        'keyframes when the playhead is not over it. A move that would uncover the frame is ' +
+        'refused.',
   version: '1',
   capabilities: ['motion', 'professional-editing'],
   permissions: ['write'],

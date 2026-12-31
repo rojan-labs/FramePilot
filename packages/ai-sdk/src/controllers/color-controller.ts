@@ -57,9 +57,8 @@ export const ColorObjectiveSchema = z
       .enum(TARGET_REFERENTS, { error: (issue) => targetHint(issue.input) })
       .default('this')
       .describe(
-        'What the editor has selected: "this" (the selected clip), "these" (all selected ' +
-          'clips), or "playhead" (the clip under the playhead). Never a clip or track id — ' +
-          'name clips with clipIds instead.',
+        'Without clipIds: "this" is the selected clip, "these" all selected clips, ' +
+          '"playhead" the clip under the playhead.',
       ),
     /**
      * The shots to grade, by id — the resolver's `explicit` referent, which ranks above the
@@ -72,10 +71,7 @@ export const ColorObjectiveSchema = z
       .min(1)
       .max(200)
       .optional()
-      .describe(
-        'The clips to grade, by id (get_clips lists them). When given, target is ignored. ' +
-          'match_reference and groupShots take exactly one.',
-      ),
+      .describe('The clips to grade, by id. ' + 'match_reference and groupShots take exactly one.'),
     adjustments: ColorAdjustmentsSchema.optional(),
     targetEvidenceId: z.string().trim().min(1).optional(),
     referenceEvidenceId: z.string().trim().min(1).optional(),

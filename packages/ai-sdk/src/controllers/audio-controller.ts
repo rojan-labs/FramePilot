@@ -143,9 +143,8 @@ const targetField = z
   .enum(TARGET_REFERENTS, { error: (issue) => targetHint(issue.input) })
   .default('this')
   .describe(
-    'What the editor has selected: "this" (the selected clip), "these" (all selected clips), ' +
-      'or "playhead" (the clip under the playhead). Never a clip or track id — name clips ' +
-      'with clipIds instead.',
+    'Without clipIds: "this" is the selected clip, "these" all selected clips, "playhead" ' +
+      'the clip under the playhead.',
   );
 
 /**
@@ -163,7 +162,7 @@ const clipIdsField = z
   .min(1)
   .max(200)
   .optional()
-  .describe('The clips to act on, by id (get_clips lists them). When given, target is ignored.');
+  .describe('The clips to act on, by id.');
 
 /** Ducking derives its own targets, so its referent is fixed — same wrong-kind message. */
 // Ducking derives its targets from roles or the selection, never from a referent, so a
@@ -230,7 +229,7 @@ const EqObjectiveSchema = z
         .array(AudioEqBandInputSchema, { error: requiredBy('eq', 'eqBands') })
         .min(1)
         .max(AUDIO_EQ_MAX_BANDS)
-        .describe('The whole EQ curve. Replaces any curve already on the clip.'),
+        .describe('The whole EQ curve; it replaces the clip’s old one.'),
     },
     { error: foreignKeyError('eq') },
   )
@@ -275,7 +274,7 @@ const AutomateGainObjectiveSchema = z
           error: requiredBy('automate_gain', 'automationPoints'),
         })
         .max(64)
-        .describe('The whole gain lane, in clip-relative frames. An empty list clears it.'),
+        .describe('The whole lane, in frames from the clip’s start; an empty list clears it.'),
     },
     { error: foreignKeyError('automate_gain') },
   )
@@ -318,8 +317,8 @@ const DuckRolesObjectiveSchema = z
       intent: z.literal('duck_roles'),
       /** Fixed: the bed and sidechain come from the authored roles, never from a referent. */
       target: duckTargetField,
-      bedRole: AudioRoleSchema.describe('The role that gets quieter (the bed).'),
-      sidechainRole: AudioRoleSchema.describe('The role it makes way for (the trigger).'),
+      bedRole: AudioRoleSchema.describe('The role that gets quieter.'),
+      sidechainRole: AudioRoleSchema.describe('The role it makes way for.'),
       reductionDb: reductionField,
     },
     { error: foreignKeyError('duck_roles') },

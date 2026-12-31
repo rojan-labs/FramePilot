@@ -6645,6 +6645,12 @@ describe('load_tools changes what the next turn is offered', () => {
       const [first, second] = provider.requests;
       expect(first?.tools?.map((t) => t.name)).toContain('apply_color_grade');
       expect(JSON.stringify(second?.tools)).toBe(JSON.stringify(first?.tools));
+      expect(first?.tools?.map((t) => t.name)).not.toContain('load_tools');
+      const prompt = JSON.stringify(first?.messages);
+      expect(prompt).not.toContain('load_tools');
+      expect(prompt).not.toContain('you can load');
+      expect(prompt).toContain('Your tool list holds every tool there is');
+      // A call to it anyway is answered, not refused.
       expect(toolNote(provider, 1)).toContain('these tools are already available to you');
     };
 
