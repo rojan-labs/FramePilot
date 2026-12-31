@@ -74,6 +74,7 @@ import {
 import { analysisTool, askTool, noArgs, readTool } from './domain-tools/tool-factories.js';
 // `tool-input-contract.ts` only imports the `ToolSpec`/`ToolParameterSchema` *types* from
 // this module (also erased at runtime), so importing its runtime export here is safe.
+import { advertisedParameters, shareFontList } from './tool-advertisement.js';
 import { withToolInputContract } from './tool-input-contract.js';
 import {
   DOMAIN_INDEX,
@@ -797,6 +798,10 @@ export function concurrencySafe(tool: ToolSpec, args: unknown): boolean {
  * `discover_transitions` wording) instead of the raw registry entry. `TOOL_REGISTRY`
  * itself is never mutated; wrapping happens fresh on every call.
  *
+ * What only a validator reads is then dropped and the font list is said once
+ * (`tool-advertisement.ts`). Only providers see that step: the MCP server and the Python
+ * mirror build from the contract itself.
+ *
  * Sorted by name — a deterministic byte order, not `localeCompare` (locale-dependent) —
  * so the serialized tool block is byte-identical across turns, runs, and registry
  * insertion-order refactors. Prompt-cache stability is an explicit invariant (E3.3,
@@ -806,12 +811,14 @@ export function concurrencySafe(tool: ToolSpec, args: unknown): boolean {
 export const toolDescriptors = (
   filter?: (tool: ToolSpec) => boolean,
 ): { name: string; description: string; parameters: ToolParameterSchema }[] =>
-  TOOL_REGISTRY.filter((t) => t.available && (filter ? filter(t) : true))
-    .map(withToolInputContract)
-    .map((t) => ({
-      name: t.name,
-      description: t.description,
-      parameters: t.parameters,
-    }))
-    // Tool names are unique (registry shape test), so a two-way comparison suffices.
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  shareFontList(
+    TOOL_REGISTRY.filter((t) => t.available && (filter ? filter(t) : true))
+      .map(withToolInputContract)
+      .map((t) => ({
+        name: t.name,
+        description: t.description,
+        parameters: advertisedParameters(t.parameters),
+      }))
+      // Tool names are unique (registry shape test), so a two-way comparison suffices.
+      .sort((a, b) => (a.name < b.name ? -1 : 1)),
+  );
