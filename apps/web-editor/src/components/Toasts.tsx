@@ -12,7 +12,17 @@
  * per-edit "Timeline updated" toast would be redundant noise. Only failures
  * (which the panel does not surface) still toast.
  */
-import { type JSX, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type JSX,
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { UseEditor } from '../editor/useEditor.js';
 import { ICON_SIZE, X } from './icons.js';
 
@@ -21,8 +31,12 @@ export type ToastTone = 'info' | 'success' | 'error';
 
 export interface Toast {
   readonly id: number;
+  /** A short first line, for news that needs a sentence of explanation under it. */
+  readonly title?: string;
   readonly message: string;
   readonly tone: ToastTone;
+  /** How long it stays, when its tone's usual time is too short to read and act on. */
+  readonly durationMs?: number;
   /** Optional inline action (e.g. "Undo"). */
   readonly action?: { readonly label: string; readonly run: () => void };
 }
@@ -53,12 +67,28 @@ export function useToasts(): ToastQueue {
     (toast: Omit<Toast, 'id'>): void => {
       const id = nextId.current++;
       setToasts((current) => [...current, { ...toast, id }]);
-      setTimeout(() => dismiss(id), AUTO_DISMISS_MS[toast.tone]);
+      setTimeout(() => dismiss(id), toast.durationMs ?? AUTO_DISMISS_MS[toast.tone]);
     },
     [dismiss],
   );
 
-  return { toasts, push, dismiss };
+  return useMemo(() => ({ toasts, push, dismiss }), [toasts, push, dismiss]);
+}
+
+const SharedToastQueue = createContext<ToastQueue | null>(null);
+
+/**
+ * One queue for the whole app, so news that is not about an edit (an update is ready) shows in
+ * the same stack as the editor's own, and survives moving between the home screen and a project.
+ */
+export function ToastQueueProvider({ children }: { readonly children: ReactNode }): JSX.Element {
+  const queue = useToasts();
+  return <SharedToastQueue.Provider value={queue}>{children}</SharedToastQueue.Provider>;
+}
+
+/** The app-wide queue, or null outside {@link ToastQueueProvider}. */
+export function useToastQueue(): ToastQueue | null {
+  return useContext(SharedToastQueue);
 }
 
 /** A failure the host reports itself (one that never reached the validator). */
@@ -79,11 +109,12 @@ export interface ToastsProps {
 }
 
 /**
- * The toast stack. Pass `editor` to auto-surface validation failures; the same
- * region can also be fed manually via the {@link useToasts} queue it owns.
+ * The toast stack. Pass `editor` to auto-surface validation failures. It draws the app-wide
+ * queue where there is one, and a {@link useToasts} queue of its own otherwise.
  */
 export function Toasts({ editor, notice = null }: ToastsProps): JSX.Element {
-  const { toasts, push, dismiss } = useToasts();
+  const ownQueue = useToasts();
+  const { toasts, push, dismiss } = useToastQueue() ?? ownQueue;
   const lastNoticeId = useRef<number | null>(null);
 
   useEffect(() => {
@@ -110,7 +141,10 @@ export function Toasts({ editor, notice = null }: ToastsProps): JSX.Element {
     <div className="toast-host" role="status" aria-live="polite" aria-label="notifications">
       {toasts.map((toast) => (
         <div key={toast.id} className={`toast is-${toast.tone}`}>
-          <span className="toast-message">{toast.message}</span>
+          <span className="toast-message">
+            {toast.title !== undefined && <strong className="toast-title">{toast.title}</strong>}
+            {toast.message}
+          </span>
           {toast.action && (
             <button
               type="button"
