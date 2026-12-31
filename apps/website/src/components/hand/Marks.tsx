@@ -1,7 +1,8 @@
 'use client';
 
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import type { CSSProperties, ReactNode } from 'react';
+import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 
 /*
  * Grease-pencil marks. Every path here was drawn by hand as a few loose cubic
@@ -41,7 +42,7 @@ function Draw({
   weight?: number;
   eager?: boolean;
 }) {
-  const reduce = useReducedMotion();
+  const reduce = usePrefersReducedMotion();
   if (reduce) return <path d={d} {...STROKE} strokeWidth={weight} />;
 
   const drawn = { pathLength: 1, opacity: 1 };

@@ -1,0 +1,220 @@
+/*
+ * The started page: text on the site's container edge, the bench bleeding off the right one.
+ */
+.started-split {
+  --edge: clamp(20px, 4vw, 40px);
+  display: grid;
+  padding-inline: var(--edge);
+}
+@media (min-width: 900px) {
+  .started-split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: clamp(32px, 5vw, 72px);
+    min-height: min(calc(100svh - var(--nav-h)), 860px);
+    padding-left: max(var(--edge), calc((100% - var(--container)) / 2 + var(--edge)));
+    padding-right: 0;
+  }
+}
+/*
+ * The install walkthrough: a drawn desktop. It wears the operating system's greys and font, not the
+ * site's, and follows the site theme the way a real desktop follows the OS.
+ *
+ * Every size is `--u` times a design unit (the scene is 440 by 460), so the whole drawing scales
+ * with its column and its text is laid out, not stretched. Only transform and opacity move.
+ */
+.wt {
+  --o-win: #ffffff;
+  --o-bar: #f6f5f3;
+  --o-soft: #f1f0ed;
+  --o-fill: #e9e7e3;
+  --o-line: rgba(20, 18, 14, 0.1);
+  --o-t1: rgba(20, 18, 14, 0.9);
+  --o-t2: rgba(20, 18, 14, 0.62);
+  --o-icon: #6d6a64;
+  --o-key: #ffffff;
+  --o-key-line: rgba(20, 18, 14, 0.16);
+  --o-veil: rgba(235, 231, 221, 0.5);
+  --o-shadow: 0 0 0 1px rgba(20, 18, 14, 0.09), 0 18px 40px -16px rgba(60, 48, 30, 0.34);
+  --o-shadow-front:
+    0 0 0 1px rgba(20, 18, 14, 0.12), 0 6px 14px -6px rgba(60, 48, 30, 0.22),
+    0 34px 60px -22px rgba(60, 48, 30, 0.5);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--o-t1);
+  user-select: none;
+}
+
+[data-theme='dark'] .wt {
+  --o-win: #2d2c2a;
+  --o-bar: #383734;
+  --o-soft: #3a3936;
+  --o-fill: #474541;
+  --o-line: rgba(255, 252, 245, 0.1);
+  --o-t1: rgba(255, 252, 245, 0.92);
+  --o-t2: rgba(255, 252, 245, 0.62);
+  --o-icon: #b3aea4;
+  --o-key: #55534f;
+  --o-key-line: rgba(255, 252, 245, 0.14);
+  --o-veil: rgba(32, 31, 28, 0.45);
+  --o-shadow: 0 0 0 1px rgba(255, 252, 245, 0.09), 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+  --o-shadow-front: 0 0 0 1px rgba(255, 252, 245, 0.14), 0 34px 60px -20px rgba(0, 0, 0, 0.85);
+}
+
+.wt-scene {
+  --u: min(100cqw / 440, 100cqh / 460, 1.55px);
+  position: absolute;
+  left: calc(50cqw - var(--u) * 220);
+  top: calc(50cqh - var(--u) * 230);
+  width: calc(var(--u) * 440);
+  height: calc(var(--u) * 460);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.35;
+}
+
+/* In the dark, what is in front is lighter than what is behind. */
+[data-theme='dark'] .wt-window,
+[data-theme='dark'] .wt-pop {
+  --o-win: #383734;
+  --o-bar: #44423f;
+  --o-soft: #45433f;
+  --o-fill: #54524d;
+}
+
+/* Fades: veils, marks, labels. */
+.wt-fade {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.wt-fade[data-on='true'] {
+  opacity: 1;
+}
+
+/* What opens from a button grows out of it; closing is quicker and quieter. */
+.wt-pop {
+  opacity: 0;
+  transform: scale(0.95);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.wt-pop[data-on='true'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 140ms ease,
+    transform 240ms var(--ease-press);
+}
+
+/* Windows are solid: they are opaque almost at once and spend the time settling. */
+.wt-window {
+  opacity: 0;
+  transform: scale(0.97);
+  /* One window leaves only once the next one covers it, so the desktop never blinks empty. */
+  transition:
+    opacity 140ms ease 110ms,
+    transform 140ms ease 110ms;
+}
+.wt-window[data-on='true'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 130ms ease,
+    transform 460ms var(--ease-snap);
+}
+.wt-window[data-on='false'][data-from='below'] {
+  transform: translateY(5%) scale(0.98);
+}
+
+/*
+ * The pointer, and what it carries. Across and down run on slightly different curves, which bends
+ * the path the way a wrist does; the carried icon uses the same pair, so it never leaves the hand.
+ */
+.wt-x,
+.wt-y {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.wt-x {
+  transition: transform 640ms cubic-bezier(0.45, 0, 0.1, 1);
+}
+.wt-y {
+  transition: transform 640ms cubic-bezier(0.62, 0, 0.16, 1);
+}
+.wt[data-beat='drag'] .wt-x,
+.wt[data-beat='drag'] .wt-y {
+  transition-duration: 860ms;
+}
+/* Unseen, the icon goes home at once instead of travelling back. */
+.wt-carry[data-home='true'] .wt-x,
+.wt-carry[data-home='true'] .wt-y {
+  transition: transform 0s 200ms;
+}
+
+.wt-press {
+  transition: transform 130ms var(--ease-press);
+}
+.wt-press[data-pressed='true'] {
+  transform: scale(0.88);
+}
+
+.wt-key {
+  transition: transform 130ms var(--ease-press);
+}
+.wt-key[data-pressed='true'] {
+  transform: scale(0.95);
+}
+
+.wt-icon {
+  transition:
+    transform 260ms var(--ease-press),
+    opacity 200ms ease;
+}
+.wt-icon[data-state='carried'] {
+  transform: scale(1.06) rotate(-3deg);
+}
+.wt-icon[data-state='resting'] {
+  opacity: 0;
+  transition: none;
+}
+.wt-icon[data-state='dropped'] {
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.wt-bar {
+  transform: scaleX(0.04);
+  transform-origin: left;
+  transition: transform 0s 200ms;
+}
+.wt-bar[data-on='true'] {
+  transform: none;
+  transition: transform 1500ms cubic-bezier(0.4, 0.1, 0.3, 1);
+}
+
+/* Typing: each letter is already laid out and turns on in its turn; the caret steps along. */
+.wt-char {
+  opacity: 0;
+}
+.wt-line[data-on='true'] .wt-char {
+  opacity: 1;
+  transition: opacity 0s linear calc(var(--i) * var(--key-ms) + 220ms);
+}
+.wt-caret {
+  transform: none;
+}
+.wt-line[data-on='true'] .wt-caret {
+  transform: translateX(calc(var(--n) * 1ch));
+  transition: transform calc(var(--n) * var(--key-ms)) steps(var(--n)) 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt *,
+  .wt-line[data-on='true'] .wt-char,
+  .wt-line[data-on='true'] .wt-caret {
+    transition-delay: 0s !important;
+  }
+}
