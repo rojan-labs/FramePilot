@@ -10,6 +10,7 @@ export function updateState(overrides: Partial<AppUpdateState> = {}): AppUpdateS
     currentVersion: '0.1.1',
     version: null,
     releasePageUrl: null,
+    releaseNotes: null,
     manual: null,
     unsupported: null,
     progress: null,

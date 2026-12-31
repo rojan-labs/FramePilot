@@ -38,6 +38,7 @@ function setup(overrides: Partial<UpdateServiceOptions> = {}, record: InstallRec
     removeBackup: vi.fn<UpdateBackend['removeBackup']>(async () => undefined),
     discardDownloaded: vi.fn<UpdateBackend['discardDownloaded']>(async () => undefined),
   };
+  const loadReleaseNotes = vi.fn<UpdateServiceOptions['loadReleaseNotes']>(async () => null);
   const states: AppUpdateState[] = [];
   const quit = vi.fn();
   const service = new UpdateService({
@@ -46,6 +47,7 @@ function setup(overrides: Partial<UpdateServiceOptions> = {}, record: InstallRec
     manual: null,
     unsupported: null,
     backend,
+    loadReleaseNotes,
     records: {
       read: () => stored,
       write: (next) => (stored = next),
@@ -65,6 +67,7 @@ function setup(overrides: Partial<UpdateServiceOptions> = {}, record: InstallRec
   return {
     service,
     backend,
+    loadReleaseNotes,
     states,
     quit,
     settle,
@@ -179,6 +182,80 @@ describe('UpdateService', () => {
       await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
       expect(await service.check()).toMatchObject({ phase: 'unsupported' });
       expect(backend.findNewerVersion).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('release notes', () => {
+    it('makes the offer at once and adds the notes when they arrive', async () => {
+      const { service, loadReleaseNotes, states, settle } = setup();
+      let arrive: (notes: string) => void = () => undefined;
+      loadReleaseNotes.mockImplementation(() => new Promise((resolve) => (arrive = resolve)));
+      expect(await service.check()).toMatchObject({ phase: 'available', releaseNotes: null });
+      arrive('- New.');
+      await settle();
+      expect(states.at(-1)).toMatchObject({ phase: 'available', releaseNotes: '- New.' });
+    });
+
+    it('fetches them once and keeps them through a download, a failure and re-checks', async () => {
+      const { service, loadReleaseNotes, finishDownload, settle } = setup();
+      loadReleaseNotes.mockResolvedValue('- New.');
+      await service.check();
+      await settle();
+      service.download();
+      expect(service.getState()).toMatchObject({ phase: 'downloading', releaseNotes: '- New.' });
+      finishDownload(new Error('offline'));
+      await settle();
+      expect(service.getState()).toMatchObject({ phase: 'error', releaseNotes: '- New.' });
+      service.download();
+      finishDownload();
+      await settle();
+      await service.check();
+      expect(service.getState()).toMatchObject({ phase: 'ready', releaseNotes: '- New.' });
+      expect(loadReleaseNotes).toHaveBeenCalledExactlyOnceWith('1.1.0');
+    });
+
+    it('never shows a failure, and tries again at the next check', async () => {
+      const { service, loadReleaseNotes, settle } = setup();
+      loadReleaseNotes.mockRejectedValueOnce(new Error('HTTP 404'));
+      await service.check();
+      await settle();
+      expect(service.getState()).toMatchObject({
+        phase: 'available',
+        error: null,
+        releaseNotes: null,
+      });
+      loadReleaseNotes.mockResolvedValue('- New.');
+      await service.check();
+      await settle();
+      expect(service.getState().releaseNotes).toBe('- New.');
+    });
+
+    it('drops them with their version, and ignores late notes of a replaced one', async () => {
+      const { service, backend, loadReleaseNotes, settle } = setup();
+      const arrive = new Map<string, (notes: string) => void>();
+      loadReleaseNotes.mockImplementation(
+        (version) => new Promise((resolve) => arrive.set(version, resolve)),
+      );
+      await service.check();
+      backend.findNewerVersion.mockResolvedValue('1.2.0');
+      await service.check();
+      arrive.get('1.1.0')?.('- Old.');
+      await settle();
+      expect(service.getState()).toMatchObject({ version: '1.2.0', releaseNotes: null });
+      arrive.get('1.2.0')?.('- Newer.');
+      await settle();
+      expect(service.getState().releaseNotes).toBe('- Newer.');
+      backend.findNewerVersion.mockResolvedValue(null);
+      expect(await service.check()).toMatchObject({ phase: 'up-to-date', releaseNotes: null });
+    });
+
+    it('fetches them for an update downloaded in an earlier session', async () => {
+      const { service, backend, loadReleaseNotes, settle } = setup();
+      backend.restoreDownloaded.mockResolvedValue('1.1.0');
+      loadReleaseNotes.mockResolvedValue('- New.');
+      service.start();
+      await settle();
+      expect(service.getState()).toMatchObject({ phase: 'ready', releaseNotes: '- New.' });
     });
   });
 
