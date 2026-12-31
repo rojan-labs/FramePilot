@@ -12944,6 +12944,9 @@ Asked for by the maintainer: download, install and restart inside the app, rever
   - Deferred: automatic downloads, partial downloads, a channel switch, Developer ID signing.
   - Evidence: updater unit tests; the swap script run by `/bin/sh` over paths with quotes and spaces; the macOS
     download, checks and swap run against the published 0.1.1 release on a copy of the app.
+  - Security review (2026-12-31): five findings fixed with tests: receipt and private staging folder, a
+    rollback that deletes nothing, backups deleted by recorded path, a single packaged instance, update requests
+    only from the app's own page. Open: the Windows installer is not re-hashed before it runs (ADR 0222).
   - Left: one real update on an installed macOS (arm64, x64), Windows and AppImage build, which needs two
     releases that carry this code.
 
