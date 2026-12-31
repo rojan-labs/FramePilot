@@ -101,6 +101,7 @@
 @media (max-width: 479px) {
   .home-header-actions .update-menu .update-popover {
     right: var(--home-gutter);
+    width: min(368px, calc(100vw - 2 * var(--home-gutter)));
   }
 }
 

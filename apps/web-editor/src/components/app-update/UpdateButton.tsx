@@ -20,6 +20,7 @@ import {
 } from '../../editor/appUpdate.js';
 import { useAppUpdate } from '../../editor/useAppUpdate.js';
 import { AlertTriangle, ArrowUpRight } from '../icons.js';
+import { ReleaseNotes } from './ReleaseNotes.js';
 import { UpdateProgressBar } from './UpdateProgressBar.js';
 
 /** Fits the 12px label's cap height; `ICON_SIZE.sm` is drawn for icon-only buttons. */
@@ -66,6 +67,7 @@ function popoverTitle(state: AppUpdateState): string {
 
 export interface UpdatePopoverContentProps {
   readonly state: AppUpdateState;
+  readonly notesPending: boolean;
   readonly titleId: string;
   readonly onAction: (kind: UpdateActionKind) => void;
   readonly onOpenNotes: () => void;
@@ -75,6 +77,7 @@ export interface UpdatePopoverContentProps {
 /** What the popover says for each state. Presentational, so every state can be rendered. */
 export function UpdatePopoverContent({
   state,
+  notesPending,
   titleId,
   onAction,
   onOpenNotes,
@@ -102,10 +105,11 @@ export function UpdatePopoverContent({
           </p>
         )}
       </div>
+      <ReleaseNotes notes={state.releaseNotes} pending={notesPending} titleAs="h3" />
       <div className="update-popover-foot">
         {state.releasePageUrl !== null && (
           <button type="button" className="update-link" onClick={onOpenNotes}>
-            What&rsquo;s new
+            Full release notes
             <ArrowUpRight size={PILL_ICON_SIZE} aria-hidden="true" />
           </button>
         )}
@@ -234,6 +238,7 @@ export function UpdateButton(): JSX.Element | null {
         >
           <UpdatePopoverContent
             state={state}
+            notesPending={update.notesPending}
             titleId={titleId}
             onAction={onAction}
             onOpenNotes={update.openReleasePage}
