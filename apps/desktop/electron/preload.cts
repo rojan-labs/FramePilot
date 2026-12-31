@@ -1,6 +1,8 @@
 /** FramePilot Electron preload — secure sandboxed CommonJS bridge. */
 import electron = require('electron');
 import type {
+  AppUpdateBridge,
+  AppUpdateState,
   AiEditResult,
   AiProviderInfo,
   AiLoginProviderName,
@@ -230,9 +232,31 @@ const Channels = {
   stockQuotaChanged: 'framepilot:stock:quota-changed',
   elementsMaterialize: 'framepilot:elements:materialize',
   elementsThumbnail: 'framepilot:elements:thumbnail',
+  updatesGetState: 'framepilot:updates:get-state',
+  updatesCheck: 'framepilot:updates:check',
+  updatesDownload: 'framepilot:updates:download',
+  updatesRestart: 'framepilot:updates:restart',
+  updatesOpenReleasePage: 'framepilot:updates:open-release-page',
+  updatesAcknowledge: 'framepilot:updates:acknowledge',
+  updatesState: 'framepilot:updates:state',
 } as const;
 
+const updates: AppUpdateBridge = {
+  getState: () => ipcRenderer.invoke(Channels.updatesGetState) as Promise<AppUpdateState>,
+  check: () => ipcRenderer.invoke(Channels.updatesCheck) as Promise<AppUpdateState>,
+  download: () => ipcRenderer.invoke(Channels.updatesDownload) as Promise<void>,
+  restartToInstall: () => ipcRenderer.invoke(Channels.updatesRestart) as Promise<void>,
+  openReleasePage: () => ipcRenderer.invoke(Channels.updatesOpenReleasePage) as Promise<void>,
+  acknowledgeInstallResult: () => ipcRenderer.invoke(Channels.updatesAcknowledge) as Promise<void>,
+  onState: (listener: (state: AppUpdateState) => void) => {
+    const handler = (_event: IpcRendererEvent, state: AppUpdateState): void => listener(state);
+    ipcRenderer.on(Channels.updatesState, handler);
+    return () => ipcRenderer.removeListener(Channels.updatesState, handler);
+  },
+};
+
 const bridge: FramePilotBridge & ProjectSnapshotBridge & MediaImportChunkBridge = {
+  updates,
   ping: () => ipcRenderer.invoke(Channels.ping) as Promise<'pong'>,
   licenseStatus: () => ipcRenderer.invoke(Channels.licenseStatus) as Promise<LicenseStatus>,
   licenseActivate: (req: LicenseActivateRequest) =>

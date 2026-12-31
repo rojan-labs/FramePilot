@@ -1,20 +1,29 @@
 /**
- * electron-updater–backed {@link UpdateProvider} (plan/PLAN.md Phase 8 —
- * "Signed desktop builds … auto-update").
+ * electron-updater behind the two seams the updater uses: finding a newer version (every
+ * platform) and installing it (Windows and Linux AppImage).
  *
- * The concrete `autoUpdater` from `electron-updater` is **injected** rather than
- * imported at module load, so this logic is unit-testable without the dependency
- * (and the test graph never resolves an Electron-only module). `main.ts` performs
- * the real dynamic `import('electron-updater')` in packaged builds and passes its
- * `autoUpdater` here. The update feed is configured in `electron-builder.yml`;
- * see docs/guides/release-checklist-v1.md.
+ * The concrete `autoUpdater` is **injected** rather than imported at module load, so this logic
+ * is unit-testable without the dependency (and the test graph never resolves an Electron-only
+ * module). `app-updates.ts` performs the real dynamic `import('electron-updater')` in packaged
+ * builds. The update feed is configured in `electron-builder.yml`.
  */
+import { type AppUpdateProgress } from '@framepilot/shared-types';
 import type { UpdateChannel, UpdateCheckResult, UpdateProvider } from './channel.js';
+import type { ProgressListener, UpdateBackend } from './update-backend.js';
 
-/** The slice of electron-updater's `autoUpdater` we depend on (keeps it mockable). */
+/** electron-updater's `download-progress` payload. */
+export interface DownloadProgressLike {
+  readonly percent: number;
+  readonly transferred: number;
+  readonly total: number;
+  readonly bytesPerSecond: number;
+}
+
+/** The slice of electron-updater's `autoUpdater` a check depends on (keeps it mockable). */
 export interface AutoUpdaterLike {
   channel: string | null;
   autoDownload: boolean;
+  autoInstallOnAppQuit: boolean;
   allowDowngrade: boolean;
   checkForUpdates(): Promise<{
     isUpdateAvailable?: boolean;
@@ -22,14 +31,23 @@ export interface AutoUpdaterLike {
   } | null>;
 }
 
+/** What installing through electron-updater needs on top of a check. */
+export interface InstallingAutoUpdaterLike extends AutoUpdaterLike {
+  disableDifferentialDownload: boolean;
+  downloadUpdate(): Promise<unknown>;
+  quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void;
+  on(event: 'download-progress', listener: (progress: DownloadProgressLike) => void): unknown;
+  off(event: 'download-progress', listener: (progress: DownloadProgressLike) => void): unknown;
+}
+
 /**
- * Wrap an electron-updater `autoUpdater` as an {@link UpdateProvider}. Sets the
- * release channel and disables silent auto-download: builds ship unsigned, and an
- * unsigned macOS app cannot install an update in place, so the user is sent to the
- * release page instead (see `update-notice.ts`).
+ * Wrap an electron-updater `autoUpdater` as an {@link UpdateProvider}. Sets the release channel
+ * and turns off everything it would do by itself: a download is over 400 MB, and quitting the
+ * app must not install anything the user did not ask for.
  */
 export function createAutoUpdaterProvider(updater: AutoUpdaterLike): UpdateProvider {
   updater.autoDownload = false;
+  updater.autoInstallOnAppQuit = false;
   return {
     async checkForUpdates(channel: UpdateChannel): Promise<UpdateCheckResult> {
       updater.channel = channel;
@@ -43,5 +61,46 @@ export function createAutoUpdaterProvider(updater: AutoUpdaterLike): UpdateProvi
         result?.isUpdateAvailable === true ? (result.updateInfo?.version ?? null) : null;
       return { channel, updateAvailable: version !== null, version };
     },
+  };
+}
+
+const toAppProgress = (progress: DownloadProgressLike): AppUpdateProgress => ({
+  percent: progress.percent,
+  transferredBytes: progress.transferred,
+  totalBytes: progress.total,
+  bytesPerSecond: progress.bytesPerSecond,
+});
+
+/**
+ * The Windows (NSIS) and Linux (AppImage) {@link UpdateBackend}. electron-updater checks the
+ * file against the feed's own SHA-512, and keeps a finished download in its cache, so asking
+ * again after a restart does not fetch it twice.
+ *
+ * @param updater - electron-updater's `autoUpdater`.
+ * @param findNewerVersion - The check, shared with macOS.
+ */
+export function createElectronUpdaterBackend(
+  updater: InstallingAutoUpdaterLike,
+  findNewerVersion: () => Promise<string | null>,
+): UpdateBackend {
+  // A partial download needs the old release's block map at the feed's address, which always
+  // serves the newest release only.
+  updater.disableDifferentialDownload = true;
+  return {
+    findNewerVersion,
+    restoreDownloaded: () => Promise.resolve(null),
+    async download(_version: string, onProgress: ProgressListener): Promise<void> {
+      const listener = (progress: DownloadProgressLike): void =>
+        onProgress(toAppProgress(progress));
+      updater.on('download-progress', listener);
+      try {
+        await updater.downloadUpdate();
+      } finally {
+        updater.off('download-progress', listener);
+      }
+    },
+    assertInstallable: () => Promise.resolve(),
+    install: () => updater.quitAndInstall(true, true),
+    discardDownloaded: () => Promise.resolve(),
   };
 }

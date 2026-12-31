@@ -314,13 +314,9 @@ import { createStockHost } from './ai/stock-host.js';
 import { LocalTelemetry } from './telemetry/telemetry.js';
 import { TelemetryPreferenceStore } from './telemetry/telemetry-preference.js';
 import { resolveUpdateChannel } from './updater/channel.js';
-import { createAutoUpdaterProvider, type AutoUpdaterLike } from './updater/auto-updater.js';
+import { startAppUpdates } from './updater/app-updates.js';
+import type { UpdateService } from './updater/update-service.js';
 import { resolveLicenseConfig, type PackagedLicenseMetadata } from './license/license-config.js';
-import {
-  notifyUpdateAvailable,
-  readFeedUrl,
-  releasePageFromFeedUrl,
-} from './updater/update-notice.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEV_SERVER_URL = 'http://localhost:5173';
@@ -650,6 +646,10 @@ const mediaLinkIO = nodeMediaLinkIO(createRemovableVolumeProbe());
  * changes into it (`webContents.send`). Reassigned whenever a window is created.
  */
 let mainWindow: BrowserWindow | null = null;
+
+/** In-app updates, once the app is ready (ADR 0222). */
+let appUpdates: UpdateService | null = null;
+
 const projectCommands = new ProjectCommandService(
   serializeProject,
   userDataFileIO('project-revisions.json'),
@@ -1433,7 +1433,10 @@ function registerIpcHandlers(): void {
           mainWindow === null
             ? await dialog.showMessageBox(options)
             : await dialog.showMessageBox(mainWindow, options);
-        return answer.response === 1;
+        const isQuitting = answer.response === 1;
+        // The quit may have been a restart to install an update, which is now off.
+        if (!isQuitting) appUpdates?.cancelInstall();
+        return isQuitting;
       },
       quit: () => app.quit(),
     }),
@@ -4262,50 +4265,6 @@ function readPackagedLicenseMetadata(): PackagedLicenseMetadata | undefined {
   return readPackagedMetadata<PackagedLicenseMetadata>('framepilotLicense');
 }
 
-/**
- * In packaged builds, check the update feed (configured in electron-builder.yml)
- * via electron-updater, and when a newer version exists offer the user its release
- * page. Dynamically imported so the dependency is only loaded in the packaged app,
- * never in dev/tests. Failures are logged, never fatal.
- */
-async function checkForUpdates(): Promise<void> {
-  if (!app.isPackaged) return;
-  const channel = resolveUpdateChannel(process.env);
-  try {
-    const { autoUpdater } = await import('electron-updater');
-    const provider = createAutoUpdaterProvider(autoUpdater as unknown as AutoUpdaterLike);
-    const result = await provider.checkForUpdates(channel);
-    aiLog.action('update check', {
-      channel,
-      updateAvailable: result.updateAvailable,
-      version: result.updateAvailable ? result.version : undefined,
-    });
-    if (result.updateAvailable && result.version !== null) {
-      await offerUpdateDownload(result.version);
-    }
-  } catch (error) {
-    aiLog.error('update check failed', { error: errorMessage(error) });
-  }
-}
-
-/** Prompt for `version` and open its release page, read from the packaged feed config. */
-async function offerUpdateDownload(version: string): Promise<void> {
-  const feedConfigPath = path.join(process.resourcesPath, 'app-update.yml');
-  const feedUrl = readFeedUrl(readFileSync(feedConfigPath, 'utf-8'));
-  const releasePage = feedUrl === null ? null : releasePageFromFeedUrl(feedUrl);
-  if (releasePage === null) {
-    aiLog.warn('update available but the feed is not a GitHub release page', { feedUrl });
-    return;
-  }
-  const parent = BrowserWindow.getAllWindows()[0];
-  const opened = await notifyUpdateAvailable(version, releasePage, {
-    showMessageBox: (options) =>
-      parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options),
-    openExternal: (url) => shell.openExternal(url),
-  });
-  aiLog.action('update prompt answered', { version, opened });
-}
-
 void app.whenReady().then(async () => {
   aiLog.action('startup', {
     updateChannel: resolveUpdateChannel(process.env),
@@ -4338,10 +4297,9 @@ void app.whenReady().then(async () => {
   hardenRendererSession();
   await projectCommands.restore();
   registerIpcHandlers();
+  appUpdates = startAppUpdates();
   createWindow();
   // Capability Pack initialization starts the sidecar after resolving optional runtime paths.
-  // Check for updates in the background (packaged builds only).
-  void checkForUpdates();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
