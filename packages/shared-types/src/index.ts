@@ -2,6 +2,7 @@
  * @framepilot/shared-types — common primitive types shared across all FramePilot packages.
  */
 export * from './ipc.js';
+export * from './app-update.js';
 export * from './project-snapshot-ipc.js';
 export * from './media-import-stream.js';
 export * from './active-transcription-ipc.js';
