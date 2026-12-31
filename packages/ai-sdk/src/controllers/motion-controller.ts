@@ -44,8 +44,7 @@ export const MotionObjectiveSchema = z
       .enum(TARGET_REFERENTS, { error: (issue) => targetHint(issue.input) })
       .default('this')
       .describe(
-        'What the editor has selected: "this" (the selected clip) or "playhead" (the clip ' +
-          'under the playhead). Never a clip id — name the clip with clipIds instead.',
+        'Without clipIds: "this" is the selected clip, "playhead" the one under the playhead.',
       ),
     /**
      * The clip to animate, by id — the resolver's `explicit` referent, which ranks above the
@@ -59,9 +58,7 @@ export const MotionObjectiveSchema = z
       .min(1)
       .max(1)
       .optional()
-      .describe(
-        'The one clip to animate, by id (get_clips lists them). When given, target is ignored.',
-      ),
+      .describe('The one clip to animate, by id.'),
     constraintPolicy: z.enum(['property_bounds', 'cover_canvas']).default('property_bounds'),
   })
   .strict()

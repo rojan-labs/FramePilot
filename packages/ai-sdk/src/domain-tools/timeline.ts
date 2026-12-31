@@ -1147,11 +1147,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_transcript',
       description:
-        'The word-level transcript in source time: where each word sits in the ' +
-        'original recording, which matches the timeline only before any cut. To ' +
-        'place captions or markers, or to point at a moment of the edit, use ' +
-        'get_mapped_transcript instead. Pass start/end (source seconds) to read a ' +
-        'window; on a long recording read sections, not the whole thing.',
+        'The word-level transcript in source time, which matches the timeline only before any ' +
+        'cut. To place captions or markers, or to point at a moment of the edit, use ' +
+        'get_mapped_transcript. start and end are source seconds; read a long recording in ' +
+        'sections.',
     },
     transcriptWindowSchema,
     (a, ctx) => {
@@ -1165,18 +1164,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'read_edit_signals',
       description:
-        'Lay out what is measurably there across the edit, in time order: the facts ' +
-        'to choose a move from, never the move. Pass the signals you have gathered ' +
-        '(map_footage chapters and highlights, analyze_silence ranges, ' +
-        'detect_scenes cuts); transcript emphasis is measured from the project for ' +
-        'you. Returns [{ kind: highlight|chapter|silence|emphasis|scene_change, t0, ' +
-        "t1, observation, from }] in timeline seconds, with each chapter's shape " +
-        '(length, highlights inside, words spoken) and each silence long enough to ' +
-        'notice. from says whether a signal was supplied by you or measured here: a ' +
-        'chapter you supplied without reading the footage is still only your claim. ' +
-        'It does not rank or recommend — which move an observation deserves (a ' +
-        'punch-in, a reframe, a ramp, a cut, nothing) is your judgment. Does not ' +
-        'edit the timeline.',
+        'Lay out what is measurably there across the edit, in timeline order: the facts to ' +
+        'choose a move from, not a recommendation. Pass the signals you have gathered ' +
+        '(map_footage chapters and highlights, analyze_silence ranges, detect_scenes cuts); ' +
+        'transcript emphasis is measured for you.',
       capabilities: ['analysis', 'visual'],
     },
     proposeEditsSchema,
@@ -1193,10 +1184,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_timeline_summary',
       description:
-        'A compact overview of the timeline: total length and, per track, its id, ' +
-        'type, flags, mix role, clip count and first/last clip times, plus marker ' +
-        'and transcript-word counts. Orient with this on a large project; it is far ' +
-        'cheaper than get_timeline.',
+        'A compact overview of the timeline: total length and, per track, its id, type, ' +
+        'flags, mix role, clip count and first and last clip times. Start here on a large ' +
+        'project.',
     },
     noArgs,
     (_args, ctx) => {
@@ -1235,12 +1225,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_timeline_map',
       description:
-        'The authoritative source↔timeline timing of every clip: assetId, source ' +
-        "in/out, timeline in/out, speed and track, plus the timeline's length and " +
-        'revision. Read it to relate a moment in the footage to a moment of the ' +
-        'edit. Any cut, trim, move or speed change makes an earlier reading stale; ' +
-        'the revision tells you. It takes no arguments and returns every clip — on ' +
-        'a long timeline read a window with get_clips instead.',
+        'How every clip relates footage to edit: assetId, source in and out, timeline in and ' +
+        'out, speed and track. Any cut, trim, move or speed change makes an earlier reading ' +
+        'stale.',
     },
     noArgs,
     (_args, ctx) => buildTimelineMap(ctx.project.timeline),
@@ -1249,11 +1236,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'map_time',
       description:
-        'Convert one time between the footage and the edit, accounting for trims, ' +
-        'speed and reuse. { sourceTime, assetId } asks where a moment of footage ' +
-        'plays: the answer is a list, empty if it was cut and several entries if it ' +
-        'is used more than once. { sequenceTime } asks what plays at a timeline ' +
-        'time. No arguments returns the whole timeline map.',
+        'Convert one time between the footage and the edit, allowing for trims, speed and ' +
+        'reuse. Give { sourceTime, assetId } to ask where a moment of footage plays (none if ' +
+        'it was cut, several if it is used more than once), or { sequenceTime } to ask what ' +
+        'plays at a timeline time.',
     },
     z
       .object({
@@ -1300,14 +1286,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_mapped_transcript',
       description:
-        'The transcript as it plays on the edited timeline: only the words that ' +
-        'survived the cuts, each with its timeline time, its source time and the ' +
-        'clip carrying it — so anything you read here is audible. Build captions, ' +
-        'markers and any quote of the video from this. Also returns the runs: ' +
-        'stretches of continuous speech with their timeline bounds and word counts. ' +
-        'A caption cue may span picture cuts but must not cross a run boundary, ' +
-        'because the words either side were never spoken in one breath; split cues ' +
-        'at run bounds. Pass start/end (timeline seconds) to read a window.',
+        'The transcript as it plays on the edited timeline: only the words that survived the ' +
+        'cuts, each with its timeline time, source time and clip. Build captions, markers and ' +
+        'any quote of the video from this. It also returns the runs, stretches of continuous ' +
+        'speech: a caption cue may span picture cuts but must not cross a run boundary. start ' +
+        'and end (timeline seconds) read a window.',
     },
     transcriptWindowSchema,
     (a, ctx) => {
@@ -1397,16 +1380,12 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'list_edit_boundaries',
       description:
-        'Every real cut in the sequence — where one clip ends and the next begins — ' +
-        'with the two clip ids, the timeline time and the longest transition the ' +
-        'cut can carry. A transition can only go at one of these; a turning point ' +
-        'inside a continuous clip is not a cut until you split the clip there. ' +
-        'Where the footage has been measured each cut also carries delta (how far ' +
-        'apart the two shots are in luma, warmth, shot size, setting and motion; ' +
-        'signed, the incoming shot minus the outgoing) and flags (jump_cut, ' +
-        'exposure_jump, wb_jump, size_jump, black_in, soft_in). Records with ' +
-        'cutaway: "in"|"out" are where a shot laid over other picture enters or ' +
-        'leaves; add_transitions with includeCutaways treats those.',
+        'Every cut in the sequence, with the two clip ids, the timeline time and the longest ' +
+        'transition it can carry. A transition can only go at one of these; split a clip to ' +
+        'make a cut inside it. Where footage has been measured, delta says how far the two ' +
+        'shots differ (incoming minus outgoing) and flags names problems such as jump_cut or ' +
+        'exposure_jump. Records with cutaway: "in"|"out" are where a shot laid over other ' +
+        'picture enters or leaves; add_transitions treats those with includeCutaways.',
     },
     noArgs,
     (_args, ctx) => {
@@ -1457,16 +1436,12 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_clips',
       description:
-        'List clips as compact rows — ids, timeline times, source in/out, cropped ' +
-        'and graded flags, effect and keyframe counts — optionally for one trackId ' +
-        'and/or a start/end window (timeline seconds), paged with offset/limit ' +
-        '(default 50, max 200). Returns { clips, total, hasMore }. Use it instead ' +
-        'of get_timeline on a long project, and get_clip for one clip in full. ' +
-        'cropped checks reframing across a whole cut in one call: an uncropped clip ' +
-        "whose source shape differs from the project's renders with black bars. " +
-        'Where the footage has been measured each row also carries picture — the ' +
-        "main shot's framing, motion, exposure, warmth and description, with how " +
-        'each is known and how confidently.',
+        'List clips as compact rows (ids, timeline times, source in and out, crop, grade, ' +
+        'effect and keyframe counts), by track or timeline window, 50 at a time unless you ' +
+        'set limit (max 200). Use it instead of get_timeline on a long project. An uncropped ' +
+        "clip whose source shape differs from the project's renders with black bars. Where " +
+        "footage has been measured each row carries picture: the main shot's framing, motion, " +
+        'exposure, warmth and description.',
     },
     getClipsSchema,
     (a, ctx) => {
@@ -1495,9 +1470,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'get_clip',
       description:
-        'One clip in full: effects, keyframes, styling, its trackId, and picture — ' +
-        'every shot the clip shows and what is measured or recognised about it. The ' +
-        'deep read to pair with get_clips.',
+        'One clip in full: effects, keyframes, styling, its trackId, and picture: every shot ' +
+        'the clip shows and what is measured or recognised about it.',
     },
     z.object({ clipId: z.string() }).strict(),
     (a, ctx) => {
@@ -1534,12 +1508,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'replace_clip',
       description:
-        'Swap what a clip shows for another asset, or for another part of the same ' +
-        'one, in place: a better take, a shot with something in it that must go. It ' +
-        "keeps the clip's place, length, speed, grade, crop, animation, drawn masks " +
-        'and transitions, which delete_clip and add_clip would throw away. sourceStart ' +
-        'is the source second to start from. Cut-outs and tracked masks of the old ' +
-        'footage are removed. The result says what was kept and what is heard now.',
+        'Swap what a clip shows for another asset, or another part of the same one, in place: ' +
+        "a better take, a shot with something in it that must go. It keeps the clip's place, " +
+        'length, speed, grade, crop, animation, drawn masks and transitions. Cut-outs and ' +
+        'tracked masks of the old footage are removed. sourceStart is the source second to ' +
+        'start from.',
       // Compiled by editor-core, which exists in TypeScript only; MCP serves it by name
       // (`UI_INDEPENDENT_HOST_TOOLS`).
       hostUiOnly: true,
@@ -1586,10 +1559,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'trim_clip',
       description:
-        "Set a clip's start and/or end in timeline seconds (leave one out to keep " +
-        "it); the source in/out follows, scaled by the clip's speed. Use it to " +
-        "tighten or extend one clip's edges. To change what a clip shows, or which " +
-        'part of its asset it reads, without moving it, use replace_clip.',
+        "Set a clip's start and/or end in timeline seconds; the source in and out follow, " +
+        'allowing for its speed. To change which part of its asset a clip shows without ' +
+        'moving it, use replace_clip.',
     },
     trimSchema,
     (a, ctx) => {
@@ -1619,9 +1591,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'delete_range',
       description:
-        'Delete a timeline range (seconds) on one track, leaving a gap. Use ' +
-        'ripple_delete instead when the gap should close, and delete_clip / delete_clips ' +
-        'when you mean specific clips — ids are safer than times worked out by hand.',
+        'Delete a timeline range (seconds) on one track, leaving a gap. ripple_delete closes ' +
+        'the gap; delete_clip and delete_clips are safer when you mean specific clips.',
     },
     deleteSchema,
     (a) => [{ type: 'delete_range', trackId: a.trackId, start: a.start, end: a.end }],
@@ -1664,8 +1635,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'ripple_delete',
       description:
-        'Delete a timeline range (seconds) on one track and close the gap — later ' +
-        'clips shift earlier. The usual way to cut dead air.',
+        'Delete a timeline range (seconds) on one track and close the gap: the usual way to ' +
+        'cut dead air.',
     },
     deleteSchema,
     (a) => [{ type: 'ripple_delete', trackId: a.trackId, start: a.start, end: a.end }],
@@ -1674,12 +1645,9 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'reorder_clips',
       description:
-        'Reorder one track\'s clips ("put the last shot first", "swap these two"). ' +
-        'Pass the track and all its clip ids in the new order; they are re-laid end ' +
-        'to end, each keeping its length and media, so nothing is added or lost. ' +
-        'The order you send is final: do not re-apply a positional instruction to ' +
-        'the result of your own reorder. move_clip cannot reorder, and deleting and ' +
-        're-adding clips can lose footage.',
+        'Reorder one track\'s clips ("put the last shot first", "swap these two"). They are ' +
+        'laid end to end in the order you give, each keeping its length and media. That order ' +
+        'is final: do not apply a positional instruction again to the result.',
     },
     z
       .object({
@@ -1729,13 +1697,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'tighten_clips',
       description:
-        'Tighten pacing in one call: every clip on a track (or inside a start/end ' +
-        'window of it) longer than shotSeconds is trimmed to that length — its ' +
-        'opening kept, its tail cut — and the gaps are closed so the shots run end ' +
-        'to end. Pass keepClipIds for shots to leave as they are (the first and ' +
-        'last, a hero shot). Use it for "tighter", "faster", "punchier" or "shorter ' +
-        'cuts" on footage already in order, instead of deleting the section and ' +
-        're-adding it. It changes shot length, not playback speed (set_clip_speed).',
+        'Tighten pacing in one call ("tighter", "faster", "shorter cuts"): every clip on a ' +
+        'track, or in a start–end window of it, longer than shotSeconds keeps its opening and ' +
+        'loses its tail, and the gaps are closed. keepClipIds are shots to leave as they are. ' +
+        'It does not change playback speed (set_clip_speed).',
     },
     z
       .object({
@@ -1796,8 +1761,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'move_clip',
       description:
-        'Move one clip to a track at a new timeline start (its length unchanged). ' +
-        'To reorder a track use reorder_clips.',
+        'Move one clip to a track at a new timeline start, keeping its length. To reorder a ' +
+        'track use reorder_clips.',
     },
     z.object({ clipId: z.string(), toTrackId: z.string(), toStart: seconds }).strict(),
     (a, ctx) => {
@@ -1860,17 +1825,13 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_track',
       description:
-        'Create an empty track. Clips on one track cannot overlap, so a new track ' +
-        'is how things that play together stack — text overlays, captions, an audio ' +
-        'bed — when no existing track is free there. Picture placed over footage ' +
-        'rarely needs it: add_clip opens a track in front itself. type audio is ' +
-        'for sound: footage there is heard and not seen. The others (video, ' +
-        'caption, overlay) set the label and icon only. atIndex is the stacking slot, 0 being the front (nearest the ' +
-        'viewer); left out, the track is added in front. Pass id to name the track ' +
-        'for what it holds (titles, music, narration) and use it as trackId in the ' +
-        'same step; otherwise an id is generated and appears in the next timeline ' +
-        'read. role labels the sound of a video or audio track for the mix, as ' +
-        'set_track_flags does.',
+        'Create an empty track, for things that play together when no existing track is free ' +
+        'there: text overlays, captions, an audio bed. Picture over footage rarely needs it, ' +
+        'because add_clip opens a track in front itself. Use type audio for sound; the other ' +
+        'types only set the label and icon. atIndex is the stacking slot, 0 being the front ' +
+        '(nearest the viewer) and the default. Pass an id (titles, music, narration) to use ' +
+        "as trackId in the same step. role is the track's part in the mix, as in " +
+        'set_track_flags.',
       capabilities: ['edit', 'tracks'],
     },
     z
@@ -1898,8 +1859,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'remove_track',
       description:
-        'Remove a track and every clip on it. Prefer deleting the specific clips; ' +
-        'remove a populated track only when that is what the request asks for.',
+        'Remove a track and every clip on it. Do this to a populated track only when the ' +
+        'request asks for it.',
       capabilities: ['edit', 'tracks'],
     },
     z.object({ trackId: z.string() }).strict(),
@@ -1909,9 +1870,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'move_track',
       description:
-        'Move a track to another stacking slot; toIndex 0 is the front (nearest the ' +
-        'viewer). Clips are untouched. Use it to put an overlay above the footage ' +
-        'it should cover, or b-roll behind a text overlay.',
+        'Move a track to another stacking slot; toIndex 0 is the front (nearest the viewer). ' +
+        'Use it to put an overlay above the footage it should cover.',
       capabilities: ['edit', 'tracks'],
     },
     z.object({ trackId: z.string(), toIndex: numeric(z.number().int().nonnegative()) }).strict(),
@@ -1921,25 +1881,17 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_clip',
       description:
-        'Place an asset from the bin on a track. start/end are timeline seconds; ' +
-        'sourceStart is where playback begins in the asset (default 0), so one ' +
-        'asset can be placed many times from different points. The clip plays at ' +
-        '1×, reading the source from sourceStart for the length of its timeline ' +
-        'span; a sourceEnd you send is ignored. Copy assetId from the asset list ' +
-        'and trackId from the timeline: they are different ids. Clips on one track ' +
-        'cannot overlap. On an audio track a video file plays its sound and shows ' +
-        'nothing. On any other, video or an image placed over footage already ' +
-        'there lands on a track in front of it (one is opened if needed; the result ' +
-        'says where) and fills the frame: a cutaway. For a layered look — ' +
-        'picture-in-picture, a split-screen panel, a blurred-fill foreground — pass ' +
-        'crop (source fractions {x, y, width, height}, or null for the whole ' +
-        'picture fitted inside the frame with transparent bars), then scale or move ' +
-        'it with add_keyframes, or fade, blend or mask it; the preview composites ' +
-        'every layer as the export does. In a portrait project, a source measured ' +
-        'as landscape and placed without crop gets a fill crop so it does not export ' +
-        'with black bars: on its subject where one was measured, centred where not. ' +
-        'The result says which; move it with set_clip_crop. A source list_assets ' +
-        'marks shape: "unmeasured" gets no crop; set one yourself.',
+        'Place an asset from the bin on a track. start and end are timeline seconds; ' +
+        'sourceStart is the second of the asset to start from (default 0). The clip plays at ' +
+        '1×, and a sourceEnd you send is ignored. Asset ids and track ids are different ids. ' +
+        'Clips on one track cannot overlap. A video file on an audio track is heard and not ' +
+        'seen. Picture placed over footage goes on a track in front of it, opened if needed, ' +
+        'and fills the frame as a cutaway. For a layered look (picture-in-picture, a ' +
+        'split-screen panel, a blurred-fill foreground) pass crop: source fractions {x, y, ' +
+        'width, height}, or null for the whole picture fitted inside the frame. Then scale or ' +
+        'move it with add_keyframes. In a portrait project a landscape source placed without ' +
+        'crop gets a fill crop; move it with set_clip_crop. A source list_assets marks shape: ' +
+        '"unmeasured" gets no crop, so set one.',
       // The crop rides along with the placement it belongs to — see `ToolSpec.derivedOpTypes`.
       derivedOpTypes: ['set_clip_crop'],
     },
@@ -1973,15 +1925,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_clips',
       description:
-        'Place many assets on one track in one call and one undo — add_clip, once per entry. ' +
-        'Use it to lay out a sequence: a montage, a b-roll pass, photos to the music. ' +
-        "Entries are { assetId, start, end, sourceStart? } and follow add_clip's rules: " +
-        'timeline seconds, real asset ids, no overlaps on the track, the source range ' +
-        'derived for you, and the same fill crop for landscape sources in a portrait ' +
-        'project. The call is validated as a whole: if one entry is rejected none land and ' +
-        'the reason names the entry — fix that one and send the batch again. At ' +
-        `most ${String(MAX_CLIPS_PER_BATCH)} entries per call; split a longer sequence ` +
-        'across calls.',
+        'Place many assets on one track in one call: a montage, a b-roll pass, photos to the ' +
+        "music. Each entry follows add_clip's rules. If one entry is refused none land, and " +
+        'the reason names it: fix that one and send the batch again. At most 50 entries per ' +
+        'call.',
       // One placement per entry: the fill crop each landscape entry gets is part of it, not
       // a second edit the model chose. Desktop run `001be135` placed 111 clips and was
       // refused as "222 operations" over the per-turn cap. See `ToolSpec.derivedOpTypes`.
@@ -2016,14 +1963,10 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_track_flags',
       description:
-        'Mute, lock, hide or label a track; only the fields you send change. muted ' +
-        'silences its audio in the render, hidden drops its picture, locked ' +
-        'prevents edits. role labels a track that carries sound as dialogue, music ' +
-        'or sfx — the mix roles professional_audio duck_roles works in — and null ' +
-        "removes the label. Roles are never guessed from a track's name (a lane " +
-        'called "Music 2" often holds a voice-over), so label the track, then duck ' +
-        'by role. A video track takes a role when its clips carry the sound you ' +
-        'mean (camera audio, wind, a recorded voice): label that track.',
+        'Mute, lock, hide or label a track; only the fields you send change. role labels a ' +
+        'track that carries sound as dialogue, music or sfx, the roles professional_audio ' +
+        "duck_roles works in; null removes it. Roles are never guessed from a track's name. A " +
+        'video track takes a role when its own clips carry the sound you mean.',
     },
     z
       .object({
@@ -2078,14 +2021,11 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_speed',
       description:
-        "Set a clip's constant playback speed: 2 plays it twice as fast, 0.5 at " +
-        "half speed, speed: null resets to 1×. The clip's timeline length is " +
-        'recomputed from its unchanged source in/out, so a speed-up shortens the ' +
-        'clip and a slow-down lengthens it. playback: "reverse" plays it backwards ' +
-        '(at speed, default 1×). playback: "freeze" (no speed) holds the clip\'s ' +
-        'first frame, silent, for the length the clip already has — to freeze a ' +
-        'moment for N seconds, split_clip at that moment and N seconds later, then ' +
-        'freeze the middle piece.',
+        "Set a clip's constant playback speed: 2 is twice as fast, 0.5 is half speed, null " +
+        'resets it. A speed-up shortens the clip and a slow-down lengthens it. playback ' +
+        '"reverse" plays it backwards. playback "freeze" (without speed) holds its first ' +
+        "frame, silent, for the clip's length: to freeze a moment, split_clip there and where " +
+        'the freeze ends, then freeze the middle piece.',
       capabilities: ['edit', 'timing'],
     },
     z
@@ -2111,17 +2051,13 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_speed_ramp',
       description:
-        "Ramp a clip's speed over its length — fast in, slow on the moment, back up " +
-        'after. Give points along the clip in source seconds from its own start (0 ' +
-        "= the clip's in point), each with a playback rate: [{sourceTime:0, " +
-        'rate:2}, {sourceTime:1.5, rate:0.25}, {sourceTime:2.5, rate:1}]. By ' +
-        'default the clip keeps its timeline length and the curve is fitted into it ' +
-        'by changing how much source it consumes (keepDuration: true), so the cuts ' +
-        'around it do not move. keepDuration: false keeps the source range instead ' +
-        "and lets the clip's length follow the curve; later clips on the track must " +
-        'then have room. ramp: null clears it back to a constant speed. Use it for ' +
-        'slow-motion emphasis on an impact or a landing; use set_clip_speed when ' +
-        'one rate covers the whole clip.',
+        "Ramp a clip's speed over its length: fast in, slow on the moment, back up after. " +
+        "Give points in source seconds from the clip's own start, each with a rate: " +
+        '[{sourceTime:0, rate:2}, {sourceTime:1.5, rate:0.25}, {sourceTime:2.5, rate:1}]. The ' +
+        'clip keeps its timeline length by using more or less source, so the cuts around it ' +
+        'do not move. keepDuration: false keeps the source range and lets the length change; ' +
+        'later clips on the track must then have room. ramp: null clears it. For one rate ' +
+        'over the whole clip use set_clip_speed.',
       capabilities: ['edit', 'timing'],
     },
     z
@@ -2169,10 +2105,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_crop',
       description:
-        'Crop a clip to a rectangle of its source frame, given as 0..1 fractions { ' +
-        'x, y, width, height } from the top-left corner. crop: null clears it back ' +
-        'to the full frame. Use it to reframe 16:9 footage into a 9:16 crop centred ' +
-        'on the subject.',
+        'Crop a clip to a rectangle of its source, in 0..1 fractions from the top-left ' +
+        'corner. Use it to hold a 9:16 window on the subject of 16:9 footage; null clears it.',
       capabilities: ['edit', 'reframe'],
     },
     z
@@ -2192,10 +2126,8 @@ export const TIMELINE_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_clip_blend_mode',
       description:
-        "Set how a clip composites over the layers beneath it: 'screen', " +
-        "'multiply', 'overlay', 'soft-light' and the like; blendMode: null resets " +
-        "to 'normal'. For clips laid over other picture — light leaks, textures, " +
-        'glows.',
+        'Set how a clip combines with the picture beneath it, for light leaks, textures and ' +
+        'glows laid over footage. null resets it to normal.',
       capabilities: ['edit', 'compositing'],
     },
     z.object({ clipId: z.string(), blendMode: BlendModeSchema.nullable() }).strict(),

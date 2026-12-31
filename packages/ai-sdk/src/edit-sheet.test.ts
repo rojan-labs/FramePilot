@@ -179,7 +179,7 @@ describe('planEditSheet — which moments go on the sheet', () => {
 
   it('fits 34 shots in one call and pages a 35th, never leaving only the ending behind', () => {
     expect(EDIT_SHEET_MAX_TILES * EDIT_LOOK_MAX_SHEETS).toBe(36);
-    expect(getTool('get_frame')!.description).toContain('One call shows up to 34 shots');
+    expect(getTool('get_frame')!.description).toContain('up to 34 shots a call');
     for (const [shots, tiles] of [
       [14, 16],
       [30, 32],

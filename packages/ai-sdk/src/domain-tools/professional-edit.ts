@@ -54,7 +54,15 @@ function buildProfessionalEdit(rawArgs: unknown, ctx: ToolContext) {
 export const PROFESSIONAL_EDIT_TOOL: ToolSpec = {
   name: 'professional_edit',
   description:
-    "Perform a professional roll, slip, ripple trim, slide, lift, extract, insert, overwrite, replace, J-cut, L-cut, sound separation, or camera switch against the live selection, playhead, and source monitor. separate_sound puts each shot's sound on its own clip under it, in sync, and mutes the picture; then trim_clip moves either edge of the sound. j_cut (the incoming line starts before its picture) and l_cut (the outgoing line runs on under the next picture) move the sound by frames, separating it first when the shots still play their own. These three take clipIds, so they need no selection. Use switch_angle with cameraAngleId to cut to another camera in the same synced group: it cuts at the playhead, lands on the same instant through the authored sync offsets, and leaves the sound alone. Linked picture/sound edits preserve sync by default; allow_desync must be explicit. Referents, source marks, and linked edit points are resolved from authoritative editor state; ambiguous or stale targets are rejected, as are cameras with no authored sync. Supply intent and frame counts only—FramePilot compiles the primitive operations.",
+    "Trim-level moves against the editor's selection, playhead and source monitor: roll, " +
+    'slip, slide, ripple trim, lift, extract, insert, overwrite, replace, J-cut, L-cut, ' +
+    "sound separation and camera switch. separate_sound puts each shot's sound on its own " +
+    'clip under it, in sync, and mutes the picture; trim_clip then moves either edge of ' +
+    'the sound. j_cut starts the incoming line before its picture, and l_cut runs the ' +
+    'outgoing line on under the next picture; both separate the sound first if needed. ' +
+    'These three take clipIds, so they need no selection. switch_angle cuts at the ' +
+    'playhead to cameraAngleId in the same synced group and leaves the sound alone. ' +
+    'Picture and sound stay in sync unless you send allow_desync.',
   version: '2',
   capabilities: ['timeline', 'professional-editing'],
   permissions: ['write'],

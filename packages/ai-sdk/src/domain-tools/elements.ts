@@ -256,7 +256,7 @@ const entranceEdge = animationEdge.extend({
   kind: z.enum([...ANIMATION_KIND_IDS, ...TEXT_ENTRANCE_KIND_IDS]),
 });
 
-const PRESET_LIST = FEATURED.map(({ preset }) => `${preset.id} (${preset.name})`).join(', ');
+const PRESET_LIST = FEATURED.map(({ preset }) => preset.id).join(', ');
 const FEATURED_IDS = FEATURED_SHAPE_PRESET_IDS.join(', ');
 
 /** The most rows search_elements returns, and how many when the model does not say. */
@@ -428,16 +428,14 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
       name: 'search_elements',
       description:
         'Find shapes for add_shape and stickers for add_sticker by what they are or are for. ' +
-        'Shapes are callouts — "box", "curved arrow", "speech bubble", "numbered badge", "check", ' +
-        'and every Lucide icon (icon/<name>); stickers are glossy 3D emoji, a chat reaction — ' +
-        '"thumbs up", "party". kind narrows it to sticker or shape; without it you get both. ' +
-        'Each row names its look: hand-drawn, flat vector, line icon or 3D emoji; put one in the ' +
-        'query ("hand-drawn arrow", "line icon flame") for only that look. Each row has the elementId to pass on, and for a shape its styles (preset ' +
-        'ids, also valid as shape), whether it is placed by a box or two ends, its knobs with ' +
-        'their ranges, and whether it takes a label. category narrows shapes: ' +
-        `${SHAPE_CATEGORIES.join(', ')}, or icons; collection narrows stickers: reactions, ` +
-        'celebrate, hands, hearts, tech, arrows, symbols, money, food, nature, animals, travel, ' +
-        'objects.',
+        'Shapes are callouts ("curved arrow", "speech bubble", "numbered badge") and every ' +
+        'Lucide icon (icon/<name>); stickers are glossy 3D emoji ("thumbs up", "party"). Add ' +
+        'a look to the query for only that look: hand-drawn, flat vector, line icon or 3D ' +
+        'emoji. Each row has the elementId to pass on, and for a shape its styles (also valid ' +
+        'as shape), its knobs with their ranges, and whether it is placed by a box or two ' +
+        'ends and takes a label. category narrows shapes. collection narrows stickers: ' +
+        'reactions, celebrate, hands, hearts, tech, arrows, symbols, money, food, nature, ' +
+        'animals, travel, objects.',
     },
     z
       .object({
@@ -508,14 +506,11 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_sticker',
       description:
-        'Put a sticker (a glossy 3D emoji, like a chat reaction) over the picture ' +
-        'for a timeline range. elementId comes from search_elements (kind: ' +
-        'sticker). start and end are timeline seconds (end defaults to 3 s after ' +
-        'start). xPercent/yPercent place its centre in percent of the frame (50/50 ' +
-        'is the middle); sizePercent is its height in percent of the frame height ' +
-        '(30 by default; less on a tall or 4K frame so it stays sharp). It is ' +
-        'copied into the project and lands on an overlay track. Keep it ' +
-        'off faces and the caption area — look with get_frame.',
+        'Put a sticker (a glossy 3D emoji) over the picture. elementId comes from ' +
+        'search_elements with kind sticker. It lasts 3 s unless you give end. xPercent and ' +
+        'yPercent place its centre (50/50 is the middle), and sizePercent is its height in ' +
+        'percent of the frame height (default 30). Keep it off faces and the caption area: ' +
+        'look with get_frame.',
       // The file is copied by the desktop app's main process; the standalone MCP server has no
       // materialiser (plan/elements 06 §5), so it neither advertises nor accepts this.
       hostUiOnly: true,
@@ -537,18 +532,14 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'add_shape',
       description:
-        'Add a shape over the picture for a timeline range: a highlight box around a button, an ' +
-        'arrow pointing at something, an ellipse, a translucent marker over a line of text, an ' +
-        `underline, a numbered badge, a star, an icon. shape is a staple — ${PRESET_LIST} — or ` +
-        'an elementId or style from search_elements (stars, bubbles, frames, badges, icons). ' +
-        "label is a badge's text (up to 8 characters); knobs sets the shape's own knobs by " +
-        'name. Boxes take box {x, y, width, height}: the centre in percent of the frame ' +
-        '(50/50 is the middle) and the size in percent of the frame height, like ' +
-        'add_text_layer. Lines and arrows take ends {x1, y1, x2, y2} in percent of the ' +
-        'frame; the arrow head is at x2/y2, so point it at the target from empty space. ' +
-        'Without a box or ends the shape lands centred. fill/stroke recolour any style (or none); ' +
-        'strokeWidth is a percent of the frame height. It goes on an overlay track with ' +
-        'room (a new one if needed). Place it by what get_frame shows.',
+        'Add a shape over the picture: a highlight box around a button, an arrow pointing at ' +
+        'something, a marker over a line of text, a numbered badge, a star, an icon. shape is ' +
+        `a staple (${PRESET_LIST}) or an elementId or style from search_elements. Boxes take ` +
+        'box: the centre in percent of the frame (50/50 is the middle) and the size in ' +
+        'percent of the frame height. Lines and arrows take ends in percent of the frame; the ' +
+        'arrow head is at x2/y2, so point it at the target from empty space. Without either ' +
+        'the shape lands centred. strokeWidth is a percent of the frame height. Place it by ' +
+        'what get_frame shows.',
     },
     z
       .object({
@@ -608,11 +599,8 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_shape_style',
       description:
-        'Restyle or move one shape added with add_shape: fill and stroke colours ' +
-        '(or none), stroke width and style, caps on a line or arrow, corner radius, ' +
-        "arrow head size, a badge's label and its colour, the shape's other knobs, " +
-        'and its box or ends (same units as add_shape). Only what you pass changes. ' +
-        'A change that would leave the shape drawing nothing is refused.',
+        'Restyle or move one shape added with add_shape, in the same units. Send only what ' +
+        'changes.',
     },
     z
       .object({
@@ -645,17 +633,13 @@ export const ELEMENT_TOOLS: readonly ToolSpec[] = [
     {
       name: 'set_element_animation',
       description:
-        'Animate one sticker, shape, text overlay or picture laid over the edit: ' +
-        'how it comes in (in), how it leaves (out), and a loop while it is on ' +
-        'screen (loop). In/out kinds: fade, pop, slide-left, slide-right, slide-up, ' +
-        'slide-down (named by the way it travels), wipe, blur; in on a text overlay ' +
-        'also takes typewriter (letter by letter). seconds defaults to ' +
-        "the kind's own length, at most half the clip. Loop presets: pulse, float, " +
-        'wiggle, bounce, spin, blink, with period (seconds per cycle) and amount ' +
-        '(pulse: share of its size; float and bounce: share of the frame height; ' +
-        'wiggle: degrees; spin: degrees per cycle; blink: share dimmed). null ' +
-        'removes an in, out or loop; what you leave out stays. Animate the element ' +
-        'that should catch the eye, not every one.',
+        'Animate one sticker, shape, text overlay or picture laid over the edit: how it comes ' +
+        'in, how it leaves, and a loop while it is on screen. Slides are named by the way ' +
+        'they travel; typewriter is for text overlays, in only. seconds is at most half the ' +
+        "clip. A loop's period is seconds per cycle, and its amount is a share of its size " +
+        '(pulse), a share of the frame height (float, bounce), degrees (wiggle, spin per ' +
+        'cycle) or the share dimmed (blink). null removes an in, out or loop; what you leave ' +
+        'out stays. Animate the element that should catch the eye, not every one.',
     },
     z
       .object({

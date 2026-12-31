@@ -945,11 +945,9 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'match_color',
       description:
-        'Make one or more shots look like another. Takes clip ids only: it measures every ' +
-        'shot as it is on screen, grades included, solves each correction, renders it and ' +
-        'says how near it landed. Nothing needs measuring first. A match the parameter ' +
-        'ranges cannot reach is reported as partial. Prefer it over apply_color_grade for ' +
-        'any "make these match" request.',
+        'Make one or more shots look like another, for any "make these match" request. It ' +
+        'measures every shot as it is on screen, grades included, and says how near each ' +
+        'landed. Nothing needs measuring first.',
       capabilities: ['color'],
     },
     matchColorSchema,
@@ -959,10 +957,9 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'normalize_exposure',
       description:
-        'Even out brightness across one track, measuring every shot itself. Grades only ' +
-        'the shots more than a third of a stop from the anchor and leaves the rest ' +
-        'untouched, so a track with three dark clips gets three corrections, not one per ' +
-        "clip. anchor is `median` (the default: the track's own middle) or a clip id to follow.",
+        'Even out brightness across one track. It measures every shot and grades only those ' +
+        "more than a third of a stop from the anchor: median (the default, the track's own " +
+        'middle) or a clip id to follow.',
       capabilities: ['color'],
     },
     normalizeExposureSchema,
@@ -972,14 +969,11 @@ export const SOLVED_COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'apply_look',
       description:
-        'Push shots toward a look: warmer, cooler, punchier, flatter, brighter, ' +
-        'darker, cinematic or clean, at subtle, medium or strong. Name the shots ' +
-        'with clipIds, or a whole track with trackId. The step is fixed in measured ' +
-        'units, not in parameters, so dark and bright footage move by the same amount. ' +
-        'It moves each shot from how it looks now, so a second call goes further, and the ' +
+        'Push shots toward a look, for requests like "make it warmer". Name the shots with ' +
+        'clipIds, or a whole track with trackId. Dark and bright footage move by the same ' +
+        'amount, measured from how each shot looks now, so a second call goes further and the ' +
         'opposite look brings it back. clean takes the cast out of what should be grey and ' +
-        'leaves the subject its colour; strong takes all of it. Use it for "make it warmer"; use ' +
-        'apply_color_grade only when the editor names a number.',
+        'leaves the subject its colour.',
       capabilities: ['color'],
     },
     applyLookSchema,

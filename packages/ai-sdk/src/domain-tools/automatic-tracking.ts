@@ -223,14 +223,10 @@ export function automaticTrackingOpsFromMeasurement(
 export const PROFESSIONAL_AUTOMATIC_TRACKING_TOOL: ToolSpec = {
   name: AUTOMATIC_TRACKING_TOOL_NAME,
   description:
-    'Track the subject inside the rectangle/ellipse mask on ONE selected video clip using an ' +
-    'installed CV pack and apply the measured motion to that mask as a reversible tracked ' +
-    'effect. subject="point"|"region"|"plane" use geometric tracking; subject="silhouette" ' +
-    'segments the person inside the mask (Subject Intelligence pack) and follows their measured ' +
-    'outline bounds per frame. Requires the user to have drawn a rectangle or ellipse mask ' +
-    'around the subject first — the mask supplies the region; you never supply coordinates. ' +
-    'Fails honestly when no clip is selected, the mask is missing, no pack is installed, or the ' +
-    'measured track is too unreliable to apply.',
+        'Track the subject inside the rectangle or ellipse mask the editor drew on ONE ' +
+        'selected clip, and move the mask with it. subject "silhouette" follows a person\'s ' +
+        'outline; "point", "region" and "plane" track the area\'s movement. Without a mask ' +
+        'drawn first, use find_mask_targets and create_mask with track: true.',
   version: '1',
   capabilities: ['tracking', 'masking', 'professional-editing'],
   permissions: ['write'],
@@ -257,11 +253,9 @@ export const SubjectDetectionArgsSchema = SubjectDetectionObjectiveSchema;
 export const PROFESSIONAL_DETECT_SUBJECTS_TOOL: ToolSpec = {
   name: DETECT_SUBJECTS_TOOL_NAME,
   description:
-    'Detect subjects in ONE selected video clip using the installed Subject Intelligence CV ' +
-    'pack: faces (every frame), people and objects. Returns frame-indexed, confidence-scored ' +
-    'boxes as evidence — counts, positions, timing. Use it before claims like "the presenter ' +
-    'is alone" or "no one touches the product". Fails honestly when no clip is selected or the ' +
-    'pack is not installed; never guess who or what is on screen.',
+        'Detect faces, people and objects in ONE selected video clip, frame by frame: counts, ' +
+        'positions and timing. Use it before claims like "the presenter is alone" or "no one ' +
+        'touches the product". It never says who someone is.',
   version: '1',
   capabilities: ['vision', 'tracking', 'professional-editing'],
   permissions: ['analysis'],

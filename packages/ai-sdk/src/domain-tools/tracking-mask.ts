@@ -17,12 +17,10 @@ export const TRACKING_MASK_TOOLS: readonly ToolSpec[] = [
     {
       name: 'track_object',
       description:
-        'Attach an object tracker effect to a clip with no motion in it: it marks ' +
-        'the region (frame fractions) a highlight or mask should follow, and ' +
-        'computes no path. To make a mask follow a subject, load masking and use ' +
-        'create_mask with track: true, or track_mask on an existing mask. Do not ' +
-        'describe the subject as tracked from this call alone. A second tracker on ' +
-        'the same clip replaces the first; repeating the call computes nothing.',
+        'Mark the region of a clip (frame fractions) that a highlight or mask should follow. ' +
+        'It computes no motion, so do not describe the subject as tracked. To make a mask ' +
+        'follow a subject, use create_mask with track: true, or track_mask on an existing ' +
+        'mask. A second tracker on the same clip replaces the first.',
     },
     z
       .object({

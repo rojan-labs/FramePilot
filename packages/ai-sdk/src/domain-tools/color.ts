@@ -62,17 +62,14 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
       name: 'apply_color_grade',
       description:
         'Grade one clip with numbers you supply. Use it only when the editor names a value; ' +
-        'otherwise match_color, normalize_exposure and apply_look solve the numbers from ' +
-        'what the shots measure and are right more often. Three kinds. `color_grade` (the ' +
-        `default) takes signed offsets where 0 changes nothing — ${GRADE_PARAMS}. A value ` +
-        'outside its range, or a name not on that list, is refused, and every parameter ' +
-        'you leave out stays at 0, so a correction can name only the axis it fixes. ' +
-        '`lut` takes params.path, a .cube file inside the project. `blur` softens the ' +
-        `whole clip: params.amount 0..${String(MAX_CLIP_BLUR_AMOUNT)}, the radius as a ` +
-        "fraction of the picture's smaller side (0.05–0.08 for a blurred-fill background; " +
-        'the same call again replaces it, amount 0 turns it off). Position, scale and ' +
-        'rotation are not grades: those are keyframes (add_keyframes, punch_in). Grading ' +
-        'is per clip, so a whole-sequence look is one call per clip.',
+        'otherwise match_color, normalize_exposure and apply_look solve the numbers and are ' +
+        'right more often. color_grade (the default) takes signed offsets where 0 changes ' +
+        `nothing: ${GRADE_PARAMS}. A value outside its range or any other name is refused, ` +
+        'and a parameter you leave out is 0. lut takes params.path, a .cube file inside the ' +
+        'project. blur softens the whole clip: params.amount ' +
+        `0..${String(MAX_CLIP_BLUR_AMOUNT)}, a fraction of the picture's smaller side ` +
+        '(0.05–0.08 for a blurred-fill background, 0 turns it off). Position and scale are ' +
+        'not grades: use add_keyframes or punch_in.',
     },
     z
       .object({
@@ -109,11 +106,11 @@ export const COLOR_TOOLS: readonly ToolSpec[] = [
     {
       name: 'measure_color',
       description:
-        'Read the colour of the cut as it renders. Without clipId, one call measures every ' +
-        'shot on screen in order: brightness, how far its greys lean warm, cool, magenta or ' +
-        'green, and the biggest steps between neighbours. With clipId, one shot in full (RGB, luma, ' +
-        'saturation and skin), kept as a handle for professional_color match_reference. ' +
-        'match_color, normalize_exposure and apply_look measure for themselves.',
+        'Read the colour of the cut as it renders. Without clipId, every shot in order: ' +
+        'brightness, how far its greys lean warm, cool, magenta or green, and the biggest ' +
+        'steps between neighbours. With clipId, one shot in full, kept as the handle ' +
+        'professional_color match_reference takes. match_color, normalize_exposure and ' +
+        'apply_look measure for themselves.',
       capabilities: ['color', 'vision'],
       hostUiOnly: true,
     },
