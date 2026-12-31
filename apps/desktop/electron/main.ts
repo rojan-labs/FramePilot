@@ -314,12 +314,18 @@ import { createStockHost } from './ai/stock-host.js';
 import { LocalTelemetry } from './telemetry/telemetry.js';
 import { TelemetryPreferenceStore } from './telemetry/telemetry-preference.js';
 import { resolveUpdateChannel } from './updater/channel.js';
+import { denyLeavingAppPage, type AppPage } from './security/app-page.js';
+import { focusWindow } from './single-instance.js';
 import { startAppUpdates } from './updater/app-updates.js';
 import type { UpdateService } from './updater/update-service.js';
 import { resolveLicenseConfig, type PackagedLicenseMetadata } from './license/license-config.js';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEV_SERVER_URL = 'http://localhost:5173';
+const RENDERER_INDEX = path.join(dirname, '../renderer/index.html');
+const APP_PAGE: AppPage = app.isPackaged
+  ? { kind: 'file', indexPath: RENDERER_INDEX }
+  : { kind: 'dev-server', url: DEV_SERVER_URL };
 const DEFAULT_ENGINE_HOST = '127.0.0.1';
 const DEFAULT_ENGINE_PORT = 8765;
 
@@ -4078,9 +4084,10 @@ function createWindow(): BrowserWindow {
     }
     return { action: 'deny' };
   });
+  denyLeavingAppPage(window.webContents, APP_PAGE);
 
   if (app.isPackaged) {
-    void window.loadFile(path.join(dirname, '../renderer/index.html'));
+    void window.loadFile(RENDERER_INDEX);
   } else {
     // Vite serves pre-bundled deps as `immutable`, and Electron's HTTP cache persists them
     // across dev runs. After Vite re-optimizes, a cached dep still imports a chunk that no
@@ -4297,7 +4304,7 @@ void app.whenReady().then(async () => {
   hardenRendererSession();
   await projectCommands.restore();
   registerIpcHandlers();
-  appUpdates = startAppUpdates();
+  appUpdates = startAppUpdates(APP_PAGE);
   createWindow();
   // Capability Pack initialization starts the sidecar after resolving optional runtime paths.
 
@@ -4305,6 +4312,11 @@ void app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
+  });
+  // Someone started FramePilot again; that copy has quit (`single-instance.ts`).
+  app.on('second-instance', () => {
+    if (mainWindow === null) createWindow();
+    else focusWindow(mainWindow);
   });
 });
 

@@ -100,7 +100,9 @@ export function createElectronUpdaterBackend(
       }
     },
     assertInstallable: () => Promise.resolve(),
+    planBackup: () => null,
     install: () => updater.quitAndInstall(true, true),
+    removeBackup: () => Promise.resolve(),
     discardDownloaded: () => Promise.resolve(),
   };
 }

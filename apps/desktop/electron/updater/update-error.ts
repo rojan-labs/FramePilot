@@ -1,3 +1,5 @@
+import type { AppUpdateManualReason } from '@framepilot/shared-types';
+
 /** A failure the updater can explain to the person using the app. */
 export class UpdateError extends Error {
   /**
@@ -10,6 +12,17 @@ export class UpdateError extends Error {
   ) {
     super(cause);
     this.name = 'UpdateError';
+  }
+}
+
+/** This copy cannot be replaced after all, so the update has to be installed by hand. */
+export class NotReplaceableError extends Error {
+  constructor(
+    readonly reason: AppUpdateManualReason,
+    cause: string,
+  ) {
+    super(cause);
+    this.name = 'NotReplaceableError';
   }
 }
 

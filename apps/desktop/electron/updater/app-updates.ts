@@ -4,10 +4,12 @@
  * modules it wires together.
  */
 import { accessSync, constants, readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import { BrowserWindow, app, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 import { createLogger, type AppUpdateState } from '@framepilot/shared-types';
 import { IpcChannels } from '../ipc/contract.js';
+import { isSentByAppPage, type AppPage } from '../security/app-page.js';
 import {
   createAutoUpdaterProvider,
   createElectronUpdaterBackend,
@@ -16,6 +18,7 @@ import {
 import { resolveUpdateChannel } from './channel.js';
 import { INSTALL_RECORD_FILE, fileInstallRecordStore } from './install-record.js';
 import { MacUpdateBackend, runCommand } from './mac-backend.js';
+import { STAGED_RECEIPT_FILE, fileStagedReceiptStore } from './mac-receipt.js';
 import { startMacSwap } from './mac-swap.js';
 import { appBundlePath, detectManualReason } from './manual-mode.js';
 import { readFeedUrl, releasePageFromFeedUrl } from './release-feed.js';
@@ -66,7 +69,9 @@ const unavailableBackend: UpdateBackend = {
   restoreDownloaded: () => Promise.resolve(null),
   download: () => Promise.reject(new Error('This build cannot update')),
   assertInstallable: () => Promise.reject(new Error('This build cannot update')),
+  planBackup: () => null,
   install: () => undefined,
+  removeBackup: () => Promise.resolve(),
   discardDownloaded: () => Promise.resolve(),
 };
 
@@ -90,24 +95,29 @@ async function packagedBackend(feedUrl: string): Promise<UpdateBackend> {
     fetchImpl: fetch,
     run: runCommand,
     startSwap: startMacSwap,
+    receipts: fileStagedReceiptStore(path.join(app.getPath('userData'), STAGED_RECEIPT_FILE)),
+    uid: userInfo().uid,
   });
 }
 
-/** Forward to a backend that is still loading. `install` runs only after others have resolved. */
+/** Forward to a backend that is still loading. The synchronous steps run only once it has. */
 function lazyBackend(load: () => Promise<UpdateBackend>): UpdateBackend {
   let loaded: UpdateBackend | null = null;
   let loading: Promise<UpdateBackend> | null = null;
   const backend = (): Promise<UpdateBackend> =>
     (loading ??= load().then((value) => (loaded = value)));
+  const ready = (): UpdateBackend => {
+    if (loaded === null) throw new Error('The updater never loaded');
+    return loaded;
+  };
   return {
     findNewerVersion: async () => (await backend()).findNewerVersion(),
     restoreDownloaded: async () => (await backend()).restoreDownloaded(),
     download: async (version, onProgress) => (await backend()).download(version, onProgress),
     assertInstallable: async (version) => (await backend()).assertInstallable(version),
-    install: () => {
-      if (loaded === null) throw new Error('The updater never loaded');
-      loaded.install();
-    },
+    planBackup: () => ready().planBackup(),
+    install: (backupApp) => ready().install(backupApp),
+    removeBackup: async (backupApp) => (await backend()).removeBackup(backupApp),
     discardDownloaded: async () => (await backend()).discardDownloaded(),
   };
 }
@@ -151,37 +161,36 @@ function createSimulatedService(simulation: UpdateSimulation): UpdateService {
 }
 
 /** Updates replace the running program, so only the editor window's own page may ask for one. */
-function requireAppWindow(event: IpcMainInvokeEvent): void {
-  const isMainFrame = event.senderFrame !== null && event.senderFrame === event.sender.mainFrame;
-  if (!isMainFrame || BrowserWindow.fromWebContents(event.sender) === null) {
+function requireAppWindow(event: IpcMainInvokeEvent, page: AppPage): void {
+  if (!isSentByAppPage(event, page) || BrowserWindow.fromWebContents(event.sender) === null) {
     throw new Error('Updates can only be requested by the FramePilot window.');
   }
 }
 
-function registerUpdateIpc(service: UpdateService): void {
+function registerUpdateIpc(service: UpdateService, page: AppPage): void {
   ipcMain.handle(IpcChannels.updatesGetState, (event) => {
-    requireAppWindow(event);
+    requireAppWindow(event, page);
     return service.getState();
   });
   ipcMain.handle(IpcChannels.updatesCheck, (event) => {
-    requireAppWindow(event);
+    requireAppWindow(event, page);
     return service.check();
   });
   ipcMain.handle(IpcChannels.updatesDownload, (event) => {
-    requireAppWindow(event);
+    requireAppWindow(event, page);
     service.download();
   });
   ipcMain.handle(IpcChannels.updatesRestart, (event) => {
-    requireAppWindow(event);
+    requireAppWindow(event, page);
     return service.restartToInstall();
   });
   ipcMain.handle(IpcChannels.updatesOpenReleasePage, async (event) => {
-    requireAppWindow(event);
+    requireAppWindow(event, page);
     const { releasePageUrl } = service.getState();
     if (releasePageUrl !== null) await shell.openExternal(releasePageUrl);
   });
   ipcMain.handle(IpcChannels.updatesAcknowledge, (event) => {
-    requireAppWindow(event);
+    requireAppWindow(event, page);
     service.acknowledgeInstallResult();
   });
 }
@@ -190,17 +199,21 @@ function registerUpdateIpc(service: UpdateService): void {
  * Build the update service, serve it to the editor window and start its automatic checks. Call
  * once, after the app is ready and before the window is created.
  *
+ * @param page - The app's own page, the only one that may ask for an update.
  * @returns The service, for the quit prompt to cancel a refused restart.
  */
-export function startAppUpdates(): UpdateService {
+export function startAppUpdates(page: AppPage): UpdateService {
   const simulation = readUpdateSimulation(process.env, app.isPackaged);
   const service =
     simulation === null ? createPackagedService() : createSimulatedService(simulation);
-  registerUpdateIpc(service);
+  registerUpdateIpc(service, page);
   const stopChecking = service.start();
   // `will-quit` fires once every window has closed and nothing can stop the exit any more.
   app.on('will-quit', () => {
     stopChecking();
+    // The AppImage installer starts the new copy while this one is still exiting; holding the lock
+    // any longer would make that copy quit.
+    if (service.getState().phase === 'installing') app.releaseSingleInstanceLock();
     service.installOnQuit();
   });
   return service;

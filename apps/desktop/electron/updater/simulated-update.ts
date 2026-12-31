@@ -63,7 +63,9 @@ export function createSimulatedBackend({ scenario, version }: UpdateSimulation):
       }
     },
     assertInstallable: () => wait(CHECK_MS),
+    planBackup: () => null,
     install: () => undefined,
+    removeBackup: () => Promise.resolve(),
     discardDownloaded: () => Promise.resolve(),
   };
 }

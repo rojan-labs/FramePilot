@@ -10,9 +10,9 @@ import {
   type AppUpdateState,
   type AppUpdateUnsupportedReason,
 } from '@framepilot/shared-types';
-import { installResultFor, type InstallRecordStore } from './install-record.js';
+import { installResultFor, type InstallRecord, type InstallRecordStore } from './install-record.js';
 import type { UpdateBackend } from './update-backend.js';
-import { UPDATE_MESSAGES, userMessageFor } from './update-error.js';
+import { NotReplaceableError, UPDATE_MESSAGES, userMessageFor } from './update-error.js';
 import { isNewerVersion, isReleaseVersion } from './version.js';
 
 const log = createLogger('desktop:updates');
@@ -130,6 +130,7 @@ export class UpdateService {
       log.error('updateNotInstallable', { version, error: String(error) });
       this.downloaded = null;
       await this.options.backend.discardDownloaded();
+      if (this.switchToManual(error)) return;
       const message = userMessageFor(error, UPDATE_MESSAGES.missing);
       this.set({ phase: 'error', error: { during: 'install', message } });
       return;
@@ -152,8 +153,9 @@ export class UpdateService {
     if (phase !== 'installing' || version === null) return;
     try {
       // First, so an install that never happens is reported as such at the next launch.
-      this.options.records.write({ from: currentVersion, to: version, at: this.now() });
-      this.options.backend.install();
+      const backupApp = this.options.backend.planBackup();
+      this.options.records.write({ from: currentVersion, to: version, at: this.now(), backupApp });
+      this.options.backend.install(backupApp);
       log.action('installStarted', { from: currentVersion, to: version });
     } catch (error) {
       log.error('installFailedToStart', { version, error: String(error) });
@@ -188,8 +190,30 @@ export class UpdateService {
     if (record === null) return;
     const installResult = installResultFor(record, this.options.currentVersion);
     log.action('lastInstall', { outcome: installResult?.outcome ?? 'superseded', to: record.to });
+    if (installResult?.outcome === 'applied') void this.removeBackup(record);
     if (installResult === null) this.options.records.clear();
     else this.set({ installResult });
+  }
+
+  /** The new version runs, so the old app is not needed; after any other outcome it may be. */
+  private async removeBackup(record: InstallRecord): Promise<void> {
+    const { backupApp } = record;
+    if (backupApp === null) return;
+    try {
+      // Forgotten first: later launches must not delete an app the user has since put there.
+      this.options.records.write({ ...record, backupApp: null });
+      await this.options.backend.removeBackup(backupApp);
+    } catch (error) {
+      log.warn('backupNotRemoved', { error: String(error) });
+    }
+  }
+
+  /** Offer the release page instead when this copy turned out not to be replaceable. */
+  private switchToManual(error: unknown): boolean {
+    if (!(error instanceof NotReplaceableError)) return false;
+    const phase = this.state.version === null ? this.state.phase : 'available';
+    this.set({ phase, manual: error.reason, progress: null, error: null });
+    return true;
   }
 
   private async restoreDownloaded(): Promise<void> {
@@ -200,6 +224,7 @@ export class UpdateService {
       this.set({ phase: 'ready', version });
     } catch (error) {
       log.warn('restoreFailed', { error: String(error) });
+      this.switchToManual(error);
     }
   }
 
@@ -274,6 +299,7 @@ export class UpdateService {
       this.set({ phase: 'ready', progress: null });
     } catch (error) {
       log.error('updateDownloadFailed', { version, error: String(error) });
+      if (this.switchToManual(error)) return;
       const message = userMessageFor(error, UPDATE_MESSAGES.download);
       this.set({ phase: 'error', progress: null, error: { during: 'download', message } });
     }

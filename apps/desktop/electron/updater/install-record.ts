@@ -1,8 +1,8 @@
 /**
  * The note left behind before quitting to install, so the next launch can say how it ended.
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AppUpdateInstallResult } from '@framepilot/shared-types';
+import { jsonFileStore, type JsonFileStore } from './json-file-store.js';
 import { isReleaseVersion } from './version.js';
 
 /** The note's file name, under the app's userData folder. */
@@ -14,36 +14,20 @@ export interface InstallRecord {
   readonly to: string;
   /** Epoch milliseconds. */
   readonly at: number;
+  /** Where the installer was told to keep the old app; null when it keeps none, or once deleted. */
+  readonly backupApp: string | null;
 }
 
-/** Where the note is kept. Writing is synchronous: it happens while the app is quitting. */
-export interface InstallRecordStore {
-  read(): InstallRecord | null;
-  write(record: InstallRecord): void;
-  clear(): void;
-}
+/** Where the note is kept. */
+export type InstallRecordStore = JsonFileStore<InstallRecord>;
 
-function parseRecord(text: string): InstallRecord | null {
-  const value: unknown = JSON.parse(text);
-  if (typeof value !== 'object' || value === null) return null;
-  const { from, to, at } = value as Record<string, unknown>;
-  if (typeof from !== 'string' || typeof to !== 'string' || typeof at !== 'number') return null;
-  return isReleaseVersion(from) && isReleaseVersion(to) ? { from, to, at } : null;
-}
-
-/** The note as one JSON file. A missing or damaged file reads as no note. */
+/** The note as one JSON file. */
 export function fileInstallRecordStore(file: string): InstallRecordStore {
-  return {
-    read: () => {
-      try {
-        return parseRecord(readFileSync(file, 'utf8'));
-      } catch {
-        return null;
-      }
-    },
-    write: (record) => writeFileSync(file, `${JSON.stringify(record)}\n`),
-    clear: () => rmSync(file, { force: true }),
-  };
+  return jsonFileStore(file, ({ from, to, at, backupApp }) => {
+    if (typeof from !== 'string' || typeof to !== 'string' || typeof at !== 'number') return null;
+    if (!isReleaseVersion(from) || !isReleaseVersion(to)) return null;
+    return { from, to, at, backupApp: typeof backupApp === 'string' ? backupApp : null };
+  });
 }
 
 /**

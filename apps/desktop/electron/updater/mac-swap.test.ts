@@ -75,10 +75,30 @@ describe.skipIf(process.platform === 'win32')('mac swap script', () => {
     expect(existsSync(path.join(root, 'hacked'))).toBe(false);
   });
 
-  it('replaces a backup an earlier swap left behind', () => {
-    makeApp(paths.backupApp, 'older');
-    expect(swap(exitedPid).status).toBe(0);
-    expect(versionOf(paths.installedApp)).toBe('new');
+  it('never deletes an app that already has the backup name', () => {
+    makeApp(paths.backupApp, 'someone else');
+    expect(swap(exitedPid).status).toBe(1);
+    expect(versionOf(paths.backupApp)).toBe('someone else');
+    expect(versionOf(paths.installedApp)).toBe('old');
+    expect(readFileSync(opened, 'utf8')).toBe(paths.installedApp);
+  });
+
+  it('leaves an app that took the installed path alone, and keeps the backup', () => {
+    // Stands in for someone putting an app there between the two renames.
+    const bin = path.join(root, 'bin');
+    mkdirSync(bin);
+    const mv = path.join(bin, 'mv');
+    writeFileSync(mv, `#!/bin/sh\n/bin/mv "$@" && mkdir "$1" && printf other > "$1/version"\n`);
+    chmodSync(mv, 0o755);
+    const { status } = spawnSync(
+      '/bin/sh',
+      macSwapArguments(exitedPid, paths, { opener, waitSeconds: 5 }),
+      { env: { PATH: `${bin}:/usr/bin:/bin` } },
+    );
+    expect(status).toBe(1);
+    expect(versionOf(paths.installedApp)).toBe('other');
+    expect(versionOf(paths.backupApp)).toBe('old');
+    expect(readFileSync(opened, 'utf8')).toBe(paths.installedApp);
   });
 
   it('starts the old app again when the staged one is gone', () => {

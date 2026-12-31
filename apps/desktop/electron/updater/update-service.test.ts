@@ -2,7 +2,7 @@ import type { AppUpdateProgress, AppUpdateState } from '@framepilot/shared-types
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstallRecord } from './install-record.js';
 import type { ProgressListener, UpdateBackend } from './update-backend.js';
-import { UPDATE_MESSAGES, UpdateError } from './update-error.js';
+import { NotReplaceableError, UPDATE_MESSAGES, UpdateError } from './update-error.js';
 import {
   CHECK_INTERVAL_MS,
   FIRST_CHECK_DELAY_MS,
@@ -16,6 +16,8 @@ const progressAt = (percent: number): AppUpdateProgress => ({
   totalBytes: 100,
   bytesPerSecond: 1,
 });
+
+const BACKUP = '/Applications/FramePilot (previous).app';
 
 function setup(overrides: Partial<UpdateServiceOptions> = {}, record: InstallRecord | null = null) {
   let stored = record;
@@ -31,7 +33,9 @@ function setup(overrides: Partial<UpdateServiceOptions> = {}, record: InstallRec
       });
     }),
     assertInstallable: vi.fn<UpdateBackend['assertInstallable']>(async () => undefined),
+    planBackup: vi.fn<UpdateBackend['planBackup']>(() => BACKUP),
     install: vi.fn<UpdateBackend['install']>(),
+    removeBackup: vi.fn<UpdateBackend['removeBackup']>(async () => undefined),
     discardDownloaded: vi.fn<UpdateBackend['discardDownloaded']>(async () => undefined),
   };
   const states: AppUpdateState[] = [];
@@ -259,6 +263,38 @@ describe('UpdateService', () => {
     });
   });
 
+  describe('a copy that turns out not to be replaceable', () => {
+    const refusal = new NotReplaceableError('folder-not-writable', 'not ours');
+    const manualOffer = { phase: 'available', manual: 'folder-not-writable', error: null };
+
+    it('is found at startup', async () => {
+      const { service, backend, settle } = setup();
+      backend.restoreDownloaded.mockRejectedValue(refusal);
+      service.start()();
+      await settle();
+      expect(service.getState().manual).toBe('folder-not-writable');
+      expect(await service.check()).toMatchObject(manualOffer);
+    });
+
+    it('is found by a download', async () => {
+      const { service, finishDownload, settle } = setup();
+      await service.check();
+      service.download();
+      finishDownload(refusal);
+      await settle();
+      expect(service.getState()).toMatchObject(manualOffer);
+    });
+
+    it('is found before a restart', async () => {
+      const { service, backend, makeReady, quit } = setup();
+      await makeReady();
+      backend.assertInstallable.mockRejectedValue(refusal);
+      await service.restartToInstall();
+      expect(service.getState()).toMatchObject(manualOffer);
+      expect(quit).not.toHaveBeenCalled();
+    });
+  });
+
   describe('installing', () => {
     it('quits first, and starts the installer only once the app is exiting', async () => {
       const { service, backend, quit, makeReady, storedRecord } = setup();
@@ -312,7 +348,27 @@ describe('UpdateService', () => {
   });
 
   describe('after a restart', () => {
-    const record = { from: '1.0.0', to: '1.1.0', at: 1 };
+    const record = { from: '1.0.0', to: '1.1.0', at: 1, backupApp: null };
+
+    it('deletes the recorded backup once the new version runs, and only once', () => {
+      const { backend, service, storedRecord } = setup(
+        { currentVersion: '1.1.0' },
+        { ...record, backupApp: BACKUP },
+      );
+      service.start()();
+      expect(backend.removeBackup).toHaveBeenCalledExactlyOnceWith(BACKUP);
+      expect(storedRecord()).toEqual(record);
+    });
+
+    it.each([
+      ['the old version still runs', '1.0.0', BACKUP],
+      ['another version was installed by hand', '1.2.0', BACKUP],
+      ['the record names no backup', '1.1.0', null],
+    ])('deletes no backup when %s', (_case, currentVersion, backupApp) => {
+      const { backend, service } = setup({ currentVersion }, { ...record, backupApp });
+      service.start()();
+      expect(backend.removeBackup).not.toHaveBeenCalled();
+    });
 
     it('reports an applied install until it is acknowledged', () => {
       const { service, storedRecord } = setup({ currentVersion: '1.1.0' }, record);

@@ -104,7 +104,7 @@ describe('createElectronUpdaterBackend', () => {
 
   it('installs silently and starts the app again', () => {
     const { updater } = installingUpdater();
-    createElectronUpdaterBackend(updater, async () => null).install();
+    createElectronUpdaterBackend(updater, async () => null).install(null);
     expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 });

@@ -10,14 +10,26 @@ export type ProgressListener = (progress: AppUpdateProgress) => void;
 export interface UpdateBackend {
   /** The feed's version when it is newer than this build, else null. */
   findNewerVersion(): Promise<string | null>;
-  /** An update an earlier session downloaded, verified again; null when there is none. */
+  /**
+   * An update an earlier session downloaded, verified again; null when there is none. This,
+   * `download` and `assertInstallable` reject with `NotReplaceableError` when this copy turns out
+   * not to be replaceable.
+   */
   restoreDownloaded(): Promise<string | null>;
   /** Fetch and verify `version`. Rejects, leaving nothing behind, when either fails. */
   download(version: string, onProgress: ProgressListener): Promise<void>;
   /** Rejects when the downloaded update can no longer be installed. Runs before quitting. */
   assertInstallable(version: string): Promise<void>;
-  /** Hand over to the installer. Synchronous: it runs as the app exits. */
-  install(): void;
+  /** A free path for the old app during the install, or null when none is kept. Synchronous. */
+  planBackup(): string | null;
+  /**
+   * Hand over to the installer. Synchronous: it runs as the app exits.
+   *
+   * @param backupApp - What {@link planBackup} returned.
+   */
+  install(backupApp: string | null): void;
+  /** Delete the old app an install kept, given the path recorded for it. */
+  removeBackup(backupApp: string): Promise<void>;
   /** Forget a downloaded update the feed no longer offers. */
   discardDownloaded(): Promise<void>;
 }

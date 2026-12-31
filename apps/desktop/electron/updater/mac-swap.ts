@@ -13,7 +13,8 @@ const EXIT_WAIT_SECONDS = 60;
 /**
  * The script. Every path arrives as an argument and is only ever used quoted, so no path can
  * be read as shell text. `mv` onto an existing folder would move INTO it, so each target is
- * checked to be absent first.
+ * checked to be absent first. Nothing is deleted but the backup this run made and the staging
+ * folder: whatever else sits at one of the paths belongs to someone.
  */
 export const MAC_SWAP_SCRIPT = `
 pid=$1; installed=$2; staged=$3; backup=$4; staging=$5; opener=$6; limit=$7
@@ -24,8 +25,7 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 1
   waited=$((waited + 1))
 done
-rm -rf "$backup"
-if [ ! -d "$staged" ] || [ -e "$backup" ] || ! mv "$installed" "$backup"; then
+if [ ! -d "$staged" ] || [ -e "$backup" ] || [ -L "$backup" ] || ! mv "$installed" "$backup"; then
   start "$installed"
   exit 1
 fi
@@ -34,8 +34,7 @@ if [ ! -e "$installed" ] && mv "$staged" "$installed"; then
   rm -rf "$backup" "$staging"
   exit 0
 fi
-rm -rf "$installed"
-mv "$backup" "$installed"
+if [ ! -e "$installed" ] && [ ! -L "$installed" ]; then mv "$backup" "$installed"; fi
 start "$installed"
 exit 1
 `;
@@ -44,6 +43,7 @@ exit 1
 export interface MacSwapPaths {
   readonly installedApp: string;
   readonly stagedApp: string;
+  /** Must be unused (`mac-backup.ts`); the swap refuses to run otherwise. */
   readonly backupApp: string;
   readonly stagingFolder: string;
 }

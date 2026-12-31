@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fileInstallRecordStore, installResultFor } from './install-record.js';
 
-const record = { from: '1.0.0', to: '1.1.0', at: 5 };
+const record = { from: '1.0.0', to: '1.1.0', at: 5, backupApp: '/Apps/F (previous).app' };
 
 describe('fileInstallRecordStore', () => {
   let folder: string;
@@ -23,6 +23,11 @@ describe('fileInstallRecordStore', () => {
     store.clear();
     store.clear();
     expect(store.read()).toBeNull();
+  });
+
+  it('reads a record that names no backup', () => {
+    writeFileSync(file, '{"from":"1.0.0","to":"1.1.0","at":5}');
+    expect(fileInstallRecordStore(file).read()).toEqual({ ...record, backupApp: null });
   });
 
   it.each(['not json', 'null', '{"from":"1.0.0"}', '{"from":"x","to":"1.1.0","at":1}'])(
