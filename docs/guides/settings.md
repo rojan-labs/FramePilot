@@ -79,6 +79,12 @@ layout.
   switch that would do nothing.
 - **Shortcuts** is the searchable view of the same canonical shortcut registry
   used by the editor, so the help surface cannot drift from actual commands.
+- **About** (desktop only) shows the version you have, with a copy button, and where updates
+  stand. One button always holds the next step: **Check for updates**, **Download**, then
+  **Restart to update**. A newer version found in the background also shows as an **Update**
+  button in the application bar. Restarting asks first, saves the open project, and names an
+  export or AI edit that would be stopped. A copy that cannot replace itself (run from outside the
+  Applications folder, or installed from a `.deb`) says why and opens the download page instead.
 
 ## Readiness rail
 

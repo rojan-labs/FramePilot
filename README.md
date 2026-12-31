@@ -167,7 +167,7 @@ run it — the installer carries its own render engine and media binaries.
    | -------------------- | ------------------------------------------------ |
    | macOS, Apple Silicon | the `.dmg` with `arm64` in its name              |
    | macOS, Intel         | the other `.dmg`                                 |
-   | Windows 10/11, x64   | `FramePilot Setup <version>.exe`                 |
+   | Windows 10/11, x64   | `FramePilot-Setup-<version>.exe`                 |
    | Linux, x64           | the `.AppImage`, or the `.deb` for Debian/Ubuntu |
 
 2. **Confirm the first launch.** Builds are not yet code-signed

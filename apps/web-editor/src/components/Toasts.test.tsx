@@ -8,7 +8,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Patch } from '@framepilot/editor-core';
 import type { Timeline } from '@framepilot/timeline-schema';
 import { useEditor } from '../editor/useEditor.js';
-import { Toasts, useToasts } from './Toasts.js';
+import { ToastQueueProvider, Toasts, useToastQueue, useToasts } from './Toasts.js';
 
 const timeline: Timeline = {
   tracks: [{ id: 'v', type: 'video', clips: [] }],
@@ -136,5 +136,37 @@ describe('useToasts queue', () => {
     expect(screen.getByText('Saved')).toBeDefined();
     act(() => vi.advanceTimersByTime(4000));
     expect(screen.queryByText('Saved')).toBeNull();
+  });
+});
+
+describe('ToastQueueProvider', () => {
+  it('shows app news and a rejected edit in one stack, each for as long as it asks', () => {
+    vi.useFakeTimers();
+    let push: ReturnType<typeof useToasts>['push'] = () => {};
+    function News(): null {
+      push = useToastQueue()!.push;
+      return null;
+    }
+    render(
+      <ToastQueueProvider>
+        <News />
+        <Toasts notice={{ id: 1, message: 'Could not add the clip.' }} />
+      </ToastQueueProvider>,
+    );
+    act(() =>
+      push({
+        tone: 'info',
+        title: 'Update ready',
+        message: 'Restart to install.',
+        durationMs: 9000,
+      }),
+    );
+    const host = screen.getByLabelText('notifications');
+    expect(host.querySelectorAll('.toast')).toHaveLength(2);
+    expect(screen.getByText('Update ready').tagName).toBe('STRONG');
+    act(() => vi.advanceTimersByTime(6000));
+    expect(host.querySelectorAll('.toast')).toHaveLength(1);
+    act(() => vi.advanceTimersByTime(3000));
+    expect(host.querySelectorAll('.toast')).toHaveLength(0);
   });
 });

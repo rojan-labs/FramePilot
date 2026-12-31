@@ -82,6 +82,28 @@
   flex: none;
 }
 
+/* The header clips its overflow to keep a scrollbar's width free, which would cut the update
+   popover off. An absolute box is clipped only by boxes inside its containing block, so with no
+   positioned ancestor here it escapes; `flex-end` then gives it the button's right edge. */
+.home-header-actions .update-menu {
+  position: static;
+  display: flex;
+  justify-content: flex-end;
+  margin-right: 0;
+}
+
+.home-header-actions .update-menu .update-popover {
+  inset: auto;
+  margin-top: calc(28px + var(--space-2));
+}
+
+/* Too narrow for the popover to hang from the button's right edge: hold it to the gutter. */
+@media (max-width: 479px) {
+  .home-header-actions .update-menu .update-popover {
+    right: var(--home-gutter);
+  }
+}
+
 .home-action-label {
   display: none;
 }
@@ -938,6 +960,10 @@
 
   .home-icon-button {
     min-width: 44px;
+  }
+
+  .home-header-actions .update-menu .update-popover {
+    margin-top: calc(44px + var(--space-2));
   }
 
   .home-tile-reveal {

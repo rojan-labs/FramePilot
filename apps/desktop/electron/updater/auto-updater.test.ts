@@ -2,12 +2,19 @@
  * Tests for the electron-updater–backed UpdateProvider (plan Phase 8).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createAutoUpdaterProvider, type AutoUpdaterLike } from './auto-updater.js';
+import {
+  createAutoUpdaterProvider,
+  createElectronUpdaterBackend,
+  type AutoUpdaterLike,
+  type DownloadProgressLike,
+  type InstallingAutoUpdaterLike,
+} from './auto-updater.js';
 
 function fakeUpdater(feedVersion: string | null, isUpdateAvailable = true): AutoUpdaterLike {
   return {
     channel: null,
     autoDownload: true,
+    autoInstallOnAppQuit: true,
     allowDowngrade: false,
     checkForUpdates: vi.fn(async () =>
       feedVersion === null ? null : { isUpdateAvailable, updateInfo: { version: feedVersion } },
@@ -20,6 +27,7 @@ describe('createAutoUpdaterProvider', () => {
     const updater = fakeUpdater(null);
     createAutoUpdaterProvider(updater);
     expect(updater.autoDownload).toBe(false);
+    expect(updater.autoInstallOnAppQuit).toBe(false);
   });
 
   it('sets the requested channel and reports an available update', async () => {
@@ -60,5 +68,43 @@ describe('createAutoUpdaterProvider', () => {
     const provider = createAutoUpdaterProvider(fakeUpdater(null));
     const result = await provider.checkForUpdates('stable');
     expect(result).toEqual({ channel: 'stable', updateAvailable: false, version: null });
+  });
+});
+
+describe('createElectronUpdaterBackend', () => {
+  function installingUpdater() {
+    const listeners = new Set<(progress: DownloadProgressLike) => void>();
+    const updater: InstallingAutoUpdaterLike = {
+      ...fakeUpdater('1.2.0'),
+      disableDifferentialDownload: false,
+      downloadUpdate: vi.fn(async () => {
+        for (const listener of listeners) {
+          listener({ percent: 50, transferred: 5, total: 10, bytesPerSecond: 2 });
+        }
+      }),
+      quitAndInstall: vi.fn(),
+      on: (_event, listener) => listeners.add(listener),
+      off: (_event, listener) => listeners.delete(listener),
+    };
+    return { updater, listeners };
+  }
+
+  it('maps electron-updater progress and stops listening afterwards', async () => {
+    const { updater, listeners } = installingUpdater();
+    const onProgress = vi.fn();
+    await createElectronUpdaterBackend(updater, async () => '1.2.0').download('1.2.0', onProgress);
+    expect(onProgress).toHaveBeenCalledWith({
+      percent: 50,
+      transferredBytes: 5,
+      totalBytes: 10,
+      bytesPerSecond: 2,
+    });
+    expect(listeners.size).toBe(0);
+  });
+
+  it('installs silently and starts the app again', () => {
+    const { updater } = installingUpdater();
+    createElectronUpdaterBackend(updater, async () => null).install(null);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 });
