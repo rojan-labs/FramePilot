@@ -10,6 +10,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - AI: corrections and later steps of an edit cost less. The assistant is sent the whole project once and then only
   what changed, instead of the whole project again on every step.
+- AI: the assistant's editing playbooks say the same things in fewer words, so every step of an edit costs less.
+- AI: every step of an edit sends about a quarter less instruction text, so a small correction costs less. What the
+  assistant can do is unchanged.
 
 ## [0.1.1] - 2026-12-30
 
