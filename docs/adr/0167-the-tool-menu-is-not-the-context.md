@@ -132,6 +132,14 @@ the property rather than the exemption:
   login) an agent run starts with every domain pinned. The tool block is first in that
   prefix, so growing it mid-run re-billed the whole context behind it (116k tokens in one
   recorded run), which costs more than sending the full block at the cache rate.
+- **Amended 2026-12-31.** Such a run has nothing left to load, so it is no longer told how:
+  `load_tools` (with its index of every domain) is not advertised, and the agent contract
+  says the tool list is complete instead of explaining loading. A call to `load_tools` anyway
+  is answered with "already loaded", and the tool returns if the host switches on a domain
+  the run did not start with. Every other provider sends the same loading text as before. The
+  descriptors themselves also shrank: `tool-advertisement.ts` drops the schema keywords only a
+  validator reads (providers only; the MCP server and the Python mirror keep the full
+  contract), and descriptions keep what decides or shapes a call and leave out the reasons.
 - `load_tools` is `hostUiOnly`. Its ledger belongs to one TS orchestrator run and decides
   what that run's next request advertises; the Python sidecar holds no such ledger and does
   not assemble the request, and an external MCP client brings its own agent and its own

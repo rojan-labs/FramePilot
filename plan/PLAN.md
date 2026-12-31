@@ -12732,6 +12732,11 @@ Deferred: NLE breadth no scoreboard defect asks for. Evidence: the scoreboard ro
 - [x] **PE60** The project is told through the cached run history. An edit run sends one full copy of the project,
   then only what changed, instead of all of it at full price on every step (63% of that text in a full edit and
   82% in a correction was unchanged). Measured: 27% to 35% cheaper (ADR 0213, amendment 2026-12-30).
+- [~] **PE61** Smaller tool instructions. Outcome: the same edit for less. Gap: every model call carries all 124 tool
+  definitions, 119,500 characters, which is 70% of what a small correction sends. Slice: drop schema keywords only a
+  validator reads, list the fonts once, stop explaining tool loading to a run that starts with every tool, and say each
+  tool's rules in fewer words (ADR 0167, amendment 2026-12-31). No tool does or accepts anything different. Now 87,900
+  characters, 85,400 on a run that starts with every tool. Left: three live edits to check that quality held.
 - [~] **PE10** Colour measured on screen. Outcome: shots that sit together, with no odd one out. Gap:
   `match_color` called a graded shot and an ungraded one from the same file a match, because it read the
   imported file, and evening out a travel film took 20 `measure_color` calls. Slice: the solved tools

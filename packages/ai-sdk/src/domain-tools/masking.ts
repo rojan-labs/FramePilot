@@ -1059,7 +1059,7 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
       'cut-out; "shape" fits an ellipse, rectangle or path. purpose: "cutout" keeps only ' +
       'the subject, "hide" removes it, "effect" limits an effect to it. track: true makes a ' +
       'shape follow the subject. You never give coordinates; userShape is ONLY for numbers ' +
-      'the editor typed. The result counts the moments that need a look: report that count, ' +
+      'the editor typed. The result lists the moments that need a look: report how many, ' +
       'and never say the mask is verified.',
     CreateMaskArgsSchema,
     ['analysis', 'write'],
@@ -1067,8 +1067,8 @@ export const MASKING_TOOLS: readonly ToolSpec[] = [
   hostMeasured(
     REMOVE_BACKGROUND_TOOL_NAME,
     'Remove the background of ONE clip: an exact AI cut-out of the main subject, or of ' +
-      'the candidateId you pass. The result counts the moments that need a look: report ' +
-      'that count, and never say it is verified.',
+      'the candidateId you pass. The result lists the moments that need a look: report how ' +
+      'many, and never say it is verified.',
     RemoveBackgroundArgsSchema,
     ['analysis', 'write'],
   ),
