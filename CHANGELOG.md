@@ -6,6 +6,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- The installed app shows its logo again, and the effect and transition thumbnails and the export text font load: the app asked for these files by a path that only the development server answers.
+
 ### Changed
 
 - AI: corrections and later steps of an edit cost less. The assistant is sent the whole project once and then only
