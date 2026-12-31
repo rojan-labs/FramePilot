@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { detectCurrentPlatform, detectMacBuild, readGpuRenderer, type DesktopPlatform } from '@/lib/platform';
+import { startedPageHref } from '@/lib/download-started';
 import type { BuildId } from '@/lib/releases';
 import { useLatestRelease } from '@/lib/useLatestRelease';
 import { Beam } from './Beam';
@@ -17,8 +18,9 @@ const LABELS: Record<DesktopPlatform, string> = {
 const DOWNLOAD_PAGE = '/download';
 
 /**
- * Primary download CTA. Names the visitor's OS and downloads that installer directly. Linux has
- * two packages and phones have no build, so those visitors go to the download page to choose.
+ * Primary download CTA. Names the visitor's OS and leads to the page that saves that installer and
+ * says how to open it. Linux has two packages and phones have no build, so those visitors go to the
+ * download page to choose.
  */
 export function DownloadButton({
   size = 'lg',
@@ -46,12 +48,11 @@ export function DownloadButton({
     if (platform === 'windows') setBuild('windows-x64');
   }, []);
 
-  const asset = build ? release?.builds[build] : undefined;
+  const hasFile = build !== null && release?.builds[build] !== undefined;
 
   const button = (
     <Button
-      href={asset?.url ?? DOWNLOAD_PAGE}
-      download={asset?.name}
+      href={hasFile ? startedPageHref(build) : DOWNLOAD_PAGE}
       size={size}
       variant={variant}
       className={className}

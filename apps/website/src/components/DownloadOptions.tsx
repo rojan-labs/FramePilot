@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { SITE_URL } from '@/lib/site';
 import { detectCurrentPlatform, type DesktopPlatform } from '@/lib/platform';
-import { buildHref, formatSize, RELEASES_PAGE_URL, type BuildId, type LatestRelease } from '@/lib/releases';
+import { downloadLink } from '@/lib/download-started';
+import { formatSize, RELEASES_PAGE_URL, type BuildId, type LatestRelease } from '@/lib/releases';
 import { useLatestRelease } from '@/lib/useLatestRelease';
 import { BuildCard } from './download/BuildCard';
 import { CopyCommand } from './download/CopyCommand';
@@ -38,8 +39,7 @@ function Card({
       recommended={recommended}
       title={title}
       detail={detailFor(release, id, parts)}
-      href={buildHref(release, id)}
-      fileName={release?.builds[id]?.name}
+      href={downloadLink(release, id)}
     />
   );
 }
@@ -90,15 +90,13 @@ function Aside({ children }: { children: ReactNode }) {
 }
 
 /**
- * Every desktop build, as direct downloads. Each card links the installer file itself, so the
- * visitor never lands on GitHub; the release snapshot refreshes from the GitHub API on load.
+ * Every desktop build. Each card leads to the page that saves the installer and shows how to open
+ * it, so the visitor never lands on GitHub; the release snapshot refreshes from the GitHub API.
  */
 export function DownloadOptions() {
   const release = useLatestRelease();
   const [os, setOs] = useState<DesktopPlatform>('other');
   useEffect(() => setOs(detectCurrentPlatform()), []);
-
-  const intel = release?.builds['mac-x64'];
 
   return (
     <div className="flex flex-col gap-14">
@@ -108,9 +106,9 @@ export function DownloadOptions() {
         </div>
         <Aside>
           On an Intel Mac?{' '}
-          <a href={buildHref(release, 'mac-x64')} download={intel?.name} className="link-mark">
+          <Link href={downloadLink(release, 'mac-x64')} className="link-mark">
             Download the Intel build
-          </a>
+          </Link>
           . The first time you open it, macOS asks once because the app is not notarized yet: System
           Settings, Privacy &amp; Security, <span className="text-fg">Open Anyway</span>.
         </Aside>
