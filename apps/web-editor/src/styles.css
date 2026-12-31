@@ -930,6 +930,9 @@ input[type='checkbox']:focus-visible {
 
 .update-notes-scroll {
   max-height: min(260px, 45vh);
+  /* A gutter of its own, or the scrollbar lies over the ends of the lines. */
+  margin-right: -8px;
+  padding-right: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: var(--radius-xs);
@@ -946,7 +949,7 @@ input[type='checkbox']:focus-visible {
 /* A mask would cut the ring off, so the focused notes show whole. */
 .update-notes-scroll:focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: 4px;
   mask-image: none;
 }
 
