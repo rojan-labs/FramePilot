@@ -12947,6 +12947,8 @@ Asked for by the maintainer: download, install and restart inside the app, rever
   - Security review (2026-12-31): five findings fixed with tests: receipt and private staging folder, a
     rollback that deletes nothing, backups deleted by recorded path, a single packaged instance, update requests
     only from the app's own page. Open: the Windows installer is not re-hashed before it runs (ADR 0222).
+  - [x] Release notes of the offered version in the update popover and Settings → About, read from the
+    notes file at the release's tag.
   - Left: one real update on an installed macOS (arm64, x64), Windows and AppImage build, which needs two
     releases that carry this code.
 
