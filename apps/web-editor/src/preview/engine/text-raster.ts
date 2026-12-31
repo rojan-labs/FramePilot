@@ -26,15 +26,17 @@
 
 import { revealedPrefix } from '@framepilot/timeline-schema';
 
+import { publicAsset } from '../../public-asset.js';
+
 /** The family name the export's text font is registered under. */
 export const EXPORT_TEXT_FONT_FAMILY = 'FramePilotExportText';
-const FONT_URL = '/fonts/Aileron-Regular.ttf';
+const FONT_URL = publicAsset('fonts/Aileron-Regular.ttf');
 /**
  * Pillow's own measurements of that font (see `PillowFontMetrics`). Generated from Pillow 12.3's
  * `ImageFont.load_default(size)` for every size in range: per character the hinted integer advance
  * and the glyph bbox, per size the ascent/descent.
  */
-const METRICS_URL = '/fonts/Aileron-Regular.pillow-metrics.json';
+const METRICS_URL = publicAsset('fonts/Aileron-Regular.pillow-metrics.json');
 const FONT_HEIGHT_FRACTION = 1 / 14;
 const DEFAULT_BOX_WIDTH_PERCENT = 80;
 /** `text_overlay._PLAIN_INK_ROOM`: room round the ink, in twelfths of the size. */

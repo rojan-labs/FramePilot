@@ -32,6 +32,7 @@ import {
   Settings,
 } from './icons.js';
 import { hintFor } from '../editor/shortcuts.js';
+import { LOGO_URL } from '../public-asset.js';
 
 const FEEDBACK_URL = 'https://github.com/rjach/FramePilot/issues/new';
 
@@ -192,7 +193,7 @@ export function Topbar({
           label="File"
           trigger={
             <span className="topbar-logo" aria-hidden="true">
-              <img className="topbar-logo-mark" src="/logo.png" alt="" />
+              <img className="topbar-logo-mark" src={LOGO_URL} alt="" />
             </span>
           }
           className="topbar-file"
