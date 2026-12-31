@@ -1309,3 +1309,35 @@
   gap: 6px;
   align-items: center;
 }
+
+/* About ----------------------------------------------------------------- */
+
+.settings-dialog .about-version {
+  transition: background-color var(--dur) var(--ease);
+  border-radius: 6px;
+}
+
+/* The whole row tints, so a copy reads as done without looking at the button. */
+.settings-dialog .about-version[data-copied] {
+  background: var(--bg-hover);
+}
+
+.settings-dialog .about-status .setting-label,
+.settings-dialog .about-status .setting-hint {
+  overflow-wrap: anywhere;
+}
+
+.settings-dialog .about-action {
+  flex: none;
+  min-width: 128px;
+}
+
+@media (max-width: 560px) {
+  .settings-dialog .about-status {
+    flex-wrap: wrap;
+  }
+
+  .settings-dialog .about-status .setting-text {
+    flex-basis: 100%;
+  }
+}

@@ -756,6 +756,224 @@ input[type='checkbox']:focus-visible {
   border-radius: var(--radius-md);
 }
 
+/* In-app updates (ADR 0222): the top bar's button, its popover and the restart question.
+   Orange marks the two states worth a glance, as it does for state everywhere else in the
+   app; the filled ink key in this bar stays Export's. */
+.update-menu {
+  position: relative;
+  flex: none;
+  margin-right: var(--space-1);
+  animation: update-pill-in var(--dur) var(--ease);
+}
+
+@keyframes update-pill-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.topbar .update-pill {
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.update-pill-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fp-orange);
+}
+
+.update-pill-warning {
+  flex: none;
+  color: var(--warning);
+}
+
+/* Wide enough for "100%", so the bar holds still while the number climbs. */
+.update-pill[data-tone='downloading'] .update-pill-label {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.update-pill-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 2;
+  stroke: var(--border-strong);
+}
+
+.update-pill-ring circle + circle {
+  stroke: var(--fp-orange);
+  transition: stroke-dashoffset var(--dur) linear;
+}
+
+.topbar .update-pill[data-tone='ready'],
+.topbar .update-pill[data-tone='ready']:hover {
+  color: var(--fp-orange-text);
+  background: var(--fp-orange-soft);
+  border-color: var(--fp-orange-border);
+  box-shadow: none;
+}
+
+.update-pill[aria-disabled='true'],
+.about-action[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A narrow window has no spare middle to give the button, and the monitor's controls would
+   slide under it. The feedback link stands aside until the update is dealt with. */
+@media (max-width: 1100px) {
+  .topbar-actions:has(.update-pill) .feedback-btn {
+    display: none;
+  }
+}
+
+/* Two classes: the shared `.menu-popover` box is declared further down this sheet. */
+.update-menu .update-popover {
+  left: auto;
+  right: 0;
+  width: 304px;
+  gap: 14px;
+  padding: 14px;
+  transform-origin: top right;
+  cursor: default;
+}
+
+/* Focus rests here only when the popover has no button to give it to. */
+.update-popover:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.update-popover-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.update-popover h2,
+.update-confirm h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.update-popover p,
+.update-confirm p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.update-popover .update-popover-error,
+.update-confirm .update-confirm-error {
+  color: var(--danger);
+}
+
+.update-popover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.update-popover-foot:empty {
+  display: none;
+}
+
+.update-popover-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.update-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--text-secondary);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.update-link:hover {
+  color: var(--text-primary);
+}
+
+.update-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.update-progress {
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  background: var(--border-default);
+  border-radius: 2px;
+}
+
+.update-progress-fill {
+  height: 100%;
+  background: var(--fp-orange);
+  transform-origin: left center;
+  transition: transform var(--dur) linear;
+}
+
+.update-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(400px, 100%);
+  padding: 20px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+}
+
+.update-confirm:focus-visible {
+  outline: none;
+}
+
+.update-confirm h2 {
+  font-size: 15px;
+}
+
+.update-confirm p {
+  font-size: 13px;
+}
+
+.update-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
 /* ---- Menu (dropdown) ---------------------------------------------------- */
 .menu {
   position: relative;
@@ -5323,6 +5541,11 @@ g.mask-canvas-draft circle {
      a little lower. One pixel puts the first line on the same axis as the X. */
   padding-top: 1px;
   line-height: 1.4;
+}
+
+.toast-title {
+  display: block;
+  font-weight: 600;
 }
 
 .toast-action {

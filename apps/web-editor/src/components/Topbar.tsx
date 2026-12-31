@@ -14,6 +14,7 @@ import type { Asset, Timeline } from '@framepilot/timeline-schema';
 import { Button } from '@framepilot/ui';
 import { Menu, MenuItem } from './Menu.js';
 import { Tooltip } from './Tooltip.js';
+import { UpdateButton } from './app-update/UpdateButton.js';
 import { ExportDialog } from './ExportDialog.js';
 import { useSettings } from '../editor/useSettings.js';
 import {
@@ -312,6 +313,9 @@ export function Topbar({
           the window's top edge, so a default top-placed bubble is clipped (or
           overlaps the OS chrome) instead of pointing at its control. */}
       <div className="topbar-actions" role="group" aria-label="window">
+        {/* First, so the controls after it keep their place when an update arrives: the
+            bar's empty middle gives up the width. */}
+        <UpdateButton />
         <Tooltip label="Footage understanding" placement="bottom">
           <Button
             variant="ghost"
