@@ -16,6 +16,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- The installed app finds new versions. The check failed silently in every earlier release, so 0.1.1 and older never
+  say that an update is out and have to be updated by hand.
 - The installed app shows its logo again, and the effect and transition thumbnails and the export text font load: the app asked for these files by a path that only the development server answers.
 
 ### Changed

@@ -119,7 +119,7 @@ See [ci-cd.md](../runbooks/ci-cd.md) for what each gate enforces.
 > - [ ] On a previous install of each platform (ADR 0222), check for updates, download, restart, and
 >       confirm the app comes back on the new version and says so. On macOS do it on Apple Silicon
 >       and on Intel, and confirm no `.FramePilot-update` folder or "FramePilot (previous)" app is
->       left beside it. (Installs of 0.1.1 and older only open the release page.)
+>       left beside it. (Installs of 0.1.1 and older never find an update.)
 > - [ ] The published release still holds the names installed apps ask for:
 >       `FramePilot-<version>-arm64-mac.zip`, `FramePilot-<version>-mac.zip`,
 >       `SHA256SUMS-macOS-ARM64.txt`, `SHA256SUMS-macOS-X64.txt`, and the `.exe` and `.AppImage`

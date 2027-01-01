@@ -4,8 +4,8 @@
  *
  * The concrete `autoUpdater` is **injected** rather than imported at module load, so this logic
  * is unit-testable without the dependency (and the test graph never resolves an Electron-only
- * module). `app-updates.ts` performs the real dynamic `import('electron-updater')` in packaged
- * builds. The update feed is configured in `electron-builder.yml`.
+ * module). {@link loadAutoUpdater} performs the real dynamic import, in packaged builds only.
+ * The update feed is configured in `electron-builder.yml`.
  */
 import { type AppUpdateProgress } from '@framepilot/shared-types';
 import type { UpdateChannel, UpdateCheckResult, UpdateProvider } from './channel.js';
@@ -38,6 +38,22 @@ export interface InstallingAutoUpdaterLike extends AutoUpdaterLike {
   quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void;
   on(event: 'download-progress', listener: (progress: DownloadProgressLike) => void): unknown;
   off(event: 'download-progress', listener: (progress: DownloadProgressLike) => void): unknown;
+}
+
+/**
+ * electron-updater's `autoUpdater`. Read from the default export on purpose: the package is
+ * CommonJS and defines `autoUpdater` with a getter, which Node does not turn into a named export.
+ * The types say `import { autoUpdater }` works; in the installed app it is undefined.
+ *
+ * @param load - The import, replaceable in tests.
+ */
+export async function loadAutoUpdater(
+  load: () => Promise<{ readonly default: { readonly autoUpdater: unknown } }> = () =>
+    import('electron-updater'),
+): Promise<InstallingAutoUpdaterLike> {
+  const { default: electronUpdater } = await load();
+  // Its own types carry far more than the slice we inject; the slice is checked by its tests.
+  return electronUpdater.autoUpdater as InstallingAutoUpdaterLike;
 }
 
 /**

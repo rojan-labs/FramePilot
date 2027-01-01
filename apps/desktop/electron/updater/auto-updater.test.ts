@@ -1,10 +1,13 @@
 /**
  * Tests for the electron-updater–backed UpdateProvider (plan Phase 8).
  */
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAutoUpdaterProvider,
   createElectronUpdaterBackend,
+  loadAutoUpdater,
   type AutoUpdaterLike,
   type DownloadProgressLike,
   type InstallingAutoUpdaterLike,
@@ -21,6 +24,26 @@ function fakeUpdater(feedVersion: string | null, isUpdateAvailable = true): Auto
     ),
   };
 }
+
+describe('loadAutoUpdater', () => {
+  it('reads the default export, the only place Node puts autoUpdater', async () => {
+    const autoUpdater = fakeUpdater(null);
+    await expect(loadAutoUpdater(async () => ({ default: { autoUpdater } }))).resolves.toBe(
+      autoUpdater,
+    );
+  });
+
+  // Plain Node, as in the installed app: vitest's own import adds the missing named export.
+  it('matches how Node really loads electron-updater', () => {
+    const script = `const m = await import('electron-updater');
+      console.log('autoUpdater' in m, 'autoUpdater' in m.default);`;
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: path.resolve(import.meta.dirname, '../..'),
+      encoding: 'utf8',
+    });
+    expect(output.trim()).toBe('false true');
+  });
+});
 
 describe('createAutoUpdaterProvider', () => {
   it('disables silent auto-download (the user approves installs)', () => {
