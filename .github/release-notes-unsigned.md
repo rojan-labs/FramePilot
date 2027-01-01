@@ -37,5 +37,6 @@ Each platform's `SHA256SUMS-*.txt` lists the checksum of its installers. Compare
 
 ## Updating
 
-FramePilot checks for a new version when it starts and offers to open this page. Install the new
-version over the old one; your projects and settings are kept.
+From 0.2.0 on, FramePilot updates itself: click **Update** in the top bar, then restart when you are
+ready. The `.deb`, and a copy FramePilot cannot replace, open this page instead. From 0.1.1 or older,
+install the new version over the old one. Your projects and settings are kept either way.
