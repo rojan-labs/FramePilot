@@ -104,7 +104,8 @@ again right before it runs. A program already running as the same user could rep
   "FramePilot Setup 0.1.1.exe" while GitHub renamed the uploaded file to dots, so the address in the feed
   answered 404. It never mattered while the app only read the version.
 - Release asset names and `SHA256SUMS-macOS-*.txt` are now an interface: installed apps depend on them.
-- 0.1.1 and older still open the release page. The first in-app update is from the first release with this.
+- 0.1.1 and older never offer an update: they read `autoUpdater` as a named export of electron-updater, which Node
+  does not provide, so every check failed (found on the 0.2.0 draft). `loadAutoUpdater` reads the default export. The first in-app update is from the first release with this.
 - `FRAMEPILOT_UPDATE_SIMULATE` shows the UI in development; a packaged app ignores it.
 - **Reversal:** with a Developer ID certificate, macOS can move to electron-updater's own path, and
   `mac-backend.ts` and `mac-swap.ts` go away.

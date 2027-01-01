@@ -13,7 +13,7 @@ import { isSentByAppPage, type AppPage } from '../security/app-page.js';
 import {
   createAutoUpdaterProvider,
   createElectronUpdaterBackend,
-  type InstallingAutoUpdaterLike,
+  loadAutoUpdater,
 } from './auto-updater.js';
 import { resolveUpdateChannel } from './channel.js';
 import { INSTALL_RECORD_FILE, fileInstallRecordStore } from './install-record.js';
@@ -79,9 +79,7 @@ const unavailableBackend: UpdateBackend = {
 
 /** The backend for this packaged build. electron-updater is loaded only here. */
 async function packagedBackend(feedUrl: string): Promise<UpdateBackend> {
-  const { autoUpdater } = await import('electron-updater');
-  // Its own types carry far more than the slice we inject; the slice is checked by its tests.
-  const updater = autoUpdater as unknown as InstallingAutoUpdaterLike;
+  const updater = await loadAutoUpdater();
   const provider = createAutoUpdaterProvider(updater);
   const channel = resolveUpdateChannel(process.env);
   const findNewerVersion = async (): Promise<string | null> =>
