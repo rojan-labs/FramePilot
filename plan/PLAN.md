@@ -8,7 +8,7 @@
 **Legend:** `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked
 Each task links to its phase. Keep tasks small enough to complete and check off in one PR.
 
-**Last updated:** 2026-12-31
+**Last updated:** 2027-01-01
 
 **Status snapshot (2026-12-13, downloadable-release closure):** In progress. User outcome: a
 stranger downloads FramePilot from this repository's releases page, installs it, and configures it
@@ -12950,9 +12950,9 @@ Asked for by the maintainer: download, install and restart inside the app, rever
   - [x] Release notes of the offered version in the update popover and Settings → About, read from the
     notes file at the release's tag.
   - Left: one real update on an installed macOS (arm64, x64), Windows and AppImage build, which needs two
-    releases that carry this code.
+    releases that carry this code. 0.2.0 is the first; the next release is the first real update.
 
-**Last updated:** 2026-12-31
+**Last updated:** 2027-01-01
 
 - [ ] Keep this PLAN.md updated after every unit of work (check off / add tasks)
 - [ ] Keep `docs/` updated for every change (see docs-maintainer rule)
